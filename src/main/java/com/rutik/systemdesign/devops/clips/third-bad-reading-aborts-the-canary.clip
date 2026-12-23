@@ -1,0 +1,132 @@
+# A new version gets a few calls first. When does it lose them again?
+writer devops-03
+page devops/case_studies/design_gitops_delivery_pipeline.md
+stage 3.6 3.58 100
+example 0 the start of the clock, and the share of a version with no calls
+U users 0.9,1.1 grey h=30 "calls"
+R gateway 1.9,1.1 grey h=30 "router"
+A pod 3,0.95 blue h=34 "old version"
+B pod 3,2 grey hidden h=34 "new version"
+a bar 3.75,0.79 blue w=56 1
+at text 3.75,1.01 "100%"
+b bar 3.75,1.84 red hidden w=56 0
+bt text 3.75,2.06 ""
+G gear 1.1,2.15 purple hidden h=32 "controller" "sets the share"
+ct text 0.62,2.78 left "failed checks:"
+C cells 2.72,2.78 grey "_ _ _" side=60 tall=22
+t bar 2.5,3.12 grey w=170 0 "time" "0 s"
+lg text 0.62,3.4 left "bar: share of the calls. blue: they work. red: they fail"
+o1 text 0.62,3.64 left ""
+o2 text 0.62,3.84 left ""
+
+> The old version gets all calls. Nobody knows yet if the new one works.
+quote routing 100% back to stable
+link U R grey
+link R A blue
+then send U R
+then send R A
+then show B
+show b
+expect 1 A blue
+
+> So the controller gives the new version 5% of the calls. All of them fail.
+quote - setWeight: 5
+quote A release returning 100% HTTP 500s
+math 100 - 5 = 95
+show G
+then send G R "5%" purple
+then link R B red
+fill a 0.95
+set at "95%"
+fill b 0.05
+set bt "5%"
+then send R B
+then paint B red
+expect 1 B red
+
+> After 30 s it checks: do 95% of these calls work? None do: a failed check.
+quote interval: 30s
+quote measurement below 95% success
+fill t 30/120
+set t "30 s"
+then send G B "works?" purple
+then send B G "0% work" red
+then paint C[0] red
+set C[0] "30 s"
+expect 1 C red "30 s"
+
+> One or two failed checks can be chance. So it goes on, and checks again.
+quote tolerate 2 failed measurements; the 3rd aborts
+quote to ignore single noisy scrapes
+fill t 60/120
+set t "60 s"
+then send G B "works?" purple
+then send B G "0% work" red
+then paint C[1] red
+set C[1] "60 s"
+expect 2 C red
+
+> The third failed check decides: all calls go back to the old version.
+quote the third measurement below 95% success or above 500ms p99 fails the metric
+quote three 30s intervals ≈ 90s from first breach to abort
+fill t 90/120
+set t "90 s"
+then send G B "works?" purple
+then send B G "0% work" red
+then paint C[2] red
+set C[2] "90 s"
+then send G R "0%" purple
+then unlink R B
+fill a 1
+set at "100%"
+fill b 0
+set bt "0%"
+then dim B
+set o1 "with checks: 5% of the calls fail, for 90 s"
+expect 3 C red
+expect 1 A blue
+
+> Start again without a check, only with a timer. After 60 s: half of the calls.
+quote time-based pause, no metric gate
+quote - pause: { duration: 60s }
+quote - setWeight: 50
+dim C
+set G "only a timer"
+set C[0] ""
+set C[1] ""
+set C[2] ""
+paint C[0..2] grey
+fill t 0
+set t "0 s"
+show B
+then link R B red
+fill a 0.95
+set at "95%"
+fill b 0.05
+set bt "5%"
+then fill t 60/120
+set t "60 s"
+then send G R "50%" purple
+then fill a 0.5
+set at "50%"
+fill b 0.5
+set bt "50%"
+then send R B
+expect 1 B red
+
+> At 120 s the new version gets all calls. All fail until a person sees it.
+quote on 100% of payment traffic 2 minutes after the sync
+quote where it stays until a human notices
+math 60 + 60 = 120
+fill t 1
+set t "120 s"
+then send G R "100%" purple
+then unlink R A
+fill a 0
+set at "0%"
+fill b 1
+set bt "100%"
+then dim A
+send R B
+set o2 "only a timer: all calls fail from 120 s on"
+expect 1 B red

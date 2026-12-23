@@ -754,10 +754,12 @@ the pool against your *slowest* downstream, or give slow downstreams their own c
 
 ### 7.4 GitHub Actions / Webhook Consumers (Idempotent Processing)
 
-GitHub sends webhooks with `X-GitHub-Delivery` (unique UUID per event). Storing this UUID in a
-Redis set (TTL 24h) and checking before processing ensures at-least-once delivery semantics are
-converted to effectively-once via deduplication. GitHub retries failed webhooks up to 3 times
-with increasing delays (30s, 120s, 3600s).
+GitHub sends webhooks with `X-GitHub-Delivery` (unique UUID per event, the same on a redelivery).
+Claim this UUID in one atomic step before processing: `SET key 1 NX EX 259200` in Redis (3
+days). When the key exists already, skip the event. When processing fails, delete the key, or a
+redelivery is skipped too. GitHub does not redeliver a failed webhook by itself. For 3 days you can
+redeliver it by hand, or a scheduled job can list the failed deliveries through the REST API and
+ask for a redelivery.
 
 ---
 

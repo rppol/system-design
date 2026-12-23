@@ -1,0 +1,141 @@
+# One of the workers restarts alone. Why does the whole training stop?
+writer devops-03
+page devops/case_studies/design_gpu_training_and_inference_cluster.md
+stage 3.6 3.84 100
+quote rank 7 restarts alone
+example 8 0 1 2 3 4 5 6 7 40 41 42 a job with 8 workers in this drawing, their numbers, and the numbers of its steps
+example 0 the start of the clock, and no GPU at work
+mt text 0.62,0.88 left "add up step 41"
+M cells 2.62,0.88 grey "_ _ _ _ _ _ _ _" side=18 tall=20
+mc text 3.58,0.88 left "0 of 8"
+st text 0.62,1.22 left "meet at start"
+S cells 2.62,1.22 grey "_ _ _ _ _ _ _ _" side=18 tall=20
+sc text 3.58,1.22 left "0 of 8"
+W cells 2.62,1.82 blue "0 1 2 3 4 5 6 7" side=26 tall=26 "8 workers"
+d0 dot 1.85,0.88 blue hidden
+d1 dot 2.07,0.88 blue hidden
+d2 dot 2.29,0.88 blue hidden
+d3 dot 2.51,0.88 blue hidden
+d4 dot 2.73,0.88 blue hidden
+d5 dot 2.95,0.88 blue hidden
+d6 dot 3.17,0.88 blue hidden
+d7 dot 3.39,0.88 blue hidden
+e7 dot 3.39,1.22 blue hidden
+C database 1.06,2.8 grey h=30 "checkpoint" "step 40"
+L user 2.36,2.8 grey h=30 "job sender"
+J gear 3.67,2.8 grey h=30 "Kubernetes"
+g bar 2.1,3.34 grey w=120 1 "GPUs busy" "8 of 8"
+t bar 2.1,3.56 grey w=120 0 "job stuck" "0 h"
+lg text 0.62,3.8 left "blue: trains. orange: waits. red: dead or stopped"
+o1 text 0.62,4 left ""
+o2 text 0.62,4.18 left ""
+
+> Eight workers train one model. After each step they add up their results.
+quote rejoins a collective that has already moved on
+show d0 from W[0]
+show d1 from W[1]
+show d2 from W[2]
+show d3 from W[3]
+show d4 from W[4]
+show d5 from W[5]
+show d6 from W[6]
+show d7 from W[7]
+then set mc "8 of 8"
+expect 8 W blue
+
+> Worker 7 has no memory left and dies. The other seven come to step 42 and wait.
+quote One worker OOMed
+quote the other 63 workers blocked behind it
+hide d0+d1+d2+d3+d4+d5+d6+d7
+set mt "add up step 42"
+set mc "0 of 8"
+paint W[7] red
+fill g 7/8
+set g "7 of 8"
+then show d0 from W[0]
+show d1 from W[1]
+show d2 from W[2]
+show d3 from W[3]
+show d4 from W[4]
+show d5 from W[5]
+show d6 from W[6]
+then set mc "7 of 8"
+paint W[0..6] orange
+expect 7 W orange
+
+> Kubernetes starts only worker 7 again. It begins at the start, not at step 42.
+quote restarted, and rejoined an in-progress collective
+send W[7] J "dead" red
+then send J W[7] "start" green
+then paint W[7] blue
+then show e7 from W[7]
+then set sc "1 of 8"
+paint W[7] orange
+expect 8 W orange
+
+> Seven wait for worker 7. Worker 7 waits for the seven. The GPUs look busy.
+quote the job hung at apparent full utilisation
+quote ~6 hours × 512 GPUs
+then
+fill t 1
+count t 0..6 "# h"
+then set o1 "one restarts alone: 6 h lost"
+expect 8 W orange
+
+> Start again, now with no retry for one worker. One death ends the whole job.
+quote With `backoffLimit: 0`
+quote the first failed Pod fails the Job, and Kubernetes stops the other workers
+hide e7+d0+d1+d2+d3+d4+d5+d6+d7
+then move d0 S[0]
+move d1 S[1]
+move d2 S[2]
+move d3 S[3]
+move d4 S[4]
+move d5 S[5]
+move d6 S[6]
+move d7 S[7]
+set sc "0 of 8"
+set mc "0 of 8"
+fill t 0
+set t "0 h"
+paint W[0..6] blue
+paint W[7] red
+then send W[7] J "dead" red
+then send J W "stop all" red
+then paint W[0..6] red
+fill g 0
+set g "0 of 8"
+expect 8 W red
+
+> All eight start again from the last checkpoint. They meet, then redo step 41.
+quote submits the gang again from the last checkpoint
+quote checkpoint every 15 min
+set mt "add up step 41"
+send L J "again" green
+then send J W "start all" green
+send C W "step 40"
+then paint W[0..7] orange
+then show d0 from W[0]
+show d1 from W[1]
+show d2 from W[2]
+show d3 from W[3]
+show d4 from W[4]
+show d5 from W[5]
+show d6 from W[6]
+show d7 from W[7]
+then set sc "8 of 8"
+then move d0 M[0]
+move d1 M[1]
+move d2 M[2]
+move d3 M[3]
+move d4 M[4]
+move d5 M[5]
+move d6 M[6]
+move d7 M[7]
+set sc "0 of 8"
+then set mc "8 of 8"
+paint W[0..7] blue
+fill g 1
+set g "8 of 8"
+set o2 "all restart: at most 15 min of work lost"
+expect 8 W blue

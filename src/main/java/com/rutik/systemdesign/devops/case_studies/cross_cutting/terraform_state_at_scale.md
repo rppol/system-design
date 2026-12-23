@@ -42,7 +42,7 @@ This file is the shared reference that the DevOps case studies — `design_gitop
 
 6. **Surgical state operations are sometimes necessary but always risky.** `import`, `state mv`, and `state rm` rewrite the map between config and reality. Always back up state first and run them with a lock.
 
-7. **Targeted and partial applies are escape hatches, not workflow.** `-target` skips the dependency graph and leaves state partially reconciled; it hides problems and should be reserved for recovery.
+7. **Targeted and partial applies are escape hatches, not workflow.** `-target` keeps only the target and what it depends on, skips everything that depends on it, and leaves state partially reconciled; it hides problems and should be reserved for recovery.
 
 ---
 
@@ -118,14 +118,14 @@ sequenceDiagram
     A->>L: conditional PUT key.tflock (If-None-Match)
     L-->>A: lock acquired
     B->>L: conditional PUT key.tflock
-    L-->>B: 412 PreconditionFailed — retry or block
+    L-->>B: 412 PreconditionFailed, run B stops
     Note over L: lock object sits beside the state at key.tflock
     A->>S: write terraform.tfstate
     S-->>A: new object version (versioning ON)
     Note over S: SSE-KMS, block public access
 ```
 
-CI Run A's conditional PUT wins the lock while CI Run B's write is rejected with a 412 and must retry or block; only the holder may write the next versioned state object into S3.
+CI Run A's conditional PUT wins the lock while CI Run B's write is rejected with a 412, so run B stops, or tries again for as long as its `-lock-timeout` allows; only the holder may write the next versioned state object into S3.
 
 **State splitting → blast-radius containment**
 
@@ -207,7 +207,9 @@ resource "aws_dynamodb_table" "tf_locks" {
 }
 ```
 
-**Lock mechanics.** On `apply`/`plan -lock=true` (default) with `use_lockfile = true`, Terraform does a conditional `PutObject` of a `<key>.tflock` object next to the state, using S3's `If-None-Match` conditional write. If the object already exists S3 returns `412 PreconditionFailed`, the second run gets `Error acquiring the state lock` and blocks/retries, and the JSON body of the lock object records `Who`, `Created`, and `Operation`. The DynamoDB path used by pre-1.11 backends is the same idea with a different store: a conditional put keyed `LockID = <bucket>/<key>`, failing with `ConditionalCheckFailedException`. (The companion item at `LockID = <bucket>/<key>-md5` is the state *checksum*, not the lock — clearing that one does nothing to release a stuck apply.) Either way, a run that crashes mid-apply can leave the lock dangling, and it must be cleared with `terraform force-unlock <LOCK_ID>` — only after confirming no apply is actually running.
+**Lock mechanics.** On `apply`/`plan -lock=true` (default) with `use_lockfile = true`, Terraform does a conditional `PutObject` of a `<key>.tflock` object next to the state, using S3's `If-None-Match` conditional write. If the object already exists S3 returns `412 PreconditionFailed`, the second run stops with `Error acquiring the state lock` (the default is `-lock-timeout=0s`; `-lock-timeout=5m` makes it try again for 5 minutes), and the JSON body of the lock object records `Who`, `Created`, and `Operation`. The DynamoDB path used by pre-1.11 backends is the same idea with a different store: a conditional put keyed `LockID = <bucket>/<key>`, failing with `ConditionalCheckFailedException`. (The companion item at `LockID = <bucket>/<key>-md5` is the state *checksum*, not the lock — clearing that one does nothing to release a stuck apply.) Either way, a run that crashes mid-apply can leave the lock dangling, and it must be cleared with `terraform force-unlock <LOCK_ID>` — only after confirming no apply is actually running.
+
+<!-- clip dead-run-leaves-the-lock -->
 
 The lock item moves through a small state machine as CI runs contend for it:
 
@@ -215,7 +217,7 @@ The lock item moves through a small state machine as CI runs contend for it:
 stateDiagram-v2
     [*] --> Unlocked
     Unlocked --> Locked: conditional PUT succeeds
-    Locked --> Locked: concurrent PUT fails (412) — retries or blocks
+    Locked --> Locked: concurrent PUT fails (412), second run stops or retries
     Locked --> Unlocked: apply completes, lock item deleted
     Locked --> Dangling: process crashes mid-apply
     Dangling --> Unlocked: force-unlock, after confirming no live apply
@@ -356,7 +358,7 @@ esac
 
 **Do NOT:**
 - **Do NOT use workspaces to separate prod from non-prod** in serious setups — one wrong `terraform workspace select` applies dev changes to prod against the same code path. Prefer directory-per-env.
-- **Do NOT make `-target` part of normal workflow** — it bypasses the dependency graph and leaves state partially reconciled; reserve it for recovery.
+- **Do NOT make `-target` part of normal workflow** — it skips every resource that depends on the target and leaves state partially reconciled; reserve it for recovery.
 - **Do NOT store state locally or commit it to git** — it's shared mutable state and contains secrets.
 
 ---
@@ -369,7 +371,7 @@ esac
 
 3. **Secrets in plaintext state in an unencrypted, public-readable bucket.** Leaks RDS passwords and private keys.
 
-4. **`-target` as a habit.** Hides drift; the next full apply surprises with unexpected changes because earlier targeted applies skipped dependencies.
+4. **`-target` as a habit.** Hides drift; the next full apply surprises with unexpected changes because earlier targeted applies skipped the resources that depend on the target.
 
 5. **`terraform_remote_state` sprawl.** Every state reads every other state's outputs; a refactor in one breaks plans everywhere.
 
@@ -379,9 +381,9 @@ esac
 
 ```bash
 # BROKEN: engineer wants to "just update the security group" quickly.
-# -target skips the dependency graph; the SG's referenced rules and the
-# instance that depends on it are NOT reconciled. State now records the SG
-# but the instance's recorded SG attachment is stale.
+# -target applies the SG and what the SG depends on. The instance that depends
+# on the SG is NOT reconciled. State now records the new SG, but the instance's
+# recorded SG attachment is stale.
 terraform apply -target=aws_security_group.web -auto-approve
 
 # Later, a normal full apply runs and computes a diff against the now-
@@ -392,12 +394,12 @@ terraform apply -auto-approve   # "aws_instance.web must be replaced"
 
 ```bash
 # FIX: never use -target for routine changes. Make the change in config,
-# run a FULL plan, review the diff, then apply the whole graph atomically.
+# run a FULL plan, review the diff, then apply the whole graph.
 # If you MUST recover with -target, immediately follow with a full apply
 # to re-converge state before walking away.
 terraform plan -out=tfplan          # full graph, full refresh, reviewable diff
 terraform show tfplan               # human review: no unexpected replacements
-terraform apply tfplan              # atomic, dependency-ordered apply
+terraform apply tfplan              # exactly the reviewed plan, in dependency order
 # (If a -target was unavoidable during an incident:)
 terraform plan -out=reconverge.plan && terraform apply reconverge.plan
 ```
@@ -424,8 +426,8 @@ State encryption note: native Terraform encrypts state *at rest* in the backend 
 **Q: Why does Terraform need a state file at all — can't it read everything from the cloud?**
 State exists because Terraform must map declared resources to real-world object IDs and record metadata that isn't always recoverable from the cloud, like dependency ordering and provider-only attributes. Reading the entire cloud on every run would be prohibitively slow and ambiguous — Terraform couldn't tell which of a thousand untagged instances corresponds to which config block. State is the authoritative map that makes the three-way diff (config vs state vs cloud) possible; protect it accordingly.
 
-**Q: Walk through how S3 + DynamoDB state locking works.**
-The S3 bucket stores the state object (with versioning on) while a DynamoDB table provides the lock: on apply, Terraform does a conditional put of an item keyed `LockID = <bucket>/<key>`, which fails if the item already exists (a second item, `<bucket>/<key>-md5`, separately holds the state checksum). A second concurrent run gets "Error acquiring the state lock" and blocks or retries, serializing writes so they can't interleave and corrupt state. Use PAY_PER_REQUEST billing for spiky CI, and clear dangling locks with `terraform force-unlock` only after confirming no apply is actually running. Since Terraform 1.11 native S3 lockfile locking can replace the DynamoDB table.
+**Q: Walk through how state locking works on the S3 backend.**
+With `use_lockfile = true`, Terraform writes a `<key>.tflock` object beside the state with a conditional `PutObject`, and S3 answers `412 PreconditionFailed` when that object already exists. The second run then stops with "Error acquiring the state lock", or tries again for as long as `-lock-timeout` allows, so two runs cannot interleave writes and corrupt state. The holder writes a new version of the state object (bucket versioning on) and deletes the lock object at the end. A run that dies leaves the lock behind: clear it with `terraform force-unlock` only after confirming no apply is actually running. Binaries older than 1.11 use a DynamoDB item keyed `LockID = <bucket>/<key>` for the same job.
 
 **Q: What does it mean that "state is a blast-radius boundary," and how do you use that?**
 It means everything inside one state file shares a single lock, a single apply, a single destroy, and a single plan runtime, so a mistake or slow refresh affects everything in that state. You use it by splitting state along failure domains and change cadence — separate networking, data, and compute — so a bad apply or `destroy` to one layer cannot reach another, and teams can apply in parallel. The split also keeps plan times low because each refresh touches fewer resources.
@@ -440,7 +442,7 @@ Terraform stores every provider-returned attribute in state as plaintext JSON, i
 `terraform_remote_state` reads another state's outputs at plan time, so the consumer state depends on the producer state's output contract — remove or rename that output and every downstream plan breaks immediately. The looser alternative is to look up the dependency by a stable external identifier — a `data "aws_vpc"` filtered by tag, or an SSM parameter the producer publishes — so the consumer depends on a tag/parameter contract rather than reading another state. Use remote_state for tightly-controlled internal contracts and loose coupling for resilience across team boundaries.
 
 **Q: When is `-target` appropriate, and why is it dangerous as a habit?**
-`-target` is appropriate only for recovery — surgically applying one resource when a full apply is blocked or during incident response. It's dangerous as a habit because it bypasses the dependency graph, applying the targeted resource without reconciling its dependents, which leaves state inconsistent so the next full apply proposes surprising changes like resource replacement. If you must use it, immediately follow with a full `plan`/`apply` to re-converge state before walking away.
+`-target` is appropriate only for recovery — surgically applying one resource when a full apply is blocked or during incident response. It's dangerous as a habit because it applies the targeted resource and what it depends on without reconciling its dependents, which leaves state inconsistent so the next full apply proposes surprising changes like resource replacement. If you must use it, immediately follow with a full `plan`/`apply` to re-converge state before walking away.
 
 **Q: What's the difference between `terraform state rm` and `terraform destroy` for one resource?**
 `terraform state rm` removes the resource from state only, so Terraform forgets it exists but the real cloud object keeps running — useful for handing a resource to another state or stopping management. `terraform destroy -target` (or removing it from config and applying) actually deletes the cloud object. Always back up state with `terraform state pull` before `state rm`, because forgetting a resource you didn't mean to can orphan or double-create infrastructure.
@@ -455,7 +457,7 @@ Plan time on large state is dominated by refresh — Terraform calls the provide
 Run a scheduled CI job that executes `terraform plan -detailed-exitcode -refresh-only`, which returns exit code 2 when state has drifted from reality; fail the job and alert on that. This surfaces out-of-band manual changes — someone resized an instance in the console — before they collide with your next apply. Pair it with policy that blocks console changes (or alerts via CloudTrail) so drift becomes the exception, not the norm.
 
 **Q: A CI run crashed mid-apply and now every run says "Error acquiring the state lock." What do you do?**
-First confirm no apply is genuinely still running — check CI, check the DynamoDB lock item's `Who`/`Created`/`Operation` fields and the timestamp. Only once you're certain the holder is dead, run `terraform force-unlock <LOCK_ID>` to remove the stale lock. Then run a full `plan` to verify state wasn't left mid-write; if it was, recover from S3 object versioning. The lesson is to never force-unlock reflexively, because unlocking a live apply causes exactly the corruption the lock prevents.
+First confirm no apply is genuinely still running — check CI, read the `Who`, `Created`, and `Operation` fields of the `<key>.tflock` object (Terraform prints them with the error). Only once you're certain the holder is dead, run `terraform force-unlock <LOCK_ID>` to remove the stale lock. Then run a full `plan` to verify state wasn't left mid-write; if it was, recover from S3 object versioning. The lesson is to never force-unlock reflexively, because unlocking a live apply causes exactly the corruption the lock prevents.
 
 **Q: How does state recovery work if the file gets corrupted?**
 With S3 versioning enabled, every apply writes a new object version, so you recover by listing versions (`aws s3api list-object-versions`) and restoring the last-known-good version as the current object. Without versioning there is no recovery — a corrupt or deleted state means rebuilding the resource map by importing every resource by hand. This is why versioning on the state bucket is non-negotiable, and why you `terraform state pull > backup` before any surgical operation.

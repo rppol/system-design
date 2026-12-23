@@ -572,6 +572,8 @@ parca-debuginfo upload --store-address=parca.profiling.svc:7070 target/release/g
 
 **Pitfall 2: Reading CPU profiles to explain latency.** A p99 spike from 120 ms to 900 ms showed no change in the CPU flame graph. The requests waited on a connection pool, which uses no CPU. Use wall-clock or off-CPU profiles and the pool metrics. CPU profiles answer "what costs compute", not "what makes requests slow".
 
+<!-- clip camera-misses-the-waiting -->
+
 **Pitfall 3: CFS throttling looks like nothing.** A pod with `limits.cpu: 2` was throttled 40% of periods. Its CPU profile looked normal because a throttled thread is not running, so it produces no CPU samples. Check `container_cpu_cfs_throttled_periods_total` next to the profile. See [Kubernetes scheduling and autoscaling](../kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md).
 
 **Pitfall 4: A request path as a profile label.**

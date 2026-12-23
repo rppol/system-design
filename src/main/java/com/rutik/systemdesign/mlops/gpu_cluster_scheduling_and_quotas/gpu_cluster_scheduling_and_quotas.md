@@ -267,6 +267,8 @@ time      queue       N     U    B   state
 Borrowing took the cohort from 76% to 100% allocated overnight. The bill comes due at 09:30:
 whatever the evicted jobs computed since their last checkpoint is lost.
 
+<!-- clip lent-quota-comes-back-by-preemption -->
+
 ### MIG layouts on one H100 80GB
 
 ```

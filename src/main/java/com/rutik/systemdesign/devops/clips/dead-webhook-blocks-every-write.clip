@@ -1,0 +1,88 @@
+# The policy checker is down. Why can nobody deploy?
+writer devops-04
+page devops/case_studies/design_kubernetes_platform.md
+stage 3.6 4.15 100
+example 1 2 3 the versions of the app in this drawing, and the copies of the checker
+U user 0.95,1.35 blue h=42 "you"
+A server 2.2,1.35 grey h=46 "API server"
+K shield-check 3.5,1.35 blue h=36 "checker" "allowed or not?"
+K2 shield-check 3.5,2.3 blue hidden h=36 "copy 2"
+K3 shield-check 3.5,3.05 blue hidden h=36 "copy 3"
+M value 3.5,0.72 purple hidden "update"
+rt text 1.24,2.92 "rule for no answer"
+R cells 1.24,2.65 grey "refuse accept" side=62 tall=24
+D database 2.2,3.2 grey h=44 "cluster store" "app v1"
+lg text 0.53,3.8 left "blue: a request, a working checker. green: allowed, works"
+lh text 0.53,3.97 left "red: refuse. red cross: crashed. orange: not checked"
+o1 text 0.53,4.19 left ""
+o2 text 0.53,4.36 left ""
+paint R[0] red
+
+> A write goes to the API server. It asks the checker, and saves only on a yes.
+quote Guardrails must be enforced *before* an object is persisted
+send U A "v2" blue
+then send A K "ok?" blue
+then send K A "yes" green
+then send A D green
+then set D "app v2"
+
+> The checker gets an update, and the update crashes it.
+quote A platform team shipped a Kyverno upgrade that crash-looped on a new CRD.
+show M
+then move M 3.5,1.19
+then fail K
+set K "crashed"
+hide M
+
+> v2 has a bug, so you want v1 back. No answer comes, and the rule says: refuse.
+quote Because every policy had `failurePolicy: Fail`, the dead webhook rejected *every* write that a policy matched
+set D "v2, has a bug"
+send U A "v1" blue
+then send A K "ok?" blue
+then send A R "no answer" grey
+then send R A "refuse" red
+then send A U "refused" red
+then set o1 "1 checker: its crash blocks every checked write"
+expect 1 R red "refuse"
+
+> Reading still works. The API server does not ask the checker for a read.
+quote Reads and running pods go on.
+send U A "show app" blue
+then send A U "app v2" green
+
+> In an emergency you change the rule to accept. v1 goes in, but not checked.
+quote patch the webhook `failurePolicy` to `Ignore` (break-glass) to restore writes
+paint R[0] grey
+paint R[1] orange
+then send U A "v1" blue
+then send A K "ok?" blue
+then send A R "no answer" grey
+then send R A "accept" orange
+then send A D orange
+then set D "v1, not checked"
+expect 1 R orange "accept"
+
+> Better: run 3 copies of the checker, and set the rule back to refuse.
+quote the webhook is HA (3 replicas, PDB, spread across AZs)
+heal K
+name K "copy 1"
+set K ""
+show K2+K3 from K
+paint R[1] grey
+then paint R[0] red
+expect 3 K+K2+K3 blue
+
+> The next update goes to one copy first. It crashes, but another copy answers.
+quote ensure Kyverno has a PDB and runs 3 replicas across AZs
+show M
+then move M 3.5,1.19
+then fail K
+set K "crashed"
+hide M
+then send U A "v3" blue
+then send A K2 "ok?" blue
+then send K2 A "yes" green
+then send A D green
+then set D "app v3"
+then set o2 "3 checkers: 1 crashes, writes still get their check"
+expect 2 K2+K3 blue

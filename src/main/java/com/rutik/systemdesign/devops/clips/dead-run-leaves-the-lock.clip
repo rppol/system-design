@@ -1,0 +1,117 @@
+# A Terraform run dies and leaves its lock. When may you remove it?
+writer devops-02
+page devops/case_studies/cross_cutting/terraform_state_at_scale.md
+stage 3.6 3.7 100
+example 1 2 3 4 the versions of the state file in this drawing
+A gear 0.95,0.85 blue h=30 "run A" ""
+B gear 0.95,1.8 blue h=30 "run B" ""
+C gear 0.95,2.75 blue hidden h=30 "run C" ""
+bt text 3.3,0.62 "S3 bucket"
+bx cells 3.3,1.95 grey "_" side=124 tall=236
+K value 3.3,1.2 grey "no lock"
+D file-text 3.3,2.1 blue h=30 "state file" "version 1"
+X value 3.3,2.76 red hidden "work of B: lost"
+U user 0.95,0.85 purple hidden h=28 "you"
+nl text 1.38,1.33 ""
+lg text 0.53,3.42 left "gold: the lock is taken. grey: no lock. cross: dead"
+lg2 text 0.53,3.6 left "blue: works. purple: you. red: refused, lost. green: saved"
+o1 text 0.53,3.82 left ""
+o2 text 0.53,4 left ""
+dim B
+
+> Run A puts a lock object beside the state file. Now A may write.
+quote a conditional `PutObject` of a `<key>.tflock` object next to the state
+send A K "lock" blue
+then paint K gold
+set K "lock: A"
+expect 1 K gold
+
+> Run B wants the lock too. The object is there already, so B is refused.
+quote S3 returns `412 PreconditionFailed`
+show B
+then send B K "lock" blue
+then send K B "412: lock exists" red
+then paint B red
+set B "refused"
+expect 1 B red
+
+> A writes version 2 of the state and takes its lock away.
+quote apply completes, lock item deleted
+send A D green
+then set D "version 2"
+paint D green
+then send A K "unlock" blue
+then paint K grey
+set K "no lock"
+set A "done"
+expect 1 K grey
+
+> B tries again and gets the lock. Then B dies in the middle. The lock stays.
+quote process crashes mid-apply
+paint B blue
+set B ""
+dim A
+then send B K "lock" blue
+then paint K gold
+set K "lock: B"
+then fail B
+set B "dead"
+expect 1 K gold
+
+> Run C comes. Nobody works, but the old lock still refuses it.
+quote a run that crashes mid-apply can leave the lock dangling
+quote S3 returns `412 PreconditionFailed`
+show C
+then send C K "lock" blue
+then send K C "412: lock exists" red
+then paint C red
+set C "refused"
+expect 1 C red
+
+> You look at B first: it is dead. So you remove the lock by hand, and C works.
+quote only after confirming no apply is actually running
+hide A
+then show U
+then send U B "look" purple
+then send U K "force-unlock" purple
+then paint K grey
+set K "no lock"
+then paint C blue
+set C ""
+then send C K blue
+then paint K gold
+set K "lock: C"
+set o1 "B was dead: force-unlock is safe"
+expect 1 K gold
+
+> Go back. Now B is only slow. You do not look, and remove the lock: C starts too.
+quote unlocking a live apply causes exactly the corruption the lock prevents
+set o1 ""
+set nl "no look"
+heal B
+paint B blue
+set B "slow"
+paint K gold
+set K "lock: B"
+paint C red
+set C "refused"
+then send U K "force-unlock" purple
+then paint K grey
+set K "no lock"
+then paint C blue
+set C ""
+then send C K "lock" blue
+then paint K gold
+set K "lock: C"
+expect 1 B blue
+
+> Both write now. The last write wins, so the file loses the work of B.
+quote let two people grab it at once
+send B D green
+then set D "version 3, by B"
+then send C D green
+then set D "version 4, by C"
+then show X
+set o1 "B was dead: force-unlock is safe"
+set o2 "B was alive: force-unlock loses the work of B"
+expect 1 X red

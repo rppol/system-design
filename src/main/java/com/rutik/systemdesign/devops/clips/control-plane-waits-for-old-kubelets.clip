@@ -1,0 +1,62 @@
+# The control plane cannot step to 1.38. What holds it back?
+writer devops-03
+page devops/case_studies/design_kubernetes_fleet_upgrade_program.md
+stage 3.6 3.12 100
+C gear 1.1,0.96 blue h=30 "control plane" ""
+V cells 2.3,1.72 grey "1.34 1.35 1.36 1.37 1.38" side=56 tall=28
+N server 1.1,2.2 purple h=30 "nodes" ""
+g bar 2.4,2.82 orange w=150 0 "gap" "0 of 3"
+lg text 0.62,3.12 left "green: node versions that the control plane accepts"
+o1 text 0.62,3.4 left ""
+example 0 1 2 3 1.35 1.36 the gap that the drawing counts, and the versions between 1.34 and 1.37
+
+> The control plane runs the cluster. It accepts nodes up to 3 versions older.
+quote kubelet and kube-proxy never newer and at most three minors older
+paint V[0] green
+expect 1 V green
+
+> It climbs one version at a time. The nodes stay at 1.34, so the gap grows.
+quote the API server never skips a minor
+quote Ten EKS clusters still on 1.34 jump to a 1.37 control plane, which is exactly the three-minor limit
+move C 1.7,0.96
+then paint V[1] green
+fill g 1/3
+set g "1 of 3"
+then move C 2.3,0.96
+then paint V[2] green
+fill g 2/3
+set g "2 of 3"
+then move C 2.9,0.96
+then paint V[3] green
+fill g 1
+set g "3 of 3"
+expect 4 V green
+
+> At 1.38 the gap would be 4. That is too much, so this step is refused.
+quote The orchestrator refuses any step that would break the skew policy
+quote the next control-plane step is blocked until those nodes move
+math 38 - 34 = 4
+send C V[4] red lost
+then paint V[4] red
+set g "3 of 3, full"
+paint g red
+set o1 "refused: move the nodes first"
+
+> The nodes may skip versions. They jump from 1.34 to 1.37 in one move.
+quote jumps its nodes once
+move N 2.9,2.2
+then fill g 0
+set o1 ""
+set g "0 of 3"
+paint g orange
+paint V[4] grey
+
+> With the nodes moved, the control plane can step to 1.38.
+quote When 1.38 arrives their control plane cannot step until the nodes move
+move C 3.5,0.96
+then paint V[4] green
+paint V[0] grey
+fill g 1/3
+set g "1 of 3"
+set o1 "nodes first, then the next step"
+expect 4 V green

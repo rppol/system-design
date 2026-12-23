@@ -187,8 +187,8 @@ sequenceDiagram
 
     A->>L: terraform apply, PutObject If-None-Match
     L-->>A: lock acquired
-    B->>L: terraform apply, request lock
-    L-->>B: lock held, wait
+    B->>L: terraform apply -lock-timeout=5m, request lock
+    L-->>B: lock held, try again
     A->>C: mutate AWS, write tfstate
     C-->>A: state written
     A->>L: release lock
@@ -197,7 +197,9 @@ sequenceDiagram
     Note over A,B: without the lock, concurrent writes<br/>would corrupt the single state file
 ```
 
-*Engineer B's `apply` blocks on the `.tflock` object until Engineer A releases it — S3 conditional writes make the lock acquisition atomic — so writes to the single S3 state file always serialize, the exact mechanism that prevents Pitfall 1's state corruption.*
+*Engineer B's `apply` tries the `.tflock` object again until Engineer A releases it, because of `-lock-timeout=5m`; with the default of `0s` it stops at once with a lock error. S3 conditional writes make the lock acquisition atomic, so writes to the single S3 state file always serialize, the exact mechanism that prevents Pitfall 1's state corruption.*
+
+<!-- clip dead-run-leaves-the-lock -->
 
 **Dependency graph (Terraform builds a DAG, applies in topological order)**
 
@@ -613,7 +615,7 @@ terraform {
     bucket       = "acme-tfstate-prod"
     key          = "app/terraform.tfstate"
     region       = "us-east-1"
-    use_lockfile = true    # S3 lockfile -> second apply waits, no corruption
+    use_lockfile = true    # S3 lockfile -> second apply is refused, no corruption
     encrypt      = true
   }
 }
@@ -681,7 +683,7 @@ The state file is a JSON document mapping each resource in your config (e.g., `a
 
 **Q: Why is remote state with locking necessary for teams?**
 **Short:** A remote backend with locking serializes applies so concurrent runs can't corrupt one shared state file into duplicated or orphaned resources.
-Local state can't be safely shared, and concurrent applies against one state file corrupt it — two engineers each write a partial state, producing duplicated or orphaned resources. A remote backend (S3 with `use_lockfile = true`) serializes applies via a lock: the second `apply` waits until the first releases the `.tflock` object, and everyone reads the same authoritative state. This is the single most important step to move Terraform from solo use to team use.
+Local state can't be safely shared, and concurrent applies against one state file corrupt it — two engineers each write a partial state, producing duplicated or orphaned resources. A remote backend (S3 with `use_lockfile = true`) serializes applies via a lock: while the first `apply` holds the `.tflock` object the second one stops with a lock error, or tries again for as long as `-lock-timeout` allows, and everyone reads the same authoritative state. This is the single most important step to move Terraform from solo use to team use.
 
 **Q: What's the difference between `count` and `for_each`, and which is safer?**
 **Short:** `count` indexes resources by integer, so removing one re-indexes and recreates the rest, while `for_each` keys by stable map or set keys, leaving others untouched.

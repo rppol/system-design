@@ -104,19 +104,19 @@ These multipliers cover the **stateless app tier only** — the tier you can gen
 
 For RTO < 5 min and RPO < 1s on a payments workload, **active-active or warm-standby** are the only viable tiers — pilot-light's ASG cold-start + DB-promotion blows the 5-minute budget. We choose **active-active reads + single-region writes (active-passive at the write layer)** — explained in §5.
 
-The worked example in §10 prices the primary compute + database stack at ~$12K/month; the warm-standby secondary plus cross-region replication adds ~$9.7K–$11K/month on top of it, a **~$116K–$132K/year insurance premium**. The conversation with leadership is whether a region outage costs more than that. For a $50M/day payments business, a single 4-hour outage ≈ **$8.3M of un-processed volume** ($50M ÷ 24 h × 4 h) + SLA penalties + reputational/regulatory cost. The premium pays for itself the first time it is used.
+The worked example in §10 prices the primary compute + database stack at ~$13K/month; the warm-standby secondary plus cross-region replication adds $10.4K to $11.7K/month on top of it, a **$125K to $140K/year insurance premium**. The conversation with leadership is whether a region outage costs more than that. For a $50M/day payments business, a single 4-hour outage ≈ **$8.3M of un-processed volume** ($50M ÷ 24 h × 4 h) + SLA penalties + reputational/regulatory cost. The premium pays for itself the first time it is used.
 
 ### Failover Time Budget (must sum to < 5 min)
 
 ```mermaid
 xychart-beta
-    title "Failover Time Budget - sums to ~265s vs 300s (5 min) budget"
-    x-axis ["Detection", "Orchestration", "DNS TTL", "DNS Propagation", "DB Promotion", "App Warmup", "Conn Drain"]
+    title "Failover Time Budget - sums to ~285s vs 300s (5 min) budget"
+    x-axis ["Detection", "Orchestration", "DNS TTL", "DB Promotion", "App Warmup", "Conn Drain"]
     y-axis "Seconds" 0 --> 100
-    bar [30, 15, 10, 30, 60, 90, 30]
+    bar [30, 15, 60, 60, 90, 30]
 ```
 
-This leaves ~35 s of slack. Every term above is a thing we *engineer down* in §4 — and the single biggest lever is making reads active-active so only the *writer* needs promotion.
+This leaves ~15 s of slack if every step waits for the one before it; in practice the DNS TTL runs out while the database promotes. Every term above is a thing we *engineer down* in §4 — and the single biggest lever is making reads active-active so only the *writer* needs promotion.
 
 ---
 
@@ -132,7 +132,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    R53@{ icon: "logos:aws-route53", form: "square", label: "Route 53<br/>10s / 3-fail, TTL 10s", pos: "b", h: 44 }
+    R53@{ icon: "logos:aws-route53", form: "square", label: "Route 53<br/>10s / 3-fail, TTL 60s", pos: "b", h: 44 }
 
     subgraph PRI["PRIMARY REGION us-east-1<br/>write authority"]
         ALB1([ALB / NLB])
@@ -156,7 +156,7 @@ flowchart TD
 
     R53 -->|healthy?| ALB1
     R53 -.->|healthy?| ALB2
-    SVC2 -.->|writes cross-region<br/>until failover| AUR1
+
     AUR1 -->|storage-layer redo<br/>async, p99 lag under 1s| AUR2
     DDB1 <-->|multi-active replicate| DDB2
     S31 -.->|S3 CRR| S32
@@ -169,7 +169,7 @@ flowchart TD
     class SVC2 frozen
 ```
 
-Route 53 steers healthy traffic to the primary and keeps the secondary standing by; both regions serve reads locally off their own Aurora readers, but only the primary writer accepts commits until the Failover Controller fences the lock table and promotes us-west-2.
+Route 53 sends all traffic for `api.` to the primary and sends reads on `read.` to the nearest region; both regions serve reads locally off their own Aurora readers, but only the primary writer accepts commits until the Failover Controller fences the lock table and promotes us-west-2.
 
 ### Component Inventory
 
@@ -186,8 +186,8 @@ Route 53 steers healthy traffic to the primary and keeps the secondary standing 
 
 ### Data Flow (steady state)
 
-1. Client resolves `api.payments.example.com` → Route 53 returns the healthy primary (us-east-1) ALB via latency/failover policy.
-2. App writes go to the **Aurora primary writer** in us-east-1. Reads served from the *local* reader in whichever region the request landed (active-active reads).
+1. For a write, the client resolves `api.payments.example.com` → Route 53 returns the healthy primary (us-east-1) ALB via the failover policy. For a read that can be about a second old, such as the payment history, it resolves `read.payments.example.com` → Route 53 returns the nearest healthy region via the latency policy.
+2. App writes go to the **Aurora primary writer** in us-east-1. Reads on `read.` are served from the *local* reader in whichever region the request landed (active-active reads).
 3. Aurora ships the redo stream to us-west-2 (RPO target < 1s). DynamoDB global tables replicate both directions. S3 CRR copies new objects.
 4. The failover controller continuously asserts `region_active=us-east-1` in the lock table; the secondary region's app tier refuses writes unless it holds that lock.
 
@@ -196,7 +196,7 @@ Route 53 steers healthy traffic to the primary and keeps the secondary standing 
 1. Route 53 health check on the primary ALB fails 3x → Route 53 stops returning us-east-1.
 2. The failover controller detects primary unhealthy, acquires the writer lock via a conditional DynamoDB write, triggers an **Aurora Global DB managed failover** (`failover-global-cluster --allow-data-loss`, us-west-2 secondary promoted to writer), and flips the Route 53 failover record to us-west-2.
 3. Secondary app tier sees it now holds the lock → begins accepting writes against the newly-promoted local writer.
-4. Clients re-resolve DNS (TTL 10s) and reconnect to us-west-2.
+4. Clients re-resolve DNS (TTL 60s) and reconnect to us-west-2.
 
 ---
 
@@ -339,7 +339,11 @@ def current_writer_endpoint() -> str:
 # this region is no longer the writer.
 ```
 
-**DynamoDB Global Tables** need no promotion — they are multi-active with last-writer-wins. For idempotency keys this is exactly right: a given key is owned by one customer's flow, conflicting concurrent writes to the *same* key are vanishingly rare, and LWW with cell-level timestamps is acceptable. We do **not** use Global Tables for the ledger (LWW would silently drop a financial write).
+**DynamoDB Global Tables** need no promotion — they are multi-active with last-writer-wins. For idempotency keys this is right in the steady state: all writes of one key go to one region, so conflicting concurrent writes to the *same* key are vanishingly rare, and LWW on the whole item is acceptable. We do **not** use Global Tables for the ledger (LWW would silently drop a financial write).
+
+**The race at failover.** Replication to us-west-2 typically takes a second or less, and a conditional write checks only the local copy of the item. If us-east-1 fails after it charged the card but before the key reached us-west-2, the client's retry finds no key there, and the card is charged a second time. The key table alone cannot stop this, so the app sends the same key on to the card processor with every charge. The processor stores the key outside both regions and answers a repeat with the first result. The alternative is to put the key table in multi-Region strong consistency (MRSC) mode, where a write is confirmed only after a second region has it. MRSC needs three regions (or two and a witness), adds cross-region latency to each write, and does not support TTL, so old keys need a cleanup job.
+
+<!-- clip retry-beats-the-key-across-regions -->
 
 ```hcl
 resource "aws_dynamodb_table" "idempotency" {
@@ -411,7 +415,7 @@ resource "aws_route53_record" "api_broken" {
 ```
 
 ```hcl
-# FIXED — ALIAS + health check + 10s TTL + failover routing policy
+# FIXED: ALIAS + health check + failover routing policy (Route 53 answers with the ALB's 60s TTL)
 resource "aws_route53_health_check" "primary" {
   fqdn              = aws_lb.use1.dns_name
   port              = 443
@@ -432,7 +436,7 @@ resource "aws_route53_record" "api_primary" {
   health_check_id = aws_route53_health_check.primary.id
 
   alias {
-    name                   = aws_lb.use1.dns_name           # ALIAS — no TTL caching of an IP
+    name                   = aws_lb.use1.dns_name           # ALIAS: TTL is 60s, set by the ALB
     zone_id                = aws_lb.use1.zone_id
     evaluate_target_health = true
   }
@@ -453,9 +457,26 @@ resource "aws_route53_record" "api_secondary" {
     evaluate_target_health = true
   }
 }
+
+# Reads: both regions answer, the nearest healthy one wins
+resource "aws_route53_record" "read" {
+  for_each       = { "us-east-1" = aws_lb.use1, "us-west-2" = aws_lb.usw2 }
+  zone_id        = aws_route53_zone.main.zone_id
+  name           = "read.payments.example.com"
+  type           = "A"
+  set_identifier = "read-${each.key}"
+
+  latency_routing_policy { region = each.key }
+
+  alias {
+    name                   = each.value.dns_name
+    zone_id                = each.value.zone_id
+    evaluate_target_health = true
+  }
+}
 ```
 
-ALIAS records are resolved by Route 53 itself (the IP is never cached by the client for an ALB), so the only client-side cache is the short A-record TTL where applicable. Health checks run from multiple AWS vantage points to avoid a single checker's network blip triggering a false failover. See [`../cloud_networking_and_cdn/cloud_networking_and_cdn.md`](../cloud_networking_and_cdn/cloud_networking_and_cdn.md) for anycast-vs-DNS tradeoffs (anycast — Cloudflare/Global Accelerator — removes DNS-TTL from the RTO entirely; covered in §5).
+Route 53 resolves an ALIAS record itself and returns the current IPs of the ALB. You cannot set a TTL on it: the answer carries the load balancer's own TTL of 60 seconds, so a client can hold a dead IP for up to a minute, and this is the DNS term in the §2 budget. Health checks run from multiple AWS vantage points to avoid a single checker's network blip triggering a false failover. See [`../cloud_networking_and_cdn/cloud_networking_and_cdn.md`](../cloud_networking_and_cdn/cloud_networking_and_cdn.md) for anycast-vs-DNS tradeoffs (anycast — Cloudflare/Global Accelerator — removes DNS-TTL from the RTO entirely; covered in §5).
 
 ---
 
@@ -494,11 +515,12 @@ Only the Fence to Promote transition is destructive; Decision 3 in §5 gates it 
 ```go
 // Acquire write authority via a strongly-consistent conditional write.
 // Only ONE caller can transition the writer; everyone else fails.
+// Returns the new fencing token, which is one higher than the last one.
 func acquireWriteAuthority(ctx context.Context, ddb *dynamodb.Client,
-	from, to string) error {
+	from, to string) (string, error) {
 
 	now := time.Now().Unix()
-	_, err := ddb.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+	out, err := ddb.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: aws.String("payments-writer-lock"),
 		Key: map[string]types.AttributeValue{
 			"lock_id": &types.AttributeValueMemberS{Value: "global-writer"},
@@ -508,28 +530,44 @@ func acquireWriteAuthority(ctx context.Context, ddb *dynamodb.Client,
 		ConditionExpression: aws.String(
 			"active_region = :from AND lease_renewed_at < :stale"),
 		UpdateExpression: aws.String(
-			"SET active_region = :to, fenced_token = :tok, lease_renewed_at = :now"),
+			"SET active_region = :to, lease_renewed_at = :now ADD fenced_token :one"),
+		ReturnValues: types.ReturnValueUpdatedNew,
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":from":  &types.AttributeValueMemberS{Value: from},
 			":to":    &types.AttributeValueMemberS{Value: to},
 			":stale": &types.AttributeValueMemberN{Value: fmt.Sprint(now - 30)},
 			":now":   &types.AttributeValueMemberN{Value: fmt.Sprint(now)},
-			":tok":   &types.AttributeValueMemberS{Value: uuid.NewString()},
+			":one":   &types.AttributeValueMemberN{Value: "1"},
 		},
 	})
 	var ccf *types.ConditionalCheckFailedException
 	if errors.As(err, &ccf) {
 		// Someone else is (still) the writer, or the old primary renewed its
 		// lease (it is NOT actually down). Refuse to promote — prevents split-brain.
-		return fmt.Errorf("write authority not granted: another region holds the lock")
+		return "", fmt.Errorf("write authority not granted: another region holds the lock")
 	}
-	return err
+	if err != nil {
+		return "", err
+	}
+	return out.Attributes["fenced_token"].(*types.AttributeValueMemberN).Value, nil
 }
 ```
 
 The current primary **renews its lease every 5s**; a partition where the primary is alive but unreachable from the controller will *not* trigger promotion as long as the primary keeps renewing — the fence requires `lease_renewed_at < now-30s`. This is how we reconcile "fail fast" with "never split-brain": detection is 30s on the *health check*, but promotion additionally requires the old writer to have genuinely stopped renewing.
 
-Every write the app issues carries the `fenced_token`; the database rejects writes whose token does not match the current generation, so a "zombie" primary that comes back cannot write stale data. This is a **fencing token** (the standard distributed-lock correctness primitive).
+Every write the app issues carries the `fenced_token`; the promoted database rejects writes whose token does not match the current generation, so a "zombie" writer that reaches it cannot write stale data. This is a **fencing token** (the standard distributed-lock correctness primitive). The check is one row in the ledger database, read inside each write transaction:
+
+```sql
+-- The controller, once, right after the promotion ($1 = the new token)
+UPDATE writer_epoch SET token = $1 WHERE token < $1;
+
+-- The app, first statement of every ledger transaction ($1 = the token it holds)
+SELECT 1 FROM writer_epoch WHERE token = $1 FOR SHARE;   -- no row: ROLLBACK, this writer is stale
+```
+
+The row protects the promoted cluster. It cannot protect the old cluster in us-east-1, which never sees the new token when the region is cut off, and Aurora's own block on writes there is best effort. So the app in the old region must also stop its writes by itself when it cannot renew its lease for 20s. The lock can move after 30s, so 10s remain for clock drift and for writes in flight.
+
+<!-- clip lock-pause-fencing-token -->
 
 ```mermaid
 flowchart LR
@@ -554,7 +592,7 @@ flowchart LR
     class REFUSE,REJECT lossN
 ```
 
-Two independent checks prevent split-brain: the lock only transfers if the old writer's lease has gone stale for over 30s (so a reachable-but-partitioned primary keeps authority), and every write afterward carries a fencing token so a zombie primary that wakes up mid-partition still gets its writes rejected.
+Two independent checks prevent split-brain: the lock only transfers if the old writer's lease has gone stale for over 30s (so a reachable-but-partitioned primary keeps authority), and every write to the promoted cluster carries a fencing token, so a zombie writer that reaches it gets its writes rejected. On the old cluster the token does not help: there the app must stop its own writes when it cannot renew its lease for 20s.
 
 ---
 
@@ -636,7 +674,7 @@ For the Kubernetes-side hardening of the warm standby tier (pod-disruption budge
 
 - **Alternatives:** full active-active multi-writer; pure active-passive (cold reads in standby).
 - **Rationale:** Multi-writer for a financial ledger means distributed conflict resolution on money — unacceptable. Pure active-passive wastes the standby and slows reads. We split the difference: reads served locally in both regions (cuts read latency, keeps secondary warm and proven-working), but **exactly one region holds write authority** at a time, fenced by the lock table.
-- **Consequences:** Cross-region write latency for requests that land in the secondary during steady state (mitigated by latency-based DNS keeping users near the writer). Writer promotion is the only thing on the critical RTO path.
+- **Consequences:** Two hostnames. Writes use `api.` (failover routing), so they always reach the writer region and users near us-west-2 pay the extra distance. Reads that can be about a second old use `read.` (latency routing). Writer promotion is the only thing on the critical RTO path.
 
 ### Decision 2 — Async storage-layer replication (Aurora Global DB), not synchronous
 
@@ -647,13 +685,13 @@ For the Kubernetes-side hardening of the warm standby tier (pod-disruption budge
 ### Decision 3 — Automated failover with a human-confirmed promotion gate
 
 - **Alternatives:** fully automatic promotion; fully manual.
-- **Rationale:** Fully automatic risks promoting on a false positive (a transient network partition) and causing an unnecessary failover + the failback cost. Fully manual blows the 5-min RTO waiting for a human to wake up. We automate detection, fencing, DNS, and *read* failover instantly, and gate only the **destructive writer-promotion** behind either (a) auto-promote at 45s of sustained failure, or (b) a one-click on-call confirmation — whichever fires first. The fence guarantees correctness either way, and the 45s ceiling is the Detection + Orchestration slice of the §2 budget, so the gate consumes no slack.
+- **Rationale:** Fully automatic risks promoting on a false positive (a transient network partition) and causing an unnecessary failover + the failback cost. Fully manual blows the 5-min RTO waiting for a human to wake up. We automate detection, fencing, DNS, and *read* failover instantly, and gate only the **destructive writer-promotion** behind either (a) auto-promote at 45s of sustained failure, or (b) a one-click on-call confirmation — whichever fires first. The lock, the fencing token, and the old writer's own stop at 20s protect the ledger either way, and the 45s ceiling is the Detection + Orchestration slice of the §2 budget, so the gate consumes no slack.
 - **Consequences:** Up to 45s of deliberate delay before the irreversible step (the human path can only make it *faster*, never slower); near-zero risk of an avoidable split-brain. Note that 45s is also the point at which the fence's 30s lease-staleness condition is comfortably satisfied — the two thresholds are deliberately compatible.
 
 ### Decision 4 — DNS-based failover, with Global Accelerator as an evolution path
 
 - **Alternatives:** AWS Global Accelerator / anycast (steers at the network edge, no DNS TTL); pure DNS.
-- **Rationale:** DNS failover is simple, cheap, and well-understood; the 10s TTL + 30s propagation is within budget. Global Accelerator removes DNS caching from the RTO entirely (sub-30s edge re-steer) at higher cost — we keep it as the documented upgrade if RTO must drop below 3 min.
+- **Rationale:** DNS failover is simple, cheap, and well-understood; the 60s TTL of an ALB alias is within budget. Global Accelerator removes DNS caching from the RTO entirely (sub-30s edge re-steer) at higher cost — we keep it as the documented upgrade if RTO must drop below 3 min.
 - **Consequences:** A long-tail of clients with broken DNS caching (ignoring TTL) may stick to the dead region for minutes — Global Accelerator eliminates that class of client.
 
 ### Decision 5 — Warm standby app tier (~30%), not pilot-light
@@ -665,7 +703,7 @@ For the Kubernetes-side hardening of the warm standby tier (pod-disruption budge
 ### Decision 6 — Fencing tokens, not just a lock, for split-brain
 
 - **Alternatives:** rely on the lock alone; rely on STONITH/network isolation.
-- **Rationale:** A lock alone does not stop a *zombie* old-primary that was paused (GC, VM freeze) and resumes thinking it still holds the lock. Monotonic fencing tokens stamped on every write let the database reject stale-generation writes. This is the textbook fix for the "process pause" failure mode.
+- **Rationale:** A lock alone does not stop a *zombie* old-primary that was paused (GC, VM freeze) and resumes thinking it still holds the lock. Monotonic fencing tokens stamped on every write let the promoted database reject stale-generation writes. This is the textbook fix for the "process pause" failure mode. The old cluster never sees the new token during a partition, so there the writer stops by itself when its lease runs out.
 - **Consequences:** Every write path must carry and validate the token; small added complexity for a hard correctness guarantee.
 
 ### DR Tier Comparison Table
@@ -702,7 +740,7 @@ Our build is **warm-standby app + active-active reads + active-passive single-wr
 
 **Netflix — active-active across 3 AWS regions + Chaos Kong.** Netflix runs its control plane active-active across us-east-1, us-west-2, and eu-west-1, with Zuul/Eureka steering traffic and Cassandra replicating eventually-consistent data multi-region. They built **Chaos Kong** to evacuate an *entire region* on a schedule and prove the other regions absorb the load — they discovered (and fixed) that regional failover only works if you continuously exercise it. Their published target is to evacuate a region in well under an hour with no member-facing impact; the key lesson is that active-active is only real if you regularly *use* it.
 
-**Stripe — cell-based, multi-region with strict idempotency.** Stripe's API is built around idempotency keys (exactly our DynamoDB pattern) so that retries across a failover never double-charge. Their infrastructure isolates failure domains into cells and replicates state such that a zonal/regional event degrades rather than drops payment processing. The idempotency-key-as-first-class-citizen design is what makes safe client retries during a cutover possible — without it, a region failover causes duplicate charges.
+**Stripe — cell-based, multi-region with strict idempotency.** Stripe's API is built around idempotency keys, so a client can send a request again without a second charge. Their infrastructure isolates failure domains into cells and replicates state such that a zonal/regional event degrades rather than drops payment processing. The idempotency-key-as-first-class-citizen design is what makes safe client retries during a cutover possible — without it, a region failover causes duplicate charges.
 
 **Shopify — pods and regional resiliency for Black Friday scale.** Shopify shards merchants into "pods" (self-contained units of MySQL + app) and can move a pod's traffic between regions. During BFCM 2025 they processed **$14.6B** of GMV across the weekend, peaking at $5.1M/minute, and rely on the ability to drain a region/datacenter. Their published work on database resiliency emphasizes load-shedding and the ability to fail a pod over without taking down unrelated merchants — DR at the *shard* granularity rather than all-or-nothing.
 
@@ -720,11 +758,11 @@ Our build is **warm-standby app + active-active reads + active-passive single-wr
 | Typical cross-region lag | < 1s | ~1s | ms–s (consistency-dependent) | strongly consistent (no "lag") | seconds–minutes |
 | Writer model | Single writer + promotable secondary | Multi-writer (LWW) | Multi-region writes | Single logical writer, global txns | Single primary + replicas |
 | Failover | Switchover (RPO 0) or managed failover (~1 min) | Automatic (no promotion) | Automatic | Automatic (managed) | Manual / Patroni / pg_auto_failover |
-| RPO on region loss | ~lag (sub-second) | ~lag | tunable | 0 | lag (often larger) |
+| RPO on region loss | ~lag (sub-second) | ~lag; 0 in MRSC mode | tunable | 0 | lag (often larger) |
 | Operational burden | Low (managed) | Lowest (managed) | Low (managed) | Low (managed) | **High** (you own failover) |
 | Best for | Financial ledger (our pick) | Idempotency/session KV | Globally-distributed apps | Strong-global SQL | Full control / cost / portability |
 
-Aurora Global DB is chosen for the ledger because it gives managed, low-lag, single-writer semantics without us building promotion logic. Spanner is the only option offering true RPO-0 global writes, but it locks you to GCP and pays a global-commit latency tax. Self-managed Postgres is the most portable and cheapest but moves the entire failover-correctness burden onto your team — for payments, that is rarely worth it.
+Aurora Global DB is chosen for the ledger because it gives managed, low-lag, single-writer semantics without us building promotion logic. Spanner is the SQL option here with RPO-0 global writes, but it locks you to GCP and pays a global-commit latency tax. DynamoDB global tables in MRSC mode also reach RPO 0 for acknowledged writes, but MRSC has no multi-item transactions, which a ledger needs. Self-managed Postgres is the most portable and cheapest but moves the entire failover-correctness burden onto your team — for payments, that is rarely worth it.
 
 ---
 
@@ -740,7 +778,8 @@ DR that is never exercised is DR that does not work. We run a **monthly automate
 set -euo pipefail
 
 RTO_BUDGET=300   # seconds (5 min)
-RPO_BUDGET=1     # second
+RPO_BUDGET=1000  # milliseconds
+DETECTION=30     # seconds of health-check detection, which a drill skips
 
 # 1. Record a sentinel write + its commit LSN in the PRIMARY
 SENTINEL="gameday-$(date +%s)"
@@ -755,17 +794,24 @@ aws stepfunctions start-execution --state-machine-arn "$FAILOVER_SM" \
 # 3. Poll until the secondary serves writes (RTO clock)
 until curl -fsS "https://api.payments.example.com/healthz?require_writer=usw2" >/dev/null 2>&1; do
   sleep 2
-  NOW=$(date +%s); ELAPSED=$((NOW-START))
+  NOW=$(date +%s); ELAPSED=$((NOW-START+DETECTION))
   if (( ELAPSED > RTO_BUDGET )); then echo "FAIL: RTO ${ELAPSED}s > ${RTO_BUDGET}s"; exit 1; fi
 done
-RTO_ACTUAL=$(( $(date +%s) - START ))
+RTO_ACTUAL=$(( $(date +%s) - START + DETECTION ))
 
-# 4. Verify the sentinel made it across (RPO check)
+# 4. The drill is a switchover, which drains the redo first, so the sentinel must be there.
+#    It proves that the switchover lost nothing. It does not measure the RPO.
 FOUND=$(psql "$SECONDARY_DSN" -tAc \
   "SELECT count(*) FROM drill_sentinel WHERE token='$SENTINEL';")
-[[ "$FOUND" == "1" ]] || { echo "FAIL: RPO breach — sentinel lost"; exit 1; }
+[[ "$FOUND" == "1" ]] || { echo "FAIL: sentinel lost in a switchover"; exit 1; }
 
-echo "PASS: measured RTO=${RTO_ACTUAL}s (budget ${RTO_BUDGET}s), RPO sentinel present"
+# 5. RPO check: the worst lag of the month is what an unplanned failover would have lost
+RPO_ACTUAL=$(curl -fsSG "$PROM_URL/api/v1/query" \
+  --data-urlencode 'query=max_over_time(aws_rds_aurora_global_db_rpo_lag_maximum[30d])' \
+  | jq -r '.data.result[0].value[1]')
+(( ${RPO_ACTUAL%.*} <= RPO_BUDGET )) || { echo "FAIL: RPO lag ${RPO_ACTUAL}ms"; exit 1; }
+
+echo "PASS: RTO=${RTO_ACTUAL}s (budget ${RTO_BUDGET}s), worst RPO lag=${RPO_ACTUAL}ms"
 # Pipeline gate: a regression here BLOCKS the next production deploy.
 ```
 
@@ -812,7 +858,7 @@ Resolution: confirm writes succeeding in us-west-2, replication-lag metric reset
 **Runbook 2 — Split-Brain Suspected (both regions claim writer).**
 Symptom: writes succeeding in *both* regions; duplicate ledger entries; fencing-token mismatch alarms.
 Diagnosis: read the lock table — there must be exactly one `active_region` with a current `fenced_token`. If two app tiers have different tokens, the older-token region is the zombie.
-Mitigation: immediately revoke the stale generation — the DB rejects writes carrying the old `fenced_token`; scale the zombie region's writers to 0.
+Mitigation: the promoted cluster rejects writes carrying the old `fenced_token`, the old cluster does not, so scale the zombie region's writers to 0 first.
 Resolution: reconcile any writes that slipped through using the fencing-token timeline; the token ordering tells you which writes are authoritative. Root-cause the dual-promotion (usually a VM pause + an over-eager auto-promote).
 
 **Runbook 3 — Replication Lag Spike (RPO at risk).**
@@ -833,7 +879,7 @@ Resolution: promote us-east-1 back to writer with `switchover-global-cluster` (R
 
 **1. The DR region was never tested — and the KMS key was single-region.** A fintech declared DR "done" with replicated S3 and Aurora, but the envelope-encryption KMS key was a *single-region* key in us-east-1. During an actual us-east-1 event, the replicated, encrypted S3 objects in us-west-2 were undecryptable. They were "up" but could not read 100% of customer documents for **3.5 hours** until a key-policy workaround was hacked together. Lesson: encrypt cross-region data with **multi-Region KMS keys** and test a real decrypt in the DR region.
 
-**2. 1-hour DNS TTL turned a 90-second failover into a 55-minute outage.** A SaaS provider's Aurora failed over in 90s, but their A-record TTL was 3600s with aggressive client-side resolver caching. Roughly 40% of traffic kept hitting the dead region for ~55 minutes. Estimated impact: **~$420K** in failed transactions over the window. Fix: ALIAS records + 10s TTL + Route 53 health-check failover (our §4.2 FIX).
+**2. 1-hour DNS TTL turned a 90-second failover into a 55-minute outage.** A SaaS provider's Aurora failed over in 90s, but their A-record TTL was 3600s with aggressive client-side resolver caching. Roughly 40% of traffic kept hitting the dead region for ~55 minutes. Estimated impact: **~$420K** in failed transactions over the window. Fix: ALIAS records (60s TTL) + Route 53 health-check failover (our §4.2 FIX).
 
 **3. AWS us-east-1 Oct 2025 — single-region shops down for most of a day.** A latent race condition in DynamoDB's automated DNS management emptied the DNS record for the regional DynamoDB endpoint at 11:48 PM PDT on Oct 19, 2025. DynamoDB itself recovered by 2:40 AM, but the dependency cascade did not: EC2 instance launches, then Network Load Balancer health checks (5:30 AM–2:09 PM), then everything sitting on top of them — Lambda, ECS, Connect, and 100+ services — with full recovery only at 2:20 PM PDT on Oct 20. Companies with us-east-1-only deployments were down across the whole window; one insurance-industry estimate put insured losses alone at up to **$581M**. The teams that failed over cleanly were the ones who had *practiced* it — paper DR plans largely failed because untested automation broke on first real use. (See cross-region network-path considerations in [`cross_cutting/multi_cluster_networking.md`](cross_cutting/multi_cluster_networking.md).)
 
@@ -879,7 +925,7 @@ Primary fleet: payments-svc on **24 × m6i.2xlarge** (8 vCPU/32 GB) EKS nodes, A
 | Cross-region transfer | — | ~**$3,470/mo** (from §2) | Aurora + DynamoDB + S3 CRR |
 | DynamoDB Global Table | on-demand | billed as replicated write request units (rWRU) in each replica region | idempotency/sessions |
 
-Rough monthly DR overhead of the *secondary* + replication ≈ **$2,240 + $4,200 + $3,470 + warm-pool/DDB ≈ $10,400–$11,700/mo** on top of a ~$13K/mo primary stack ($6,720 app + $5,250 Aurora) — i.e. the all-in DR premium is **~0.8–0.9x** the primary for warm-standby (vs ~1.0x premium, 2.0x total, for full active-active). Note this is *higher* than the ~1.3x app-tier multiplier in §2, and the two are not in conflict: the app tier really does run at 0.33x ($2,240 / $6,720), but the Aurora secondary has to sit at the writer's instance class to stay promotion-ready (0.67x) and cross-region transfer is a line item with no single-region equivalent. Annualized ≈ **$116K–$132K/year**, against a 4-hour-outage exposure of **~$8.3M**. The insurance ratio is ~65:1 in favor of paying for DR.
+Rough monthly DR overhead of the *secondary* + replication ≈ **$2,240 + $4,200 + $3,470 + warm-pool/DDB ≈ $10,400–$11,700/mo** on top of a ~$13K/mo primary stack ($6,720 app + $6,300 Aurora) — i.e. the all-in DR premium is **~0.8–0.9x** the primary for warm-standby (vs ~1.0x premium, 2.0x total, for full active-active). Note this is *higher* than the ~1.3x app-tier multiplier in §2, and the two are not in conflict: the app tier really does run at 0.33x ($2,240 / $6,720), but the Aurora secondary has to sit at the writer's instance class to stay promotion-ready (0.67x) and cross-region transfer is a line item with no single-region equivalent. Annualized ≈ **$125K to $140K/year**, against a 4-hour-outage exposure of **~$8.3M**. The insurance ratio is ~60:1 in favor of paying for DR.
 
 Sizing rule of thumb: the secondary's Aurora readers must equal the primary writer's instance class (so promotion doesn't degrade), and the warm app tier must be able to reach 100% within the warmup portion of the RTO budget (90s here) — which means pre-pulled images and an EC2 warm pool, not a cold ASG. Kubernetes-side specifics in [`cross_cutting/kubernetes_production_hardening.md`](cross_cutting/kubernetes_production_hardening.md).
 
@@ -888,22 +934,22 @@ Sizing rule of thumb: the secondary's Aurora readers must equal the primary writ
 ## 11. Interview Discussion Points
 
 **Q1: What is the difference between RTO and RPO, and which is harder for a payments system?**
-RTO is how long until service is restored after a disaster; RPO is how much data you can afford to lose, measured as replication lag at the failure instant. For payments, RPO is harder because losing even one second of ledger writes means money moved without a record — you cannot reconcile what you never replicated. RTO is bounded by engineering (faster health checks, lower DNS TTL, warm standby); RPO is bounded by physics (cross-region latency vs synchronous commit cost). The practical answer is async replication tuned so p99 lag < your RPO target, plus idempotency so retries during the gap don't compound the loss.
+RTO is how long until service is restored after a disaster; RPO is how much data you can afford to lose, measured as replication lag at the failure instant. For payments, RPO is harder because losing even one second of ledger writes means money moved without a record — you cannot reconcile what you never replicated. RTO is bounded by engineering (faster health checks, a short DNS TTL, warm standby); RPO is bounded by physics (cross-region latency vs synchronous commit cost). The practical answer is async replication tuned so p99 lag < your RPO target, plus idempotency so retries during the gap don't compound the loss.
 
 **Q2: Active-active vs active-passive — when would you choose each?**
 Active-passive (warm standby) is right when a single writer simplifies correctness — financial ledgers, anything where conflicting concurrent writes are unacceptable. Active-active is right for read-heavy or conflict-tolerant workloads (content, sessions, analytics) where you want zero-RTO and can resolve conflicts. The nuanced production answer is hybrid: active-active for *reads* (latency + keeps standby proven) but single-writer for the *ledger*. Pure active-active multi-writer on money requires distributed conflict resolution that almost no payments team should build.
 
 **Q3: How do you prevent split-brain during a network partition?**
-Two layers: a single-writer lock (strongly-consistent conditional write naming the active region) and a fencing token (a monotonic generation number stamped on every write that the database validates). The lock prevents two regions from *deciding* to be writer; the fencing token prevents a paused "zombie" old-writer from succeeding when it resumes, because its token is stale and the DB rejects it. Crucially, promotion also requires the old writer to have stopped renewing its lease (e.g., > 30s) — so a reachable-but-partitioned primary keeps authority and we never split. A lock alone is insufficient; the fencing token is the part juniors miss.
+Two layers: a single-writer lock (strongly-consistent conditional write naming the active region) and a fencing token (a monotonic generation number stamped on every write that the database validates). The lock prevents two regions from *deciding* to be writer; the fencing token prevents a paused "zombie" old-writer from succeeding when it resumes, because its token is stale and the DB rejects it. This works on the promoted cluster only; on the old cluster the writer must stop by itself when its lease runs out. Crucially, promotion also requires the old writer to have stopped renewing its lease (e.g., > 30s) — so a reachable-but-partitioned primary keeps authority and we never split. A lock alone is insufficient; the fencing token is the part juniors miss.
 
 **Q4: Walk me through your 5-minute RTO budget.**
-~30s health-check detection (3 failures × 10s), ~15s orchestration/fencing, ~10s DNS TTL + ~30s resolver propagation, ~60s Aurora managed writer promotion, ~90s warm-standby app warmup, ~30s client reconnect/backoff — ~4m25s with ~35s slack. The biggest levers are making reads active-active (so only the writer is on the critical path), keeping the standby warm (so warmup is 90s not 5 min), and short DNS TTL with ALIAS records. If we needed sub-3-min, we'd move to Global Accelerator to remove DNS from the path.
+~30s health-check detection (3 failures × 10s), ~15s orchestration/fencing, ~60s DNS TTL (fixed for an ALB alias), ~60s Aurora managed writer promotion, ~90s warm-standby app warmup, ~30s client reconnect/backoff: ~4m45s with ~15s slack if nothing overlaps. The biggest levers are making reads active-active (so only the writer is on the critical path) and keeping the standby warm (so warmup is 90s not 5 min). If we needed sub-3-min, we'd move to Global Accelerator to remove DNS from the path.
 
 **Q5: Why async replication instead of synchronous for RPO < 1s?**
 Synchronous cross-region commit adds the full ~60–70 ms RTT to every write; at 20K writes/s that destroys throughput and tail latency, and any network blip stalls all commits — it trades availability for RPO 0. Async storage-layer replication (Aurora Global DB) keeps p99 lag under 1s, which *meets* RPO < 1s without the latency tax. We accept losing up to ~1s of in-flight redo on a hard, unplanned region loss (`failover-global-cluster --allow-data-loss`); for a planned switchover we get RPO 0 anyway. Synchronous only makes sense within a metro (RTT < 2ms), which is the bank two-tier pattern.
 
 **Q6: How does DNS failover actually work, and what are its limits?**
-Route 53 runs health checks (HTTPS GET /healthz, 10s interval, 3-failure threshold) from multiple vantage points; on failure it stops returning the unhealthy region's ALIAS record and serves the secondary per the failover routing policy. Limits: client/resolver DNS caching can ignore your TTL, so a long tail of traffic sticks to the dead region for minutes; ALIAS records (resolved by Route 53, not cached as a raw IP) and a 10s TTL minimize this. To remove DNS from the RTO entirely you use anycast / Global Accelerator, which re-steers at the network edge in seconds regardless of client caching.
+Route 53 runs health checks (HTTPS GET /healthz, 10s interval, 3-failure threshold) from multiple vantage points; on failure it stops returning the unhealthy region's ALIAS record and serves the secondary per the failover routing policy. Limits: client/resolver DNS caching can ignore your TTL, so a long tail of traffic sticks to the dead region for minutes; an ALIAS record to an ALB carries a fixed 60s TTL, so a client that follows the TTL moves within about a minute. To remove DNS from the RTO entirely you use anycast / Global Accelerator, which re-steers at the network edge in seconds regardless of client caching.
 
 **Q7: What's the worst DR mistake you've seen, and how do you avoid it?**
 DR that exists only on paper — replicated data, a diagram, and automation no one has ever run. It fails on first real use: a single-region KMS key makes encrypted data unreadable in the DR region, ECR has no replicated images so the standby cold-starts past RTO, or the failover Lambda has a permissions bug. The avoidance is monthly automated game-days that *measure* actual RTO/RPO and gate releases on regression. If your DR isn't exercised on a schedule, assume it's broken.
@@ -915,7 +961,7 @@ Replicate everything out-of-band the app needs to function: secrets (Secrets Man
 Plot your business's RTO/RPO requirement against cost tolerance. Backup/restore (~1.0x cost, hours RTO) for non-critical; pilot light (~1.1x, 10–30 min) for important-but-tolerant; warm standby (~1.3x, 1–10 min) for critical; active-active (~2x+, seconds) for the highest tier. For payments at RTO < 5 min / RPO < 1s, pilot light's cold start disqualifies it, so warm standby is the floor. The decision is fundamentally: does a region-outage cost more than the standby premium? For a $50M/day business, yes — overwhelmingly.
 
 **Q10: Why automate failover but gate the writer promotion behind confirmation?**
-Detection, fencing, DNS, and read failover are safe to fully automate — they're reversible and have no correctness risk. Writer promotion is destructive and irreversible-ish (it changes who owns the money ledger), and a false positive (transient partition) would cause an unnecessary failover plus a costly failback. So we auto-promote at 45s of sustained, multi-signal failure *or* on one-click on-call confirmation, whichever fires first, with the fencing token guaranteeing correctness either way — and 45s is the detection + orchestration slice of the RTO budget, so the gate does not eat into it. This balances "don't wait for a human" against "don't promote on a network blip."
+Detection, fencing, DNS, and read failover are safe to fully automate — they're reversible and have no correctness risk. Writer promotion is destructive and irreversible-ish (it changes who owns the money ledger), and a false positive (transient partition) would cause an unnecessary failover plus a costly failback. So we auto-promote at 45s of sustained, multi-signal failure *or* on one-click on-call confirmation, whichever fires first, with the lock, the fencing token, and the old writer's own stop protecting the ledger either way — and 45s is the detection + orchestration slice of the RTO budget, so the gate does not eat into it. This balances "don't wait for a human" against "don't promote on a network blip."
 
 **Q11: How do you do a safe failback after the primary recovers?**
 Failback is a scheduled, graceful operation, never an emergency reflex. First confirm the original primary has fully recovered and rejoined the global cluster as a secondary with replication caught up (lag ≈ 0). Then, during low traffic, re-fence write authority (from=secondary, to=primary), perform a *switchover* (`switchover-global-cluster`, RPO 0 — it requires every cluster in the global database to be reachable, which failback satisfies by definition), flip Route 53 + the SSM active-region flag, verify writes succeed, and only then scale the other region back to warm-standby footprint. The classic mistake is failing back at peak before replication caught up, causing a second outage.

@@ -1,0 +1,76 @@
+# A cluster inside a cluster: where do its pods really run?
+writer devops-04
+page devops/case_studies/design_multi_tenant_platform.md
+stage 3.6 3.85 100
+example 2 8 the CPU of the new pod, and of the pods that this team already runs
+math 8 + 2 = 10
+U users 0.78,1.02 purple h=30 "fraud" "team"
+V cells 2.55,1 grey "_" side=236 tall=76
+vt text 2.55,0.76 "virtual cluster of fraud"
+R value 1.85,1.13 purple hidden "new type"
+P value 3.05,1.13 blue hidden "pod"
+S gear 0.78,2.02 grey h=30 "syncer"
+H cells 2.55,1.95 grey "_" side=236 tall=70
+ht text 2.55,1.73 "fraud's space in the real cluster"
+q bar 2.05,2.06 blue w=40 8/32 "quota" "8 of 32 CPU"
+nt text 0.53,2.75 left "one node"
+N cells 2.55,2.75 grey "_ _ _" side=76 tall=42
+A value 1.77,2.75 grey "search"
+B value 2.55,2.75 grey "pay"
+K cells 2.55,3.12 grey "kernel" side=236 tall=22
+C value 3.05,1.13 blue hidden "copy"
+M value 3.33,2.75 green hidden "runs"
+lg text 0.53,3.4 left "purple: only fraud sees it. blue: starts. green: fits, runs"
+lh text 0.53,3.57 left "orange: shared with other teams"
+o1 text 0.53,3.79 left ""
+o2 text 0.53,3.97 left ""
+
+> A team has its own virtual cluster. It adds a new object type only there.
+quote the tenant gets their own API server
+quote installs their own CRDs
+show R from U
+paint V[0] purple
+expect 1 R purple
+
+> The team creates a pod. In the virtual cluster it is only an entry in a list.
+quote syncer projects the subset of objects that need real infrastructure (pods, services)
+show P from U
+expect 1 P blue
+
+> The syncer sees the entry and writes a copy into the real cluster.
+quote The syncer translates their `Pod` objects down to real pods in the `vc-fraud-ml` host namespace
+paint S blue
+show C from P
+then move C 1.17,1.95
+then move C 3.43,2.06
+expect 1 C blue
+
+> There the copy meets the same quota as every team. 8 + 2 is below 32: it fits.
+quote is *itself* wrapped in the same `ResourceQuota`/`LimitRange`/`NetworkPolicy` bundle
+quote requests.cpu: "32"
+paint S grey
+fill q 10/32
+count q 8..10 "# of 32 CPU"
+then paint H[0] green
+expect 1 C blue
+
+> The copy goes to a real node, next to the pods of other teams. Now it runs.
+quote the syncer still schedules real pods onto real, shared host nodes
+paint H[0] grey
+move C N[2]
+then paint C green
+then show M
+then move M 1.17,1.95
+then move M P
+then hide M
+paint P green
+expect 2 C+P green
+
+> The API server is its own. The kernel of the node is shared by all three teams.
+quote running the same host kernel
+quote **A vCluster is a namespace tenant from the host's point of view, with a control plane running inside it**
+paint N[0..2] orange
+then paint K[0] orange
+then set o1 "own: the API server and the object types"
+then set o2 "shared: the node and its kernel"
+expect 1 C green

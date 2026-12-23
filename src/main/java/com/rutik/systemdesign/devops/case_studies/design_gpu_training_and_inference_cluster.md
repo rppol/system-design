@@ -85,6 +85,7 @@ Concrete numbers for a mid-sized platform: 12 teams, one 70B-class model in cont
 
 ```
 Pretraining run:     512 GPUs x 24 h/day x 14 days = 172,032 GPU-hours
+                     (70B model, about 0.58T tokens at the 40% MFU of §10)
 Fine-tuning:         ~40 jobs/week x 8 GPUs x 6 h  = 1,920 GPU-hours/week
 Experimentation:     ~200 jobs/week x 1-2 GPUs x 1 h ~ 300 GPU-hours/week
 
@@ -99,7 +100,9 @@ At 8 GPUs per `p5.48xlarge` (H100) or `p6-b200.48xlarge` (B200), 512 GPUs is **6
 Per-instance EFA:      up to 3,200 Gbps on p5/p5en/p6-b200 = 400 GB/s
 NVLink per GPU:        H100  900 GB/s bidirectional
                        B200  1.8 TB/s bidirectional
-Ratio, intra-node : inter-node   roughly 2:1 on H100, 4.5:1 on B200
+Per GPU, one direction:  EFA    400 GB/s / 8 GPUs = 50 GB/s
+                         NVLink 450 GB/s on H100, 900 GB/s on B200
+Ratio, intra-node : inter-node   9:1 on H100, 18:1 on B200
 
 => An all-reduce that stays inside one node is dramatically cheaper than
    one that crosses the fabric, and the gap widened with Blackwell.
@@ -236,7 +239,7 @@ flowchart LR
 |---|---|---|---|---|
 | **Training** | Capacity Blocks or committed capacity | whole GPUs, EFA enabled | consolidation disabled; drain respects the gang | the pretraining run and large fine-tunes |
 | **Serving** | on-demand, always-on floor | MIG for small models, whole GPUs for LLMs | PDB-protected, no spot, slow consolidation | production inference |
-| **Burst** | spot | whole GPUs | aggressive consolidation; workloads must checkpoint | experimentation, short fine-tunes, batch scoring |
+| **Burst** | spot | whole GPUs | empty nodes go after 2 minutes; workloads must checkpoint | experimentation, short fine-tunes, batch scoring |
 
 Sharing one pool between training and serving fails for four independent reasons, any one of which is sufficient: a spot reclaim aimed at a training worker kills a serving pod; Karpenter consolidation churns nodes under latency-sensitive endpoints; one disruption budget cannot satisfy both gang semantics and PDBs; and a training job's memory pressure changes the serving pod's p99 on a shared card. Kueue's cohort borrowing recovers most of the bin-packing efficiency the split costs, which is why the split is affordable.
 
@@ -250,9 +253,9 @@ Multi-region is deliberately asymmetric: **inference is multi-region, training i
 
 ### 4.1 Device allocation: DRA instead of integer counting
 
-The old model — `resources: limits: {nvidia.com/gpu: 1}` — treats a GPU as a fungible integer. It cannot express "an 80 GB card with NVLink to its three siblings", it cannot express a shared partition, and it cannot express a driver-specific configuration. On a fleet with H100, H200 and B200 nodes, integer counting silently gives a job whichever card the scheduler found first.
+The old model — `resources: limits: {nvidia.com/gpu: 1}` — treats a GPU as a fungible integer. It cannot express "four cards of the same model with at least 80 GB each", it cannot express a shared partition, and it cannot express a driver-specific configuration. On a fleet with H100, H200 and B200 nodes, integer counting silently gives a job whichever card the scheduler found first.
 
-**DRA is GA in Kubernetes 1.34** and its gate is **locked on in 1.35**. The four objects, and what each is for, are covered in depth in [`../kubernetes_scheduling_and_autoscaling/device_scheduling_and_dra.md`](../kubernetes_scheduling_and_autoscaling/device_scheduling_and_dra.md); here is what a training job actually asks for.
+**DRA is GA in Kubernetes 1.34** and its gate is **locked on in 1.35**. The four objects, and what each is for, are covered in depth in [`../kubernetes_scheduling_and_autoscaling/device_scheduling_and_dra.md`](../kubernetes_scheduling_and_autoscaling/device_scheduling_and_dra.md); here is what an 8-GPU fine-tune on the mixed fleet asks for.
 
 ```yaml
 # DeviceClass: the admin describes what counts as "a training GPU" here.
@@ -265,16 +268,16 @@ spec:
     - cel:
         expression: |
           device.driver == "gpu.nvidia.com" &&
-          device.attributes["gpu.nvidia.com"].memory >= 80000000000 &&
-          !device.attributes["gpu.nvidia.com"].migEnabled
+          device.attributes["gpu.nvidia.com"].type == "gpu" &&
+          device.capacity["gpu.nvidia.com"].memory.compareTo(quantity("75Gi")) >= 0
 ---
 # ResourceClaimTemplate: pod-scoped, so each Pod gets its own claim and
-# the claim is garbage-collected with the Pod. A bare ResourceClaim shared
-# by a Deployment is the leak described in §9.
+# the claim is garbage-collected with the Pod. A bare ResourceClaim that
+# several Pods share stays allocated until the last of them is done (§9).
 apiVersion: resource.k8s.io/v1
 kind: ResourceClaimTemplate
 metadata:
-  name: eight-gpus-one-node
+  name: eight-equal-gpus
   namespace: research
 spec:
   spec:
@@ -286,11 +289,10 @@ spec:
             allocationMode: ExactCount
             count: 8
       constraints:
-        # All eight must share a physical host -- this is the constraint
-        # integer counting could never express, and it is the difference
-        # between an NVLink all-reduce and a fabric all-reduce.
+        # All eight must be the same model. The host needs no constraint:
+        # a Pod runs on one node, so its GPUs always share that node.
         - requests: ["gpus"]
-          matchAttribute: "gpu.nvidia.com/hostname"
+          matchAttribute: "gpu.nvidia.com/productName"
 ```
 
 ```yaml
@@ -298,12 +300,12 @@ spec:
 apiVersion: v1
 kind: Pod
 metadata:
-  name: pretrain-worker
+  name: finetune-worker
   namespace: research
 spec:
   resourceClaims:
     - name: gpus
-      resourceClaimTemplateName: eight-gpus-one-node
+      resourceClaimTemplateName: eight-equal-gpus
   containers:
     - name: trainer
       image: ghcr.io/example/trainer@sha256:2c9d...
@@ -342,7 +344,18 @@ spec:
   nodeLabels:
     node.kubernetes.io/instance-type: p5.48xlarge
     example.com/capacity-type: capacity-block
-  topologyName: nvlink-topology          # topology-aware placement
+  topologyName: aws-network-topology     # topology-aware placement
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: Topology
+metadata:
+  name: aws-network-topology
+spec:
+  levels:                                # widest first
+    - nodeLabel: topology.k8s.aws/network-node-layer-1
+    - nodeLabel: topology.k8s.aws/network-node-layer-2
+    - nodeLabel: topology.k8s.aws/network-node-layer-3
+    - nodeLabel: kubernetes.io/hostname
 ---
 apiVersion: kueue.x-k8s.io/v1beta2
 kind: ClusterQueue
@@ -355,7 +368,9 @@ spec:
     reclaimWithinCohort: Any              # take back lent quota when needed
     withinClusterQueue: LowerPriority
   resourceGroups:
-    - coveredResources: ["nvidia.com/gpu"]
+    # List every resource the job requests: Kueue does not admit a job that
+    # asks for one the queue does not cover.
+    - coveredResources: ["nvidia.com/gpu", "vpc.amazonaws.com/efa", "hugepages-2Mi"]
       flavors:
         - name: h100-capacity-block
           resources:
@@ -363,6 +378,14 @@ spec:
               nominalQuota: 512
               borrowingLimit: 128         # may borrow up to 128 idle GPUs
               lendingLimit: 64            # may lend at most 64 of its own
+            - name: "vpc.amazonaws.com/efa"
+              nominalQuota: 2048          # 64 nodes x 32
+              borrowingLimit: 512
+              lendingLimit: 256
+            - name: "hugepages-2Mi"
+              nominalQuota: 320Gi         # 64 nodes x 5120Mi
+              borrowingLimit: 80Gi
+              lendingLimit: 40Gi
 ---
 apiVersion: kueue.x-k8s.io/v1beta2
 kind: LocalQueue
@@ -387,7 +410,7 @@ spec:
   parallelism: 64
   completions: 64
   completionMode: Indexed          # stable rank identity per worker
-  backoffLimit: 0                  # the gang restarts as a gang, not per pod
+  backoffLimit: 0                  # one failed worker ends the whole gang
   template:
     metadata:
       annotations:
@@ -414,7 +437,11 @@ spec:
               hugepages-2Mi: 5120Mi
 ```
 
-`backoffLimit: 0` with gang restart is not a detail. A distributed training job whose rank 7 restarts alone rejoins a collective that has already moved on, and hangs in an all-reduce until somebody notices — often hours later, burning 512 GPUs on a deadlock.
+`backoffLimit: 0` with gang restart is not a detail. A distributed training job whose rank 7 restarts alone rejoins a collective that has already moved on, and hangs in an all-reduce until a time limit or a person stops it. PyTorch's NCCL process group has a default limit of 10 minutes. A trainer that raises it or turns it off can burn 512 GPUs on a deadlock for hours.
+
+With `backoffLimit: 0` and `restartPolicy: Never`, the first failed Pod fails the Job, and Kubernetes stops the other workers. A failed Job does not start again on its own: the training pipeline submits the gang again from the last checkpoint, or a JobSet does it with `failurePolicy.maxRestarts`.
+
+<!-- clip one-rank-restarts-and-all-wait -->
 
 **Kueue versus Volcano versus the native Workload API.** Kueue (a Kubernetes SIG subproject, v0.20.x) owns quota, borrowing, preemption and admission, and delegates placement to the default scheduler. Volcano (CNCF **Incubating**, v1.16) replaces the scheduler outright with its own gang-aware one. Kubernetes **1.35 added a native `Workload` API** for gang semantics; in 1.37 it is **Beta at `scheduling.k8s.io/v1beta1` and still off by default** behind the `GenericWorkload` gate, which also carries workload-aware preemption. The native API is a lower-level primitive that Kueue and Volcano may eventually build on; it is not a replacement for either today, and a 2026 candidate is expected to know it exists without over-claiming its maturity. Quota trees, fair-share weights, preemption cost and the full Kueue/Volcano/KAI selection argument are taught in [mlops/gpu_cluster_scheduling_and_quotas](../../mlops/gpu_cluster_scheduling_and_quotas/gpu_cluster_scheduling_and_quotas.md); this case study applies them to one fleet.
 
@@ -432,9 +459,9 @@ This is the single most instructive failure in the whole design, because both ha
 #     jobs behind it do the same. The fleet reads 100% allocated at ~4% SM
 #     utilisation.
 #
-# (2) No topology constraint. The 8 GPUs a worker gets may be on different
-#     hosts, so every all-reduce that should have crossed NVLink crosses
-#     the fabric instead.
+# (2) No topology constraint. The 8 GPUs of one worker always share a node,
+#     but the 64 nodes may be spread over the whole network, so the traffic
+#     between them crosses more switches than it has to.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -465,11 +492,11 @@ spec:
   parallelism: 64
   completions: 64
   completionMode: Indexed
-  backoffLimit: 0                            # (3) restart as a gang
+  backoffLimit: 0                            # (3) one failure ends the gang
   template:
     metadata:
       annotations:                           # (2) keep the gang close
-        kueue.x-k8s.io/podset-required-topology: "kubernetes.io/hostname"
+        kueue.x-k8s.io/podset-preferred-topology: "topology.k8s.aws/network-node-layer-2"
     spec:
       restartPolicy: Never
       containers:
@@ -481,6 +508,8 @@ spec:
 ```
 
 The measurable difference is not subtle: partial placement turns a fleet into a mutual-deadlock machine, and the dashboards say everything is fine because *allocation* is 100%.
+
+<!-- clip half-placed-jobs-wait-for-each-other -->
 
 ### 4.4 Inference: autoscale on a signal that means something
 
@@ -556,7 +585,7 @@ spec:
     kind: Deployment
     name: llama-70b
   minReplicas: 2
-  maxReplicas: 24
+  maxReplicas: 80                      # one replica per 8-GPU node; §10 needs 77
   metrics:
     - type: Pods
       pods:
@@ -711,11 +740,11 @@ The 95 case is the one to explain in an interview: an uncontained ECC error mean
 |---|---|---|
 | Expresses | a count | a count, attributes, constraints and driver config |
 | Heterogeneous fleets | no — every GPU is fungible | yes — CEL selectors on memory, model, MIG state |
-| Topology | via node labels and affinity, indirectly | `matchAttribute` constraints, directly |
+| Same model, or same NVLink domain for a part of a node | via node labels and affinity, indirectly | `matchAttribute` constraints, directly |
 | Maturity | ubiquitous, universally understood | **GA in 1.34, gate locked in 1.35** |
 | MIG | configured on the node, requested by resource name | partitionable devices **not GA** — still node-side |
 
-**Decision:** DRA for training, where topology and heterogeneity matter. The device plugin is entirely adequate for a homogeneous serving pool, and "we migrated everything to DRA" is a cost with no benefit if every card is identical. The migration path is per-node-pool, which is what makes it survivable.
+**Decision:** DRA for the fine-tuning and burst pools, which mix GPU models. The device plugin is entirely adequate where every node has the same card and a worker takes the whole node: the pretraining pool, which is why the manifests in §4.2 and §4.3 ask for `nvidia.com/gpu: 8`, and a homogeneous serving pool. "We migrated everything to DRA" is a cost with no benefit if every card is identical. The migration path is per-node-pool, which is what makes it survivable.
 
 ### Gang scheduler
 
@@ -824,7 +853,7 @@ Symptom: 512 GPUs at ~100% "utilisation", no log output for 20 minutes, no crash
 ### Runbook: spot interruption on the burst pool
 
 1. The interruption notice arrives; Karpenter cordons and starts draining.
-2. The training container's `preStop` hook triggers an emergency checkpoint. Whether this succeeds is a function of how much you checkpoint and how fast your storage is — which is exactly why §2 sized the checkpoint write window.
+2. The drain evicts the training pod, and the trainer's SIGTERM handler writes an emergency checkpoint. Do not use a `preStop` hook for this: it runs before SIGTERM, in a process that cannot read the model. Whether this succeeds is a function of how much you checkpoint and how fast your storage is — which is exactly why §2 sized the checkpoint write window.
 3. Kueue requeues the job. If the pool has no capacity, it waits rather than partially placing — the same property that prevents the deadlock in §4.3.
 
 ### Runbook: Capacity Block is expiring in 48 hours
@@ -847,17 +876,17 @@ Symptom: 512 GPUs at ~100% "utilisation", no log output for 20 minutes, no crash
 
 **The node that was Ready and computing garbage.** A node threw XID 95 — an *uncontained* ECC error — nine hours into a fine-tune. The kubelet reported `Ready` throughout because the kubelet does not know what a GPU is. The job completed, the model was registered, and it failed evaluation with metrics that looked like a training bug. **Quantified impact: 9 hours × 8 GPUs = 72 GPU-hours wasted, plus three days of debugging a model that was fine and hardware that was not.** **Fix:** NPD rules for XID 48/79/94/95 setting a node condition, and a hard rule that XID 95 evacuates immediately because it is a correctness fault, not a performance one.
 
-**Autoscaling an LLM on CPU.** The serving HPA scaled on CPU utilisation, which for a vLLM pod is near-constant regardless of GPU saturation. Under a traffic ramp, queue depth climbed, p99 TTFT went from 400 ms to 11 s, and the HPA added no replicas because CPU never moved. **Quantified impact: 40 minutes of a 25-minute-detection SLO breach on the flagship model.** **Fix:** HPA on `vllm_num_requests_waiting` and `vllm_kv_cache_usage_perc`, with an asymmetric `behavior` block — instant scale-up, 10-minute scale-down stabilisation.
+**Autoscaling an LLM on CPU.** The serving HPA scaled on CPU utilisation, which for a vLLM pod is near-constant regardless of GPU saturation. Under a traffic ramp, queue depth climbed, p99 TTFT went from 400 ms to 11 s, and the HPA added no replicas because CPU never moved. **Quantified impact: a 40-minute SLO breach on the flagship model, 25 minutes of it before anyone noticed.** **Fix:** HPA on `vllm_num_requests_waiting` and `vllm_kv_cache_usage_perc`, with an asymmetric `behavior` block — instant scale-up, 10-minute scale-down stabilisation.
 
-**The `ResourceClaim` that pinned a GPU for six weeks.** A team created a bare `ResourceClaim` rather than a `ResourceClaimTemplate` and referenced it from a Deployment. The claim is a cluster object with its own lifecycle; deleting the Deployment left it allocated, holding a GPU that nothing was using. Nobody noticed because the fleet was busy. **Quantified impact: one H100 idle for six weeks — about 1,000 GPU-hours — invisible to every utilisation dashboard, because the GPU read as allocated.** **Fix:** `ResourceClaimTemplate` for anything pod-scoped, so the claim is owner-referenced to the Pod and garbage-collected with it, plus a weekly audit for claims with an empty `reservedFor`.
+**The `ResourceClaim` that pinned a GPU for six weeks.** A team created a bare `ResourceClaim` rather than a `ResourceClaimTemplate` and referenced it from a Deployment and from a debug Pod that ran `sleep`. Kubernetes frees a claim when its last Pod is done. The team deleted the Deployment, but the debug Pod stayed, so the claim kept a GPU that nothing was using. Nobody noticed because the fleet was busy. **Quantified impact: one H100 idle for six weeks — about 1,000 GPU-hours — invisible to every utilisation dashboard, because the GPU read as allocated.** **Fix:** `ResourceClaimTemplate` for anything pod-scoped, so the claim is owner-referenced to the Pod and garbage-collected with it, plus a weekly audit of the Pods in `reservedFor` whose GPU shows no use.
 
-**Checkpointing to S3 from 64 nodes at once.** Checkpoints went straight to S3 rather than through FSx. Sixty-four nodes writing ~15 GB simultaneously every 15 minutes produced request-rate throttling, so checkpoint writes took 4-6 minutes instead of 60 seconds, during which the GPUs were idle. **Quantified impact: roughly 20% of the run's wall clock spent writing checkpoints — about 34,000 GPU-hours of a 172,000-GPU-hour run.** **Fix:** checkpoint to FSx for Lustre, which is provisioned for the burst; asynchronously tier to S3 afterwards.
+**Checkpointing to S3 from 64 nodes at once.** Checkpoints went straight to S3 rather than through FSx. Sixty-four nodes writing ~15 GB simultaneously every 15 minutes produced request-rate throttling, so checkpoint writes took about 3 minutes instead of 60 seconds, during which the GPUs were idle. **Quantified impact: roughly 20% of the run's wall clock spent writing checkpoints — about 34,000 GPU-hours of a 172,000-GPU-hour run.** **Fix:** checkpoint to FSx for Lustre, which is provisioned for the burst; asynchronously tier to S3 afterwards.
 
 **The Capacity Block that ended at 02:00.** A 14-day block expired mid-run. The instances terminated on schedule, exactly as documented. The last checkpoint was 12 minutes old, so almost nothing was lost — but the run stopped for 31 hours while a new block was found, and the new block was not topologically adjacent, so all-reduce performance dropped measurably after the restart. **Quantified impact: 31 hours of schedule, plus a lasting throughput regression for the remainder of the run.** **Fix:** Capacity Block end times are calendar events with a 14-day and a 48-hour alert, and the run plan accounts for the boundary rather than discovering it.
 
 **Metric cardinality took down monitoring during the incident.** DCGM Exporter joined to pod and container labels across 512 GPUs, with a per-GPU recording rule added during a previous investigation and never removed. Prometheus OOMed during a GPU incident — the exact moment the metrics were needed. **Quantified impact: 40 minutes of an incident conducted blind.** **Fix:** drop high-cardinality joins at scrape time, aggregate per node rather than per container for fleet views, and treat recording rules as code with an owner. See [`./cross_cutting/prometheus_cardinality_and_scale.md`](./cross_cutting/prometheus_cardinality_and_scale.md).
 
-**Rank 7 restarted alone.** `restartPolicy: OnFailure` on a distributed training job. One worker OOMed, restarted, and rejoined an in-progress collective. NCCL blocked, the other 63 workers blocked behind it, and the job hung at apparent full utilisation. **Quantified impact: ~6 hours × 512 GPUs = ~3,000 GPU-hours before anyone noticed the loss timestamps had stopped advancing.** **Fix:** `restartPolicy: Never` plus `backoffLimit: 0`, so the gang restarts as a gang — and an alert on training-loss staleness, which is the only signal that distinguishes "hung" from "working" at the infrastructure layer.
+**Rank 7 restarted alone.** `restartPolicy: OnFailure` on a distributed training job. One worker OOMed, restarted, and rejoined an in-progress collective. NCCL blocked, the other 63 workers blocked behind it, and the job hung at apparent full utilisation. The trainer had turned off the time limit for collectives, so nothing stopped it. **Quantified impact: ~6 hours × 512 GPUs = ~3,000 GPU-hours before anyone noticed the loss timestamps had stopped advancing.** **Fix:** `restartPolicy: Never` plus `backoffLimit: 0`, so one failure ends the gang and the pipeline starts all 64 workers again from the last checkpoint — and an alert on training-loss staleness, which is the only signal that distinguishes "hung" from "working" at the infrastructure layer.
 
 ---
 
@@ -867,6 +896,7 @@ Symptom: 512 GPUs at ~100% "utilisation", no log output for 20 minutes, no crash
 
 ```
 Given:  70B model, 1.4T tokens, target 21 days wall clock
+        (a longer run than the 14-day, 0.58T-token run of §2)
 Assume: 6 x params x tokens FLOPs for training  (standard estimate)
 
   Total FLOPs = 6 x 70e9 x 1.4e12 = 5.88e23
@@ -932,7 +962,7 @@ The discipline that matters: **book the Capacity Block against the run plan, not
 Because they want opposite things from every layer. Training tolerates preemption (it checkpoints) and wants whole NVLink-adjacent cards held for days; inference cannot tolerate preemption at all and wants fractional cards with instant elasticity. On a shared pool, four independent things break: a spot reclaim aimed at a training worker kills a serving pod; Karpenter consolidation churns nodes under latency-sensitive endpoints; one disruption budget cannot satisfy both gang semantics and PodDisruptionBudgets; and a training job's memory pressure moves the serving pod's p99 on a shared card. The cost of splitting is bin-packing efficiency, and Kueue's cohort borrowing recovers most of it by lending idle quota across the split with preemption when the owner returns.
 
 **Q: A 64-worker training job is stuck Pending with 500 GPUs free. What happened?**
-Almost certainly fragmentation plus a missing topology constraint, or an admission path that was bypassed. Each worker needs 8 GPUs on one host, so 500 GPUs spread as 4 free cards on 125 nodes satisfies nothing. If the job also skipped Kueue, the default scheduler will have placed workers one at a time and left the job holding most of what it needs while waiting forever for the rest — and the fleet reads 100% allocated at single-digit utilisation while three such jobs deadlock each other. The fix is atomic gang admission through Kueue so the job either gets all 64 placements or none, plus a topology constraint so the 8 GPUs per worker are on one host. If it is genuinely fragmentation, that is a defragmentation problem — drain and repack — not a capacity problem, and adding nodes makes it worse.
+Almost certainly fragmentation, or an admission path that was bypassed. Each worker is one Pod and needs 8 free GPUs on one host, so 500 GPUs spread as 4 free cards on 125 nodes satisfies nothing. If the job also skipped Kueue, the default scheduler will have placed workers one at a time and left the job holding most of what it needs while waiting forever for the rest — and the fleet reads 100% allocated at single-digit utilisation while three such jobs deadlock each other. The fix is atomic gang admission through Kueue so the job either gets all 64 placements or none. If it is genuinely fragmentation, that is a defragmentation problem — drain and repack — not a capacity problem, and adding nodes makes it worse.
 
 **Q: Walk me through what happens when a GPU throws XID 95 during a 14-day training run.**
 XID 95 is an *uncontained* ECC error, which means a memory error the hardware could not confine — so results computed on that GPU may be silently wrong. That makes it a correctness fault, not a performance one, and the response is evacuation rather than retry. DCGM sees it, Node Problem Detector translates it into a `GpuUnhealthy` node condition, the taint controller taints the node, and the training pods are evicted. The gang restarts from the last checkpoint, so lost work is bounded by the checkpoint interval — 15 minutes in this design. Karpenter replaces the node, and the new one sits behind a startup taint until the driver, container toolkit and device plugin are ready, because a half-initialised GPU node that accepts pods is worse than one that is missing. The part that catches teams out is that none of this happens by default: the kubelet reports `Ready` throughout, because Kubernetes has no idea what a GPU is.
@@ -941,7 +971,7 @@ XID 95 is an *uncontained* ECC error, which means a memory error the hardware co
 Because a vLLM pod's CPU usage is essentially constant — it marshals requests and copies tokens — and has no relationship to whether the GPU is saturated or requests are queuing. You can be at 400 ms p99 TTFT or 11 seconds with identical CPU. The right signals come from the inference engine: `vllm:num_requests_waiting` is queue depth, a *leading* indicator that predicts a latency violation before it happens, and `vllm:kv_cache_usage_perc` is how close you are to the memory wall that actually limits concurrency. Note the name — it was `vllm:gpu_cache_usage_perc` in older versions, and an HPA pointing at a renamed metric does not error, it silently stops scaling. Configure the behaviour asymmetrically: scale up with a zero stabilisation window because queue depth leads, and scale down slowly because a pod that takes 90 seconds to load 140 GB of weights is expensive to discard.
 
 **Q: What is DRA, why did integer GPU counting break, and what is not GA yet?**
-The device-plugin model exposes a GPU as an integer extended resource, so `nvidia.com/gpu: 8` means "any eight". That cannot express which eight — whether they share a host and an NVLink domain, which is the difference between an intra-node all-reduce and a fabric all-reduce — nor can it distinguish an 80 GB H100 from a 180 GB B200 on a mixed fleet. DRA replaces the count with a claim: a `DeviceClass` with CEL selectors over device attributes, a `ResourceClaimTemplate` describing what a Pod needs including cross-request constraints like "same hostname", and `ResourceSlice` objects the driver publishes as inventory. It is **GA in 1.34** with the gate **locked on in 1.35**. Two things are not GA: **partitionable devices and consumable capacity**, so MIG is still configured node-side rather than requested per Pod. And the `ResourceSlice` schema changed incompatibly between 1.34 and 1.35, so the driver must be upgraded in lockstep — the failure mode is pods stuck `Pending` with no explanatory event.
+The device-plugin model exposes a GPU as an integer extended resource, so `nvidia.com/gpu: 8` means "any eight". The Pod runs on one node, so the eight always share a host, but the count cannot distinguish an 80 GB H100 from a 180 GB B200 on a mixed fleet, and it cannot say that two GPUs of an eight-GPU node must share an NVLink domain. DRA replaces the count with a claim: a `DeviceClass` with CEL selectors over device attributes, a `ResourceClaimTemplate` describing what a Pod needs including constraints like "all of the same model", and `ResourceSlice` objects the driver publishes as inventory. It is **GA in 1.34** with the gate **locked on in 1.35**. Two things are not GA: **partitionable devices and consumable capacity**, so MIG is still configured node-side rather than requested per Pod. And the `ResourceSlice` schema changed incompatibly between 1.34 and 1.35, so the driver must be upgraded in lockstep — the failure mode is pods stuck `Pending` with no explanatory event.
 
 **Q: Kueue, Volcano, or the native Workload API — which and why?**
 Kueue for most platforms. It owns quota, cohort borrowing, preemption and atomic gang admission, and delegates placement to the default scheduler, which keeps the blast radius small — if Kueue misbehaves you have a queueing problem, not a cluster that cannot schedule anything. Multi-tenant quota with borrowing is usually the requirement that actually drives the choice, and it is Kueue's strongest area. Volcano replaces the scheduler entirely, which buys richer placement policy at the cost of a much larger blast radius; take it when you need scheduling the default scheduler genuinely cannot express. The **native `Workload` API arrived in Kubernetes 1.35** and is **Beta in 1.37** at `scheduling.k8s.io/v1beta1`, still **off by default** behind the `GenericWorkload` gate. It is a lower-level primitive that Kueue and Volcano may build on, not a replacement for either today. Knowing it exists is expected in 2026; building on it is not.
@@ -968,7 +998,7 @@ Work backwards from the deadline. Total FLOPs is approximately `6 × params × t
 The Kubernetes control plane, past roughly a few thousand nodes: etcd write throughput, API-server request latency, scheduler decision time, CoreDNS QPS and CNI IP allocation all bind before the accelerators do, and the pod churn from bursty training and scale-to-zero makes it worse. Mitigations are the usual ones — dedicated fast disks and a raised quota for etcd, API-server scaling, fewer and more batched scheduling decisions via gang admission, NodeLocal DNSCache, and tuning Karpenter and Kueue to avoid thundering-herd pod creation. Second in line is your own observability: DCGM Exporter emits a series per GPU per metric, and joining that to pod and container labels across 512 GPUs will OOM Prometheus during exactly the incident you needed it for. The mental shift is that a large GPU platform is a Kubernetes control-plane and observability scaling problem with expensive hardware attached.
 
 **Q: Your fleet reports 100% GPU allocation and 9% SM utilisation. Where do you look, in order?**
-Allocation and utilisation diverging is the single most informative signal on this platform, and there are four common causes. **Partial placement deadlock** — jobs holding most of a gang while waiting for the rest, which you see as high Kueue queue depth alongside high allocation. **Hung collectives** — a job whose loss has stopped advancing while its GPUs read busy, usually a rank that restarted alone or a dying GPU stalling an all-reduce. **Leaked `ResourceClaim`s** — claims with an empty `reservedFor` holding devices for deleted workloads, which is invisible to every utilisation dashboard because the GPU reads as allocated. **Genuine inefficiency** — a data loader that cannot feed the GPU, or 20% of the run spent writing checkpoints to storage that cannot absorb the burst. Check in that order, because the first three are bugs with a fix and the fourth is a tuning project.
+Allocation and utilisation diverging is the single most informative signal on this platform, and there are four common causes. **Partial placement deadlock** — jobs holding most of a gang while waiting for the rest, which you see as high Kueue queue depth alongside high allocation. **Hung collectives** — a job whose loss has stopped advancing while its GPUs read busy, usually a rank that restarted alone or a dying GPU stalling an all-reduce. **Idle `ResourceClaim`s** — a claim that a forgotten Pod still reserves, which is invisible to every utilisation dashboard because the GPU reads as allocated. **Genuine inefficiency** — a data loader that cannot feed the GPU, or 20% of the run spent writing checkpoints to storage that cannot absorb the burst. Check in that order, because the first three are bugs with a fix and the fourth is a tuning project.
 
 **Q: How would you migrate an existing fleet from integer GPU counting to DRA without a maintenance window?**
-Per node pool, never globally, and with the fallback intact the whole way. Stand up the DRA driver alongside the existing device plugin on one pool, publish `ResourceSlice` inventory, and verify with `kubectl get resourceslices` that the devices and attributes are what you expect before any workload asks for them. Move one workload class — the one that benefits most, usually large multi-node training, because topology constraints are what DRA buys you — and run it in parallel with the integer-based version until the placements and throughput match. Then convert the pool, and leave the homogeneous serving pool on the device plugin indefinitely, because DRA buys nothing where every card is identical. The version dependency is the trap: the `ResourceSlice` schema changed incompatibly between Kubernetes 1.34 and 1.35, so the driver and the cluster must move together, and the failure signature is pods stuck `Pending` with no event explaining why.
+Per node pool, never globally, and with the fallback intact the whole way. Stand up the DRA driver on one pool and turn the device plugin off on its nodes, because the driver refuses to allocate GPUs beside the plugin on one node. Publish `ResourceSlice` inventory, and verify with `kubectl get resourceslices` that the devices and attributes are what you expect before any workload asks for them. Move one workload class — the one that benefits most, usually fine-tuning on a pool with several GPU models, because selection by attribute is what DRA buys you — and run it in parallel with the integer-based version on another pool until the placements and throughput match. Then convert the pool, and leave the homogeneous serving pool on the device plugin indefinitely, because DRA buys nothing where every card is identical. The version dependency is the trap: the `ResourceSlice` schema changed incompatibly between Kubernetes 1.34 and 1.35, so the driver and the cluster must move together, and the failure signature is pods stuck `Pending` with no event explaining why.

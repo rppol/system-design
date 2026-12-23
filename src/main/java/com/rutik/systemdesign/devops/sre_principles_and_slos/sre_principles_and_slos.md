@@ -133,6 +133,8 @@ Note the slow tier: `1x` is by definition *on budget*, not a failure. It gets a 
 
 **Why the short window has to exist.** Drop it and the long window alone keeps firing for the full averaging period after the incident is over: a 10-minute outage stays inside the 6-hour average for 6 hours, so the page will not clear even though the service recovered. The short window is what lets the alert resolve promptly, and it is also the reason both conditions are ANDed rather than ORed.
 
+<!-- clip two-windows-before-the-page -->
+
 ### Toil reduction ladder
 
 | Level | State |

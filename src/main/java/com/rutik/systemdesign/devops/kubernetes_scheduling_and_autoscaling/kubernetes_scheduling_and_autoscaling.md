@@ -128,6 +128,8 @@ The default scheduler places every Pod independently, which is wrong for a distr
 | **Kueue** | Job-queueing controller layered on the default scheduler | Quotas, borrowing between teams, fair-share, priority, gang admission |
 | **Volcano** | Standalone batch scheduler (replaces the default scheduler for its Pods) | Queues, gang scheduling, HPC-style bin-packing, framework plugins (MPI, TensorFlow) |
 
+<!-- clip half-placed-jobs-wait-for-each-other -->
+
 Kubernetes 1.35 added a thinner, native alternative: the core `Workload`/`PodGroup` API, Beta at `scheduling.k8s.io/v1beta1` in 1.37. It is off by default behind the `GenericWorkload` feature gate, which you enable on kube-apiserver, kube-controller-manager and kube-scheduler. The alpha version is `v1alpha3`, where the hierarchical `CompositePodGroup` API lives. A PodGroup's gang `minCount` is mutable, so a controller can shrink or grow an elastic gang without touching scheduled Pods. A `Workload` declares a `podGroupTemplate` with a gang `minCount`; a Pod joins the group via `spec.schedulingGroup`:
 
 ```yaml
@@ -204,6 +206,8 @@ flowchart LR
     class CA1,CA2 frozen
     class SC train
 ```
+
+<!-- clip pods-in-seconds-nodes-in-forty -->
 
 **Diagnosing a Pending Pod.** `kubectl describe pod` names the exact blocking reason in its Events, so reading it points straight at the fix instead of guessing (see the stuck-Pending question in section 12).
 
@@ -288,6 +292,8 @@ spec:
     scaleDown:
       stabilizationWindowSeconds: 300    # wait 5min before scaling down
 ```
+
+<!-- clip window-keeps-the-highest-count -->
 
 HPA's CPU utilization is a percentage of the **request**, so if you don't set CPU requests, HPA can't compute utilization and won't scale.
 

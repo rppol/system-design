@@ -1,0 +1,94 @@
+# You change a setting by hand. Minutes later it is back. Who did that?
+writer devops-03
+page devops/case_studies/design_internal_developer_platform.md
+stage 3.6 3.36 100
+K gear 1,1.1 blue h=34 "Crossplane" "compares"
+wt text 1,1.72 "wanted:"
+W value 1,1.98 green "private"
+D database 2.8,1.1 blue h=34 "database" "in the cloud"
+vt text 2.8,1.72 "real:"
+R value 2.8,1.98 green "private"
+E user 1.84,2.2 purple h=34 "engineer" ""
+I globe 3.74,2.06 grey h=34 "internet" ""
+T bar 2.36,2.78 grey w=150 0 "last check" "0 min ago"
+lg text 0.62,3.06 left "green: as wanted. red: open to everyone"
+o1 text 0.62,3.42 left ""
+o2 text 0.62,3.64 left ""
+example 0 1 5 the clock in this drawing
+
+> Crossplane keeps the wanted setting. Every 10 min it checks the real one.
+quote The provider checks each resource every 10 minutes by default
+fill T 1/2
+count T 0..5 "# min ago"
+then fill T 1
+count T 5..10 "# min ago"
+then send K D "check" blue
+then fill T 0
+set T "0 min ago"
+
+> An engineer opens the database by hand to find a fault. Now all can reach it.
+quote if someone manually flips publiclyAccessible: true in the AWS console
+send E D "open" red
+then paint R red
+set R "public"
+then link I R red
+
+> The next check finds a difference and puts the wanted setting back.
+quote detects the drift on its next pass and reverts it
+fill T 1/2
+count T 0..5 "# min ago"
+then fill T 1
+count T 5..10 "# min ago"
+then send K D "check" blue
+then send D K "public" red
+then send K D "close" green
+then paint R green
+set R "private"
+unlink I R
+fill T 0
+set T "0 min ago"
+
+> The engineer opens it again. The next check closes it again, each time.
+quote the engineer took it for a console glitch and set it again
+send E D "open" red
+then paint R red
+set R "public"
+then link I R red
+fill T 1/2
+then set T "5 min ago"
+fill T 1
+then set T "10 min ago"
+then send K D "close" green
+then paint R green
+set R "private"
+unlink I R
+fill T 0
+set T "0 min ago"
+set o1 "edit by hand: gone at the next check"
+
+> One way out: tell Crossplane to pause for this database. Then the edit stays.
+quote stops the passes for that resource until someone removes it
+send E K "pause" purple
+then paint K grey
+set K "paused"
+then send E D "open" red
+then paint R red
+set R "public"
+then link I R red
+fill T 1/2
+then set T "5 min ago"
+fill T 1
+then set T "10 min ago"
+then set o2 "pause first: the edit stays until you resume"
+
+> Resume it after the work. The next check puts the wanted setting back.
+quote the break-glass annotation crossplane.io/paused: "true"
+send E K "resume" purple
+then paint K blue
+set K "compares"
+then send K D "close" green
+then paint R green
+set R "private"
+unlink I R
+fill T 0
+set T "0 min ago"

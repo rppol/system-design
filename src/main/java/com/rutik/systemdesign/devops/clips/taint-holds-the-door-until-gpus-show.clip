@@ -1,0 +1,130 @@
+# The node says Ready. Why does the Pod on it crash?
+writer devops-01
+page devops/case_studies/cross_cutting/gpu_node_lifecycle.md
+stage 3.6 3.96 100
+math 110 - 45 = 65
+example 0 15 30 65 85 100 the start of the clock and points on its way
+W cells 1.04,1 grey "_" side=96 tall=56 "waiting"
+S gear 2.5,0.96 grey h=30 "scheduler"
+C gear 3.66,1.2 grey h=30 hidden "controller"
+N cells 2.3,2.5 grey "_" side=344 tall=76
+nt text 0.6,3.02 left "new GPU node"
+Dr value 1.96,2.54 grey "no driver"
+G cells 3.2,2.56 grey "_ _ _ _ _ _ _ _" side=15 tall=22
+gt text 2.7,2.3 "8 GPUs"
+T value 0.92,1.86 gold hidden "taint"
+P pod 1.04,1.16 orange h=34
+g bar 2.24,3.28 grey w=170 0 "time" "0 s"
+Sb text 2.2,1.36 ""
+lg text 0.53,3.56 left "Pod: orange waits, blue starts, green runs, red fails"
+lh text 0.53,3.73 left "GPUs and driver: grey not there yet, green ready"
+o1 text 0.53,3.96 left ""
+o2 text 0.53,4.14 left ""
+
+> A new GPU node starts. At 45 s it says Ready, but its 8 GPUs have no driver yet.
+quote Between kubelet registration (t=45s)
+quote enumerates 8 GPUs
+fill g 15/110
+set g "15 s"
+then fill g 30/110
+set g "30 s"
+then fill g 45/110
+set g "45 s"
+then send N S "Ready"
+expect 8 G grey
+
+> The scheduler sends a Pod that uses the driver but does not ask for a GPU.
+quote A Pod that does NOT request nvidia.com/gpu
+link S P "go in"
+then
+then unlink S P
+move P 0.8,2.66
+paint P blue
+
+> The driver is not there, so the Pod crashes. It starts again and crashes again.
+quote the container starts before the driver is loaded
+send P Dr red
+then fail P
+then fill g 65/110
+set g "65 s"
+heal P blue
+then send P Dr red
+then fail P
+then fill g 85/110
+set g "85 s"
+
+> At 110 s the driver is there, and the Pod runs. 65 s went into crashes.
+quote and full GPU readiness (t=110s)
+quote The broken version wastes the bring-up window in crash loops
+fill g 100/110
+set g "100 s"
+then fill g 1
+set g "110 s"
+then set Dr "driver"
+paint Dr green
+paint G[0..7] green
+then heal P blue
+then send P Dr green
+then paint P green
+set o1 "no taint: the Pod crashes until 110 s"
+expect 8 G green
+
+> Start again with a taint on the new node. It is a sign that keeps Pods out.
+quote blocks workload Pods from scheduling onto a node
+paint P orange
+move P 1.04,1.16
+set Dr "no driver"
+paint Dr grey
+paint G[0..7] grey
+fill g 0
+set g "0 s"
+then show T
+show C
+expect 8 G grey
+
+> At 45 s the node says Ready. The taint stops the scheduler, so the Pod waits.
+quote blocks workload Pods
+fill g 15/110
+set g "15 s"
+then fill g 30/110
+set g "30 s"
+then fill g 45/110
+set g "45 s"
+then send N S "Ready"
+then link Sb T "Pod?"
+then
+then unlink Sb T
+then send T Sb "no" red
+expect 1 P orange
+
+> At 110 s all 8 GPUs work. Only now does a controller take the taint off.
+quote wire the taint removal to that signal (a small controller
+fill g 65/110
+set g "65 s"
+then fill g 85/110
+set g "85 s"
+then fill g 100/110
+set g "100 s"
+then fill g 1
+set g "110 s"
+then set Dr "driver"
+paint Dr green
+paint G[0..7] green
+then send G C "ready" green
+then send C T "take off"
+then dim T
+expect 8 G green
+expect 1 P orange
+
+> Now the scheduler sends the Pod in. It finds the driver and runs at once.
+quote the startup taint is removed and the node becomes schedulable
+hide T
+link S P "go in"
+then
+then unlink S P
+move P 0.8,2.66
+paint P blue
+then send P Dr green
+then paint P green
+set o2 "with a taint: the Pod waits, then runs at 110 s"
+expect 1 P green

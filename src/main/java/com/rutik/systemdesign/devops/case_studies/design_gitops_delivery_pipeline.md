@@ -2,7 +2,7 @@
 
 > Git is the air-traffic-control tower and every cluster is a runway: planes (Deployments) only land when the tower's flight plan (the Git commit) says so, and a delivery controller continuously walks the apron confirming each parked plane matches its slip — any plane that taxis on its own gets towed back into position.
 
-**Key insight:** GitOps inverts the deployment direction. Nothing is *pushed* into clusters; an in-cluster agent *pulls* the declared state from Git and reconciles reality toward it on a loop. Progressive delivery then layers a *control loop on top of the control loop*: a rollout controller shifts traffic in slices, queries metrics, and either promotes or aborts — so the riskiest moment of any release (the first 1% of production traffic) is gated by data, not by a human staring at Grafana at 2am.
+**Key insight:** GitOps inverts the deployment direction. Nothing is *pushed* into clusters; an in-cluster agent *pulls* the declared state from Git and reconciles reality toward it on a loop. Progressive delivery then layers a *control loop on top of the control loop*: a rollout controller shifts traffic in slices, queries metrics, and either promotes or aborts — so the riskiest moment of any release (the first 5% of production traffic) is gated by data, not by a human staring at Grafana at 2am.
 
 ---
 
@@ -80,7 +80,7 @@ flowchart TD
 
 *A control loop nested inside a control loop inside a control loop: a human's PR merge (outer) triggers a Git-vs-cluster diff (middle), and a drifted Rollout resource kicks off a metric-gated traffic shift (inner) — each ring runs on its own cadence, from "per merge" down to "per canary step."*
 
-Why this system exists: at 50 clusters × 500 apps, no human can `kubectl apply` reliably, no human can detect drift across 25,000 live objects, and no human can babysit every one of the ~300 daily deployments. The pipeline must be **declarative** (auditable in Git), **convergent** (self-healing), and **safe-by-default** (metric-gated promotion with automatic rollback). This file designs exactly that, building on [`../gitops_argocd_flux/gitops_argocd_flux.md`](../gitops_argocd_flux/gitops_argocd_flux.md) and [`../deployment_strategies/deployment_strategies.md`](../deployment_strategies/deployment_strategies.md).
+Why this system exists: at 50 clusters × 500 apps, no human can `kubectl apply` reliably, no human can detect drift across ~24,000 live objects, and no human can babysit every one of the ~300 daily deployments. The pipeline must be **declarative** (auditable in Git), **convergent** (self-healing), and **safe-by-default** (metric-gated promotion with automatic rollback). This file designs exactly that, building on [`../gitops_argocd_flux/gitops_argocd_flux.md`](../gitops_argocd_flux/gitops_argocd_flux.md) and [`../deployment_strategies/deployment_strategies.md`](../deployment_strategies/deployment_strategies.md).
 
 See also: [Design a Kubernetes Fleet Upgrade Program](design_kubernetes_fleet_upgrade_program.md) for running upgrade waves across 200 clusters on top of this delivery pipeline.
 
@@ -105,13 +105,13 @@ See also: [Design a Kubernetes Fleet Upgrade Program](design_kubernetes_fleet_up
 | NFR | Target |
 |-----|--------|
 | Sync latency (commit → cluster reconcile begins) | **< 60s** via webhook (vs. 180s default poll) |
-| Reconcile coverage | All **500 apps × 50 clusters** ≈ 25,000 `Application`-equivalents reconciled within one interval |
+| Reconcile coverage | All **2,000 `Application` CRs** (500 apps on their target clusters, ~24,000 live objects) reconciled within one interval |
 | Automated rollback on SLO breach | **< 2 min** from breach detection to traffic restored |
 | Delivery success rate | **99.9%** of syncs reach `Synced/Healthy` without manual intervention |
 | Drift detection latency | < 1 reconcile interval (≤ 180s) |
 | Controller availability | 99.95% (HA, sharded) |
 | Audit | 100% of state changes traceable to a Git commit + author |
-| Blast radius | A bad release reaches ≤ 1% of prod traffic before metric gate can abort |
+| Blast radius | A bad release reaches ≤ 5% of prod traffic (the first canary step) before the metric gate can abort |
 
 ### Out of Scope
 
@@ -136,7 +136,7 @@ live K8s objects/app ≈ 12 (Deploy, Svc, Ingress, HPA, CM, Secret, SA, 2×RBAC,
 total live objects   = 2,000 × 12 = 24,000 objects under management
 ```
 
-We round the reconcile-coverage NFR to "~25,000 managed objects." That's the number the controller's informer caches must hold in memory and re-diff each interval.
+That is the number of objects the controller's informer caches must hold in memory and re-diff each interval.
 
 ### Reconcile throughput
 
@@ -152,6 +152,8 @@ A single application-controller replica handles roughly **25–50 reconciles/sec
 shards = ceil(2,000 / 200) = 10 application-controller shards
 ```
 
+Argo CD gives each shard whole clusters, not single Applications: 50 clusters / 10 shards = 5 clusters, about 200 apps, per shard. One very large cluster stays on one shard, so put it alone on its shard with the `shard` field of its cluster secret.
+
 ### Git repo size & manifest volume
 
 ```
@@ -161,7 +163,7 @@ per-app repo footprint = 12 KB rendered; with Kustomize overlays ~30 KB
 mono-repo .git size (with history, 2 yrs, ~300 deploys/day) ≈ 4–8 GB packed
 ```
 
-This is why repo-server caching and shallow clones matter — a cold `git clone` of an 8 GB repo across 10 repo-server replicas is a thundering herd.
+This is why repo-server caching and shallow clones matter — a cold `git clone` of an 8 GB repo across 6 repo-server replicas is a thundering herd.
 
 ### Deployment volume & canary windows
 
@@ -280,7 +282,7 @@ flowchart TD
 
 1. CI builds an image and writes the new tag into Git (via Argo CD Image Updater or a CI PR).
 2. Git webhook hits the ArgoCD API; the affected `Application` is queued for immediate reconcile (<60s vs. 180s poll).
-3. repo-server renders the manifests (Kustomize overlay for that env) and returns them to the controller shard owning that app.
+3. repo-server renders the manifests (Kustomize overlay for that env) and returns them to the controller shard that owns the target cluster.
 4. The controller diffs rendered manifests against live cluster state. If `OutOfSync`, it applies in **sync-wave order**, running pre-sync hooks (DB migration Job) first.
 5. The applied `Rollout` spec change triggers the Argo Rollouts controller in the target cluster, which spins a canary ReplicaSet and shifts 5% of traffic.
 6. At each pause, an `AnalysisRun` queries Prometheus for error-rate and p99. **Pass → next step. Fail → abort, scale canary to 0, route 100% back to stable.**
@@ -467,7 +469,7 @@ spec:
         startingStep: 1               # begin analyzing after the first weight step
         args:
           - name: service
-            value: payments
+            value: payments-canary    # FIX: measure the canary pods only
       steps:
         - setWeight: 5
         - pause: { duration: 5m }     # 5% for 5m → ~30k canary requests, stable signal
@@ -517,7 +519,9 @@ spec:
               by (le))
 ```
 
-Now the rollout is metric-gated: the background `AnalysisRun` measures every 30s for the life of the rollout, and the **third** measurement below 95% success **or** above 500ms p99 fails the metric (`failureLimit: 2` tolerates two), aborting the rollout, scaling the canary to 0, and routing 100% back to stable — all without human action. Worst case that is three 30s intervals ≈ 90s from first breach to abort, inside NFR6's 2-minute rollback. Note `failureLimit` counts failures *cumulatively* across the run, not consecutively, so a flapping metric still trips it; `consecutiveErrorLimit` is the separate knob for provider errors (Prometheus unreachable).
+Now the rollout is metric-gated: the background `AnalysisRun` measures every 30s for the life of the rollout, and the **third** measurement below 95% success **or** above 500ms p99 fails the metric (`failureLimit: 2` tolerates two), aborting the rollout, scaling the canary to 0, and routing 100% back to stable — all without human action. Worst case that is three 30s intervals ≈ 90s from first breach to abort, inside NFR6's 2-minute rollback. The query reads only `payments-canary`, the Service that Rollouts points at the canary pods, and the Prometheus Operator uses the Service name as the `job` label. A query over all payments pods hides the fault: at 5% weight a canary that fails every request still gives 95% success, which is not below 0.95 and not 0.99 either, so the rollout only pauses and does not abort. A value between the two limits, such as 97%, matches neither condition. That measurement is `Inconclusive`, and because `inconclusiveLimit` defaults to 0 the rollout pauses until a person decides. Note `failureLimit` counts failures *cumulatively* across the run, not consecutively, so a flapping metric still trips it; `consecutiveErrorLimit` is the separate knob for provider errors (Prometheus unreachable).
+
+<!-- clip third-bad-reading-aborts-the-canary -->
 
 ```mermaid
 stateDiagram-v2
@@ -553,13 +557,17 @@ stateDiagram-v2
     class Aborted lossN
 ```
 
-*The FIX turns each canary step into a gated state transition: the third `failureCondition` breach at any weight aborts to the untouched stable ReplicaSet in under 2 minutes (NFR6), while the BROKEN version had no such gate and could only ever reach Healthy.*
+*The FIX turns each canary step into a gated state transition: the third `failureCondition` breach at any weight aborts to the untouched stable ReplicaSet in under 2 minutes (NFR6), while the BROKEN version had no such gate and could only ever reach Healthy. A measurement between the two limits pauses the rollout for a person, which the diagram leaves out.*
 
 ### 4.4 Drift detection & self-heal — BROKEN → FIX (the PVC-deleting prune)
 
 Self-heal reverts manual changes; prune deletes objects no longer in Git. Combined carelessly they can **delete stateful data**.
 
-**BROKEN:** an app sets `prune: true, selfHeal: true` and during an incident the team hand-applies a PVC copied from the app's own claim manifest — so it carries the `app.kubernetes.io/instance` tracking label. On the next reconcile ArgoCD sees an object it believes it owns that is **not** in Git, marks it extraneous, and **prunes it** — taking the bound PV and its data with it if the StorageClass has `reclaimPolicy: Delete`. The tracking label is the whole mechanism: a PVC created from scratch with no tracking label is invisible to the app and never pruned, which is exactly why the copy-paste is the dangerous move. The same trap fires without any human when a chart bump *renames* a claim — the old name leaves Git and prune collects it.
+**BROKEN:** an app sets `prune: true, selfHeal: true`, and a chart bump *renames* its volume claim. The pods move to the new claim, which is empty. The old name is no longer in Git, so on the next sync ArgoCD sees an object it owns that is **not** in Git, marks it extraneous, and **prunes it**. If the StorageClass has `reclaimPolicy: Delete`, the bound PV and its data go with the claim.
+
+A hand-made copy can end the same way. ArgoCD knows its objects by the `argocd.argoproj.io/tracking-id` annotation, which holds the kind, namespace and name of the object. A copied claim with another name does not match the annotation it carries, so ArgoCD leaves it alone. With `application.resourceTrackingMethod: label`, only the `app.kubernetes.io/instance` label decides. A claim that the team copies from the app's own manifest during an incident carries that label, so the next sync prunes the copy. A claim with neither mark is never pruned.
+
+<!-- clip prune-takes-the-renamed-claim -->
 
 ```yaml
 syncPolicy:
@@ -641,9 +649,9 @@ func (c *Controller) reconcile(app *Application) {
 
 ### Decision 4 — Canary vs. Blue-Green
 
-- **Choice:** Canary with metric analysis for stateless web apps; blue-green for apps needing instant atomic cutover (schema-coupled services).
+- **Choice:** Canary with metric analysis for stateless web apps; blue-green for apps that need all users on one version at once (schema changes still use expand-contract).
 - **Alternatives:** Pure blue-green everywhere, or recreate.
-- **Rationale:** Canary limits blast radius to ≤ 1% (NFR) and gives gradual metric signal; blue-green doubles capacity cost but gives instant rollback.
+- **Rationale:** Canary limits blast radius to the first step, ≤ 5% (NFR), and gives gradual metric signal; blue-green doubles capacity cost but gives instant rollback.
 - **Consequences:** Canary needs a traffic router (Istio/Gateway API) and good SLIs; blue-green needs 2× capacity during the cutover window.
 
 ### Decision 5 — Self-heal ON vs. OFF
@@ -764,7 +772,7 @@ flowchart LR
 
 *Each AnalysisRun step emits one span with three child metrics — success-rate and p99-latency gate promotion, while the `rollout_info` phase label reports controller state for alerting.*
 
-Required labels: `app`, `version` (stable vs. canary — this is the dimension the query splits on), `cluster`, `rollout_step`. **Watch cardinality:** `version` is a per-release churning label; if you also add `pod`, `commit_sha`, and `replicaset`, the series count for one app explodes to thousands and Prometheus OOMs across 500 apps. Keep canary-comparison labels to `{app, version, cluster}` and drop high-churn ones at scrape time — the cardinality budget and relabeling rules are in [`cross_cutting/prometheus_cardinality_and_scale.md`](cross_cutting/prometheus_cardinality_and_scale.md).
+Required labels: `app`, `version` (stable vs. canary, to compare the two on a dashboard; the analysis query selects the canary by its Service), `cluster`, `rollout_step`. **Watch cardinality:** `version` is a per-release churning label; if you also add `pod`, `commit_sha`, and `replicaset`, the series count for one app explodes to thousands and Prometheus OOMs across 500 apps. Keep canary-comparison labels to `{app, version, cluster}` and drop high-churn ones at scrape time — the cardinality budget and relabeling rules are in [`cross_cutting/prometheus_cardinality_and_scale.md`](cross_cutting/prometheus_cardinality_and_scale.md).
 
 Export Argo Rollouts' own `/metrics`: `rollout_info` (carries the `phase` label), `rollout_info_replicas_available`, `analysis_run_metric_phase` — alert on `analysis_run_metric_phase{phase="Error"}` (the analysis itself failing, e.g. Prometheus unreachable, which would otherwise stall a rollout).
 
@@ -773,7 +781,7 @@ Export Argo Rollouts' own `/metrics`: `rollout_info` (carries the `phase` label)
 **Runbook 1 — Stuck sync (`OutOfSync` won't converge).**
 - *Symptom:* App stuck `OutOfSync`/`Progressing` for >10 min; no error in UI.
 - *Diagnosis:* `argocd app diff <app>` shows a field that keeps reverting → likely a mutating webhook or controller injecting a field not in Git (e.g. `replicas` owned by HPA). Check repo-server logs for render errors and `argocd app get <app> --show-operation`.
-- *Mitigation:* Add `ignoreDifferences` for HPA-owned `spec.replicas`; if a PreSync hook Job is failing, inspect its pod logs.
+- *Mitigation:* Add `ignoreDifferences` for HPA-owned `spec.replicas`, with the sync option `RespectIgnoreDifferences=true`; if a PreSync hook Job is failing, inspect its pod logs.
 - *Resolution:* Codify the ignore rule in the Application; re-sync. Add an alert on `argocd_app_sync_total{phase="Error"}`.
 
 **Runbook 2 — Failed/incomplete rollback during canary.**
@@ -800,15 +808,17 @@ Export Argo Rollouts' own `/metrics`: `rollout_info` (carries the `phase` label)
 
 1. **The non-failing canary (anonymized fintech, ~$180k).** A team shipped the §4.3 BROKEN config — analysis template with no `failureCondition`. A release that returned 100% HTTP 500 on the payments path walked its two 60s time-based pauses to 100% traffic in 2 minutes and sat there for another 6 while on-call diagnosed it. **Impact:** ~8 min of total payment-API outage, ~$180k in failed transactions and ~6,000 affected checkouts. Root cause: AnalysisRun always `Successful` with no condition. Fix: mandatory `failureCondition` lint in CI; added `failureLimit: 2`.
 
-2. **Prune ate the database (anonymized SaaS, 90 min downtime).** `prune: true` plus a PVC hand-applied during an incident from a copy of the app's own manifest — so it carried the tracking label and counted as extraneous; the next reconcile pruned it with `reclaimPolicy: Delete`, destroying a 40 GB Postgres volume. **Impact:** 90 min restore from snapshot, ~12,000 users degraded. Fix: `Prune=false` annotation on all PVCs + `reclaimPolicy: Retain` (see §4.4).
+2. **Prune ate the database (anonymized SaaS, 90 min downtime).** `prune: true` plus a PVC hand-applied during an incident from a copy of the app's own manifest. This ArgoCD tracked by label, so the copy carried the tracking label and counted as extraneous; the next reconcile pruned it with `reclaimPolicy: Delete`, destroying a 40 GB Postgres volume. **Impact:** 90 min restore from snapshot, ~12,000 users degraded. Fix: `Prune=false` annotation on all PVCs + `reclaimPolicy: Retain` (see §4.4).
 
 3. **Reconcile thundering herd (platform team, 30 min control-plane down).** A single ArgoCD application-controller managed 1,800 apps; a Redis cache flush forced full re-render of every app at once, pegging repo-server CPU and stalling all syncs for 30 min. **Impact:** no deploys org-wide for half an hour during a release freeze deadline. Fix: shard to 10 controllers (§10), size Redis for the full manifest set, stagger reconciles.
 
-4. **Webhook missing → 3-hour stale prod (e-commerce).** Git webhook was misconfigured after a Git host migration; ArgoCD silently fell back to the 180s poll, but the poll interval had been lengthened to 1h "to reduce Git load." A hotfix sat unmerged-to-cluster for ~3 hours. **Impact:** known bug live 3h longer than believed. Fix: alert on `argocd_app_reconcile` age; keep poll fallback ≤ 300s; monitor webhook delivery.
+4. **Webhook missing → 3-hour stale prod (e-commerce).** Git webhook was misconfigured after a Git host migration, so ArgoCD had only its poll left, and the poll interval had been lengthened from 180s to 4h "to reduce Git load." A merged hotfix reached the cluster ~3 hours late. **Impact:** known bug live 3h longer than believed. Fix: alert on `argocd_app_reconcile` age; keep poll fallback ≤ 300s; monitor webhook delivery.
 
 5. **Supply-chain: unsigned image promoted to 50 clusters (security incident).** Image Updater auto-promoted a `latest`-tagged image that had not passed signing/provenance checks; it deployed to all prod clusters before scanning flagged a vulnerable base layer. **Impact:** emergency rollback across 50 clusters, 4-hour incident, mandatory CVE disclosure. Fix: admission policy requiring a valid signature + SBOM before any image runs; pin digests not tags. Full pipeline controls in [`cross_cutting/supply_chain_security_pipeline.md`](cross_cutting/supply_chain_security_pipeline.md).
 
-6. **Self-heal vs. autoscaler fight (latency spikes, ~$0 but pages galore).** ArgoCD self-heal kept resetting `replicas: 3` while HPA scaled to 20 under load, causing it to repeatedly scale back down mid-traffic-spike. **Impact:** p99 latency 5× for ~20 min, on-call paged 14 times. Fix: `ignoreDifferences` on `spec.replicas` for HPA-managed Deployments; remove `replicas` from Git entirely.
+6. **Self-heal vs. autoscaler fight (latency spikes, ~$0 but pages galore).** ArgoCD self-heal kept resetting `replicas: 3` while HPA scaled to 20 under load, causing it to repeatedly scale back down mid-traffic-spike. **Impact:** p99 latency 5× for ~20 min, on-call paged 14 times. Fix: remove `replicas` from Git for HPA-managed Deployments. With client-side apply the count drops once to the default of 1, so first remove the field from the last-applied annotation (`kubectl apply edit-last-applied`). If the field has to stay in Git, set `ignoreDifferences` on `spec.replicas` together with the sync option `RespectIgnoreDifferences=true`; without that option the next sync still writes the Git value.
+
+<!-- clip self-heal-fights-the-autoscaler -->
 
 ---
 
@@ -819,6 +829,7 @@ Export Argo Rollouts' own `/metrics`: `rollout_info` (carries the `phase` label)
 ```
 shards            = ceil(total_apps / apps_per_shard)
 apps_per_shard    = chosen so p99 reconcile latency < 10s  (≈ 150–250 apps)
+                    a shard owns whole clusters, so balance the clusters by app count
 reconcile_rate    = total_apps / reconcile_interval         (steady-state floor)
 controller_cpu    ≈ 0.5–1.0 vCPU per 100 apps (render-heavy Helm pushes higher)
 controller_mem    ≈ informer cache: ~1–2 KB per managed object
@@ -877,19 +888,19 @@ The metric gate. Shifting 5% → 100% with time-based pauses alone promotes brok
 Sub-2-minute automated rollback. During canary, an AnalysisRun queries Prometheus every 30s; with `failureLimit: 2` the third measurement past `failureCondition` (e.g. <95% success or >500ms p99) fails the metric and aborts the rollout — scale canary to 0 and route 100% to the untouched stable ReplicaSet. That is ≈90s of measurements in the worst case. Because stable was never removed, rollback is just a traffic-weight reset, not a redeploy, so it completes in seconds.
 
 **Q5. Self-heal: when do you turn it off?**
-On for stateless prod apps (it enforces Git as truth and kills config drift). Off — or alert-only — for stateful resources, HPA-managed replica counts, and break-glass namespaces. Two classic failures: self-heal fighting the HPA over `spec.replicas` (fix with `ignoreDifferences`), and self-heal + prune deleting a hand-created PVC's data. Always pair prune with `Prune=false` annotations on stateful objects and `reclaimPolicy: Retain`.
+On for stateless prod apps (it enforces Git as truth and kills config drift). Off — or alert-only — for stateful resources, HPA-managed replica counts, and break-glass namespaces. Two classic failures: self-heal fighting the HPA over `spec.replicas` (fix: leave the field out of Git), and prune deleting the data of a renamed or copied PVC. Always pair prune with `Prune=false` annotations on stateful objects and `reclaimPolicy: Retain`.
 
 **Q6. Mono-repo or per-app repos for config?**
 Mono-repo with per-team directories and CODEOWNERS for most orgs: atomic cross-app changes, one webhook, simple cloning. Per-app repos give tighter blast-radius isolation but multiply webhook/clone overhead by the app count and make org-wide changes painful. The mono-repo's risks (multi-GB `.git`, a bad root commit) are mitigated with path-scoped ApplicationSets, shallow clones, and protected root branches.
 
 **Q7. How does ArgoCD scale to thousands of apps — what's the bottleneck?**
-The application-controller is shardable: `shards = ceil(apps / ~200)`, each shard owning a slice of Applications. But the real CPU hog is the repo-server doing Helm/Kustomize rendering, so you scale repo-server replicas and lean on the Redis manifest cache (>90% hit rate). The diff itself is cheap; rendering and the kube-apiserver write load are the limits. `ApplyOutOfSyncOnly` cuts write load ~95% by PATCHing only drifted objects.
+The application-controller is shardable: `shards = ceil(apps / ~200)`, each shard owning whole clusters, here about five. But the real CPU hog is the repo-server doing Helm/Kustomize rendering, so you scale repo-server replicas and lean on the Redis manifest cache (>90% hit rate). The diff itself is cheap; rendering and the kube-apiserver write load are the limits. `ApplyOutOfSyncOnly` cuts write load ~95% by PATCHing only drifted objects.
 
 **Q8. How do you handle secrets without plaintext in Git?**
 Three viable patterns. External Secrets Operator syncs from a cloud secrets manager so zero ciphertext lives in Git and rotation is central (my default). Sealed Secrets stores encrypted blobs in Git — simple but rotation means resealing. SOPS encrypts values with KMS/age and is decrypted at apply time — great for small teams. The ESO tradeoff is a runtime dependency on the cloud secrets API; if it's down, new secret materialization stalls.
 
 **Q9. Webhook vs. polling for change detection — why does it matter at scale?**
-At 2,000 apps, polling means ~11 `git ls-remote`/sec (~960k requests/day) just to detect change, hammering the Git host and adding up to 180s latency. A webhook reconciles only the affected app on push (~300 requests/day) and cuts commit-to-sync latency below 60s. Polling stays as a safety-net fallback at ≤300s — but if you lengthen the fallback to an hour "to save Git load," a missing webhook silently strands prod (a real incident in §9).
+At 2,000 apps, polling means ~11 `git ls-remote`/sec (~960k requests/day) just to detect change, hammering the Git host and adding up to 180s latency. A webhook reconciles only the affected app on push (~300 requests/day) and cuts commit-to-sync latency below 60s. Polling stays as a safety-net fallback at ≤300s — but if you lengthen the fallback to hours "to save Git load," a missing webhook silently strands prod (a real incident in §9).
 
 **Q10. How do you choose the canary failure threshold?**
 Tie it to the error budget and burn rate. If the SLO is 99.9% (0.1% budget), a canary burning budget far faster than sustainable (e.g. >14× over a short window) should abort. Then sanity-check sample size: at 5% weight a 2,000-rps service sends 30,000 requests over a 5-min window, resolving error rate to ±0.08% — plenty. A 50-rps service only gets 750 samples, too noisy, so raise the first weight, lengthen the window, or drive synthetic load. The burn-rate derivation is in [`cross_cutting/slo_error_budget_math.md`](cross_cutting/slo_error_budget_math.md).

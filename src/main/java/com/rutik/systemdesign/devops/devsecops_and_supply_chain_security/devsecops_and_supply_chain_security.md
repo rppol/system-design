@@ -195,6 +195,8 @@ sequenceDiagram
 
 The CI job never holds a long-lived key: it trades a short-lived OIDC token for a 10-minute Fulcio certificate, signs with an ephemeral key, and publishes the event to Rekor; a verifier later fetches the cert and log entry to confirm the issuer, the identity, and transparency-log inclusion before trusting the artifact.
 
+<!-- clip ten-minute-certificate-and-no-key-to-steal -->
+
 **in-toto layout verification.**
 
 ```mermaid
@@ -265,7 +267,7 @@ cosign sign --yes myrepo/api@${DIGEST}
 **Step 5 — Attach SLSA provenance.** cosign attest binds the build metadata (builder ID, source commit, materials) as an in-toto attestation. Build L3 requires the build platform itself to generate and sign this provenance outside the user-controlled job, so a compromised build step cannot forge it.
 
 ```bash
-cosign attest --yes --type slsaprovenance \
+cosign attest --yes --type slsaprovenance1 \
   --predicate provenance.json myrepo/api@${DIGEST}
 ```
 
@@ -532,6 +534,8 @@ Keyless signing trades a private-key-theft risk for a dependency on Sigstore pub
 
 **BROKEN → FIX: dependency confusion through a fallback index.** Alex Birsan's 2021 research showed the mechanism: when a resolver can see two registries, it takes the highest version of a name from either one. An internal package `acme-billing` at version 1.4.2 loses to a public `acme-billing` 99.0.0 that an attacker uploaded.
 
+<!-- clip highest-version-wins-from-any-index -->
+
 ```bash
 # BROKEN (pip): --extra-index-url ADDS an index, it does not rank them.
 # pip collects candidates from PyPI and the internal index and installs the highest version.
@@ -573,7 +577,14 @@ spec:
     - glob: "myrepo/**"
   authorities:
     - keyless:
-        url: https://fulcio.sigstore.dev   # accepts ANY Fulcio identity
+        url: https://fulcio.sigstore.dev
+        identities:
+          - issuerRegExp: ".*"      # accepts ANY Fulcio identity
+            subjectRegExp: ".*"
+      signatureFormat: bundle
+      attestations:
+        - name: signed-by-anyone
+          predicateType: https://sigstore.dev/cosign/sign/v1
   mode: warn   # warn-only: unsigned/forged images are ADMITTED
 ```
 
@@ -592,12 +603,18 @@ spec:
         identities:
           - issuer: https://token.actions.githubusercontent.com
             subjectRegExp: "^https://github.com/org/repo/.github/workflows/ci.yml@refs/heads/main$"
-        ctlog:
-          url: https://rekor.sigstore.dev   # require transparency-log inclusion
+      ctlog:
+        url: https://rekor.sigstore.dev   # require transparency-log inclusion
+      signatureFormat: bundle   # cosign v3 signs in this format, the default here is "legacy"
+      attestations:             # policy-controller v0.15.1 reads a bundle signature only from this list
+        - name: signed-by-ci
+          predicateType: https://sigstore.dev/cosign/sign/v1
   mode: enforce   # deny pods whose images fail verification
 ```
 
 The fix pins the signer to one workflow on one branch, requires Rekor inclusion, and enforces denial — a forged or unsigned image is now rejected at the API server.
+
+<!-- clip attacker-signature-passes-until-the-name-is-pinned -->
 
 ---
 
@@ -755,7 +772,7 @@ DIGEST=$(docker push myrepo/api:${GIT_SHA} | grep -oE 'sha256:[a-f0-9]{64}')
 trivy image --severity HIGH,CRITICAL --exit-code 1 myrepo/api@${DIGEST}
 syft myrepo/api@${DIGEST} -o cyclonedx-json > sbom.json
 cosign sign --yes myrepo/api@${DIGEST}
-cosign attest --yes --type slsaprovenance --predicate provenance.json myrepo/api@${DIGEST}
+cosign attest --yes --type slsaprovenance1 --predicate provenance.json myrepo/api@${DIGEST}
 # Deployment manifest references myrepo/api@${DIGEST} — the exact signed artifact.
 ```
 

@@ -1,0 +1,143 @@
+# A node is emptied to save money. When does that stop your service?
+writer devops-02
+page devops/case_studies/design_autoscaling_platform.md
+stage 3.6 3.9 100
+quote all 6 payments replicas were evicted simultaneously
+quote minAvailable: 80%
+math 6 * 80 / 100 = 4.8
+math 6 - 1 = 5
+math 5 - 1 = 4
+example 1 2 3 4 the numbers of the nodes in this drawing
+example 0 the pods that can answer
+K gear 1.02,0.85 purple h=30 "Karpenter" "packs nodes"
+U users 3.55,0.85 blue h=30 "users" "can pay"
+B shield 2.3,0.85 gold h=30 hidden "budget" "keep 5"
+T bar 2.15,0.75 gold hidden w=70 0 "time" "0 min"
+n1 cells 1.06,1.8 grey "_" side=108 tall=42 below "node 1"
+n2 cells 2.3,1.8 grey "_" side=108 tall=42 below "node 2"
+n3 cells 3.54,1.8 grey "_" side=108 tall=42 below "node 3"
+n4 cells 2.3,2.65 grey "_" side=344 tall=42
+t4 text 2.3,3 "node 4 has room for all 6"
+P0 value 0.81,1.8 green "pod"
+P1 value 1.31,1.8 green "pod"
+P2 value 2.05,1.8 green "pod"
+P3 value 2.55,1.8 green "pod"
+P4 value 3.29,1.8 green "pod"
+P5 value 3.79,1.8 green "pod"
+Q0 value 0.9,2.65 orange hidden "pod"
+Q1 value 1.46,2.65 orange hidden "pod"
+Q2 value 2.02,2.65 orange hidden "pod"
+Q3 value 2.58,2.65 orange hidden "pod"
+Q4 value 3.14,2.65 orange hidden "pod"
+Q5 value 3.7,2.65 orange hidden "pod"
+b bar 2,3.35 green w=130 1 "ready" "6 of 6"
+lg text 0.53,3.66 left "green: ready, or yes. orange: starts. red: error, or no"
+lg2 text 0.53,3.84 left "purple: Karpenter. blue: users. gold: budget, or time"
+o1 text 0.53,4.06 left ""
+o2 text 0.53,4.24 left ""
+
+> 6 payment pods use 3 nodes, but one node can hold them all. Karpenter sees that.
+quote can these pods fit on fewer/cheaper nodes?
+link K n1 purple
+link K n2 purple
+link K n3 purple
+expect 6 P0+P1+P2+P3+P4+P5 green
+
+> No rule protects the pods. All 6 are stopped at once, and new ones start.
+quote all 6 payments replicas were evicted simultaneously
+set K "stops 6 pods"
+send K n1 purple
+send K n2 purple
+send K n3 purple
+then hide P0+P1+P2+P3+P4+P5
+fill b 0
+set b "0 of 6"
+then show Q0+Q1+Q2+Q3+Q4+Q5
+then dim n1+n2+n3
+expect 6 Q0+Q1+Q2+Q3+Q4+Q5 orange
+
+> The new pods still load their image. For 3 min 40 s nobody can pay.
+quote payments hard-down for 3 minutes 40 seconds
+unlink K n1
+unlink K n2
+unlink K n3
+send U Q3 blue
+then send Q3 U red
+then set U "cannot pay"
+paint U red
+show T
+then fill T 60/220
+then fill T 120/220
+set T "2 min"
+then fill T 180/220
+then fill T 1
+set T "3 min 40 s"
+then set o1 "no budget: 0 pods ready for 3 min 40 s"
+expect 6 Q0+Q1+Q2+Q3+Q4+Q5 orange
+
+> Go back. A disruption budget says: keep 80% ready. Of 6 pods that is 5.
+quote never evict below 80% of replicas
+hide Q0+Q1+Q2+Q3+Q4+Q5+T
+paint U blue
+set U "can pay"
+set K "packs nodes"
+show n1+n2+n3
+then show P0+P1+P2+P3+P4+P5
+fill b 1
+set b "6 of 6"
+then show B
+expect 6 P0+P1+P2+P3+P4+P5 green
+
+> Karpenter asks to stop one pod. 5 stay, so it may. A new pod starts.
+quote An eviction removes the old pod first
+send K B "stop?" purple
+then send B P0 "yes" green
+then hide P0
+fill b 0.833
+set b "5 of 6"
+then show Q0
+expect 5 P0+P1+P2+P3+P4+P5 green
+
+> It asks for the next one. That would leave 4, so the answer is no.
+quote it will *not* evict if doing so breaches `minAvailable`
+send K B "stop?" purple
+then send B K "no" red
+expect 5 P0+P1+P2+P3+P4+P5 green
+
+> The new pod is ready: 6 again. Now the next one may go, and so on.
+quote wait for a replacement elsewhere to go Ready
+paint Q0 green
+fill b 1
+set b "6 of 6"
+then send K B "stop?" purple
+then send B P1 "yes" green
+then hide P1
+fill b 0.833
+set b "5 or 6 of 6"
+then show Q1
+then paint Q1 green
+fill b 1
+then hide P2
+fill b 0.833
+then show Q2
+then paint Q2 green
+fill b 1
+then hide P3
+fill b 0.833
+then show Q3
+then paint Q3 green
+fill b 1
+then hide P4
+fill b 0.833
+then show Q4
+then paint Q4 green
+fill b 1
+then hide P5
+fill b 0.833
+then show Q5
+then paint Q5 green
+fill b 1
+set b "6 of 6"
+then dim n1+n2+n3
+set o2 "budget 80%: always 5 or 6 pods ready"
+expect 6 Q0+Q1+Q2+Q3+Q4+Q5 green

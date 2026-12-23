@@ -1,0 +1,78 @@
+# How does a stranger's package get into your build?
+writer devops-01
+page devops/artifact_and_registry_management/artifact_and_registry_management.md
+stage 3.6 3.72 100
+I cells 1.26,1.04 grey "_" side=136 tall=66 "internal index"
+U cells 3.2,1.04 grey "_" side=136 tall=66 "public index"
+n1 text 1.26,0.87 "acme-billing"
+n2 text 3.2,0.87 hidden "acme-billing"
+p1 value 1.26,1.14 green "1.4.2"
+p2 value 3.2,1.14 red hidden "99.0.0"
+P gear 2.23,2.28 grey h=36 "pip"
+X user 3.7,2.4 red hidden h=36 "attacker"
+a1 value 1.62,2.72 green hidden "1.4.2"
+a2 value 2.86,2.72 red hidden "99.0.0"
+b1 value 1.62,2.72 green hidden "1.4.2"
+S server 2.23,3.38 grey h=40 "build agent"
+lg text 0.53,3.76 left "green: code of the team. red: code of the attacker"
+r1 text 0.53,3.94 left ""
+r2 text 0.53,4.12 left ""
+
+> A build needs acme-billing, a package of the team. pip asks two indexes.
+quote A build is set up to read from the internal registry and the public one.
+send P I
+send P U
+expect 1 p1 green "1.4.2"
+
+> Only the internal index has the name. So the build gets 1.4.2.
+quote The internal registry has `acme-billing` at `1.4.2`.
+send U P "no" grey
+show a1 from p1
+then move a1 3.18,3.22
+then send a1 S green
+then paint S green
+
+> An attacker puts a package with the same name in the public index: 99.0.0.
+quote The attacker publishes `acme-billing` at `99.0.0` on the public registry.
+hide a1
+show X
+then show n2+p2 from X
+move a1 1.62,2.72
+expect 1 p2 red "99.0.0"
+
+> The next build. pip asks both indexes again, and now both have an answer.
+quote pip treats every index as equal
+send P I
+send P U
+then show b1 from p1
+show a2 from p2
+expect 1 b1 green "1.4.2"
+expect 1 a2 red "99.0.0"
+
+> pip takes the highest version from any index. So 99.0.0 wins over 1.4.2.
+quote takes the highest version from any of them
+dim b1
+move a2 3.18,3.22
+expect 1 a2 red "99.0.0"
+
+> The code of the attacker now runs on the build agent.
+quote The package's install script runs on the build agent or developer laptop.
+send a2 S red
+then paint S red
+set r1 "two indexes: the build runs 99.0.0"
+
+> Start again, but pip may ask only one index. It never sees the public name.
+quote Point every client at one virtual repository only
+hide a2+b1
+paint S grey
+dim U+n2+p2
+then send P I
+then show a1 from p1
+
+> 99.0.0 is still out there, but the build gets 1.4.2 from the team.
+quote internal names never resolve from the public proxy
+move a1 3.18,3.22
+then send a1 S green
+then paint S green
+set r2 "one index: the build runs 1.4.2"
+expect 1 a1 green "1.4.2"

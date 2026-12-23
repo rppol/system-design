@@ -1,0 +1,75 @@
+# The clusters are connected. Why does the packet not arrive?
+writer devops-01
+page devops/case_studies/cross_cutting/multi_cluster_networking.md
+stage 3.6 4.18 100
+example 10.0.3.7 one Pod address inside the first range of the page
+example 10.10.3.7 10.20.3.7 the same Pods with an address from the new ranges
+ta text 0.58,0.68 left "cluster A"
+ra value 1.68,0.68 gold hidden "10.0.0.0/16"
+A cells 2.3,1.44 grey "_" side=348 tall=104
+a pod 0.9,1.54 blue h=34 "Pod a"
+R1 gear 2.3,1.54 grey h=34 "router"
+X pod 3.6,1.54 grey h=34
+xt text 3.6,1.78 "10.0.3.7"
+tb text 0.58,3.79 left "cluster B"
+rb value 1.68,3.79 gold hidden "10.0.0.0/16"
+B cells 2.3,3.04 grey "_" side=348 tall=104
+R2 gear 2.3,3.14 grey h=34 "router"
+b pod 3.6,3.14 orange h=34
+bt text 3.6,3.38 "10.0.3.7"
+st value 1.14,2.24 grey hidden "connected"
+lg text 0.53,4.09 left "gold: both clusters use it. orange: waits for the packet"
+lh text 0.53,4.26 left "green: got the packet. red: the wrong Pod got it"
+o1 text 0.53,4.44 left ""
+o2 text 0.53,4.61 left ""
+
+> Two clusters give their Pods addresses from one and the same range: 10.0.0.0/16.
+quote (e.g. both `10.0.0.0/16`)
+show ra+rb
+expect 2 ra+rb gold "10.0.0.0/16"
+
+> The clusters connect, and the status says: connected. All looks good.
+quote `cilium clustermesh status` reporting "connected"
+send A B grey
+then show st
+
+> Pod a sends a packet to 10.0.3.7 in cluster B. It goes to the router first.
+quote a pod IP is ambiguous
+send a R1 "to 10.0.3.7" blue
+expect 1 b orange
+
+> For this router, all of 10.0.0.0/16 is at home. The wrong Pod gets the packet.
+quote cannot route to each other because a pod IP is ambiguous
+send R1 X red
+then paint X red
+set o1 "one range: the packet never leaves cluster A"
+expect 1 X red
+expect 1 b orange
+
+> Start again: 10.10.0.0/16 for A, 10.20.0.0/16 for B. Then they connect.
+quote Verify no overlap BEFORE connecting:  10.10.0.0/16 ∩ 10.20.0.0/16 = ∅
+hide st
+paint X grey
+set ra "10.10.0.0/16"
+paint ra grey
+set rb "10.20.0.0/16"
+paint rb grey
+set xt "10.10.3.7"
+set bt "10.20.3.7"
+then send A B grey
+then show st
+expect 1 ra "10.10.0.0/16"
+expect 1 rb "10.20.0.0/16"
+
+> Pod a sends to 10.20.3.7. Only cluster B has such addresses.
+quote allocating globally-unique, non-overlapping ranges per cluster
+send a R1 "to 10.20.3.7" blue
+expect 1 b orange
+
+> So the router sends the packet across to cluster B, and the right Pod gets it.
+quote CIDRs disjoint
+send R1 R2 green
+then send R2 b green
+then paint b green
+set o2 "two ranges: it crosses and arrives"
+expect 1 b green

@@ -504,6 +504,8 @@ spec:
 
 A PDB limits **voluntary** disruptions that go through the Eviction API: `kubectl drain`, cluster-autoscaler and Karpenter scale-down, managed node-pool upgrades. It does nothing for a node crash. `ALLOWED DISRUPTIONS = current healthy - required healthy`. For the 3-replica `web` Deployment, `maxUnavailable: 1` allows 1 eviction when all 3 are healthy and 0 while one is already down; `maxUnavailable: 30%` rounds up to 1 as well. Two settings block every drain: `maxUnavailable: 0` and `minAvailable` equal to the replica count. A 1-replica Deployment with `minAvailable: 1` is the most common way a node upgrade hangs for hours. Prefer `maxUnavailable`, because it follows the replica count when the Deployment scales.
 
+<!-- clip budget-at-zero-stalls-the-drain -->
+
 A second drain-blocker is a Pod that is `Running` but never becomes Ready, for example one stuck in `CrashLoopBackOff`. By default (`unhealthyPodEvictionPolicy: IfHealthyBudget`) the Eviction API refuses to evict such a Pod while the application is already below its budget, so one broken replica can hold the whole node. Setting `unhealthyPodEvictionPolicy: AlwaysAllow` (stable since 1.31) lets Running-but-unhealthy Pods be evicted regardless of the budget; Pods in `Pending`, `Succeeded` or `Failed` are always evictable. Use it on stateless services where a broken replica should never veto a node upgrade, and keep the default for quorum systems where replacing an unready replica too early can cost the quorum.
 
 ```yaml

@@ -152,10 +152,11 @@ metadata:
 spec:
   host: payments.prod.svc.cluster.local
   trafficPolicy:
-    outlierDetection:               # eject unhealthy endpoints so failover triggers
-      consecutive5xxErrors: 5
-      interval: 10s
-      baseEjectionTime: 30s
+    outlierDetection:               # required: without it Istio applies no locality order
+      consecutive5xxErrors: 5       # 5 errors in a row eject the endpoint at once
+      interval: 10s                 # how often Envoy brings expired ejections back
+      baseEjectionTime: 30s         # 30s, then longer for each repeated ejection
+      maxEjectionPercent: 100       # default 10%, too low to empty a region
     loadBalancer:
       localityLbSetting:
         enabled: true
@@ -163,6 +164,8 @@ spec:
           - from: us-east-1
             to: eu-west-1
 ```
+
+<!-- clip eject-the-local-pods-then-cross -->
 
 **Step 6 — Global load balancing above the clusters.** Route53 latency-based records (one per regional ingress) with health checks send users to the nearest healthy region; on health-check failure the record drops and traffic shifts. Anycast achieves the same at the network layer with a single advertised IP.
 
@@ -319,10 +322,10 @@ cilium install --set ipam.operator.clusterPoolIPv4PodCIDRList=10.20.0.0/16 --set
 
 2. **Duplicate cluster IDs/names.** Cilium requires a unique `cluster.id` (1-255) and name; collisions corrupt identity mapping and routing.
 3. **Per-cluster self-signed roots.** Each cluster trusting only its own root means cross-cluster mTLS handshakes fail; you must plant a shared root CA.
-4. **No locality routing → cost and latency explosion.** Without `localityLbSetting`, half your `payments` calls may land cross-region, adding ~60-90ms RTT and $0.02/GB on every request.
+4. **No locality routing → cost and latency explosion.** Without `localityLbSetting` and `outlierDetection`, half your `payments` calls may land cross-region, adding ~60-90ms RTT and $0.02/GB on every request.
 5. **Treating multi-cluster as automatic HA.** If both clusters depend on one global control plane (primary-remote) or one shared etcd, you reintroduced the SPOF you split to avoid.
 6. **Exporting every Service globally.** MCS exposure is opt-in for a reason; blanket `ServiceExport` widens the attack surface and breaks isolation.
-7. **Forgetting outlier detection.** Locality failover only triggers if unhealthy local endpoints are ejected; without `outlierDetection`, traffic keeps hitting a dead local Service instead of failing over.
+7. **Forgetting outlier detection.** Locality failover only triggers if unhealthy local endpoints are ejected. Without `outlierDetection`, Istio ignores locality and spreads calls over the endpoints of both regions, dead local ones included. With it, raise `maxEjectionPercent` too: the default of 10% leaves most dead endpoints in the pool.
 
 ```mermaid
 stateDiagram-v2
@@ -349,6 +352,8 @@ stateDiagram-v2
 ```
 
 *Pitfalls 1 and 2 are really one state bug: `cilium clustermesh status` reporting "connected" only confirms the control-plane tunnel came up, not that pod-to-pod traffic is routable — that second, silent state depends entirely on disjoint CIDRs and unique cluster IDs.*
+
+<!-- clip same-pod-address-never-leaves-home -->
 
 ---
 
@@ -391,13 +396,13 @@ You create a `ServiceExport` for a Service in its producing cluster, which makes
 Each workload presents a cert during the mTLS handshake, and the verifier must chain it to a trusted root; if each cluster only trusts its own self-signed root, certs from another cluster fail verification. Planting a common root CA (with per-cluster intermediates) makes identities mutually verifiable. Without it, cross-cluster calls fail the handshake regardless of connectivity.
 
 **Q: What is locality-aware routing and why does it matter for cost?**
-It routes requests to the nearest endpoints — same zone, then same region, then remote — falling over to remote only when local endpoints are unhealthy. Beyond latency (cross-region adds ~60-90ms RTT), it controls cost: inter-region transfer is ~$0.02/GB, so a request path that needlessly crosses regions multiplies your data-transfer bill. You configure it (e.g. Istio `localityLbSetting`) plus outlier detection so failover actually triggers.
+It routes requests to the nearest endpoints — same zone, then same region, then remote — falling over to remote only when local endpoints are unhealthy. Beyond latency (cross-region adds ~60-90ms RTT), it controls cost: inter-region transfer is ~$0.02/GB, so a request path that needlessly crosses regions multiplies your data-transfer bill. You configure it (e.g. Istio `localityLbSetting`) plus outlier detection, because Istio applies the locality order only when `outlierDetection` is set.
 
 **Q: How do you do global load balancing across regional clusters?**
 Above the clusters, use DNS-based steering (Route53 latency/geolocation routing or GCLB) with health checks pointing at each region's ingress, or Anycast advertising one IP from multiple regions. The global LB sends users to the nearest healthy region and removes a region on health-check failure; the mesh then handles east-west routing once traffic lands. DNS-based failover waits for health-check detection plus the TTL. Anycast removes the TTL wait but still needs detection and, when a site withdraws its route, BGP convergence.
 
 **Q: A user request to "payments" is unexpectedly going cross-region. What likely went wrong?**
-Locality-aware routing is probably not configured, so the load balancer spreads across all endpoints including the remote cluster, or outlier detection is missing so unhealthy local endpoints are not ejected and failover/spread behaves oddly. The fix is enabling `localityLbSetting` to prefer local endpoints plus `outlierDetection` to eject unhealthy ones. Verify pod CIDRs and that local `payments` endpoints are actually healthy.
+Locality-aware routing is probably not active, so the load balancer spreads across all endpoints including the remote cluster. In Istio that happens when `localityLbSetting` is off, and also when `outlierDetection` is missing. The fix is to set both: the first prefers local endpoints, the second ejects unhealthy ones. Verify pod CIDRs and that local `payments` endpoints are actually healthy.
 
 **Q: Why is "multi-cluster" not automatically "highly available"?**
 If both clusters share a single dependency — one global control plane (Istio primary-remote), one shared etcd, or one global LB with no failover — you have reintroduced a single point of failure. True HA requires independent control planes per cluster (multi-primary), health-checked global LB failover, and no cross-cluster hard dependency in the critical path. Splitting clusters without removing shared dependencies just adds complexity without resilience.
@@ -415,7 +420,7 @@ Partition workloads so request fan-out stays within a region, enable locality-aw
 Cilium uses the cluster ID (1-255) as part of identity and endpoint encoding, so duplicate IDs corrupt cross-cluster identity mapping and cause misrouted or dropped traffic and broken network policy. Each cluster must have a unique ID and name set at install time. Fixing it after the fact requires reconfiguring and reconnecting the mesh, so allocate IDs deliberately up front.
 
 **Q: How does failover actually trigger when a local Service becomes unhealthy?**
-The mesh's outlier detection ejects endpoints that exceed an error threshold (e.g. 5 consecutive 5xx over a 10s interval), removing them from the local locality's endpoint pool; once no healthy local endpoints remain, the locality LB setting's failover policy directs traffic to the configured remote region. Without outlier detection, the LB keeps sending traffic to the dead local endpoints and failover never fires. So failover is the combination of ejection (detect) plus locality failover (redirect).
+The mesh's outlier detection ejects endpoints that exceed an error threshold (e.g. 5 consecutive 5xx), removing them from the local locality's endpoint pool. Envoy starts to send part of the traffic to the configured remote region when fewer than about 71% of the local endpoints are healthy, and all of it when none is left. Set `maxEjectionPercent` high enough for that, because the default is 10%. Without outlier detection, Istio applies no locality order: calls spread over both regions, and the dead local endpoints keep their share. So failover is the combination of ejection (detect) plus locality failover (redirect).
 
 **Q: What is the difference between Istio multi-primary and primary-remote?**
 Multi-primary runs a full Istiod control plane in every cluster, so each cluster is self-sufficient and there is no cross-cluster control-plane dependency — the resilient choice. Primary-remote has one cluster's Istiod control remote clusters that lack a local control plane, which is cheaper to run but makes the primary a dependency: if it is unreachable, remote clusters lose control-plane functions. Choose multi-primary for resilience, primary-remote to economize when a control-plane dependency is acceptable.
@@ -463,7 +468,8 @@ cilium install --set ipam.operator.clusterPoolIPv4PodCIDRList=10.10.0.0/16 \
 # eu-west-1:
 cilium install --set ipam.operator.clusterPoolIPv4PodCIDRList=10.20.0.0/16 \
   --set cluster.id=2 --set cluster.name=euw1
-# Verify before connecting:
+# Connect again, then verify:
+cilium clustermesh connect --context use1 --destination-context euw1
 cilium clustermesh status --wait     # expect both clusters, tunnels established
 # 10.10.0.0/16 ∩ 10.20.0.0/16 = ∅ ; cluster.id 1 ≠ 2 ; names distinct
 ```

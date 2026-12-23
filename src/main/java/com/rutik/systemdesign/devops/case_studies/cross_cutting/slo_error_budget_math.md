@@ -80,11 +80,11 @@ stateDiagram-v2
     Healthy --> Graduated: budget at or below 50%
     Graduated --> Frozen: budget hits 0% - freeze
     Frozen --> Frozen: silver-bullet override (rare, per quarter)
-    Frozen --> Healthy: budget recovers above 25%
+    Frozen --> Graduated: budget recovers above 25%
     Graduated --> Healthy: budget recovers above 50%
 ```
 
-A healthy budget ships freely; crossing 50% spent triggers graduated extra review; hitting 0% triggers the hard freeze, with only rare silver-bullet overrides; the freeze lifts once the budget recovers — the exact thresholds the §14 case study applies at a 25% recovery bar.
+A healthy budget ships freely; crossing 50% spent triggers graduated extra review; hitting 0% triggers the hard freeze, with only rare silver-bullet overrides; the freeze lifts once the budget recovers above 25%, and the extra review stays until it is above 50%. The §14 case study uses the same 25% recovery bar.
 
 ---
 
@@ -95,12 +95,12 @@ Error budget as a depleting balance:
 ```mermaid
 xychart-beta
     title "Error budget balance (99.9% SLO, 43.2 min per 30d)"
-    x-axis ["Start", "Incident 1 (8m)", "5xx trickle", "Incident 2 (15m)", "Policy trigger", "Day 31 reset"]
+    x-axis ["Start", "Incident 1 (8m)", "5xx trickle", "Incident 2 (15m)", "Policy trigger", "Incident 1 ages out"]
     y-axis "Budget remaining %" 0 --> 100
-    bar [100, 81.5, 62, 27.3, 0, 100]
+    bar [100, 81.5, 62, 27.3, 0, 18.5]
 ```
 
-Two incidents and a steady 5xx trickle drain the 43.2-minute budget from 100% down to 0% (the policy trigger), then the rolling window resets it to 100% on day 31.
+Two incidents and a steady 5xx trickle drain the 43.2-minute budget from 100% down to 0% (the policy trigger), then each incident gives its minutes back when it is 30 days old: the 8 minutes of incident 1 return 18.5%.
 
 Multi-window multi-burn-rate alert decision:
 
@@ -132,6 +132,8 @@ flowchart LR
 ```
 
 Both the long and short window must agree before paging, which suppresses transient blips; because the short window reacts in minutes, the alert also auto-resolves quickly once the burn stops.
+
+<!-- clip two-windows-before-the-page -->
 
 SLI computation pipeline:
 

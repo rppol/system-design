@@ -41,7 +41,7 @@ This file is the shared reference that the DevOps case studies — `design_kuber
 
 3. **Probes signal three distinct questions.** `startup` = "is initialization done?", `readiness` = "should I get traffic right now?", `liveness` = "am I wedged and need a restart?". Conflating them — e.g., using a heavy DB check as the liveness probe — causes restart storms.
 
-4. **Availability is a budget, not an absolute.** PodDisruptionBudgets cap *voluntary* disruptions (drains, rollouts). They do not protect against node crashes (involuntary). Spread (topologySpreadConstraints) protects against involuntary loss.
+4. **Availability is a budget, not an absolute.** PodDisruptionBudgets cap *voluntary* disruptions (drains, cluster upgrades). A rolling update follows `maxUnavailable`. They do not protect against node crashes (involuntary). Spread (topologySpreadConstraints) protects against involuntary loss.
 
 5. **Default-deny everything, then allow explicitly.** Networking, capabilities, and filesystem access should start closed. `NetworkPolicy` default-deny, `drop: ["ALL"]` capabilities, `readOnlyRootFilesystem: true`.
 
@@ -249,7 +249,7 @@ spec:
 
 Because CPU is set on requests only and memory request equals limit, this pod is **Burstable** (CPU has request but no limit). To make it Guaranteed you would also set `cpu` under `limits` equal to its request — accepting potential CFS throttling.
 
-**Probe timing math.** Time-to-restart on liveness failure = `initialDelaySeconds + (failureThreshold × periodSeconds)`. With the defaults above (no initialDelay, failureThreshold 3, periodSeconds 10), a wedged container is restarted ~30 seconds after it stops responding. Readiness removal from endpoints uses the same formula; with periodSeconds 10 / failureThreshold 3 a pod stops receiving new traffic ~30s after it goes unready.
+**Probe timing math.** Time-to-restart on liveness failure = `failureThreshold × periodSeconds`. `initialDelaySeconds` counts once, from the container start, so it adds nothing to a later hang. With the values above (failureThreshold 3, periodSeconds 10), a wedged container is restarted ~30 seconds after it stops responding. Readiness removal from endpoints uses the same formula; with periodSeconds 10 / failureThreshold 3 a pod stops receiving new traffic ~30s after it goes unready.
 
 **Graceful shutdown in Go** — the app must trap SIGTERM:
 
@@ -279,12 +279,14 @@ kind: PodDisruptionBudget
 metadata:
   name: orders-api-pdb
 spec:
-  maxUnavailable: 1          # at most 1 of 3 replicas down during drains/rollouts
+  maxUnavailable: 1          # a drain may evict 1 of 3 replicas at a time
   selector:
     matchLabels: { app: orders-api }
 ```
 
 A `kubectl drain` on a node hosting an `orders-api` pod blocks (the eviction API returns 429) if evicting it would push availability below the budget, until another replica reschedules elsewhere.
+
+<!-- clip drain-takes-the-last-replica -->
 
 **Spread across zones**:
 
@@ -454,7 +456,7 @@ Use readiness to control traffic (failing it removes the pod from Service endpoi
 A startup probe gates liveness and readiness until the app finishes initializing, with its own generous `failureThreshold × periodSeconds` budget. It solves the conflict where slow-starting apps (JVM warmup, large cache loads) would otherwise be killed by an aggressive liveness probe during boot. Use it to give, say, 120s of warmup (`failureThreshold: 24`, `periodSeconds: 5`) without slackening liveness for the steady state.
 
 **Q: What does a PodDisruptionBudget protect against, and what does it NOT protect against?**
-A PDB caps *voluntary* disruptions — node drains, rolling updates, autoscaler scale-downs — by making the eviction API refuse to drop below `minAvailable` (or above `maxUnavailable`). It does NOT protect against *involuntary* disruptions like node crashes, kernel panics, or spot reclamation, which bypass the eviction API. Pair PDBs (voluntary) with topologySpreadConstraints across zones (involuntary) for full coverage.
+A PDB caps *voluntary* disruptions (node drains, cluster upgrades, node removals by the cluster autoscaler) by making the eviction API refuse to drop below `minAvailable` (or above `maxUnavailable`). It does NOT protect against *involuntary* disruptions like node crashes, kernel panics, or spot reclamation, which bypass the eviction API. A rolling update of a Deployment follows `maxUnavailable` and not the PDB. Pair PDBs (voluntary) with topologySpreadConstraints across zones (involuntary) for full coverage.
 
 **Q: A `kubectl drain` is hanging forever. What PDB misconfiguration causes this?**
 A PDB with `maxUnavailable: 0` or `minAvailable` equal to the current replica count makes every eviction illegal, so the drain blocks indefinitely returning 429 on the eviction API. The fix is to allow at least one disruption (`maxUnavailable: 1`) and ensure enough replicas/capacity exist for a pod to reschedule before the next is evicted. Also check that the PDB selector actually matches running, schedulable replicas.

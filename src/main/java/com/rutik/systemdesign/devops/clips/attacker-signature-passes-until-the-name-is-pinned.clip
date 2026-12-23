@@ -1,0 +1,94 @@
+# The image is signed. Is that enough to let it in?
+writer devops-02
+page devops/case_studies/cross_cutting/supply_chain_security_pipeline.md
+stage 3.6 4.1 100
+example 1 2 3 the numbers of an image and three rules in this drawing
+B cells 0.99,1.88 grey "_" side=92 tall=236 "GitHub"
+it text 1.92,0.575 "image, signer"
+W cells 2.78,1.88 grey "1 2 3|1 2 3|1 2 3" side=17 tall=74 "gate"
+K cells 3.62,1.88 grey "_" side=90 tall=236 "cluster"
+J1 gear 0.99,1.1 blue h=30 "release job" "acme, tag"
+J2 gear 0.99,1.88 red h=30 "attacker job" "evil, tag"
+J3 gear 0.99,2.66 blue hidden h=30 "test job" "acme, branch"
+I1 package 1.92,1.1 blue hidden h=30 "image 1" ""
+I2 package 1.92,1.88 red hidden h=30 "bad image" ""
+I3 package 1.92,2.66 blue hidden h=30 "test image" ""
+q0 text 0.53,3.28 left "The gate asks (green: yes, red: no):"
+q1 text 0.53,3.46 left "1. Is it signed?"
+q2 text 0.53,3.64 left ""
+q3 text 0.53,3.82 left ""
+lg text 0.53,4.04 left "blue: ours. red job, red image: from the attacker"
+o1 text 0.53,4.28 left ""
+o2 text 0.53,4.46 left ""
+hide W[1]+W[2]+W[4]+W[5]+W[7]+W[8]
+
+> Our release job builds an image and signs it. The signature names the job.
+quote The identity, not a key, is what verifiers pin
+show I1 from J1
+then send J1 I1 blue
+then set I1 "acme, tag"
+expect 1 I1 blue
+
+> An attacker signs a bad image with his own job. That signature is valid too.
+quote An attacker can produce their own valid cosign signature
+show I2 from J2
+then send J2 I2 red
+then set I2 "evil, tag"
+expect 1 I2 red
+
+> This gate asks only: is it signed? Both are, so both get in.
+quote so a policy with no identity constraint admits malicious images
+move I1 2,1.1
+move I2 2,1.88
+then paint W[0]+W[3] green
+then move I1 3.62,1.1
+move I2 3.62,1.88
+then set o1 "rule 1 alone: the bad image gets in"
+expect 2 W green
+
+> Go back. The gate also asks: made on GitHub? Both jobs run there. No help.
+quote If the policy only required issuer `token.actions.githubusercontent.com` with no subject constraint, the attack succeeds
+move I1 1.92,1.1
+move I2 1.92,1.88
+paint W[0]+W[3] grey
+set q2 "2. Was it signed in a GitHub job?"
+show W[1]+W[4]+W[7]
+then move I1 2,1.1
+move I2 2,1.88
+then paint W[0]+W[3] green
+then paint W[1]+W[4] green
+then move I1 3.62,1.1
+move I2 3.62,1.88
+then set o1 "rules 1 and 2: the bad image gets in"
+expect 4 W green
+
+> Go back. Rule 3 asks for the name: our release job, from a tag. Evil is out.
+quote The fix is pinning the OIDC `issuer` and a `subjectRegExp` matching your exact release workflow identity
+move I1 1.92,1.1
+move I2 1.92,1.88
+paint W[0..1]+W[3..4] grey
+set q3 "3. Is the signer the release job of acme, from a tag?"
+show W[2]+W[5]+W[8]
+then move I1 2,1.1
+move I2 2,1.88
+then paint W[0]+W[3] green
+then paint W[1]+W[4] green
+then paint W[2] green
+paint W[5] red
+then move I1 3.62,1.1
+move I2 1.92,1.88
+expect 1 W red
+
+> A test job of acme signs a test image from a branch. Wrong job: out.
+quote Feature-branch and non-release-workflow signatures are now rejected
+show J3
+then show I3 from J3
+then send J3 I3 blue
+then set I3 "acme, branch"
+then move I3 2,2.66
+then paint W[6] green
+then paint W[7] green
+then paint W[8] red
+then move I3 1.92,2.66
+set o2 "rules 1 to 3: only our release image gets in"
+expect 2 W red

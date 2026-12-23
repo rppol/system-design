@@ -1,0 +1,93 @@
+# Two teams share GPUs. Who has to stop when the owner comes back?
+writer devops-04
+page devops/case_studies/design_ml_platform_infrastructure.md
+stage 3.6 3.35 100
+example 1 2 3 4 5 6 7 16 the numbers of the jobs, with 16 GPUs for each job
+example 0 6 8 10 the hours of work of job 6
+math 2 * 16 = 32
+math 64 + 32 = 96
+math 96 - 16 = 80
+hq text 2,0.63 "own quota: 64 GPUs"
+A cells 2,0.95 grey "_ _ _ _" side=42 tall=40
+hb text 1.78,1.58 "own quota: 32 GPUs"
+B cells 1.57,1.9 grey "_ _" side=42 tall=40
+F users 0.75,1.05 blue h=30 "fraud" "team"
+E users 0.75,2 purple h=30 "science" "team"
+Q cells 3.35,1.9 grey "_ _" side=42 tall=40 below "waiting"
+S database 3.35,0.95 grey h=30 "saved work"
+J1 value 0.75,0.9 blue hidden "1"
+J2 value 0.75,0.9 blue hidden "2"
+J3 value 0.75,0.9 blue hidden "3"
+J4 value 0.75,0.9 blue hidden "4"
+J5 value 0.75,0.9 blue hidden "5"
+J6 value 0.75,0.9 blue hidden "6"
+J7 value 0.75,1.85 purple hidden "7"
+SW value 1.79,1.9 blue hidden "6 h"
+u bar 2.05,2.65 green w=130 0 "busy" "0 of 96 GPUs"
+w bar 2.05,2.88 blue w=130 0 "job 6" "0 of 10 h"
+lg text 0.53,3.18 left "one ball: a job with 16 GPUs. blue: fraud team"
+lh text 0.53,3.35 left "purple: science team. orange: has to stop"
+o1 text 0.53,3.57 left ""
+
+> Fraud uses all its GPUs, so jobs 5 and 6 wait. The other team's 32 are free.
+quote Each team gets a `ClusterQueue` with a GPU quota; jobs queue when over quota
+show J1+J2 from F
+then move J1 A[0]
+move J2 A[1]
+then fill u 0.333
+set u "32 of 96 GPUs"
+show J3+J4 from F
+then move J3 A[2]
+move J4 A[3]
+then fill u 0.667
+set u "64 of 96 GPUs"
+show J5+J6 from F
+then move J5 Q[0]
+move J6 Q[1]
+expect 6 J1+J2+J3+J4+J5+J6 blue
+
+> The job queue lends the free quota to fraud. Now all 96 GPUs do work.
+quote When the experimentation team is idle, fraud can borrow up to 32 of its GPUs
+quote borrowingLimit: 32
+move J5 B[0]
+then move J6 B[1]
+then fill u 1
+set u "96 of 96 GPUs"
+fill w 0.6
+count w 0..6 "# of 10 h"
+
+> The owner sends job 7. It fits in the owner's quota, so one guest must stop.
+quote when experimentation submits, its own queue's `reclaimWithinCohort: Any` preempts
+show J7 from E
+then move J7 Q[0]
+then paint B[0..1] purple
+then paint J6 orange
+expect 1 J6 orange
+
+> Job 6 saves its 6 hours of work and goes to the queue. Then job 7 starts.
+quote (they checkpoint and requeue)
+show SW from J6
+then move SW 3.35,1.42
+paint S blue
+then move J6 Q[1]
+fill u 0.833
+set u "80 of 96 GPUs"
+then move J7 B[1]
+then fill u 1
+set u "96 of 96 GPUs"
+paint J6 blue
+
+> Job 1 ends. Job 6 gets its place and goes on from hour 6, not from zero.
+quote idle quota is lent, not wasted
+hide J1
+fill u 0.833
+set u "80 of 96 GPUs"
+then move J6 A[0]
+then fill u 1
+set u "96 of 96 GPUs"
+then move SW J6
+then hide SW
+fill w 0.8
+count w 6..8 "# of 10 h"
+then set o1 "idle GPUs are lent, and the owner gets them back"
+expect 5 J2+J3+J4+J5+J6 blue

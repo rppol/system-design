@@ -141,6 +141,7 @@ Node pools:       3 pools x 10 batches x 8 min            = 240 min
                   (20 nodes / 2 per batch = 10 batches; new node 3 + drain 4 + wait 1 = 8 min)
 Verification:     smoke + SLO check                       = 20 min
 Total per cluster                                         = 300 min = 5 h
+In production, plus a 2 h soak before the nodes           = 7 h, one working day (assumption)
 ```
 
 ### Wave schedule for one train (working days from W0 start)
@@ -157,7 +158,7 @@ Total per cluster                                         = 300 min = 5 h
 
 ```
 Preflight 14 + waves 52 = 66 calendar days   vs a 91-day quarter  =>  25 days of slack for halts
-Batches of 15 clusters x 60 nodes x 10% surge = 90 surge nodes live at once (W1, the widest wave)
+Batches of 15 clusters x 1 pool of 20 nodes x 10% surge = 30 surge nodes live at once (W1, the widest wave; pools run serially)
 ```
 
 ### Provider lag decides when the train can leave
@@ -321,6 +322,8 @@ stateDiagram-v2
 
 *The supported window for kubelets is wide (1.34 to 1.37), the fleet policy is narrow (1.36 or 1.37). The gap between the two is the room the program uses when a train is halted: nodes may lag without leaving support. A kubelet at exactly three minors behind is a hazard, not a state: the next control-plane step is blocked until those nodes move.*
 
+<!-- clip control-plane-waits-for-old-kubelets -->
+
 ### Data flow: one train
 
 1. **Release watch** notices the target minor is available on all three clouds and a Cluster API machine image exists. It opens the train: a tracking issue and a draft PR that sets `target: "1.37"` for wave 0.
@@ -390,10 +393,10 @@ kubectl get --raw /metrics | grep apiserver_requested_deprecated_apis
 The metric is a per-process gauge, so on its own it forgets on every restart, and managed control planes restart on upgrade. In the fleet Prometheus (each cluster scrapes its API server and adds a `cluster` label) the series persists, and a 30-day window makes the gate honest:
 
 ```promql
-# Clusters that requested an API removed in the NEXT minor (1.38) at any time in 30 days,
+# Clusters that requested an API removed in the target minor (1.37) or the one after (1.38) in 30 days,
 # with the request rate so a one-off kubectl is distinguishable from a hot controller.
 max by (cluster, group, version, resource, removed_release) (
-  max_over_time(apiserver_requested_deprecated_apis{removed_release="1.38"}[30d])
+  max_over_time(apiserver_requested_deprecated_apis{removed_release=~"1.37|1.38"}[30d])
 )
 ```
 
@@ -511,7 +514,7 @@ BLOCK eks-prod-eu-07: external-dns 0.18: not in the compatibility matrix
 BLOCK eks-prod-eu-07: PDB billing/ledger-api: 0 disruptions allowed, a drain will stall
 ```
 
-This is a live example, not a contrived one: as of 2026-11-25 cert-manager 1.21 does not list 1.37, so a train targeting 1.37 is held for every cluster running it until cert-manager publishes a release that does. The ordering rule that comes out of it: add-ons whose support range covers **both** the current and the target minor are upgraded **before** the control plane step; add-ons that only support the target are upgraded **after** it. An add-on that supports neither is a blocker for the whole train, and it gets an owner and a date, not an exemption.
+This is a live example, not a contrived one: as of 2026-11-25 cert-manager 1.21 does not list 1.37, so a train targeting 1.37 is held for every cluster running it until cert-manager publishes a release that does. The ordering rule that comes out of it: add-ons whose support range covers **both** the current and the target minor are upgraded **before** the control plane step; add-ons that only support the target are upgraded **after** it. An add-on whose newest release does not list the target, as with cert-manager here, is a blocker for the whole train, and it gets an owner and a date, not an exemption.
 
 ### 4.4 Node pool strategies, uniformly across clouds
 
@@ -608,7 +611,7 @@ sequenceDiagram
     O->>T: record lead time and halts
 ```
 
-*The soak loop between the control plane and the node pools is the rollback window. Everything before it is reversible by stopping; the node step is where the cheap exits end.*
+*The soak loop between the control plane and the node pools is the rollback window. Before the control-plane step, stopping is enough. During the soak, the control plane can still go back on EKS and on self-managed clusters, with the nodes untouched. The node step is where the cheap exits end.*
 
 ### 4.5 PDB and drain hygiene
 
@@ -675,6 +678,8 @@ spec:
 
 On an EKS node group the BROKEN form fails the whole update at the 15-minute mark; the other 19 nodes had already been replaced, so the pool is left split across two versions until someone fixes the budget and retries.
 
+<!-- clip budget-at-zero-stalls-the-drain -->
+
 ### 4.6 Rollback limits: what you can and cannot take back
 
 The control plane is the hard line. Upstream has no supported control-plane downgrade; once the new API server has persisted objects in new storage versions, an older one may not read them. What exists instead is a ladder of decreasing options.
@@ -703,7 +708,9 @@ flowchart LR
     class r3 lossN
 ```
 
-*Each step moves the point of no return behind you. The soak between steps 1 and 2 is long (72 hours in production, assumption) because it is the only stretch where the control plane can still be reversed without also reversing nodes.*
+*Each step moves the point of no return behind you. The soak between steps 1 and 2 (2 hours in production, assumption, so a cluster still finishes in one working day) matters because it is the only stretch where the control plane can still be reversed without also reversing nodes.*
+
+<!-- clip each-step-closes-a-way-back -->
 
 | Step done | What can be undone | Mechanism | Cost |
 |---|---|---|---|
@@ -731,7 +738,7 @@ If the wave fails: downgrade the control plane to the previous minor.
 
 # FIX runbook (§8 names each as R-numbered runbooks)
 Before the control plane step: snapshot etcd (self-managed) or confirm ROLLBACK_READINESS insights (EKS).
-After the control plane step:  soak 72 h in production; do NOT replace nodes until the soak passes.
+After the control plane step:  soak 2 h in production; do NOT replace nodes until the soak passes.
 If the soak fails:  EKS rollback inside 7 days, or etcd restore, nodes untouched.
 If a node step fails: stop the wave, uncordon the old blue-green pool, fix the image, retry.
 Otherwise:           roll forward. There is no downgrade.
@@ -793,8 +800,8 @@ The burn gate uses the budget math in [slo_error_budget_math](./cross_cutting/sl
 
 | Pool kind | Strategy | Reason |
 |---|---|---|
-| Stateless, elastic | Surge, 10% unavailable | Cheapest: about $9 of surge per cluster per train |
-| Stateful tier-1, latency-critical | Blue-green with 24 h soak | About $19,800 of duplicate capacity per train across 86 clusters |
+| Stateless, elastic | Surge, 10% unavailable | Cheapest: about $3 of surge per cluster per train |
+| Stateful tier-1, latency-critical | Blue-green with 24 h soak | About $15,900 of duplicate capacity per train across 86 clusters |
 | GPU, reserved, scarce | Minimal / `maxSurge=0` after a checkpoint | The spare capacity does not exist |
 | Karpenter | Drift with `Drifted` budget and pinned AMI | Pace set by the budget, stoppable with `nodes: "0"` |
 
@@ -807,7 +814,7 @@ The burn gate uses the budget math in [slo_error_budget_math](./cross_cutting/sl
 | Approach | Blast radius | Cost | Speed | Rollback |
 |---|---|---|---|---|
 | Big bang, all clusters | 200 clusters | Lowest | 1 week | None |
-| Waves + gates (chosen) | 4, then 15, 10, 9 per batch | About $5,500 surge a year | 66 days | Soak + EKS 7 days / restore |
+| Waves + gates (chosen) | 4, then 15, 10, 9 per batch | About $49,400 a year: surge plus blue-green | 66 days | Soak + EKS 7 days / restore |
 | Provider auto-upgrade only | Provider decides | None | Forced | None, ignores PDBs on AKS |
 | Replace every cluster each minor | 1 cluster at a time | 2x clusters during overlap | Slow | Instant (traffic back) |
 
@@ -921,8 +928,8 @@ amiSelectorTerms: [{alias: al2023@v20261110}]
 ### Concurrency is bounded by quota, not by the orchestrator
 
 ```
-Surge nodes live in the widest batch  = 15 clusters x 60 nodes x 10% = 90 nodes
-vCPU needed (8 vCPU nodes)            = 90 x 8 = 720 vCPU, split across the Regions in the batch
+Surge nodes live in the widest batch  = 15 clusters x 1 pool of 20 nodes x 10% = 30 nodes
+vCPU needed (8 vCPU nodes)            = 30 x 8 = 240 vCPU, split across the Regions in the batch
 Per-cluster IPs for the control plane = EKS needs up to 5 free IPs in the cluster subnets
 AKS surge                             = quota and IP space for the surge count; a pool plus surge over 1,000 instances is rejected
 ```
@@ -933,8 +940,8 @@ The quota gate compares `surge nodes x vCPU` to the unused quota per Region and 
 
 | Item | Arithmetic | Result |
 |---|---|---|
-| Surge capacity | 6 nodes x 4 h x $0.384 x 200 clusters x 3 trains | $5,530 |
-| Blue-green, stateful tier-1 | 2,150 nodes x 24 h x $0.384 x 3 trains | $59,443 |
+| Surge capacity | 2 nodes x 4 h x $0.384 x 200 clusters x 3 trains | $1,843 |
+| Blue-green, stateful tier-1 | 86 pools x 20 nodes x 24 h x $0.384 x 3 trains | $47,555 |
 | EKS extended support if all 90 fell behind | 90 x $365 x 12 | $394,200 |
 | Manual baseline | 24 h x 600 cluster upgrades = 14,400 h | 8.0 FTE |
 | Program | 5 engineers x 1,800 h + 1.5 h x 600 = 9,900 h | 5.5 FTE |
@@ -945,7 +952,7 @@ The program is not cheaper than doing nothing, because doing nothing ends in a f
 
 ### Growth
 
-Doubling to 400 clusters at the same batch width doubles the wave time to about 74 working days, which leaves no slack in a quarter. The fix is **parallel platform lanes** (each cloud runs its own batches, 2 to 4 at a time) rather than wider batches: the surge quota per cloud, not the orchestrator, is the ceiling.
+Doubling to 400 clusters at the same batch width doubles the batch days from 21 to 42. With the 16 soak days that is 58 working days, about 81 calendar days, and with the 14 days of preflight it no longer fits in a quarter. The fix is **parallel platform lanes** (each cloud runs its own batches, 2 to 4 at a time) rather than wider batches: the surge quota per cloud, not the orchestrator, is the ceiling.
 
 ---
 
@@ -969,11 +976,11 @@ At exactly three behind, the next control-plane step is blocked until nodes move
 
 **Q: How do you keep an add-on compatibility matrix honest?**
 **Short:** Keep it as versioned data with min and max Kubernetes minors per add-on version, bot-refreshed from vendor pages and owned by a named person.
-The matrix fails the gate if an add-on version is missing or outside range. The live example: cert-manager 1.21 lists 1.33 to 1.36, so a 1.37 train is held for clusters running it. Add-ons that support both minors go before the control plane; target-only versions go after; an add-on supporting neither blocks the train with an owner and a date.
+The matrix fails the gate if an add-on version is missing or outside range. The live example: cert-manager 1.21 lists 1.33 to 1.36, so a 1.37 train is held for clusters running it. Add-ons that support both minors go before the control plane; target-only versions go after; an add-on with no release for the target blocks the train with an owner and a date.
 
 **Q: Surge, blue-green or Karpenter drift: how do you choose per pool?**
 **Short:** Surge by default, blue-green for stateful tier-1 pools that need an instant way back, minimal for scarce GPU pools, and budgeted drift on Karpenter.
-Surge costs about $9 per cluster per train in modeled capacity; blue-green on 86 clusters costs about $19,800 per train. GPU pools often cannot surge, so drain first after a checkpoint. On Karpenter the budget sets the pace, an unpinned AMI is a fleet-wide trigger, and a `Drifted` budget of `nodes: "0"` stops the roll.
+Surge costs about $3 per cluster per train in modeled capacity; blue-green on 86 clusters costs about $15,900 per train. GPU pools often cannot surge, so drain first after a checkpoint. On Karpenter the budget sets the pace, an unpinned AMI is a fleet-wide trigger, and a `Drifted` budget of `nodes: "0"` stops the roll.
 
 **Q: Can you roll back a control-plane upgrade?**
 **Short:** Not in general: upstream has no downgrade; EKS allows one minor within 7 days, self-managed clusters restore etcd and lose every write since.
@@ -997,7 +1004,7 @@ EKS has upgrade insights and a 7-day rollback, GKE has channels and rollout sequ
 
 **Q: What does the program cost, and is it worth it?**
 **Short:** About 5.5 FTE against 8 FTE of manual toil, and it avoids up to $394,200 a year of EKS extended support plus forced-upgrade risk.
-Surge capacity is about $5,530 a year; duplicate blue-green capacity about $59,443. All of these are modeled from stated assumptions. The honest comparison is not program versus nothing, but program versus a fleet that is always behind.
+Surge capacity is about $1,843 a year; duplicate blue-green capacity about $47,555. All of these are modeled from stated assumptions. The honest comparison is not program versus nothing, but program versus a fleet that is always behind.
 
 **Q: How would you handle GPU pools?**
 **Short:** Drain first after a checkpoint, never surge into capacity that does not exist, and align with host-maintenance windows.

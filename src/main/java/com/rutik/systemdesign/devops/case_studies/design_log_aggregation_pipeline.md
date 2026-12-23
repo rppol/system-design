@@ -162,7 +162,7 @@ flowchart LR
 
     subgraph proc["Processing Tier - Vector/Bytewax"]
         direction LR
-        parse("parse multiline") --> norm("normalize schema") --> pii("PII redaction") --> enrich("enrich tenant/geo") --> route{"route by tenant<br/>+ level + sampling"}
+        parse("parse") --> norm("normalize schema") --> pii("PII redaction") --> enrich("enrich tenant/geo") --> route{"route by tenant<br/>+ level + sampling"}
     end
 
     ok(["logs.parsed topic"])
@@ -217,8 +217,8 @@ flowchart LR
 ### Data flow with the backpressure path
 
 1. Agent reads a line, parses *cheaply* (just enough to add `service`/`tenant` labels), writes to its local disk buffer, then ships to Kafka.
-2. **Backpressure**: if Kafka is unreachable or slow, the agent's disk buffer fills. While the buffer has room, *no data is lost* — the agent simply stops `tail` cursor advancement when the buffer is full, so unread file bytes remain on the source node's disk (a second layer of buffer).
-3. Processing workers consume `logs.raw`, parse multiline + structured, redact PII, route. Their **consumer-group lag** is the canonical backpressure/health signal.
+2. **Backpressure**: if Kafka is unreachable or slow, the agent's disk buffer fills. While the buffer has room, *no data is lost*. When the buffer reaches `storage.total_limit_size`, Fluent Bit discards the oldest chunk to make room for new data, so 8 GB per node (about 20 hours of an average node's logs) is the runway.
+3. Processing workers consume `logs.raw`, parse, redact PII, route. Their **consumer-group lag** is the canonical backpressure/health signal.
 4. Parsed logs fan out: bulk → Loki, high-value subset → OpenSearch, *all* → S3 cold (tee'd from `logs.parsed`).
 5. Lifecycle: Loki chunks expire at 30 days; S3 lifecycle moves objects to Glacier IR at 90 days and deletes at 365.
 
@@ -279,10 +279,12 @@ The single most common production outage in log pipelines: **the agent buffers i
     Match   *
     Brokers kafka:9092
     Topics  logs.raw
-    # default Retry_Limit -> gives up after a few retries, then DROPS
+    # default Retry_Limit is 1 -> one retry, then the chunk is DROPPED
 ```
 
-When Kafka stalls for 10 minutes during a broker rebalance, the 50 MB `Mem_Buf_Limit` fills in minutes on a busy node, `tail` stops, and any log file that rotates while paused loses its tail forever. Across 6,000 nodes that is the fleet's whole **580 MB/s — ~2 TB of logs lost per hour** of stall, which is what we measured during a real Kafka upgrade.
+When Kafka stalls for 10 minutes during a broker rebalance, the 50 MB `Mem_Buf_Limit` fills in about 9 minutes at an average node's 97 KB/s (under 2 minutes at the 5x peak), `tail` stops, and any log file that rotates while paused loses its unread tail forever. A file that does not rotate loses nothing. That holds only while the agent keeps retrying: at the default `Retry_Limit` of 1 the lines already in memory are dropped as well. In the worst case every file rotates during the stall, and then the 6,000 nodes together lose the fleet's whole 580 MB/s, **~2 TB of logs per hour** of stall.
+
+<!-- clip rotation-takes-the-unread-lines -->
 
 **FIX** — filesystem buffer with bounded disk, unlimited retries, and graceful pause (not drop):
 
@@ -310,6 +312,16 @@ When Kafka stalls for 10 minutes during a broker rebalance, the 50 MB `Mem_Buf_L
     DB                /var/log/flb-buffer/tail.db    # durable read offsets
     DB.sync           normal
     Refresh_Interval  5
+    multiline.parser  docker, cri     # joins the lines that the container runtime split
+
+[FILTER]
+    Name                  multiline
+    Match                 *
+    multiline.key_content log
+    multiline.parser      java, python   # one stack trace = one record
+    # This filter emits each record again through its own buffer. The default for that buffer
+    # is memory (10 MB), so without this line the logs bypass the disk buffer.
+    emitter_storage.type  filesystem
 
 [OUTPUT]
     Name              kafka
@@ -318,12 +330,17 @@ When Kafka stalls for 10 minutes during a broker rebalance, the 50 MB `Mem_Buf_L
     Topics            logs.raw
     rdkafka.request.required.acks  all       # durable writes
     rdkafka.compression.codec      lz4
-    storage.total_limit_size       8G        # bounded disk buffer per node
+    # 0 = no limit. By default librdkafka drops a queued record after 5 min, and Retry_Limit
+    # does not help: Fluent Bit counts a record as sent when librdkafka has queued it.
+    rdkafka.message.timeout.ms     0
+    # Queued records are only in memory, so an agent restart during a stall loses them. Default: 100000.
+    rdkafka.queue.buffering.max.messages 1000
+    storage.total_limit_size       8G        # bounded disk buffer per node; when full, the OLDEST chunk is dropped
     Retry_Limit                    no_limits # NEVER give up -> backpressure, not loss
     workers                        2
 ```
 
-Now when Kafka stalls, the agent spills to an 8 GB disk buffer (≈ 20 hours of an average node's ~97 KB/s share of the fleet's 580 MB/s, and still ~4 hours at the 5x peak), and because `Retry_Limit no_limits`, it keeps the data and drains it when Kafka recovers. The `tail.db` offset DB ensures that even an agent restart resumes at the exact byte, so a rotated-but-unread file is still read from the saved offset.
+Now when Kafka stalls, the agent spills to an 8 GB disk buffer (≈ 20 hours of an average node's ~97 KB/s share of the fleet's 580 MB/s, and still ~4 hours at the 5x peak), and because of `Retry_Limit no_limits` and `message.timeout.ms 0`, it keeps the data and drains it when Kafka recovers. The `tail.db` offset DB ensures that even an agent restart resumes at the exact byte, so a rotated-but-unread file is still read from the saved offset.
 
 The BROKEN and FIX configs above are really two different answers to one question — what does the agent do while it is buffering?
 
@@ -335,7 +352,7 @@ stateDiagram-v2
     state "Memory-only (BROKEN)" as MemOnly
     state "Filesystem-backed (FIX)" as FSBacked
 
-    Buffering --> MemOnly: Mem_Buf_Limit<br/>fills in seconds
+    Buffering --> MemOnly: Mem_Buf_Limit<br/>fills in minutes
     Buffering --> FSBacked: overflow spills<br/>to 8 GB disk
 
     MemOnly --> Dropped: tail stops,<br/>OOM or line drop
@@ -345,7 +362,7 @@ stateDiagram-v2
     Dropped --> [*]
 ```
 
-*The single config knob that decides "delay" versus "loss": a memory-only buffer forces a choice between OOM-killing the agent or dropping lines the instant `Mem_Buf_Limit` fills, while the filesystem-backed FIX spills to the 8 GB disk buffer and retries forever, so it always drains back to normal once Kafka recovers.*
+*The single config knob that decides "delay" versus "loss": a memory-only buffer forces a choice between OOM-killing the agent or dropping lines the instant `Mem_Buf_Limit` fills, while the filesystem-backed FIX spills to the 8 GB disk buffer and retries forever, so it drains back to normal when Kafka recovers before those 8 GB are full.*
 
 **Why two agents?** Fluent Bit (C, ~450 KB RSS idle, ~1% CPU/node) handles the bulk DaemonSet collection cheaply. Vector (Rust, richer VRL transform language) runs as a smaller fleet of *aggregator* nodes for the paths that need complex routing/enrichment before Kafka, or where Fluent Bit's transform language is too limited.
 
@@ -377,7 +394,7 @@ flowchart LR
 
 *Consumer-group lag — the gap between what's been written (`log_end_offset`) and what's been committed — is Kafka's backpressure signal: it climbs when a downstream sink slows, long before any data is actually at risk of loss.*
 
-Kafka is the heart of the "never drop" guarantee: it gives **8 hours of retention at peak** (2x the 4h SLO), so even a total processing-tier outage of several hours loses nothing — consumers just catch up afterward.
+Kafka is the heart of the "never drop" guarantee: it gives **8 hours of retention** (2x the 4h surge). The worst 8 hours, a 4h peak and then 4h at the average, are ~50 TB raw or ~38 TB on disk with lz4 and RF=3, and the 12 brokers hold 60 TB. So even a total processing-tier outage of several hours loses nothing — consumers just catch up afterward.
 
 Topic config (the load-bearing settings):
 
@@ -393,7 +410,7 @@ unclean.leader.election.enable=false   # never elect an out-of-sync replica -> n
 max.message.bytes=10485760     # 10 MB (multiline stack traces can be large)
 ```
 
-**Partition key choice matters.** Keying by `sha(tenant+service)` keeps a service's logs ordered (important for multiline reassembly that hasn't happened yet) and spreads load. Keying by *pure random* would maximize balance but destroy ordering; keying by `tenant` alone would hot-spot the partition owning your largest tenant. The `sha(tenant+service)` compromise caps any single key at one service's volume.
+**Partition key choice matters.** Keying by `sha(tenant+service)` keeps a service's logs in order for every reader and spreads load. Keying by *pure random* would maximize balance but destroy ordering; keying by `tenant` alone would hot-spot the partition owning your largest tenant. The `sha(tenant+service)` compromise caps any single key at one service's volume.
 
 **Backpressure is a first-class signal.** We export `kafka_consumergroup_lag` per partition. Lag rising steadily = processors can't keep up = scale them out (§8 runbook). Because Kafka decouples the stages, a slow OpenSearch index manifests as *consumer lag*, not as *agent drops* — which is exactly the property we engineered for.
 
@@ -410,27 +427,26 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     raw(["logs.raw"])
-    merge("1. multiline merge<br/>stack traces")
-    parse("2. parse<br/>json / regex nginx / syslog")
-    norm("3. normalize<br/>ts, service, level, trace_id")
-    pii("4. PII redaction<br/>regex + per-tenant rules")
-    enrich("5. enrich<br/>tenant, k8s meta, geo")
-    route{"6. route"}
+    parse("1. parse<br/>json / syslog / nginx")
+    norm("2. normalize<br/>ts, service, level, trace_id")
+    pii("3. PII redaction<br/>regex + per-tenant rules")
+    enrich("4. enrich<br/>tenant, k8s meta, geo")
+    route{"5. route"}
     ok(["logs.parsed"])
     fail(["logs.dlq"])
 
-    raw --> merge --> parse --> norm --> pii --> enrich --> route
+    raw --> parse --> norm --> pii --> enrich --> route
     route -->|"ok"| ok
     route -->|"fail"| fail
 
     class raw io
-    class merge,parse,norm,pii,enrich mathOp
+    class parse,norm,pii,enrich mathOp
     class route mathOp
     class ok train
     class fail lossN
 ```
 
-*Every line passes through all six stages in order; only a parse failure detours to `logs.dlq` — everything else reaches `logs.parsed` and fans out to storage (§3).*
+*Every line passes through all five stages in order; only a parse failure detours to `logs.dlq` — everything else reaches `logs.parsed` and fans out to storage (§3).*
 
 Multiline reassembly happens at the *agent* (so a Java stack trace is one Kafka message), and final parsing happens here. Vector VRL config:
 
@@ -450,36 +466,47 @@ inputs = ["kafka_raw"]
 drop_on_error = true       # an unhandled VRL error drops the event...
 reroute_dropped = true     # ...to the `.dropped` output, which the DLQ sink reads
 source = '''
-  # --- parse ---
-  parsed, err = parse_json(.message)
+  # --- unwrap: Fluent Bit sends JSON, and the app's own line is its `log` field ---
+  envelope, err = object(parse_json(.message) ?? null)
   if err == null {
-    . = merge(., object!(parsed))
-  } else {
-    # fall back to syslog / leave raw; flag for DLQ if truly unparseable
-    .parse_status = "raw"
+    . = merge(., envelope)
+    if exists(.log) { .message = del(.log) }
   }
 
-  # --- normalize schema (every coalesced call must itself be fallible) ---
-  .timestamp = parse_timestamp(.timestamp, "%+") ?? parse_timestamp(.ts, "%+") ?? now()
-  .level = downcase(to_string(.level) ?? "info")
-  .service = to_string(.kubernetes.labels.app) ?? to_string(.service) ?? "unknown"
+  # --- parse the app's line ---
+  parsed, err = object(
+    parse_json(.message) ?? parse_syslog(.message) ?? parse_nginx_log(.message, "combined") ?? null
+  )
+  if err == null {
+    . = merge(., parsed)
+  } else {
+    .parse_status = "raw"      # no parser took the line: route it to the DLQ
+  }
 
-  # --- PII redaction (runs BEFORE anything is stored) ---
-  msg = to_string(.message) ?? ""
-  msg = replace(msg, r'[\w.+-]+@[\w-]+\.[\w.-]+', "[REDACTED_EMAIL]")
-  msg = replace(msg, r'\b(?:\d[ -]*?){13,16}\b', "[REDACTED_CC]")
-  msg = replace(msg, r'\b\d{3}-\d{2}-\d{4}\b', "[REDACTED_SSN]")
-  msg = replace(msg, r'(?i)bearer\s+[A-Za-z0-9._-]+', "Bearer [REDACTED_TOKEN]")
-  .message = msg
+  # --- normalize schema (string() fails on a missing field, to_string() would return "") ---
+  .timestamp = parse_timestamp(.ts, "%+") ?? parse_timestamp(.timestamp, "%+") ?? now()
+  .level = downcase(string(.level) ?? string(.severity) ?? "info")
+  .service = string(.kubernetes.labels.app) ?? string(.service) ?? "unknown"
+
+  # --- PII redaction (BEFORE anything is stored; redact() walks every nested string field) ---
+  . = redact(., filters: [r'[\w.+-]+@[\w-]+\.[\w.-]+'], redactor: {"type": "text", "replacement": "[REDACTED_EMAIL]"})
+  . = redact(., filters: [r'\b(?:\d[ -]*?){13,16}\b'], redactor: {"type": "text", "replacement": "[REDACTED_CC]"})
+  . = redact(., filters: [r'\b\d{3}-\d{2}-\d{4}\b'], redactor: {"type": "text", "replacement": "[REDACTED_SSN]"})
+  . = redact(., filters: [r'(?i)bearer\s+[A-Za-z0-9._-]+'], redactor: {"type": "text", "replacement": "[REDACTED_TOKEN]"})
 
   # --- enrich ---
-  .tenant = to_string(.kubernetes.namespace_labels.tenant) ?? "shared"
+  .tenant = string(.kubernetes.namespace_labels.tenant) ?? "shared"
 '''
+
+[transforms.strip_dropped]
+type = "remap"
+inputs = ["parse_and_redact.dropped"]    # carries the ORIGINAL event, not redacted
+source = 'del(.message)'                 # topic, partition and offset still find the line in logs.raw
 
 [transforms.route]
 type = "route"
 inputs = ["parse_and_redact"]
-route.dlq = '.parse_status == "raw" && .service == "unknown"'
+route.dlq = '.parse_status == "raw"'
 
 [sinks.kafka_parsed]
 type = "kafka"
@@ -490,10 +517,12 @@ compression = "lz4"
 
 [sinks.kafka_dlq]
 type = "kafka"
-inputs = ["route.dlq", "parse_and_redact.dropped"]
+inputs = ["route.dlq", "strip_dropped"]
 bootstrap_servers = "kafka-0:9092"
 topic = "logs.dlq"
 ```
+
+A plain-text stack trace has no parser here and goes to the DLQ, so Java and Python services log JSON.
 
 Two design rules encoded here: (1) **redact before store, never after** — a redaction job that runs on already-indexed data is a compliance gap because the plaintext PII existed, queryable, for the indexing window; (2) **parse failures go to a DLQ with alerting**, never to `/dev/null`, so a bad schema change surfaces as a DLQ-rate alert instead of silent data loss.
 
@@ -798,7 +827,7 @@ Cardinality is the silent killer of both the log index *and* the metrics you use
 
 ## 9. Common Pitfalls & War Stories
 
-- **The memory-only agent drop (§4.1)** — During a routine Kafka broker upgrade, agents configured with memory-only buffers and `Retry_Limit 5` silently dropped logs the moment the buffer filled. The pipeline was *blind for the exact 22 minutes* of a downstream incident because the error logs needed to debug it were the ones dropped. Estimated **~750 GB of logs lost** (22 min at the fleet's 580 MB/s), and an incident extended by ~90 minutes due to missing data. Fix: filesystem buffers + `no_limits` retries everywhere (§4.1).
+- **The memory-only agent drop (§4.1)** — During a routine Kafka broker upgrade, agents configured with memory-only buffers and `Retry_Limit 5` silently dropped logs the moment the buffer filled. The pipeline was *blind for the exact 22 minutes* of a downstream incident because the error logs needed to debug it were the ones dropped. Estimated loss: up to **~750 GB of logs** (22 min at the fleet's 580 MB/s), and an incident extended by ~90 minutes due to missing data. Fix: filesystem buffers, `no_limits` retries and `message.timeout.ms 0` everywhere (§4.1).
 
 - **The high-cardinality label that OOM'd Loki** — A team set `request_id` as a Loki label "to make it searchable." Within 40 minutes the ingesters went from the usual 1.2M to **18M active streams**, heap-exhausted, and crash-looped — taking down log ingest for *all 120 tenants* for **~35 minutes**. Recovery required an emergency relabel rule to drop the label. Lesson: enforce label budgets in CI; `request_id` belongs in structured metadata, not labels.
 
@@ -808,7 +837,7 @@ Cardinality is the silent killer of both the log index *and* the metrics you use
 
 - **Kafka `unclean.leader.election` data loss** — A cluster had `unclean.leader.election.enable=true` (a legacy default). During a multi-broker failure, an out-of-sync replica was elected leader, silently discarding ~4 minutes of un-replicated writes — **~700 GB of logs vanished** with no error surfaced anywhere. Lesson: `unclean.leader.election.enable=false` + `min.insync.replicas=2` is mandatory for a "no drop" pipeline.
 
-- **DEBUG-in-prod cost blowout** — A team shipped a build with `DEBUG` logging on a hot request path; one service's volume jumped 8x, consuming a tenant's entire ingest quota and pushing the cluster to ~62 TB/day for three days before detection. The direct bill barely moved — the pipeline's blended cost is ~$1.6K per TB/day-month ($80K/mo ÷ 50 TB/day), so 12 TB/day extra for three days is 12 × $1.6K × 3/30 ≈ **$1.9K** on a ~$80K monthly bill — and that is precisely the point: in a label-only architecture a volume blowout costs you *quota, hot-index noise, and on-call time*, not dollars, which is why nobody caught it for three days. The same spike on an index-everything store would have been ~10x that (§10's ~$50K/mo Loki line versus ~$280K/mo indexed). Fix: per-tenant volume alerts + level-based sampling under quota pressure (§5 Decision 6). The broader node-resource hardening that keeps such spikes from cascading lives in [`cross_cutting/kubernetes_production_hardening.md`](./cross_cutting/kubernetes_production_hardening.md).
+- **DEBUG-in-prod cost blowout** — A team shipped a build with `DEBUG` logging on a hot request path; one service's volume jumped 8x, consuming a tenant's entire ingest quota and pushing the cluster to ~62 TB/day for three days before detection. The direct bill barely moved — the pipeline's blended cost is ~$1.6K per TB/day-month ($80K/mo ÷ 50 TB/day), so 12 TB/day extra for three days is 12 × $1.6K × 3/30 ≈ **$1.9K** on a ~$80K monthly bill — and that is precisely the point: in a label-only architecture a volume blowout costs you *quota, hot-index noise, and on-call time*, not dollars, which is why nobody caught it for three days. The same spike on an index-everything store would have been ~6x that (§10's ~$50K/mo Loki line versus ~$280K/mo indexed). Fix: per-tenant volume alerts + level-based sampling under quota pressure (§5 Decision 6). The broader node-resource hardening that keeps such spikes from cascading lives in [`cross_cutting/kubernetes_production_hardening.md`](./cross_cutting/kubernetes_production_hardening.md).
 
 ---
 
@@ -859,6 +888,8 @@ backlog drain after the surge  = (2,900 - 1,200) x 14,400 s / (1,200 - 580)
 
 The rule: the write path must satisfy `surge_hours x (peak - C) / C < retention`, which here means `C > 967 MB/s`; 1,200 MB/s leaves margin for a slower-than-planned ingester rollout during the surge. The processors (3.2M events/s, about 3.2 GB/s) already clear this bar, so Loki is the binding stage. The alternative is a longer Kafka retention: 24 h costs about 6 more brokers (~$4K/month) but leaves logs hours stale for the whole incident, which defeats the point of a log pipeline. Alert on oldest-record age per partition (§8), not only on lag in messages.
 
+<!-- clip oldest-record-races-retention -->
+
 ### Worked example (AWS us-east-1)
 
 | Tier | Instance | Count | Unit/mo | Subtotal/mo |
@@ -882,7 +913,7 @@ For multi-region: each region runs its own collection + Kafka + processing + hot
 ## 11. Interview Discussion Points
 
 **Q: How do you guarantee you never drop logs under backpressure?**
-You push durability to the edge and decouple stages with a buffer that has hours of runway. Agents write to a bounded *filesystem* buffer (not memory-only) with unlimited retries, so a downstream stall becomes delay, not loss; Kafka with RF=3, `min.insync.replicas=2`, and 8h retention absorbs a 4h peak surge twice over; consumers replay from Kafka after any storage outage. The guarantee holds only if every stage degrades into *delay* — a memory-only agent buffer or `unclean.leader.election=true` quietly breaks it.
+You push durability to the edge and decouple stages with a buffer that has hours of runway. Agents write to a bounded *filesystem* buffer (not memory-only) with unlimited retries, so a downstream stall becomes delay, not loss; Kafka with RF=3, `min.insync.replicas=2`, and 8h retention is twice the length of the 4h peak surge; consumers replay from Kafka after any storage outage. The guarantee holds only if every stage degrades into *delay* — a memory-only agent buffer or `unclean.leader.election=true` quietly breaks it.
 
 **Q: Why Kafka in the middle instead of agents writing directly to Loki/OpenSearch?**
 Kafka decouples ingest availability from storage availability and enables fan-out. A direct write makes an OpenSearch GC pause or a Loki rollout into agent-side drops; Kafka turns it into consumer lag that drains later. It also lets multiple consumers — Loki, OpenSearch, S3 cold, SIEM, real-time alerting — tee off one durable stream without each producer knowing about them. The cost is one more tier-0 system to operate.
@@ -915,7 +946,7 @@ The query-frontend enforces per-tenant limits — `max_query_length` (e.g., 31 d
 Kafka consumer-group lag is the canonical signal: it rises when processors or sinks can't keep up. An HPA scales processors on lag; if a specific sink (e.g., OpenSearch) is the bottleneck, you reroute that sink to S3-only temporarily and backfill, and you raise Kafka retention to buy runway. The whole point of the architecture is that backpressure shows up as *lag* (recoverable) rather than as *agent drops* (unrecoverable).
 
 **Q: How do you detect and recover from data loss if it does occur?**
-Alert on any non-zero `fluentbit_output_dropped_records_total` and any DLQ rate above 0.5% — these are the only places loss can originate. If drops occurred, identify the time window and node set, then rehydrate from the source log files if still present on disk (the agent's offset DB lets you re-read from the last committed offset), or replay from Kafka if the window is within retention. Prevention beats recovery: `unclean.leader.election=false`, filesystem agent buffers, and `Retry_Limit no_limits` mean the recovery path almost never fires.
+Alert on any non-zero `fluentbit_output_dropped_records_total` and any DLQ rate above 0.5% — these are the only places loss can originate. If drops occurred, identify the time window and node set, then rehydrate from the source log files if still present on disk (the agent's offset DB lets you re-read from the last committed offset), or replay from Kafka if the window is within retention. Prevention beats recovery: `unclean.leader.election=false`, filesystem agent buffers, `Retry_Limit no_limits`, and `rdkafka.message.timeout.ms 0` mean the recovery path almost never fires.
 
 **Q: How would you scale this pipeline 10x to 500 TB/day?**
 Scale horizontally at every tier and shard by tenant/region: more Kafka partitions and brokers (partitions scale linearly with throughput), more processor replicas (stateless, just add nodes), and shard Loki/OpenSearch by tenant into separate cells to keep blast radius bounded. The real constraints at 10x are Kafka cross-AZ network cost, S3 request rates (use partitioned prefixes to avoid hot prefixes), and cardinality — which is why label discipline and per-tenant limits become even more critical. See the multi-cluster networking cross-cutting doc for the cross-region replication and federation cost model.

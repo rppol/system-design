@@ -25,7 +25,7 @@ Isolation strength  ------------------------------------------------------>
 3. **Virtual cluster (vCluster)** — the tenant gets their own API server, their own etcd (or SQLite/embedded store), their own CRDs and cluster-scoped RBAC, running as pods inside a host namespace. A syncer projects the subset of objects that need real infrastructure (pods, services) down into the host cluster. Closes the *control-plane* gap. Does **not** close the kernel gap — the syncer still schedules real pods onto real, shared host nodes, running the same host kernel, unless paired with a sandboxed runtime or dedicated node pool.
 4. **Cluster-per-tenant** — the tenant gets a real, physically separate control plane and (usually) dedicated nodes. Closes every gap. Costs a full control plane and a full upgrade/patch/on-call burden per tenant.
 
-**Mental model — pick the rung by asking two questions, not by counting tenants:** *Does this tenant need to install their own CRDs / cluster-scoped RBAC / operators?* and *what is on the other side of the isolation boundary — a coworker's misconfigured Job, or an adversary's exploit code?* A trusted internal team with no CRD need stays on a namespace even at 500 engineers. An untrusted plugin or a regulator-mandated boundary jumps straight to a dedicated cluster even at team size one. Tenant *count* decides how many rungs you need in the ladder; tenant *threat model* decides which rung each tenant lands on.
+**Mental model — pick the rung by asking two questions, not by counting tenants:** *Does this tenant need to install their own CRDs / cluster-scoped RBAC / operators?* and *what is on the other side of the isolation boundary — a coworker's misconfigured Job, or an adversary's exploit code?* A trusted internal team with no CRD need stays on a namespace even at 500 engineers. A regulator-mandated boundary jumps straight to a dedicated cluster even at team size one, and an untrusted plugin needs a sandboxed runtime even at team size one. Tenant *count* decides how many rungs you need in the ladder; tenant *threat model* decides which rung each tenant lands on.
 
 This case study assumes the control-plane and admission mechanics in [../kubernetes_architecture/kubernetes_architecture.md](../kubernetes_architecture/kubernetes_architecture.md) and [../kubernetes_security/kubernetes_security.md](../kubernetes_security/kubernetes_security.md), and builds directly on the fleet-and-onboarding design in [design_kubernetes_platform.md](design_kubernetes_platform.md) — that case study answers "how do 50 clusters serve 200 tenants"; this one answers "which of the four isolation rungs does any one tenant belong on, and why."
 
@@ -55,7 +55,7 @@ See also: [capacity_and_quota_management](../capacity_and_quota_management/capac
 | Namespace tenant onboarding | p95 < 5 min from PR merge to ready |
 | vCluster tenant onboarding | p95 < 15 min (control-plane pods must reach Ready) |
 | Dedicated-cluster onboarding | < 30 min end-to-end (reuses the fleet provisioning path in [design_kubernetes_platform.md](design_kubernetes_platform.md)) |
-| Cost-allocation accuracy | ≥ 90% of spend mapped to a cost center (namespace-proportional allocation, shared-namespace costs split and disclosed) |
+| Cost-allocation accuracy | ≥ 90% of spend mapped to a cost center (allocation by namespace and by team label, shared-namespace costs split and disclosed; the namespace split alone reaches about 70-80%, §7) |
 | Network-policy admission | Every tenant namespace has both `Ingress` and `Egress` default-deny within 60s of creation — no window where a namespace is unfenced |
 | Noisy-neighbor blast radius | A single tenant's runaway workload affects at most its own rung: its own node pool (rung 2+) or nothing outside its `ResourceQuota` (rung 1) |
 | Kernel-isolated workload overhead budget | < 20% p99 latency tax vs native runc, for the ~5% of workloads that need it |
@@ -84,7 +84,8 @@ Total tenants:                 300
   vCluster              (7%):    21   need cluster-admin semantics: their own CRDs/operators, or a
                                        staging environment that must look like a real cluster to test on
   Dedicated cluster     (1%):     3   one regulated business unit (data-residency boundary),
-                                       one external-plugin surface (untrusted code), one M&A integration
+                                       one external-plugin surface (untrusted code under a data-residency
+                                       rule), one M&A integration
 ```
 
 This 80/12/7/1 split is the shape a mature platform converges to — not a target to engineer toward on day one. A platform that starts by handing out vClusters "to be safe" pays rung-3 overhead for rung-1 threat models; a platform that starts everyone on namespaces and *escalates on request* (§5's decision framework) lands here naturally within 12-18 months.
@@ -106,13 +107,13 @@ Node-pool-per-tenant:
                                              (can't borrow slack across tenant boundaries)
 
 vCluster:
-  Control-plane pods per tenant:            API server + (etcd or embedded store) + syncer,
-                                             roughly 3 pods, low hundreds of MiB of memory and
+  Control-plane pods per tenant:            1 pod with API server, store and syncer, plus
+                                             1 CoreDNS pod, low hundreds of MiB of memory and
                                              a fraction of a vCPU at idle -- an order of magnitude
                                              cheaper than a real control plane, not free
-  21 tenants:                               ~21 x 3 = 63 extra pods on the host cluster's
+  21 tenants:                               ~21 x 2 = 42 extra pods on the host cluster's
                                              existing node pools (no dedicated nodes required
-                                             unless paired with rung 2)
+                                             unless paired with rung 2); 82 with HA, see below
 
 Dedicated cluster:
   Control plane (EKS, verified):            $0.10/cluster/hour x 730h = $73/cluster/month
@@ -126,20 +127,21 @@ The control-plane dollar cost of a dedicated cluster is a rounding error ($73/mo
 
 ### vCluster control-plane HA — the overhead number a single-replica estimate misses
 
-The "~3 pods per tenant" figure above assumes a single-replica vCluster, which is a reasonable default for a dev/staging vCluster but not for one backing a production workload. A production vCluster runs its API server and store as a multi-replica `Deployment`/`StatefulSet` the same way any production control plane would:
+The "2 pods per tenant" figure above assumes a single-replica vCluster, which is a reasonable default for a dev/staging vCluster but not for one backing a production workload. A production vCluster runs its API server and store as a multi-replica `Deployment`/`StatefulSet` the same way any production control plane would:
 
 ```
-Single-replica vCluster (dev/staging):    ~3 pods   (API server, store, syncer)
-HA vCluster (production):                 ~6-7 pods (2x API server, 2-3x store
-                                                       replicas for quorum, syncer)
+Single-replica vCluster (dev/staging):    2 pods    (control plane with an embedded
+                                                       SQLite store, CoreDNS)
+HA vCluster (production):                 ~7 pods   (3x control plane, 3x etcd for
+                                                       quorum, CoreDNS)
 21 vCluster tenants at a 60/40 dev-prod split:
-  13 dev/staging @ ~3 pods:                39 pods
+  13 dev/staging @ 2 pods:                 26 pods
    8 production  @ ~7 pods:                56 pods
-  Total:                                   95 pods -- not the flat 63 the
+  Total:                                   82 pods -- not the flat 42 the
                                             single-replica estimate gives
 
 Memory, roughly (low hundreds of MiB per pod, API-server-heavy):
-  95 pods x ~250 MiB average:              ~24 GiB fleet-wide -- still a
+  82 pods x ~250 MiB average:              ~20 GiB fleet-wide -- still a
                                             fraction of one shared node pool's
                                             capacity, but the HA multiplier is
                                             the number a capacity review (§10)
@@ -154,10 +156,10 @@ This is the same lesson as the etcd math in [design_kubernetes_platform.md](desi
 m5.2xlarge on-demand, us-east-1:  $0.384/hour  (AWS EC2 on-demand; cross-checked against
                                                  instances.vantage.sh, updated 2026-07-22;
                                                  checked here 2026-08-27)
-36 dedicated node-pool tenants x 3 nodes x $0.384/hr x 730h:   ~$151,300/month
-  vs. the same 108 nodes' worth of capacity shared in a bin-packed pool
-      at typical 70% utilization:                              ~$105,900/month
-Dedicated-pool premium for rung 2:                              ~$45,400/month, ~43% over shared
+36 dedicated node-pool tenants x 3 nodes x $0.384/hr x 730h:   ~$30,300/month
+  vs. the same work on a shared, bin-packed pool that needs
+      only 70% of those nodes:                                 ~$21,200/month
+Dedicated-pool premium for rung 2:                              ~$9,100/month, ~43% over shared
 ```
 
 That premium is the price of the noisy-neighbor guarantee for the 12% of tenants who need it — and the number a platform team should be able to say out loud when a tenant asks for a dedicated pool "just in case."
@@ -196,12 +198,14 @@ flowchart LR
     classify -- "trusted,<br/>no CRDs" --> ns["Namespace<br/>+ Quota + NetPol + PSA"]
     classify -- "trusted,<br/>noisy-sensitive" --> np["Dedicated<br/>node pool"]
     classify -- "needs cluster<br/>admin, own CRDs" --> vc["vCluster<br/>own API server"]
-    classify -- "untrusted or<br/>regulated" --> dc["Dedicated<br/>cluster"]
+    classify -- "untrusted<br/>code" --> sb["Namespace +<br/>sandboxed runtime"]
+    classify -- "regulated" --> dc["Dedicated<br/>cluster"]
 
     subgraph HOST["Shared host cluster (fleet)"]
         ns
         np
         vc
+        sb
     end
 
     dc -.-> fleet(["design_kubernetes_platform.md<br/>fleet provisioning"])
@@ -209,13 +213,14 @@ flowchart LR
     ns --> obs[("Per-tenant<br/>observability + chargeback")]
     np --> obs
     vc --> obs
+    sb --> obs
     dc --> obs
 
     class req io
     class classify ctl
     class ns soft
     class np medium
-    class vc strong
+    class vc,sb strong
     class dc hard
     class obs ctl
     class fleet io
@@ -230,7 +235,7 @@ The **tenancy controller** is the single decision point: it reads a tenant's dec
 | **Tenancy controller** (`Tenant` CRD + controller) | Reads the tenant's declared threat class + CRD need; renders the namespace/quota/netpol/PSA bundle, a node-pool claim, a vCluster HelmRelease, or hands off to fleet cluster provisioning. |
 | **Namespace bundle** | `Namespace` + `ResourceQuota` + `LimitRange` + default-deny `NetworkPolicy` pair + Pod Security Admission labels + `RoleBinding` (§4.2-§4.4). |
 | **Node-pool claim** | Karpenter `NodePool`/`NodeClass` scoped by taint + tenant label, paired with tenant-side `tolerations` + `nodeAffinity` (§4.5). |
-| **vCluster control plane** | `vcluster` Helm chart running an API server + store + syncer as pods in a host namespace (§4.6). |
+| **vCluster control plane** | `vcluster` Helm chart running an API server, store and syncer in one control-plane pod in a host namespace (§4.6). |
 | **Sandboxed `RuntimeClass`** | gVisor (`runsc`) or Kata Containers `RuntimeClass` objects, selectable per-pod for the kernel-isolation rung (§4.7). |
 | **Policy engine** | Kyverno/OPA Gatekeeper admission, identical to [design_kubernetes_platform.md](design_kubernetes_platform.md) §4.4 — enforced at every rung, including inside a vCluster's own API server. |
 | **Cost pipeline** | OpenCost (CNCF incubating) aggregating per-namespace, per-node-pool, and per-vCluster spend into chargeback reports (§8). |
@@ -258,7 +263,7 @@ This is the table every platform engineer should be able to recite, because it i
 | RBAC via `Role`/`RoleBinding` | Yes, if authored correctly | Namespace-scoped roles bind only within the namespace — but a `ClusterRoleBinding` or an over-broad `ClusterRole` reference breaks this silently. |
 | CRDs (`CustomResourceDefinition`) | **No** | CRDs are cluster-scoped. Two tenants cannot each install a CRD of the same name with different schemas, and one tenant's operator can watch and mutate every namespace's custom resources unless its RBAC is deliberately narrowed. |
 | Admission webhooks (validating/mutating) | **No** | A `ValidatingWebhookConfiguration`/`MutatingWebhookConfiguration` is cluster-scoped and, unless scoped with a `namespaceSelector`, runs against every tenant's objects — a buggy tenant-authored webhook can break admission fleet-wide. |
-| Cluster-scoped RBAC visibility | **No** | Nothing stops a tenant with only namespace-level `edit` from calling `kubectl get namespaces` or `kubectl get nodes` — that information is not namespace-scoped and is visible cluster-wide by default. |
+| Reading cluster-scoped objects | Yes, by default | RBAC denies what no role allows. A `RoleBinding` grants nothing on cluster-scoped types, so `kubectl get namespaces` and `kubectl get nodes` return `Forbidden`. One `ClusterRoleBinding` for a dashboard or a CI account opens them for its subject. |
 | Linux kernel / node | **No** | Every pod on a shared node shares that node's kernel, cgroups implementation, and any kernel-level CVE surface. A container-escape exploit crosses the namespace boundary instantly because the boundary was never a kernel boundary. |
 | CPU/memory fairness (noisy neighbor) | **Only with `ResourceQuota` + `LimitRange`** | An empty namespace has zero resource ceiling; see §4.2's broken example. |
 | Network reachability | **Only with `NetworkPolicy`** | Kubernetes' default is flat, fully-routable pod networking; see §4.3. |
@@ -266,7 +271,7 @@ This is the table every platform engineer should be able to recite, because it i
 
 Six of nine rows are "no" or "only if you built the fence yourself." That is the honest scope of a namespace: it is an addressing and RBAC-scoping primitive, not a security boundary. Everything from here to §4.7 is the platform closing those gaps one at a time.
 
-The cluster-scoped-visibility row is easy to underestimate until it is demonstrated. A tenant granted nothing but namespace-scoped `edit` in their own namespace can still run:
+The cluster-scoped row is worth a test on your own cluster, because one extra binding changes it. For a tenant with nothing but namespace-scoped `edit`, all four of these calls must fail with `Forbidden`:
 
 ```
 kubectl get namespaces                  # every tenant's namespace name, labels included
@@ -275,7 +280,7 @@ kubectl get crds                        # every CRD any tenant has installed, cl
 kubectl get clusterrolebindings         # who has what cluster-scoped access, org-wide
 ```
 
-None of those four calls touch a namespace-scoped RBAC verb — `Namespace`, `Node`, `CustomResourceDefinition`, and `ClusterRoleBinding` are themselves cluster-scoped objects, so `list`/`get` on them is governed by a `ClusterRole`, not the tenant's namespace-local `Role`. A platform that grants the built-in `edit` `ClusterRole` via a namespace-scoped `RoleBinding` (exactly as §4.2's fixed manifest does) is deliberately narrow: `edit` carries no permission on cluster-scoped resource *types*, so those four commands return only what any authenticated user can already see, which is itself worth stating explicitly rather than assuming — "no RBAC grant" is not the same claim as "no visibility," and the difference is what a tenant onboarding a CRD (§4.6) needs a vCluster to actually change.
+`Namespace`, `Node`, `CustomResourceDefinition`, and `ClusterRoleBinding` are cluster-scoped objects, so only a `ClusterRole` that is bound with a `ClusterRoleBinding` grants `get` or `list` on them. If one of the four calls returns a list, find that binding (`kubectl auth can-i list nodes --as USER` tests one user). What every authenticated user can read is API discovery, through the default `system:discovery` role: `kubectl api-resources` shows the kinds of every CRD that any tenant has installed. The same rule works in the other direction: a namespace tenant cannot create a CRD or a `ClusterRole` at all, and that is what a vCluster (§4.6) changes.
 
 ### 4.2 ResourceQuota and LimitRange — the BROKEN → FIX that defines soft multi-tenancy
 
@@ -295,7 +300,7 @@ spec:
     pods: "200"
 ```
 
-What goes wrong: `ResourceQuota` only *caps* aggregate usage — it does not *set* a default for pods that specify no `resources.requests` at all. A single pod with no requests is scheduled as `BestEffort` and, critically, **a namespace-wide `ResourceQuota` on `requests.cpu`/`requests.memory` requires every pod in that namespace to declare requests, or the pod is rejected outright at admission** — so the failure mode is not silent starvation, it is every unrequested-resource pod across the team's CI/CD suddenly failing to schedule the moment quota lands, usually discovered at 2 a.m. when a hotfix Deployment cannot roll out. Teams "fix" this by hand-adding huge `requests` to unblock themselves, and one over-provisioned Job (`requests.cpu: "30"`) now consumes 94% of the whole namespace's quota by itself — functionally the same starvation the quota was meant to prevent, just self-inflicted.
+What goes wrong: `ResourceQuota` only *caps* aggregate usage — it does not *set* a default for pods that specify no `resources.requests` at all. Without a quota, a pod with no requests runs as `BestEffort`. With one, **a namespace-wide `ResourceQuota` on `requests.cpu`/`requests.memory` requires every pod in that namespace to declare requests, or the pod is rejected outright at admission**, so the failure mode is not silent starvation, it is every unrequested-resource pod across the team's CI/CD suddenly refused the moment quota lands, usually discovered at 2 a.m. when a hotfix Deployment cannot roll out. Teams "fix" this by hand-adding huge `requests` to unblock themselves, and one over-provisioned Job (`requests.cpu: "30"`) now consumes 94% of the whole namespace's quota by itself — functionally the same starvation the quota was meant to prevent, just self-inflicted.
 
 ```yaml
 # FIXED: ResourceQuota paired with LimitRange, so every pod gets a sane
@@ -329,15 +334,17 @@ spec:
       min:            { cpu: 50m,  memory: 64Mi }
 ```
 
-`LimitRange`'s `max` field is the line that actually prevents one Job from consuming the whole team's quota — without it, `ResourceQuota` bounds the *aggregate*, but nothing bounds any one *container's* share of that aggregate.
+`LimitRange`'s `max` field is the line that stops one container from taking the whole team's quota: `ResourceQuota` bounds the *aggregate*, and `max` bounds each *container's* share of it. It does not bound a Job. A Job with 8 parallel pods of 4 CPU each still takes all 32 CPU, so give batch work its own ceiling: a second `ResourceQuota` with a `scopeSelector` on a batch `PriorityClass`, or a queue such as Kueue.
+
+<!-- clip one-job-eats-the-quota -->
 
 ### 4.3 NetworkPolicy default-deny — the second BROKEN → FIX
 
 The most common "we have default-deny" claim that is not actually default-deny:
 
 ```yaml
-# BROKEN: looks like default-deny. Silently breaks DNS and every egress call,
-# and does NOT deny ingress at all, because policyTypes omits it.
+# BROKEN: looks like default-deny. Denies ingress only: with no policyTypes
+# and no egress rules, all egress stays open.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -348,7 +355,7 @@ spec:
   egress: []
 ```
 
-Two separate bugs stack here. First, `policyTypes` was never set — Kubernetes infers it from which of `ingress`/`egress` are present, so an empty `egress: []` with no `policyTypes` field silently defaults to `policyTypes: [Egress]` only, leaving **ingress completely open**, the opposite of what the name implies. Second, even once `policyTypes: [Ingress, Egress]` is added correctly, an empty `egress: []` blocks **all** egress including DNS lookups to CoreDNS on UDP/53 — every pod in the namespace starts failing DNS resolution within seconds, which looks like a random outage, not a policy change, because nothing in the pod's own logs mentions NetworkPolicy.
+There are two traps here. First, `policyTypes` was never set. Kubernetes then always applies `Ingress`, and applies `Egress` only if the policy has at least one egress rule. An empty `egress: []` has no rule, so the policy denies all ingress and leaves **egress completely open**: a compromised pod can still reach every other tenant that accepts it, and the internet. Second, once `policyTypes: [Ingress, Egress]` is added correctly, an empty `egress: []` blocks **all** egress including DNS lookups to CoreDNS on UDP/53 — every pod in the namespace starts failing DNS resolution within seconds, which looks like a random outage, not a policy change, because nothing in the pod's own logs mentions NetworkPolicy.
 
 ```yaml
 # FIXED: explicit policyTypes for both directions, and DNS carved out
@@ -388,13 +395,17 @@ metadata:
   namespace: team-payments
 spec:
   podSelector: {}
-  policyTypes: [Ingress]
+  policyTypes: [Ingress, Egress]
   ingress:
     - from:
         - namespaceSelector:
             matchLabels: { team: payments }
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: ingress-system }
+  egress:                              # without this rule the caller's own egress-deny blocks the call
+    - to:
+        - namespaceSelector:
+            matchLabels: { team: payments }
 ```
 
 The ordering matters as a *template* discipline: the tenancy controller renders `default-deny-all` and `allow-dns` in the same reconciliation as the namespace itself (§4.4's Kyverno `generate` rule can auto-inject both), so there is never a window where a namespace exists without both policies — an unfenced namespace, even for 60 seconds, is exactly the noisy-neighbor and lateral-movement risk this whole section exists to close.
@@ -412,6 +423,7 @@ metadata:
   name: team-payments
   labels:
     team: payments
+    tenant: payments                                  # the toleration policy of §4.5 compares with this
     cost-center: cc-4471
     pod-security.kubernetes.io/enforce: restricted   # blocks non-compliant pods at admission
     pod-security.kubernetes.io/audit: restricted      # logs would-be violations even if enforce is looser
@@ -466,7 +478,7 @@ spec:
                   - { key: tenant, operator: In, values: [mlgrid] }
 ```
 
-This closes the "shares a kernel with a stranger" gap the namespace rung leaves open (§4.1's table), because no other tenant's pod can land on these nodes at all — the taint plus the tenant's own toleration is a two-sided lock, not a preference. It does **not** close the CRD/control-plane gap; a node-pool tenant still shares the fleet's one API server, one etcd, and one set of CRDs with every namespace tenant. The cost is the ~43% bin-packing premium computed in §2 — paid specifically for kernel isolation, nothing else.
+This closes the "shares a kernel with a stranger" gap the namespace rung leaves open (§4.1's table): the taint keeps other pods out, and the affinity keeps the tenant's own pods in. The taint alone is not a lock, because any tenant can write the toleration `tenant=mlgrid` into its own Deployment. So the policy engine (§3) also rejects a pod whose `tenant` toleration does not match the `tenant` label of its namespace, or that tolerates every taint (`operator: Exists` with no key). It does **not** close the CRD/control-plane gap; a node-pool tenant still shares the fleet's one API server, one etcd, and one set of CRDs with every namespace tenant. The cost is the ~43% bin-packing premium computed in §2 — paid specifically for kernel isolation, nothing else.
 
 When the dedicated pool is a GPU pool, the taint-and-toleration lock decides *which tenant* lands on the node; how that tenant's Pods then claim whole GPUs, MIG slices or time-sliced shares is a device-allocation question (device plugin versus DRA `ResourceClaim`s), covered in [cross_cutting/dra_and_device_plugins.md](cross_cutting/dra_and_device_plugins.md). A shared GPU pool across tenants needs that layer to be right, because a time-sliced GPU gives no memory isolation between the tenants sharing it.
 
@@ -499,14 +511,22 @@ spec:
     policies:
       resourceQuota:
         enabled: true
-        quota: { requests.cpu: "32", requests.memory: 128Gi, count/pods: "200" }
-      limitRange: { enabled: true }
+        # the chart keeps its own default for a key that is left out (limits.cpu 20, limits.memory 40Gi)
+        quota:
+          requests.cpu: "32"
+          requests.memory: 128Gi
+          limits.cpu: "64"
+          limits.memory: 256Gi
+          count/pods: "200"
+      limitRange: { enabled: true, max: { cpu: "4", memory: 8Gi } }   # the chart default has no max
       networkPolicy: { enabled: true }   # host-side fence: default-deny on the host namespace itself
 ```
 
 Inside their vCluster, the `fraud-ml` team installs their own CRDs (say, a custom feature-store operator), grants themselves cluster-admin *within that virtual cluster*, and runs a staging environment that behaves exactly like a real cluster for testing operator upgrades — none of which a namespace tenant could safely do without risking every other tenant's CRDs. The syncer translates their `Pod` objects down to real pods in the `vc-fraud-ml` host namespace, which — critically — is *itself* wrapped in the same `ResourceQuota`/`LimitRange`/`NetworkPolicy` bundle as any namespace tenant (§4.2-§4.3). **A vCluster is a namespace tenant from the host's point of view, with a control plane running inside it** — that framing is the fastest way to answer "does a vCluster replace namespace isolation" (no, it sits on top of it) and "does a vCluster isolate the kernel" (no, unless its pods also land on a dedicated node pool or a sandboxed `RuntimeClass`, per §4.5/§4.7).
 
-Overhead is real but an order of magnitude below a second real cluster: the API server, store, and syncer are three additional pods per tenant on the host's existing node pools, not three additional nodes.
+Overhead is real but an order of magnitude below a second real cluster: one control-plane pod (API server, store and syncer in one process) and one CoreDNS pod per tenant, or about seven pods with HA (§2), on the host's existing node pools, not extra nodes.
+
+<!-- clip syncer-copies-the-pod-to-the-host -->
 
 ### 4.7 gVisor and Kata Containers — the actual kernel boundary
 
@@ -656,7 +676,7 @@ Reuses the fleet cluster-provisioning path from [design_kubernetes_platform.md](
 | Marginal cost per tenant | ~0 | ~43% node premium (§2) | Few hundred MiB, fraction of a vCPU | $73/mo control plane + full node cost + on-call |
 | Onboarding latency (p95) | < 5 min | < 10 min | < 15 min | < 30 min |
 | Operational burden added to platform team | None | Pool sizing only | Chart upgrades, syncer edge cases | Full upgrade/patch/on-call per cluster |
-| Right threat model | Trusted, no CRDs | Trusted, noisy-sensitive | Trusted, needs cluster-admin | Untrusted or regulator-bound |
+| Right threat model | Trusted, no CRDs (untrusted code: add a sandboxed runtime, §4.7) | Trusted, noisy-sensitive | Trusted, needs cluster-admin | Regulator-bound, or untrusted code that also has a data-residency rule |
 
 ```mermaid
 quadrantChart
@@ -669,11 +689,11 @@ quadrantChart
     quadrant-4 Wasted spend for the isolation bought
     "Namespace": [0.08, 0.15]
     "Node-pool": [0.32, 0.42]
-    "vCluster": [0.48, 0.6]
+    "vCluster": [0.48, 0.47]
     "Dedicated cluster": [0.92, 0.95]
 ```
 
-300 tenants land bottom-left by default. The two middle rungs exist for the two orthogonal gaps namespaces leave — kernel (node-pool) and control-plane (vCluster) — and only the 1% with a genuine regulatory or untrusted-code boundary justify the top-right corner.
+300 tenants land bottom-left by default. The two middle rungs exist for the two orthogonal gaps namespaces leave — kernel (node-pool) and control-plane (vCluster) — and only the 1% with a regulatory boundary, or with untrusted code under a data-residency rule, justify the top-right corner.
 
 ### Decision framework — the one paragraph an interviewer wants back
 
@@ -697,7 +717,7 @@ The third example is the one most platform teams get wrong on the first pass, de
 
 - **Loft Labs** (the maintainer of vCluster) documents production usage patterns where platform teams give data-science and platform-engineering teams a vCluster specifically so those teams can install their own CRDs and operators (e.g., custom scheduling or ML-pipeline CRDs) without touching the host cluster's cluster-scoped objects — the exact CRD-need reason code in Decision 1.
 
-- **Google's gVisor** is used in production inside Google Cloud's own multi-tenant serverless offerings (App Engine, Cloud Run, and Cloud Functions each run customer code inside gVisor sandboxes) specifically because those platforms run **untrusted, customer-submitted code** on shared infrastructure — the canonical real-world instance of §4.7's "adversary, not coworker" threat model.
+- **Google's gVisor** is used in production inside Google Cloud's own multi-tenant serverless offerings (the first generation execution environment of Cloud Run is based on gVisor; the second generation is a microVM) specifically because those platforms run **untrusted, customer-submitted code** on shared infrastructure — the canonical real-world instance of §4.7's "adversary, not coworker" threat model.
 
 - **Kata Containers** is a member project of the OpenInfra Foundation with contributions from Intel, Huawei, and other hyperscaler-adjacent vendors, built by merging Intel Clear Containers and Hyper.sh's runV specifically to give container-speed workflows a real hypervisor boundary — used where a compliance or threat model requires assuming the sandbox itself could be broken, the escalation case documented in §4.7's table.
 
@@ -791,15 +811,15 @@ vCluster tenants get charged for both layers: the host namespace's real node cos
 ### (c) Named runbooks
 
 **Runbook 1 — a namespace tenant's quota-starvation incident (post-§4.2 template).**
-- *Symptom:* `kube_resourcequota{type="used"}` at ≥ 95% for one namespace; new pods `Pending` with `exceeded quota` in events.
+- *Symptom:* `kube_resourcequota{type="used"}` at ≥ 95% for one namespace; new pods are never created, and the ReplicaSet or Job shows `FailedCreate` events with `exceeded quota`.
 - *Diagnosis:* `kubectl describe resourcequota -n <ns>`; check whether one Deployment/Job's `LimitRange`-bounded requests still account for a disproportionate share.
 - *Mitigation:* If the tenant genuinely needs more, raise the quota via the same PR-based flow as onboarding (never `kubectl edit` in prod — it drifts from the GitOps source of truth). If a single workload is misconfigured, have the tenant fix its own `requests`/`replicas` first — the quota is doing its job.
 - *Resolution:* If this is the third such incident for one tenant in a quarter, that tenant is a Decision 1 escalation candidate for the node-pool rung, not a quota-increase candidate.
 
 **Runbook 2 — vCluster syncer falling behind.**
 - *Symptom:* Tenant reports pods stuck `Pending` inside their virtual cluster while the host namespace shows healthy capacity.
-- *Diagnosis:* Check the syncer pod's own resource usage and logs for reconciliation lag; a syncer under memory pressure (large tenant object count) falls behind silently rather than erroring loudly.
-- *Mitigation:* Bump the syncer's own `resources.requests`/`limits` (it is just another pod in the host namespace, subject to the same `LimitRange` defaults unless explicitly overridden); restart if wedged.
+- *Diagnosis:* Check the resource usage of the vCluster control-plane pod, which runs the syncer, and its logs for reconciliation lag; a syncer under memory pressure (large tenant object count) falls behind silently rather than erroring loudly.
+- *Mitigation:* Raise `resources.requests`/`limits` of the control-plane pod (it is a normal pod in the host namespace, subject to the same `LimitRange` defaults unless explicitly overridden); restart if wedged.
 - *Resolution:* If a tenant's object count has grown past the syncer's comfortable working set, that is itself a signal the tenant may need a dedicated cluster rather than a vCluster — track syncer lag as a rung-4-escalation signal, symmetrically with Runbook 1's rung-2 signal.
 
 **Runbook 3 — a sandboxed-runtime workload blowing its latency budget.**
@@ -824,7 +844,7 @@ Every incident below traces back to one of two root causes: a guarantee the plat
 
 **Pitfall — treating a vCluster as a full security boundary.** A platform team stood up vClusters for a set of "semi-trusted" internal tools teams specifically because those teams wanted to install their own admission webhooks, and (reasonably) assumed the vCluster's isolated API server meant the tools running inside it were also kernel-isolated from other tenants. A container-escape-class bug in a widely used base image (not exploited in this instance, caught by a routine CVE scan) would have crossed straight into the shared host kernel, because every one of those vCluster's pods was scheduled onto the same shared node pool as every namespace tenant. The fix: any vCluster hosting workloads whose *code* — not just their control-plane needs — is semi-trusted must also carry a sandboxed `RuntimeClass` (§4.7) or a dedicated node pool; a vCluster answers "does this tenant need cluster-admin," never "do I trust this tenant's code."
 
-**Pitfall — the "just in case" vCluster creep.** Twelve months after the vCluster rung launched, request volume for it had grown from the expected ~7% of tenants to 19%, almost entirely teams whose written justification was some form of "might need CRDs later" rather than a present need. The tenancy controller's PR-time reason-code check (§3) had been added after launch, not at launch, and the backlog of already-provisioned vClusters never got re-evaluated. **Quantified impact:** roughly 12 percentage points of tenants (about 36 of 300) carrying vCluster-rung control-plane and syncer overhead — call it several hundred pods' worth of API-server/store/syncer pods across the fleet — for a namespace-rung threat model, discovered only when a capacity review (§10) asked why the fleet's aggregate pod count for "platform overhead, not tenant workload" had grown faster than tenant count. The durable fix was enforcing the reason-code gate at the PR that *requests* a rung, not just documenting it, and adding a quarterly review that asks every vCluster tenant to re-justify against the current reason codes.
+**Pitfall — the "just in case" vCluster creep.** Twelve months after the vCluster rung launched, request volume for it had grown from the expected ~7% of tenants to 19%, almost entirely teams whose written justification was some form of "might need CRDs later" rather than a present need. The tenancy controller's PR-time reason-code check (§3) had been added after launch, not at launch, and the backlog of already-provisioned vClusters never got re-evaluated. **Quantified impact:** roughly 12 percentage points of tenants (about 36 of 300) carrying vCluster-rung control-plane and syncer overhead — 72 to about 250 control-plane pods across the fleet, at 2 to 7 per tenant (§2), for a namespace-rung threat model, discovered only when a capacity review (§10) asked why the fleet's aggregate pod count for "platform overhead, not tenant workload" had grown faster than tenant count. The durable fix was enforcing the reason-code gate at the PR that *requests* a rung, not just documenting it, and adding a quarterly review that asks every vCluster tenant to re-justify against the current reason codes.
 
 **Pitfall — PodSecurityPolicy zombie manifests.** A platform inherited Kubernetes manifests referencing `PodSecurityPolicy` from a pre-1.25 cluster generation. Because `PodSecurityPolicy` was **removed**, not deprecated, in v1.25 (§0's version anchor), those manifests did not degrade gracefully — they failed outright with an unrecognized-kind error the first time anyone tried to reapply them during a disaster-recovery drill, at the exact moment nobody wanted to be debugging a stale API reference. The fix is mechanical (migrate to the PSA labels in §4.4) but the lesson is structural: a removed API is a landmine that only detonates during recovery, which is why this case study's version anchor calls out "removed, not deprecated" by name rather than trusting readers to remember the distinction.
 
@@ -839,9 +859,9 @@ Fleet baseline (from design_kubernetes_platform.md §2):    50 clusters, ~15,000
 Tenancy-ladder overhead added to that baseline:
 
   Namespace tenants (240):        ~1,440 K8s objects, ~1 MiB etcd  -- negligible
-  Node-pool tenants (36):         108 dedicated nodes, ~$151,300/mo gross,
-                                   ~$45,400/mo premium over shared bin-packing
-  vCluster tenants (21):          ~63 extra pods (API server + store + syncer x21),
+  Node-pool tenants (36):         108 dedicated nodes, ~$30,300/mo gross,
+                                   ~$9,100/mo premium over shared bin-packing
+  vCluster tenants (21):          ~82 extra pods (13 dev at 2, 8 production at 7),
                                    low hundreds of MiB memory each -- rounds to a
                                    fraction of one shared node pool's headroom
   Dedicated-cluster tenants (3):  3 extra control planes ($219/mo) + their own
@@ -878,7 +898,7 @@ vCluster                  21 (7%)                  28 (7%)                  68 (
 Dedicated cluster          3 (1%)                    4 (1%)                 12 (3%)
 
 vCluster control-plane
-pods (~3/tenant)          63                       84                      204   <- +143% vs held case
+pods (~3.9/tenant)        82                      109                      265   <- +143% vs held case
 Dedicated control planes
 ($73/mo each)            $219/mo                  $292/mo                 $876/mo <- +200% vs held case
 ```
@@ -894,16 +914,16 @@ The tenant-count growth alone (300 to 400, +33%) would be a routine, budgeted ca
 A vCluster closes the CRD/control-plane gap in §4.1's table but leaves the kernel gap exactly as open as a bare namespace — its pods still land on shared host nodes running the shared host kernel unless separately paired with a node pool or sandboxed runtime. For the 80% of tenants with no CRD need, that overhead buys nothing they didn't already have on a namespace, at real per-tenant cost (§2).
 
 **Q: What specifically does a Kubernetes Namespace fail to isolate?**
-**Short:** CRDs, admission webhooks, cluster-scoped RBAC visibility, the kernel, and control-plane availability.
-All five are cluster-scoped or infrastructure-level and sit outside the `Namespace` object's scoping mechanism entirely — see §4.1's full table. A namespace is an addressing and RBAC-scoping primitive, and the moment an interview question involves "what if the tenant needs their own CRD" or "what if the tenant's code is untrusted," the answer has left the namespace rung.
+**Short:** CRDs, admission webhooks, the kernel, and control-plane availability; CPU, memory and network only with extra objects.
+The first four are cluster-scoped or infrastructure-level and sit outside the `Namespace` object's scoping mechanism entirely — see §4.1's full table. A namespace is an addressing and RBAC-scoping primitive, and the moment an interview question involves "what if the tenant needs their own CRD" or "what if the tenant's code is untrusted," the answer has left the namespace rung.
 
 **Q: A ResourceQuota is set on a namespace. Is that namespace protected from noisy-neighbor incidents?**
 **Short:** Only if paired with a LimitRange — quota alone bounds the aggregate, not any single container's share.
-Without a `LimitRange`, one oversized container can legally consume the entire namespace's quota by itself, functionally recreating the starvation the quota exists to prevent (§4.2). The `LimitRange`'s `max` field, not the `ResourceQuota`'s `hard` field, is what actually stops a single Job from eating everyone else's headroom.
+Without a `LimitRange`, one oversized container can legally consume the entire namespace's quota by itself, functionally recreating the starvation the quota exists to prevent (§4.2). The `LimitRange`'s `max` field, not the `ResourceQuota`'s `hard` field, stops a single container from doing that. A Job with many parallel pods can still fill the quota, so batch work also needs its own scoped quota or a queue.
 
 **Q: You wrote `egress: []` on a NetworkPolicy expecting default-deny. What actually happens?**
-**Short:** Without `policyTypes: [Ingress, Egress]` set explicitly, an empty egress-only policy leaves ingress wide open.
-`policyTypes` is inferred from which of `ingress`/`egress` blocks are present if omitted, so a policy authored with only an `egress:` field silently applies to egress alone — the opposite of the intended default-deny-everything. Even once fixed, an empty `egress: []` also blocks DNS to CoreDNS on UDP/53, which must be explicitly allowed or every pod in the namespace loses name resolution (§4.3).
+**Short:** Without explicit `policyTypes`, the policy denies all ingress and leaves egress wide open, because an empty list has no egress rule.
+When `policyTypes` is omitted, Kubernetes always applies `Ingress` and applies `Egress` only if the policy has at least one egress rule. `egress: []` has none, so the policy does the opposite of what its author meant: outgoing traffic stays open. Set `policyTypes: [Ingress, Egress]`. Even then, an empty `egress: []` also blocks DNS to CoreDNS on UDP/53, which must be explicitly allowed or every pod in the namespace loses name resolution (§4.3).
 
 **Q: Is PodSecurityPolicy still usable if a cluster is running an older Kubernetes version?**
 **Short:** No — it was removed in v1.25, not deprecated; there is no fallback to fall back to.
@@ -935,7 +955,7 @@ A dedicated node pool stops a tenant's pods from sharing a kernel with another t
 
 **Q: What is the single most common way a "we have default-deny NetworkPolicy" claim turns out to be false in an audit?**
 **Short:** Missing or wrong `policyTypes`, or an egress-deny that also silently blocks DNS.
-Both are silent-failure modes: the first makes ingress open when the author believed it denied, the second breaks name resolution for every pod in the namespace the moment the policy applies, and neither produces an error message that names NetworkPolicy as the cause (§4.3).
+Both are silent-failure modes: the first leaves egress open when the author believed it denied, the second breaks name resolution for every pod in the namespace the moment the policy applies, and neither produces an error message that names NetworkPolicy as the cause (§4.3).
 
 **Q: A tenant on a namespace wants to migrate to a vCluster. Do their existing Deployments and PVCs move automatically?**
 **Short:** No — a vCluster is a brand-new API server, so manifests are re-applied and PVC data needs an explicit copy.

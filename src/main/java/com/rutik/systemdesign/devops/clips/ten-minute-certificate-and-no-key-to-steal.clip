@@ -1,0 +1,82 @@
+# How does a CI job sign an image without a stored key?
+writer devops-02
+page devops/case_studies/cross_cutting/supply_chain_security_pipeline.md
+stage 3.6 4.5 100
+example 0 3 10 the job of this drawing signs 3 minutes after the certificate
+CI cells 1.5,2.72 grey "_" side=192 tall=194 "CI"
+G logos:github-icon 1,0.95 h=30 "GitHub"
+J gear 1,2.18 blue h=34 "CI job" ""
+F certificate 3.55,0.95 purple h=32 "Fulcio" "certificates"
+L scroll 3.55,2.18 purple h=32 "Rekor log" ""
+R registry 3.55,3.31 blue h=36 "registry" ""
+C value 0.98,2.77 gold hidden "certificate"
+K key 0.9,3.31 orange hidden h=24 "key"
+D value 2.02,3.15 blue "image"
+T user 1.95,2.6 red hidden h=26 "thief" ""
+V shield-check 2.3,0.9 blue hidden h=30 "cluster gate" ""
+b bar 1.98,3.96 gold w=110 0 "certificate" "not there yet"
+lg text 0.53,4.22 left "gold: certificate is valid. grey: ended. orange: a secret"
+lg2 text 0.53,4.4 left "green: signed, good. purple: the signing services"
+lg3 text 0.53,4.58 left "blue: ours. red: the thief. red cross: gone"
+o1 text 0.53,4.82 left ""
+
+> GitHub gives the running job a token. The token names the workflow.
+quote The OIDC permission (`id-token: write`) is what lets the runner mint a token Fulcio trusts
+send G J "token" blue
+then set J "release.yml"
+expect 1 J blue
+
+> The job makes a key for this run. Fulcio gets the token and the public key.
+quote cosign exchanges it with Fulcio for a ~10-minute cert
+show K from J
+then send J F "token, public key" blue
+expect 1 K orange
+
+> Fulcio answers with a certificate: this key belongs to release.yml, for 10 min.
+quote Fulcio issues a ~10-minute X.509 cert bound to an OIDC identity
+send F J "certificate" gold
+then show C from J
+set b "0 of 10 min"
+expect 1 C gold
+
+> The job signs the image at minute 3. Then it throws the key away.
+quote signs the digest, and uploads the entry to Rekor
+fill b 0.3
+count b 0..3 "# of 10 min"
+then send K D "signs" orange
+then paint D green
+then fail K
+expect 1 D green
+
+> The public log Rekor keeps the time. The registry keeps the proof.
+quote the signature and cert are logged to Rekor
+send J L green
+then set L "minute 3"
+then send D R green
+send C R gold
+then set R "signature, cert"
+expect 2 L+R
+
+> At minute 10 the certificate ends. A thief in the CI finds no key to steal.
+quote Preferred for CI because there is no secret to leak
+fill b 1
+count b 3..10 "# of 10 min"
+then paint C+b grey
+then show T
+then move T 1.42,3.31
+then set T "no key"
+expect 1 C grey
+
+> The gate gets the proof and asks the log: when? Minute 3 is within the 10: OK.
+quote confirm a signature was made while the short-lived Fulcio cert was valid
+hide T
+then show V
+then set V "no proof yet"
+then send R V blue
+then set V "signature, cert"
+then send V L "when?" blue
+then send L V "minute 3" green
+then set V "3 is within 10"
+paint V green
+set o1 "key gone, certificate ended, signature still good"
+expect 1 V green

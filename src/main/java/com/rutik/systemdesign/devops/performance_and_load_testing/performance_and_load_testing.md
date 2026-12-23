@@ -415,6 +415,8 @@ export const options = {
 ```
 The broken version once reported a p99 of 180ms while production users saw 6-second timeouts — the test was lying because of coordinated omission.
 
+<!-- clip tester-waits-with-the-server -->
+
 **Pitfall 2: The load generator is the bottleneck, not the SUT.** A single runner maxes its CPU, exhausts ephemeral ports (~28k by default), or saturates its NIC, so throughput plateaus — and the team concludes the *service* can't go faster. Always monitor the generator's own CPU/FD/ports; distribute when it saturates.
 
 **Stated plainly.** "One machine can only open a connection as fast as the kernel frees up a port to open it with." A closed socket sits in `TIME_WAIT` for a fixed drain time, so the port budget divided by that drain time is a hard ceiling on new connections per second — completely independent of how fast your service is.
@@ -447,6 +449,8 @@ That ~470 req/s per pod is the number teams mistake for the service's limit. Not
 **The idea behind it.** "One percent sounds like a rounding error until you multiply it by your request volume." At the 11k RPS peak from §6.4, the 1% living above the p99 is 110 requests every second — `11000 x 86400 x 0.01 = 9,504,000` bad experiences per day, which is where "millions of requests/day" comes from.
 
 The subtler version of this mistake is averaging the percentiles themselves. Percentiles are **not** additive: you cannot take a p99 from each replica and mean them, because the mean is dominated by the healthy majority while the true p99 is drawn entirely from the sick minority.
+
+<!-- clip one-bad-pod-lost-in-the-average -->
 
 | Symbol | What it is |
 |--------|------------|

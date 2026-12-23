@@ -457,6 +457,8 @@ runs-on: arc-runner-set              # the ARC scale set's installation name, no
 # every job gets a clean filesystem, so there is no cross-job secret/state leakage.
 ```
 
+<!-- clip secret-stays-on-the-reused-runner -->
+
 **Pitfall 2 — Copy-pasted pipelines across dozens of repos.** A change to the build process means editing N repos, and they drift. FIX: reusable workflows (Actions), `include`/`extends` (GitLab), or shared libraries (Jenkins) — define once, reference everywhere (see the DRY mechanisms in §4).
 
 **Pitfall 3: Over-broad CI credentials / unpatched Jenkins.** CI holds deploy credentials and runs arbitrary code; a compromised pipeline or vulnerable Jenkins plugin is a direct path to production. FIX: OIDC + least-privilege deploy roles (no static admin keys), pin third-party actions to full commit SHAs and review them, patch the control plane, and isolate runners (see [devsecops_and_supply_chain_security](../devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md)). Pinning to a tag such as `@v46` is not pinning: in March 2025 an attacker repointed the version tags of `tj-actions/changed-files` (CVE-2025-30066) to a commit that printed runner secrets into workflow logs, and every workflow on a tag ran it. Since August 2025 the GitHub Actions allowed-actions policy (enterprise, organization, or repository) can require full-SHA pinning, which fails any workflow that uses an unpinned action, and can block an action or version with a `!` entry that is evaluated last. Let Renovate (`helpers:pinGitHubActionDigests`) or `pinact` keep the SHAs and their version comments current.

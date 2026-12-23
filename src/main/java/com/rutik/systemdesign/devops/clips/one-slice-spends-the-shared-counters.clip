@@ -1,0 +1,106 @@
+# One GPU, four offers. Why can it not keep them all?
+writer devops-01
+page devops/case_studies/cross_cutting/dra_and_device_plugins.md
+stage 3.6 3.84 100
+example 0 1 the free parts that are left in this drawing
+math 8 - 4 = 4
+math 7 - 3 = 4
+math 4 - 3 = 1
+t1 text 0.56,0.8 left "memory"
+t2 text 0.56,1.02 left "compute"
+Km cells 1.96,0.8 grey "_ _ _ _ _ _ _ _" side=14 tall=14
+Kc cells 1.87,1.02 grey "_ _ _ _ _ _ _" side=14 tall=14
+Kt text 1.72,1.2 ""
+D gear 3.68,0.96 grey h=28 "driver"
+M1 cells 1.6,0.8 purple hidden "_ _ _ _" side=14 tall=14
+M2 cells 2.32,0.8 purple hidden "_ _ _ _" side=14 tall=14
+C1 cells 1.51,1.02 orange hidden "_ _ _" side=14 tall=14
+C2 cells 2.05,1.02 orange hidden "_ _ _" side=14 tall=14
+C3 cells 2.41,1.02 orange hidden "_" side=14 tall=14
+mt text 2.76,0.8 left ""
+ct text 2.76,1.02 left ""
+p7 value 0.96,2.04 blue hidden "7g.141gb"
+p4 value 1.84,2.04 blue hidden "4g.71gb"
+q2 value 2.7,2.04 blue hidden "3g.71gb"
+q1 value 3.56,2.04 blue hidden "3g.71gb"
+n7 text 0.96,2.32 hidden "8 and 7"
+n4 text 1.84,2.32 hidden "4 and 4"
+m2 text 2.7,2.32 hidden "4 and 3"
+m1 text 3.56,2.32 hidden "4 and 3"
+A pod 3.56,3.12 green hidden h=34 "Pod A"
+B pod 2.7,3.12 green hidden h=34 "Pod B"
+l1 text 0.53,3.5 left "below a slice: the memory and compute that it needs"
+l2 text 0.53,3.68 left "blue: can be given. green: given. red: does not fit"
+o1 text 0.53,3.88 left ""
+o2 text 0.53,4.06 left ""
+
+> An H200 GPU can be cut into slices. It has 8 parts of memory, 7 of compute.
+quote The counters on an H200 are 8 memory slices and 7 compute slices.
+show M1+M2
+set mt "8 free"
+then show C1+C2+C3
+set ct "7 free"
+expect 8 M1+M2 purple
+expect 7 C1+C2+C3 orange
+
+> The driver lists slices that it could cut from this stock. None is cut yet.
+quote the layout is *derived* from what is claimed rather than frozen at bring-up
+show p7+p4+q2+q1 from D
+then show n7+n4+m2+m1
+expect 4 p7+p4+q2+q1 blue
+
+> Pod A claims a 3g.71gb slice. It takes 4 parts of memory and 3 of compute.
+quote A `3g.71gb` device takes 4 memory and 3 compute slices
+show A
+then send A m1 "claim" green
+then move M2 3.56,1.54
+move C2 3.56,1.72
+set mt "4 free"
+set ct "4 free"
+paint p7 red
+then paint q1 green
+expect 1 q1 green
+expect 1 p7 red
+
+> 7g.141gb needs all 8 and 7. Only 4 and 4 are free, so nobody can get it now.
+quote a `7g.141gb` takes all of both, so it is gone as soon as one smaller profile is claimed
+link p7 Kt "8 and 7?"
+then
+then unlink p7 Kt
+then send Kt p7 "4 and 4 free" red
+expect 1 p7 red
+
+> Pod B claims a slice too. It takes the last 4 parts of memory.
+quote `2g.35gb` (3), `3g.71gb` (2), `4g.71gb` (1)
+show B
+then send B m2 "claim" green
+then move M1 2.7,1.54
+move C1 2.7,1.72
+set mt "0 free"
+set ct "1 free"
+paint p4 red
+then paint q2 green
+expect 2 q1+q2 green
+expect 2 p7+p4 red
+
+> 4g.71gb needs 4 of memory and 4 of compute. No memory is free, so no.
+quote because the counters are gone
+link p4 Kt "4 and 4?"
+then
+then unlink p4 Kt
+then send Kt p4 "0 and 1 free" red
+expect 2 p7+p4 red
+
+> Pod B ends, and its parts go back. Now 4g.71gb fits again.
+quote the layout is *derived* from what is claimed
+hide B
+move M1 1.6,0.8
+move C1 1.51,1.02
+then set mt "4 free"
+set ct "4 free"
+paint q2 blue
+paint p4 blue
+set o1 "one of the two blue slices fits: each needs 4 of memory"
+set o2 "no fixed cut: the parts that are free decide what fits"
+expect 2 q2+p4 blue
+expect 1 p7 red

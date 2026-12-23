@@ -421,6 +421,8 @@ A key admission-specific risk: a `failurePolicy: Fail` webhook that becomes unav
 - **`failurePolicy: Fail` with broad scope.** If the webhook pod crashes, every matching create/update is rejected — including the pods that would heal the webhook.
 - **Waivers as permanent exceptions.** A skip annotation with no expiry becomes a forever hole; track exceptions in version control with owners and dates.
 
+<!-- clip dead-webhook-blocks-every-write -->
+
 **BROKEN → FIX: a webhook that blocks the entire cluster when it fails.**
 
 ```yaml

@@ -1,0 +1,83 @@
+# The scheduler made room for a pod. Why does the pod still wait?
+writer devops-01
+page devops/capacity_and_quota_management/capacity_and_quota_management.md
+stage 3.6 3.2 100
+example 0 10 20 the start and two moments inside the 30 s of the shutdown
+W cells 1.38,0.96 grey "_" side=164 tall=42 "waiting pods"
+S gear 3.56,0.9 grey h=30 "scheduler"
+N cells 1.38,2.14 grey "_" side=164 tall=48
+M cells 3.22,2.14 grey "_" side=164 tall=48
+nt text 1.38,2.5 "node N"
+mt text 3.22,2.5 "node M"
+b1 value 0.98,2.14 orange "1000"
+b2 value 1.78,2.14 orange "1000"
+m1 value 2.81,2.14 blue "100000"
+m2 value 3.63,2.14 blue "100000"
+P value 0.97,0.96 green hidden "100000"
+V value 1.76,0.96 purple hidden "1000000"
+g bar 2.24,2.76 red w=130 0 "shut down" "0 of 30 s"
+lg text 0.53,3.02 left "number: priority. green: checkout. blue: others"
+lh text 0.53,3.19 left "orange: batch. red: shuts down. purple: higher"
+o1 text 0.53,3.39 left ""
+o2 text 0.53,3.56 left ""
+
+> A checkout pod comes, priority 100000. Both nodes are full, so it waits.
+quote checkout pod P (priority 100000) is Pending: no node has room
+show P
+expect 1 P green "100000"
+
+> Two batch pods on node N have only 1000. The scheduler tells them to stop.
+quote scheduler picks node N, victims = 2 batch pods (priority 1000)
+send S b1 red
+send S b2 "stop" red
+then paint b1+b2 red
+expect 2 b1+b2 red "1000"
+
+> The scheduler only promises node N to the checkout pod. It is not there yet.
+quote P is NOT bound yet
+send S P green
+then link P N "promise" green
+
+> The batch pods may take up to 30 s to shut down. Until then, the pod waits.
+quote victims run their graceful termination (default 30 s)
+fill g 10/30
+count g 0..10 "# of 30 s"
+expect 2 b1+b2 red
+
+> At 30 s they are gone. Only now does the checkout pod get node N.
+quote victims gone: P binds to N, or to another node that freed first
+fill g 20/30
+count g 10..20 "# of 30 s"
+then fill g 1
+count g 20..30 "# of 30 s"
+then hide b1+b2
+unlink P N
+then send S N "start" green
+then move P 1.38,2.14
+then set o1 "first run: the pod starts after 30 s"
+expect 1 P green
+
+> Go back to 10 s. A pod with an even higher priority comes: 1000000.
+quote if a higher-priority pod arrives first it may take N and clear the nomination
+quote | `platform-critical` | 1000000 |
+move P 0.97,0.96
+fill g 10/30
+set g "10 of 30 s"
+show b1+b2
+then link P N "promise" green
+then show V
+expect 2 b1+b2 red
+
+> At 30 s it takes node N first. The promise is gone, and the checkout pod waits.
+quote it may take N and clear the nomination
+fill g 20/30
+count g 10..20 "# of 30 s"
+then fill g 1
+count g 20..30 "# of 30 s"
+then hide b1+b2
+unlink P N
+then send S N "start" purple
+then move V 1.38,2.14
+then set o2 "second run: a higher pod took the place"
+expect 1 V purple
+expect 1 P green

@@ -42,7 +42,7 @@ See also: [multi_cluster_and_fleet_management](../multi_cluster_and_fleet_manage
 
 | NFR | Target |
 |-----|--------|
-| Scale — tenants | 200 tenants (teams), ~2,000 workloads |
+| Scale — tenants | 200 tenants (teams), ~30,000 workloads |
 | Scale — clusters | 50 workload clusters across 4 regions |
 | Scale — nodes | 15,000 nodes (avg 300/cluster, max 1,000/cluster) |
 | Control-plane availability SLO | 99.95% (≈21.9 min/month error budget) per cluster |
@@ -51,7 +51,7 @@ See also: [multi_cluster_and_fleet_management](../multi_cluster_and_fleet_manage
 | Upgrade cadence | N-1 within 60 days of upstream GA; never run an unsupported minor |
 | Policy admission latency | p99 < 100 ms added to API request |
 | Cost attribution accuracy | ≥ 95% of spend mapped to a cost center |
-| Blast radius | One cluster failure affects ≤ 1/50 = 2% of workloads |
+| Blast radius | One cluster failure affects 1/50 = 2% of workloads on average, at most 1,000/15,000 nodes = 6.7% |
 | Platform team size | 12 engineers (the binding constraint) |
 
 ### Out of scope
@@ -105,7 +105,7 @@ The real etcd killer is **write throughput and history**, not steady-state bytes
 
 ```
 200 tenants / 50 clusters = 4 tenants per cluster (avg)
-Each tenant: ~10 workloads × ~4 pods = 40 pods, 3 namespaces (dev/staging/prod span clusters)
+Each tenant: 600,000 pods / 200 = 3,000 pods = ~150 workloads × ~20 pods, in ~10 namespaces (dev/staging/prod span clusters)
 ```
 
 Prod tenants land on prod-tier clusters; dev/staging share denser, cheaper clusters.
@@ -121,7 +121,7 @@ Cross-AZ bytes:            600,000 × 4 KiB = 2.3 GiB/s = ~5,900 TiB/month
 AWS cross-AZ data:         $0.01/GB each direction → ~$120k/month if unmanaged
 ```
 
-This single line is why CNI and topology-aware routing (§4.3, §5) are a *cost* decision, not just a latency one. Topology-aware hints that keep 70% of traffic same-AZ cut this to ~$36k/month.
+This single line is why CNI and topology-aware routing (§4.3, §5) are a *cost* decision, not just a latency one. Topology-aware routing that keeps 70% of these cross-AZ calls in their own zone cuts this to ~$36k/month.
 
 ### Cost per cluster per month (EKS, us-east-1)
 
@@ -202,7 +202,7 @@ The management plane never runs tenant workloads — it only provisions and obse
 | Component | Role |
 |-----------|------|
 | **Management cluster** | HA EKS, 3 AZs, runs only platform controllers — never tenant pods. The factory. |
-| **Cluster API (CAPI + CAPA provider)** | Declarative cluster lifecycle: `Cluster`, `MachineDeployment`, `KubeadmControlPlane` (or `AWSManagedControlPlane` for EKS). |
+| **Cluster API (CAPI + CAPA provider)** | Declarative cluster lifecycle: `Cluster`, `MachineDeployment`, `KubeadmControlPlane` (for EKS: `MachinePool` with `AWSManagedMachinePool`, and `AWSManagedControlPlane`). |
 | **Crossplane** | Reconciles non-K8s cloud infra (VPC, IAM roles, RDS, S3 buckets) as CRDs in the same GitOps flow. |
 | **Argo CD (App-of-Apps + ApplicationSets)** | Pulls desired state from Git, fans out base addons and tenant manifests to all fleet clusters. |
 | **Tenant Catalog (`Tenant` CRD + controller)** | The onboarding API. Expands a `Tenant` CR into namespace + quota + netpol + RBAC + dashboards. |
@@ -223,7 +223,7 @@ The management plane never runs tenant workloads — it only provisions and obse
 
 ### Data flow — cluster provisioning
 
-1. Platform engineer merges a `Cluster` + `AWSManagedControlPlane` + `MachineDeployment` manifest.
+1. Platform engineer merges a `Cluster` + `AWSManagedControlPlane` + `MachinePool` (with `AWSManagedMachinePool`) manifest.
 2. Argo CD applies it to the management cluster; CAPA calls the EKS API.
 3. Control plane comes up (~10 min for EKS); CAPI bootstraps node pools.
 4. Argo CD `ApplicationSet` (cluster generator) auto-discovers the new cluster and installs the **base addon bundle** (Cilium, Karpenter, Kyverno, Prometheus agent, OTel) — GitOps, no manual `kubectl`.
@@ -253,9 +253,9 @@ flowchart LR
         capicore("CAPI core")
         xplane2("Crossplane")
         capa("CAPA · AWS provider<br/>AWSManagedControlPlane")
-        pool("Karpenter NodePool<br/>AWSManagedMachinePool")
+        pool("System node group<br/>AWSManagedMachinePool")
         capicore --> capa
-        xplane2 --> pool
+        capa --> pool
     end
 
     eks@{ icon: "logos:aws-eks", form: "square", label: "EKS API", pos: "b", h: 44 }
@@ -263,7 +263,8 @@ flowchart LR
 
     git -- "Argo CD apply" --> MC
     capa --> eks
-    pool --> infra
+    pool --> eks
+    xplane2 --> infra
 
     class git io
     class capicore,capa,pool mathOp
@@ -271,7 +272,7 @@ flowchart LR
     class infra frozen
 ```
 
-Argo CD applies the Cluster manifests once; inside the management cluster, CAPI/CAPA drives the EKS control plane while Crossplane drives the surrounding node-pool and cloud infrastructure — one GitOps reconciliation loop, two provisioning paths.
+Argo CD applies the Cluster manifests once; inside the management cluster, CAPI/CAPA drives the EKS control plane and its system node group, while Crossplane drives the surrounding IAM, VPC and security groups: one GitOps reconciliation loop, two provisioning paths.
 
 ```yaml
 # cluster-prod-use1.yaml  — one cluster, fully declarative
@@ -319,12 +320,32 @@ spec:
     apiServer: true
     audit: true                   # audit logs are non-negotiable for prod
 ---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: MachinePool                 # ties the node group below to the Cluster
+metadata:
+  name: prod-use1-system
+  namespace: fleet
+spec:
+  clusterName: prod-use1
+  replicas: 3
+  template:
+    spec:
+      clusterName: prod-use1
+      version: "1.35"             # bumped after the control plane
+      bootstrap:
+        dataSecretName: ""        # EKS bootstraps the nodes of a managed node group
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: AWSManagedMachinePool
+        name: prod-use1-system
+---
 apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
 kind: AWSManagedMachinePool
 metadata:
   name: prod-use1-system
   namespace: fleet
 spec:
+  amiType: AL2023_x86_64_STANDARD   # the CAPA default is AL2, which ends at Kubernetes 1.32
   instanceType: m5.2xlarge
   scaling:
     minSize: 3
@@ -332,10 +353,10 @@ spec:
   taints:
     - key: dedicated
       value: system
-      effect: NoSchedule
+      effect: no-schedule         # CAPA spelling; the node gets NoSchedule
 ```
 
-The version field is the upgrade knob: bump `1.35` → `1.36` in a PR, Argo CD rolls the control plane, then CAPA cycles node pools surge-style. The whole fleet upgrade is "merge 50 PRs" (automated via a renovate-style bot), gated by the eval pipeline in §8.
+The two version fields are the upgrade knobs: bump `1.35` to `1.36` on the control plane, let Argo CD roll it, then bump the `MachinePool`, and CAPA has EKS replace the nodes surge-style. The whole fleet upgrade is "merge two PRs for each of 50 clusters" (automated via a renovate-style bot), gated by the eval pipeline in §8.
 
 Cluster lifecycle internals reference: [../kubernetes_architecture/kubernetes_architecture.md](../kubernetes_architecture/kubernetes_architecture.md).
 
@@ -354,9 +375,11 @@ metadata:
 
 What goes wrong, concretely:
 
-- A `team-payments` Deployment with no resource requests (because nothing forces them) gets scheduled with `BestEffort` QoS. Under node pressure the kubelet evicts *other tenants'* `Burstable` pods first if requests are mis-set, or the payments pods themselves balloon and OOM the node.
+- A `team-payments` Deployment with no resource requests (because nothing forces them) gets scheduled with `BestEffort` QoS. Under node pressure the kubelet first evicts the pods that use more than they request. That is every payments pod, but also each `Burstable` pod of another tenant that runs over its request because the payments pods ate the spare memory.
 - A buggy batch Job spawns 5,000 pods. With no quota, the scheduler happily places them, Karpenter scales the cluster from 300 to 480 nodes, and `team-search` — sharing the cluster — watches its pods go `Pending` while the autoscaler catches up. A $0 mistake just added 180 m5.2xlarge at $0.384/hr — ~$69/hr, ~$1,700/day of surprise compute that nobody budgeted — plus an SLO breach for an innocent tenant.
 - With no `NetworkPolicy`, `team-payments` pods can `curl` directly into `team-search`'s Redis. A single compromised dependency now has lateral reach across the whole cluster.
+
+<!-- clip runaway-job-fills-the-shared-cluster -->
 
 The fix is a tenant *template* the controller renders for every namespace — quota, limit defaults, default-deny networking, and least-privilege RBAC:
 
@@ -382,8 +405,8 @@ spec:
     requests.memory: 256Gi
     limits.cpu: "128"
     limits.memory: 512Gi
-    pods: "400"
-    count/jobs.batch: "50"        # the 5,000-pod Job is now rejected at 50
+    pods: "400"                   # the 5,000-pod Job now stops at 400 pods
+    count/jobs.batch: "50"        # caps a CronJob that never cleans up its Jobs
     persistentvolumeclaims: "30"
 ---
 apiVersion: v1
@@ -437,7 +460,7 @@ subjects:
     name: oidc:team-payments       # mapped from corporate IdP group
 ```
 
-For **hard** isolation (untrusted code, regulated workloads, or a tenant that genuinely needs cluster-scoped resources like CRDs), namespaces are not enough — `RoleBinding` cannot stop a tenant from listing all namespaces' metadata, and CRDs are cluster-global. We give those tenants a **vcluster**: a syncer + a virtual API server (k3s/k8s) running as pods inside a host namespace. The tenant gets what looks like cluster-admin on their own API server; the syncer translates their pods down to the host cluster, prefixed and quota-bounded.
+For **hard** isolation (untrusted code, regulated workloads, or a tenant that genuinely needs cluster-scoped resources like CRDs), namespaces are not enough: a `RoleBinding` cannot grant any cluster-scoped right, and a CRD that one tenant installs is there for every tenant. We give those tenants a **vcluster**: a syncer + a virtual API server (k3s/k8s) running as pods inside a host namespace. The tenant gets what looks like cluster-admin on their own API server; the syncer translates their pods down to the host cluster, prefixed and quota-bounded.
 
 ```yaml
 # vcluster for a tenant needing cluster-admin semantics, isolated from the host.
@@ -497,7 +520,7 @@ flowchart LR
     class svcB frozen
 ```
 
-Topology-aware `affinity: local` keeps same-cluster calls local and only spills to the remote cluster's endpoint when the local one fails — the mechanism behind the ~70% same-AZ traffic share used in the cost math (§2).
+`affinity: local` keeps calls in the same cluster and only spills to the remote cluster's endpoint when the local one fails. It knows clusters, not zones. The zone is a second setting, `trafficDistribution: PreferSameZone`, and that one gives the cross-AZ saving in the cost math (§2).
 
 ```yaml
 # A global service: same name in both clusters, Cilium load-balances with locality bias.
@@ -511,10 +534,11 @@ metadata:
     service.cilium.io/affinity: "local"      # prefer same-cluster endpoints
 spec:
   selector: { app: payments }
+  trafficDistribution: PreferSameZone        # prefer same-AZ endpoints; Cilium needs loadBalancer.serviceTopology=true
   ports: [{ port: 8080 }]
 ```
 
-`affinity: local` is the cost lever from §2: it keeps the 70% of traffic that *can* stay in-cluster local, spilling cross-region only on local-endpoint failure. Deep dive: [cross_cutting/multi_cluster_networking.md](cross_cutting/multi_cluster_networking.md).
+`affinity: local` avoids cross-region calls, and `PreferSameZone` is the cost lever from §2. Deep dive: [cross_cutting/multi_cluster_networking.md](cross_cutting/multi_cluster_networking.md).
 
 ### 4.4 Policy admission (Kyverno)
 
@@ -544,10 +568,13 @@ spec:
         operations: [CREATE, UPDATE]
         resources: [pods]
   validations:
-    - expression: "object.spec.containers.all(c, !c.image.endsWith(':latest'))"
+    # an image with no tag means :latest too, and init containers run code as well
+    - expression: >-
+        (object.spec.containers + object.spec.?initContainers.orValue([])).all(c,
+          c.image.matches('[:@][^/]+$') && !c.image.endsWith(':latest'))
       message: "Image tag ':latest' is not allowed; pin a digest or semver."
     - expression: >-
-        object.spec.containers.all(c,
+        (object.spec.containers + object.spec.?initContainers.orValue([])).all(c,
           c.image.startsWith('123456789.dkr.ecr.us-east-1.amazonaws.com/'))
       message: "Images must come from 123456789.dkr.ecr.us-east-1.amazonaws.com"
 ---
@@ -588,7 +615,9 @@ violation contains {"msg": msg} if {
 }
 ```
 
-The p99 admission budget is 100 ms (§1). Kyverno background scans catch drift on already-admitted objects. We measure webhook latency as a first-class SLI because a slow or failed webhook with `failurePolicy: Fail` can make the entire API server unavailable — a war story in §9.
+The p99 admission budget is 100 ms (§1). Kyverno background scans catch drift on already-admitted objects. We measure webhook latency as a first-class SLI because a slow or failed webhook with `failurePolicy: Fail` blocks every write that it matches, a war story in §9.
+
+<!-- clip dead-webhook-blocks-every-write -->
 
 ---
 
@@ -764,7 +793,7 @@ We treat the fleet as one system with per-cluster dimensions. Key SLIs:
 - **Scheduler pending**: `scheduler_pending_pods` (tenant starvation signal).
 - **Per-tenant saturation**: quota usage vs limit, exported with `team` / `cost-center` labels.
 
-Per-cluster Prometheus agents `remote_write` to Mimir; **cardinality is the enemy** — 50 clusters × 12,000 pods × dozens of series each is easily 100M+ active series. We aggressively drop high-cardinality labels (pod UID, ephemeral container IDs) at the agent via relabeling, per [cross_cutting/prometheus_cardinality_and_scale.md](cross_cutting/prometheus_cardinality_and_scale.md). OTel Collector (gateway mode) per cluster forwards traces to a central backend with tail-sampling.
+Per-cluster Prometheus agents `remote_write` to Mimir; **cardinality is the enemy** — 50 clusters × 12,000 pods × ~40 series each is about 24M active series. We aggressively drop high-cardinality labels (pod UID, ephemeral container IDs) at the agent via relabeling, per [cross_cutting/prometheus_cardinality_and_scale.md](cross_cutting/prometheus_cardinality_and_scale.md). OTel Collector (gateway mode) per cluster forwards traces to a central backend with tail-sampling.
 
 ```yaml
 # prometheus agent: drop the worst cardinality offenders before remote_write
@@ -773,12 +802,9 @@ metric_relabel_configs:
   - source_labels: [__name__]
     regex: 'apiserver_request_(total|duration_seconds_bucket)|etcd_request_duration_seconds_bucket'
     action: keep
-  # collapse the random ReplicaSet + pod suffix so one series survives a rollout
-  - source_labels: [pod]
-    regex: '(.+)-[a-z0-9]{6,10}-[a-z0-9]{5}'
-    target_label: pod
-    replacement: '${1}'
-    action: replace
+  # these repeat what namespace, pod and container already identify, so no two series collide
+  - regex: 'uid|container_id'
+    action: labeldrop
 ```
 
 ### (c) Named runbooks
@@ -790,7 +816,7 @@ metric_relabel_configs:
 - *Resolution:* If steady-state is genuinely large, shard the cluster (move a tenant to a new cluster per §10); raise quota only as a stopgap.
 
 **Runbook 2 — admission webhook outage (failurePolicy: Fail).**
-- *Symptom:* All writes to a cluster fail with `Internal error: failed calling webhook`. New deploys and even pod restarts blocked.
+- *Symptom:* Every write that a policy matches fails with `Internal error: failed calling webhook`. New deploys are blocked, and so are the replacements of lost pods. Reads and running pods go on.
 - *Diagnosis:* `kubectl get validatingwebhookconfiguration`; check Kyverno pod health, webhook TLS cert expiry, and webhook latency dashboards.
 - *Mitigation:* If Kyverno is down and blocking the cluster, patch the webhook `failurePolicy` to `Ignore` (break-glass) to restore writes; or scale Kyverno back up.
 - *Resolution:* Root-cause the Kyverno crash (OOM? cert rotation?); add a `namespaceSelector` exclusion for `kube-system`; ensure Kyverno has a PDB and runs 3 replicas across AZs.
@@ -811,7 +837,7 @@ metric_relabel_configs:
 
 ## 9. Common Pitfalls & War Stories
 
-**1. The fail-closed webhook that bricked a cluster.** A platform team shipped a Kyverno upgrade that crash-looped on a new CRD. Because every policy had `failurePolicy: Fail`, the dead webhook rejected *all* writes — including the kubelet's pod status updates. The cluster went read-only for **47 minutes**, blocking deploys for **31 tenants** and one customer-facing rollback. Impact: an estimated **$180k** in delayed-revenue from a stuck payments fix. Lesson: exclude `kube-system`, run the webhook HA with a PDB, and rehearse the `failurePolicy: Ignore` break-glass. See [cross_cutting/kubernetes_production_hardening.md](cross_cutting/kubernetes_production_hardening.md).
+**1. The fail-closed webhook that bricked a cluster.** A platform team shipped a Kyverno upgrade that crash-looped on a new CRD. Because every policy had `failurePolicy: Fail`, the dead webhook rejected *every* write that a policy matched: pods, the Deployments that create them, and namespaces. No new pod could start for **47 minutes**, blocking deploys for **31 tenants** and one customer-facing rollback. Impact: an estimated **$180k** in delayed-revenue from a stuck payments fix. Lesson: exclude `kube-system`, run the webhook HA with a PDB, and rehearse the `failurePolicy: Ignore` break-glass. See [cross_cutting/kubernetes_production_hardening.md](cross_cutting/kubernetes_production_hardening.md).
 
 **2. The missing ResourceQuota (the §4.2 incident, from the field).** Before quotas were enforced, a data team shipped a CronJob with a bug that spawned a new Job every minute without cleanup. Over a weekend it accumulated **18,000 pods**, drove a 300-node cluster to **640 nodes** via the autoscaler, and ran up **~$8,000** in surprise EC2 before Monday (340 extra m5.2xlarge × $0.384/hr × ~63 h). Two co-tenant teams saw pods `Pending` and breached SLO. Lesson: `count/jobs.batch` and `ResourceQuota` are not optional; ship them in the tenant template.
 
@@ -821,7 +847,7 @@ metric_relabel_configs:
 
 **5. Argo CD self-DDoS at fleet scale.** With 50 clusters and app-of-apps, a single root-app change triggered a simultaneous reconcile across all clusters and **~2,000 Applications**, saturating the Argo CD repo-server and Git API rate limits; syncs queued for **35 minutes**, delaying an urgent security patch. Lesson: shard Argo CD by region, tune `--repo-server-timeout-seconds` and sharding, and stagger ApplicationSet rollouts.
 
-**6. Cross-AZ data transfer bill surprise.** A service mesh was deployed without topology-aware routing; **100% of a 600k-RPS** internal call pattern bounced across AZs, generating a **~$120k/month** data-transfer line nobody attributed until FinOps flagged it. Enabling Cilium `affinity: local` + topology hints cut it ~70% to ~$36k/month. Lesson: cross-AZ/cross-cluster traffic is a first-class cost SLI; see [cross_cutting/multi_cluster_networking.md](cross_cutting/multi_cluster_networking.md).
+**6. Cross-AZ data transfer bill surprise.** A service mesh was deployed without topology-aware routing; **100% of a 600k-RPS** internal call pattern bounced across AZs, generating a **~$120k/month** data-transfer line nobody attributed until FinOps flagged it. Enabling topology-aware routing (`trafficDistribution: PreferSameZone`) cut it ~70% to ~$36k/month. Lesson: cross-AZ/cross-cluster traffic is a first-class cost SLI; see [cross_cutting/multi_cluster_networking.md](cross_cutting/multi_cluster_networking.md).
 
 ---
 
@@ -838,7 +864,7 @@ Constraint signals (any breach → plan a new cluster / move tenants):
   3. apiserver request p99:   > 1 s sustained (watch fan-out / list pressure)
   4. node count:              > 1,000 nodes (Cilium/kube-proxy + endpoint churn)
   5. total pods:              > 30,000 (EndpointSlice + watch cache pressure)
-  6. blast-radius policy:     no single cluster runs > 1/50 of fleet workloads
+  6. blast-radius policy:     no single cluster runs > 1/15 (6.7%) of fleet workloads
 ```
 
 **Scaling formula (control-plane-bound shard point):**
@@ -884,7 +910,7 @@ All three constraints are evaluated, but the policy hard limit is the smallest t
 
 ### Worked example
 
-A new region (eu-central-1) needs capacity for 40 tenants, ~1,600 workloads, ~6,400 pods.
+A new region (eu-central-1) takes a small first part of 40 tenants: ~40 workloads x ~4 pods = 160 pods from each (not the 3,000 pods that an average tenant runs in the whole fleet), so ~1,600 workloads and ~6,400 pods.
 
 ```
 Pods needed:            6,400
@@ -912,6 +938,8 @@ If tenant count doubles to 80 → ~12,800 pods → ~400 nodes (still < 700) → 
 tier (prod vs dev/staging) for blast-radius separation.
 ```
 
+The tenant limit holds for these small tenants only. A tenant with the fleet average of 3,000 pods needs 75 nodes, ~94 with headroom, so the 700-node threshold lands at ~7 such tenants.
+
 The decisive lever remains node bin-packing: improving average pods/node from 40 to 50 (better requests, Karpenter consolidation) drops the 200-node cluster to 160 nodes — a ~$5.6k/month saving on this one cluster, and ~$280k/month (~$3.4M/year) if the same 20% win lands across all 50.
 
 ---
@@ -922,13 +950,13 @@ The decisive lever remains node bin-packing: improving average pods/node from 40
 It is the cleanest isolation and the worst operability. 200 clusters means 200 control planes to patch, 200 CNI upgrades, 200 etcd databases, and 200× the surface for a 12-person team — the upgrade treadmill alone (a minor every ~4 months) becomes a full-time job per handful of clusters. Namespaces give ~90% of the isolation (RBAC + NetworkPolicy + ResourceQuota + PSA) at ~1% of the operational cost, and you reserve real clusters for the few regulated tenants where a compliance boundary actually requires separate etcd. The deciding factor is team size, not isolation theory.
 
 **Q: A tenant complains a neighbor is starving them. What design elements prevent and diagnose this?**
-Prevention is `ResourceQuota` (caps total CPU/memory/pods/Jobs per namespace) plus `LimitRange` (forces requests so QoS is never accidentally BestEffort) plus PriorityClasses so platform-critical pods preempt correctly. Diagnosis is per-tenant saturation metrics labeled by `team`/`cost-center` and `scheduler_pending_pods`. The classic failure (§9 #2) is a missing quota letting one Job balloon the cluster; the fix is shipping quota + `count/jobs.batch` in the tenant template so it is impossible to onboard without it. Quota is a guardrail you render, never a thing tenants are trusted to add.
+Prevention is `ResourceQuota` (caps total CPU/memory/pods/Jobs per namespace) plus `LimitRange` (forces requests so QoS is never accidentally BestEffort) plus PriorityClasses so platform-critical pods preempt correctly. Diagnosis is per-tenant saturation metrics labeled by `team`/`cost-center` and `scheduler_pending_pods`. The classic failure (§9 #2) is a missing quota letting one CronJob balloon the cluster; the fix is shipping quota + `count/jobs.batch` in the tenant template so it is impossible to onboard without it. Quota is a guardrail you render, never a thing tenants are trusted to add.
 
 **Q: How do you upgrade 50 clusters without a fleet-wide outage?**
 Treat clusters as canaries and gate on error budget. A bot bumps the version field in one dev cluster's manifest; CI runs `kubent` (deprecated-API scan), re-validates all policies against the new API, and a conformance smoke deploy; the canary bakes 48h while you watch control-plane error rate, scheduler latency, and webhook p99; an error-budget fast-burn gate auto-pauses the rollout. Then you stage dev → staging → prod, one region/cluster per day, with node pools surge-upgraded respecting PDBs. The key is that no upgrade is a fleet-wide simultaneous event — blast radius stays at one cluster.
 
 **Q: Namespace vs vcluster — when do you actually reach for vcluster?**
-When namespaces leak the abstraction. Namespaces share cluster-scoped objects: CRDs, ClusterRoles, and a tenant can `list` namespace metadata they shouldn't. If a tenant genuinely needs cluster-admin semantics (installs their own operators/CRDs), or runs untrusted code, or must not even *see* other tenants' API objects, you give them a vcluster — their own API server as pods, with a syncer translating workloads to the host. The cost is ~150–300 MiB and a few ms of latency per tenant, so you keep it to the ~10% that need it; everyone else stays on namespaces.
+When namespaces leak the abstraction. Namespaces share cluster-scoped objects: CRDs and ClusterRoles, and a tenant with only a RoleBinding can neither create nor list them. If a tenant genuinely needs cluster-admin semantics (installs their own operators/CRDs), or runs untrusted code, or must not even *see* other tenants' API objects, you give them a vcluster — their own API server as pods, with a syncer translating workloads to the host. The cost is ~150–300 MiB and a few ms of latency per tenant, so you keep it to the ~10% that need it; everyone else stays on namespaces.
 
 **Q: Why Cilium over Calico or the AWS VPC CNI?**
 At 12,000 pods/cluster, iptables-based dataplanes degrade because rule evaluation is roughly O(n) in services/endpoints; Cilium's eBPF dataplane stays flat. Cilium also gives ClusterMesh for cross-cluster global services (the multi-region requirement), Hubble for per-flow visibility the security team needs, and L7-aware policy. The AWS VPC CNI specifically hits ENI/IP-per-node limits at high pod density (§9 #3), leaving nodes with spare CPU but no IPs. The tradeoff is Cilium needs newer kernels and more operational expertise.
@@ -949,10 +977,10 @@ On EKS the etcd backend quota is 8 GiB — the upstream-recommended ceiling, not
 The onboarding *is* a Git merge. A tenant opens a PR adding a `Tenant` custom resource; CI validates it against schema and org policy (Kyverno CLI/conftest); on merge, Argo CD applies the CR and a Tenant controller expands it into namespace + quota + limits + default-deny NetworkPolicy + RBAC + dashboards via an ApplicationSet onto the placement-selected cluster. No human approves the K8s plumbing — the policy engine *is* the reviewer. Backstage fronts this with a software template so the developer fills a form rather than writing YAML, and gets a "ready" tile in p95 < 5 min.
 
 **Q: How do you handle cross-cluster service discovery and regional failover?**
-We use Cilium ClusterMesh to expose `global` services: the same service name exists in multiple clusters, annotated `service.cilium.io/global: "true"` with `affinity: local` so traffic prefers same-cluster endpoints and only spills cross-region when local endpoints are unhealthy. That gives automatic failover (a dead local backend routes to the remote cluster) and keeps ~70% of traffic local, which is also the cross-AZ cost lever. The alternative for heterogeneous CNIs is Submariner. The operational risk is silent tunnel failure, so ClusterMesh tunnel health is an alert, per [cross_cutting/multi_cluster_networking.md](cross_cutting/multi_cluster_networking.md).
+We use Cilium ClusterMesh to expose `global` services: the same service name exists in multiple clusters, annotated `service.cilium.io/global: "true"` with `affinity: local` so traffic prefers same-cluster endpoints and only spills cross-region when local endpoints are unhealthy. That gives automatic failover (a dead local backend routes to the remote cluster) and avoids cross-region calls. The cross-AZ cost lever is separate: `trafficDistribution: PreferSameZone` on the Service. The alternative for heterogeneous CNIs is Submariner. The operational risk is silent tunnel failure, so ClusterMesh tunnel health is an alert, per [cross_cutting/multi_cluster_networking.md](cross_cutting/multi_cluster_networking.md).
 
 **Q: Cluster API vs Terraform for cluster lifecycle — what's the real difference?**
 Terraform is apply-once imperative-ish state; Cluster API is a continuous reconciliation loop where "a cluster" is a Kubernetes object the management cluster actively keeps converged. CAPI self-heals drift (a manually deleted node pool comes back), makes upgrades a declarative field bump, and makes the fleet a queryable set of CRDs you can policy-check and GitOps. Terraform tends toward drift, manual `apply` runs, and per-cluster state-file sprawl. The tradeoff is CAPI/CAPA is younger and the management cluster becomes tier-0; many teams use Crossplane alongside it precisely to also pull non-K8s infra (VPC, IAM, RDS) into the same reconciliation model.
 
 **Q: How do you keep fleet observability from melting under cardinality?**
-Each cluster runs Prometheus in agent mode and `remote_write`s to a central Mimir/Thanos, but the cardinality math is brutal — 50 clusters × ~12,000 pods × dozens of series each is easily 100M+ active series, which blows up memory and query cost. So you drop high-cardinality labels at the agent (pod UID, ephemeral suffixes, container IDs) via `metric_relabel_configs`, keep only the SLI histograms you actually alert on, and use recording rules for dashboards. Local scrape also survives network partitions, and global query gives one pane of glass. The discipline is covered in [cross_cutting/prometheus_cardinality_and_scale.md](cross_cutting/prometheus_cardinality_and_scale.md), and the SLO/error-budget gating in [cross_cutting/slo_error_budget_math.md](cross_cutting/slo_error_budget_math.md).
+Each cluster runs Prometheus in agent mode and `remote_write`s to a central Mimir/Thanos, but the cardinality math is brutal — 50 clusters × ~12,000 pods × ~40 series each is about 24M active series, which blows up memory and query cost. So you drop high-cardinality labels at the agent (pod UID, container IDs) via `metric_relabel_configs`, keep only the SLI histograms you actually alert on, and use recording rules for dashboards. Local scrape also survives network partitions, and global query gives one pane of glass. The discipline is covered in [cross_cutting/prometheus_cardinality_and_scale.md](cross_cutting/prometheus_cardinality_and_scale.md), and the SLO/error-budget gating in [cross_cutting/slo_error_budget_math.md](cross_cutting/slo_error_budget_math.md).

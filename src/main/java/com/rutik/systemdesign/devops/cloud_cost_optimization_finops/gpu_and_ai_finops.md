@@ -45,7 +45,7 @@ Cost per token and per request as a product metric is covered in [AI Cost Engine
 1. **Report `SM_ACTIVE`, never `GPU_UTIL`,** in anything that informs spend. The latter measures residency, not work.
 2. **Measure cost per token or per step**, not cost per hour. Hourly cost tells you what you bought; unit cost tells you what you got.
 3. **Reconcile three numbers, not one:** cards allocated, cards backing a live process, mean SM-active.
-4. **Idle is the largest line item and the least visible.** Notebooks, finished-but-lingering Pods, and leaked device claims all present as healthy utilization.
+4. **Idle is the largest line item and the least visible.** Notebooks, forgotten debug Pods, and device claims that a forgotten Pod still reserves all present as healthy utilization.
 5. **Match the purchase instrument to the interruption tolerance,** not to the discount depth. Spot's discount is worthless on a workload that cannot restart.
 6. **Managed inference is a separate cost model** with its own levers. Batch and caching discounts are larger than most compute discounts.
 7. **Normalise across providers with FOCUS** — but check which version your provider actually exports, which is behind the spec.
@@ -126,7 +126,7 @@ sankey-beta
 GPU-hours paid for,Allocated to a Pod,88
 GPU-hours paid for,Idle unallocated,12
 Allocated to a Pod,Live on GPU,71
-Allocated to a Pod,Idle notebook or leaked claim,17
+Allocated to a Pod,Idle notebook or forgotten Pod,17
 Live on GPU,Useful work SM-active,26
 Live on GPU,Host-bound stall,45
 ```
@@ -175,7 +175,7 @@ sum by (namespace) (
 )
 
 # 2. Cards with a LIVE PROCESS on them. A gap against (1) is idle
-#    notebooks, lingering finished Pods, or leaked DRA ResourceClaims.
+#    notebooks, or forgotten Pods that still reserve a DRA ResourceClaim.
 count by (namespace) (DCGM_FI_DEV_FB_USED > 1024)   # >1 GiB framebuffer in use
 
 # 3. Mean USEFUL WORK. The honest denominator for every unit-cost figure.
@@ -260,7 +260,7 @@ This is the argument to bring to a budget conversation. Discounts and efficiency
 | `DCGM_FI_DEV_GPU_UTIL` | Was **any** kernel resident in the window | Nothing that informs spend. Saturates near 100% under trivial load |
 | `DCGM_FI_PROF_SM_ACTIVE` | Fraction of cycles with at least one warp resident per SM, averaged over SMs | Breadth of use — the default honest metric |
 | `DCGM_FI_PROF_PIPE_TENSOR_ACTIVE` | Fraction of cycles the tensor pipe was active | Whether you are extracting value from a *tensor* GPU. Can be near zero while `GPU_UTIL` reads 100% |
-| `DCGM_FI_DEV_FB_USED` | Framebuffer bytes in use | Detecting allocated-but-idle cards |
+| `DCGM_FI_DEV_FB_USED` | Framebuffer MiB in use (`DCGM_FI_DEV_FB_USED_BYTES`, in bytes, in the default counters since dcgm-exporter 4.9.0) | Detecting allocated-but-idle cards |
 
 ### Rightsizing that actually exists for GPUs
 
@@ -378,7 +378,7 @@ avg(DCGM_FI_DEV_GPU_UTIL)                 # shown only for contrast
 **Q: A GPU fleet reports 88% allocation and engineers still cannot get cards. What are the three numbers you would check?**
 **Short:** Cards allocated, cards with a live process on them, and mean SM-active — the gaps between them each have a different cause and a different fix.
 
-Allocation says a Pod holds the card, and that is the number that reaches finance. The first gap is allocated-but-not-running: idle notebooks, Pods that finished but linger, and under DRA, leaked `ResourceClaim` objects holding an allocation with no consumer — detectable as `DCGM_FI_DEV_FB_USED` near zero on an allocated card, and fixable with idle reaping. The second gap is running-but-not-working: processes that are genuinely alive but host-bound or badly batched, visible as low `SM_ACTIVE` on a card with framebuffer in use, and fixable with batching, data-pipeline work, or MIG for the small tenants. Collapsing all three into one "GPU utilization" figure is what makes the problem invisible, because each gap is separately actionable and the single number moves for reasons you cannot attribute.
+Allocation says a Pod holds the card, and that is the number that reaches finance. The first gap is allocated-but-not-running: idle notebooks, debug Pods that still run `sleep`, and under DRA, shared `ResourceClaim` objects that such a Pod still reserves. It is detectable as `DCGM_FI_DEV_FB_USED` near zero on an allocated card, and fixable with idle reaping. The second gap is running-but-not-working: processes that are genuinely alive but host-bound or badly batched, visible as low `SM_ACTIVE` on a card with framebuffer in use, and fixable with batching, data-pipeline work, or MIG for the small tenants. Collapsing all three into one "GPU utilization" figure is what makes the problem invisible, because each gap is separately actionable and the single number moves for reasons you cannot attribute.
 
 **Q: Are EC2 Capacity Blocks a discount?**
 **Short:** No. They are a reservation priced per accelerator-hour; the us-east-1 P6-B200 Block is only 0.2% under On-Demand, so any unused booked hour makes it cost more than On-Demand.
@@ -443,7 +443,7 @@ Managed inference charges only for tokens processed, so its effective cost track
 **Q: What single query would you run first on an unfamiliar GPU cluster?**
 **Short:** The reconciliation — cards allocated, cards with framebuffer in use, and mean SM-active, side by side per namespace.
 
-Everything else follows from the shape of those three numbers, and the gaps localise the problem before any optimisation work starts. If allocation is high and framebuffer use is low, the problem is idle holders — notebooks, lingering Pods, leaked device claims — and the fix is reaping, which is cheap and immediate. If framebuffer use is high but SM-active is low, the problem is inside the workloads — batching, data pipeline stalls, host-bound processes — and the fix is engineering work on the applications. If all three are high and people still cannot get cards, the fleet is genuinely too small and the answer is to buy, which is the only one of the three that costs money. Running this first also produces the number you will need to defend any subsequent request, and it takes an afternoon rather than a quarter.
+Everything else follows from the shape of those three numbers, and the gaps localise the problem before any optimisation work starts. If allocation is high and framebuffer use is low, the problem is idle holders (notebooks, forgotten Pods, device claims they still reserve), and the fix is reaping, which is cheap and immediate. If framebuffer use is high but SM-active is low, the problem is inside the workloads — batching, data pipeline stalls, host-bound processes — and the fix is engineering work on the applications. If all three are high and people still cannot get cards, the fleet is genuinely too small and the answer is to buy, which is the only one of the three that costs money. Running this first also produces the number you will need to defend any subsequent request, and it takes an afternoon rather than a quarter.
 
 ---
 
@@ -466,9 +466,9 @@ Everything else follows from the shape of those three numbers, and the gaps loca
 
 ## 14. Case Study
 
-### Scenario: a $2.1M annual GPU bill, and the 40% that was never being used
+### Scenario: a $2.1M monthly GPU bill, and the 44% of the cards that it did not need
 
-A company runs a shared GPU cluster for six ML teams: 16x `p6-b200.48xlarge` on-demand, 128 B200s, running continuously. At $113.9328/hr the fleet lists at **$1,330,000 a year** in compute alone, and total accelerated spend including Bedrock experimentation is about $2.1M. Finance asks for 30%.
+A company runs a shared GPU cluster for six ML teams: 16x `p6-b200.48xlarge` on-demand, 128 B200s, running continuously. At $113.9328/hr the fleet lists at **$1,330,000 a month** (730 h) in compute alone, about $16M a year. Total accelerated spend including Bedrock experimentation is about $2.1M a month. Finance asks for 30%.
 
 **The reported position.** The platform dashboard showed 91% GPU utilization and 94% allocation. On that basis the team's proposal was to negotiate a three-year Savings Plan and buy four more nodes to relieve the queue.
 
@@ -503,35 +503,49 @@ They were paying for 128 cards to get about 23 cards of work.
 
 ```
   Jupyter notebooks idle >7 days, holding whole cards      13
-  Completed Jobs whose Pods had not been reaped             5
-  Leaked DRA ResourceClaims -- allocation set,
-    reservedFor empty, no owning Pod                        3
+  Jobs that finished their work but whose
+    container still runs                                    5
+  Shared DRA ResourceClaims -- still reserved
+    by a forgotten debug Pod                                3
   ------
-                                                           21  = $2,620/day
+                                                           21  = $7,178/day
 ```
 
-**Fix 1 — reap the idle.** A controller cordoning notebooks idle for 4 hours, TTL on finished Jobs, and the leaked-claim alert from [device_scheduling_and_dra](../kubernetes_scheduling_and_autoscaling/device_scheduling_and_dra.md):
+**Fix 1 — reap the idle.** A controller cordoning notebooks idle for 4 hours, a deadline on each Job, and the idle-claim alert from [device_scheduling_and_dra](../kubernetes_scheduling_and_autoscaling/device_scheduling_and_dra.md):
 
 ```yaml
-# BROKEN: no TTL. Completed Jobs' Pods lingered indefinitely, and their
-# GPU requests still counted against allocation, so the scheduler treated
-# 5 cards as taken while nothing ran on them.
+# BROKEN: no deadline. The training was done, but a `sleep` kept the
+# container alive, so each Pod stayed Running and 5 cards stayed taken.
 apiVersion: batch/v1
 kind: Job
 spec:
-  template: {spec: {containers: [{name: train, resources: {limits: {nvidia.com/gpu: 8}}}]}}
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: train
+          command: ["sh", "-c", "python train.py; sleep infinity"]
+          resources: {limits: {nvidia.com/gpu: 1}}
 ```
 
 ```yaml
-# FIX: reap on completion. One field.
+# FIX: end the Job at a deadline. One field.
 apiVersion: batch/v1
 kind: Job
 spec:
-  ttlSecondsAfterFinished: 600
-  template: {spec: {containers: [{name: train, resources: {limits: {nvidia.com/gpu: 8}}}]}}
+  activeDeadlineSeconds: 86400       # 24 h, then Kubernetes stops its Pods
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: train
+          command: ["sh", "-c", "python train.py; sleep infinity"]
+          resources: {limits: {nvidia.com/gpu: 1}}
 ```
 
-**Fix 2 — MIG for the small tenants.** Of the 99 running cards, 34 served inference models needing under 20 GB. Partitioning those into `2g.20gb` slices let three workloads share a card. 34 cards became 12.
+A Pod that is `Succeeded` or `Failed` holds no GPU, so `ttlSecondsAfterFinished` frees no card. It only deletes the finished Job.
+
+**Fix 2 — MIG for the small tenants.** Of the 99 running cards, 34 served inference models needing under 20 GB. Partitioning those into `2g.45gb` slices let three workloads share a card. 34 cards became 12.
 
 **Fix 3 — the metric that started the argument.** The dashboard was rewritten to lead with `SM_ACTIVE` and show `GPU_UTIL` only in a footnote labelled "kernel residency, not work." That change made every subsequent conversation shorter.
 
@@ -556,12 +570,12 @@ The ordering is the entire lesson. A Savings Plan on 128 cards would have been a
 ```
   before:  128 B200 On-Demand, 23% SM-active
            $14.2416 / 0.23  =  $61.92 per useful GPU-hour
-           $1,330,000 / yr compute
+           $1,330,000 / month compute
 
   after:    72 B200, 54% SM-active, 1-yr Compute Savings Plan on the
              60-card steady floor, remainder On-Demand
            $14.2416 / 0.54  =  $26.37 per useful GPU-hour
-           roughly $610,000 / yr compute before the commitment discount
+           roughly $749,000 / month compute before the commitment discount
 
   cost per useful GPU-hour fell 57%.
   the fleet shrank 44%.

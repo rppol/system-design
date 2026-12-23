@@ -1,0 +1,78 @@
+# The alarm system is dead. Who tells you?
+writer devops-03
+page devops/case_studies/design_incident_response_system.md
+stage 3.6 3.38 100
+A bell 1.2,1.16 blue h=36 "Alertmanager" "sends the alerts"
+C clock 3.4,1.16 purple h=36 "checker" "in another cloud"
+D database 1.2,2.46 blue h=36 "database" "works"
+U device-mobile 3.4,2.46 green h=36 "phone" "0 calls"
+T bar 2.4,3.12 orange w=150 0 "no ping for" "0 min"
+lm text 3.15,3.34 right "calls at 5 min"
+o1 text 0.62,3.56 left ""
+o2 text 0.62,3.76 left ""
+example 0 1 2 the start of the clock, and the calls that the drawing counts
+
+> One alert always fires. It sends a ping to an outside checker each minute.
+quote one ping a minute while it fires (always)
+quote The external checker expects one ping per cluster per minute
+fill T 1/5
+count T 0..1 "# min"
+then send A C "ping" green
+then fill T 0
+set T "0 min"
+then fill T 1/5
+count T 0..1 "# min"
+then send A C "ping" green
+then fill T 0
+set T "0 min"
+
+> Alertmanager dies. Then the database fails, and nobody hears about it.
+quote When they are not, nothing fires, and silence looks the same as health
+fail A
+set A "dead"
+then fail D
+set D "down"
+then send D A "I am down" red lost
+
+> The phone is silent, as on a good day. But the pings are silent too.
+quote an external service that pages when it stops arriving
+fill T 5/5
+count T 0..5 "# min"
+
+> After 5 minutes with no ping, the checker calls. The silence is the alarm.
+quote If a cluster's heartbeat stops for 5 minutes, the external service pages
+send C U "no ping!" red
+then paint U red
+set U "1 call"
+set o1 "ping each minute: a call after 5 min of silence"
+
+> Start again with a ping every 4 h. Now the checker must wait longer, say 5 h.
+quote so it inherited the root repeat_interval: 4h
+quote the external checker was set to a 5-hour period to stop false pages
+heal A+D
+set A "sends the alerts"
+set D "works"
+paint U green
+set U "0 calls"
+fill T 0
+set T "0 h"
+set lm "calls at 5 h"
+then send A C "ping" green
+then fill T 4/5
+count T 0..4 "# h"
+then send A C "ping" green
+then fill T 0
+set T "0 h"
+
+> Alertmanager dies again. Now the call comes only after 5 h with no ping.
+quote longer than most SEV1s last
+fail A
+set A "dead"
+then fail D
+set D "down"
+then fill T 5/5
+count T 0..5 "# h"
+then send C U "no ping!" red
+then paint U red
+set U "1 call"
+set o2 "ping every 4 h: a call after 5 h of silence"

@@ -1,0 +1,148 @@
+# The pod count jumps up and down. How does a window stop that?
+writer devops-02
+page devops/case_studies/design_autoscaling_platform.md
+stage 3.6 4.25 100
+quote averageUtilization: 50
+quote shrinking slowly with a 300s window
+math 8 * 150 / 50 = 24
+math 24 - 8 = 16
+example 48 the load of 8 pods between two waves, in percent
+example 2 the two waves of this drawing
+U users 0.98,0.85 blue h=30 "calls" "quiet"
+H gauge 3.2,0.85 purple h=30 "HPA" "wants 8"
+G1 value 1.1,2.05 blue "8 pods"
+G2 value 2.15,2.05 blue hidden "8 pods"
+G3 value 3.2,2.05 blue hidden "8 pods"
+t text 3.2,1.86 ""
+c bar 2.05,2.52 blue w=110 0.32 "CPU per pod" "48%, goal 50%"
+m mark 1.867,2.39 grey ""
+ra text 0.53,2.95 left "no window:"
+RA cells 2.9,2.95 grey "8 _ _ _ _" side=36 tall=24
+rb text 0.53,3.27 left "300 s window:"
+RB cells 2.9,3.27 grey "8 _ _ _ _" side=36 tall=24
+F cells 2.3,3.67 gold hidden "_" side=84 tall=34
+rc text 0.53,3.67 left ""
+RC cells 2.9,3.67 grey hidden "8 _ _ _ _" side=36 tall=24
+lg text 0.53,4.02 left "boxes: pod count over time. gold: the last 300 s"
+lg2 text 0.53,4.2 left "red: over the goal. blue: fine. purple: the HPA"
+o1 text 0.53,4.42 left ""
+o2 text 0.53,4.6 left ""
+
+> 8 pods run below the goal of 50% CPU. Then a wave of calls hits: 150%.
+quote A wave put 8 replicas at 150% CPU
+send U G1 blue
+set U "a wave"
+then paint G1 red
+fill c 1
+paint c red
+set c "150%, goal 50%"
+expect 1 G1 red
+
+> The HPA counts 8 x 150 / 50 = 24. So it adds 16 pods, and all is fine.
+quote so the HPA asked for 8 × 150 / 50 = 24
+send G1 H "150%" red
+then set H "wants 24"
+send H t "24" purple
+then show G2+G3
+then fill c 0.333
+set c "50%, goal 50%"
+paint G1+c blue
+set RA[1] "24"
+expect 3 G1+G2+G3 blue
+
+> The wave ends. 24 pods have little to do, so the HPA takes 16 away at once.
+quote In the gap after it 24 replicas ran at 16%
+set U "quiet"
+then fill c 0.107
+set c "16%, goal 50%"
+then send G1 H "16%" blue
+then set H "wants 8"
+send H G1 "8" purple
+then hide G2+G3
+then fill c 0.32
+set c "48%, goal 50%"
+set RA[2] "8"
+expect 1 G1+G2+G3 blue
+
+> The next wave hits only 8 pods again. Up, down, up, down: users wait each time.
+quote the next wave hit 8 replicas again
+set U "a wave"
+send U G1 blue
+then paint G1+c red
+fill c 1
+set c "150%, goal 50%"
+then set H "wants 24"
+then show G2+G3
+set RA[3] "24"
+fill c 0.333
+set c "50%, goal 50%"
+paint G1+c blue
+then set U "quiet"
+then set H "wants 8"
+send H G1 "8" purple
+then hide G2+G3
+then set RA[4] "8"
+fill c 0.32
+set c "48%, goal 50%"
+set o1 "no window: each wave hits only 8 pods"
+expect 1 G1+G2+G3 blue
+
+> Start again, now with a window of 300 s. The first wave brings 24 pods.
+quote FIX: 5-min cool-down
+set U "a wave"
+set H "wants 8"
+set rc "HPA answers:"
+show RC+F
+then paint G1+c red
+fill c 1
+set c "150%, goal 50%"
+then set H "wants 24"
+set RC[1] "24"
+send H t "24" purple
+then show G2+G3
+then set RB[1] "24"
+fill c 0.333
+set c "50%, goal 50%"
+paint G1+c blue
+expect 3 G1+G2+G3 blue
+
+> Quiet again: the answer now is 8. But a 24 is still in the window, and it wins.
+quote HPA keeps the *max* recommendation over the window
+set U "quiet"
+fill c 0.107
+set c "16%, goal 50%"
+then send G1 H "16%" blue
+then set RC[2] "8"
+move F 2.7,3.67
+then paint RC[1] gold
+set H "highest: 24"
+then set RB[2] "24"
+expect 3 G1+G2+G3 blue
+
+> So the next wave finds 24 pods: 50% each, and nobody waits.
+quote Flapping stopped; replicas settled
+set U "a wave"
+send U G1 blue
+send U G2 blue
+send U G3 blue
+then fill c 0.333
+set c "50%, goal 50%"
+then set RC[3] "24"
+paint RC[1] grey
+move F 3.1,3.67
+then paint RC[3] gold
+set H "highest: 24"
+then set RB[3] "24"
+expect 3 G1+G2+G3 blue
+
+> Quiet once more: the window still holds a 24. The pod count stays the same.
+quote HPA keeps the *max* recommendation over the window
+set U "quiet"
+fill c 0.107
+set c "16%, goal 50%"
+then set RC[4] "8"
+move F 3.5,3.67
+then set H "highest: 24"
+then set RB[4] "24"
+set o2 "300 s window: later waves find 24 pods"
+expect 3 G1+G2+G3 blue

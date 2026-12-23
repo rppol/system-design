@@ -1,0 +1,177 @@
+# A spike of logs waits in Kafka. Is it read before Kafka deletes it?
+writer devops-04
+page devops/case_studies/design_log_aggregation_pipeline.md
+stage 3.6 4.25 100
+example 0 1 2 3 4 5 6 7 8 10 11 12 the hours of the clock in this drawing, and the numbers of the balls
+math 4 + 5.7 = 9.7
+A server 0.85,0.95 grey h=30 "services"
+i bar 2.6,0.7 blue w=100 0.2 "in" "580 MB/s"
+u bar 2.6,0.95 green hidden w=100 0.207 "read" "600 MB/s"
+W cells 3.76,1.7 red "_" side=8 tall=50
+wt text 3.42,1.27 "age 8 h: deleted"
+ax text 1,2.1 "new"
+ay text 2.2,2.1 "age in Kafka"
+az text 3.4,2.1 "old"
+L cells 3.42,2.95 grey "_ _" side=34 tall=40 below "deleted"
+S cells 1.35,2.95 grey "_ _ _ _" side=34 tall=40 below "saved"
+R robot 2.55,3.08 green hidden h=30 "reader"
+N value 1,1.7 blue hidden "0"
+H1 value 1,1.7 blue hidden "1"
+H2 value 1,1.7 blue hidden "2"
+H3 value 1,1.7 blue hidden "3"
+H4 value 1,1.7 blue hidden "4"
+c bar 2,3.55 grey w=150 0 "time" "0 h"
+lg text 0.53,3.83 left "one ball: the logs of 1 hour. blue: not read yet"
+lh text 0.53,4 left "green: saved. red: deleted"
+o1 text 0.53,4.22 left ""
+o2 text 0.53,4.4 left ""
+
+> Kafka keeps each log for 8 hours. Then it deletes it, read or not.
+quote Kafka deletes by age
+quote retention.ms=28800000          # 8h
+quote (2,900 - 1,200) x 14,400 s / (1,200 - 580)
+show N from A
+then move N 3.72,1.7
+fill c 8/12
+count c 0..8 "# h"
+then paint N red
+move N L[1]
+expect 1 N red
+
+> A spike: for 4 hours, 2,900 MB come each second. The reader saves only 600.
+quote C = 600 MB/s (60 ingesters x 30 MB/s / RF 3)
+quote During a 4-hour 5x surge, Kafka absorbs the difference between 2.9 GB/s arriving and the Loki write capacity
+hide N
+fill c 0
+set c "0 h"
+fill i 1
+set i "2,900 MB/s"
+show R+u
+then show H1 from A
+fill c 1/12
+set c "1 h"
+then move H1 1.34,1.7
+show H2 from A
+fill c 2/12
+set c "2 h"
+then move H1 1.68,1.7
+move H2 1.34,1.7
+show H3 from A
+fill c 3/12
+set c "3 h"
+then move H1 2.02,1.7
+move H2 1.68,1.7
+move H3 1.34,1.7
+show H4 from A
+fill c 4/12
+set c "4 h"
+expect 4 H1+H2+H3+H4 blue
+
+> One hour of the spike takes almost 5 hours to save. The others get older.
+math 2900 / 600 = 4.8
+quote (2,900 - 1,200) x 14,400 s / (1,200 - 580)
+quote oldest unread age (max)  = surge_hours x (peak - C) / C
+fill i 0.2
+set i "580 MB/s"
+move H1 2.36,1.7
+move H2 2.02,1.7
+move H3 1.68,1.7
+move H4 1.34,1.7
+fill c 5/12
+set c "5 h"
+then move H1 2.55,2.42
+then move H1 S[0]
+then paint H1 green
+then move H2 3.618,1.7
+move H3 3.278,1.7
+move H4 2.938,1.7
+fill c 9.7/12
+set c "9.7 h"
+then move H2 2.55,2.42
+then move H2 S[1]
+then paint H2 green
+expect 2 H1+H2 green
+expect 2 H3+H4 blue
+
+> Hours 3 and 4 reach the age of 8 h. Most of their logs are deleted unread.
+quote the tail of the backlog is deleted unread
+quote = 4 h x (2,900 - 600) / 600   = ~15.3 h   > 8 h retention
+move H3 3.72,1.7
+move H4 3.38,1.7
+fill c 11/12
+set c "11 h"
+then paint H3 red
+move H3 L[1]
+then move H4 3.72,1.7
+fill c 12/12
+set c "12 h"
+then paint H4 red
+move H4 L[0]
+then set o1 "600 MB/s: last log waits 15.3 h, 3 and 4 mostly deleted"
+expect 2 H3+H4 red
+
+> Start again with a reader that is twice as fast: 1,200 MB each second.
+quote C = 1,200 MB/s (120 ingesters)
+hide H1+H2+H3+H4
+fill c 0
+set c "0 h"
+fill i 1
+set i "2,900 MB/s"
+fill u 0.414
+set u "1,200 MB/s"
+then move H1+H2+H3+H4 1,1.7
+paint H1+H2+H3+H4 blue
+
+> The same spike comes. The first hour is saved before the spike ends.
+quote C = 1,200 MB/s (120 ingesters)
+show H1 from A
+fill c 1/12
+set c "1 h"
+then move H1 1.34,1.7
+show H2 from A
+fill c 2/12
+set c "2 h"
+then move H1 1.68,1.7
+move H2 1.34,1.7
+show H3 from A
+fill c 3/12
+set c "3 h"
+then move H1 2.55,2.42
+then move H1 S[0]
+then paint H1 green
+then move H2 1.68,1.7
+move H3 1.34,1.7
+show H4 from A
+fill c 4/12
+set c "4 h"
+expect 1 H1 green
+expect 3 H2+H3+H4 blue
+
+> The reader is late, but not too late: the last log is saved at an age of 5.7 h.
+quote = 4 h x (2,900 - 1,200) / 1,200 = ~5.7 h  < 8 h, with ~2.3 h margin
+quote (2,900 - 1,200) x 14,400 s / (1,200 - 580)
+fill i 0.2
+set i "580 MB/s"
+move H2 2.02,1.7
+move H3 1.68,1.7
+move H4 1.34,1.7
+fill c 5/12
+set c "5 h"
+then move H2 2.55,2.42
+then move H2 S[1]
+then paint H2 green
+then move H3 2.7,1.7
+move H4 2.36,1.7
+fill c 8/12
+set c "8 h"
+then move H3 2.55,2.42
+then move H3 S[2]
+then paint H3 green
+then move H4 2.938,1.7
+fill c 9.7/12
+set c "9.7 h"
+then move H4 2.55,2.42
+then move H4 S[3]
+then paint H4 green
+then set o2 "1,200 MB/s: 5.7 h at most, all 4 hours saved"
+expect 4 H1+H2+H3+H4 green

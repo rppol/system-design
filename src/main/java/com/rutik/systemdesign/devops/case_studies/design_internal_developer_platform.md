@@ -98,10 +98,10 @@ Bursty (Monday mornings, new-quarter ramp): plan for **10 concurrent scaffolder 
 **Infra requests/day.** Standing infra is stable; new XRs track scaffolds + ad-hoc:
 
 ```
-XRs/day         ~30-50 (new DBs, buckets, queues, namespaces)
+XR changes/day  ~30-50 (edits, resizes, creates, deletes; most touch an XR that exists)
 Reconcile churn ~450 existing Resources x periodic drift-check
 Crossplane managed resources (MRs)  ~450 XRs x avg 4 MRs/XR = ~1800 MRs
-Reconcile interval 1 min (default) -> 1800 MRs / 60s = 30 reconciles/sec steady-state
+AWS provider poll 10 min (default) -> 1800 MRs / 600s = 3 reconciles/sec steady-state
 ```
 
 **Backstage backend DB size.** PostgreSQL stores entities + relations + refresh state + search index + scaffolder task history:
@@ -187,7 +187,7 @@ flowchart TD
     ci --> reg
     ci -- "commits XR" --> gitops
     gitops -- "kubectl apply XR" --> xplane
-    xplane -- "reconcile loop (1 min)" --> mrs
+    xplane -- "reconcile loop (10 min poll)" --> mrs
     mrs -- "provider-aws / provider-gcp" --> cloud
 
     cloud -.->|"metrics / traces (OTel)"| obs
@@ -203,7 +203,7 @@ flowchart TD
     class mrs train
 ```
 
-Three planes stack top-to-bottom: the portal fields the engineer's request, Git is the source of truth for both code and infra XRs, and Crossplane's 1-minute reconcile loop continuously converges Managed Resources against the cloud. Observability threads back through every layer (portal RED, catalog refresh, reconcile lag), and the whole path from engineer intent to CI green targets under 25 minutes.
+Three planes stack top-to-bottom: the portal fields the engineer's request, Git is the source of truth for both code and infra XRs, and the Crossplane provider compares each Managed Resource with the cloud every 10 minutes and corrects it. Observability threads back through every layer (portal RED, catalog refresh, reconcile lag), and the whole path from engineer intent to CI green targets under 25 minutes.
 
 ### Component Inventory
 
@@ -393,6 +393,7 @@ spec:
         defaultBranch: main
         protectDefaultBranch: true
         requireCodeOwnerReviews: true       # FIX: enforce review on the new repo
+        requiredStatusCheckContexts: [validate]   # FIX: no merge without the ownership gate below
         gitAuthorName: backstage-scaffolder
 
     - id: provision-db
@@ -444,13 +445,13 @@ jobs:
           if [ -z "$OWNER" ] || [ "$OWNER" = "null" ]; then
             echo "::error::catalog-info.yaml has no owner — orphan services are blocked"; exit 1
           fi
-          # 3. owner must resolve in the org's groups manifest
-          if ! grep -q "${OWNER##*/}" org/groups.yaml; then
+          # 3. owner must be an exact entry of `groups:` in the org's manifest
+          if ! yq -e ".groups[] | select(. == \"${OWNER##*/}\")" org/groups.yaml >/dev/null; then
             echo "::error::owner '$OWNER' is not a registered team"; exit 1
           fi
 ```
 
-Now a service cannot exist without a valid name and a real owning team. The fix is enforced in three places — picker (input), repo protection (creation), CI gate (merge) — defense in depth, because templates get copy-pasted and bypassed.
+Now a service cannot exist without a valid name and a real owning team. Two checks guard the owner. The picker covers creation, because the scaffolder pushes its first commit straight to `main` and the gate never sees it. The CI gate covers every later pull request, and branch protection makes the gate a required check, so nobody can merge around it. A repo that was made without the scaffolder needs the same protection rule, set at the organization level.
 
 ---
 
@@ -482,17 +483,12 @@ flowchart LR
 
     aws("AWS")
 
-    claim --> xrd
-    xrd --> rds
-    xrd --> subnet
-    xrd --> sg
-    xrd --> iam
-    xrd --> secret
-    rds -.->|"reconcile loop (1 min)"| aws
+    claim -- "validated by" --> xrd
+    xrd -- "implemented by" --> comp
+    rds -.->|"reconcile loop (10 min poll)"| aws
     subnet -.-> aws
     sg -.-> aws
     iam -.-> aws
-    secret -.-> aws
 
     class claim req
     class xrd mathOp
@@ -552,7 +548,7 @@ spec:
       matchLabels: { provider: aws, tier: prod }
 ```
 
-The Composition writes the connection `Secret` into the XR's own namespace, so the service consumes it as an ordinary namespaced secret with no cross-namespace plumbing.
+The composed RDS `Instance` is namespaced too (the `aws.m.upbound.io` API group), and it writes its connection `Secret` into the same namespace. So the service consumes it as an ordinary secret with no cross-namespace plumbing.
 
 The Composition translates `size: small` into real, governed AWS resources. Compositions are function pipelines — there is no built-in patch-and-transform mode any more, so even plain patching runs through `function-patch-and-transform`:
 
@@ -576,9 +572,10 @@ spec:
         resources:
           - name: rds-instance
             base:
-              apiVersion: rds.aws.upbound.io/v1beta1
+              apiVersion: rds.aws.m.upbound.io/v1beta1   # .m. = namespaced; a namespaced XR needs it
               kind: Instance
               spec:
+                writeConnectionSecretToRef: { name: patched-below }
                 forProvider:
                   engine: postgres
                   engineVersion: "17"        # major only; minors ride autoMinorVersionUpgrade
@@ -596,10 +593,9 @@ spec:
               - type: FromCompositeFieldPath
                 fromFieldPath: spec.parameters.owner   # cost tag for FinOps
                 toFieldPath: spec.forProvider.tags.owner
-            connectionDetails:
-              - name: endpoint
-                type: FromConnectionSecretKey
-                fromConnectionSecretKey: endpoint
+              - type: FromCompositeFieldPath
+                fromFieldPath: metadata.name           # Secret name = XR name, same namespace
+                toFieldPath: spec.writeConnectionSecretToRef.name
 ```
 
 A second pipeline step — a custom Composition Function in Go — carries the logic the patch DSL cannot express, e.g. deriving `instanceClass` from `size` and pinning safety defaults:
@@ -634,7 +630,7 @@ func RunFunction(ctx context.Context, req *fnv1.RunFunctionRequest) (*fnv1.RunFu
 }
 ```
 
-The reconcile loop guarantees *convergence*: if someone manually flips `publiclyAccessible: true` in the AWS console, Crossplane detects drift on its next 1-minute pass and reverts it. This is the property a Terraform-behind-a-portal design lacks (Terraform reconciles only when you run `apply`).
+The reconcile loop guarantees *convergence*: if someone manually flips `publiclyAccessible: true` in the AWS console, the Crossplane AWS provider detects the drift on its next pass and reverts it. The provider checks each resource every 10 minutes by default (`--poll=10m`). For one resource where drift is a security risk, set a shorter time with the annotation `crossplane.io/poll-interval`. This is the property a Terraform-behind-a-portal design lacks (Terraform reconciles only when you run `apply`).
 
 ```mermaid
 stateDiagram-v2
@@ -649,13 +645,15 @@ stateDiagram-v2
     [*] --> Converged
     Converged --> Drifted: manual console edit<br/>(publiclyAccessible: true)
     Drifted --> Drifted: engineer re-enables<br/>mid-fight (war story #3)
-    Drifted --> Converged: reconcile loop (60s)<br/>reverts to desired spec
+    Drifted --> Converged: next poll (up to 10 min)<br/>reverts to desired spec
 
     class Converged train
     class Drifted lossN
 ```
 
-The mechanic behind war story #3 in §9: Crossplane's 60-second reconcile loop makes drift self-correcting by design, so an engineer fighting it by hand (re-enabling `publiclyAccessible` for ~20 minutes) is racing a controller that always wins the next pass — the fix is the break-glass `crossplane.io/paused` annotation, not a standoff with the loop.
+The mechanic behind war story #3 in §9: the reconcile loop corrects drift by design, so an engineer who sets `publiclyAccessible` by hand loses the edit at the next pass. The fix is the break-glass annotation `crossplane.io/paused: "true"`, which stops the passes for that resource until someone removes it.
+
+<!-- clip console-edit-is-put-back -->
 
 ---
 
@@ -700,11 +698,19 @@ allow if {
   "group:default/platform-team" in input.identity.ownershipEntityRefs
 }
 
-# provisioning expensive infra (large tier) requires a senior approver group
+# anyone may run the template for the small and medium tiers
 allow if {
   input.action == "scaffolder.action.execute"
   input.resource.template == "go-service"
   not large_db_requested
+}
+
+# the large tier needs a member of the infra approvers group
+allow if {
+  input.action == "scaffolder.action.execute"
+  input.resource.template == "go-service"
+  large_db_requested
+  "group:default/infra-approvers" in input.identity.ownershipEntityRefs
 }
 
 large_db_requested if {
@@ -808,7 +814,7 @@ Coupling RBAC to the catalog's `spec.owner` field is why §4.2's ownership gate 
 
 | Provisioning engine | Reconciliation | API surface | K8s-native | Drift heal | Maturity |
 |---------------------|----------------|-------------|-----------|-----------|----------|
-| **Crossplane** | Continuous (1 min) | XRD/XR (typed) | Yes | Yes | Mature, CNCF |
+| **Crossplane** | Continuous (10 min poll on AWS) | XRD/XR (typed) | Yes | Yes | Mature, CNCF |
 | **Terraform (in CI)** | On-demand apply | HCL modules | No | No | Very mature |
 | **Pulumi** | On-demand apply | Real languages | No | No | Mature |
 | **Humanitec Platform Orchestrator** | Continuous | Score spec | Partial | Yes | Mature commercial |
@@ -915,7 +921,7 @@ sum(rate(scaffolder_task_duration_seconds_count{status="completed"}[1d]))
 
 **2. The catalog refresh meltdown (4-hour platform-wide stall).** A team added a custom entity provider that called an internal HR API synchronously to enrich `Group` entities. The HR API got slow (800 ms → 12 s). With the default processing concurrency, the slow provider consumed all processing threads; the *entire* catalog stopped refreshing for everyone. For **~4 hours**, every team's catalog was stale — scaffolder `OwnerPicker`s went empty, blocking ~12 in-flight onboards. Lost: **~12 engineers × ~3 hrs blocked ≈ 36 engineer-hours (~$3.2k)** plus a credibility hit. Fix: timeout + circuit-breaker around custom providers; per-source isolation (Runbook 1). Supply-chain hardening for plugin code is covered in [`cross_cutting/supply_chain_security_pipeline.md`](cross_cutting/supply_chain_security_pipeline.md).
 
-**3. Crossplane drift fight with a "helpful" engineer (silent data exposure risk).** An on-call engineer manually flipped an RDS instance to `publiclyAccessible: true` in the AWS console to debug a connectivity issue, then forgot. The Composition's reconcile loop reverted it within 60 seconds — *correct behavior* — but the engineer kept re-enabling it for 20 minutes, fighting the controller, while the DB was intermittently internet-exposed. Near-miss: a publicly reachable production Postgres for cumulative ~10 minutes. Fix: the §4.3 Composition Function *pins* `publiclyAccessible: false` and a break-glass procedure (annotate `crossplane.io/paused: true` with an audit trail) replaces console-poking.
+**3. Crossplane drift fight with a "helpful" engineer (silent data exposure risk).** An on-call engineer manually flipped an RDS instance to `publiclyAccessible: true` in the AWS console to debug a connectivity issue. The next pass of the provider reverted it, which is *correct behavior*, but the engineer took it for a console glitch and set it again. This went on for about 20 minutes. Near-miss: a production Postgres was publicly reachable for about 10 of them. Fix: the §4.3 Composition Function *pins* `publiclyAccessible: false` and a break-glass procedure (annotate `crossplane.io/paused: "true"` with an audit trail) replaces console-poking.
 
 **4. Plugin bundle bloat (portal TTI from 1.8s to 9s, 22% adoption drop).** Over two quarters the portal accumulated 34 frontend plugins, all eagerly loaded. Time-to-interactive ballooned to **~9 s**; a survey showed weekly active portal users **dropped ~22%** because "it's faster to just ask in Slack." The platform's entire value (self-service) was being eroded by its own UI. Fix: code-split plugins with lazy routes, a CI bundle-size budget (fail if main chunk > 2 MB gzipped), CDN caching of static assets. TTI recovered to ~2.2 s and weekly actives rebounded.
 
@@ -951,23 +957,23 @@ Memory: the entity graph + processing buffers fit in **~2–4 GB**; allocate 4 G
 
 ```
 managed_resources (MRs) = XRs x MRs_per_XR = 450 x 4 = 1800 MRs
-reconciles_per_sec = MRs / reconcile_interval = 1800 / 60 = 30 reconciles/sec
+reconciles_per_sec = MRs / poll_interval = 1800 / 600 = 3 reconciles/sec   (--poll=10m, the default)
 
-worker_capacity: provider concurrency (MaxConcurrentReconciles) default 10/provider.
-sustained = 10 workers x (1 reconcile / ~200ms) = ~50 reconciles/sec  -> headroom OK at 30/sec.
+worker_capacity: --max-reconcile-rate, default 100 per provider (workers and reconciles/sec).
+100 workers x (1 reconcile / ~200ms) = ~500/sec, capped at 100/sec  -> 33x headroom.
 ```
 
-The real ceiling is **cloud-provider API rate limits**, not Crossplane CPU. AWS RDS `DescribeDBInstances` etc. throttle around the low hundreds/min per account; at 1800 MRs reconciling every 60s you generate ~1800 describe calls/min — *exceeding default throttles*. Mitigation: raise the reconcile interval to 5 min for stable resources (`--poll-interval=5m`), shard across multiple AWS accounts/providers, and back off on throttle. This makes account-sharding a capacity lever, not just an isolation one. Control-plane cluster hardening (resource limits, etcd, node sizing) is in [`cross_cutting/kubernetes_production_hardening.md`](cross_cutting/kubernetes_production_hardening.md).
+The real ceiling is **cloud-provider API rate limits**, not Crossplane CPU. AWS RDS `DescribeDBInstances` etc. throttle around the low hundreds/min per account. At the default 10-minute poll, 1800 MRs make about 180 describe calls/min, which is already near that limit. A 1-minute poll for faster drift repair would make 1800 calls/min, about 9 times the limit. So keep the default for the fleet, give a shorter `crossplane.io/poll-interval` to the few resources that need it and a longer one to stable resources, shard across multiple AWS accounts/providers, and back off on throttle. This makes account-sharding a capacity lever, not just an isolation one. Control-plane cluster hardening (resource limits, etcd, node sizing) is in [`cross_cutting/kubernetes_production_hardening.md`](cross_cutting/kubernetes_production_hardening.md).
 
 ```mermaid
 xychart-beta
-    title "Crossplane's real ceiling: cloud throttle, not reconcile capacity"
-    x-axis ["Worker capacity", "Steady-state need", "AWS throttle ceiling"]
-    y-axis "Calls per minute" 0 --> 3000
-    bar [3000, 1800, 200]
+    title "AWS describe calls: poll interval against the throttle"
+    x-axis ["10 min poll (default)", "AWS throttle (about)", "1 min poll"]
+    y-axis "Calls per minute" 0 --> 2000
+    bar [180, 200, 1800]
 ```
 
-Worker capacity (3000/min) comfortably clears the steady-state need (1800/min) — but AWS's own low-hundreds/min throttle (shown here at a representative 200/min) sits far below both, which is why 5-minute polling and account-sharding, not more Crossplane replicas, are the actual capacity levers.
+The default poll stays just below a throttle in the low hundreds/min (200/min here as a representative value), and a 1-minute poll goes far over it. The provider itself could make 6000 calls/min. So the poll interval and account-sharding are the capacity levers, and more Crossplane replicas do not help.
 
 ### Worked example with real instances and cost (AWS, monthly)
 
@@ -996,13 +1002,13 @@ Because the durable engineering value is the reconciliation loop, not the UI. A 
 You collapse a multi-team handoff chain into one declarative transaction. The scaffolder template emits, in one run, the repo + CI pipeline + Helm chart + infra XR + catalog registration — all the artifacts a human used to chase across teams. The old 6–9 days was *coordination latency* (tickets, Slack, waiting on the platform team), not work time; encoding the "right way" once into a template removes the humans from the critical path. The remaining ~25 min is just CI building and Crossplane provisioning.
 
 **Q: Why Crossplane over wrapping Terraform behind the portal?**
-Continuous reconciliation and a typed, narrow API. Terraform-in-CI applies only when triggered, so drift (someone changing a resource in the console) persists until the next apply, and concurrent applies across 200 teams turn state-file locking into a coordination bottleneck. Crossplane reconciles every minute, self-heals drift, and exposes infra as a validated K8s API (XRD plus a namespaced XR) with RBAC, GitOps, and audit for free. Terraform still wins for foundational one-off infra (VPCs, accounts) where reconciliation churn isn't wanted — so use both.
+Continuous reconciliation and a typed, narrow API. Terraform-in-CI applies only when triggered, so drift (someone changing a resource in the console) persists until the next apply, and concurrent applies across 200 teams turn state-file locking into a coordination bottleneck. Crossplane compares every resource with the cloud on a timer (10 minutes by default in the AWS provider), self-heals drift, and exposes infra as a validated K8s API (XRD plus a namespaced XR) with RBAC, GitOps, and audit for free. Terraform still wins for foundational one-off infra (VPCs, accounts) where reconciliation churn isn't wanted — so use both.
 
 **Q: What makes the software catalog more valuable than a spreadsheet of services?**
 The materialized relation graph. The catalog stores typed edges (`ownedBy`, `dependsOn`, `providesApi`, `consumesApi`) built at ingest time, so blast-radius questions ("who breaks if `ledger-api` fails?") are millisecond graph traversals, not manual archaeology. A spreadsheet has no edges and goes stale instantly; the catalog pulls truth from `catalog-info.yaml` next to the code, so it stays fresh and is the authorization substrate for RBAC.
 
 **Q: How do you guarantee every service has a real owner?**
-Defense in depth at three layers: the scaffolder uses an `OwnerPicker` bound to actual `Group` entities (you literally cannot type a fake team), required so it can't be skipped; repo creation enforces branch protection and CODEOWNERS; and a CI ownership gate fails closed if `spec.owner` is missing or doesn't resolve to a registered group. Ownership is the auth boundary (RBAC keys off `spec.owner`), so garbage owners mean garbage authorization — which is why it's enforced redundantly. Plus a periodic catalog query for `spec.owner == null` catches any leakage.
+Two checks and one lock. The scaffolder uses an `OwnerPicker` bound to actual `Group` entities (you literally cannot type a fake team), required so it can't be skipped. A CI ownership gate fails closed on every later pull request if `spec.owner` is missing or doesn't resolve to a registered group. Branch protection makes that gate a required check, so nobody can merge around it. Ownership is the auth boundary (RBAC keys off `spec.owner`), so garbage owners mean garbage authorization — which is why both creation and change are checked. Plus a periodic catalog query for `spec.owner == null` catches any leakage.
 
 **Q: Golden paths constrain choices — how do you avoid the platform becoming a blocker?**
 Provide an explicit, slower escape hatch. The paved road covers ~80% of cases at maximum speed; for the genuine 20% (an Aurora cluster, an exotic framework), offer an off-road XR path that still goes through the catalog and platform review — slower and explicitly owned, but supported. Without an escape hatch, frustrated power-user teams fork the platform (war story #5), fragmenting tooling and creating services the catalog can't see. The path of least resistance should be the golden path, but it must not be the *only* path.
@@ -1017,7 +1023,7 @@ Yes, with one tweak. Pull (refresh loop) is self-healing and re-derives truth fr
 Treat the frontend bundle and catalog queries as the two latency budgets. Plugins must be code-split and lazy-loaded (war story #4: eager-loading 34 plugins pushed TTI to 9s and dropped adoption 22%), enforced by a CI bundle-size budget. On the backend, catalog queries hit Postgres with proper indexes (a missing index after a migration is a classic spike), optionally a read replica, and CDN caching for entity pages. Page QPS is tiny (~30 RPS burst); the latency risk is bundle bloat and unindexed graph queries, not load.
 
 **Q: What's the real capacity bottleneck for Crossplane at this scale?**
-Cloud-provider API rate limits, not Crossplane CPU. With ~1800 managed resources reconciling every 60s you generate ~1800 describe calls/min, which exceeds default AWS per-account throttles. You fix it by raising the reconcile interval for stable resources (5 min), sharding providers across multiple AWS accounts (which doubles as tenant isolation), and honoring throttle backoff. Crossplane's own worker concurrency (~50 reconciles/sec available vs 30 needed) has headroom; the external API is the wall.
+Cloud-provider API rate limits, not Crossplane CPU. The AWS provider polls each resource every 10 minutes by default, so ~1800 managed resources make ~180 describe calls/min, close to a per-account throttle in the low hundreds/min. A 1-minute poll would make ~1800 and go far over it. You stay below by keeping the default, setting `crossplane.io/poll-interval` per resource (short for the few risky ones, long for stable ones), sharding providers across multiple AWS accounts (which doubles as tenant isolation), and honoring throttle backoff. The provider's own limit (100 reconciles/sec against 3 needed) has headroom; the external API is the wall.
 
 **Q: How do you measure whether the IDP is actually working?**
 DORA metrics on services served by the platform plus adoption signals. Track all five — deployment frequency, change lead time, change fail rate, failed deployment recovery time, and deployment rework rate — for services born from golden paths, gating template promotion on locally-set targets (this org: on-demand deploys, lead time < 1 day, change fail rate < 15%, recovery < 1 hr). Compare on-platform against off-platform teams and against the template's own trend rather than a published band, since DORA no longer ranks teams into Elite/High/Medium/Low tiers. Pair that with adoption (weekly active portal users, % services onboarded self-service) and the onboarding-time SLI (< 25 min p90). A platform with great DORA numbers but falling adoption is failing — engineers routing around it (back to Slack) is the canary.

@@ -110,6 +110,8 @@ flowchart LR
 
 *Two control-plane steps, one node replacement. Nodes left at 1.35 stay inside the three-minor kubelet skew the whole time, so the expensive part (draining every node) happens once instead of twice.*
 
+<!-- clip control-plane-waits-for-old-kubelets -->
+
 **What happens to one node in a surge upgrade.**
 
 ```mermaid
@@ -232,6 +234,8 @@ Drain time is bounded by the slowest PodDisruptionBudget. For each Deployment, `
   total            ~ 10 x 8                  = ~80 min
   with one PDB at 0 allowed disruptions on any node: that batch fails at 15 min
 ```
+
+<!-- clip budget-at-zero-stalls-the-drain -->
 
 ### Step 5: GPU and other capacity-constrained pools
 

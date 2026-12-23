@@ -1,0 +1,100 @@
+# You upgrade a cluster. How far can you still go back?
+writer devops-03
+page devops/case_studies/design_kubernetes_fleet_upgrade_program.md
+stage 3.6 4.06 100
+C gear 1.12,0.96 blue h=30 "control plane" "1.36"
+O cells 2.4,1.0 blue "1.36 1.36" side=42 tall=24
+ol text 2.4,0.72 "old nodes"
+A database 3.62,0.96 blue h=30 "add-on data" "old format"
+X gear 1.12,1.82 grey hidden h=26 "back at 1.36?"
+N cells 2.4,1.76 purple hidden "1.37 1.37" side=42 tall=24 below "new nodes"
+E package 3.62,2.06 blue h=28 "old add-on"
+Q wrench 1,2.64 grey h=26 "upgrade"
+g bar 2.4,2.64 grey w=120 0 "wait" "0 of 2 h"
+r1 text 0.78,3.1 left "way 1: stop, nothing changed"
+r2 text 0.78,3.35 left "way 2: old control plane"
+r3 text 0.78,3.6 left "way 3: old nodes"
+r4 text 0.78,3.85 left "way 4: old add-on version"
+S cells 3.4,3.475 grey "open | later | later | later" side=64 tall=21
+lg text 0.62,4.16 left "blue: old. purple: new"
+o1 text 0.62,4.38 left ""
+example 0 1 2 3 4 12 1.36 1.37 the start of the clock, its half, the four ways in the list, and the two versions of this upgrade
+
+> Before the upgrade, checks run. If one fails you stop, and nothing changed.
+quote before control plane
+quote stop, nothing changed
+send Q C+O+A "check"
+then send C+O+A Q "ok" green
+then paint S[0] green
+expect 1 S green "open"
+
+> The control plane moves to 1.37. A stop is not enough now: use way 2.
+quote EKS rollback in 7 days, or etcd restore
+send Q C "1.37" purple
+then paint C purple
+set C "1.37"
+then paint S[0] red
+set S[0] "closed"
+then paint S[1] green
+set S[1] "open"
+expect 1 S green "open"
+
+> So wait 2 h before the nodes. A fault found now still has a cheap way back.
+quote do NOT replace nodes until the soak passes
+quote soak 2 h in production
+then
+fill g 1/2
+then set g "1 of 2 h"
+fill g 1
+then set g "2 of 2 h"
+expect 1 S green "open"
+
+> New nodes run 1.37. A control plane at 1.36 cannot serve them: way 2 closes.
+quote makes them newer than the API server, which is unsupported
+fill g 0
+set g ""
+show N from Q
+then send N C green
+then show X
+then send N X red lost
+then paint S[1] red
+set S[1] "closed"
+then paint S[2] green
+set S[2] "open"
+expect 1 S green "open"
+
+> The old nodes wait as a spare for one day. Then they are deleted: way 3 closes.
+quote Blue-green with 24 h soak
+math 24 / 24 = 1
+quote Uncordon the old pool, drain the new one
+quote old pool deleted
+hide X
+set ol "spare"
+dim O
+set g "0 of 24 h"
+then fill g 1/2
+then set g "12 of 24 h"
+fill g 1
+then set g "24 of 24 h"
+then send Q O "delete" red
+then paint O red
+set ol "deleted"
+then paint S[2] red
+set S[2] "closed"
+then paint S[3] green
+set S[3] "open"
+expect 1 S green "open"
+
+> The new add-on rewrites its data in a new format. Now you can only go forward.
+quote storage rewritten
+quote There is no downgrade
+hide O+ol+g
+then paint E purple
+name E "new add-on"
+then send E A purple
+then paint A purple
+set A "new format"
+then paint S[3] red
+set S[3] "closed"
+then set o1 "look for faults before each step, not after the last"
+expect 4 S red "closed"

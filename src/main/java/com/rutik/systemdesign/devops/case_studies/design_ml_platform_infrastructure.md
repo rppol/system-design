@@ -28,7 +28,7 @@ The serving platforms that run on this infrastructure, such as KServe, are compa
 - **Self-service training**: submit a distributed training job (single- or multi-GPU, multi-node) via a CRD/CLI/SDK without provisioning infrastructure.
 - **Self-service serving**: deploy a model as an autoscaling endpoint (including scale-to-zero for rarely-used models) with canary rollout.
 - **Multi-tenancy**: 14 teams share GPU pools with quotas, fair-share queuing, and isolation so one team can't starve or crash another.
-- **Pipelines**: orchestrate preprocessing → train → evaluate → register → deploy as a DAG.
+- **Pipelines**: orchestrate preprocessing → train → register → evaluate → deploy as a DAG.
 - **Experiment tracking & model registry**: every run's params/metrics/artifacts tracked; promote models with registry aliases (`@challenger`, `@champion`), with the deployed version pinned in Git.
 - **Lineage**: every registered version traceable to its code commit, immutable dataset snapshot and pipeline run, enforced at registration.
 - **Reproducible pipelines**: unchanged steps (same data snapshot and code version) are served from a cache instead of re-run.
@@ -104,8 +104,10 @@ Modeled new spend: ~$410k/month with training and batch pinned at their peak all
   (~$270k at the steady-state mix -- see the §10 worked fleet), at ~66% utilization.
   Useful-work check: today's $1.8M buys ~525k On-Demand GPU-hours ($1.8M / $3.43), i.e.
   ~719 GPUs running all month, of which 22% is useful = ~158 GPU-equivalents. The new
-  fleet at peak is 360 GPUs x 66% = ~238 GPU-equivalents. MORE work for less money.
-  => ~$1.4M/month saved (~78%), AND more work done. The platform team (say 6 engineers,
+  fleet held at its peak all month (the ~$410k figure) is 360 GPUs x 66% = ~238
+  GPU-equivalents, ~50% more than today. At the average of 180 GPUs it is ~119, so the
+  ~$270k figure holds only while demand stays below today's level.
+  => ~$1.4M/month saved (~78%) at the higher figure. The platform team (say 6 engineers,
      ~$1.5M/yr loaded) pays for itself in ~5 weeks of savings.
 ```
 
@@ -210,7 +212,7 @@ flowchart TD
 - **Storage**: S3 (durable), FSx for Lustre (hot training data + model weight cache).
 - **Observability**: DCGM exporter + Prometheus/Thanos + Grafana; per-team dashboards.
 
-**Data-flow narrative (training):** ML engineer runs `mlctl train submit job.yaml` → a `TrainJob` (labeled with the team's Kueue queue) is created → Kueue checks the team's quota and admits the job only when all N GPUs are simultaneously available (gang) → Volcano places workers topology-aware (NVLink-packed) → Karpenter provisions Spot GPU nodes if needed (lifecycle bring-up, ~110s) → workers run, checkpointing to S3 every ~6 min → on completion the model is logged to MLflow.
+**Data-flow narrative (training):** ML engineer runs `mlctl train submit job.yaml` → a `TrainJob` (labeled with the team's Kueue queue) is created → Kueue checks the team's quota and admits the job only when the quota covers all N GPUs at once (gang); it counts quota, not free nodes → Volcano places workers topology-aware (NVLink-packed) → Karpenter provisions Spot GPU nodes if needed (lifecycle bring-up, ~110s) → workers run, checkpointing to S3 every ~6 min → on completion the model is logged to MLflow.
 
 **Data-flow narrative (serving):** engineer runs `mlctl serve deploy model.yaml` → a KServe `InferenceService` requesting a `mig-1g.10gb` slice is created → KServe (via Knative) autoscales replicas on RPS, scaling to zero when idle → a canary rollout shifts 5% traffic, checks p99/error metrics, then promotes or rolls back → traffic served behind an ALB.
 
@@ -256,7 +258,7 @@ The asymmetry is deliberate: **serving is replicated** (small model artifacts, l
 
 ### 4.1 Multi-tenant quotas and gang scheduling (Kueue)
 
-The core fairness and correctness engine. Each team gets a `ClusterQueue` with a GPU quota; jobs queue when over quota and are admitted **atomically** (all GPUs or none) to prevent the distributed-training deadlock.
+The core fairness and correctness engine. Each team gets a `ClusterQueue` with a GPU quota; jobs queue when over quota and are admitted **atomically** (quota for all GPUs or none) to prevent the distributed-training deadlock. Kueue counts quota, not free nodes. When the quota is there but Karpenter cannot get the nodes, `waitForPodsReady` (on by default since Kueue v0.19) evicts and requeues a job whose Pods are not all ready within the timeout.
 
 ```yaml
 # A team's queue with a hard GPU quota and borrowing across a shared cohort
@@ -292,10 +294,12 @@ spec:
     numProcPerNode: 8                       # one process per GPU
     resourcesPerNode:
       limits: { nvidia.com/gpu: 8 }
-# 32 GPUs; admitted only when 32 are available -> released together. No partial placement.
+# 32 GPUs; admitted only when the quota has 32 free -> all Pods released together.
 ```
 
-**Concrete behavior:** When the experimentation team is idle, fraud can borrow up to 32 of its GPUs; when experimentation submits, Kueue preempts the borrowed GPUs (its jobs checkpoint and requeue). This is how you hit 65% utilization without starving anyone — idle quota is lent, not wasted.
+**Concrete behavior:** When the experimentation team is idle, fraud can borrow up to 32 of its GPUs; when experimentation submits, its own queue's `reclaimWithinCohort: Any` preempts the fraud jobs on the borrowed GPUs (they checkpoint and requeue). This is how you hit 65% utilization without starving anyone: idle quota is lent, not wasted.
+
+<!-- clip lent-quota-comes-back-by-preemption -->
 
 ### 4.2 Serving with KServe + MIG + scale-to-zero
 
@@ -346,7 +350,7 @@ stateDiagram-v2
 Separate pools so training Spot churn never touches serving, and each gets the right pricing/disruption policy:
 
 ```yaml
-# Training: Spot, whole GPUs, protected from consolidation mid-run
+# Training: Spot first (On-Demand when Spot has no capacity), whole GPUs, no consolidation mid-run
 apiVersion: karpenter.sh/v1
 kind: NodePool
 metadata: { name: gpu-training }
@@ -358,7 +362,7 @@ spec:
       startupTaints: [{ key: nvidia.com/gpu-not-ready, effect: NoSchedule }]
       taints: [{ key: nvidia.com/gpu, effect: NoSchedule }]
       requirements:
-        - { key: karpenter.sh/capacity-type, operator: In, values: ["spot"] }
+        - { key: karpenter.sh/capacity-type, operator: In, values: ["spot", "on-demand"] }
         - { key: node.kubernetes.io/instance-type, operator: In,
             values: ["p4de.24xlarge","p5.48xlarge"] }
   disruption: { consolidationPolicy: WhenEmpty, consolidateAfter: 2m }
@@ -418,7 +422,8 @@ with mlflow.start_run(run_name="fraud-scorer-v8") as run:
 ```
 
 ```yaml
-# The pipeline DAG (Argo Workflows): preprocess -> train -> eval -> register -> deploy.
+# The pipeline DAG (Argo Workflows): preprocess -> train -> register -> eval -> deploy.
+# Register comes first: the eval gate sets an alias, and an alias needs a registered version.
 # Each node is a Pod; train requests GPUs via the team's Kueue queue.
 apiVersion: argoproj.io/v1alpha1
 kind: Workflow
@@ -431,9 +436,9 @@ spec:
         tasks:
           - { name: preprocess, template: spark-prep }
           - { name: train, template: trainjob, dependencies: [preprocess] }
-          - { name: eval, template: eval-gate, dependencies: [train] }
-          - { name: register, template: mlflow-register, dependencies: [eval] }
-          - { name: deploy, template: kserve-canary, dependencies: [register] }
+          - { name: register, template: mlflow-register, dependencies: [train] }
+          - { name: eval, template: eval-gate, dependencies: [register] }
+          - { name: deploy, template: kserve-canary, dependencies: [eval] }
 ```
 
 **Why it matters:** when a production model misbehaves, you can trace the exact run, data snapshot, hyperparameters, and code commit that produced it, and roll back to the previous registered version in seconds. Without this spine, "which model is in prod and how was it built?" becomes an archaeology project during an incident.
@@ -494,6 +499,8 @@ client.set_model_version_tag("fraud-scorer", "8", "previous_champion", prev)
 
 KServe never reads the alias directly at request time. The deploy step resolves `@champion` to a concrete version and artifact URI and writes that URI into the `InferenceService`, so what runs is pinned and auditable in Git even though the registry pointer is mutable.
 
+<!-- clip new-pods-load-whatever-the-alias-says-now -->
+
 ### 4.8 Lineage: from a production prediction back to data and code
 
 A registered version is only reproducible if it records what produced it. The pipeline's register step attaches three things to every version, and the promotion gate refuses a version missing any of them:
@@ -527,7 +534,9 @@ The dataset is never "the latest table": training reads a date-partitioned prefi
     image: "registry.example.com/spark-prep@{{inputs.parameters.prep_version}}"
 ```
 
-Two limits shape the design. The cache lives in a ConfigMap, which is capped at 1 MiB, so memoized steps must output a small pointer (an S3 prefix), never the data itself; a step whose cached output would push the ConfigMap past the limit ends in `Error`. And the key must include everything that changes the output: Argo does not hash the template for you, so a key of `dataset_uri` alone would keep serving the old output after the prep code changed. Putting the image digest in both the key and the image reference makes a code change a cache miss by construction.
+Two limits shape the design. The cache lives in a ConfigMap (the default backend; Argo Workflows v4.2 and later can use PostgreSQL or MySQL), which is capped at 1 MiB, so memoized steps must output a small pointer (an S3 prefix), never the data itself; a step whose cached output would push the ConfigMap past the limit ends in `Error`. And the key must include everything that changes the output: Argo does not hash the template for you, so a key of `dataset_uri` alone would keep serving the old output after the prep code changed. Putting the image digest in both the key and the image reference makes a code change a cache miss by construction.
+
+<!-- clip cache-key-misses-the-code-change -->
 
 ### 4.10 The self-service contract: one spec, four platform objects
 
@@ -549,7 +558,7 @@ rendered by the platform (never edited by users)
   TrainJob            labels: kueue.x-k8s.io/queue-name=fraud-lq; numNodes 4 x 8 GPUs
   LocalQueue          fraud-lq -> ClusterQueue fraud-team (quota, cohort borrowing)
   MLflow experiment   fraud-scorer; run tags: git_commit, dataset_uri, pipeline_run
-  Argo Workflow       preprocess (memoized) -> train -> eval -> register -> deploy
+  Argo Workflow       preprocess (memoized) -> train -> register -> eval -> deploy
 ```
 
 The admission service rejects a spec without a pinned commit, an immutable snapshot URI or a checkpoint target, which is how the lineage in §4.8 and the Spot discipline in §4.3 are enforced rather than recommended. It also caps `gpus` at the team's quota plus its borrowing limit, so a typo cannot request 320 GPUs.
@@ -690,7 +699,7 @@ flowchart LR
     Canary --> GateCanary{"p99 under 150ms<br/>and error rate OK?"}
     GateCanary -->|"yes"| Promote["Auto-promote<br/>to 100%"]
     GateCanary -->|"no"| Rollback(("Rollback"))
-    Promote --> Register["Register in MLflow<br/>+ eval report"]
+    Promote --> Register["Move @champion in MLflow<br/>+ eval report"]
 
     class Candidate io
     class OfflineEval,GateEval,GateCanary mathOp
@@ -735,7 +744,7 @@ A 99.9% monthly target allows about 43 minutes of tracking-API errors a month; t
 Symptom: p99 > 150ms, burn-rate alert firing. Diagnosis: check replica count (did autoscale lag a traffic spike?), MIG co-tenant contention, GPU util saturation, or a bad model version. Mitigation: bump `minReplicas`, roll back the last model version if it correlates, or move the endpoint to exclusive GPU if a noisy co-tenant. Resolution: re-run the capacity test; adjust `scaleTarget`; if MIG contention, isolate.
 
 **Runbook 2 — Training jobs stuck Pending.**
-Symptom: a team's jobs queue forever. Diagnosis: `kubectl get workloads` (Kueue) — over quota? cohort borrowing exhausted? GPU NodePool at its `limits` cap? Spot capacity unavailable in the region? Mitigation: raise quota/borrowing, increase NodePool limit, or fall back to On-Demand for the pool. Resolution: review fair-share weights; add capacity reservation for predictable peaks.
+Symptom: a team's jobs queue forever. Diagnosis: `kubectl get workloads` (Kueue) — over quota? cohort borrowing exhausted? GPU NodePool at its `limits` cap? Spot capacity unavailable in the region? Mitigation: raise quota/borrowing, increase the NodePool limit, or allow more instance types and zones. Resolution: review fair-share weights; add capacity reservation for predictable peaks.
 
 **Runbook 3 — GPU node health failure.**
 Symptom: DCGM ECC/XID alert on a node. Diagnosis: confirm via `nvidia-smi`/DCGM which GPU. Mitigation: cordon + drain (PDB-respecting; training checkpoints) per [`./cross_cutting/gpu_node_lifecycle.md`](./cross_cutting/gpu_node_lifecycle.md); Karpenter replaces it. Resolution: track failure rates per instance/AZ; open a support case if a host repeatedly fails.
@@ -756,11 +765,13 @@ Symptom: GPU-hours or spend alert spikes. Diagnosis: a buggy job or HPA creating
 
 **War story 3 — Distributed training deadlock at quarter-end.** Under contention, the default scheduler placed 14 of 16 workers for several jobs; each held its GPUs waiting for the missing 2, which could never schedule. Throughput collapsed across the cluster for hours; a model release slipped a day. Fix: Kueue gang admission (all-or-nothing). *Lesson: never let the default scheduler place distributed training.*
 
+<!-- clip half-placed-jobs-wait-for-each-other -->
+
 **War story 4 — Cold start paged on-call during an audit.** A compliance model was scaled to zero (rarely used). An auditor hit it; the first request waited **~200s** (~40s Karpenter provisioning + ~110s node bring-up + ~50s to pull a 6GB model) — past the 3-minute worst-case cold-start target — the request timed out, and a synthetic monitor paged. Fix: `minReplicas: 1` for compliance-critical-but-rare models, weights pre-staged on a warm node. *Lesson: scale-to-zero trades cost for cold start; choose per model.*
 
 **War story 5 — DCGM cardinality crashed Prometheus.** Enabling per-MIG-slice DCGM metrics across 360 GPUs multiplied series count past the Prometheus memory ceiling; the server OOM-crashed, taking down all platform dashboards during an unrelated incident — so on-call was flying blind. Fix: recording rules + dropping high-cardinality labels + Thanos for long-term, per [`./cross_cutting/prometheus_cardinality_and_scale.md`](./cross_cutting/prometheus_cardinality_and_scale.md). *Lesson: GPU metrics are a cardinality risk; budget series.*
 
-**War story 6 — Spot drought stranded a deadline.** A regional A100 Spot shortage left a team's training jobs Pending for hours before a launch. The pool was Spot-only with no fallback. Fix: NodePool with Spot-preferred + On-Demand fallback (`capacity-type In [spot, on-demand]` with Spot weighted), and capacity reservations for known peak windows. *Lesson: Spot-only has no floor; design On-Demand fallback for deadline-bound work.*
+**War story 6 — Spot drought stranded a deadline.** A regional A100 Spot shortage left a team's training jobs Pending for hours before a launch. The pool was Spot-only with no fallback. Fix: NodePool with Spot-preferred + On-Demand fallback (`capacity-type In [spot, on-demand]`; Karpenter tries Spot first), and capacity reservations for known peak windows. *Lesson: Spot-only has no floor; design On-Demand fallback for deadline-bound work.*
 
 **War story 7 — A cleanup job deleted the model in production.** A storage-cost script deleted registered model versions older than 90 days. One was still the version serving a tier-1 endpoint, because that model had not been retrained in four months; the next Pod restart failed to fetch its artifact and the endpoint fell back to its last two warm replicas for six hours until the artifact was restored from S3 versioning. Fix: retention keeps every version referenced by an alias or by a deployed `InferenceService`, S3 versioning stays on for the artifact bucket, and deletion runs as a dry-run report for a week before acting. *Lesson: "old" is not "unused"; derive retention from references, not age.*
 
@@ -791,9 +802,10 @@ Per-replica serving sizing (from a capacity test, see [`../performance_and_load_
 ```
 measured: fraud-scorer sustains ~50 RPS/replica (MIG slice) at p99 < 150ms (knee at ~70 RPS)
 peak aggregate: 22,000 RPS across all models
-fleet check: 22,000 RPS / 120 replicas = ~180 RPS/replica on average, so most of the 40
-  models are far lighter than fraud-scorer; only the heavy ones sit near 50 RPS/replica,
-  and those are exactly the ones re-tiered below
+fleet check: 22,000 RPS / 120 replicas = ~180 RPS/replica on average, so the 120 slices are
+  enough only if most models cost far less GPU time per request than fraud-scorer. If every
+  model were like it, 22,000 / 50 = 440 slices = ~63 A100s. Measure each model; the heavy
+  ones are the ones re-tiered below
 for a 4,000-RPS model: 4000 / 50 = 80 replicas... -> but that's 80 slices = ~12 A100s for ONE model
   => such a hot model should get exclusive or larger MIG slices, not 1g.10gb. Re-tier it.
 HPA/KServe scaleTarget = 70% of knee = ~50 RPS/replica (leaves headroom for the ~15s scale lag)
@@ -853,7 +865,7 @@ Pipeline controller (Argo Workflows)
 Because GPUs are the dominant cost (often 60–80% of an ML org's cloud bill), so utilization *is* the dollar efficiency of the platform — 22% means you're paying ~3× for the work you get. You raise it with several compounding levers: MIG-slice serving so small models share cards instead of monopolizing them; gang-schedule and bin-pack training; let teams **borrow idle quota** within a cohort (Kueue) so reserved-but-unused GPUs do work; scale rarely-used models to zero; and use Karpenter consolidation to kill idle nodes fast. Crucially you measure DCGM *utilization*, not allocation — many fleets look "100% allocated" while SMs sit at 9%. The combination, not any single lever, gets you from 22% to 65%+.
 
 **Q: Walk me through what happens when a data scientist submits a 32-GPU distributed training job.**
-They run `mlctl train submit`, creating a `TrainJob` labeled with their team's Kueue LocalQueue. Kueue checks the team's ClusterQueue quota; if 32 GPUs are available (own quota or borrowable from the cohort), it admits the job **atomically** — all 32 or none — avoiding the partial-placement deadlock. Volcano then places the 4 nodes (rank 0 included) topology-aware, packing GPUs onto NVLink-connected devices for fast all-reduce. If nodes are needed, Karpenter provisions Spot GPU instances, which go through the ~110s bring-up (driver→toolkit→device-plugin) gated by a startup taint. Workers start, checkpoint to S3 every ~6 minutes (so a Spot reclaim loses little), and on completion the model is logged to MLflow. The whole flow is self-service — the scientist never touched infrastructure.
+They run `mlctl train submit`, creating a `TrainJob` labeled with their team's Kueue LocalQueue. Kueue checks the team's ClusterQueue quota; if the quota covers 32 GPUs (its own or borrowed from the cohort), it admits the job **atomically**, all 32 or none, avoiding the partial-placement deadlock. Volcano then places the 4 nodes (rank 0 included) topology-aware, packing GPUs onto NVLink-connected devices for fast all-reduce. If nodes are needed, Karpenter provisions Spot GPU instances, which go through the ~110s bring-up (driver→toolkit→device-plugin) gated by a startup taint. Workers start, checkpoint to S3 every ~6 minutes (so a Spot reclaim loses little), and on completion the model is logged to MLflow. The whole flow is self-service — the scientist never touched infrastructure.
 
 **Q: How do you provide multi-tenancy so 14 teams share GPUs without starving or crashing each other?**
 Isolation and fairness at three levels. **Quotas/fairness:** Kueue ClusterQueues give each team a nominal GPU quota with fair-share and cohort borrowing — idle quota is lent and reclaimed via preemption when the owner needs it, which is how you get high utilization without starvation. **Compute isolation:** MIG gives hardware-enforced memory/fault isolation for serving so one tenant can't crash or read another's; training gets whole GPUs. **Blast-radius:** separate NodePools and namespaces, ResourceQuotas, and NodePool `limits` caps so no team's runaway job can provision unbounded GPUs. **Accountability:** per-team GPU-hour chargeback weighted by utilization discourages hoarding. The subtle part is preemption tuning so borrowing doesn't thrash.
@@ -874,10 +886,10 @@ KServe (via Knative) removes all replicas of an idle endpoint, so you pay nothin
 Past roughly a few thousand nodes (OpenAI documented ~7,500), the control plane — etcd write throughput, API-server request latency, scheduler decision time, CoreDNS QPS, CNI IP allocation — hits limits before the GPUs do, especially with the Pod churn from bursty training and scale-to-zero. Mitigations: give etcd dedicated fast disks and raise its quota; scale/shard the API server; reduce scheduler load with gang scheduling (fewer, batched decisions); cap metrics cardinality so monitoring doesn't add load; deploy NodeLocal DNSCache; and tune Karpenter/Kueue to avoid thundering-herd Pod creation. The mental shift is that a large GPU platform is fundamentally a Kubernetes-control-plane scaling problem with GPUs attached.
 
 **Q: How do you handle a Spot interruption mid-training without losing the run?**
-AWS gives ~120s notice. Karpenter's interruption queue (or the Node Termination Handler) cordons the node and sends SIGTERM; the training Pod traps it (and/or uses a `preStop` hook) to write a checkpoint — model, optimizer, step — to S3 within a `terminationGracePeriodSeconds` set under 120s. Checkpoints also fire every ~6 minutes regardless, so worst-case loss is small. After the node dies, Karpenter sees the pending Pod and relaunches (Spot, with On-Demand fallback to avoid Spot-drought stalls), and training resumes from the last checkpoint. For very large jobs, PyTorch Elastic lets the job rescale around a lost worker instead of restarting. This discipline is what makes Spot's discount safe for training.
+AWS gives ~120s notice. Karpenter's interruption queue (or the Node Termination Handler) cordons and drains the node, which sends SIGTERM to the training Pod. A SIGTERM handler in the trainer writes a checkpoint (model, optimizer, step) to S3 within a `terminationGracePeriodSeconds` set under 120s. Checkpoints also fire every ~6 minutes regardless, so worst-case loss is small. After the node dies, Karpenter sees the pending Pod and relaunches (Spot, with On-Demand fallback to avoid Spot-drought stalls), and training resumes from the last checkpoint. For very large jobs, PyTorch Elastic lets the job rescale around a lost worker instead of restarting. This discipline is what makes Spot's discount safe for training.
 
 **Q: Build vs buy — when would you NOT build this platform?**
-You shouldn't build when the scale doesn't justify a platform team. With one or two ML teams and modest GPU spend, a managed offering (SageMaker AI, Gemini Enterprise Agent Platform (formerly Vertex AI), Databricks, Anyscale) gets you training and serving without operating stateful, expensive infrastructure or staffing on-call — the per-unit premium is cheaper than a 6-engineer platform team. Build when GPU spend is large (here ~$1.8M/month), many teams share the fleet (so centralizing the hard parts has leverage), you need fine-grained control or data residency, and the modeled savings (~$1M/month here) dwarf the platform team's cost. The breakpoint is roughly: does centralizing scheduling/isolation/cost across N teams save more than it costs to run? At 14 teams and this spend, clearly yes.
+You shouldn't build when the scale doesn't justify a platform team. With one or two ML teams and modest GPU spend, a managed offering (SageMaker AI, Gemini Enterprise Agent Platform (formerly Vertex AI), Databricks, Anyscale) gets you training and serving without operating stateful, expensive infrastructure or staffing on-call — the per-unit premium is cheaper than a 6-engineer platform team. Build when GPU spend is large (here ~$1.8M/month), many teams share the fleet (so centralizing the hard parts has leverage), you need fine-grained control or data residency, and the modeled savings (~$1.4M/month here) dwarf the platform team's cost. The breakpoint is roughly: does centralizing scheduling/isolation/cost across N teams save more than it costs to run? At 14 teams and this spend, clearly yes.
 
 **Q: How do you keep GPUs from being starved by the data pipeline?**
 A GPU waiting on data is as wasted as an idle one, and it's a common hidden cause of low utilization (DCGM shows the card allocated but at 12% SM busy). The fixes: put hot training data on a high-throughput store like FSx for Lustre (hundreds of GB/s aggregate) linked to S3, not on slow per-Pod EBS; tune dataloader worker counts and prefetching so CPU preprocessing keeps ahead of the GPU; cache decoded/preprocessed data; and for serving, pre-stage model weights on the node to avoid per-cold-start S3 downloads. You diagnose it by correlating GPU utilization with I/O metrics — if the card is allocated but idle and disk/network reads are saturated, the bottleneck is upstream and adding GPUs won't help.
@@ -892,7 +904,7 @@ MLflow deprecated Model Registry stages in 2.9.0, and they were the wrong shape 
 Memoize the step and make the key carry everything that determines its output. Argo Workflows' step-level memoization stores a template's outputs in a ConfigMap under a key you choose, with an optional `maxAge`; here the key combines the immutable dataset snapshot URI and the prep image digest, so a new run on the same data and code is a cache hit and any change to either is a miss. Because ConfigMaps are capped at 1 MiB, the cached output is a pointer to the prepared data in S3, not the data. The failure to avoid is a key that omits the code version: Argo does not hash the template, so the old output would be served after the prep logic changed.
 
 **Q: How do you safely roll out a new model version to a tier-1 endpoint?**
-Through the eval gate, not a direct swap. First an offline eval on a golden holdout set compares the candidate's key metric (AUC/precision) against current prod, gating on no regression beyond a small threshold. Then a shadow deploy mirrors live traffic to the candidate with no user impact, comparing predictions and latency. Then a KServe canary shifts ~5% of live traffic and monitors p99 (<150ms) and error rate for a bake period, auto-promoting to 100% if gates hold and auto-rolling-back on breach. The promoted version and its eval report are registered in MLflow for auditability. This staged gate — offline → shadow → canary → promote — is how you change a revenue-critical model without betting the SLA on it.
+Through the eval gate, not a direct swap. First an offline eval on a golden holdout set compares the candidate's key metric (AUC/precision) against current prod, gating on no regression beyond a small threshold. Then a shadow deploy mirrors live traffic to the candidate with no user impact, comparing predictions and latency. Then a KServe canary shifts ~5% of live traffic and monitors p99 (<150ms) and error rate for a bake period, auto-promoting to 100% if gates hold and auto-rolling-back on breach. Then `@champion` moves to the promoted version in MLflow, and the eval report is attached to it for auditability. This staged gate — offline → shadow → canary → promote — is how you change a revenue-critical model without betting the SLA on it.
 
 ---
 

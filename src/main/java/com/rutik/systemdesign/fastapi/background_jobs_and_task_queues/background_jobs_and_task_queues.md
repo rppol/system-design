@@ -1239,10 +1239,12 @@ the workflow and return `202` with the workflow id, using a deterministic id suc
 a cluster and caps one execution's history at 51,200 events or 50 MB.
 
 **Q14: How do you gracefully shut down a Celery or ARQ worker during a deployment?**
-**Short:** Send SIGTERM so in-flight tasks finish before exit, never SIGKILL, which can leave a task half-processed.
+**Short:** Send SIGTERM, never SIGKILL, and give a grace period longer than the longest task; ARQ also needs `job_completion_wait`, or it cancels its running jobs.
 Send `SIGTERM` (not `SIGKILL`). Celery workers catch `SIGTERM`, stop fetching new tasks,
 and wait for current tasks to complete (up to `--time-limit` seconds) before exiting.
-ARQ workers behave similarly — the event loop processes its current job batch and exits.
+ARQ cancels its running jobs on `SIGTERM` by default. Set `job_completion_wait` in
+`WorkerSettings` to the longest expected job duration in seconds, and the worker stops
+picking jobs and lets the running ones finish within that time.
 For Kubernetes, set `terminationGracePeriodSeconds` to at least your longest expected task
 duration (e.g., 120 seconds). The kubelet sends `SIGTERM` itself and sends `SIGKILL` only
 when that period ends, so no `preStop` hook is needed for the signal. Never send `SIGKILL` to workers directly — it bypasses graceful shutdown
@@ -1512,7 +1514,7 @@ async def create_order(
 ```python
 # BROKEN: original implementation used BackgroundTasks
 # During a rolling deploy, Gunicorn sends SIGTERM to old workers.
-# Uvicorn waits up to 30s then sends SIGKILL.
+# Gunicorn waits up to 30s (graceful_timeout), then sends SIGKILL.
 # Any background_tasks not yet executed are silently dropped.
 @app.post("/orders/")
 async def create_order_broken(order: OrderCreate, background_tasks: BackgroundTasks):

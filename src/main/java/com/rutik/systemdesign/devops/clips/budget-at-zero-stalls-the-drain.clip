@@ -1,0 +1,120 @@
+# An update replaces 20 nodes. Why does it stop at the last one?
+writer devops-04
+page devops/case_studies/design_kubernetes_fleet_upgrade_program.md
+stage 3.6 3.95 100
+quote A single-replica admin service sat on one node of a 20-node pool with `minAvailable: 1`.
+quote (20 nodes / 2 per batch = 10 batches
+math 20 - 2 = 18
+example 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 the numbers and the count of the 18 nodes in the small row, and moments of the 15 min
+pt text 2.3,0.62 "nodes 1 to 18, one box: 2 nodes"
+pool cells 2.3,0.9 blue "_ _ _ _ _ _ _ _ _" side=33 tall=22
+n text 2.3,1.2 "0 of 20 nodes are new"
+G gear 1.05,1.95 grey h=34 "node update"
+bh text 2.95,1.55 "disruption budget"
+bl text 2.36,1.8 "run now"
+bm text 2.95,1.8 "must run"
+br text 3.54,1.8 "may stop"
+B cells 2.95,2.05 grey "1 1 0" side=54 tall=26
+N19 cells 1.38,2.85 blue "_" side=164 tall=44 below "node 19"
+N20 cells 3.22,2.85 blue "_" side=164 tall=44 below "node 20"
+P value 3.22,2.85 purple "admin"
+Q value 1.02,2.85 purple hidden "admin"
+R value 1.76,2.85 purple hidden "admin"
+c bar 2.24,3.42 orange w=110 0 "drain of node 20" "0 of 15 min"
+lg text 0.53,3.7 left "blue: old node. green: new, or yes. red: no, failed"
+o1 text 0.53,3.94 left ""
+o2 text 0.53,4.12 left ""
+
+> The update makes nodes new, 2 at a time. The only admin pod is on node 20.
+quote the other 19 nodes had already been replaced
+paint pool[0] green
+set n "2 of 20 nodes are new"
+then paint pool[1] green
+set n "4 of 20 nodes are new"
+then paint pool[2] green
+set n "6 of 20 nodes are new"
+then paint pool[3] green
+set n "8 of 20 nodes are new"
+then paint pool[4] green
+set n "10 of 20 nodes are new"
+then paint pool[5] green
+set n "12 of 20 nodes are new"
+then paint pool[6] green
+set n "14 of 20 nodes are new"
+then paint pool[7] green
+set n "16 of 20 nodes are new"
+then paint pool[8] green
+set n "18 of 20 nodes are new"
+then paint N19[0] green
+set n "19 of 20 nodes are new"
+expect 10 pool+N19 green
+expect 1 N20 blue
+
+> Node 20 must be empty first. The update asks the budget: may this pod stop?
+quote Every node replacement is a negotiation with every PodDisruptionBudget on that node.
+send G B "stop it?" grey
+then send B G "no" red
+then paint B[2] red
+expect 1 B red "0"
+
+> 1 pod runs and 1 must run, so 0 may stop. It asks again and again.
+quote one replica, minAvailable 1 -> disruptionsAllowed 0 -> the drain of that node never ends
+send G B "stop it?" grey
+fill c 5/15
+count c 0..5 "# of 15 min"
+then send B G "no" red
+then send G B "stop it?" grey
+fill c 10/15
+count c 5..10 "# of 15 min"
+then send B G "no" red
+expect 1 N20 blue
+expect 1 P purple
+
+> At 15 min EKS gives up. The update has failed, with node 20 still old.
+quote On an EKS node group the BROKEN form fails the whole update at the 15-minute mark
+fill c 1
+count c 10..15 "# of 15 min"
+then fail G
+set G "failed"
+paint c red
+then set o1 "1 copy, 1 must run: fails, 19 of 20 nodes new"
+expect 1 N20 blue
+
+> Try again with 2 copies, on two nodes. The rule: at most 1 may be down.
+quote two replicas (Deployment replicas: 2) and a budget that lets one go at a time
+quote maxUnavailable: 1
+heal G grey
+set G ""
+fill c 0
+set c "0 of 15 min"
+paint c orange
+paint B[2] grey
+then show Q
+then set B[0] "2"
+then set B[2] "1"
+paint B[2] green
+expect 1 B green "1"
+
+> Now 1 may stop. The budget says yes, and the pod on node 20 stops.
+quote a budget that lets one go at a time
+send G B "stop it?" grey
+then send B G "yes" green
+then send G P "stop"
+then dim P
+set B[0] "1"
+set B[2] "0"
+paint B[2] red
+expect 1 Q purple
+
+> A new copy starts on node 19. Node 20 is empty now, so it can be new too.
+quote a budget that lets one go at a time
+hide P
+show R
+then set B[0] "2"
+set B[2] "1"
+paint B[2] green
+then paint N20[0] green
+then set n "20 of 20 nodes are new"
+then set o2 "2 copies, 1 may stop: works, 20 of 20 nodes new"
+expect 11 pool+N19+N20 green
+expect 2 Q+R purple

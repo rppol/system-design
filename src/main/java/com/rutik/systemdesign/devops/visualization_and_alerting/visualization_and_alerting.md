@@ -217,15 +217,16 @@ route:
   group_wait: 30s                    # wait to batch initial alerts in a group
   group_interval: 5m                 # wait before notifying about NEW alerts in an existing group
   repeat_interval: 4h                # re-page if still firing and unresolved
-  routes:
+  routes:                            # first match wins, so the narrow route comes first
+    - matchers: [team="payments", severity="page"]
+      receiver: pagerduty-payments   # team-specific escalation
+      group_wait: 10s
     - matchers: [severity="page"]    # urgent -> PagerDuty
       receiver: pagerduty-critical
       group_wait: 10s                # page faster for criticals
       continue: false
     - matchers: [severity="ticket"]
       receiver: slack-tickets
-    - matchers: [team="payments", severity="page"]
-      receiver: pagerduty-payments   # team-specific escalation
 
 inhibit_rules:
   # If the whole cluster is down, don't also page for every pod being down.
@@ -266,7 +267,7 @@ receivers:
   t = 0.0s    first PodDown alert reaches Alertmanager, group opens
   t = 0.4s    remaining 199 PodDown alerts arrive, same group_by key
   t = 30.0s   group_wait expires -> 1 notification listing 200 pods
-              (without group_by this is 200 separate notifications, a 200:1 collapse)
+              (with group_by: ['...'] this is 200 separate notifications, a 200:1 collapse)
 
   t = 45.0s   a 201st pod fails and joins the already-notified group
   t = 5m30s   group_interval (300s) since the last send expires -> update notification
@@ -343,6 +344,8 @@ The short window (5m/30m) makes the alert clear quickly once the burn stops; the
 ```
 
 Row two is why the long window exists: a 90-second spike barely moves the 1h average, so nobody is woken. Row three is why the short window exists — without it the alert would keep paging for nearly an hour after the incident was fixed, because the 1h average stays polluted by the outage.
+
+<!-- clip two-windows-before-the-page -->
 
 **Why `for: 2m` and not `for: 0`.** The `and` already suppresses blips, but recording rules are evaluated on a schedule and a single scrape gap can momentarily spike a ratio. Two minutes costs almost nothing against a burn that takes 50 hours to exhaust the budget, and it removes the single-evaluation false page.
 
@@ -525,7 +528,9 @@ CI marshals the result to JSON and commits it under the Git Sync path, or applie
   annotations: { runbook: "https://runbooks/api-error-budget-burn" }
 ```
 
-**Pitfall 2 — No grouping, so one outage = a pager storm.** Without `group_by`, a node failure that drops 200 pods sends 200 separate pages, drowning the signal and the on-call. FIX: `group_by: [alertname, cluster, service]`, add inhibition rules so a `ClusterDown` suppresses dependent `PodDown` alerts, and tune `group_wait`/`group_interval`.
+**Pitfall 2 — No grouping, so one outage = a pager storm.** With `group_by: ['...']`, which turns grouping off, a node failure that drops 200 pods sends 200 separate pages, drowning the signal and the on-call. (With no `group_by` at all, Alertmanager puts every alert of the route in one group, which hides unrelated faults.) FIX: `group_by: [alertname, cluster, service]`, add inhibition rules so a `ClusterDown` suppresses dependent `PodDown` alerts, and tune `group_wait`/`group_interval`.
+
+<!-- clip forty-one-alerts-one-page -->
 
 **Pitfall 3 — Alerts with no runbook and no severity routing.** A page that says only "HighErrorRate" with no link, no severity label, and routed to a generic channel leaves the responder guessing at 3am. FIX: every alerting rule carries a `severity` label, a `summary`, and a `runbook` annotation; the routing tree sends `page` to PagerDuty and `ticket` to Slack (runbooks: see [incident_management_and_oncall](../incident_management_and_oncall/incident_management_and_oncall.md)).
 
@@ -682,7 +687,7 @@ A team's Alertmanager pages on every CPU > 80%, memory > 85%, disk > 70%, and pe
 - alert: PodRestarted # one node failing pages 60 times
   expr: kube_pod_container_status_restarts_total > 0
   labels: { severity: page }
-# alertmanager: no group_by, no inhibition, single catch-all receiver.
+# alertmanager: group_by: ['...'] (grouping off), no inhibition, single catch-all receiver.
 ```
 
 ```yaml
@@ -725,7 +730,7 @@ After the rework, weekly pages dropped from ~400 to ~12, and every remaining pag
 | Pages/week after | ~12, all symptom-based and actionable |
 | Reduction | `(400 - 12) / 400` = 97% |
 | MTTD | Mean time to detect: 25 min before, under 3 min after |
-| Storm factor | 60 pages emitted by one node failure with no `group_by` |
+| Storm factor | 60 pages emitted by one node failure with `group_by: ['...']` |
 
 **Walk one example.** Convert the weekly totals into what on-call actually lives through:
 

@@ -369,6 +369,8 @@ FROM node:26-slim                                   # mutable
 FROM node:26-slim@sha256:abc123...                  # pinned, reproducible
 ```
 
+<!-- clip tag-moves-digest-stays -->
+
 ### Sharing the build cache across CI runners
 
 A cache mount lives on one builder. Ephemeral CI runners start empty, so export the layer cache to the registry and import it on the next run:

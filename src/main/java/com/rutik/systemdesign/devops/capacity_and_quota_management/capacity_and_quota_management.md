@@ -29,7 +29,7 @@ A cluster is full long before the nodes are busy. Capacity is a stack of ceiling
 
 > **One-line analogy**: A cluster is a conference hotel. The cloud quota is the number of rooms the hotel will ever rent you, node allocatable is the rooms left after the hotel keeps some for staff, a `ResourceQuota` is each company's room block, priority is who gets bumped when the hotel overbooks, and headroom is the block of empty rooms you hold so a late delegation does not wait for a new wing to be built.
 
-**Mental model.** Every limit is checked at a different moment. Quota is checked once, at admission, when the object is created. Priority is checked at scheduling, when a pod has no room. The cloud quota is checked at node launch, minutes later. Each failure looks different, and the useful skill is knowing from the symptom which ceiling bound.
+**Mental model.** Every limit is checked at a different moment. Quota is checked at admission, each time an object is created or updated. Priority is checked at scheduling, when a pod has no room. The cloud quota is checked at node launch, minutes later. Each failure looks different, and the useful skill is knowing from the symptom which ceiling bound.
 
 **Why it matters.** Teams usually discover a ceiling during a launch. A namespace quota stops a Deployment's ReplicaSet from creating pods while the Deployment itself looks healthy. A cloud vCPU quota stops the autoscaler while every Kubernetes object is valid. An un-prioritized batch job holds nodes that a checkout pod cannot take because both pods have priority zero.
 
@@ -211,6 +211,8 @@ More zones make single-AZ tolerance cheaper (extra = 1 / (AZs - 1), before round
 ```
 
 The gap between "preempted" and "scheduled" is the victims' `terminationGracePeriodSeconds`. Short grace periods on batch pods shrink it; a PDB on the victims can make the scheduler pick a different node, or be ignored when no PDB-safe set exists.
+
+<!-- clip preempted-but-not-bound-yet -->
 
 ---
 
@@ -474,6 +476,8 @@ Limits: only CPU and memory; no resize of ephemeral containers or Windows pods; 
 ### 6.7 Headroom: placeholder pods, Cluster Autoscaler and Karpenter
 
 **Placeholder pods.** A Deployment of pause pods at a very low priority keeps resources that real pods can take. When a real pod arrives with no room, the scheduler preempts placeholders; the displaced placeholders go Pending, which makes the node autoscaler add capacity, which they then occupy. The pattern comes from the Cluster Autoscaler FAQ.
+
+<!-- clip placeholder-gives-way-then-refills -->
 
 ```yaml
 apiVersion: scheduling.k8s.io/v1
@@ -1084,7 +1088,7 @@ aws service-quotas request-service-quota-increase --service-code ec2 \
 | Peak need | 120 nodes (1,920 vCPU) | 120 nodes, 80% of quota, alarm fires on purpose |
 | Pending checkout pods at peak | about 123 | 0 |
 | Capacity freed by preemption | none (equal priority) | batch pods evicted, graceful period 30 s by default |
-| Free vCPU headroom at steady state | 200 of 1,800 (11%) | 800 of 2,400 (33%) |
+| Free vCPU headroom at steady state | 200 of 1,800 (11%) | 400 of 2,000 (20%), the NodePool limit binds first |
 | Quota-planning mismatches | NodePool 2,400 vs quota 1,800 | Limit 2,000 vs quota 2,400 |
 
 ### Where the numbers come from
@@ -1095,7 +1099,7 @@ nodes still needed   = 120 - 112                    = 8
 pods that cannot run = 8 x 15.39 vCPU / 1 vCPU      = 123.1   -> about 123 pods of 1 vCPU
 batch footprint      = 40 nodes x 15.39             = 615.6 vCPU  (quota set to 620 above)
 alarm threshold      = 0.80 x 2400                  = 1920 vCPU = 120 nodes at 16 vCPU
-steady headroom      = (2400 - 1600) / 2400         = 33.3%
+steady headroom      = (2000 - 1600) / 2000         = 20%     (NodePool limit, below the 2400 quota)
 steady headroom (before) = (1800 - 1600) / 1800     = 11.1%
 ```
 

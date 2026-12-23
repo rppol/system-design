@@ -16,7 +16,7 @@ Kubernetes knows about two resources natively: CPU and memory. Everything else �
 
 That model is small, stable, and completely blind. An extended resource is an **opaque non-negative integer**. It cannot say which GPU. It cannot say how much memory that GPU has, what its compute capability is, which PCIe root complex it hangs off, or whether two of them share an NVLink island. Every real question about heterogeneous hardware becomes a labelling exercise: you tag the node `nvidia.com/gpu.product=NVIDIA-H100-80GB-HBM3`, add a `nodeSelector`, and hope nobody mixes card types inside one node pool.
 
-**Dynamic Resource Allocation (DRA)** replaces the integer with a catalogue. The vendor driver publishes a `ResourceSlice` per node listing every device by name, with typed **attributes** (product name, driver version, compute capability, NVLink domain) and typed **capacities** (memory as a `Quantity`). A workload writes a `ResourceClaim` — or, far more commonly, a `ResourceClaimTemplate` so each Pod gets its own — whose device requests carry **CEL selector expressions** evaluated against those attributes. The scheduler evaluates the CEL at **schedule time**, against the real catalogue, before it picks a node. It does not bind and then discover the hardware was wrong.
+**Dynamic Resource Allocation (DRA)** replaces the integer with a catalogue. The vendor driver publishes a `ResourceSlice` per node listing every device by name, with typed **attributes** (product name, driver version, compute capability, NVLink partition) and typed **capacities** (memory as a `Quantity`). A workload writes a `ResourceClaim` — or, far more commonly, a `ResourceClaimTemplate` so each Pod gets its own — whose device requests carry **CEL selector expressions** evaluated against those attributes. The scheduler evaluates the CEL at **schedule time**, against the real catalogue, before it picks a node. It does not bind and then discover the hardware was wrong.
 
 The two models coexist. A node can run the NVIDIA device plugin advertising `nvidia.com/gpu` *and* a DRA driver publishing `ResourceSlice`s, and in 2026 most production clusters do exactly that — device plugin for the ordinary "give me a GPU" case, DRA where the request has structure.
 
@@ -30,13 +30,13 @@ The two models coexist. A node can run the NVIDIA device plugin advertising `nvi
 
 **Why it matters.** Accelerator fleets are heterogeneous by the time they are two years old — A100s beside H100s beside H200s, some MIG-partitioned, some not. Under the scalar model every one of those distinctions has to be encoded as node labels and taints, which means the *node* becomes the unit of scheduling and a mixed-card node is unschedulable in practice. On hardware costing $2–$5 per GPU-hour, that rounding error is the whole cluster's utilisation.
 
-**Key insight.** The device plugin decides *after* the scheduler has already committed to a node; DRA decides *with* the scheduler, before binding. The device plugin's `Allocate` call happens on a node the scheduler picked using only a count, so any constraint the count cannot express is discovered too late to be a scheduling input — it can only be a crash.
+**Key insight.** With a device plugin, the kubelet picks the card *after* the scheduler has already committed to a node; DRA decides *with* the scheduler, before binding. The device plugin's `Allocate` call happens on a node the scheduler picked using only a count, so any constraint the count cannot express is discovered too late to be a scheduling input — it can only be a crash.
 
 ---
 
 ## 3. Core Principles
 
-1. **An extended resource is an opaque integer, and that is deliberate.** The kubelet does not know what `nvidia.com/gpu` means; it sums what the plugin reports. Extended resources cannot be overcommitted — request must equal limit, and a Pod requesting one always lands in the Guaranteed-or-Burstable accounting with the device fully reserved. There is no fractional request, no unit, no attribute.
+1. **An extended resource is an opaque integer, and that is deliberate.** The kubelet does not know what `nvidia.com/gpu` means; it sums what the plugin reports. Extended resources cannot be overcommitted — request must equal limit, and the device is fully reserved for the Pod. They do not count for the QoS class: that comes from CPU and memory only, so a Pod that asks for nothing but a GPU is BestEffort. There is no fractional request, no unit, no attribute.
 2. **The plugin owns the device, the kubelet owns the accounting.** `ListAndWatch` is a server-streaming RPC: the plugin pushes a new full list whenever a device changes health or disappears. The kubelet never polls hardware and never talks to a driver.
 3. **Allocation state survives kubelet restarts through a checkpoint file, not through the plugin.** `/var/lib/kubelet/device-plugins/kubelet_internal_checkpoint` records which Pod/container holds which device IDs. That file, not the plugin, is the source of truth after a restart.
 4. **In DRA the driver publishes, the scheduler decides, the kubelet plugin prepares.** Three separate roles, often three separate binaries in one DaemonSet: a controller writing `ResourceSlice`s, the upstream scheduler evaluating CEL, and a kubelet plugin implementing `NodePrepareResources`/`NodeUnprepareResources` that returns CDI device names to inject.
@@ -51,9 +51,9 @@ The two models coexist. A node can run the NVIDIA device plugin advertising `nvi
 | | Device plugin (`v1beta1`) | DRA (`resource.k8s.io/v1`) |
 |---|---|---|
 | What the node advertises | `nvidia.com/gpu: 8` — one integer | `ResourceSlice` listing 8 named devices with attributes and capacities |
-| Where selection happens | Scheduler does integer fit; plugin picks the actual device *after* binding | Scheduler picks the exact device *before* binding |
+| Where selection happens | Scheduler does integer fit; the kubelet picks the actual device *after* binding | Scheduler picks the exact device *before* binding |
 | Expressing "≥ 40 GB of GPU memory" | impossible — node labels + `nodeSelector` | `device.capacity["gpu.nvidia.com"].memory.compareTo(quantity("40Gi")) >= 0` |
-| Expressing "two GPUs on the same NVLink island" | impossible | a `matchAttribute` constraint across two requests in one claim |
+| Expressing "two GPUs on the same NVLink island" | impossible | a `matchAttribute` constraint in the claim, on a topology attribute that the driver publishes, such as `partition2` |
 | Sharing one device between Pods | only by lying — time-slicing advertises N replicas of one card | `allowMultipleAllocations` + consumable capacity (Beta, v1.36) |
 | Sharing one device between containers in a Pod | impossible — `Allocate` is per-container | one claim referenced by several containers' `resources.claims` |
 | Dynamic partitioning (MIG) | pre-partitioned at node bring-up, static | partitionable devices via shared counters (Beta, v1.36) |
@@ -118,6 +118,8 @@ flowchart LR
 ```
 *The `ResourceSlice` is a normal API object written before any Pod exists. That is the whole trick: the scheduler reasons about devices the same way it reasons about nodes, with no vendor callback in the loop.*
 
+<!-- clip count-binds-before-the-card-is-known -->
+
 Where each model's information lives, and what is lost:
 
 ```
@@ -127,8 +129,8 @@ DEVICE PLUGIN                          DRA
   | nvidia.com/gpu:  8        |          | name: gpu-3                               |
   +---------------------------+          |   attributes:                             |
                                          |     productName: NVIDIA-H200              |
-  everything below is GONE:              |     computeCapability: 9.0                |
-    which of the 8                       |     nvlinkDomain: "island-a"              |
+  everything below is GONE:              |     cudaComputeCapability: 9.0            |
+    which of the 8                       |     partition2: 4                         |
     how much memory                      |     driverVersion: 580.65.06              |
     which NUMA node                      |   capacity:                               |
     which NVLink island                  |     memory: 141Gi                         |
@@ -177,7 +179,7 @@ resources:
 An extended resource is a `Quantity` constrained to non-negative integers, and Kubernetes forbids overcommitting it — `requests` is forced equal to `limits`. So:
 
 - **"a GPU with at least 40 GB"** — no field exists. You label the node and use `nodeSelector`, which means a node with an 80 GB card and a 24 GB card is a node you cannot describe.
-- **"two GPUs on the same NVLink island"** — the scheduler allocates a count; the plugin picks the pair afterwards and can only hint. Cross-island instead of NVLink is a **~7x** bandwidth loss on H100 (NVLink 4 at 900 GB/s per GPU bidirectional versus PCIe Gen5 x16 at 128 GB/s), and **~14x** on B200 (NVLink 5 at 1.8 TB/s). Nothing in the request could have prevented it.
+- **"two GPUs on the same NVLink island"** — the scheduler allocates a count; the kubelet picks the pair afterwards, and the plugin can only hint. Cross-island instead of NVLink is a **~7x** bandwidth loss on H100 (NVLink 4 at 900 GB/s per GPU bidirectional versus PCIe Gen5 x16 at 128 GB/s), and **~14x** on B200 (NVLink 5 at 1.8 TB/s). Nothing in the request could have prevented it.
 - **"a MIG slice of this profile"** — expressible only by pre-partitioning the node and advertising a *different resource name* per profile (`nvidia.com/mig-3g.71gb`), which fixes the partition layout at node bring-up for every workload that lands there.
 - **"share this card between two Pods"** — the device plugin's time-slicing config advertises `replicas: 4` of one physical GPU. Four Pods each believe they own a card; they contend for the same SMs and the same HBM with **no memory isolation and no fault isolation**. An OOM in one takes down all four.
 - **"share one device across containers in a Pod"** — `Allocate` is called per container. There is no shape for it.
@@ -202,9 +204,8 @@ spec:
     - name: gpu-3
       attributes:
         productName:       { string: "NVIDIA H200" }
-        computeCapability: { version: "9.0.0" }
-        nvlinkDomain:      { string: "island-a" }
-        migCapable:        { bool: true }
+        cudaComputeCapability: { version: "9.0.0" }
+        partition2:        { int: 4 }       # ID of its 2-GPU NVSwitch partition
       capacity:
         memory: { value: "141Gi" }
 ```
@@ -247,15 +248,15 @@ spec:
               - cel:
                   expression: |-
                     device.capacity["gpu.nvidia.com"].memory
-                      .compareTo(quantity("80Gi")) >= 0 &&
-                    device.attributes["gpu.nvidia.com"].computeCapability
-                      .isGreaterThan(semver("9.0.0"))
+                      .compareTo(quantity("75Gi")) >= 0 &&
+                    device.attributes["gpu.nvidia.com"].cudaComputeCapability
+                      .compareTo(semver("9.0.0")) >= 0
       constraints:
         - requests: ["gpus"]
-          matchAttribute: "gpu.nvidia.com/nvlinkDomain"
+          matchAttribute: "gpu.nvidia.com/partition2"
 ```
 
-That `matchAttribute` constraint is the thing the device plugin model could not say at all: *whichever* two devices you pick, they must agree on `nvlinkDomain`. The Pod then references the template — note the flat fields, since the `source:` wrapper was tombstoned in Kubernetes 1.31:
+That `matchAttribute` constraint is the thing the device plugin model could not say at all: *whichever* two devices you pick, they must agree on `partition2`. NVIDIA's driver publishes `partitionN`, the ID of the N-GPU NVSwitch partition of a card, only when its `FabricManagerPartitioning` gate is on (Alpha and off by default in v0.5) and Fabric Manager runs with `FABRIC_MODE=1`. The Pod then references the template — note the flat fields, since the `source:` wrapper was tombstoned in Kubernetes 1.31:
 
 ```yaml
 spec:
@@ -269,7 +270,7 @@ spec:
           - name: gpu-pair
 ```
 
-A `ResourceClaimTemplate` mints one claim per Pod, garbage-collected with the Pod. A bare `ResourceClaim` is a long-lived object shared by whichever Pods reference it — right for a persistent inference server, wrong for Job pods, because a shared claim serialises them.
+A `ResourceClaimTemplate` mints one claim per Pod, garbage-collected with the Pod. A bare `ResourceClaim` is a long-lived object shared by whichever Pods reference it — right for a persistent inference server, wrong for Job pods, because all Pods that share a claim use the same device at the same time.
 
 ### 6.4 Prioritized fallback, taints, and partitioning
 
@@ -299,7 +300,11 @@ The profiles themselves, for reference when writing a selector (max instances pe
 |---|---|
 | A100 80GB / H100 80GB SXM5 | `1g.10gb` (7), `1g.20gb` (4), `2g.20gb` (3), `3g.40gb` (2), `4g.40gb` (1), `7g.80gb` (1) |
 | H200 141GB | `1g.18gb` (7), `1g.35gb` (4), `2g.35gb` (3), `3g.71gb` (2), `4g.71gb` (1), `7g.141gb` (1) |
-| B200 180GB | `1g.23gb` (8), `1g.45gb` (4), `2g.45gb` (3), `3g.90gb` (2), `4g.90gb` (1), `7g.180gb` (1) |
+| B200 180GB | `1g.23gb` (7), `1g.45gb` (4), `2g.45gb` (3), `3g.90gb` (2), `4g.90gb` (1), `7g.180gb` (1) |
+
+The counters on an H200 are 8 memory slices and 7 compute slices. A `3g.71gb` device takes 4 memory and 3 compute slices, a `4g.71gb` takes 4 and 4, and a `7g.141gb` takes all of both, so it is gone as soon as one smaller profile is claimed.
+
+<!-- clip one-slice-spends-the-shared-counters -->
 
 **Consumable capacity** (Beta, v1.36) is the sanctioned form of sharing: a device sets `allowMultipleAllocations: true` and a `requestPolicy` on a capacity, and claims consume a slice of it. Unlike time-slicing, the scheduler knows the total and stops overselling it.
 
@@ -441,7 +446,7 @@ It is `/var/lib/kubelet/device-plugins/kubelet_internal_checkpoint`, the kubelet
 Work down the object graph rather than at the Pod. First `kubectl get resourceslices` — if the driver is publishing nothing, the problem is the DaemonSet, not the claim. Then describe a slice and read the actual attribute names and capacity keys, because the most common cause is that the CEL selector names an attribute domain that does not exist, and **a domain typo is not an error** — the expression simply never matches, silently and permanently. Then check the `DeviceClass` the request names, since its selectors are inherited and can be narrower than the claim's author expected. Then check whether the devices exist but are already allocated, or carry a taint the request does not tolerate. The Pod's `status.conditions` will name the unsatisfied claim but will not explain it, so the explanation always comes from the slice and the selector.
 
 **Q: How would you express "two GPUs on the same NVLink island" under each model?**
-Under the device plugin you cannot, and that is the point. The scheduler allocates a count; the plugin picks the actual pair afterwards and can only express a preference through the optional `GetPreferredAllocation` hint, which the kubelet may ignore and the scheduler never saw. Getting it wrong costs about 7x on H100 — NVLink 4 at 900 GB/s per GPU bidirectional against PCIe Gen5 x16 at 128 GB/s — and about 14x on B200 at 1.8 TB/s. Under DRA you write one request with `count: 2` plus a claim-level constraint `matchAttribute: "gpu.nvidia.com/nvlinkDomain"`, which says: whichever two devices you choose, they must agree on that attribute. The scheduler enforces it before binding, so the failure mode becomes an unschedulable Pod instead of a job that quietly runs at a seventh of its throughput.
+Under the device plugin you cannot, and that is the point. The scheduler allocates a count; the kubelet picks the actual pair afterwards, and the plugin can only express a preference through the optional `GetPreferredAllocation` hint, which the kubelet may ignore and the scheduler never saw. Getting it wrong costs about 7x on H100 — NVLink 4 at 900 GB/s per GPU bidirectional against PCIe Gen5 x16 at 128 GB/s — and about 14x on B200 at 1.8 TB/s. Under DRA you write one request with `count: 2` plus a claim-level constraint `matchAttribute: "gpu.nvidia.com/partition2"`, which says: whichever two devices you choose, they must agree on that attribute. NVIDIA's driver publishes it when its `FabricManagerPartitioning` gate is on. The scheduler enforces it before binding, so the failure mode becomes an unschedulable Pod instead of a job that quietly runs at a seventh of its throughput.
 
 **Q: The device plugin supports GPU time-slicing. Why is that not the same as sharing?**
 Time-slicing works by lying to Kubernetes: `replicas: 4` in the plugin's config advertises four `nvidia.com/gpu` for one physical card, so four Pods bind believing they each own one. They then contend for the same SMs and the same HBM with no memory isolation and no fault isolation — the first Pod to over-allocate triggers a CUDA OOM that takes down all four, and none of them caused it. It is acceptable for cooperating development workloads and unacceptable for anything with a latency SLO. Hard isolation needs MIG, which partitions SMs and memory in hardware; scheduler-accounted sharing needs DRA's consumable capacity, where the device declares `allowMultipleAllocations` with a request policy and the scheduler knows the total it is dividing. The distinction to hold onto is that time-slicing oversells a resource the scheduler thinks is exclusive.
@@ -483,7 +488,7 @@ A device may carry at most 32 attributes and capacities combined, a `ResourceSli
 - **Run the device plugin as `system-node-critical`** with a toleration for the GPU taint, and never scale it to zero on a node holding GPU Pods.
 - **Alert on capacity divergence** — allocatable `nvidia.com/gpu` versus the DCGM-observed device count. That single check catches a failed checkpoint restore, a wedged plugin, and a half-finished driver upgrade.
 - **Gate the plugin on driver readiness**, not on the node being `Ready`; the toolkit must have rewritten the containerd config before `Allocate` can return anything usable.
-- **Use `ResourceClaimTemplate`, not bare `ResourceClaim`, for Job and batch Pods** — a shared claim serialises everything that references it.
+- **Use `ResourceClaimTemplate`, not bare `ResourceClaim`, for Job and batch Pods**: all Pods that reference one shared claim use the same device at the same time, so they compete for its memory and compute.
 - **Test every CEL selector against a real `ResourceSlice`** before shipping it. An attribute-domain typo matches nothing, silently and permanently.
 - **Use `DeviceClass` as the policy boundary.** Install only classes covering hardware a tenant may reach, and grant access by class name.
 - **Express preference with `firstAvailable`, never with a cleverer selector** — DRA does not score, so a filter that matches more is a filter that picks worse.

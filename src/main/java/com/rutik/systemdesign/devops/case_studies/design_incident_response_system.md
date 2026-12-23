@@ -292,10 +292,10 @@ flowchart LR
 
 Every firing alert crosses four gates before it can page: route (pick a receiver), group (batch by alertname/cluster/service), inhibit (drop dependents), and silence (respect maintenance windows) — only what survives all four reaches the webhook.
 
-The single most common production failure is **a pager storm**: one root cause (a node dies) fires 50 dependent alerts, each becomes a separate page. The fix is grouping + inhibition.
+The single most common production failure is **a pager storm**: one root cause (a node dies) fires 40 dependent alerts, and each becomes a separate page. The fix is grouping + inhibition.
 
 ```yaml
-# BROKEN: no grouping, no inhibition. A single node failure pages 50 times.
+# BROKEN: no grouping, no inhibition. A single node failure pages 41 times.
 route:
   receiver: oncall-pager
   group_by: ['...']          # '...' groups by ALL labels -> aggregation disabled, every alert is its own page
@@ -311,17 +311,20 @@ route:
   group_by: ['alertname', 'cluster', 'service']
   group_wait: 30s            # batch alerts that fire within 30s of each other
   group_interval: 5m         # min gap before a new batch for the same group
-  repeat_interval: 4h        # only re-page every 4h if still unacked-and-firing
+  repeat_interval: 4h        # send again after 4h while it still fires (Alertmanager does not see acks)
   routes:
-    - matchers: [ 'severity="critical"', 'slo_burn="fast"' ]
-      receiver: oncall-pager
-      group_wait: 5s         # SEV1 fast-burn: trade noise for speed
-      continue: false
+    - matchers: [ 'severity="critical"' ]
+      receiver: oncall-pager  # NodeDown and both paging burn rates land here
+      routes:
+        - matchers: [ 'slo_burn="fast"' ]
+          group_wait: 5s     # SEV1 fast-burn: trade noise for speed
     - matchers: [ 'severity="warning"' ]
       receiver: slack-only    # warnings never page a human
+    # severity="ticket" matches no child route, so it goes to default-ticket
 
 inhibit_rules:
   # A node being down inhibits every pod-down/target-down alert ON that node.
+  # The pod rules must carry a `node` label (join kube_pod_info), else nothing matches.
   - source_matchers: [ 'alertname="NodeDown"' ]
     target_matchers: [ 'alertname=~"(KubePodNotReady|TargetDown|ContainerKilled)"' ]
     equal: ['cluster', 'node']     # same node => one page instead of 41
@@ -331,7 +334,9 @@ inhibit_rules:
     equal: ['cluster']
 ```
 
-Result: the node failure now produces **1 page** (`NodeDown`, grouped) instead of 41. The 40 dependent alerts are recorded in the incident timeline but never page.
+Result: the node failure now produces **1 page** (`NodeDown`, grouped) instead of 41. The 40 dependent alerts never page. Alertmanager drops them before the webhook, so the Incident Engine copies them into the timeline from the Alertmanager API, which lists inhibited alerts too (`GET /api/v2/alerts`).
+
+<!-- clip forty-one-alerts-one-page -->
 
 ### 4.2 Multi-window, multi-burn-rate SLO alerting
 
@@ -341,6 +346,7 @@ Static-threshold alerts ("error rate > 1% for 5 min") are the #2 cause of pager 
   SLO: 99.9% availability => error budget = 0.1% of requests over 30 days.
   Burn rate = (observed error ratio) / (1 - SLO).
   Fast burn (14.4x): burns 2% of 30-day budget in 1 hour  -> PAGE
+  Mid burn (6x)    : burns 5% of 30-day budget in 6 hours -> PAGE
   Slow burn (1x)   : burns the whole budget over 30 days   -> TICKET
 ```
 
@@ -348,8 +354,8 @@ Static-threshold alerts ("error rate > 1% for 5 min") are the #2 cause of pager 
 # BROKEN: single-window static threshold. Flaps on a 90-second blip,
 #         and a slow steady 0.5% error leak never fires until it's huge.
 - alert: HighErrorRate
-  expr: rate(http_requests_total{code=~"5.."}[5m])
-        / rate(http_requests_total[5m]) > 0.01
+  expr: sum by (service) (rate(http_requests_total{code=~"5.."}[5m]))
+        / sum by (service) (rate(http_requests_total[5m])) > 0.01
   for: 5m
   labels: { severity: critical }   # pages on every transient blip -> storm
 ```
@@ -370,6 +376,19 @@ Static-threshold alerts ("error rate > 1% for 5 min") are the #2 cause of pager 
     summary: "checkout burning error budget 14.4x (pages on-call)"
     runbook: "https://runbooks.example.com/checkout-error-budget"
 
+- alert: ErrorBudgetMidBurn
+  expr: |
+    (
+      job:slo_error_ratio:rate6h{service="checkout"}  > (6 * 0.001)
+      and
+      job:slo_error_ratio:rate30m{service="checkout"} > (6 * 0.001)
+    )
+  for: 5m
+  labels: { severity: critical, slo_burn: mid }
+  annotations:
+    summary: "checkout burning error budget 6x (pages on-call)"
+    runbook: "https://runbooks.example.com/checkout-error-budget"
+
 - alert: ErrorBudgetSlowBurn
   expr: |
     (
@@ -378,10 +397,10 @@ Static-threshold alerts ("error rate > 1% for 5 min") are the #2 cause of pager 
       job:slo_error_ratio:rate6h{service="checkout"} > (1 * 0.001)
     )
   for: 15m
-  labels: { severity: warning, slo_burn: slow }   # ticket, not a page
+  labels: { severity: ticket, slo_burn: slow }   # default-ticket receiver, not a page
 ```
 
-The long window prevents flapping; the short window ensures the problem is still active before paging. Each burn rate pairs with its own window pair — 14.4x with 1h/5m, 1x with 3d/6h — which is the SRE Workbook's recommended set. A 14.4x burn rate means 2% of the month's budget per hour, so the whole 30-day budget is gone in **30/14.4 ≈ 50 hours (about two days)** — that warrants waking someone. A 1x slow burn takes the full 30 days and is a tomorrow-morning ticket.
+The long window prevents flapping; the short window ensures the problem is still active before paging. Each burn rate pairs with its own window pair — 14.4x with 1h/5m, 6x with 6h/30m, 1x with 3d/6h — which is the SRE Workbook's recommended set. A 14.4x burn rate means 2% of the month's budget per hour, so the whole 30-day budget is gone in **30/14.4 ≈ 50 hours (about two days)** — that warrants waking someone. A 1x slow burn takes the full 30 days and is a tomorrow-morning ticket.
 
 ```mermaid
 flowchart LR
@@ -408,7 +427,9 @@ flowchart LR
     class QUIET frozen
 ```
 
-Why "multi-window" matters: a single 5m window alone would page on any 90-second blip, and a single 1h window alone would take an hour to confirm a real fast burn — only agreement across both gates the page.
+Why "multi-window" matters: a single 5m window alone would page on any 90-second blip, and a single 1h window alone would keep paging for most of an hour after the fault is fixed. Only agreement across both gates the page.
+
+<!-- clip two-windows-before-the-page -->
 
 ### 4.3 Escalation policy engine
 
@@ -567,8 +588,8 @@ route:
     - matchers: [alertname="Watchdog"]
       receiver: heartbeat         # inherits repeat_interval: 4h
 # The heartbeat arrives once every 4 h, so the external checker needs a period
-# above 4 h to avoid false pages. A dead Alertmanager goes unnoticed for up to
-# ~4 h, longer than most SEV1s last.
+# above 4 h to avoid false pages. A dead Alertmanager can go unnoticed for
+# more than 4 h, longer than most SEV1s last.
 ```
 
 **FIX** — a dedicated route with its own timers, first in the tree, one per cluster:
@@ -586,8 +607,8 @@ route:
       receiver: heartbeat
       group_by: [cluster]         # one heartbeat stream per cluster
       group_wait: 0s
-      group_interval: 1m
-      repeat_interval: 1m         # re-send every minute while it fires (always)
+      group_interval: 1m          # one ping a minute while it fires (always)
+      repeat_interval: 50s        # must be below group_interval: at 1m, every second tick is skipped
       continue: false             # never reaches the paging receivers
 receivers:
   - name: heartbeat
@@ -598,6 +619,10 @@ receivers:
 
 The external checker expects one ping per cluster per minute, with a 5-minute grace period, and it pages through the delivery plane's own provider path, not through this Alertmanager. One check per cluster is the point: a single fleet-wide heartbeat stays green while one of the eight clusters is silent. The checker must run outside every failure domain it watches, which is why it sits in the separate account of D7.
 
+A dead Prometheus takes longer to show than a dead Alertmanager. Prometheus gives each alert an end time of 4 times the resend delay (1 minute by default), so Alertmanager still pings for up to 4 minutes after Prometheus stops.
+
+<!-- clip silence-is-the-alarm -->
+
 Two failure modes this does not catch, and what covers them: a Prometheus that is up but scrapes nothing (covered by `TargetDown` and an `absent(up{job="kubelet"})` rule), and a broken route that sends real alerts to the wrong receiver (covered by the routing tests in the §8 eval gate, `amtool config routes test`).
 
 ---
@@ -606,7 +631,7 @@ Two failure modes this does not catch, and what covers them: a Prometheus that i
 
 ### D1 — Build vs buy (PagerDuty / Jira Service Management)
 
-**Decision:** Buy a managed paging core (PagerDuty, or Jira Service Management's Operations product in an Atlassian shop) for the delivery plane; build thin in-house glue (Alertmanager config, ChatOps bot, analytics) on top.
+**Decision:** Buy a managed paging core (PagerDuty, or Jira Service Management's Operations product in an Atlassian shop) for the delivery plane; build thin in-house glue (Alertmanager config, ingest, ChatOps bot, analytics) on top. The schedule service, escalation engine and dispatcher of §3, §4.3, §4.4 and §10 are what the paging core contains. They are designed here because a vendor has to pass the same tests, and because an interviewer asks how they work.
 **Alternatives:** Fully build (Alertmanager plus an in-house notifier and direct carrier integrations); fully buy (everything in PagerDuty, including coordination and postmortems).
 **Rationale:** The 99.99% multi-region notification fabric (telco peering for SMS/voice, push infra, on-call resolver) is brutally hard to build and operate; PagerDuty has been running one since 2009. Building it in-house means *you* own the pager outage at 3am.
 **Consequences:** Vendor cost (~$21–41/user/month) and lock-in on schedules/escalation; you still own alert quality (Alertmanager) and analytics. For a 2000-eng org, ~$500k–1M/yr — far cheaper than a 6-engineer team building telco failover.
@@ -615,8 +640,8 @@ Two failure modes this does not catch, and what covers them: a Prometheus that i
 
 **Decision:** Page on **symptoms** (SLO violations users feel: latency, error rate, availability); alert (ticket) on causes.
 **Alternatives:** Page on causes (high CPU, disk 90%, pod restarts).
-**Rationale:** Cause-based alerting produces 10x more pages, most non-actionable (high CPU that users never feel). Symptom-based alerting pages only when users hurt. Google SRE's core principle.
-**Consequences:** Fewer, higher-precision pages; requires well-defined SLOs (`cross_cutting/slo_error_budget_math.md`). Risk: a novel cause with no symptom yet goes undetected until it surfaces — mitigated by slow-burn warning tickets.
+**Rationale:** Cause-based alerting produces 10x more pages, most non-actionable (high CPU that users never feel). Symptom-based alerting pages only when users hurt. Google SRE's core principle. A cause that always needs a person can still page: `NodeDown` does in §4.1.
+**Consequences:** Fewer, higher-precision pages; requires well-defined SLOs (`cross_cutting/slo_error_budget_math.md`). Risk: a novel cause with no symptom yet goes undetected until it surfaces — mitigated by slow-burn tickets.
 
 ### D3 — Multi-burn-rate vs static thresholds
 
@@ -655,7 +680,7 @@ Two failure modes this does not catch, and what covers them: a Prometheus that i
 
 ### D8 — Dead-man's switch: one heartbeat per cluster, on its own route
 
-**Decision:** Route `Watchdog` to a dedicated receiver with `group_by: [cluster]`, a 1-minute `repeat_interval` and a 5-minute checker grace; one external check per cluster (§4.5).
+**Decision:** Route `Watchdog` to a dedicated receiver with `group_by: [cluster]`, a ping each minute and a 5-minute checker grace; one external check per cluster (§4.5).
 **Alternatives:** One fleet-wide heartbeat; Watchdog on the default route timers.
 **Rationale:** A fleet-wide heartbeat stays green while one cluster is blind, and default timers make detection take hours (war story P7).
 **Consequences:** 8 external checks to maintain and ~11.5K pings/day; worth it for a ~6-minute detection budget.
@@ -669,7 +694,7 @@ Two failure modes this does not catch, and what covers them: a Prometheus that i
 | Remediation | Human + one-click | Autonomous | safety | slightly higher MTTR |
 | group_wait | 30s (5s SEV1) | 0s / 60s | noise reduction | +30s latency |
 | Topology | Isolated plane | Co-located | survives prod outage | duplicated infra |
-| Meta-monitoring | Per-cluster heartbeat, 1m repeat | Fleet-wide / default timers | ~6 min detection | 8 checks to maintain |
+| Meta-monitoring | Per-cluster heartbeat, one ping a minute | Fleet-wide / default timers | ~6 min detection | 8 checks to maintain |
 
 ---
 
@@ -761,7 +786,7 @@ Symptom: F10 analytics flag a rotation; the on-call engineers report fatigue. Di
 
 **P2 — Pager storm: 41 pages for one dead node.** A node failed; with no inhibition rule, `NodeDown` plus 40 `KubePodNotReady` alerts each paged. The on-call silenced their phone in frustration and **missed the next, unrelated SEV1** 20 minutes later — a checkout outage that ran **18 minutes** undetected at an estimated **$140k** in lost transactions ($7.8k/min). Root cause: missing `inhibit_rules`. Fix: §4.1 inhibition + group_by; per-shift page cap alerting.
 
-**P3 — Static threshold slow-leak.** A 0.4% error rate from a bad config crept in just under a static `> 1%` page threshold. It never paged; against a 99.95% SLO (0.05% budget) that is an 8x burn, so the entire quarterly budget drained in **11 days** and the SLO was breached for the quarter, blocking a launch tied to the error budget. Root cause: single static threshold can't catch slow burns. Fix: multi-window slow-burn warning (§4.2) that tickets at 1x burn.
+**P3 — Static threshold slow-leak.** A 0.4% error rate from a bad config crept in just under a static `> 1%` page threshold. It never paged; against a 99.95% SLO (0.05% budget) that is an 8x burn, so the entire quarterly budget drained in **11 days** and the SLO was breached for the quarter, blocking a launch tied to the error budget. Root cause: single static threshold can't catch slow burns. Fix: multi-window slow-burn ticket (§4.2) that tickets at 1x burn.
 
 **P4 — Stale on-call after handoff.** An escalation resolved the on-call target *at page creation time*, but the rotation handed off 4 minutes later. The L2 escalation paged the *previous* on-call (now asleep), delaying response by **11 minutes** on a SEV1 — enough to breach the customer-facing 99.9% availability SLA and trigger a contractual credit of **$25k**. Root cause: on-call resolved once, not fresh per escalation. Fix: resolve on-call at each escalation step (§4.3).
 
@@ -769,7 +794,7 @@ Symptom: F10 analytics flag a rotation; the on-call engineers report fatigue. Di
 
 **P6 — Audit gap killed the postmortem.** A SEV1 was resolved, but chat retention (90 days) expired before the regulator's postmortem request (130 days later). The timeline couldn't be reconstructed, resulting in a **compliance finding** and a remediation mandate. Root cause: conflating chat retention with audit retention. Fix: persist the full timeline + every paging event to an object-locked audit store with 18-month retention, independent of chat (§3).
 
-**P7 — The heartbeat that only beat every four hours.** A team added `Watchdog` as a child route but did not override the timers, so it inherited the root `repeat_interval: 4h`; the external checker was set to a 5-hour period to stop false pages. A bad Alertmanager config push left all replicas crash-looping on a Friday evening. The checker paged **4 h 40 min** later, and during that window a database failover on one cluster went unpaged for **52 minutes** until a customer reported it. Root cause: the dead-man's switch had a detection budget longer than the incidents it guarded. Fix: dedicated Watchdog route with 1-minute repeat and a 5-minute checker grace (§4.5), plus a CI routing test so the route cannot regress.
+**P7 — The heartbeat that only beat every four hours.** A team added `Watchdog` as a child route but did not override the timers, so it inherited the root `repeat_interval: 4h`; the external checker was set to a 5-hour period to stop false pages. A bad Alertmanager config push left all replicas crash-looping on a Friday evening. The checker paged **4 h 40 min** later, and during that window a database failover on one cluster went unpaged for **52 minutes** until a customer reported it. Root cause: the dead-man's switch had a detection budget longer than the incidents it guarded. Fix: dedicated Watchdog route with one ping a minute and a 5-minute checker grace (§4.5), plus a CI routing test so the route cannot regress.
 
 ---
 
@@ -816,7 +841,8 @@ Gossip bandwidth is negligible; the constraint is **memory** (active alerts + si
 time to detect a dead alerting stack = heartbeat period + checker grace
 
 BROKEN (Watchdog on the root route)  = repeat_interval 4h + grace           -> > 4 h
-FIX    (dedicated route, §4.5)       = repeat_interval 1m + grace 5m        -> <= 6 min
+FIX    (dedicated route, §4.5)       = ping period 1m + grace 5m            -> <= 6 min
+       (only Prometheus is dead)     = 4m until Watchdog ends + 1m + 5m     -> <= 10 min
 
 heartbeat traffic = 8 clusters x 1 ping/min = 11,520 pings/day   (free tier of most checkers)
 ```
@@ -845,13 +871,12 @@ The result: 300 rotations is a *routing* count, not a *staffing* count. About 17
 | Item | Spec | Monthly |
 |------|------|---------|
 | Alertmanager HA (8 clusters × 3 pods) | 24 × (0.5 vCPU, 1Gi) | ~$350 |
-| Delivery plane (16 dispatcher + engine + DB) | ~12 × c6i.large + RDS | ~$2,800 |
+| In-house glue (ingest, ChatOps bot, analytics jobs + DB) | ~4 × c6i.large + RDS | ~$900 |
 | PagerDuty (managed delivery) | 2000 users @ ~$25/user (Business lists at $41; volume-discounted) | ~$50,000 |
-| SMS/voice (Twilio + Bandwidth) | ~180 sends/day + storms | ~$400 |
 | ClickHouse analytics + S3 audit | 42 GB hot + object-lock | ~$300 |
-| **Total** | | **~$54,000/mo (~$650k/yr)** |
+| **Total** | | **~$51,500/mo (~$620k/yr)** |
 
-PagerDuty dominates cost. The build-vs-buy break-even (D1): an in-house telco-grade delivery plane needs ~6 senior engineers (~$1.8M/yr fully loaded) plus carrier contracts — so buying is ~3x cheaper *and* lower risk for this org size.
+PagerDuty dominates cost. A self-built delivery plane replaces that row with about $2,800 of compute (16 dispatcher workers, escalation engine, RDS) and $400 of SMS and voice, plus the people. The build-vs-buy break-even (D1): an in-house telco-grade delivery plane needs ~6 senior engineers (~$1.8M/yr fully loaded) plus carrier contracts — so buying is ~3x cheaper *and* lower risk for this org size.
 
 ---
 
@@ -861,7 +886,7 @@ PagerDuty dominates cost. The build-vs-buy break-even (D1): an in-house telco-gr
 Because a pager that shares fate with production goes silent during the exact outage it must report. If your alerting stack runs in the same cluster/region/account as production and that cluster dies, no page is sent (war story P1: 47-min undetected outage). The delivery plane therefore runs in a separate cloud account and region with independent DNS, database, and on-call, targeting 99.99% vs production's 99.9% — and is backstopped by a dead-man's-switch heartbeat so a fully-dead alerting stack still triggers an external page.
 
 **Q: How do you reduce 10,000 raw alerts/day to ~50 actionable pages without dropping real incidents?**
-Three stacked reductions that multiply to 200:1 end to end: grouping (`group_by: [alertname, cluster, service]` with a 30s `group_wait` collapses correlated alerts ~40:1, the bulk of the win), inhibition (a `NodeDown` rule suppresses the 40 dependent pod-down alerts → 1 page instead of 41), and routing by severity (warnings go to Slack/tickets, only symptom-based criticals page). The key is symptom-based alerting (page on what users feel) plus multi-burn-rate SLO alerts so you page on real budget burn, not on transient blips. Dependent alerts are still recorded in the incident timeline — they're suppressed from paging, not deleted.
+Three stacked reductions that multiply to 200:1 end to end: grouping (`group_by: [alertname, cluster, service]` with a 30s `group_wait` collapses correlated alerts ~40:1, the bulk of the win), inhibition (a `NodeDown` rule suppresses the 40 dependent pod-down alerts → 1 page instead of 41), and routing by severity (warnings go to Slack/tickets, only symptom-based criticals page). The key is symptom-based alerting (page on what users feel) plus multi-burn-rate SLO alerts so you page on real budget burn, not on transient blips. Inhibited alerts are suppressed, not deleted: the Alertmanager API still lists them, and the Incident Engine copies them into the timeline from there.
 
 **Q: Explain multi-window multi-burn-rate alerting and why it beats a static threshold.**
 A static `error rate > 1% for 5m` forces a bad tradeoff: tight enough to catch problems means it flaps on 90-second blips; loose enough to avoid flaps means slow leaks bleed your budget for days. Multi-burn-rate fires when the error-budget burn rate exceeds a multiple of normal — a fast 14.4x burn (2% of a 30-day budget in 1 hour) pages immediately, while a 1x slow burn tickets. The "multi-window" part requires BOTH a long window (1h, prevents flapping) and a short window (5m, confirms it's still happening) to fire, killing false alarms. Full math: `cross_cutting/slo_error_budget_math.md`.
@@ -870,7 +895,7 @@ A static `error rate > 1% for 5m` forces a bad tradeoff: tight enough to catch p
 Timers are persisted durably (Temporal workflows or SQS delayed messages), never held only in process memory — a dispatcher restart re-loads pending timers. Each escalation step re-checks ack state atomically before firing (a late ack must cancel a racing escalation) and re-resolves the current on-call freshly (handoffs between page time and escalation must route to the new person — war story P4). If schedule resolution fails, the engine degrades to a static fallback target rather than going silent, because over-paging is strictly better than a missed escalation.
 
 **Q: What's the difference between symptom-based and cause-based alerting, and which pages?**
-Symptoms are what users experience (latency, error rate, availability/SLO violations); causes are internal states (CPU 90%, disk filling, pod restarts). You page on symptoms and ticket on causes. Cause-based paging produces ~10x more pages, most non-actionable (high CPU users never notice), which drives alert fatigue and missed real pages. The risk — a novel cause with no symptom yet — is covered by slow-burn warning tickets that surface degradation before it becomes user-visible.
+Symptoms are what users experience (latency, error rate, availability/SLO violations); causes are internal states (CPU 90%, disk filling, pod restarts). You page on symptoms and ticket on causes. Cause-based paging produces ~10x more pages, most non-actionable (high CPU users never notice), which drives alert fatigue and missed real pages. The risk — a novel cause with no symptom yet — is covered by slow-burn tickets that surface degradation before it becomes user-visible.
 
 **Q: How do you handle a notification-provider (Twilio) outage?**
 A multi-provider ring per channel. Failover happens in-band on the very first affected send: an error or an 8s timeout immediately retries the next provider in the ring, which is what keeps a page inside the < 10s budget. Health probes every 15s with 3 consecutive failures then trip a circuit breaker (~45s) so subsequent sends skip the dead provider (e.g., Bandwidth takes over) rather than paying the timeout each time. Each send carries an idempotency key (`hash(incidentID, target, channel, attempt)`) so retries across providers never double-page. War story P5 ($90k in SLA credits from an 18-min delay) is exactly the single-provider failure this prevents. The dispatcher's own failures emit a meta-alert on a *separate* paging path.
@@ -897,7 +922,7 @@ Cap maximum escalation levels with a circuit breaker that broadcasts once then s
 The delivery plane has its own independent on-call rotation, its own 99.99% SLO with burn-rate alerting, and is meta-monitored by an external dead-man's-switch (an always-firing Watchdog alert is re-sent every minute per cluster to an external heartbeat service; if a cluster's heartbeats stop for 5 minutes, that external service pages). You cannot monitor the pager with the pager — the meta-monitoring must be a fully separate vendor/path. This rotation is staffed by the platform team that owns the IR system, kept deliberately small and high-skill.
 
 **Q: Your dead-man's switch is configured. How do you know it would actually fire in time?**
-Compute its detection budget and test it. The budget is the heartbeat period plus the checker's grace; if `Watchdog` inherits the root route's 4-hour `repeat_interval`, the checker must allow more than 4 hours, which is longer than most SEV1s. A dedicated route with a 1-minute repeat and a 5-minute grace brings it to about 6 minutes. Then prove it: CI runs `amtool config routes test` so `Watchdog` always reaches the heartbeat receiver, and a quarterly game day scales one cluster's Alertmanager to zero and times the external page. One heartbeat per cluster, not one per fleet, or a silent cluster hides behind seven healthy ones.
+Compute its detection budget and test it. The budget is the heartbeat period plus the checker's grace; if `Watchdog` inherits the root route's 4-hour `repeat_interval`, the checker must allow more than 4 hours, which is longer than most SEV1s. A dedicated route with one ping a minute and a 5-minute grace brings it to about 6 minutes, or about 10 when only Prometheus is dead. Then prove it: CI runs `amtool config routes test` so `Watchdog` always reaches the heartbeat receiver, and a quarterly game day scales one cluster's Alertmanager to zero and times the external page. One heartbeat per cluster, not one per fleet, or a silent cluster hides behind seven healthy ones.
 
 **Q: The org has 300 on-call rotations and 2,000 engineers. Is that sustainable?**
 Not as 300 staffed 24/7 rotations. The SRE book's 25% on-call rule with a primary and a secondary on week-long shifts needs at least 8 engineers per single-site rotation, so about 1,400 on-call-eligible engineers can staff roughly 175. The remaining rotations have to be business-hours schedules for lower-tier services or share a roster with a parent team. The other bound is load: no more than 2 incidents per 12-hour shift, because each takes about 6 hours of follow-up. At 50 pages a day the average rotation is far under that, so the risk is concentration: track the 28-day page rate per rotation and act on the few hot ones.

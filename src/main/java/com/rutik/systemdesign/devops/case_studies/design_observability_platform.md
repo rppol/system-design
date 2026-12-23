@@ -793,7 +793,9 @@ xychart-beta
 
 **5. Compactor fell behind → query path slowed for days.** The Mimir compactor (a singleton per tenant shard) was under-provisioned. Blocks accumulated un-compacted in S3; store-gateway queries had to open thousands of small blocks, pushing dashboard p99 from 1.2s to **9s for three days** until the compactor was scaled and split-and-merge enabled. Lesson: compactor lag (`cortex_compactor_last_successful_run_timestamp_seconds`) is a first-class alert.
 
-**6. Alertmanager dead-man's-switch never configured — 47 minutes undetected.** A misconfigured route silently sent a whole severity tier to a Slack channel nobody watched. A real DB outage went **47 minutes** before a human noticed via customer complaints, costing an estimated **~$140K** in failed transactions. Fix: a `Watchdog` heartbeat alert that *always* fires; an external system (Dead Man's Snitch) pages if the heartbeat stops — catching both broken routes and a dead Alertmanager.
+**6. Alertmanager dead-man's-switch never configured — 47 minutes undetected.** A misconfigured route silently sent a whole severity tier to a Slack channel nobody watched. A real DB outage went **47 minutes** before a human noticed via customer complaints, costing an estimated **~$140K** in failed transactions. Fix: a `Watchdog` heartbeat alert that *always* fires; an external system (Dead Man's Snitch) pages if the heartbeat stops, which catches a dead Alertmanager. The broken route needs its own check, because `Watchdog` has a route of its own: run `amtool config routes test` in CI for one sample alert per severity.
+
+<!-- clip silence-is-the-alarm -->
 
 ---
 
@@ -896,7 +898,7 @@ Recording rules plus per-tenant retention — and specifically *not* downsamplin
 Pull-at-the-node keeps service discovery local and gives free liveness detection (a missed scrape = target down). But central pull across 50 clusters and NAT/firewall boundaries doesn't scale and is a networking nightmare. So each cluster runs an agent that pulls locally then `remote_write`/OTLP-pushes to the central platform — push is the only model that cleanly crosses cluster and region boundaries. Federation was rejected because it's lossy and can't do long retention.
 
 **Q9. How do you monitor the monitoring system without circular dependency?**
-Run a small, separate "meta" Prometheus that watches the main platform — never let the platform be its own only monitor, or a platform outage blinds you to the platform outage. Add a Dead Man's Switch: an always-firing `Watchdog` alert; an external service (e.g., Dead Man's Snitch) pages if the heartbeat *stops* arriving, which catches a dead Alertmanager, a broken alert route, or a dead platform. Golden signals: discarded samples, ingester series-vs-limit ratio, query-frontend queue length, ingest-to-queryable lag.
+Run a small, separate "meta" Prometheus that watches the main platform — never let the platform be its own only monitor, or a platform outage blinds you to the platform outage. Add a Dead Man's Switch: an always-firing `Watchdog` alert; an external service (e.g., Dead Man's Snitch) pages if the heartbeat *stops* arriving, which catches a dead Alertmanager or a dead platform. Test the alert routes with `amtool config routes test` in CI, because the heartbeat uses only its own route. Golden signals: discarded samples, ingester series-vs-limit ratio, query-frontend queue length, ingest-to-queryable lag.
 
 **Q10. An ingester is CrashLoopBackOff-ing with WAL corruption. What do you do?**
 Do not attempt a live WAL repair. Because RF=3, the data exists on two other replicas — first confirm those two are healthy, then delete the corrupt ingester's PVC and let it rejoin empty; the ring re-replicates to restore RF=3. Then address the root cause: usually disk-full mid-fsync or a kill -9 during flush. Add `< 15% disk free` alerting and a long enough `terminationGracePeriodSeconds` so SIGTERM triggers a graceful flush before exit. Hardening details in `cross_cutting/kubernetes_production_hardening.md`.
@@ -908,4 +910,10 @@ Three buffers: the agent's `batch` + `memory_limiter` processors smooth at the e
 Likely an HA gossip split-brain: the Alertmanager replicas can't reach each other on the gossip port (9094), so they don't share the dedup/notification-log state and routing breaks — or, worse, a misconfigured route sent the severity tier to a dead channel. Diagnose with `alertmanager_cluster_members` and `alertmanager_cluster_failed_peers`. Fix the mesh connectivity (multi-cluster networking), run ≥3 replicas across AZs, and rely on the Watchdog dead-man's-switch so a silent failure pages externally rather than going undetected (the §9 47-minute / ~$140K war story).
 
 **Q13. What is the upgrade/rollout risk for stateful ingesters, and how do you mitigate it?**
-Ingesters hold in-memory series and an un-flushed WAL; a naive rolling restart can drop in-flight data or, worse, restart too many replicas at once and break RF=3 quorum. Mitigate with a PodDisruptionBudget (max 1 ingester down), anti-affinity across AZs, a graceful SIGTERM → flush-to-S3 → exit sequence with adequate `terminationGracePeriodSeconds`, and rolling one replica at a time while confirming the ring is healthy before proceeding. This is standard stateful-workload hardening — see `cross_cutting/kubernetes_production_hardening.md`.
+Ingesters hold in-memory series and an un-flushed WAL; a naive rolling restart can drop in-flight
+data or, worse, restart too many replicas at once and break RF=3 quorum. Mitigate with a
+PodDisruptionBudget for node drains (max 1 ingester down; a rolling update does not follow it),
+anti-affinity across AZs, a graceful SIGTERM → flush-to-S3 → exit sequence with adequate
+`terminationGracePeriodSeconds`, and rolling one replica at a time while confirming the ring is
+healthy before proceeding. This is standard stateful-workload hardening — see
+`cross_cutting/kubernetes_production_hardening.md`.

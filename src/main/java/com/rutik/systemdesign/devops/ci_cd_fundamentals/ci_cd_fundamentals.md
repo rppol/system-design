@@ -534,6 +534,8 @@ Caching (reuse dependencies and build layers), parallelism (run independent jobs
 **Short:** Ephemeral runners are fresh, isolated environments created per job and destroyed after, guaranteeing reproducibility and preventing cross-job contamination or secret leakage.
 Ephemeral runners are fresh, isolated execution environments (container/VM) created per job and destroyed after. They guarantee reproducibility (no leftover state from a previous build), prevent cross-job contamination and secret leakage, and scale horizontally. Persistent/static runners risk "works because of leftover state" bugs and are a security/cleanliness liability — used only for special hardware needs.
 
+<!-- clip secret-stays-on-the-reused-runner -->
+
 **Q: How should secrets be handled in CI/CD?**
 **Short:** Secrets belong in the platform's encrypted store, masked and scoped narrowly, with OIDC federation preferred so runners exchange a short-lived token instead of holding long-lived cloud keys.
 Store them in the platform's encrypted secret store (never in the repo or logs), mask them in output, and scope them to the minimum jobs. Best practice for cloud access is OIDC federation: the runner exchanges a short-lived identity token for a cloud role, so no long-lived cloud keys live in CI at all — eliminating the most commonly leaked secret. Rotate any secret that must be static.

@@ -57,7 +57,7 @@ flowchart LR
 
 The inner loop decides *how many pods*. The outer loop decides *how much hardware*. The reclaim loop is the one everyone forgets, and it is where the cost savings actually come from. A platform that only scales up is a cost generator; a platform that scales down aggressively but ignores PodDisruptionBudgets is an outage generator. The job is to do both safely.
 
-**Why this system exists.** We run 4000 microservices on Kubernetes. Traffic is bursty — a marketing push or a regional morning peak can drive 10x in 60 seconds. If every team statically provisions for peak, the fleet sits at ~30% average utilization and we pay for 3x the hardware we use. A central autoscaling platform lets teams declare *intent* (latency target, queue depth target, min/max replicas) and lets the platform translate that into the cheapest correct capacity — spot where safe, on-demand where not, scaled to zero when idle.
+**Why this system exists.** We run 4000 microservices on Kubernetes. Traffic is bursty — a marketing push or a regional morning peak can drive 10x in 60 seconds. If every team statically provisions for peak, the fleet sits at ~53% average utilization and we pay for about 1.8x the nodes that an elastic fleet needs (§2). A central autoscaling platform lets teams declare *intent* (latency target, queue depth target, min/max replicas) and lets the platform translate that into the cheapest correct capacity — spot where safe, on-demand where not, scaled to zero when idle.
 
 See also: [capacity_and_quota_management](../capacity_and_quota_management/capacity_and_quota_management.md) for ResourceQuota, PriorityClass, headroom math and cloud service quotas.
 
@@ -83,7 +83,7 @@ See also: [capacity_and_quota_management](../capacity_and_quota_management/capac
 | Reaction to 10x traffic spike | New capacity serving within **90 seconds** (p95) |
 | HPA decision latency | Default sync loop **15s**; custom-metric path **<30s** end-to-end |
 | Node provision latency | **<60s** p95 (Karpenter), vs 3–5 min legacy Cluster Autoscaler |
-| Average node utilization | **>65%** CPU requests committed (vs ~30% static) |
+| Average node utilization | **>65%** CPU requests committed (vs ~53% static) |
 | Cloud spend reduction | **>=40%** vs static peak-provisioning baseline |
 | Spot interruption handling | Drain + reschedule within the **120s** AWS spot warning window |
 | Scale-down safety | **Zero** PDB violations; no `minAvailable` breach |
@@ -121,37 +121,39 @@ Baseline nodes = 24,000 / 29 = 828 nodes
 Peak nodes     = 72,000 / 29 = 2483 nodes
 ```
 
-At **65% utilization target**, add headroom: peak ≈ 2483 / 0.65 ≈ **3820 nodes** if we hold 35% slack, but consolidation lets us run hot during steady state and burst slack only during spikes, so steady-state peak settles near **2600 nodes**.
+At **65% utilization target**, add headroom: peak ≈ 2483 / 0.65 ≈ **3820 nodes** if we hold 35% slack, but consolidation lets us run hot during steady state and burst slack only during spikes, so steady-state peak settles near **2600 nodes**. Off peak, the same 95% packing gives 828 / 0.95 ≈ **870 nodes**. With 8 peak hours a day the average is (8 × 2600 + 16 × 870) / 24 ≈ **1,447 nodes**. A static fleet keeps all 2,600 nodes for an average need of (8 × 2483 + 16 × 828) / 24 ≈ 1,380 nodes, which is ~53% utilization.
 
 These numbers assume average requests are *accurate* — the single biggest sensitivity. If the fleet over-requests CPU by 28% (a typical pre-VPA state), every node count above inflates by ~24% and the cost math gets that much worse. This is why VPA right-sizing (§4.5) is a prerequisite for the savings, not an optional extra: the autoscalers are only as efficient as the requests they reason about.
 
 ### Scaling throughput
 
 - HPA sync period: **15s default**. Each loop can change replicas for all HPAs it watches. With `--horizontal-pod-autoscaler-sync-period=15s` and ~4000 HPAs, the controller comfortably evaluates all within one loop on a tuned control plane.
-- 10x spike on the affected services (never the whole fleet at once): 24,000 -> ~72,000 pods fleet-wide, the peak figure above. HPA computes desired in one sync (15s). Scheduler emits pending pods immediately. **Karpenter provisions a 2xlarge in ~40s**; CAS would take **3–5 min** (ASG warm-up + scale-up + node-not-ready). Karpenter is the difference between hitting and missing the 90s SLO.
-- Pods scheduled/min during burst: a single Karpenter `NodePool` can launch hundreds of nodes in parallel; binding ~29 pods/node × 200 nodes/min = **~5,800 pods/min** of new capacity.
+- 10x spike on the affected services (never the whole fleet at once): 26 services × 6 replicas go from 156 to 1,560 pods, so **~1,400 new pods on 49 nodes**. HPA computes desired in one sync (15s). Scheduler emits pending pods immediately. **Karpenter provisions a 2xlarge in ~40s**; CAS would take **3–5 min** (ASG warm-up + scale-up + node-not-ready). Karpenter is the difference between hitting and missing the 90s SLO.
+- Pods scheduled/min during burst: a single Karpenter `NodePool` can launch hundreds of nodes in parallel; binding ~29 pods/node × 200 nodes/min = **~5,800 pods/min** of new capacity. The 49 nodes of a spike are one batch. The daily climb from 24,000 to 72,000 pods needs more than 8 minutes at that rate, so it is a job for pre-warming (§4.6), not for the 90s path.
 
 ### Cost math
 
-| Item | On-demand | Spot (~) |
-|------|-----------|----------|
-| m6i.2xlarge / node-hr | **$0.384** | **$0.1152** (~70% off) |
-| 2600 nodes, all on-demand, 730 hr/mo | 2600 × 0.384 × 730 = **$728,832/mo** | — |
-| Static peak-provision (3× = 7800 nodes on-demand) | 7800 × 0.384 × 730 = **$2,186,496/mo** | — |
+Prices are for Linux in us-east-1 on 2026-12-23. The Spot price is an example at 70% off; Spot prices change all the time.
 
-**Autoscaling savings vs static:** $2,186,496 -> $728,832 = **$1,457,664/mo saved (~67%)** just from elastic sizing.
+| Item | On-demand | Spot (example) |
+|------|-----------|----------|
+| m6i.2xlarge / node-hr | **$0.384** | **$0.1152** (example, 70% off) |
+| Static peak-provision, 2600 nodes all day, 730 hr/mo | 2600 × 0.384 × 730 = **$728,832/mo** | n/a |
+| Elastic, 1,447 nodes on average | 1447 × 0.384 × 730 = **$405,623/mo** | n/a |
+
+**Autoscaling savings vs static:** $728,832 -> $405,623 = **$323,209/mo saved (~44%)** just from elastic sizing.
 
 **Spot mix savings:** put 70% of capacity (interruption-tolerant) on spot:
 
 ```
-On-demand portion:  780 nodes × 0.384 × 730 = $218,650
-Spot portion:      1820 nodes × 0.1152 × 730 = $153,055
-Total mixed:                                   $371,705/mo
+On-demand portion:  434 nodes × 0.384 × 730 = $121,659
+Spot portion:      1013 nodes × 0.1152 × 730 = $85,189
+Total mixed:                                   $206,848/mo
 ```
 
-vs $728,832 all-on-demand -> **additional $357,127/mo (49%) saved** from spot.
+vs $405,623 all-on-demand -> **additional $198,775/mo (49%) saved** from spot. With the 54% that the Spot Instance Advisor shows for m6i.2xlarge in us-east-1 on 2026-12-23, the mix saves 38% and not 49%, so check the discount of your own types.
 
-**Spot interruption rate** ~**5%/month** — the trailing-month reclaim frequency AWS's Spot Instance Advisor publishes for the m6i family in us-east-1 -> expect ~91 spot nodes reclaimed/month at 1820 spot nodes; each must drain within the **120s** warning window. Combined elastic + spot beats the static baseline by **~83%**, comfortably clearing the 40% NFR.
+**Spot interruption rate**: this page plans with **5%/month**, an example value. AWS's Spot Instance Advisor publishes the frequency of the last month as a band for each type and region (15-20% for m6i.2xlarge in us-east-1 on 2026-12-23), so use the band of your own types. At 5%, expect ~51 spot nodes reclaimed/month at 1,013 spot nodes; each must drain within the **120s** warning window. Combined elastic + spot beats the static baseline by **~72%** ($206,848 against $728,832), which clears the 40% NFR.
 
 ### Scale-to-zero contribution
 
@@ -167,7 +169,7 @@ Modest in raw dollars but it also removes 1,100 idle pods from the scheduler's a
 
 ### Control-plane load
 
-4000 HPAs polling every 15s = **267 metric reads/sec** from the metrics API. prometheus-adapter must serve these without becoming the bottleneck — at p99 < 200ms per query, a single adapter replica holding ~5 queries in flight sustains 5 / 0.2s = **25 queries/sec**, so 267 reads/sec needs ceil(267 / 25) = 11 replicas and we run **12 adapter replicas** behind the aggregation layer for headroom. Karpenter watches all Pending pods via a single informer; at peak burst the pending queue can reach **~48,000 pods** (the 24k->72k jump), which Karpenter batches into provisioning decisions in **<5s** of solve time per batch.
+4000 HPAs polling every 15s = **267 metric reads/sec** from the metrics API. prometheus-adapter must serve these without becoming the bottleneck — at p99 < 200ms per query, a single adapter replica holding ~5 queries in flight sustains 5 / 0.2s = **25 queries/sec**, so 267 reads/sec needs ceil(267 / 25) = 11 replicas and we run **12 adapter replicas** behind the aggregation layer for headroom. Karpenter watches all Pending pods via a single informer; in a 10x spike the pending queue reaches **~1,400 pods**, which Karpenter batches into provisioning decisions in **<5s** of solve time per batch.
 
 ---
 
@@ -268,11 +270,11 @@ sequenceDiagram
     T->>P: t=0s 10x spike (RPS 50 to 500)
     Note over P: t=2s scrape captures the increase
     P->>H: updated metric
-    H->>H: t=15s desired = ceil(cur × 500/50)<br/>per spiking service, fleet 24,000 to 72,000
-    H->>S: patch replicas (~48,000 new pods)
-    S->>S: t=16s binds what fits,<br/>~46,000 pods Pending
+    H->>H: t=15s desired = ceil(cur × 500/50)<br/>26 spiking services, 156 to 1,560 pods
+    H->>S: patch replicas (~1,400 new pods)
+    S->>S: t=16s binds what fits,<br/>~1,350 pods Pending
     S->>K: pending pods, no capacity
-    K->>K: t=18s batch-solve needs ~1,600 nodes
+    K->>K: t=18s batch-solve needs ~47 nodes
     K->>E: t=20s RunInstances (parallel)
     E-->>K: t=58s nodes Ready (~40s provision)
     K-->>S: nodes joined, pods bind
@@ -282,6 +284,8 @@ sequenceDiagram
 ```
 
 The tall pole is unambiguous: **steps t=20->58s (node provision) consume ~40 of the 90 seconds.** This is exactly why Karpenter (40s) beats Cluster Autoscaler (3–5 min) for the SLO, and why a warm-pool of pause-pods can shave the tail to near-zero for the most spike-prone services.
+
+<!-- clip pods-in-seconds-nodes-in-forty -->
 
 ### Multi-cluster topology
 
@@ -376,7 +380,7 @@ spec:
     scaleUp:
       stabilizationWindowSeconds: 0            # react instantly on spikes
       policies:
-        - { type: Percent, value: 100, periodSeconds: 15 }   # at most 2x/15s
+        - { type: Percent, value: 900, periodSeconds: 15 }   # at most 10x/15s, so a 10x spike is one step
         - { type: Pods,    value: 20,  periodSeconds: 15 }
       selectPolicy: Max
     scaleDown:
@@ -394,11 +398,11 @@ metrics:
   - type: Resource
     resource: { name: cpu, target: { type: Utilization, averageUtilization: 50 } }
 behavior:
-  scaleUp:   { stabilizationWindowSeconds: 0 }
+  scaleUp:   { stabilizationWindowSeconds: 0, policies: [{ type: Percent, value: 900, periodSeconds: 15 }] }
   scaleDown: { stabilizationWindowSeconds: 0 }   # <-- BUG: shrinks the instant CPU dips
 ```
 
-CPU oscillated around 50% as each scale-up immediately dropped per-pod load below target, triggering an instant scale-down, which spiked load again. The Deployment flapped **8–24 replicas every ~30s for 6 hours**, churning pods, evicting from nodes, and triggering Karpenter to launch and kill nodes repeatedly — **$4,100 of wasted node-hours in one night** plus elevated p99 from constant cold starts.
+The calls came in short waves. A wave put 8 replicas at 150% CPU, so the HPA asked for 8 × 150 / 50 = 24. In the gap after it 24 replicas ran at 16%, so the HPA went back to 8 at once, and the next wave hit 8 replicas again. The Deployment flapped **8–24 replicas every ~30s for 6 hours**, which is **about 720 swings in one night**. Each swing started pods that had to warm up again, so p99 stayed high, and Karpenter launched and removed nodes for them.
 
 **Fix.** Add a scale-down stabilization window (HPA keeps the *max* recommendation over the window) and rate-limit shrink:
 
@@ -406,13 +410,15 @@ CPU oscillated around 50% as each scale-up immediately dropped per-pod load belo
 behavior:
   scaleUp:
     stabilizationWindowSeconds: 0
-    policies: [{ type: Percent, value: 100, periodSeconds: 15 }]
+    policies: [{ type: Percent, value: 900, periodSeconds: 15 }]
   scaleDown:
     stabilizationWindowSeconds: 300        # FIX: 5-min cool-down, react up fast / down slow
     policies: [{ type: Percent, value: 10, periodSeconds: 60 }]
 ```
 
 Asymmetric behavior — **fast up, slow down** — is the single most important HPA tuning rule. Flapping stopped; replicas settled and node churn went to zero.
+
+<!-- clip window-keeps-the-highest-count -->
 
 ---
 
@@ -423,8 +429,8 @@ stateDiagram-v2
     state "Zero<br/>0 pods, no cost" as Zero
     [*] --> Zero
     Zero --> Active: lag above activationLagThreshold<br/>(10 msgs)
-    Active --> Idle: lag drains to 0
-    Idle --> Active: new lag arrives
+    Active --> Idle: lag at or below 10
+    Idle --> Active: lag above 10 again
     Idle --> Zero: idle exceeds cooldownPeriod (300s)
     note right of Active: desiredReplicas = ceil(lag/500)<br/>capped at maxReplicaCount (50)
 ```
@@ -440,8 +446,8 @@ spec:
   scaleTargetRef: { name: order-events-consumer }
   minReplicaCount: 0           # scale to zero when idle
   maxReplicaCount: 50
-  cooldownPeriod: 300          # wait 5 min of no events before scaling to 0
-  pollingInterval: 15
+  cooldownPeriod: 300          # wait 5 min after the last active poll before scaling to 0
+  pollingInterval: 5           # default is 30
   advanced:
     horizontalPodAutoscalerConfig:
       behavior:
@@ -456,35 +462,36 @@ spec:
         activationLagThreshold: "10"   # wake from 0 only when lag > 10
 ```
 
-`activationLagThreshold` separates the *0->1* activation decision from the *1->N* scaling decision, preventing flapping at the zero boundary. KEDA creates a managed HPA for the 1..N range and handles 0..1 itself. The cold-start cost is the pod start + first poll: with a pre-pulled image and `pollingInterval: 15`, first message is processed in **<10s**, meeting the NFR. For latency-critical zero-to-one, KEDA's HTTP add-on holds the request at a proxy while the first pod starts.
+`activationLagThreshold` separates the *0->1* activation decision from the *1->N* scaling decision, preventing flapping at the zero boundary. KEDA creates a managed HPA for the 1..N range and handles 0..1 itself. The cold-start cost is the pod start + first poll: with a pre-pulled image that starts in ~4s and `pollingInterval: 5`, a backlog above the threshold is served in **<10s**, meeting the NFR. The price of the threshold is that up to 10 messages wait at zero until more arrive, so leave it at 0 when a single message is urgent. For latency-critical zero-to-one, KEDA's HTTP add-on holds the request at a proxy while the first pod starts.
 
 #### BROKEN -> FIX: scale-to-zero flapping at the boundary
 
-**Broken.** A worker set `minReplicaCount: 0` but omitted `activationLagThreshold` and used a short cooldown:
+**Broken.** A worker set `minReplicaCount: 0` but omitted `activationLagThreshold` and `pollingInterval`, and used a short cooldown:
 
 ```yaml
 minReplicaCount: 0
 cooldownPeriod: 30           # BUG: 30s, and no activationLagThreshold
 triggers:
   - type: kafka
-    metadata: { lagThreshold: "500" }   # activationLagThreshold defaults to 0 -> any lag wakes it
+    metadata: { lagThreshold: "500" }   # activationLagThreshold and pollingInterval (30s) at their defaults
 ```
 
-A trickle of 5–15 messages/min arrived all day. Each message pushed lag above the activation default of 0, KEDA scaled 0->1, the pod drained the handful of messages in 4s, lag hit 0, and 30s later it scaled back to 0 — then the next message arrived and repeated. The worker **cold-started ~340 times/hour**, each pull-and-start costing ~6s of latency on those messages and churning the scheduler. Downstream consumers saw p99 message-processing latency of **8.2s** instead of the expected sub-second.
+A trickle of 5–15 messages/min arrived all day. Each message pushed lag above the activation default of 0, KEDA scaled 0->1, the pod drained the handful of messages in 4s, lag hit 0, and 30s later it scaled back to 0. Then the next message arrived and the cycle repeated. One cycle is a poll wait plus ~6s of start plus the 30s cooldown, so the worker **cold-started ~60 times/hour** and churned the scheduler. A message that arrived at zero waited up to 30s for the poll and ~6s for the start, so p99 message-processing latency was **~35s** instead of the expected sub-second.
 
-**Fix.** Set `activationLagThreshold` low (wake on real backlog, not a single message) and lengthen the cooldown so a steady trickle keeps one warm replica:
+**Fix.** Lengthen the cooldown so a steady trickle keeps one warm replica, and keep the activation threshold at 0, because a poll that sees a lag at or below the threshold counts as idle:
 
 ```yaml
 minReplicaCount: 0
-cooldownPeriod: 300            # FIX: stay warm 5 min after last work
+cooldownPeriod: 300            # FIX: stay warm 5 min after the last active poll
+pollingInterval: 5             # FIX: sees the short bursts of lag, wakes sooner
 triggers:
   - type: kafka
     metadata:
       lagThreshold: "500"
-      activationLagThreshold: "50"   # FIX: only wake from 0 when lag > 50
+      activationLagThreshold: "0"    # any lag counts as work; 50 would let the cooldown run out
 ```
 
-Now a low-but-steady trickle keeps a single replica warm (cooldown never elapses), and the service only returns to zero during genuinely idle stretches. Cold starts dropped from ~340/hr to ~3/hr and p99 returned to sub-second.
+Now a low-but-steady trickle keeps a single replica warm, because some poll in each 5 minutes sees lag and starts the cooldown again. The service returns to zero only in real idle stretches. Cold starts dropped from ~60/hr to one per idle stretch and p99 returned to sub-second. When the trickle never stops, `minReplicaCount: 1` says the same thing in one line.
 
 ---
 
@@ -500,7 +507,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    pend(["Pending pods<br/>4 vCPU, spot, us-east-1a"]) --> solve{"cheapest fit<br/>covering constraints"}
+    pend(["Pending pods<br/>3 vCPU, spot, us-east-1a"]) --> solve{"cheapest fit<br/>covering constraints"}
     solve -.-> c1["c6i.xlarge<br/>$0.17/hr on-demand"]
     solve -.-> c2["m6i.xlarge<br/>$0.192/hr on-demand"]
     solve -.-> c3["r6i.xlarge<br/>$0.252/hr on-demand"]
@@ -516,7 +523,7 @@ flowchart LR
     class done base
 ```
 
-Karpenter does not use node groups — it looks at pending pods and provisions *right-sized* instances directly, choosing across a wide instance family for the cheapest fit.
+Karpenter does not use node groups — it looks at pending pods and provisions *right-sized* instances directly, choosing across a wide instance family for the cheapest fit. The Spot price in the diagram is an example at the 70% discount of §2.
 
 ```yaml
 apiVersion: karpenter.sh/v1
@@ -544,18 +551,20 @@ Consolidation is where cost savings land: Karpenter continuously asks "can these
 
 #### BROKEN -> FIX: consolidation into an outage
 
-**Broken.** A `disruption` config with no budget and a workload whose PDB was *missing*:
+**Broken.** A `disruption` config that raised the budget from Karpenter's default of 10% to 100%, and a workload whose PDB was *missing*:
 
 ```yaml
 disruption:
   consolidationPolicy: WhenEmptyOrUnderutilized
-  consolidateAfter: 0s          # BUG: immediate, no budget
+  consolidateAfter: 0s          # BUG: immediate
+  budgets:
+    - nodes: "100%"             # BUG: every node may go at once (10% when no budget is set)
 # ...and the payments Deployment had NO PodDisruptionBudget
 ```
 
 Karpenter saw 40 underutilized nodes after a traffic dip and consolidated **all of them in ~2 minutes**. With no PDB, all 6 payments replicas were evicted simultaneously while their replacements were still pulling images — **payments hard-down for 3 minutes 40 seconds, ~31,000 failed checkout requests, ~$58,000 in lost GMV**.
 
-**Fix.** (a) require a PDB on every workload via policy, (b) set a disruption budget:
+**Fix.** (a) require a PDB on every workload via policy, (b) set the disruption budget back to 10%:
 
 ```yaml
 apiVersion: policy/v1
@@ -576,6 +585,8 @@ disruption:
 
 Karpenter now honors the PDB during drain (it will *not* evict if doing so breaches `minAvailable`) and disrupts at most 10% of nodes at a time, with a hard freeze during the daily peak window.
 
+<!-- clip drain-takes-the-last-replica -->
+
 ---
 
 ### 4.4 PDB-Aware Scale-Down & Spot Reclaim
@@ -590,11 +601,11 @@ sequenceDiagram
     AWS->>K: t=0 spot interruption notice (SQS)
     K->>N: cordon + taint
     K->>Pod: t=0..115s evict (respect PDB minAvailable)
-    Pod->>Pod: new pod Ready before old terminates
+    Pod->>Pod: old pod stops, its controller starts<br/>a new pod on another node
     K-->>AWS: t=120s EC2 reclaims instance
 ```
 
-Spot nodes get a **120s** warning. The drain must respect PDBs *and* finish inside 120s. The Go control logic that ties it together:
+Spot nodes get a **120s** warning. An eviction removes the old pod first and the ReplicaSet makes its replacement after that, so capacity dips by one pod until the new one is Ready; the PDB decides how many such dips may overlap. The drain must respect PDBs *and* finish inside 120s. The Go control logic that ties it together:
 
 ```go
 // Simplified PDB-aware eviction loop run on node drain / spot reclaim.
@@ -726,7 +737,7 @@ spec:
         threshold: "50"
 ```
 
-KEDA takes the **max** of all triggers, so the cron sets a pre-warm floor while the Prometheus trigger still handles unexpected magnitude. The cost of pre-warming wrong is bounded: ~114 extra pods for ~6 minutes before the peak ramps is 28.5 vCPU = 4 extra nodes for 0.1 h = **~$0.15/day/service** of idle compute at the on-demand rate — a rounding error against the latency and node-provision savings. The rule: predictive *raises the floor*, reactive *owns the ceiling*; never let prediction be the only signal, or a novel Black-Friday-scale spike that the forecast didn't see will under-provision.
+KEDA takes the **max** of all triggers, so the cron sets a pre-warm floor while the Prometheus trigger still handles unexpected magnitude. The cost of pre-warming wrong is bounded: ~114 extra pods are 28.5 vCPU = 4 extra nodes. On a normal day they idle for the ~6 minutes before the ramp, **~$0.15/day/service** at the on-demand rate. On a day when the peak does not come the floor stays until 10:30, so 4 nodes idle for 1.6 h, **~$2.50**. Both are small against the latency they save. The rule: predictive *raises the floor*, reactive *owns the ceiling*; never let prediction be the only signal, or a novel Black-Friday-scale spike that the forecast didn't see will under-provision.
 
 ---
 
@@ -744,7 +755,7 @@ Every decision below trades cost against safety or simplicity. The unifying prin
 
 ### 5.3 Spot vs On-Demand Mix
 
-**Decision:** 70% spot for stateless/interruption-tolerant, 30% on-demand for stateful/critical, with on-demand fallback when spot capacity is unavailable. **Alternatives:** 100% on-demand (safe, +$357k/mo); 100% spot (cheap, risky). **Rationale:** spot is ~70% cheaper but carries a ~5%/month reclaim frequency and can be pulled in correlated waves; pinning critical workloads to on-demand bounds blast radius. **Consequences:** must run a robust interruption handler and over-provision spot diversity (many instance types) to avoid correlated reclaim.
+**Decision:** 70% spot for stateless/interruption-tolerant, 30% on-demand for stateful/critical, with on-demand fallback when spot capacity is unavailable. **Alternatives:** 100% on-demand (safe, +$199k/mo); 100% spot (cheap, risky). **Rationale:** spot is 70% cheaper in the example prices of §2, but AWS can reclaim it (5% of the nodes a month in this plan) and it can be pulled in correlated waves; pinning critical workloads to on-demand bounds blast radius. **Consequences:** must run a robust interruption handler and over-provision spot diversity (many instance types) to avoid correlated reclaim.
 
 ### 5.4 Reactive vs Predictive Scaling
 
@@ -800,7 +811,7 @@ The throughline across all five: at scale, **pod-level scaling is solved and che
 | Tool | Scope | Scale-to-zero | Provision speed | Cost lever | Best for |
 |------|-------|---------------|-----------------|-----------|----------|
 | **HPA** | Pods 1..N | No | 15s loop | Replica right-fit | Sync HTTP/gRPC on CPU/RPS |
-| **KEDA** | Pods 0..N | **Yes** | 15s poll | Idle elimination | Kafka/SQS/cron, async workers |
+| **KEDA** | Pods 0..N | **Yes** | 30s poll by default | Idle elimination | Kafka/SQS/cron, async workers |
 | **VPA** | Pod requests | No | Offline | Accurate requests -> packing | Right-sizing, batch jobs |
 | **Karpenter** | Nodes | n/a | **~40s** | Instance choice + consolidation | AWS/Azure cost-optimal nodes |
 | **Cluster Autoscaler** | Nodes | n/a | 3–5 min | Node count | Multi-cloud / node-group shops |
@@ -842,9 +853,17 @@ deny contains msg if {
   not has_pdb(input)
   msg := "workload must declare a PodDisruptionBudget"
 }
+
+deny contains msg if {
+  input.kind == "Deployment"
+  min := pdb_for(input).spec.minAvailable
+  is_number(min)
+  min >= input.spec.replicas
+  msg := "PDB minAvailable must leave at least one replica evictable"
+}
 ```
 
-As a decision pipeline, the same three checks read like this:
+As a decision pipeline, the first three checks read like this:
 
 ```mermaid
 flowchart LR
@@ -870,7 +889,7 @@ flowchart LR
     class merge train
 ```
 
-The gate enforces: scale-down stabilization >= 60s, a cost-ceiling annotation for high `maxReplicas`, and a mandatory PDB for any consolidatable workload. This is the same class of guardrail described in [`cross_cutting/kubernetes_production_hardening.md`](cross_cutting/kubernetes_production_hardening.md).
+The gate enforces: scale-down stabilization >= 60s, a cost-ceiling annotation for high `maxReplicas`, a mandatory PDB for any consolidatable workload, and a `minAvailable` below the replica count. This is the same class of guardrail described in [`cross_cutting/kubernetes_production_hardening.md`](cross_cutting/kubernetes_production_hardening.md).
 
 ### (b) Observability for scaling decisions
 
@@ -945,9 +964,9 @@ A pattern runs through all seven incidents below: the autoscaler did exactly wha
 
 **1. The missing PDB outage ($58k).** As in §4.3 — Karpenter consolidated 40 nodes with no PDB on payments, evicting all replicas at once. Root cause: a Deployment templated by an older Helm chart that predated the PDB-required policy, so it slipped through. Detection was a synthetic checkout probe failing, not the autoscaler — there was no alert on "node-disruption-evicting-all-replicas-of-a-service." **3m40s downtime, ~31,000 failed checkouts, ~$58,000 lost GMV.** Fix: mandatory PDB policy gate on every Deployment + Karpenter disruption budget, plus an alert when a service drops below its PDB `minAvailable`. See [`cross_cutting/kubernetes_production_hardening.md`](cross_cutting/kubernetes_production_hardening.md).
 
-**2. HPA thrash burning node-hours ($4.1k/night).** Zero scale-down stabilization caused 8<->24 replica flapping every ~30s for 6 hours, churning nodes up and down. Root cause: the metric was raw CPU utilization at a 50% target with no cool-down, so each scale-up dropped per-pod CPU below target and triggered an immediate scale-down. The pod churn also blew the image-pull cache, adding ~8s of cold start per cycle. **$4,100 wasted in one night** plus elevated p99 from cold starts. Fix: asymmetric behavior (instant up, 300s scale-down window, 10%/min shrink cap) and switch the metric to per-pod RPS.
+**2. HPA thrash (about 720 swings in one night).** Zero scale-down stabilization caused 8<->24 replica flapping every ~30s for 6 hours, churning nodes up and down. Root cause: the metric was raw CPU utilization at a 50% target with no cool-down, so each quiet gap between two waves triggered an immediate scale-down and the next wave found too few pods. The pod churn also blew the image-pull cache, adding ~8s of cold start per cycle. **p99 stayed high all night** from the cold starts. Fix: asymmetric behavior (instant up, 300s scale-down window, 10%/min shrink cap) and switch the metric to per-pod RPS.
 
-**3. Stuck Kafka exporter -> runaway KEDA ($23k).** A consumer-lag exporter crashed mid-poll and reported a stale max-int lag; KEDA scaled the consumer to `maxReplicaCount: 200` and held there overnight, dragging Karpenter to add ~70 nodes. Root cause: no upper sanity bound on the lag metric and a `maxReplicaCount` set far above any real need "to be safe." The alert that should have caught it — `desired == max` sustained — did not exist. **~$23,000 of idle compute over a weekend** before a Monday cost review caught it. Fix: clamp the lag metric to a plausible ceiling, right-size `maxReplicaCount` to 2x p99 demand, a hard NodePool `limits.cpu`, and an alert on `desired_replicas == maxReplicas` for > 10 min.
+**3. Stuck Kafka exporter -> runaway KEDA (70 idle nodes for a weekend).** A consumer-lag exporter crashed mid-poll and reported a stale max-int lag; KEDA scaled the consumer to `maxReplicaCount: 2000` and held there all weekend, dragging Karpenter to add ~70 nodes. Root cause: no upper sanity bound on the lag metric and a `maxReplicaCount` set far above any real need "to be safe." The alert that should have caught it — `desired == max` sustained — did not exist. **About $1,300 of idle compute** (70 nodes × $0.384 × 48 h) before a Monday cost review caught it. Fix: clamp the lag metric to a plausible ceiling, right-size `maxReplicaCount` to 2x p99 demand, a hard NodePool `limits.cpu`, and an alert on `desired_replicas == maxReplicas` for > 10 min.
 
 **4. Spot AZ correlation (11 min degraded).** A NodePool pinned to a single instance type (`m6i.2xlarge`) in two AZs lost ~180 nodes in 4 minutes during an AWS spot reclaim wave. Root cause: insufficient instance-type diversity meant the reclaim hit a large correlated slice, and on-demand fallback could not place the displaced pods fast enough during the surge. **11 minutes of degraded latency (p99 +340ms), ~9,000 requests slow.** Fix: diversify each NodePool to >=8 instance types across 3 AZs and keep a 5% on-demand warm pool so fallback placement is instant.
 
@@ -1003,7 +1022,7 @@ effectiveNodes = ceil( nodesNeeded / targetUtilization )             # add headr
 ```
 onDemandNodes = ceil( criticalPodCPU / nodeAllocatableCPU )          # critical pods never on spot
 spotNodes     = totalNodes − onDemandNodes
-expectedReclaims/month = spotNodes × spotInterruptionRate(0.05)
+expectedReclaims/month = spotNodes × spotInterruptionRate   # 0.05 in this plan, an example
 ```
 
 ### Worked example
@@ -1019,7 +1038,7 @@ Binding = CPU = 822 nodes (raw, at 100% packing)
 At 65% target util:  effectiveNodes = ceil(822 / 0.65) = 1265 nodes
 ```
 
-Cost at the 70/30 spot mix:
+Cost at the 70/30 spot mix, with the example Spot price of §2:
 
 ```
 On-demand 30% = 380 nodes × $0.384 × 730 = $106,522/mo
@@ -1027,30 +1046,32 @@ Spot      70% = 885 nodes × $0.1152 × 730 = $74,425/mo
 Total                                       $180,947/mo
 ```
 
-vs all-on-demand at this tier (1265 × $0.384 × 730 = **$354,605/mo**) -> **$173,658/mo (49%) saved** from the spot mix, on top of the elasticity savings from not static-provisioning for peak. Expected spot reclaims: 885 × 0.05 = **~44 nodes/month**, each drained PDB-safely inside 120s.
+vs all-on-demand at this tier (1265 × $0.384 × 730 = **$354,605/mo**) -> **$173,658/mo (49%) saved** from the spot mix, on top of the elasticity savings from not static-provisioning for peak. Expected spot reclaims at the example rate: 885 × 0.05 = **~44 nodes/month**, each drained PDB-safely inside 120s.
 
 ### Burst buffer (overprovisioning) sizing
 
 The 40s node-provision tail means a 10x spike that needs ~1,400 new pods would wait 40s for hardware even with Karpenter. To hide it, run a pool of **low-priority pause pods** (Kubernetes `priorityClass` = -1) that reserve capacity and are evicted instantly when real pods need the room:
 
 ```
-Spike magnitude to absorb instantly = 10x baseline burst = ~600 pods
-Buffer nodes = ceil(600 / 29 pods-per-node) = 21 nodes
-Buffer cost  = 21 × $0.384 (on-demand, for instant availability) × 730 = $5,886/mo
+Spike magnitude to absorb instantly = 10x burst of 26 services = ~1,400 pods
+Buffer nodes = ceil(1400 / 29 pods-per-node) = 49 nodes
+Buffer cost  = 49 × $0.384 (on-demand, for instant availability) × 730 = $13,736/mo
 ```
 
-For the full 2,600-node fleet a **5% warm-pool = 130 nodes** of pre-provisioned on-demand capacity costs ~$36.4k/mo but eliminates the cold-start cliff for the 10x spike. The tradeoff is explicit: $36.4k/mo of always-warm capacity buys you a sub-second response to bursts instead of a 40s tail. Tune the buffer to the burst magnitude you actually see, not the worst case imaginable.
+<!-- clip placeholder-gives-way-then-refills -->
+
+For the full 2,600-node fleet a **5% warm-pool = 130 nodes** of pre-provisioned on-demand capacity costs ~$36.4k/mo and holds ~3,770 pods, enough for two such spikes at once. It does not hold the daily climb of 48,000 pods, which pre-warming handles (§4.6). The tradeoff is explicit: $36.4k/mo of always-warm capacity buys you a sub-second response to bursts instead of a 40s tail. Tune the buffer to the burst magnitude you actually see, not the worst case imaginable.
 
 ### Disruption-budget math during node recycling
 
-Weekly node recycling (`expireAfter: 168h`) for patching must not breach any PDB. With a 10% node disruption budget on a 2,600-node fleet:
+Node recycling for patching must not breach any PDB. A CVE patch is a new AMI in the `EC2NodeClass`: Karpenter marks the old nodes as drifted and replaces them inside the disruption budget. With a 10% budget on a 2,600-node fleet:
 
 ```
 Concurrent disruptable nodes = 10% × 2600 = 260 nodes
 Time to recycle whole fleet  = (2600 / 260) × (drain+provision ~5 min) = 50 min
 ```
 
-So a full fleet recycle for a CVE patch completes in **~50 minutes** without ever violating a PDB, provided every workload's PDB `minAvailable` leaves at least one replica evictable. A common trap: a 2-replica Deployment with `minAvailable: 2` is **un-disruptable** and will stall recycling forever — the policy gate rejects `minAvailable >= replicas`.
+So a full fleet recycle for a CVE patch completes in **~50 minutes** without ever violating a PDB, provided every workload's PDB `minAvailable` leaves at least one replica evictable. `expireAfter: 168h` is different: Karpenter starts to drain a node when its own age passes 168 hours and the disruption budget does not limit that, so nodes that were born together also expire together, and only the PDBs slow the drain. A common trap: a 2-replica Deployment with `minAvailable: 2` is **un-disruptable** and will stall recycling forever unless the NodePool sets `terminationGracePeriod`. The policy gate rejects `minAvailable >= replicas`.
 
 See [`cross_cutting/kubernetes_production_hardening.md`](cross_cutting/kubernetes_production_hardening.md) for warm-pool and overprovisioning (pause-pod) patterns, and [`../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md`](../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md) for spot strategy and RI/Savings-Plan layering.
 
@@ -1092,7 +1113,7 @@ Reactive (HPA/KEDA) is self-correcting and handles novel spikes, but it always p
 Per-tenant and per-NodePool hard limits: `maxReplicas` on every HPA, `limits.cpu` on every NodePool, disruption budgets, and a policy gate in CI that rejects configs violating these. The autoscaler control plane itself is run at 99.95% but is designed so that if it dies, workloads keep running at their current scale — autoscaling failure must degrade to "no scaling," never to "mass eviction."
 
 **Q: What's the difference between cluster utilization and cost efficiency?**
-Utilization measures how packed your nodes are; cost efficiency measures whether you're using the cheapest correct capacity for that packing. You can be 90% utilized entirely on on-demand and still overspend by 60% versus a spot mix. True cost-awareness optimizes both axes — pack tightly (consolidation, VPA-accurate requests) *and* buy cheaply (spot-first, right instance family) — which is why this platform couples node packing with instance selection rather than treating them separately. See [`../kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md`](../kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md).
+Utilization measures how packed your nodes are; cost efficiency measures whether you're using the cheapest correct capacity for that packing. You can be 90% utilized entirely on on-demand and still pay about twice the price of the 70/30 spot mix of §2. True cost-awareness optimizes both axes — pack tightly (consolidation, VPA-accurate requests) *and* buy cheaply (spot-first, right instance family) — which is why this platform couples node packing with instance selection rather than treating them separately. See [`../kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md`](../kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md).
 
 **Q: Why is the Eviction API critical, and what breaks if you use raw delete?**
 The Eviction API (`POST .../pods/{name}/eviction`) checks PodDisruptionBudgets server-side and refuses to evict if it would breach `minAvailable`, whereas a raw `DELETE` bypasses the PDB entirely and removes the pod unconditionally. Any drain path — Karpenter consolidation, spot reclaim, node recycling, `kubectl drain` — must use eviction, or a "safe" scale-down silently becomes an outage. This is the single most common root cause of consolidation-induced downtime: tooling that deletes instead of evicts.
@@ -1104,7 +1125,7 @@ Scale on the metric that actually reflects saturation — queue depth for worker
 HPA stops getting fresh custom metrics and, per its design, holds the last known replica count rather than scaling to zero — but it cannot react to new spikes, so a metrics outage during a traffic surge means under-provisioning. The mitigations are: run the metrics adapter with >=3 replicas behind the aggregation layer, fall back to a CPU-based HPA as a safety floor if the custom metric is stale, and alert on metric staleness. The principle is fail-static: a monitoring outage must freeze scaling, never trigger a runaway scale-down or scale-up.
 
 **Q: How do you handle stateful workloads that can't tolerate spot interruption?**
-Pin them to a dedicated on-demand NodePool via node affinity / a `capacity-type: on-demand` requirement, give them a PDB with `minAvailable` that preserves quorum (e.g., 2 of 3 for a Raft cluster), and set a generous `terminationGracePeriodSeconds` so graceful handoff completes. Stateful sets also need PodDisruptionBudgets that account for ordered rollout — disrupting the leader and a follower simultaneously can break quorum even if the raw replica math looks fine. The rule: spot is for stateless burst; anything with durable local state or quorum semantics stays on-demand.
+Pin them to a dedicated on-demand NodePool via node affinity / a `capacity-type: on-demand` requirement, give them a PDB with `minAvailable` that preserves quorum (e.g., 2 of 3 for a Raft cluster), and set a generous `terminationGracePeriodSeconds` so graceful handoff completes. A PDB covers evictions only (node drains, consolidation): a rolling update of a StatefulSet follows its own update strategy, one pod at a time in the default setup, so check quorum there too. The rule: spot is for stateless burst; anything with durable local state or quorum semantics stays on-demand.
 
 **Q: Would you ever scale to zero a synchronous HTTP service?**
 Only with a request-buffering proxy in front, because a cold HTTP service can't hold the inbound request while the first pod starts. KEDA's HTTP add-on does exactly this — it holds the connection at the proxy, triggers the 0->1 scale, and forwards once a pod is Ready, trading ~1–3s of added first-request latency for zero idle cost. For latency-critical user-facing paths the cold-start penalty usually isn't worth it; scale-to-zero is best reserved for async workers and rarely-hit internal endpoints.

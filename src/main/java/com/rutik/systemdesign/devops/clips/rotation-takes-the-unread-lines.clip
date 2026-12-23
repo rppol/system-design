@@ -1,0 +1,221 @@
+# The log receiver stops for a while. Which log lines are lost for good?
+writer devops-04
+page devops/case_studies/design_log_aggregation_pipeline.md
+stage 3.6 4.4 100
+example 0 1 2 3 4 5 6 7 8 9 11 12 13 the numbers of the pieces, and the minutes of a stop of 13 min
+example 10 20 70 90 MB in the pieces of 10 MB that this drawing uses
+math 50 / 10 = 5
+math 8000 / 50 = 160
+math 90 - 70 = 20
+ft text 0.53,1.2 left "log file"
+F cells 2.32,1.2 grey "_ _ _ _ _ _ _ _ _" side=22 tall=30
+F2 cells 2.32,1.2 grey hidden "_ _ _ _ _ _ _ _ _" side=22 tall=30
+F3 cells 2.32,1.2 grey hidden "_ _ _ _ _ _ _ _ _" side=22 tall=30
+fo text 2.32,1.85 ""
+M cells 2,2.27 grey "_ _ _ _ _" side=36 tall=36 below "memory of the agent: 50 MB"
+D cells 2.3,3.19 grey hidden "_" side=344 tall=36 below "buffer on the disk: 8 GB, 160 times the memory"
+A gear 0.68,0.74 green h=26 beside "app"
+N server 3.84,1.36 grey h=26 "node"
+T robot 0.72,2.43 green h=30 "agent" ""
+K server 3.64,2.43 green h=36 "Kafka" "has 0 MB"
+P1 cells 1.28,0.74 blue hidden "1" side=20 tall=22
+P2 cells 1.54,0.74 blue hidden "2" side=20 tall=22
+P3 cells 1.80,0.74 blue hidden "3" side=20 tall=22
+P4 cells 2.06,0.74 blue hidden "4" side=20 tall=22
+P5 cells 2.32,0.74 blue hidden "5" side=20 tall=22
+P6 cells 2.58,0.74 blue hidden "6" side=20 tall=22
+P7 cells 2.84,0.74 blue hidden "7" side=20 tall=22
+P8 cells 3.10,0.74 blue hidden "8" side=20 tall=22
+P9 cells 3.36,0.74 blue hidden "9" side=20 tall=22
+c bar 2.06,3.77 orange w=110 0 "Kafka is down" "0 of 13 min"
+lg text 0.53,4.03 left "a number: 10 MB of log lines. blue: on its way"
+lh text 0.53,4.2 left "grey: read. orange: stopped. red: lost. green: works"
+o1 text 0.53,4.42 left ""
+o2 text 0.53,4.6 left ""
+
+> The app writes log lines into a file. The agent reads them and sends them on.
+quote The single most common production outage in log pipelines
+show P1 from A
+then move P1 1.28,1.2
+then move P1 M[0]
+set F[0] "1"
+then move P1 3.3,2.27
+then hide P1
+set K "has 10 MB"
+then show P2 from A
+then move P2 1.54,1.2
+then move P2 M[0]
+set F[1] "2"
+then move P2 3.3,2.27
+then hide P2
+set K "has 20 MB"
+
+> Kafka, the receiver, goes down. The agent reads on and keeps all in its memory.
+quote the agent buffers in memory only, the downstream slows, memory fills
+paint K orange
+show P3 from A
+fill c 2/13
+count c 0..2 "# of 13 min"
+then move P3 1.80,1.2
+then move P3 M[0]
+set F[2] "3"
+then show P4 from A
+fill c 3/13
+count c 2..3 "# of 13 min"
+then move P4 2.06,1.2
+then move P4 M[1]
+set F[3] "4"
+then show P5 from A
+fill c 5/13
+count c 3..5 "# of 13 min"
+then move P5 2.32,1.2
+then move P5 M[2]
+set F[4] "5"
+then show P6 from A
+fill c 7/13
+count c 5..7 "# of 13 min"
+then move P6 2.58,1.2
+then move P6 M[3]
+set F[5] "6"
+then show P7 from A
+fill c 9/13
+count c 7..9 "# of 13 min"
+then move P7 2.84,1.2
+then move P7 M[4]
+set F[6] "7"
+expect 5 P3+P4+P5+P6+P7 blue
+
+> After about 9 minutes the 50 MB are full. The agent stops, the app does not.
+quote the 50 MB `Mem_Buf_Limit` fills in about 9 minutes at an average node's 97 KB/s
+quote `tail` stops, and any log file that rotates
+paint T orange
+set T "stops"
+then show P8 from A
+then move P8 3.1,1.2
+fill c 11/13
+count c 9..11 "# of 13 min"
+then show P9 from A
+then move P9 3.36,1.2
+fill c 12/13
+count c 11..12 "# of 13 min"
+expect 2 P8+P9 blue
+
+> The file is full. The node starts a new one, and then it deletes the old one.
+quote any log file that rotates while paused loses its unread tail forever
+move F 2.32,1.6
+move P8 3.1,1.6
+move P9 3.36,1.6
+then show F3
+set fo "old file"
+fill c 1
+count c 12..13 "# of 13 min"
+then paint P8[0]+P9[0] red
+then hide F
+dim P8+P9
+set fo "old file: deleted, 8 and 9 were not read"
+
+> Kafka is back. The agent kept trying and sends its 50 MB. 8 and 9 are gone.
+quote A file that does not rotate loses nothing. That holds only while the agent keeps retrying
+paint K green
+then paint T green
+set T ""
+then move P3+P4+P5+P6+P7 3.3,2.27
+then hide P3+P4+P5+P6+P7
+set K "has 70 MB"
+then set o1 "memory only: 70 of 90 MB arrive, 20 MB are lost"
+expect 0 P3+P4+P5+P6+P7+P8+P9
+
+> Start again, now with a second buffer on the disk of the node.
+quote filesystem buffer with bounded disk
+quote storage.total_limit_size       8G
+hide F+F3+P8+P9
+set fo ""
+fill c 0
+set c "0 of 13 min"
+set K "has 20 MB"
+set F2[0] "1"
+set F2[1] "2"
+paint P8[0]+P9[0] blue
+then show F2
+show D
+move P3 1.80,0.74
+move P4 2.06,0.74
+move P5 2.32,0.74
+move P6 2.58,0.74
+move P7 2.84,0.74
+move P8 3.10,0.74
+move P9 3.36,0.74
+expect 0 P3+P4+P5+P6+P7+P8+P9
+
+> Kafka goes down again. The memory gets full, and the rest goes to the disk.
+quote the agent spills to an 8 GB disk buffer
+paint K orange
+show P3 from A
+fill c 2/13
+count c 0..2 "# of 13 min"
+then move P3 1.80,1.2
+then move P3 M[0]
+set F2[2] "3"
+then show P4 from A
+fill c 3/13
+count c 2..3 "# of 13 min"
+then move P4 2.06,1.2
+then move P4 M[1]
+set F2[3] "4"
+then show P5 from A
+fill c 5/13
+count c 3..5 "# of 13 min"
+then move P5 2.32,1.2
+then move P5 M[2]
+set F2[4] "5"
+then show P6 from A
+fill c 7/13
+count c 5..7 "# of 13 min"
+then move P6 2.58,1.2
+then move P6 M[3]
+set F2[5] "6"
+then show P7 from A
+fill c 9/13
+count c 7..9 "# of 13 min"
+then move P7 2.84,1.2
+then move P7 M[4]
+set F2[6] "7"
+then show P8 from A
+fill c 11/13
+count c 9..11 "# of 13 min"
+then move P8 3.10,1.2
+then move P8 3.16,2.27
+set F2[7] "8"
+then move P8 2.86,3.19
+then show P9 from A
+fill c 12/13
+count c 11..12 "# of 13 min"
+then move P9 3.36,1.2
+then move P9 3.16,2.27
+set F2[8] "9"
+then move P9 3.16,3.19
+expect 7 P3+P4+P5+P6+P7+P8+P9 blue
+
+> The full file is deleted again, but this time the agent has read all of it.
+quote it keeps the data and drains it when Kafka recovers
+move F2 2.32,1.6
+then show F3
+set fo "old file"
+fill c 1
+count c 12..13 "# of 13 min"
+then hide F2
+set fo "old file: deleted, all 9 pieces were read"
+expect 7 P3+P4+P5+P6+P7+P8+P9 blue
+
+> Kafka is back and gets every piece. The stop cost time, but no log line.
+quote so a stalled Kafka output only delays delivery
+paint K green
+then move P3+P4+P5+P6+P7 3.3,2.27
+then hide P3+P4+P5+P6+P7
+set K "has 70 MB"
+move P8+P9 3.16,2.27
+then move P8+P9 3.3,2.27
+then hide P8+P9
+set K "has 90 MB"
+then set o2 "with the disk buffer: 90 of 90 MB arrive"
+expect 0 P3+P4+P5+P6+P7+P8+P9

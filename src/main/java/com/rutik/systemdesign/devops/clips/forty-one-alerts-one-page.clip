@@ -1,0 +1,76 @@
+# One server dies and 41 alarms go off. How does only one reach you?
+writer devops-03
+page devops/case_studies/design_incident_response_system.md
+stage 3.6 3.72 100
+N server 1,1.14 blue h=36 "node" "works"
+P cells 2.78,1.16 blue "_ _ _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ _ _" side=20 tall=14
+ql text 2.78,0.68 "40 pods of one service"
+Q cells 2.78,1.16 red hidden "_ _ _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ _ _" side=20 tall=14
+nd value 1.12,1.96 red hidden "node down"
+R cells 1.12,2.82 red hidden "_ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _" side=9 tall=9
+pd value 1.12,2.86 red hidden "40 x pod down"
+A bell 2.46,2.54 blue h=36 "Alertmanager" ""
+U device-mobile 3.68,2.54 green h=36 "phone" "0 pages"
+T bar 2.36,3.3 grey w=150 0 "waits" "0 s"
+rn text 1.12,2.34 hidden "40 x pod down"
+rl text 0.62,3.56 left "grouping: off"
+o1 text 0.62,3.82 left ""
+o2 text 0.62,4.04 left ""
+example 0 1 2 10 20 21 the counts and the seconds of the clock, and the two groups in this drawing
+
+> A node runs 40 pods. It dies, and all its pods die with it.
+quote node-down + 40 pod-down = 41 pages
+fail N
+set N "dead"
+then show Q
+hide P
+expect 40 Q red
+
+> One alert fires for the node and one for each pod. That is 41 alerts.
+quote one root cause (a node dies) fires 40 dependent alerts
+show nd from N
+then show R from Q
+then show rn
+expect 40 R red
+
+> With grouping off, each alert is a page. The phone rings 41 times for one fault.
+quote every alert is its own page
+send nd A red
+send R A red
+then send A U red
+then paint U red
+count U 1..20 "# pages"
+then count U 21..41 "# pages"
+set o1 "grouping off: 41 pages"
+
+> Start again. Alertmanager waits 30 s and puts alerts of one name together.
+quote batch alerts that fire within 30s of each other
+paint U green
+set U "0 pages"
+set rl "rule 1: wait 30 s, group by name"
+send nd A red
+send R A red
+then fill T 1/3
+then set T "10 s"
+fill T 2/3
+then set T "20 s"
+fill T 1
+then set T "30 s"
+then hide R+rn
+show pd
+expect 1 pd red
+
+> Two groups are left. A second rule: the node alert mutes its pod alerts.
+quote A node being down inhibits every pod-down/target-down alert ON that node
+set rl "rule 2: node down mutes pod down, same node"
+send nd pd "mute" gold
+then paint pd grey
+set pd "40 muted"
+expect 1 pd grey
+
+> Only the node alert goes out: one page, and it names the real fault.
+quote the node failure now produces 1 page
+send nd A red
+then send A U red
+then set U "1 page"
+set o2 "group and mute: 1 page, node down"

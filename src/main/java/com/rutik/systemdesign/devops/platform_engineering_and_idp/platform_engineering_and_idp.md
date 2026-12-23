@@ -275,6 +275,8 @@ stateDiagram-v2
 
 Terraform has no `Drifted --> Reconciling` edge of its own: drift sits uncorrected until the next pipeline run manually re-applies it, whereas Crossplane's controller loop keeps closing that loop on its own.
 
+<!-- clip console-edit-is-put-back -->
+
 **The Composition is a function pipeline.** Crossplane v2 removed native patch-and-transform composition (`spec.mode: Resources`, deprecated since v1.17). Every Composition now runs `mode: Pipeline`: an ordered list of steps, each calling a composition function that receives the XR and the current composed resources and returns the desired ones. Functions are packages installed like providers:
 
 ```yaml

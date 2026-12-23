@@ -2,7 +2,7 @@
 
 > Phase 3 — CI/CD & GitOps · Difficulty: Intermediate
 
-> **Version anchor (2026-11-25).** Docker Hub pull limits per 6 hours: **100 for unauthenticated pulls per IPv4 address or IPv6 /64**, 200 for authenticated Personal accounts, unlimited for Pro, Team and Business. **Harbor v2.15.5** (2026-11-12) is the current self-hosted OCI registry release. Examples use `node:26`, the active Node.js LTS line since 2026-10-28. Checked 2026-12-06: `KubeletEnsureSecretPulledImages` is beta and on by default since Kubernetes 1.35, ServiceAccount tokens for kubelet credential providers are beta since 1.34, and **ORAS v1.4.0** (2026-11-17) is current.
+> **Version anchor (2026-11-25).** Docker Hub pull limits per 6 hours: **100 for unauthenticated pulls per IPv4 address or IPv6 /64**, 200 for authenticated Personal accounts, unlimited for Pro, Team and Business. **Harbor v2.15.5** (2026-11-12) is the current self-hosted OCI registry release. Examples use `node:26`, the active Node.js LTS line since 2026-10-28. Checked 2026-12-06: `KubeletEnsureSecretPulledImages` is beta and on by default since Kubernetes 1.35, and ServiceAccount tokens for kubelet credential providers are beta since 1.34. Checked 2026-12-23: **ORAS v1.5.0** (2026-12-16) is current.
 
 Build outputs — container images, language packages (npm/Maven/PyPI), Helm charts, OS packages — are **artifacts** that must be stored, versioned, secured, and promoted from build to production. Artifact repositories (Artifactory, Nexus) and container registries (ECR, GAR, Harbor) are the system of record for "what can run." Getting versioning, immutability, retention, and promotion right is what makes "build once, promote the same artifact" (see [ci_cd_fundamentals](../ci_cd_fundamentals/ci_cd_fundamentals.md)) actually work.
 
@@ -174,8 +174,9 @@ DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' registry.example.com
 trivy image --exit-code 1 --severity HIGH,CRITICAL "$DIGEST"   # fail build on serious CVEs
 cosign sign "$DIGEST"                                          # supply-chain signature
 
-# Promote the SAME digest to prod (copy, not rebuild):
-crane copy "$DIGEST" registry.example.com/prod/app@$(echo "$DIGEST" | sed 's/.*@//')
+# Promote the SAME digest to prod (copy, not rebuild), with its signature and attestations (referrers).
+# `crane copy` moves only the image, so admission in prod would find no signature.
+oras cp --include-referrers "$DIGEST" registry.example.com/prod/app:${GIT_SHA}
 # Deploy references the digest -> prod runs exactly what was scanned and signed.
 ```
 
@@ -271,6 +272,8 @@ The mechanism is version resolution across more than one source:
 3. The resolver sees both and picks the highest version that satisfies the constraint, `99.0.0`.
 4. The package's install script runs on the build agent or developer laptop.
 
+<!-- clip highest-version-wins-from-any-index -->
+
 `pip install --extra-index-url` is the classic case: pip treats every index as equal and takes the highest version from any of them. Fixes, from most to least important:
 
 | Fix | How |
@@ -320,6 +323,8 @@ providers:
 Managed node images (EKS, GKE, AKS) ship and configure their provider, which is why pulls from the cloud's own registry work with no Secret. Since Kubernetes 1.34 (beta, on by default) a provider can also receive the Pod's ServiceAccount token, so the credential can be scoped per workload instead of per node.
 
 **Cached images and `IfNotPresent`.** Without extra checks, a Pod with `imagePullPolicy: IfNotPresent` can start a private image that another Pod already pulled to the node, with no credentials at all. `KubeletEnsureSecretPulledImages` (beta and on by default since 1.35) makes the kubelet check that the Pod's credentials were the ones used for a successful pull before it reuses the image. The kubelet's `imagePullCredentialsVerificationPolicy` sets how strict this is, from `NeverVerify` to `AlwaysVerify`. The default, `NeverVerifyPreloadedImages`, skips only images that were pulled outside the kubelet.
+
+<!-- clip cached-image-needs-no-password -->
 
 ### Air-gapped mirroring
 
@@ -399,6 +404,8 @@ image: registry.example.com/prod/app:latest
 # FIX: reference an immutable digest (and enforce tag immutability in the registry).
 image: registry.example.com/prod/app@sha256:abc123...   # exact, traceable, signable
 ```
+
+<!-- clip tag-moves-digest-stays -->
 
 **Pitfall 2 — No pull-through cache; public rate limits break CI intermittently.** A busy CI fleet pulling base images directly from Docker Hub hits anonymous rate limits and fails with `toomanyrequests` at random. FIX: configure a pull-through cache/proxy repo so builds pull cached layers locally and survive public-registry throttling/outages.
 
@@ -520,7 +527,7 @@ A retention rule keyed only on tag pattern or a flat keep-last-N count can expir
 
 **Q: How does cluster admission actually verify an SBOM or provenance attestation before allowing an image to run?**
 **Short:** Admission first verifies the cosign signature for tamper-proofing, then separately evaluates the attestation's SBOM or provenance content against policy.
-Admission checks two separate things, not just a signature. First it verifies the cosign signature against a trusted public key or keyless OIDC identity, confirming the artifact wasn't tampered with; then it evaluates the attached attestation's predicate — the SBOM contents or SLSA provenance metadata (builder identity, source repo, build parameters) — against policy, for example rejecting any image whose SBOM lists a package with a known-critical CVE. Tools like Kyverno's `verifyImages` or Connaisseur do both steps inline at deploy time, so an image can be validly signed yet still blocked if its attestation fails the content check. This two-layer check is what turns "signed" into "signed and trustworthy to run."
+Admission checks two separate things, not just a signature. First it verifies the cosign signature against a trusted public key or keyless OIDC identity, confirming the artifact wasn't tampered with; then it evaluates the attached attestation's predicate — the SBOM contents or SLSA provenance metadata (builder identity, source repo, build parameters) — against policy, for example rejecting any image whose SBOM lists a package with a known-critical CVE. Tools like Kyverno's `ImageValidatingPolicy` or Connaisseur do both steps inline at deploy time, so an image can be validly signed yet still blocked if its attestation fails the content check. This two-layer check is what turns "signed" into "signed and trustworthy to run."
 
 **Q: Why and how would you replicate a container registry across multiple regions?**
 **Short:** Replication copies the same digest byte-for-byte into a second region's registry, cutting pull latency and surviving a primary-region outage.
@@ -528,7 +535,9 @@ Multi-region replication copies pushed images into a registry in a second region
 
 **Q: Why doesn't deleting a tag immediately free up registry storage?**
 **Short:** Deleting a tag only removes the manifest pointer, not the shared, content-addressed layer blobs, which are freed only by a separate mark-and-sweep garbage-collection pass.
-Deleting a tag only removes the pointer to a manifest, not the underlying image layer blobs, which stay until a separate garbage-collection pass runs. Because layers are content-addressed and shared across many images (a base-image layer might back hundreds of tags), the registry can't safely delete a blob just because one manifest pointing to it was untagged — another tagged image elsewhere might still reference that same blob. Registries like Harbor and the OSS Docker Registry solve this with mark-and-sweep GC: a first pass marks every blob still reachable from a tagged manifest, and a sweep pass deletes everything left unmarked, which is why GC typically runs as a separate scheduled job rather than inline with every delete. Skipping GC is why pruning old tags alone doesn't reclaim the storage it appears to — you have to run the collector too.
+Deleting a tag only removes the pointer to a manifest, not the underlying image layer blobs, which stay until a separate garbage-collection pass runs. Because layers are content-addressed and shared across many images (a base-image layer might back hundreds of tags), the registry can't safely delete a blob just because one manifest pointing to it was untagged — another tagged image elsewhere might still reference that same blob. Registries like Harbor and the OSS Docker Registry solve this with mark-and-sweep GC. By default a manifest without a tag still keeps its layers, so turn on the option that drops untagged manifests: **Allow garbage collection on untagged artifacts** in Harbor, `--delete-untagged` in `registry garbage-collect`. With it, a first pass marks every blob still reachable from a tagged manifest, and a sweep pass deletes everything left unmarked. GC typically runs as a separate scheduled job rather than inline with every delete. Skipping GC is why pruning old tags alone doesn't reclaim the storage it appears to — you have to run the collector too.
+
+<!-- clip sweep-keeps-shared-layers -->
 
 ---
 

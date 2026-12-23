@@ -658,6 +658,8 @@ namespaceSelector:
 
 Recovery during the outage is `kubectl delete mutatingwebhookconfiguration <name>`. The webhook configuration is not itself subject to webhooks, so the delete works. Then fix the configuration and re-apply it.
 
+<!-- clip dead-webhook-blocks-every-write -->
+
 **Pitfall 6: A cross-namespace ownerReference.** A cluster-wide operator in `pg-operator-system` sets its `PostgresCluster` in `prod` as the owner of a ConfigMap it writes in a shared `monitoring` namespace. The garbage collector cannot resolve a namespaced owner in another namespace, treats the reference as absent, and deletes the ConfigMap. The operator recreates it on the next reconcile, and the ConfigMap disappears again. FIX: put children in the owner's namespace, or use a cluster-scoped owner. For a child that must live elsewhere, use a finalizer on the owner and delete the child explicitly. Find existing cases with `kubectl get events -A --field-selector=reason=OwnerRefInvalidNamespace`.
 
 ---

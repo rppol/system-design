@@ -1,0 +1,89 @@
+# One image name, two different builds. How?
+writer devops-01
+page devops/artifact_and_registry_management/artifact_and_registry_management.md
+stage 3.6 3.12 100
+example 1 2 the names and the number of builds in this drawing
+rt text 0.53,0.58 left "by tag: app:latest"
+A server 0.76,1.08 grey h=34 "node A"
+B server 2,1.08 grey h=34 "node B"
+rl text 0.55,1.5 left "registry"
+R cells 2.06,2.02 grey "_" side=308 tall=80
+CI gear 3.89,2.02 purple h=32 "CI"
+b1 value 2.09,2.22 blue hidden "build 1"
+b2 value 2.09,1.82 orange hidden "build 2"
+T value 3.13,2.22 gold hidden "app:latest"
+d1 value 0.99,2.22 grey hidden "sha256:abc"
+d2 value 0.99,1.82 grey hidden "sha256:def"
+a1 value 1.28,0.92 blue hidden "build 1"
+a2 value 2.5,0.92 orange hidden "build 2"
+v1 value 3.42,0.92 red hidden "2 builds run"
+rd text 4.02,2.64 right hidden "by digest: app@sha256:abc"
+A2 server 0.76,3.12 grey hidden h=34 "node A"
+B2 server 2,3.12 grey hidden h=34 "node B"
+c1 value 1.28,2.96 blue hidden "build 1"
+c2 value 2.5,2.96 blue hidden "build 1"
+v2 value 3.42,2.96 green hidden "1 build runs"
+
+> CI pushes build 1. A tag, app:latest, is a name that points at it.
+quote CI pushes a versioned, immutable artifact in
+show b1 from CI
+then show T
+then link T b1
+expect 1 b1 blue
+
+> Node A asks for app:latest. The tag leads to build 1, so A runs build 1.
+quote you can't say which build is running
+send A T blue
+then send T b1 blue
+then show a1 from b1
+
+> CI pushes build 2 with the same name. The tag now points at the new bytes.
+quote can be re-pushed to point at different bytes
+show b2 from CI
+then unlink T b1
+move T 3.13,1.82
+then link T b2
+expect 1 b2 orange
+
+> Node B asks for the same name and gets build 2. One name, two builds.
+quote the bytes can change underneath you
+send B T blue
+then send T b2 blue
+then show a2 from b2
+then show v1
+expect 1 a1 blue
+expect 1 a2 orange
+
+> Start again with a digest: a name made from the bytes. Build 1 is sha256:abc.
+quote it always refers to exactly the same bytes
+unlink T b2
+hide b2
+move T 3.13,2.22
+then link T b1
+show A2+B2+rd
+then show d1 from b1
+then link d1 b1
+
+> Node A asks for this digest. It leads to build 1, so A runs build 1.
+quote reference an immutable digest
+send A2 d1 blue
+then send d1 b1 blue
+then show c1 from b1
+
+> CI pushes build 2. The tag moves again, but new bytes get a new digest.
+quote A digest (`sha256:...`) is content-addressed and immutable
+show b2 from CI
+then unlink T b1
+move T 3.13,1.82
+then link T b2
+show d2 from b2
+then link d2 b2
+expect 1 b2 orange
+
+> Node B asks for abc and gets build 1. Both nodes run the same bytes.
+quote it always refers to exactly the same bytes
+send B2 d1 blue
+then send d1 b1 blue
+then show c2 from b1
+then show v2
+expect 2 c1+c2 blue

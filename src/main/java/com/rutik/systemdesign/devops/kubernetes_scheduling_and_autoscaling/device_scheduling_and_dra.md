@@ -14,7 +14,9 @@ That model has exactly one expressive primitive — a non-negative integer — a
 
 1. **Which one.** A node with four A100-40GB cards and four H100-80GB cards advertises `nvidia.com/gpu: 8`. A job that needs 80 GB of HBM has no way to ask for it. The industry workaround was node labels plus `nodeAffinity`, which moves the constraint from the device to the machine and breaks the moment a machine is heterogeneous.
 2. **Shared by whom, and how much.** An integer is decremented or it is not. Two Pods sharing one physical card through MIG, MPS, or time-slicing had to be modelled as separate fake resources (`nvidia.com/mig-1g.10gb: 56`), reconfigured by draining the node.
-3. **Together with what.** "Eight GPUs in the same NVLink domain" is a constraint *across* the allocated set. Counting has no vocabulary for it.
+3. **Together with what.** "Four GPUs in the same NVLink partition" is a constraint *across* the allocated set. Counting has no vocabulary for it.
+
+<!-- clip count-binds-before-the-card-is-known -->
 
 **Dynamic Resource Allocation replaces the count with a claim.** The shape is deliberately the one Kubernetes already uses for storage: a driver publishes what exists, an admin defines categories, a workload asks for one, and the control plane binds a specific instance to a specific consumer.
 
@@ -27,7 +29,7 @@ That model has exactly one expressive primitive — a non-negative integer — a
 
 The payoff is that the scheduler contains **no vendor-specific code**. It reads attributes and capacities out of `ResourceSlice` objects and evaluates a CEL expression from the `DeviceClass` against them. A vendor shipping an FPGA, a SmartNIC, a QAT accelerator, or a Gaudi card writes a driver that publishes slices and implements a kubelet hook; it does not patch the scheduler and does not invent a fake integer resource.
 
-The cost is a genuinely larger surface: four object kinds instead of one number, a driver DaemonSet per vendor, and an allocation lifecycle with its own leak mode (§10). DRA earns that cost when devices are heterogeneous, shareable, or topologically constrained. It does not earn it when the whole story is "one whole card per Pod, all cards identical."
+The cost is a genuinely larger surface: four object kinds instead of one number, a driver DaemonSet per vendor, and an allocation lifecycle with its own idle-holder mode (§10). DRA earns that cost when devices are heterogeneous, shareable, or topologically constrained. It does not earn it when the whole story is "one whole card per Pod, all cards identical."
 
 Per-team GPU quotas, queues, and gang scheduling are covered in [GPU Cluster Scheduling and Quotas](../../mlops/gpu_cluster_scheduling_and_quotas/gpu_cluster_scheduling_and_quotas.md).
 
@@ -41,7 +43,7 @@ Per-team GPU quotas, queues, and gang scheduling are covered in [GPU Cluster Sch
 
 **Why it matters.** Every workaround the extended-resource era produced — labelling nodes by GPU model, pre-partitioning cards into fixed MIG profiles at boot, inventing `nvidia.com/mig-1g.10gb` as a separate resource, draining a node to reshape it — exists because a count cannot express a constraint. DRA does not make GPUs cheaper. It makes the *stranded* ones schedulable, which is where the money actually is: a 40 GB card idle because the only pending job asked for "a GPU" and landed on the 80 GB one is pure waste that counting cannot see.
 
-**Key insight.** Allocation and binding are **separate steps, and the gap between them is where the interesting failures live.** A claim can be allocated (a device is reserved for it) while no Pod is running, which is what makes a stray `ResourceClaim` capable of pinning a GPU indefinitely. Understanding DRA is mostly understanding who deletes the claim.
+**Key insight.** Allocation and binding are **separate steps, and the gap between them is where the interesting failures live.** A claim keeps its device as long as one Pod in `status.reservedFor` is not done, even if that Pod does no work, so one forgotten Pod can pin a GPU indefinitely. Understanding DRA is mostly understanding who still reserves the claim.
 
 ---
 
@@ -49,8 +51,8 @@ Per-team GPU quotas, queues, and gang scheduling are covered in [GPU Cluster Sch
 
 1. **The driver owns inventory; the scheduler owns choice.** A driver publishes `ResourceSlice` objects describing devices with typed attributes and capacities. It never decides who gets one. That split is why the scheduler stays vendor-neutral.
 2. **Selection is CEL over device attributes, not string matching on node labels.** `device.attributes["gpu.nvidia.com"].productName == "NVIDIA-H100"` is evaluated per device, so a heterogeneous node is expressible.
-3. **A claim is allocated to a *set*, and constraints apply across the set.** `matchAttribute` on a claim's `constraints` is what makes "all four devices in the same NVLink domain" a schedulable requirement rather than a hope.
-4. **Lifetime is ownership.** A `ResourceClaimTemplate`-generated claim carries an `ownerReference` to the Pod and dies with it. A hand-written `ResourceClaim` does not, and outlives everything.
+3. **A claim is allocated to a *set*, and constraints apply across the set.** `matchAttribute` on a claim's `constraints` is what makes "all four devices in the same NVLink partition" a schedulable requirement rather than a hope.
+4. **Lifetime is ownership.** A `ResourceClaimTemplate`-generated claim carries an `ownerReference` to the Pod and dies with it. A hand-written `ResourceClaim` stays until someone deletes it, but it holds a device only while a Pod reserves it.
 5. **Reservation is explicit and bounded.** `status.reservedFor` lists the consumers permitted to use the allocation, capped at **256** entries. It is not a refcount you can ignore.
 6. **The migration path is a bridge, not a cliff.** `DRAExtendedResource` (GA and locked in 1.37; Beta and on by default in 1.36) lets the scheduler satisfy a legacy `nvidia.com/gpu: 2` request out of DRA-published devices, so manifests migrate on their own schedule.
 
@@ -209,7 +211,7 @@ spec:
     - cel:
         expression: |
           device.driver == "gpu.nvidia.com" &&
-          device.capacity["gpu.nvidia.com"].memory.compareTo(quantity("80Gi")) >= 0
+          device.capacity["gpu.nvidia.com"].memory.compareTo(quantity("75Gi")) >= 0   // an 80 GB card reports less than 80Gi
 ---
 # 2. USER: a factory producing one Pod-owned claim per Pod.
 apiVersion: resource.k8s.io/v1
@@ -257,7 +259,7 @@ Constraints apply across the whole allocated set, which is the thing counting co
 ```yaml
 apiVersion: resource.k8s.io/v1
 kind: ResourceClaimTemplate
-metadata: {name: nvlink-octet, namespace: training}
+metadata: {name: nvlink-quartet, namespace: training}
 spec:
   spec:
     devices:
@@ -266,14 +268,17 @@ spec:
           exactly:
             deviceClassName: gpu-80gb
             allocationMode: ExactCount
-            count: 8
+            count: 4
       constraints:
-        # All 8 devices must report the SAME value for this attribute.
-        # Without it you can get 8 GPUs spread over two NVLink domains and
-        # a training job that runs at a third of the expected throughput.
+        # All 4 devices must report the SAME value for this attribute.
+        # Without it the 4 GPUs can come from two NVLink partitions of the
+        # node. The driver then fails to prepare the claim, and the Pod
+        # does not start.
         - requests: [gpus]
-          matchAttribute: "gpu.nvidia.com/nvlinkDomain"
+          matchAttribute: "gpu.nvidia.com/partition4"
 ```
+
+`partitionN` is the ID of the N-GPU NVSwitch partition that holds the card. NVIDIA's driver publishes it only when its `FabricManagerPartitioning` gate is on (Alpha and off by default in v0.5) and Fabric Manager runs with `FABRIC_MODE=1`. A Pod that takes all eight GPUs of an eight-GPU node uses `partition8`.
 
 ### Prioritized alternatives — GA in 1.36
 
@@ -350,9 +355,9 @@ Then the kubelet calls the driver's `NodePrepareResources` gRPC hook, which retu
 | Expressiveness | One non-negative integer | Typed attributes, capacities, CEL selectors, cross-device constraints |
 | Heterogeneous nodes | Node labels plus `nodeAffinity` — the constraint moves to the machine | Per-device selection; a mixed node is normal |
 | Sharing a card | Fake resource names, fixed at node boot | Partitionable devices and consumable capacity, decided at schedule time |
-| Topology (NVLink, rack) | Not expressible | `constraints[].matchAttribute` across the allocated set |
+| Topology (NVLink partition, NUMA node, PCIe root) | Not expressible | `constraints[].matchAttribute` across the allocated set |
 | Objects to reason about | 1 (a number in `allocatable`) | 4 kinds plus a driver DaemonSet |
-| Failure mode when it goes wrong | Pod Pending, obvious | A stray claim silently pins a device (§10) |
+| Failure mode when it goes wrong | Pod Pending, obvious | A forgotten Pod silently keeps a shared claim and its device (§10) |
 | Scheduler cost | Integer subtraction | CEL evaluation over the slice index; `DRASchedulerFilterTimeout` exists because it can be slow |
 | Ecosystem maturity | Universal, a decade old | GA since 1.34; several key sub-features only reached on-by-default Beta in 1.36 |
 | Vendor coupling | Vendor-specific resource names | Vendor-neutral scheduler, vendor-specific driver |
@@ -372,7 +377,7 @@ Then the kubelet calls the driver's `NodePrepareResources` gRPC hook, which retu
 
 **Use DRA when:**
 - Nodes are **heterogeneous** — mixed GPU generations or memory sizes in one pool. This is the single strongest signal.
-- You need **topology**: same NVLink domain, same rack, same PCIe root complex.
+- You need **topology**: same NVLink partition, same NUMA node, same PCIe root complex.
 - You want **partitioning as a scheduling decision** rather than a node-lifecycle event.
 - The device is **not a GPU** — FPGAs, SmartNICs, QAT, Gaudi. There is no other vendor-neutral path.
 - You need **fine-grained fencing**: taint the one bad card, not the eight-card node.
@@ -382,23 +387,23 @@ Then the kubelet calls the driver's `NodePrepareResources` gRPC hook, which retu
 - Every node is identical and every Pod wants **one whole card**. Counting expresses that perfectly and costs you nothing.
 - Your cluster is **below 1.34** — you would be adopting a beta API for a production fleet.
 - No **vendor driver** exists for your hardware. DRA without a driver is four empty CRDs.
-- Your team cannot yet answer "who deletes this `ResourceClaim`" — adopt `ResourceClaimTemplate` discipline first (§10).
+- Your team cannot yet answer "which Pods still reserve this `ResourceClaim`" — adopt `ResourceClaimTemplate` discipline first (§10).
 - You are chasing **scheduling quality**. DRA does not implement scoring; it finds a satisfying allocation, not the best one. If you need bin-packing quality, that is Kueue's or Volcano's job.
 
 ---
 
 ## 10. Common Pitfalls
 
-**1. The ResourceClaim leak — a stray claim pins a GPU forever.**
+**1. The idle holder: a forgotten Pod keeps a shared claim, and its GPU, allocated.**
 
-This is the defining DRA failure and it is invisible in every dashboard that watches Pods.
+This is the defining DRA failure, and a dashboard that counts allocations shows the card as in use.
 
 ```yaml
 # BROKEN: a hand-written, shared ResourceClaim.
-# Nothing owns it. Delete the Pod and the claim survives, still holding
-# status.allocation on a physical GPU. The card is unschedulable and
-# `kubectl get pods` shows nothing running on it. A team "loses" GPUs
-# one at a time and blames capacity.
+# Several Pods reserve it by name. The device is free only when the LAST
+# of them is done, so one forgotten debug Pod that runs `sleep` keeps the
+# GPU after the trainer has ended. A team "loses" GPUs one at a time and
+# blames capacity.
 apiVersion: resource.k8s.io/v1
 kind: ResourceClaim
 metadata:
@@ -416,17 +421,17 @@ metadata: {name: trainer, namespace: training}
 spec:
   resourceClaims:
     - name: gpu
-      resourceClaimName: shared-gpu     # no ownership relationship whatsoever
+      resourceClaimName: shared-gpu     # any other Pod can reserve it too
   containers:
     - {name: train, image: myrepo/trainer:1.4, resources: {claims: [{name: gpu}]}}
 ```
 
 ```yaml
-# FIX: use a ResourceClaimTemplate. The generated claim carries an
-# ownerReference to the Pod, so garbage collection reclaims the device
-# when the Pod goes. This is the default choice; a direct ResourceClaim
-# is only correct when the claim genuinely outlives every consumer AND
-# something owns its deletion.
+# FIX: use a ResourceClaimTemplate. Each Pod gets its own claim with an
+# ownerReference to that Pod, so its device is free as soon as this one
+# Pod is done. This is the default choice; a direct ResourceClaim is only
+# correct when several Pods must share one device AND someone watches who
+# still reserves it.
 apiVersion: resource.k8s.io/v1
 kind: ResourceClaimTemplate
 metadata: {name: one-big-gpu, namespace: training}
@@ -448,13 +453,12 @@ spec:
     - {name: train, image: myrepo/trainer:1.4, resources: {claims: [{name: gpu}]}}
 ```
 
-The detection query is worth having as a standing alert: a claim with `status.allocation` set and `status.reservedFor` empty for more than a few minutes is a leaked device.
+To find idle holders, list each allocated claim with the Pods in `status.reservedFor`, and look for Pods whose GPU shows no use. An allocated claim with an empty `reservedFor` is only a short state, because the claim controller clears the allocation.
 
 ```bash
 kubectl get resourceclaims -A -o json | jq -r '
   .items[] | select(.status.allocation != null)
-           | select((.status.reservedFor // []) | length == 0)
-           | "\(.metadata.namespace)/\(.metadata.name)"'
+           | "\(.metadata.namespace)/\(.metadata.name) \([.status.reservedFor[]?.name] | join(","))"'
 ```
 
 **2. Writing `deviceClassName` directly under the request.** The `resource.k8s.io/v1` `DeviceRequest` has exactly three fields: `name`, `exactly`, `firstAvailable`. A flat `deviceClassName` was valid in `v1beta1` and is rejected by `v1`. Every stale tutorial and most doc summarisers still emit the flat form, so this fails in the most demoralising way — copied from something that looks official.
@@ -491,12 +495,12 @@ kubectl get resourceclaims -A -o json | jq -r '
 **Q: Why did Kubernetes need DRA when device plugins already worked?**
 **Short:** An extended resource is a single integer, which cannot express which device you want, how it is shared, or what must be true across the allocated set.
 
-The device plugin API advertises a count in `node.status.allocatable`, so the only question a Pod can ask is "how many." That breaks in three ways. It cannot select — a node with A100-40GB and H100-80GB cards advertises one fused number, and a job needing 80 GB has to fall back to node labels and `nodeAffinity`, which moves the constraint from the device to the machine. It cannot share — MIG had to be modelled as separate invented resource names fixed at node boot. And it cannot constrain across devices — "eight GPUs in the same NVLink domain" is a property of the set, and arithmetic has no vocabulary for it. DRA replaces the count with a claim carrying typed attributes, CEL selectors and cross-request constraints, which is why the scheduler needs no vendor code. Reach for it when devices are heterogeneous, shareable or topologically constrained; keep counting when every card is identical and every Pod wants a whole one.
+The device plugin API advertises a count in `node.status.allocatable`, so the only question a Pod can ask is "how many." That breaks in three ways. It cannot select — a node with A100-40GB and H100-80GB cards advertises one fused number, and a job needing 80 GB has to fall back to node labels and `nodeAffinity`, which moves the constraint from the device to the machine. It cannot share — MIG had to be modelled as separate invented resource names fixed at node boot. And it cannot constrain across devices — "four GPUs in the same NVLink partition" is a property of the set, and arithmetic has no vocabulary for it. DRA replaces the count with a claim carrying typed attributes, CEL selectors and cross-request constraints, which is why the scheduler needs no vendor code. Reach for it when devices are heterogeneous, shareable or topologically constrained; keep counting when every card is identical and every Pod wants a whole one.
 
-**Q: A Pod's ResourceClaim is deleted but a GPU stays unavailable. What happened?**
-**Short:** A directly created ResourceClaim has no owner, so it survives its Pod and keeps `status.allocation` on a physical device indefinitely.
+**Q: A training Pod is gone but its GPU stays unavailable. What happened?**
+**Short:** Another Pod still reserves the same hand-written ResourceClaim, and Kubernetes frees the device only when the last Pod in `status.reservedFor` is done.
 
-Only a claim generated from a `ResourceClaimTemplate` carries an `ownerReference` back to the Pod, so only that claim is garbage-collected when the Pod dies. A hand-written `ResourceClaim` referenced through `resourceClaimName` is an independent object: deleting the Pod removes the entry from `status.reservedFor` but leaves `status.allocation` intact, and the device stays spoken for. Nothing surfaces this — `kubectl get pods` is clean and the node still reports the device as existing, so the symptom is a slow, unexplained loss of capacity that gets blamed on the cloud provider. The standing detection is a claim with a non-nil `status.allocation` and an empty `status.reservedFor`; the standing fix is to default to `ResourceClaimTemplate` and treat a bare `ResourceClaim` as requiring a named owner for its deletion.
+Only a claim generated from a `ResourceClaimTemplate` carries an `ownerReference` back to the Pod, so only that claim is garbage-collected when the Pod dies. A hand-written `ResourceClaim` referenced through `resourceClaimName` is an independent object: deleting one Pod removes its entry from `status.reservedFor`, and the claim controller clears `status.allocation` only when the list is empty. So one forgotten Pod keeps the device. Nothing surfaces this: the forgotten Pod is `Running` and looks healthy, so the symptom is a slow, unexplained loss of capacity that gets blamed on the cloud provider. The standing detection is an allocated claim whose reserving Pods show no GPU use; the standing fix is to default to `ResourceClaimTemplate` and give each shared claim a named owner.
 
 **Q: Is the device plugin API deprecated now that DRA is GA?**
 **Short:** No. `nvidia.com/gpu: 1` still works in 1.37 and no removal has been announced; DRA is an additional model, not a replacement deadline.
@@ -511,12 +515,12 @@ The v1 API restructured `DeviceRequest` into a `oneOf`: either `exactly`, holdin
 **Q: Walk through what happens between creating a Pod with a claim and the container seeing the device.**
 **Short:** The claim controller generates the claim, the scheduler allocates it at PreBind, then the kubelet calls the driver's NodePrepareResources to attach the device.
 
-The claim controller sees `spec.resourceClaims[].resourceClaimTemplateName` and creates a `ResourceClaim` owned by the Pod. The scheduler's DRA plugin then runs at four extension points: PreFilter builds an index over all `ResourceSlice` objects once per cycle; Filter decides per node whether the published devices satisfy every request plus any cross-request constraints; Reserve holds the chosen allocation in an in-memory assume cache so concurrent cycles cannot double-allocate; and PreBind writes `status.allocation` and `status.reservedFor` through the API server, which is the first durable record. Only then is the Pod bound, and the kubelet calls the driver's `NodePrepareResources` gRPC hook, which returns CDI edits — device nodes, mounts, environment variables — applied by the runtime before the container starts. The practical consequence is that a device is committed at PreBind, well before any container runs, which is exactly why an orphaned claim can hold hardware with nothing executing.
+The claim controller sees `spec.resourceClaims[].resourceClaimTemplateName` and creates a `ResourceClaim` owned by the Pod. The scheduler's DRA plugin then runs at four extension points: PreFilter builds an index over all `ResourceSlice` objects once per cycle; Filter decides per node whether the published devices satisfy every request plus any cross-request constraints; Reserve holds the chosen allocation in an in-memory assume cache so concurrent cycles cannot double-allocate; and PreBind writes `status.allocation` and `status.reservedFor` through the API server, which is the first durable record. Only then is the Pod bound, and the kubelet calls the driver's `NodePrepareResources` gRPC hook, which returns CDI edits — device nodes, mounts, environment variables — applied by the runtime before the container starts. The practical consequence is that a device is committed at PreBind, well before any container runs, so a Pod that still pulls its image, or that only sleeps, already holds the hardware.
 
-**Q: How do you ask for eight GPUs that are all in the same NVLink domain?**
+**Q: How do you ask for four GPUs of an eight-GPU node that are all in the same NVLink partition?**
 **Short:** Request the count, then add a `constraints` entry with `matchAttribute` naming the topology attribute the driver publishes.
 
-Set `allocationMode: ExactCount` with `count: 8` on the request, then add `constraints: [{requests: [gpus], matchAttribute: "gpu.nvidia.com/nvlinkDomain"}]`. The constraint says every device in the allocated set must report the same value for that attribute, so the scheduler will not hand back eight cards spread across two domains. This is the capability that has no analogue at all under extended resources: `nvidia.com/gpu: 8` gets you eight cards and says nothing about their relationship, and a distributed training job that lands across a domain boundary runs at a fraction of expected throughput while looking perfectly healthy to Kubernetes. The attribute name is driver-defined, so read it out of a real `ResourceSlice` with `kubectl get resourceslices -o yaml` rather than assuming.
+Set `allocationMode: ExactCount` with `count: 4` on the request, then add `constraints: [{requests: [gpus], matchAttribute: "gpu.nvidia.com/partition4"}]`. The constraint says every device in the allocated set must report the same value for that attribute, so the scheduler will not hand back four cards from two partitions. This is the capability that has no analogue at all under extended resources: `nvidia.com/gpu: 4` gets you four cards and says nothing about their relationship, and a training job that lands across a partition boundary runs at a fraction of expected throughput while looking perfectly healthy to Kubernetes. NVIDIA's driver publishes `partitionN` only with its `FabricManagerPartitioning` gate on, and a Pod that takes all eight GPUs of the node needs no constraint. The attribute name is driver-defined, so read it out of a real `ResourceSlice` with `kubectl get resourceslices -o yaml` rather than assuming.
 
 **Q: What does `firstAvailable` do, and what does the scheduler NOT do with it?**
 **Short:** It tries an ordered list of alternatives and takes the first that fits — it does not compare them, because DRA implements no scoring.
@@ -531,7 +535,7 @@ Set `allocationMode: ExactCount` with `count: 8` on the request, then add `const
 **Q: What is `status.reservedFor`, and why is it capped?**
 **Short:** It lists the consumers permitted to use an allocated claim, capped at 256 entries — a hard limit, not a soft one.
 
-`status.allocation` records which devices a claim received; `status.reservedFor` records who may use them. The scheduler appends to it at binding and the ResourceClaim controller removes entries as Pods terminate, which is what makes a shared claim usable by several Pods at once. The cap is 256, raised from an earlier 32 specifically to accommodate GB200-class NVLink domains and large TPU slices where one allocation legitimately backs many Pods. Exceeding it is a bind failure, and the error does not obviously read as "too many consumers," so a very wide fan-out over a single shared claim fails in a confusing way. It is also the field that makes leak detection possible: allocation set plus reservedFor empty means a device held by nobody.
+`status.allocation` records which devices a claim received; `status.reservedFor` records who may use them. The scheduler appends to it at binding and the ResourceClaim controller removes entries as Pods terminate, which is what makes a shared claim usable by several Pods at once. The cap is 256, raised from an earlier 32 specifically to accommodate GB200-class NVLink domains and large TPU slices where one allocation legitimately backs many Pods. Exceeding it is a bind failure, and the error does not obviously read as "too many consumers," so a very wide fan-out over a single shared claim fails in a confusing way. It is also the field that shows who holds a device: when the last entry goes, the controller clears the allocation.
 
 **Q: Who creates a ResourceSlice, and what does an empty `kubectl get resourceslices` mean?**
 **Short:** The DRA driver publishes ResourceSlices continuously; empty output means no driver is installed, not that DRA is unavailable.
@@ -571,19 +575,19 @@ Filter is a pure predicate: given this node's published devices, could this clai
 **Q: A Pod with a claim is stuck Pending. How do you debug it?**
 **Short:** Check that ResourceSlices exist, then read the scheduling event, which names the claim as the blocking reason exactly like an unsatisfiable affinity rule.
 
-Work outward from inventory. `kubectl get resourceslices` first — an empty list means no driver is publishing and no claim can ever be satisfied, which is the most common cause and the least obvious one. If slices exist, `kubectl get resourceclaims -n <ns>` shows whether the claim was generated at all and whether it reached `allocated`; a claim stuck at pending allocation means the CEL selector matched nothing, so dump a real slice with `-o yaml` and compare attribute names against your `DeviceClass` expression — a typo in an attribute key silently matches zero devices rather than erroring. Then `kubectl describe pod`, where the DRA plugin names the claim in the scheduling event just as it would an unsatisfiable `nodeAffinity`. Finally check for leaks: allocated claims with an empty `reservedFor` are holding devices your pending Pod is waiting for.
+Work outward from inventory. `kubectl get resourceslices` first — an empty list means no driver is publishing and no claim can ever be satisfied, which is the most common cause and the least obvious one. If slices exist, `kubectl get resourceclaims -n <ns>` shows whether the claim was generated at all and whether it reached `allocated`; a claim stuck at pending allocation means the CEL selector matched nothing, so dump a real slice with `-o yaml` and compare attribute names against your `DeviceClass` expression — a typo in an attribute key silently matches zero devices rather than erroring. Then `kubectl describe pod`, where the DRA plugin names the claim in the scheduling event just as it would an unsatisfiable `nodeAffinity`. Finally check for idle holders: allocated claims whose `reservedFor` names a Pod that does no work hold devices your pending Pod is waiting for.
 
 **Q: What would make you recommend AGAINST adopting DRA on a GPU cluster?**
-**Short:** Homogeneous nodes where every Pod wants one whole card — counting expresses that perfectly and DRA adds four object kinds and a leak mode for nothing.
+**Short:** Homogeneous nodes where every Pod wants one whole card: counting expresses that perfectly, and DRA adds four object kinds and an idle-holder mode for nothing.
 
-The honest answer is that DRA buys expressiveness, and expressiveness you do not need is pure operational cost. If every node has eight identical cards and every workload requests one whole card, `nvidia.com/gpu: 1` is a complete and correct description; adopting DRA replaces one integer with four object kinds, a driver DaemonSet, a CEL surface that can slow scheduling, and a failure mode where an orphaned claim silently pins hardware. The other disqualifiers are structural: a control plane below 1.34, where you would be putting a production fleet on a beta API; and hardware with no vendor driver, where DRA is four empty CRDs. Recommend it when heterogeneity, topology, partitioning or non-GPU accelerators are real requirements today — and when they are not, say so, because the strongest platform decision here is usually the one not to adopt.
+The honest answer is that DRA buys expressiveness, and expressiveness you do not need is pure operational cost. If every node has eight identical cards and every workload requests one whole card, `nvidia.com/gpu: 1` is a complete and correct description; adopting DRA replaces one integer with four object kinds, a driver DaemonSet, a CEL surface that can slow scheduling, and a failure mode where a forgotten Pod on a shared claim silently keeps hardware. The other disqualifiers are structural: a control plane below 1.34, where you would be putting a production fleet on a beta API; and hardware with no vendor driver, where DRA is four empty CRDs. Recommend it when heterogeneity, topology, partitioning or non-GPU accelerators are real requirements today — and when they are not, say so, because the strongest platform decision here is usually the one not to adopt.
 
 ---
 
 ## 13. Best Practices
 
-- **Default to `ResourceClaimTemplate`.** A direct `ResourceClaim` is the exception and needs a named owner responsible for deleting it. This one rule prevents the section's worst failure mode.
-- **Alert on leaked claims** — `status.allocation` set with `status.reservedFor` empty for more than a few minutes. Nothing else detects a device pinned by nobody.
+- **Default to `ResourceClaimTemplate`.** A direct `ResourceClaim` is the exception and needs a named owner who knows which Pods reserve it. This one rule prevents the section's worst failure mode.
+- **Alert on idle claims**: an allocated claim whose Pods in `status.reservedFor` show no GPU use for an hour.
 - **Read attribute names from a live `ResourceSlice`**, never from a tutorial. `kubectl get resourceslices -o yaml` is the ground truth for what your driver actually publishes; a mistyped attribute key in a CEL selector matches zero devices silently.
 - **Keep `DeviceClass` expressions cheap.** Attribute and capacity comparisons, not elaborate string manipulation — CEL runs per device per node per scheduling cycle, and `DRASchedulerFilterTimeout` exists for a reason.
 - **Express topology as a `constraint`, not as node labels.** `matchAttribute` is the whole point; falling back to `nodeAffinity` re-imports the limitation you adopted DRA to escape.
@@ -604,9 +608,9 @@ A platform team runs 30 GPU nodes on Kubernetes 1.36. Two years of procurement l
 Two problems drove the migration, and neither was solvable by counting:
 
 1. **Stranded 40 GB cards.** Large-model jobs need 80 GB. They asked for `nvidia.com/gpu: 1`, landed on A100 nodes, and OOMed at load time. The workaround — `nodeAffinity` on a `gpu-class=h100` label — worked but meant every workload author had to know the fleet's hardware inventory, and it made the A100 nodes unschedulable for anything that had copied the affinity block without thinking.
-2. **Split NVLink domains.** Eight-GPU training jobs occasionally landed across two nodes' worth of cards. Kubernetes considered this a success. Throughput told a different story, and nobody could reproduce it on demand because it depended on fragmentation.
+2. **Split NVLink partitions.** The H100 nodes run Fabric Manager with `FABRIC_MODE=1`, which cuts each node into two partitions of four GPUs. Four-GPU training Pods occasionally got cards from both. Kubernetes considered this a success. Throughput told a different story, and nobody could reproduce it on demand because it depended on fragmentation.
 
-**Phase 1 — publish inventory, change nothing.** Install the NVIDIA DRA driver via the GPU Operator alongside the existing device plugin. Both run; the device plugin keeps advertising `nvidia.com/gpu` and every existing workload is untouched. Verify:
+**Phase 1 — publish inventory, change nothing.** Install the NVIDIA DRA driver from its own Helm chart, node by node, and turn the device plugin off on each node that moves, because the driver refuses to allocate GPUs beside the plugin on one node. The other nodes keep the device plugin, and their workloads are untouched. The bridge of Phase 3 must be on before the first node moves. Verify:
 
 ```bash
 kubectl get resourceslices -o custom-columns=\
@@ -624,7 +628,7 @@ spec:
     - cel:
         expression: |
           device.driver == "gpu.nvidia.com" &&
-          device.capacity["gpu.nvidia.com"].memory.compareTo(quantity("80Gi")) >= 0
+          device.capacity["gpu.nvidia.com"].memory.compareTo(quantity("75Gi")) >= 0   // an 80 GB card reports less than 80Gi
 ---
 apiVersion: resource.k8s.io/v1
 kind: DeviceClass
@@ -634,32 +638,32 @@ spec:
     - cel: {expression: 'device.driver == "gpu.nvidia.com"'}
 ```
 
-**Phase 3 — turn on the bridge.** With `DRAExtendedResource` Beta-and-on in 1.36, legacy `nvidia.com/gpu: N` requests are satisfied from DRA-published devices. The 400 existing manifests keep working with no edit, which is what makes the migration incremental rather than a flag day.
+**Phase 3 — turn on the bridge.** With `DRAExtendedResource` Beta-and-on in 1.36, legacy `nvidia.com/gpu: N` requests are satisfied from DRA-published devices, when one `DeviceClass` has `extendedResourceName: nvidia.com/gpu` in its spec. The 400 existing manifests keep working with no edit, which is what makes the migration incremental rather than a flag day.
 
-**Phase 4 — convert by value, not alphabetically.** The two workload classes with a real problem go first: large-model jobs get `gpu-80gb` claims and stop OOMing; distributed training gets the NVLink constraint. Everything else migrates opportunistically.
+**Phase 4 — convert by value, not alphabetically.** The two workload classes with a real problem go first: large-model jobs get `gpu-80gb` claims and stop OOMing; four-GPU training gets the NVLink constraint, with the driver gate `FabricManagerPartitioning` turned on, on H100 nodes that run no other multi-GPU Pods: a claim whose cards do not match one partition fails there. Everything else migrates opportunistically.
 
 ```yaml
 apiVersion: resource.k8s.io/v1
 kind: ResourceClaimTemplate
-metadata: {name: nvlink-octet, namespace: training}
+metadata: {name: nvlink-quartet, namespace: training}
 spec:
   spec:
     devices:
       requests:
         - name: gpus
-          exactly: {deviceClassName: gpu-80gb, allocationMode: ExactCount, count: 8}
+          exactly: {deviceClassName: gpu-80gb, allocationMode: ExactCount, count: 4}
       constraints:
         - requests: [gpus]
-          matchAttribute: "gpu.nvidia.com/nvlinkDomain"
+          matchAttribute: "gpu.nvidia.com/partition4"
 ```
 
 **What went wrong in week three.** A data-science team read a blog post and hand-wrote shared claims:
 
 ```yaml
-# BROKEN: a bare ResourceClaim owned by nothing.
-# Notebook pods came and went all day; each one referenced this claim by name.
-# When the last pod was deleted, reservedFor emptied -- but status.allocation
-# stayed. The H100 was held by an object with no owner and no expiry.
+# BROKEN: a bare ResourceClaim that every pod reserves by name.
+# Notebook pods came and went all day. A forgotten debug pod that ran `sleep`
+# stayed in reservedFor after each notebook ended, so status.allocation
+# stayed too, and the H100 did no work.
 # Six of twelve H100 nodes lost one card each over nine days. Capacity
 # dashboards showed 66 of 96 H100s "in use" while 42 pods were running.
 apiVersion: resource.k8s.io/v1
@@ -673,7 +677,7 @@ spec:
 ```
 
 ```yaml
-# FIX: a template, so every generated claim is owned by its pod and dies with it.
+# FIX: a template, so every pod has its own claim, which goes when the pod goes.
 apiVersion: resource.k8s.io/v1
 kind: ResourceClaimTemplate
 metadata: {name: notebook-gpu, namespace: research}
@@ -685,39 +689,45 @@ spec:
           exactly: {deviceClassName: gpu-80gb}
 ```
 
-Plus a standing alert, because the fix only prevents new leaks:
+Plus a standing alert, because a forgotten pod keeps its own card with a template too. It needs dcgm-exporter with `KUBERNETES_ENABLE_DRA=true`, and kube-state-metrics with `resourceclaims` added to its `--resources` list. Both scrape jobs need `honorLabels: true`, or the join finds no pod:
 
 ```yaml
-- alert: DraResourceClaimLeaked
+- alert: DraResourceClaimIdle
+  # Framebuffer in bytes of the busiest pod that reserves the claim; the limit is 1 GiB.
   expr: |
-    kube_resourceclaim_status_allocated == 1
-    unless on(namespace, resourceclaim) kube_resourceclaim_status_reserved == 1
-  for: 10m
+    max by (namespace, resourceclaim) (
+      kube_resourceclaim_status_reserved_for{consumer_resource="pods"}
+      * on (namespace, consumer_name) group_left ()
+        label_replace(
+          max by (namespace, pod) (DCGM_FI_DEV_FB_USED_BYTES),
+          "consumer_name", "$1", "pod", "(.+)")
+    ) < 1073741824
+  for: 1h
   labels: {severity: page}
   annotations:
-    summary: "ResourceClaim {{ $labels.namespace }}/{{ $labels.resourceclaim }} holds a device with no consumer"
+    summary: "ResourceClaim {{ $labels.namespace }}/{{ $labels.resourceclaim }} is allocated, but its pods do not use the GPU"
 ```
 
 **Where the six lost cards came from.** The arithmetic is worth walking, because it is the shape of every DRA capacity mystery:
 
 ```
   12 H100 nodes x 8 cards            =  96 H100 GPUs total
-  leaked claims found (one per node
-  that ran a notebook that week)     =   6 claims, 1 GPU each
-  GPUs held by leaked claims         =   6
+  claims held by a forgotten pod
+  (one on each of six nodes)         =   6 claims, 1 GPU each
+  GPUs held by these claims          =   6
 
-  dashboard "in use"                 =  66   (allocations, incl. leaks)
-  GPUs backing a running pod         =  60   (reservedFor non-empty)
-  difference                         =   6   <- exactly the leak
+  dashboard "in use"                 =  66   (allocations, incl. idle ones)
+  GPUs with a live process           =  60   (framebuffer in use)
+  difference                         =   6   <- exactly the idle claims
 ```
 
-The dashboard was counting **allocations**; the team was reasoning about **pods**. Under extended resources those two numbers are the same thing, which is why nobody thought to check. Under DRA they diverge exactly when something has gone wrong, so the gap between them is the metric worth alerting on.
+The dashboard was counting **allocations**; the team was reasoning about **work**. A shared claim hides the gap, because the notebook that used the card is gone and the name on the claim is a debug pod that nobody looks at. The gap between the two numbers is the metric worth alerting on.
 
-**Outcome.** Large-model OOMs went to zero once jobs could ask for 80 GB directly instead of inheriting a node label. The NVLink constraint made split-domain placement impossible rather than unlikely. The `nodeAffinity` blocks came out of 400 manifests over the following quarter, which returned the A100 nodes to general scheduling. The device plugin stayed installed throughout — there was never a cutover, and there was never a deadline.
+**Outcome.** Large-model OOMs went to zero once jobs could ask for 80 GB directly instead of inheriting a node label. The NVLink constraint made split-partition placement impossible rather than unlikely. The `nodeAffinity` blocks came out of 400 manifests over the following quarter, which returned the A100 nodes to general scheduling. The device plugin stayed on the nodes that had not moved, so there was no cutover and no deadline.
 
 ### Discussion questions
 
-1. The team kept the device plugin installed permanently. What would justify removing it, and what would you check first?
-2. The leak alert fires on allocation-without-consumer. What legitimate workload would trip it, and how would you exclude that case without blinding the alert?
+1. The team kept the device plugin on some nodes. What would justify moving them too, and what would you check first?
+2. The idle alert fires on an allocated claim without GPU use. What legitimate workload would trip it, and how would you exclude that case without blinding the alert?
 3. `gpu-any` selects on driver alone. What happens to it when the fleet adds a third GPU generation, and would you rather it be broad or explicit?
 4. If this cluster were 1.34 rather than 1.36, which parts of this migration would you have to defer, and would you still start it?

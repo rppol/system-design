@@ -13,7 +13,7 @@
 **Mental model**: Split the system into two planes.
 
 - **Control plane** — stateless, highly-available, durable. Receives webhooks, evaluates pipeline DAGs, enqueues jobs, tracks state, streams logs, gates secrets. It must survive a runner fleet wipe with zero data loss. Target 99.9% availability.
-- **Data plane** — ephemeral, elastic, untrusted. The runner fleet. It scales from 200 to 12,000 vCPU in minutes, runs arbitrary user code (including malicious code), and is treated as a *hostile, disposable* environment. Every runner is single-use.
+- **Data plane** — ephemeral, elastic, untrusted. The runner fleet. It scales from 200 to about 2,800 instances (3,200 to 44,000 vCPU), runs arbitrary user code (including malicious code), and is treated as a *hostile, disposable* environment. Every runner is single-use.
 
 **Why this system exists**: Engineering velocity is gated by feedback loop latency. A 5,000-engineer org pushing code 20 times a day needs builds to start in under 30 seconds and finish in minutes, or developers context-switch and throughput collapses. Hand-rolling this on static Jenkins boxes produces snowflake runners, secret leakage, noisy-neighbor contention, and a $4M/year cloud bill from idle capacity. A purpose-built multi-tenant platform turns that into elastic, isolated, cost-attributed, sub-30-second-start infrastructure.
 
@@ -94,7 +94,7 @@ Little's Law:  concurrent jobs = arrival_rate × duration
                                per-tenant limits + fleet cap → design for 10,000 concurrent.
 ```
 
-We design the fleet ceiling at **10,000 concurrent jobs**; bursts above that queue (with p95 start < 30 s preserved by fast autoscaling).
+We design the fleet ceiling at **10,000 concurrent jobs**; bursts above that wait in the queue. The p95 start < 30 s target holds at the working-hours rate, not at the top of a burst: at 222 starts/s the ceiling is full in about 45 s.
 
 ### Runner-minutes / month
 
@@ -111,7 +111,9 @@ Assume each runner = 2 vCPU / 8 GiB (most jobs); 15% are "large" 8 vCPU / 32 GiB
 ```
 Weighted avg vCPU/runner = 0.85×2 + 0.15×8 = 2.9 vCPU
 Peak vCPU (10,000 concurrent) = 10,000 × 2.9 = 29,000 vCPU
-On c6i.4xlarge (16 vCPU): 29,000 / 16 ≈ 1,813 instances at peak.
+Weighted avg memory/runner = 0.85×8 + 0.15×32 = 11.6 GiB  → 116,000 GiB at peak
+On m6i.4xlarge (16 vCPU / 64 GiB): 29,000 / 16 = 116,000 / 64 ≈ 1,813 instances at peak
+(before packing loss, see §10). A c6i.4xlarge has only 32 GiB, so memory would double the count.
 ```
 
 ### Cache & artifact storage
@@ -130,7 +132,8 @@ Log storage (30d ≈ 1 month): 800,000 × 22 × 200 KB       ≈ 3.5 TB
 ### Cost per job (rough)
 
 ```
-Runner cost:  4 min × (2.9 vCPU) on Spot c6i (~$0.024/vCPU-hr Spot) 
+Runner cost:  4 min × (2.9 vCPU) on an 80/20 Spot blend of m6i
+              (example price of §10, ~$0.024 per vCPU-hr at ~92% packing)
             = 4/60 hr × 2.9 × $0.024  ≈ $0.0046/job compute
 Cache/artifact/egress amortized:               ≈ $0.0020/job
 Control-plane amortized (17.6M jobs/mo):        ≈ $0.0008/job
@@ -229,7 +232,7 @@ The control plane (stateless, 99.9% available) compiles and schedules jobs; the 
 
 ### Data-flow narrative
 
-1. `git push` → GitHub fires a webhook → **Ingress** verifies HMAC, dedups on `(repo, sha, event)`, enqueues a raw event.
+1. `git push` → GitHub fires a webhook → **Ingress** verifies HMAC, dedups on the delivery ID, enqueues a raw event.
 2. **Pipeline Compiler** fetches `.ci/pipeline.yml` at the SHA, validates schema, expands matrices, builds a DAG, writes it to Postgres.
 3. **Scheduler** finds DAG nodes with satisfied dependencies, applies per-tenant concurrency limits and fair-share, and pushes runnable jobs onto per-tenant Redis Streams.
 4. **Autoscaler** observes queue depth and scales the runner fleet; **Runner Controller** boots single-use runners that register and **pull** a job (pull, not push — see §5).
@@ -460,6 +463,8 @@ spec:
   nodeSelector: { workload: ci-ephemeral }  # taint isolates runner nodes from control plane
 ```
 
+<!-- clip secret-stays-on-the-reused-runner -->
+
 See [cross_cutting/kubernetes_production_hardening.md](cross_cutting/kubernetes_production_hardening.md) for the full pod-security and node-isolation profile.
 
 ---
@@ -476,6 +481,7 @@ sequenceDiagram
     R->>P: GET /cache/{key}
     P->>S: fetch object
     S-->>P: hit (85%)
+    P->>P: set last-used time in LRU index
     P-->>R: cached tarball
     R->>R: tar -xzf
 
@@ -485,7 +491,7 @@ sequenceDiagram
     P->>P: update LRU index
 ```
 
-Restores are keyed by the lockfile hash so any runner can hit a cache another runner wrote; a miss falls through to a save that updates the LRU index used for eviction (the fix below).
+Restores are keyed by the lockfile hash so any runner can hit a cache another runner wrote; a miss falls through to a save. Both write the time into the LRU index used for eviction (the fix below).
 
 ```go
 // cache.go — content-addressed cache with eviction (the FIX is the eviction).
@@ -501,7 +507,7 @@ func saveCacheBroken(ctx context.Context, key string, body io.Reader) error {
     return s3PutObject(ctx, "ci-cache", key, body) // never evicted → unbounded
 }
 
-// FIX: scope keys, cap per-tenant footprint, and run LRU eviction on a TTL.
+// FIX: scope keys, cap per-tenant footprint, and evict the least recently used keys.
 func saveCache(ctx context.Context, tenant, key string, body io.Reader, size int64) error {
     used, _ := tenantCacheBytes(ctx, tenant)
     const perTenantCap = 50 << 30 // 50 GiB per tenant
@@ -513,7 +519,11 @@ func saveCache(ctx context.Context, tenant, key string, body io.Reader, size int
     if err := s3PutObject(ctx, "ci-cache", tenant+"/"+key, body); err != nil {
         return err
     }
-    // Track last-access for LRU; lifecycle rule also expires keys idle > 14 days.
+    return touch(ctx, tenant, key)
+}
+
+// touch runs on every save AND every restore hit, or a hot key ages like an idle one.
+func touch(ctx context.Context, tenant, key string) error {
     return redisClient.ZAdd(ctx, "cache:lru:"+tenant,
         redis.Z{Score: float64(time.Now().Unix()), Member: key}).Err()
 }
@@ -540,11 +550,11 @@ func evictLRU(ctx context.Context, tenant string, need int64) error {
 }
 ```
 
-S3 lifecycle backstop (defense in depth against a leaking LRU index):
+S3 lifecycle backstop (defense in depth against a leaking LRU index). `Expiration` counts from the day the object was written, not from its last use, so a hot key also goes after 14 days and the next miss saves it again:
 
 ```json
 { "Rules": [{
-  "ID": "expire-idle-cache",
+  "ID": "expire-old-cache",
   "Filter": { "Prefix": "" },
   "Status": "Enabled",
   "Expiration": { "Days": 14 }
@@ -561,10 +571,11 @@ sequenceDiagram
     participant R as Runner
     participant V as Vault
 
-    CP->>R: sign OIDC JWT (claims: tenant, repo, job, env)
-    R->>V: auth/jwt/login (JWT)
+    CP->>CP: sign OIDC JWT (claims: tenant, repo, job, env)
+    CP->>V: auth/jwt/login (JWT)
     V->>V: verify JWT, map claims to policy
-    V-->>R: 15-min lease token
+    V-->>CP: 15-min token
+    CP->>R: token, for this job only
     R->>V: read secret (policy-scoped path)
     V-->>R: secret value
     Note over V: lease auto-revokes at TTL
@@ -632,7 +643,7 @@ sequenceDiagram
     alt bad signature
         I-->>GH: 401 Unauthorized
     else signature valid
-        I->>R: SETNX dedup:repo:sha:event (TTL 10m)
+        I->>R: SETNX dedup:delivery_id (TTL 3d)
         alt key already existed
             R-->>I: 0 (duplicate delivery)
             I-->>GH: 200 OK (no-op ack)
@@ -644,7 +655,7 @@ sequenceDiagram
     end
 ```
 
-GitHub retries webhook deliveries that do not get a 2xx within 10 seconds, and load balancers can replay a request on timeout. Without idempotency, a single push can trigger the same 8-job pipeline two or three times — tripling fleet load and producing duplicate deploys.
+GitHub records a delivery as failed when it gets no 2xx within 10 seconds, and it does not redeliver by itself. A scheduled job must list the failed deliveries through the REST API and ask for a redelivery, or the push never builds. That job, a manual redelivery, and a load balancer that replays a request on timeout all make duplicates. Without idempotency, a single push can trigger the same 8-job pipeline two or three times — tripling fleet load and producing duplicate deploys.
 
 ```go
 // ingress.go — HMAC verification + idempotent enqueue.
@@ -662,27 +673,27 @@ func (i *Ingress) handle(w http.ResponseWriter, r *http.Request) {
     }
 
     evt := parseEvent(body)
-    deliveryID := r.Header.Get("X-GitHub-Delivery") // unique per delivery attempt
+    deliveryID := r.Header.Get("X-GitHub-Delivery") // one per event, the same on a redelivery
 
-    // BROKEN: enqueue every delivery. GitHub redelivers on timeout; an LB replay
+    // BROKEN: enqueue every delivery. A requested redelivery or an LB replay
     // re-fires the same push → the 8-job pipeline runs 2-3× → fleet load triples
     // and a deploy job ran TWICE, double-publishing a release artifact.
     // _ = i.enqueue(r.Context(), evt)  // no dedup
 
-    // FIX: idempotency key on (repo, sha, event) via Redis SETNX with TTL.
-    // Redelivery of the same logical event is a no-op; distinct pushes still pass.
-    key := fmt.Sprintf("dedup:%s:%s:%s", evt.Repo, evt.SHA, evt.Type)
-    ok, err := i.redis.SetNX(r.Context(), key, deliveryID, 10*time.Minute).Result()
+    // FIX: idempotency key on X-GitHub-Delivery via Redis SETNX, kept for 3 days,
+    // because GitHub can redeliver an event for 3 days. Distinct pushes still pass.
+    key := "dedup:" + deliveryID
+    ok, err := i.redis.SetNX(r.Context(), key, 1, 72*time.Hour).Result()
     if err != nil {
         http.Error(w, "dedup store error", http.StatusServiceUnavailable)
         return
     }
     if !ok {
-        w.WriteHeader(http.StatusOK) // already processed; ack so GitHub stops retrying
+        w.WriteHeader(http.StatusOK) // already processed; 2xx keeps it out of the failed list
         return
     }
     if err := i.enqueue(r.Context(), evt); err != nil {
-        i.redis.Del(r.Context(), key) // allow retry on enqueue failure
+        i.redis.Del(r.Context(), key) // a redelivery may try again
         http.Error(w, "enqueue failed", http.StatusServiceUnavailable)
         return
     }
@@ -741,11 +752,11 @@ region = "us-east-1"
 key_prefix = "{{ tenant }}/{{ job_id }}/"
 encoding.codec = "text"
 compression = "gzip"
-batch.max_bytes = 10485760     # 10 MiB objects, not per-line PUTs (cost control)
-batch.timeout_secs = 60
+batch.max_bytes = 10485760     # upper limit of 10 MiB, reached only by very loud jobs
+batch.timeout_secs = 60        # a normal job log leaves as one object a minute
 ```
 
-At 800k jobs/day × ~200 KB logs, per-line S3 PUTs would be ~hundreds of millions of requests/day at $0.005/1k PUTs — batching into 10 MiB objects cuts request cost by ~99%.
+At 800k jobs/day × ~200 KB logs (~2,000 lines), per-line S3 PUTs would be 1.6 billion requests/day, $8,000 at $0.005/1k PUTs. The key holds the `job_id`, so a batch never mixes jobs: the 60 s timeout cuts a 4-minute job into about 5 objects of ~40 KB before gzip. That is 4 million PUTs/day, $20, so the request cost still falls by more than 99%.
 
 ---
 
@@ -790,7 +801,7 @@ At 800k jobs/day × ~200 KB logs, per-line S3 PUTs would be ~hundreds of million
 
 - **Decision**: 80% Spot, 20% on-demand baseline, with interruption-aware draining.
 - **Alternatives**: 100% on-demand (predictable, ~2.2× cost); 100% Spot (cheap, interruption risk).
-- **Rationale**: Jobs are short (4 min) and retryable; Spot interruption (2-min notice) is tolerable with checkpoint-and-requeue. Saves ~$1.25M/year vs on-demand at this scale (§10).
+- **Rationale**: Jobs are short (4 min) and retryable; Spot interruption (2-min notice) is tolerable with checkpoint-and-requeue. Saves ~$1.4M/year vs on-demand at this scale (§10).
 - **Consequences**: ~1.5% of jobs hit interruption → automatic requeue; on-demand floor guarantees the control-plane-adjacent jobs.
 
 ### Decision 7 — Per-tenant fair-share vs strict FIFO
@@ -884,7 +895,7 @@ Trace: pipeline-run (trace_id = pipeline_run_id)
             └─ span: runner.destroy   (attrs: reason=ephemeral_complete)
 ```
 
-Key metrics and their cardinality discipline: emit `job_start_latency_seconds` histogram labeled by `tenant` and `runtime_class` only — **never** by `repo` or `job_id` (3,000 repos × buckets would explode series). See [cross_cutting/prometheus_cardinality_and_scale.md](cross_cutting/prometheus_cardinality_and_scale.md). SLO math (43.2 min/month control-plane budget, burn-rate alerts) follows [cross_cutting/slo_error_budget_math.md](cross_cutting/slo_error_budget_math.md).
+Key metrics and their cardinality discipline: emit `job_start_latency_seconds` histogram labeled by `tenant` and `runtime_class` only — **never** by `repo` or `job_id` (800k daily job_ids × 12 buckets is 9.6M new series a day). See [cross_cutting/prometheus_cardinality_and_scale.md](cross_cutting/prometheus_cardinality_and_scale.md). SLO math (43.2 min/month control-plane budget, burn-rate alerts) follows [cross_cutting/slo_error_budget_math.md](cross_cutting/slo_error_budget_math.md).
 
 ### (c) Incident runbooks
 
@@ -924,7 +935,7 @@ Key metrics and their cardinality discipline: emit `job_start_latency_seconds` h
 
 **4. Spot interruptions silently failed jobs.** Before interruption handling, a region-wide Spot reclamation killed **~1,400 in-flight jobs** with no requeue; engineers saw red builds and re-pushed manually, doubling load and extending the incident to **40 minutes**. Fix: catch the 2-minute interruption notice, checkpoint state, mark the job `requeue`, and re-dispatch on a fresh runner; on-demand floor for the control-plane-adjacent path.
 
-**5. Metric cardinality melted Prometheus.** Someone added `job_id` and `repo` as labels on the start-latency histogram. With 3,000 repos × 800k daily job_ids × 12 buckets, Prometheus ingested **>40M active series** and the TSDB OOM-killed, blinding on-call during a real outage. Fix: drop high-cardinality labels; aggregate per tenant/runtime_class only. See [cross_cutting/prometheus_cardinality_and_scale.md](cross_cutting/prometheus_cardinality_and_scale.md).
+**5. Metric cardinality melted Prometheus.** Someone added `job_id` and `repo` as labels on the start-latency histogram. A job belongs to one repo, so 800k daily job_ids × 12 buckets made **~9.6M new series a day**, and the TSDB OOM-killed, blinding on-call during a real outage. Fix: drop high-cardinality labels; aggregate per tenant/runtime_class only. See [cross_cutting/prometheus_cardinality_and_scale.md](cross_cutting/prometheus_cardinality_and_scale.md).
 
 **6. Docker-in-Docker privileged escape.** A team enabled `--privileged` DinD for convenience on shared-kernel container runners; a crafted image broke out to the host and read other pods' tmpfs. No data was confirmed exfiltrated, but the **incident review cost ~120 engineer-hours** and forced a migration of all untrusted jobs to Firecracker microVMs (Decision 2). Fix: rootless buildkit / gVisor for trusted, Firecracker for untrusted; never `--privileged` on multi-tenant nodes.
 
@@ -961,7 +972,7 @@ v̄      = 2.9 vCPU
 U      = 0.75
 V      = 10,000 × 2.9 / 0.75 = 38,667 vCPU
 
-Instance: c6i.4xlarge = 16 vCPU, 32 GiB, on-demand $0.68/hr (us-east-1).
+Instance: m6i.4xlarge = 16 vCPU, 64 GiB, on-demand $0.768/hr (us-east-1).
 N        = ceil(38,667 / 16) = 2,417 instances
 With 1.15 headroom: 2,780 instances at peak.
 ```
@@ -970,36 +981,36 @@ With 1.15 headroom: 2,780 instances at peak.
 
 ```
 Peak instances:        2,780  (only during ~2h/day peaks)
-Steady-state avg:      ~600 instances (working-hours average, C≈5,300)
-Spot price c6i.4xl:    ~$0.22/hr (≈ 32% of on-demand)
-Blend: 80% Spot @ $0.22 + 20% on-demand @ $0.68 = $0.312/hr effective
+Steady-state avg:      ~1,280 instances (working-hours average, 5,300 × 2.9 / (16 × 0.75))
+On-demand m6i.4xl:     $0.768/hr (Linux, us-east-1, 2026-12-23)
+Spot price m6i.4xl:    $0.25/hr, an example price (~33% of on-demand). On 2026-12-23 in us-east-1
+                       the Spot Instance Advisor showed 66% savings (~$0.26), the AWS Spot price list $0.32
+Blend: 80% Spot @ $0.25 + 20% on-demand @ $0.768 = $0.3536/hr effective
 
 Monthly runner-hours = 1.17M runner-hours (from §2)
-  → on c6i.4xlarge, runner-hours ≈ instance-hours × 16/2.9 packing... 
-    simpler: 1.17M runner-hours × (instance-vCPU basis):
     Effective instance-hours ≈ 1.17M × 2.9 / (16 × 0.75) = 282,750 instance-hours/mo
-Monthly compute = 282,750 × $0.312 ≈ $88,200/month
-vs 100% on-demand: 282,750 × $0.68 ≈ $192,270/month
-Spot savings ≈ $104,000/month ≈ $1.25M/year.
+Monthly compute = 282,750 × $0.3536 ≈ $99,980/month
+vs 100% on-demand: 282,750 × $0.768 ≈ $217,150/month
+Spot savings ≈ $117,000/month ≈ $1.4M/year.
 ```
 
 ```mermaid
 xychart-beta
     title "Monthly runner compute cost: on-demand vs 80/20 Spot blend"
     x-axis ["100% On-Demand", "80/20 Spot Blend"]
-    y-axis "Monthly cost (USD thousands)" 0 --> 220
-    bar [192.27, 88.2]
+    y-axis "Monthly cost (USD thousands)" 0 --> 240
+    bar [217.15, 99.98]
 ```
 
-The 80/20 Spot blend cuts monthly runner compute from about $192k to about $88k — the roughly $104k/month (about $1.25M/year) gap is Decision 6's single biggest cost lever.
+The 80/20 Spot blend cuts monthly runner compute from about $217k to about $100k. The roughly $117k/month (about $1.4M/year) gap is Decision 6's single biggest cost lever.
 
-Add the §2 non-compute lines — ($0.0020 + $0.0008)/job × 17.6M = **~$49k/month** for cache/artifact/log storage, egress, and the control plane → **~$137k/month all-in**, within 6% of the §2 per-job estimate of ~$130k/month (§10 prices compute through the blended instance rate at U=0.75 rather than §2's flat Spot vCPU-hour, which is the whole gap). Node-level hardening (taints, PodDisruptionBudgets, topology spread for the runner ASG) follows [cross_cutting/kubernetes_production_hardening.md](cross_cutting/kubernetes_production_hardening.md). FinOps levers (right-sizing, Savings Plans on the on-demand floor) are in [../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md](../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md).
+Add the §2 non-compute lines — ($0.0020 + $0.0008)/job × 17.6M = **~$49k/month** for cache/artifact/log storage, egress, and the control plane → **~$149k/month all-in**, about 15% above the §2 per-job estimate of ~$130k/month (§10 pays for the idle quarter of each node at U=0.75, §2 prices nearly only the vCPU in use, which is the whole gap). Node-level hardening (taints, PodDisruptionBudgets, topology spread for the runner ASG) follows [cross_cutting/kubernetes_production_hardening.md](cross_cutting/kubernetes_production_hardening.md). FinOps levers (right-sizing, Savings Plans on the on-demand floor) are in [../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md](../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md).
 
 ### Autoscaler tuning
 
 - Scale-up signal: `pending_jobs / available_runner_slots > 1.2` for 30 s → add nodes (capped +200/min to avoid the boot storm in Runbook 3).
 - Scale-down: node idle > 5 min and not draining a job → terminate (respect a 90 s grace for in-flight log flush).
-- Warm pool: keep `max(200, 5% of current fleet)` pre-booted, tenant-unassigned runners to hold p95 start < 30 s.
+- Warm pool: keep `max(400, 5% of running jobs)` pre-booted, tenant-unassigned runners. At the working-hours rate 22 jobs/s × ~15 s boot takes ~330 of them, so p95 start stays < 30 s. A burst of 222 jobs/s empties 500 runners in ~2 s; after that jobs wait for boots, for +200 nodes/min, and for the 10,000 ceiling.
 
 ---
 
@@ -1009,7 +1020,7 @@ Add the §2 non-compute lines — ($0.0020 + $0.0008)/job × 17.6M = **~$49k/mon
 Because reuse is the single largest cross-tenant breach vector — leftover secrets, source, caches, and Docker layers from a prior tenant survive into the next job. Single-use is the only clean isolation boundary; you pay ~15 s boot per job, which you hide behind a warm pool of tenant-*unassigned* pre-booted runners. The security guarantee is worth far more than the latency you reclaim by reusing.
 
 **Q: How do you keep p95 job start latency under 30 s when the fleet must scale from 200 to 2,780 instances?**
-You decouple "boot a runner" from "assign a job" with a warm pool: keep ~5% of the fleet pre-booted and tenant-unassigned so a burst of jobs binds to already-running runners in single-digit seconds. The autoscaler reacts to queue depth to refill the pool, capped at +200 nodes/min so you do not trigger cloud-API throttling. p95 start is dominated by warm-pool hits, not cold boots.
+You decouple "boot a runner" from "assign a job" with a warm pool: keep at least 400 runners, or ~5% of the running jobs, pre-booted and tenant-unassigned, so a job binds to an already-running runner in single-digit seconds. That covers the working-hours rate (22 jobs/s × ~15 s boot ≈ 330 runners). The autoscaler reacts to queue depth to refill the pool, capped at +200 nodes/min so you do not trigger cloud-API throttling. p95 start over the day is dominated by warm-pool hits, not cold boots. At the top of a 222 jobs/s burst the pool is empty in seconds and jobs queue under fair share, so say that limit aloud instead of promising 30 s there.
 
 **Q: Pull vs push dispatch — why pull?**
 Pull decouples the control plane from runner health and lets runners live behind firewalls (outbound-only), which is essential for bring-your-own-compute tenants. A dead runner simply stops pulling — there is no orphaned push to reconcile, no zombie assignment. The cost is a small poll latency, eliminated with long-poll / Redis Streams blocking reads.
@@ -1033,7 +1044,7 @@ The runner traps the 2-minute interruption notice, marks the job `requeue` in Po
 Content-address the cache by lockfile hash so identical dependency sets share one object across runners and time, then enforce per-tenant footprint caps (50 GiB) with LRU eviction plus a 14-day S3 lifecycle backstop. The hit rate stays high because the keys are stable across branches that share lockfiles, while eviction keeps any one tenant from growing unbounded — the fix for the 340 TB / $7,800-month incident.
 
 **Q: What is the right cardinality discipline for CI metrics?**
-Label histograms only by low-cardinality dimensions like `tenant` (thousands) and `runtime_class` (two), never `repo` or `job_id`. Putting `job_id` on a histogram produced 40M+ active series and OOM-killed Prometheus during a live outage. High-cardinality identifiers belong in traces/exemplars (linked from the span hierarchy), not metric labels. See the cardinality deep-dive cross-reference.
+Label histograms only by low-cardinality dimensions like `tenant` (thousands) and `runtime_class` (two), never `repo` or `job_id`. Putting `job_id` on a histogram produced ~9.6M new series a day and OOM-killed Prometheus during a live outage. High-cardinality identifiers belong in traces/exemplars (linked from the span hierarchy), not metric labels. See the cardinality deep-dive cross-reference.
 
 **Q: How do you handle a fan-out of 200 parallel test shards that then fan back in to one deploy job?**
 The pipeline compiler expands the matrix into 200 DAG nodes with the deploy node depending on all 200 via `needs:`. The scheduler dispatches all 200 subject to the tenant's concurrency cap, and the deploy node only becomes runnable when `NOT EXISTS (upstream WHERE state != 'done')` — the same dependency predicate from §4.1. Fan-in is just the absence of any unfinished upstream node.
@@ -1042,4 +1053,4 @@ The pipeline compiler expands the matrix into 200 DAG nodes with the deploy node
 Make cache saves atomic — upload to `key.tmp`, verify the checksum/tar integrity, then rename — so a truncated upload never becomes a live key, and verify integrity on restore. If a bad key slips through, the runbook purges that single key and builds repopulate on the next miss; you do not need to flush the whole tenant cache. This pairs with the supply-chain integrity controls in the cross-referenced hardening guide.
 
 **Q: What is the dominant cost driver and the biggest lever to reduce it?**
-Runner compute dominates (~$0.0046 of the ~$0.0074 per-job cost). The biggest lever is Spot — an 80/20 Spot/on-demand blend cuts compute roughly to 46% of all-on-demand, about $1.25M/year saved at this scale, with interruption-aware requeue making it safe. Secondary levers are bin-packing utilization (U from 0.6 → 0.75 is a ~20% fleet reduction) and cache hit rate (fewer rebuilds = shorter jobs = fewer runner-minutes).
+Runner compute dominates (~$0.0046 of the ~$0.0074 per-job cost). The biggest lever is Spot — an 80/20 Spot/on-demand blend cuts compute roughly to 46% of all-on-demand, about $1.4M/year saved at this scale, with interruption-aware requeue making it safe. Secondary levers are bin-packing utilization (U from 0.6 → 0.75 is a ~20% fleet reduction) and cache hit rate (fewer rebuilds = shorter jobs = fewer runner-minutes).

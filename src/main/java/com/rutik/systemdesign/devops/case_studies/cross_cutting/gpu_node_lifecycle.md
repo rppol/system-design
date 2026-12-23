@@ -29,13 +29,13 @@ See also: [Design a GPU Fleet Driver and Engine Upgrade Campaign](../../../mlops
 
 ## 2. Intuition
 
-> A GPU node is a **fighter jet on an aircraft carrier**. It can't just taxi off and fly the moment it's on deck — there's a pre-flight checklist (driver, toolkit, device plugin, health checks) that *must* complete, and the deck crew (taints) physically blocks the runway until the green light. When it's damaged (a failing GPU) or low on fuel (Spot reclaim), there's a strict procedure to recover the pilot (checkpoint), clear the deck (drain), and push the wreck overboard (terminate) — never just abandon it mid-runway where it blocks everything.
+> A GPU node is a **fighter jet on an aircraft carrier**. It can't just taxi off and fly the moment it's on deck — there's a pre-flight checklist (driver, toolkit, device plugin, health checks) that *must* complete, and the deck crew (taints) physically blocks the runway until the green light. When it's damaged (a failing GPU) or low on fuel (Spot reclaim), there's a strict procedure to clear the deck (drain), recover the pilot (checkpoint), and push the wreck overboard (terminate) — never just abandon it mid-runway where it blocks everything.
 
 **Mental model:** A GPU node has a **readiness gate** that is the inverse of a normal node's. Normal nodes are "ready until proven broken." GPU nodes must be "broken (tainted) until proven ready" — the startup taint is removed only when the device plugin confirms GPUs are advertised. This flip prevents the single most common GPU-cluster bug: Pods scheduling onto a node in the ~65-second gap between the kubelet reporting Ready and the driver finishing loading, then crash-looping with `CUDA driver not found`.
 
 **Why it matters:** Every second of lifecycle mishandling is money or lost work. An idle-but-billed node during a 2-minute bring-up, a training run wiped by an ungraceful Spot reclaim, a Pod CrashLooping on a not-ready node, a degraded GPU silently producing NaN gradients — each is a direct, quantifiable cost on hardware that runs $1–$5/hour per GPU.
 
-**Key insight:** The lifecycle is a **state machine guarded by taints and informed by DCGM**. Taints control *what can schedule*; DCGM controls *what is healthy*. Provisioning and decommission are just transitions, and the dangerous transitions (Spot reclaim, health failure) all share the same recovery shape: **detect → cordon → checkpoint → drain → terminate.**
+**Key insight:** The lifecycle is a **state machine guarded by taints and informed by DCGM**. Taints control *what can schedule*; DCGM controls *what is healthy*. Provisioning and decommission are just transitions, and the dangerous transitions (Spot reclaim, health failure) all share the same recovery shape: **detect → cordon → drain → checkpoint → terminate.**
 
 ---
 
@@ -120,9 +120,9 @@ sequenceDiagram
     A->>H: Spot interruption notice, IMDS/EventBridge
     Note over A,H: ~120s to termination
     H->>T: cordon node, no new Pods
-    H->>T: SIGTERM
-    T-->>T: preStop hook checkpoints to S3
-    H->>T: drain, respects PDB + grace period
+    H->>T: drain, respects PDB, sends SIGTERM
+    T-->>T: SIGTERM handler writes checkpoint to shared storage
+    Note over T: exits inside its grace period
     H->>E: terminate
     Note over H,E: within ~120s
     E-->>H: instance terminated
@@ -130,7 +130,7 @@ sequenceDiagram
     K->>E: relaunch, Spot or On-Demand fallback
     Note over K,T: training resumes from last checkpoint
 ```
-*The same shape recurs for every disruption: detect → cordon → checkpoint → drain → terminate → replace — here triggered by a Spot notice instead of a DCGM health failure (see §6.2).*
+*The same shape recurs for every disruption: detect → cordon → drain → checkpoint → terminate → replace — here triggered by a Spot notice instead of a DCGM health failure (see §6.2).*
 
 ---
 
@@ -138,7 +138,7 @@ sequenceDiagram
 
 ### 6.1 Readiness gating with a startup taint
 
-Karpenter applies a startup taint that the GPU Operator removes once GPUs are ready, so nothing schedules onto a half-built node:
+Karpenter applies a startup taint that a small controller removes once the GPUs are ready, so nothing schedules onto a half-built node:
 
 ```yaml
 apiVersion: karpenter.sh/v1
@@ -155,7 +155,7 @@ spec:
           effect: NoSchedule
 ```
 
-Karpenter applies startup taints and expects a component that tolerates them to remove them — it does not clear them on a timer. The GPU Operator's `gpu-feature-discovery` and validator pods are what establish the "ready" signal, labelling the node only after the driver validation pod exits 0 and the device plugin advertises capacity; wire the taint removal to that signal (a small controller, or the operator's own taint management if you enable it) rather than assuming it happens by itself. Verify:
+Karpenter applies startup taints and expects a component that tolerates them to remove them — it does not clear them on a timer. The GPU Operator's `gpu-feature-discovery` and validator pods are what establish the "ready" signal, labelling the node only after the driver validation pod exits 0 and the device plugin advertises capacity; wire the taint removal to that signal (a small controller, for example the Node Readiness Controller, which accepts only taint keys that start with `readiness.k8s.io/`) rather than assuming it happens by itself. Verify:
 
 ```bash
 kubectl get node ip-10-0-1-42 -o jsonpath='{.status.allocatable.nvidia\.com/gpu}'
@@ -213,9 +213,9 @@ flowchart LR
     t1(["Spot interruption<br/>notice"]) --> detect{"Detect"}
     t2(["DCGM health<br/>failure"]) --> detect
     detect --> cordon("Cordon<br/>no new Pods")
-    cordon --> ckpt("Checkpoint<br/>to S3")
-    ckpt --> drain("Drain<br/>respects PDB")
-    drain --> term("Terminate<br/>node")
+    cordon --> drain("Drain<br/>respects PDB")
+    drain --> ckpt("Checkpoint<br/>on SIGTERM")
+    ckpt --> term("Terminate<br/>node")
     term --> replace(["Karpenter<br/>replaces node"])
 
     class t1 req
@@ -227,33 +227,37 @@ flowchart LR
     class term frozen
     class replace train
 ```
-*A Spot reclaim and a DCGM-detected fault are different triggers but the same response: the detect → cordon → checkpoint → drain → terminate → replace shape named in Sections 2 and 14.*
+*A Spot reclaim and a DCGM-detected fault are different triggers but the same response: the detect → cordon → drain → checkpoint → terminate → replace shape named in Sections 2 and 14.*
 
-### 6.3 Spot interruption → checkpoint → drain
+### 6.3 Spot interruption → drain → checkpoint
 
 The training Pod traps SIGTERM and checkpoints in its grace period; the node termination handler orchestrates the drain:
 
 ```yaml
-# Training Pod: long terminationGracePeriod + preStop hook to flush a checkpoint
+# Training Pod: a long grace period, and /ckpt on storage that outlives the node
 spec:
   terminationGracePeriodSeconds: 110      # under the ~120s Spot window
   containers:
     - name: trainer
-      lifecycle:
-        preStop:
-          exec:
-            command: ["/bin/sh", "-c", "python /app/checkpoint.py --to s3://ckpts/$JOB_ID/latest"]
+      command: ["python", "/app/train.py"]   # exec form: the trainer is PID 1 and gets SIGTERM
+      volumeMounts:
+        - { name: ckpt, mountPath: /ckpt }
+  volumes:
+    - name: ckpt
+      persistentVolumeClaim: { claimName: training-ckpt }   # FSx for Lustre or EFS
 ```
 
 ```python
-# checkpoint.py — also wire a SIGTERM handler in the training loop itself
+# train.py: the process that holds the model writes the checkpoint
 import signal, torch
 def on_term(*_):
     torch.save({"model": model.state_dict(), "opt": opt.state_dict(),
-                "step": global_step}, "/ckpt/latest.pt")  # synced to S3 by preStop or a sidecar
+                "step": global_step}, "/ckpt/latest.pt")
     raise SystemExit(0)
 signal.signal(signal.SIGTERM, on_term)
 ```
+
+Do not put this checkpoint in a `preStop` hook. The kubelet runs the hook to its end before it sends SIGTERM, so the hook cannot copy a file that the SIGTERM handler has yet to write, and the hook is a separate process that cannot read the model from the trainer. The hook and the SIGTERM handler also share the one grace period.
 
 Karpenter's interruption handling (it watches an SQS queue fed by EventBridge Spot/health events) cordons and drains automatically; on older setups the **AWS Node Termination Handler** DaemonSet does it.
 
@@ -354,7 +358,7 @@ spec:
 ```
 
 ```yaml
-# FIX: add a startup taint the GPU Operator removes only after GPUs are advertised.
+# FIX: add a startup taint that a controller removes only after GPUs are advertised (see 6.1).
 spec:
   template:
     spec:
@@ -364,6 +368,8 @@ spec:
         - { key: nvidia.com/gpu, effect: NoSchedule }
 ```
 The broken version wastes the bring-up window in crash loops and can mark a job failed before the node is even usable.
+
+<!-- clip taint-holds-the-door-until-gpus-show -->
 
 **Pitfall 2: Spot reclaim with infrequent checkpoints.** Checkpointing hourly means a Spot reclaim at minute 55 throws away ~55 minutes of GPU time. Checkpoint every few minutes (or every N steps) so the max loss is small. (See the GPU module §14 for the $/incident math.)
 
@@ -398,16 +404,16 @@ The broken version wastes the bring-up window in crash loops and can mark a job 
 Because GPUs are invisible to Kubernetes until a multi-step bring-up finishes: the kernel driver must load and validate, the container toolkit must configure containerd, and only then does the device plugin enumerate the GPUs and advertise `nvidia.com/gpu` capacity. The kubelet registers the node as Ready around t=45s, but the driver validation and device-plugin advertisement complete closer to t=110s. During that gap the node has zero allocatable GPUs. The practical consequences: you need a startup taint so Pods don't bind during this window, and you pay ~110s of idle-but-billed time per cold node — which is why latency-sensitive serving keeps a warm pool.
 
 **Q: What is a startup taint and why is it essential for GPU nodes?**
-A startup taint (`nvidia.com/gpu-not-ready:NoSchedule`, applied by Karpenter) blocks workload Pods from scheduling onto a node until the GPU Operator removes it — which happens only after the driver validates and the device plugin advertises GPUs. It's essential because the kubelet marks the node Ready ~65 seconds *before* the GPUs are actually usable; without the startup taint, the scheduler binds a pending GPU Pod into that gap, the container starts before the driver is loaded, and it CrashLoopBackOffs with "CUDA driver insufficient." The startup taint flips the default — the node is "not ready for GPU work until proven ready" — which is the correct posture for this class of node.
+A startup taint (`nvidia.com/gpu-not-ready:NoSchedule`, applied by Karpenter) blocks workload Pods from scheduling onto a node until a controller removes it, which must happen only after the driver validates and the device plugin advertises GPUs. It's essential because the kubelet marks the node Ready ~65 seconds *before* the GPUs are actually usable; without the startup taint, the scheduler can bind a Pod that uses the driver but does not request `nvidia.com/gpu` into that gap, the container starts before the driver is loaded, and it goes into CrashLoopBackOff with "CUDA driver version is insufficient". A Pod that requests `nvidia.com/gpu` stays Pending while the node advertises 0, but it can still land in the last moment before the container toolkit is ready. The startup taint flips the default — the node is "not ready for GPU work until proven ready" — which is the correct posture for this class of node.
 
 **Q: How do you handle a Spot interruption on a training node without losing the run?**
-AWS gives a ~2-minute interruption notice (via IMDS/EventBridge). The handler — Karpenter's interruption queue or the Node Termination Handler — cordons the node and sends SIGTERM to its Pods. The training Pod must use that window: a SIGTERM handler in the training loop (or a `preStop` hook) writes a checkpoint (model + optimizer + step) to durable storage like S3, within a `terminationGracePeriodSeconds` set below 120s. After the node dies, Karpenter sees the pending Pod and relaunches (Spot or On-Demand fallback), and training resumes from the last checkpoint. For large jobs, PyTorch Elastic lets the job rescale around the lost worker instead of restarting. The combination of frequent checkpointing + graceful drain is what makes Spot's ~70% discount safe for training.
+AWS gives a ~2-minute interruption notice (via IMDS/EventBridge). The handler — Karpenter's interruption queue or the Node Termination Handler — cordons the node and sends SIGTERM to its Pods. The training Pod must use that window: a SIGTERM handler in the training loop writes a checkpoint (model + optimizer + step) to storage that outlives the node, such as FSx for Lustre or S3, within a `terminationGracePeriodSeconds` set below 120s. After the node dies, Karpenter sees the pending Pod and relaunches (Spot or On-Demand fallback), and training resumes from the last checkpoint. For large jobs, PyTorch Elastic lets the job rescale around the lost worker instead of restarting. The combination of frequent checkpointing + graceful drain is what makes Spot's ~70% discount safe for training.
 
 **Q: Why isn't "node is Ready" sufficient to know a GPU node is healthy?**
 Because kubelet readiness reflects the kubelet and basic node conditions, not GPU hardware health. A GPU can develop uncorrectable (double-bit) ECC memory errors, fall off the PCIe bus (XID 79), thermally throttle, or produce silently wrong results while the node remains kubelet-Ready. Scheduling training onto such a card yields corrupted models or crashed jobs. So GPU health must come from **DCGM** signals (`DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`, XID errors, throttle reasons, temperature), and a controller (or runbook) fences — cordons and drains — nodes that trip those, letting Karpenter replace them. The lesson is that GPU health is a separate, hardware-specific signal layered on top of normal node readiness.
 
 **Q: Walk through what the GPU Operator does during node bring-up and how it sequences the steps.**
-It runs a set of DaemonSets gated by node labels: (1) the **driver** daemonset installs/loads the matching NVIDIA kernel driver and runs a validation pod; (2) the **container toolkit** configures containerd to inject `/dev/nvidia*` and CUDA libraries; (3) the **device plugin** waits for driver validation, enumerates GPUs, and advertises `nvidia.com/gpu`; (4) **dcgm-exporter** starts health metrics; (5) the **MIG manager** applies partitioning if the node is labeled for it. Sequencing is enforced via labels like `nvidia.com/gpu.deploy.driver` and init-container/validation gates, so each step waits for the previous — the device plugin literally can't enumerate GPUs before the driver loads. Once the device plugin advertises capacity, the startup taint is removed and the node becomes schedulable.
+It runs a set of DaemonSets gated by node labels: (1) the **driver** daemonset installs/loads the matching NVIDIA kernel driver and runs a validation pod; (2) the **container toolkit** configures containerd to inject `/dev/nvidia*` and CUDA libraries; (3) the **device plugin** waits for driver validation, enumerates GPUs, and advertises `nvidia.com/gpu`; (4) **dcgm-exporter** starts health metrics; (5) the **MIG manager** applies partitioning if the node is labeled for it. Sequencing is enforced via labels like `nvidia.com/gpu.deploy.driver` and init-container/validation gates, so each step waits for the previous — the device plugin literally can't enumerate GPUs before the driver loads. Once the device plugin advertises capacity, the startup taint is removed and the node becomes schedulable. The operator does not remove the taint itself, a separate controller does (see 6.1).
 
 **Q: How do you drain a GPU serving node without causing an availability incident?**
 Set a PodDisruptionBudget on the serving workload (e.g., `minAvailable: 80%`) so eviction can't drop below the replica count that handles traffic, then `kubectl drain --grace-period=120 --timeout=300s`, which honors the PDB (it blocks/paces eviction rather than violating it) and gives each Pod its termination grace period to finish in-flight requests and deregister from the load balancer. The mistake is draining several serving nodes at once with no PDB during a fleet upgrade, which drops capacity below demand. With PDBs, the drain proceeds only as fast as replacement capacity comes up. For training nodes the concern is different — you want gang-aware draining so you don't strand the survivors of a multi-worker job.
@@ -428,7 +434,7 @@ Start with the bring-up chain. Check `kubectl describe node` for taints and allo
 Never roll a new driver fleet-wide blind, because a CUDA-incompatible driver breaks every GPU Pod at once. The safe path: pin the driver version in the GPU Operator's ClusterPolicy, build/test a new node image (AMI) with the target driver, deploy it to a **single canary GPU node**, run a GPU smoke test (a Pod that does a real CUDA op / a small training step) and confirm DCGM health, then roll the new image gradually across the fleet one node at a time — cordoning/draining each (respecting PDBs and checkpointing) before replacing it. Karpenter's drift detection or a controlled node-image bump drives this. Gating on the canary smoke test is the key control; the rest is just a careful rolling replacement.
 
 **Q: What signals tell you a GPU is degrading and should be fenced?**
-Primarily DCGM signals: rising uncorrectable (double-bit) ECC errors (`DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`) meaning GPU memory is failing; XID errors, especially XID 79 (GPU fell off the bus) or XID 48/63/64 (ECC/page-retirement events); persistent thermal throttling (`DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`); and abnormal temperature or power draw. Application-level signals corroborate: NaN losses in training, or sudden throughput drops on one node. The response is the standard fence: cordon the node, checkpoint/drain its workloads respecting PDBs, label it out of rotation, and let Karpenter replace the instance — then the bad hardware is the cloud provider's problem. At thousands of GPUs this must be automated; at a few nodes a paged runbook is fine.
+Primarily DCGM signals: rising uncorrectable (double-bit) ECC errors (`DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`) meaning GPU memory is failing; XID errors, especially XID 79 (GPU fell off the bus) or XID 48/63/64 (ECC/page-retirement events); persistent thermal throttling (`DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`); and abnormal temperature or power draw. Application-level signals corroborate: NaN losses in training, or sudden throughput drops on one node. The response is the standard fence: cordon the node, drain its workloads respecting PDBs so that training Pods checkpoint on SIGTERM, label it out of rotation, and let Karpenter replace the instance — then the bad hardware is the cloud provider's problem. At thousands of GPUs this must be automated; at a few nodes a paged runbook is fine.
 
 **Q: How does MIG affect the node lifecycle?**
 MIG adds a partitioning step to bring-up (the MIG manager applies the configured slice layout after the driver loads, advertising `nvidia.com/mig-1g.10gb`-style resources instead of whole GPUs) and a reconfiguration concern in steady state: changing a node's MIG layout requires draining the GPU Pods on it first, because you can't repartition a GPU that's in use. So a MIG layout change is itself a mini-drain-and-reconfigure cycle. It also means readiness gating must wait for MIG configuration to complete, not just the device plugin. Otherwise the lifecycle is the same — taint until ready, DCGM health, graceful drain — just with MIG-named resources and an extra partitioning gate.
@@ -446,10 +452,10 @@ Capacity advertisement (`nvidia.com/gpu > 0`) confirms the device plugin enumera
 
 ## 13. Best Practices
 
-- **Always use a startup taint** the GPU Operator removes on GPU advertisement; never let Pods bind during bring-up.
+- **Always use a startup taint** that a controller removes on GPU advertisement; never let Pods bind during bring-up.
 - **Pin driver versions** and gate node-image upgrades on a single-node GPU smoke test before fleet rollout.
 - **Monitor health via DCGM**, not kubelet readiness; auto-fence on ECC/XID/throttle signals.
-- **Checkpoint frequently on Spot** (every few minutes / N steps); trap SIGTERM and use `preStop` + adequate grace period.
+- **Checkpoint frequently on Spot** (every few minutes / N steps); write the last one in a SIGTERM handler, inside an adequate grace period.
 - **Set PodDisruptionBudgets on serving**; drain respects them so capacity never drops below demand.
 - **Separate training and serving NodePools** with workload-specific disruption policies and capacity types.
 - **Keep a warm pool for latency-sensitive serving**; tolerate cold bring-up for batch training.
@@ -461,6 +467,6 @@ Capacity advertisement (`nvidia.com/gpu > 0`) confirms the device plugin enumera
 
 ## 14. Summary
 
-The GPU node lifecycle is a taint-guarded, DCGM-informed state machine layered on top of normal Kubernetes node management. The two non-obvious truths: GPU nodes are **born not-ready** (the ~110s bring-up means you taint until the device plugin advertises GPUs, and you keep warm pools where bring-up latency hurts), and GPU nodes **fail in expensive, hardware-specific ways** (so health is DCGM-defined, disruptions are checkpoint opportunities, and every dangerous transition follows the same detect → cordon → checkpoint → drain → terminate shape). Master those, separate training from serving so each gets its own lifecycle policy, and cap spend with NodePool limits — and a GPU cluster becomes boring, which on hardware this expensive is exactly what you want.
+The GPU node lifecycle is a taint-guarded, DCGM-informed state machine layered on top of normal Kubernetes node management. The two non-obvious truths: GPU nodes are **born not-ready** (the ~110s bring-up means you taint until the device plugin advertises GPUs, and you keep warm pools where bring-up latency hurts), and GPU nodes **fail in expensive, hardware-specific ways** (so health is DCGM-defined, disruptions are checkpoint opportunities, and every dangerous transition follows the same detect → cordon → drain → checkpoint → terminate shape). Master those, separate training from serving so each gets its own lifecycle policy, and cap spend with NodePool limits — and a GPU cluster becomes boring, which on hardware this expensive is exactly what you want.
 
 **See also:** [`../../ml_platform_and_gpu_infrastructure/`](../../ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md) · [`../design_ml_platform_infrastructure.md`](../design_ml_platform_infrastructure.md) · [`../../kubernetes_scheduling_and_autoscaling/`](../../kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md) · [`../../kubernetes_architecture/`](../../kubernetes_architecture/kubernetes_architecture.md) · [`../../cloud_cost_optimization_finops/`](../../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md) · [`../cross_cutting/kubernetes_production_hardening.md`](./kubernetes_production_hardening.md)

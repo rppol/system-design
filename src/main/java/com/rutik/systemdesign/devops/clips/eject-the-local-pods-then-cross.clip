@@ -1,0 +1,92 @@
+# The near pod is broken. When do calls go to the far region?
+writer devops-02
+page devops/case_studies/cross_cutting/multi_cluster_networking.md
+stage 3.6 3.6 100
+example 0 1 2 3 4 one payments pod in each region, and the errors that the drawing counts
+nt text 3.6,0.62 "near: us-east-1"
+N cells 3.6,1.15 grey "_" side=84 tall=84
+ft text 3.6,2.02 "far: eu-west-1"
+R cells 3.6,2.55 grey "_" side=84 tall=84
+F pod 0.94,0.9 blue h=36 beside "frontend"
+X cells 1.39,2.2 grey "_" side=172 tall=124 "proxy of the frontend" below
+A pod 3.6,1.3 blue h=42 "payments A"
+B pod 3.6,2.7 blue h=42 "payments B"
+lt text 0.61,1.82 left "its list"
+L cells 1.86,1.82 blue "A B" side=30 tall=24
+et text 0.61,2.13 left ""
+ec text 0.61,2.4 left ""
+E cells 1.86,2.4 grey hidden "0 0" side=30 tall=24
+x text 0.61,2.67 left ""
+lg text 0.53,3.3 left "blue: a call, a good pod. green: it works"
+lg2 text 0.53,3.48 left "red: broken, error"
+o1 text 0.53,3.74 left ""
+o2 text 0.53,3.92 left ""
+rt text 2.73,2.2 ""
+link F X blue
+
+> The proxy sends calls to each payments pod on its list, near and far.
+quote calls spread over both regions
+send F X blue
+then send X A+B blue
+then send A+B X green
+expect 2 A+B blue
+
+> The near pod breaks. No rule removes it, so half of the calls still fail there.
+quote the dead local endpoints keep their share
+quote Without outlier detection, Istio applies no locality order
+paint A red
+then send F X blue
+then send X A+B blue
+then send A X red
+send B X green
+then set o1 "without outlier detection: half of the calls fail"
+expect 2 L blue
+
+> Go back. Outlier detection counts errors. Now calls go to the near pod first.
+quote Istio applies the locality order only when `outlierDetection` is set
+paint A blue
+set et "outlier detection:"
+set ec "errors in a row"
+show E
+then send F X blue
+then send X A blue
+then send A X green
+expect 2 A+B blue
+
+> The near pod breaks again. Now the proxy counts its errors in a row.
+quote ejects endpoints that exceed an error threshold (e.g. 5 consecutive 5xx)
+paint A red
+then send X A blue
+then send A X red
+then set E[0] "1"
+send X A blue
+then send A X red
+then set E[0] "2"
+send X A blue
+then send A X red
+then set E[0] "3"
+expect 1 E "3"
+
+> At 5 errors the proxy takes the pod off its list, for 30 s at first.
+quote consecutive5xxErrors: 5
+quote baseEjectionTime: 30s
+send X A blue
+then send A X red
+then set E[0] "4"
+send X A blue
+then send A X red
+then set E[0] "5"
+then paint L[0]+E[0] red
+then dim L[0]
+set x "A is out for 30 s"
+expect 1 L blue
+
+> No near pod is left, so all calls cross. Each takes 60-90 ms more, but works.
+quote all of it when none is left
+quote adding ~60-90ms transcontinental RTT
+send F X blue
+then send X B blue
+then send B X green
+set rt "+60-90 ms"
+then set o2 "with it: 5 errors, then all calls work, 60-90 ms slower"
+expect 1 B blue

@@ -222,12 +222,15 @@ App-side logging conventions (loggers, MDC, `trace_id` injection) are owned by [
 ### Node collector config (Fluent Bit)
 
 ```ini
+[SERVICE]
+    storage.path      /var/log/flb-storage/
+
 [INPUT]
     Name              tail
     Path              /var/log/containers/*.log
     Parser            cri
     Tag               kube.*
-    Mem_Buf_Limit     50MB          # backpressure: cap memory before disk-buffering
+    storage.type      filesystem    # backpressure: buffer on disk, not only in memory
     Refresh_Interval  5
 
 [FILTER]
@@ -245,7 +248,7 @@ App-side logging conventions (loggers, MDC, `trace_id` injection) are owned by [
     Match           kube.*
     Host            elasticsearch
     Logstash_Format On
-    Retry_Limit     5
+    Retry_Limit     no_limits        # a limit of 5 would drop a chunk after about 5 minutes
     storage.total_limit_size 5G      # disk buffer cap to survive backend outages
 ```
 

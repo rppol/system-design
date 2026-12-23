@@ -1,0 +1,97 @@
+# The node had a free GPU. Why does the Pod crash on it?
+writer devops-01
+page devops/case_studies/cross_cutting/dra_and_device_plugins.md
+stage 3.6 4.62 100
+example 1 2 the two nodes with two cards each in this drawing
+N1 cells 1.25,2.08 grey "_" side=146 tall=190
+N2 cells 3.35,2.08 grey "_" side=146 tall=190
+P pod 2.3,0.74 blue h=34 beside "Pod" "needs 40 GB"
+t1 text 0.53,1.02 left "node 1"
+t2 text 4.07,1.02 right "node 2"
+a1 value 0.9,2.14 blue "24 GB"
+a2 value 1.6,2.14 blue "24 GB"
+b1 value 3,2.14 blue "80 GB"
+b2 value 3.7,2.14 blue "80 GB"
+g1 gear 0.9,2.8 grey h=24 beside "kubelet"
+g2 gear 3.06,2.8 grey h=24 beside "kubelet"
+d1 gear 0.9,2.8 grey hidden h=24 beside "DRA driver"
+d2 gear 3.06,2.8 grey hidden h=24 beside "DRA driver"
+s1 value 1.25,3.3 purple hidden "2 GPUs"
+s2 value 3.35,3.3 purple hidden "2 GPUs"
+l1 value 1.25,3.3 purple hidden "24 GB, 24 GB"
+l2 value 3.35,3.3 purple hidden "80 GB, 80 GB"
+S gear 2.3,3.86 grey h=34 "scheduler"
+lg text 0.53,4.34 left "purple: what the scheduler sees. blue: free, or waits"
+lh text 0.53,4.51 left "gold: picked. red: too small. green: fits. cross: crashed"
+o1 text 0.53,4.7 left ""
+o2 text 0.53,4.88 left ""
+
+> A Pod needs a GPU with 40 GB. With a device plugin, a node shows only a count.
+quote "a GPU with at least 40 GB"
+quote The scheduler committed to this node knowing only the number 8.
+show s1 from g1
+show s2 from g2
+
+> Both nodes show 2 GPUs. So the scheduler sends the Pod to one of them: node 1.
+quote Scheduler does integer fit
+link P S "GPU?"
+then
+then unlink P S
+then send S s1
+send S s2
+then link S P "node 1"
+then
+then unlink S P
+move P 0.76,1.44
+expect 2 s1+s2 purple "2 GPUs"
+
+> Only now, on node 1, the kubelet picks a card. It has 24 GB.
+quote the kubelet picks the actual device *after* binding
+quote a node with an 80 GB card and a 24 GB card is a node you cannot describe
+send g1 a1 gold
+then paint a1 gold
+expect 1 a1 gold "24 GB"
+
+> 24 GB is less than 40 GB. The Pod is on the wrong hardware and crashes.
+quote Pod binds, then crashes on the wrong hardware
+paint a1 red
+then send a1 P red
+then fail P
+set o1 "count: first the node, then the card. It crashes"
+
+> Start again with DRA. Now each node lists its cards with their memory.
+quote The vendor driver publishes a `ResourceSlice` per node listing every device by name
+quote `ResourceSlice` listing 8 named devices with attributes and capacities
+heal P blue
+move P 2.3,0.74
+paint a1 blue
+hide s1+s2+g1+g2
+then show d1+d2
+then show l1 from d1
+show l2 from d2
+
+> The scheduler tests the lists. 24 is too small, 80 fits, so it picks that card.
+quote Scheduler picks the exact device *before* binding
+link P S "GPU?"
+then
+then unlink P S
+then send S l1
+then paint l1 red
+then send S l2
+then paint l2 green
+then send S b1 gold
+then paint b1 gold
+expect 1 l1 red
+expect 1 l2 green
+expect 1 b1 gold
+
+> Only then the Pod goes to node 2. It gets this card with 80 GB, and runs.
+quote DRA decides *with* the scheduler, before binding.
+link S P "node 2"
+then
+then unlink S P
+move P 2.86,1.44
+then send b1 P green
+then paint b1+P green
+set o2 "DRA: first the card, then the node. It runs"
+expect 1 b1 green "80 GB"

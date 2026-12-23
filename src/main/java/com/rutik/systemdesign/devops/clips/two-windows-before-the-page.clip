@@ -1,0 +1,132 @@
+# Two averages before the pager rings: why not one?
+writer devops-02
+page devops/case_studies/cross_cutting/slo_error_budget_math.md
+stage 3.6 4.6 100
+quote | 14.4x | 1.44% |
+example 0 1 2 3 4 5 9 10 20 60 62 80 89 100 105 152 minutes of a jump of 2 and a fault of 20 minutes, each with 10% errors
+W cells 1.55,1.28 purple "_" side=112 tall=96
+S cells 2.083,1.28 gold "_" side=10 tall=96
+P plot 2.47,1.28 w=300 h=100 x=0..155 y=0..12 tick=10 "minutes" "requests that fail"
+yt text 0.87,0.95 right "10%"
+yk cells 0.94,0.95 grey "_" side=6 tall=1
+z curve P "0,0.2 60,0.2" green
+j curve P "60,0.2 60,10 62,10 62,0.2" red hidden
+j2 curve P "62,0.2 80,0.2" green hidden
+k curve P "80,0.2 80,10 89,10" red hidden
+f curve P "89,10 100,10 100,0.2" red hidden
+f2 curve P "100,0.2 105,0.2" green hidden
+g curve P "105,0.2 152,0.2" green hidden
+T text 0.53,2.03 left "now: minute 60"
+lt text 1.66,2.26 "limit: 1.44%"
+b bar 1.9,2.5 gold w=110 0 "last 5 min" "0%"
+a bar 1.9,2.8 purple w=110 0 "last hour" "0%"
+tb text 2.88,2.5 ""
+ta text 2.88,2.8 ""
+M cells 1.508,2.65 grey "_" side=2 tall=56
+R gear 3.6,2.6 grey h=34 "alert rule" "0 of 2 over"
+ph text 0.53,3.58 left "phone:"
+H2 device-mobile 1.9,3.74 green h=36 "last hour alone" "silent"
+H device-mobile 3.6,3.74 green h=36 "both together" "silent"
+lg text 0.53,4.26 left "red: errors, over the limit, rings. green: no errors, silent"
+lg2 text 0.53,4.44 left "blue: below the limit. purple, gold: the two time windows"
+o1 text 0.53,4.68 left ""
+o2 text 0.53,4.86 left ""
+
+> The rule takes the average of the last hour and of the last 5 minutes.
+quote 14.4x over 1h, confirmed by 5m short window
+send ta+tb R blue
+expect 2 H+H2 green
+
+> A jump of 2 minutes: 10% of requests fail. Only the 5-minute average is over.
+quote suppresses transient blips
+math 2 * 10 / 5 = 4
+math 2 * 10 / 60 = 0.33
+example 0.3 0.33 rounded to one digit
+trace j
+move W P:32,6
+move S P:59.5,6
+set T "now: minute 62"
+fill a 0.033
+set a "0.3%"
+fill b 0.4
+set b "4%"
+then send tb R red
+then set R "1 of 2 over"
+expect 2 H+H2 green
+
+> 1 of 2 is not enough, so nobody wakes up. Soon that average is low again.
+quote Both the long and short window must agree before paging
+trace j2
+move W P:50,6
+move S P:77.5,6
+set T "now: minute 80"
+fill b 0
+set b "0%"
+then send tb R blue
+then set R "0 of 2 over"
+expect 2 H+H2 green
+
+> A real fault: 10% fail for 9 minutes. Both averages are over: both phones ring.
+quote Requiring both the long and short windows to exceed the threshold
+math 2 + 9 = 11
+math 11 * 10 / 60 = 1.83
+example 1.8 1.83 rounded to one digit
+trace k
+move W P:59,6
+move S P:86.5,6
+set T "now: minute 89"
+fill a 0.183
+set a "1.8%"
+fill b 1
+set b "10%"
+then send ta+tb R red
+then set R "2 of 2 over"
+then send R H "ring" red
+send a H2 "ring" red
+then set H+H2 "rings"
+paint H+H2 red
+expect 2 H+H2 red
+
+> The fault lasts 20 minutes. 5 minutes after the end, the short average is 0%.
+quote when the burn stops, the short-window expression drops below threshold within minutes
+math 2 + 20 = 22
+math 22 * 10 / 60 = 3.67
+example 3.7 3.67 rounded to one digit
+trace f
+move W P:70,6
+move S P:97.5,6
+set T "now: minute 100"
+fill a 0.367
+set a "3.7%"
+then trace f2
+move W P:75,6
+move S P:102.5,6
+set T "now: minute 105"
+fill b 0
+set b "0%"
+then send tb R blue
+then set R "1 of 2 over"
+then send R H "stop" green
+then set H "silent"
+paint H green
+set o1 "both together: rings until 5 minutes after the end"
+expect 1 H+H2 red
+
+> The last hour still holds the fault. That rule alone rings 51 minutes more.
+quote a 1h window keeps a fast-burn alert firing for nearly an hour past resolution
+math 60 - 8.64 = 51.36
+math 8 * 10 / 60 = 1.33
+example 51 1.3 the two results rounded
+trace g
+move W P:122,6
+move S P:149.5,6
+set T "now: minute 152"
+fill a 0.133
+set a "1.3%"
+then send ta R blue
+send a H2 "stop" green
+then set R "0 of 2 over"
+set H2 "silent"
+paint H2 green
+set o2 "last hour alone: rings until 51 minutes after the end"
+expect 2 H+H2 green

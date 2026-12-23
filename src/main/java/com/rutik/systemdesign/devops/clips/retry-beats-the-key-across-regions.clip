@@ -1,0 +1,96 @@
+# Two regions, one key. How can a customer still pay twice?
+writer devops-04
+page devops/case_studies/design_multi_region_dr_architecture.md
+stage 3.6 3.9 100
+example 0 0.5 1 2 20 the numbers of the regions, the key k1, a price of 20 dollars, and half of the second
+C user 0.75,1.85 blue h=32 "client" "key k1"
+A server 1.75,0.95 grey h=32 "region 1" ""
+B server 1.75,2.55 grey h=32 "region 2" ""
+ta text 2.6,0.62 "keys"
+KA cells 2.6,0.9 grey "_" side=40 tall=36
+KB cells 2.6,2.6 grey "_" side=40 tall=36 below "keys"
+F credit-card 3.45,1.78 grey h=32 "card firm" ""
+tf text 3.45,0.62 hidden "card firm's keys"
+KF cells 3.45,0.9 grey hidden "_" side=40 tall=36
+k value 2.6,0.9 blue hidden "k1"
+kc value 2.6,0.9 blue hidden "k1"
+kf value 3.45,0.9 blue hidden "k1"
+P1 value 3.23,2.42 green hidden "$20"
+P2 value 3.66,2.42 red hidden "$20"
+c bar 1.95,3.2 blue w=110 0 "key copy" "0 of 1 s"
+lg text 0.53,3.5 left "k1: the key of this payment. blue: on its way"
+lh text 0.53,3.67 left "green: right. red: failed, not found, or paid twice"
+o1 text 0.53,3.89 left ""
+o2 text 0.53,4.07 left ""
+
+> A client pays 20 dollars. Region 1 keeps its key k1 and charges the card.
+quote after it charged the card but before the key reached us-west-2
+send C A "k1" blue
+then show k from A
+then move k KA[0]
+then send A F "$20" blue
+then show P1 from F
+expect 1 P1 green
+
+> The key is copied to region 2 in about a second. Region 1 fails before that.
+quote Replication to us-west-2 typically takes a second or less
+show kc from KA[0]
+move kc 2.6,1.5
+fill c 0.5
+set c "0.5 of 1 s"
+then paint A+KA[0]+k red
+set A "failed"
+paint kc red
+set c "stopped at 0.5 s"
+then hide kc
+
+> No answer came, so the client tries again. Region 2 has no k1 in its keys.
+quote the client's retry finds no key there
+send C B "k1" blue
+then send B KB[0] blue
+then paint KB[0] red
+set B "no k1"
+
+> For region 2 this is a new payment. It charges the card a second time.
+quote the card is charged a second time
+send B F "$20" red
+then show P2 from F
+then set o1 "keys only in the regions: the client pays twice"
+expect 1 P1 green
+expect 1 P2 red
+
+> Start again. Now the card firm gets k1 too, and keeps it outside both regions.
+quote the app sends the same key on to the card processor with every charge
+quote The processor stores the key outside both regions
+hide P1+P2
+paint A+KA[0]+KB[0] grey
+paint k blue
+set A ""
+set B ""
+fill c 0
+set c "0 of 1 s"
+show KF+tf
+then send A F "$20, k1" blue
+then show kf from F
+then move kf KF[0]
+show P1 from F
+
+> Region 1 fails again, and the client tries region 2. It still has no k1.
+quote a conditional write checks only the local copy of the item
+fill c 0.5
+set c "stopped at 0.5 s"
+paint A+KA[0]+k red
+set A "failed"
+then send C B "k1" blue
+then send B KB[0] blue
+then paint KB[0] red
+set B "no k1"
+
+> The card firm gets k1 a second time and finds it. It charges nothing.
+quote answers a repeat with the first result
+send B F "$20, k1" blue
+then paint KF[0]+kf green
+then send F B "paid" green
+then send B C "paid" green
+then set o2 "key also at the card firm: the client pays once"
+expect 1 P1 green

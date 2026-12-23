@@ -1,0 +1,98 @@
+# A cleanup runs while you push an image. What can go wrong?
+writer devops-02
+page devops/case_studies/design_container_registry.md
+stage 3.6 4.4 100
+example 1 2 the two images of this drawing, and a layer that is 1 minute old
+bx cells 1.9,2.29 grey "_" side=274 tall=314 "registry"
+G gear 0.92,1.92 purple h=30 "cleanup" ""
+T1 value 1.85,1 gold "app:1"
+M1 value 1.85,1.7 blue "manifest"
+A value 1.85,2.4 blue "layer A"
+at text 1.85,2.68 "1 day old"
+T2 value 2.72,1 gold hidden "app:2"
+M2 value 2.72,1.7 blue hidden "manifest"
+B value 2.72,2.4 blue hidden "layer B"
+X value 2.72,2.4 red hidden "B: lost"
+bt text 2.72,2.68 ""
+rt text 1.9,3.66 ""
+N server 3.74,1.6 grey h=30 "node" ""
+P laptop 3.74,2.8 grey h=30 "push" ""
+lg text 0.53,4.15 left "gold: a tag. green: has a mark, works. blue: no mark"
+lg2 text 0.53,4.33 left "red: lost, fails. manifest: the list of layers of an image"
+o1 text 0.53,4.56 left ""
+o2 text 0.53,4.74 left ""
+link T1 M1
+link M1 A
+
+> The cleanup starts at each tag and marks what it leads to: manifest and layer A.
+quote a blob is live if any tag
+set G "marks"
+send G T1 purple
+then send T1 M1
+then paint M1 green
+then send M1 A
+then paint A green
+expect 2 M1+A green
+
+> Just now a push starts. It sends layer B first, and the manifest at the end.
+quote in-flight push race
+show B from P
+then set bt "1 minute old"
+expect 1 B blue
+
+> Then the cleanup sweeps: each layer with no mark goes. A stays, B is removed.
+quote SWEEP: only after the FULL mark across all tags is complete
+set G "sweeps"
+move G 1.85,3.2
+then move G 2.72,3.2
+then hide B
+set bt ""
+expect 2 M1+A green
+
+> Now the manifest and its tag arrive. The manifest points at B, but B is gone.
+quote a push racing the sweep loses its just-uploaded blob
+show M2 from P
+then show T2 from P
+then link T2 M2
+then show X
+then link M2 X red
+expect 1 X red
+
+> A node pulls app:2. The registry has the manifest, but not B: the pull fails.
+quote failed with `BLOB_UNKNOWN`
+send N T2 grey
+then send N X grey
+then send X N red
+then paint N red
+set N "pull fails"
+set o1 "no time rule: app:2 is broken"
+expect 1 N red
+
+> Go back to the sweep. New rule: leave each layer that is younger than 2 hours.
+quote Grace window: skip blobs uploaded < 2h ago
+unlink T2 M2
+unlink M2 X
+hide T2+M2+X
+paint N grey
+set N ""
+set rt "rule: leave layers under 2 hours"
+move G 1.85,3.2
+then show B
+set bt "1 minute old"
+then move G 2.72,3.2
+then set bt "1 minute: stays"
+expect 1 B blue
+
+> The manifest arrives and finds B. The same pull works now.
+quote generous grace window
+show M2 from P
+then show T2 from P
+then link T2 M2
+link M2 B
+then send N T2 grey
+then send N B grey
+then send B N green
+then set N "pull works"
+paint N green
+set o2 "leave layers under 2 hours: app:2 works"
+expect 1 N green "pull works"

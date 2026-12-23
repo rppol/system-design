@@ -1,0 +1,164 @@
+# Three big jobs, one GPU cluster. Why is it full, and nobody works?
+writer devops-03
+page devops/case_studies/design_gpu_training_and_inference_cluster.md
+stage 3.6 3.82 100
+example 7 6 4 3 2 1 0 a small cluster with 7 nodes and three jobs, so that each node can be seen
+ta text 0.62,0.84 left "job A: needs 4"
+tb text 0.62,1.12 left "job B: needs 3"
+tc text 0.62,1.4 left "job C: needs 3"
+sa text 3,0.84 left "waits"
+sb text 3,1.12 left "waits"
+sc text 3,1.4 left "waits"
+S gear 2.3,2 grey h=30 "scheduler"
+K gate 2.3,2 gold hidden h=30 "Kueue"
+N cells 2.3,2.66 grey "_ _ _ _ _ _ _" side=42 tall=32
+a1 dot 2,0.84 blue
+a2 dot 2.24,0.84 blue
+a3 dot 2.48,0.84 blue
+a4 dot 2.72,0.84 blue
+b1 dot 2,1.12 orange
+b2 dot 2.24,1.12 orange
+b3 dot 2.48,1.12 orange
+c1 dot 2,1.4 purple
+c2 dot 2.24,1.4 purple
+c3 dot 2.48,1.4 purple
+u bar 2.1,3.08 grey w=150 0 "in use" "0 of 7 nodes"
+w bar 2.1,3.3 green w=150 0 "at work" "0 of 7 nodes"
+lg text 0.62,3.56 left "box: 1 node with 8 GPUs. dot: 1 worker, fills 1 node"
+lh text 0.62,3.74 left "green: at work. grey: idle"
+o1 text 0.62,3.96 left ""
+o2 text 0.62,4.14 left ""
+
+> Three jobs train models. A job can only begin when all its workers run.
+quote EFA    400 GB/s / 8 GPUs
+quote it is one placement of 512 GPUs that must all start together
+send sa S blue
+then send sb S orange
+then send sc S purple
+expect 10 a1+a2+a3+a4+b1+b2+b3+c1+c2+c3
+
+> The scheduler places one worker at a time, from each job in turn.
+quote which places workers ONE AT A TIME
+move a1 S
+then move a1 N[0]
+move b1 S
+then move b1 N[1]
+move c1 S
+fill u 2/7
+set u "2 of 7 nodes"
+then move c1 N[2]
+move a2 S
+then move a2 N[3]
+move b2 S
+fill u 4/7
+set u "4 of 7 nodes"
+then move b2 N[4]
+move c2 S
+then move c2 N[5]
+move a3 S
+then move a3 N[6]
+fill u 1
+set u "7 of 7 nodes"
+expect 7 N grey
+
+> The cluster is full, but each job still has one worker outside. So none begins.
+quote all three waited forever, because the GPUs each needed were held by the others
+set sa "3 of 4: waits"
+set sb "2 of 3: waits"
+set sc "2 of 3: waits"
+then move a4 S
+then move a4 2.72,0.84
+then move b3 S
+then move b3 2.48,1.12
+then move c3 S
+then move c3 2.48,1.4
+expect 7 N grey
+
+> No job gives a node back. On a bigger fleet, 792 GPUs stood so for 26 hours.
+quote 792 GPUs held for ~26 hours
+move a4 S
+then move a4 2.72,0.84
+move b3 S
+then move b3 2.48,1.12
+move c3 S
+then move c3 2.48,1.4
+set o1 "one by one: 7 nodes in use, 0 at work"
+expect 7 N grey
+
+> Start again with Kueue. It lets a job in only when all its workers fit.
+quote Kueue holds a job until the entire gang's quota is available, then admits it atomically
+move a1 2,0.84
+move a2 2.24,0.84
+move a3 2.48,0.84
+move b1 2,1.12
+move b2 2.24,1.12
+move c1 2,1.4
+move c2 2.24,1.4
+fill u 0
+set u "0 of 7 nodes"
+set sa "waits"
+set sb "waits"
+set sc "waits"
+hide S
+show K
+then send sa K "4?" blue
+then send K sa "yes" green
+then move a1+a2+a3+a4 K
+then move a1 N[0]
+move a2 N[1]
+move a3 N[2]
+move a4 N[3]
+fill u 4/7
+set u "4 of 7 nodes"
+then paint N[0..3] green
+fill w 4/7
+set w "4 of 7 nodes"
+set sa "works"
+expect 4 N green
+
+> Job B needs 3 nodes, and 3 are free. So it gets all three at once.
+quote the job either gets all 64 placements or none
+send sb K "3?" orange
+then send K sb "yes" green
+then move b1+b2+b3 K
+then move b1 N[4]
+move b2 N[5]
+move b3 N[6]
+fill u 1
+set u "7 of 7 nodes"
+then paint N[4..6] green
+fill w 1
+set w "7 of 7 nodes"
+set sb "works"
+expect 7 N green
+
+> Job C needs 3 and none is free. It waits outside and holds nothing.
+quote it waits rather than partially placing
+send sc K "3?" purple
+then send K sc "no" red
+then set sc "waits outside"
+expect 7 N green
+
+> Job A ends and gives its 4 nodes back. Now all of job C fits, and it begins.
+quote Kueue holds a job until the entire gang's quota is available
+set sa "done"
+hide a1+a2+a3+a4
+paint N[0..3] grey
+fill u 3/7
+set u "3 of 7 nodes"
+fill w 3/7
+set w "3 of 7 nodes"
+then send sc K "3?" purple
+then send K sc "yes" green
+then move c1+c2+c3 K
+then move c1 N[0]
+move c2 N[1]
+move c3 N[2]
+fill u 6/7
+set u "6 of 7 nodes"
+then paint N[0..2] green
+fill w 6/7
+set w "6 of 7 nodes"
+set sc "works"
+set o2 "all or none: each node in use is at work"
+expect 6 N green

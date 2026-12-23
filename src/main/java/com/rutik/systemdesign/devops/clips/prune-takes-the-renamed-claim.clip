@@ -1,0 +1,99 @@
+# A claim gets a new name in Git. What happens to its old disk?
+writer devops-03
+page devops/case_studies/design_gitops_delivery_pipeline.md
+stage 3.6 3.5 100
+example 2 the new name of the claim in this example
+F folder 0.94,2.68 grey h=30 "Git" "data"
+G gear 0.94,1.34 purple h=32 "Argo CD" "copies Git"
+A pod 3.8,1.86 grey h=34 "app"
+C value 2.16,1.26 blue "data"
+c2 text 2.16,1.52 "claim"
+K database 3.08,1.36 blue h=34 "disk" "40 GB"
+N value 2.16,2.46 blue hidden "data-2"
+n2 text 2.16,2.72 hidden "claim"
+M database 3.08,2.56 blue hidden h=34 "disk" "empty"
+note text 2.16,1.7 ""
+lg text 0.62,3.16 left "claim: an order for a disk"
+lh text 0.62,3.35 left "blue: in Git. orange: not in Git. red: deleted"
+o1 text 0.62,3.59 left ""
+o2 text 0.62,3.79 left ""
+link C K grey
+link A K grey
+
+> The app keeps 40 GB on a disk. The claim "data" in Git is the order for it.
+quote destroying a 40 GB Postgres volume
+quote ArgoCD knows its objects
+send F G "data"
+then send G C "data" purple
+expect 1 C blue
+
+> An update renames the claim to data-2. Argo CD makes it, with an empty disk.
+quote a chart bump renames its volume claim. The pods move to the new claim, which is empty.
+set F "data-2"
+then send F G "data-2"
+then show N from G
+then show n2
+show M
+link N M grey
+then unlink A K
+then link A M grey
+expect 1 N blue
+
+> Argo CD compares again: "data" is in the cluster, but no longer in Git.
+quote The old name is no longer in Git
+quote sees an object it owns that is not in Git
+send F G "data-2"
+send C G "data"
+then paint C orange
+expect 1 C orange
+
+> With prune on, it deletes what is not in Git: the claim, and its disk with it.
+quote marks it extraneous, and prunes it
+quote the bound PV and its data go with the claim
+send G C "delete" red
+then paint C red
+dim C+c2
+then send C K "delete" red
+then fail K
+set K "40 GB lost"
+set o1 "prune: the claim and 40 GB are gone"
+expect 1 N blue
+
+> Go back to the start. First the team puts a note on the claim: Prune=false.
+quote Prune=false # never prune this
+set o1 "without the note: the claim and 40 GB are gone"
+unlink A M
+unlink N M
+hide N+n2+M
+heal K blue
+set K "40 GB"
+set F "data"
+show C+c2
+paint C blue
+then link A K grey
+then send F G "note" green
+then send G C "note" green
+then set note "Prune=false"
+expect 1 C blue
+
+> The same new name comes. The app moves, and again "data" is not in Git.
+quote The pods move to the new claim, which is empty
+set F "data-2"
+then send F G "data-2"
+then show N from G
+then show n2
+show M
+link N M grey
+then unlink A K
+then link A M grey
+then send C G "data"
+then paint C orange
+expect 1 C orange
+
+> But now Argo CD reads the note and deletes nothing. The 40 GB stay.
+quote opt out of pruning so a hand-created or retained volume survives
+send C G "note" green
+then set G "keeps it"
+set o2 "with the note: the claim and 40 GB stay"
+expect 1 C orange
+expect 1 N blue

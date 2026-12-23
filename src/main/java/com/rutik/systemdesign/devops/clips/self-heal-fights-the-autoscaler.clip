@@ -1,0 +1,108 @@
+# Two controllers set the pod count. Why does it jump up and down?
+writer devops-03
+page devops/case_studies/design_gitops_delivery_pipeline.md
+stage 3.6 3.5 100
+quote ArgoCD self-heal kept resetting `replicas: 3` while HPA scaled to 20 under load
+quote p99 latency 5×
+example 1 the usual wait, which is the base of the ratio, and one pod per box
+F folder 0.98,1.06 grey h=30 "Git" "3 pods"
+G gear 0.98,2.3 purple h=32 "Argo CD" "copies Git"
+nt text 2.3,1.02 "pod count"
+n value 2.3,1.32 grey "0"
+P cells 2.3,2.08 blue hidden "_ _ _" side=12 tall=17
+Q cells 2.3,2.42 blue hidden "_ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _" side=12 tall=17
+H gauge 3.62,1.1 gold h=30 "HPA" "autoscaler"
+U users 3.62,2.5 grey h=30 "calls" "few"
+w bar 2.2,3.04 blue w=120 0.2 "wait" "as usual"
+lg text 0.62,3.34 left "box: 1 pod. blue: works well. red: too many calls"
+o1 text 0.62,3.58 left ""
+o2 text 0.62,3.78 left ""
+example 0 no pods before the first sync
+
+> Git says 3 pods. Argo CD copies this number into the cluster, so 3 pods run.
+quote Git as truth
+send F G "3"
+then send G n "3" purple
+then set n "3"
+show P
+expect 3 P blue
+
+> Many calls come, and the wait is 5 times as long. The autoscaler asks for 20.
+quote while HPA scaled to 20 under load
+set U "many"
+send U P
+then paint P[0..2] red
+fill w 1
+paint w red
+set w "5 times"
+then send P H "too busy" red
+then send H n "20" gold
+then set n "20"
+show Q
+then paint P[0..2] blue
+fill w 0.2
+paint w blue
+set w "as usual"
+expect 20 P+Q blue
+
+> Argo CD compares the two numbers: 3 in Git, 20 in the cluster. Not the same.
+quote self-heal kept resetting
+send n G "20"
+send F G "3"
+then set G "3 is not 20"
+expect 20 P+Q blue
+
+> So its self-heal writes 3 again. 17 pods stop, but the calls are still there.
+quote causing it to repeatedly scale back down mid-traffic-spike
+math 20 - 3 = 17
+send G n "3" purple
+then set n "3"
+hide Q
+set G "copies Git"
+then paint P[0..2] red
+fill w 1
+paint w red
+set w "5 times"
+expect 3 P red
+
+> The autoscaler asks for 20 again, Argo CD writes 3 again, and so on.
+quote causing it to repeatedly scale back down
+send P H "too busy" red
+then send H n "20" gold
+then set n "20"
+show Q
+then paint P[0..2] blue
+fill w 0.2
+paint w blue
+set w "as usual"
+then send n G "20"
+then send G n "3" purple
+then set n "3"
+hide Q
+then paint P[0..2] red
+fill w 1
+paint w red
+set w "5 times"
+set o1 "3 in Git: the count goes 20, 3, 20, 3"
+expect 3 P red
+
+> One fix: take the number out of Git. Now Argo CD has nothing to compare.
+quote remove `replicas` from Git
+set F "no number"
+then send F G "no number"
+then set G "not my number"
+expect 3 P red
+
+> The autoscaler asks for 20 once more. Argo CD leaves it, and 20 pods stay.
+quote remove `replicas` from Git
+send P H "too busy" red
+then send H n "20" gold
+then set n "20"
+show Q
+then paint P[0..2] blue
+fill w 0.2
+paint w blue
+set w "as usual"
+then send n G "20"
+set o2 "no number in Git: the count stays at 20"
+expect 20 P+Q blue

@@ -486,11 +486,12 @@ The promotion gate (CI step) refuses to promote `dev → prod` unless the **exac
       echo "::error::scan status=$STATUS for $DIGEST — blocking promotion"; exit 1
     fi
     cosign verify \
-      --certificate-identity-regexp '^https://github.com/myorg/.+' \
+      --certificate-identity-regexp '^https://github\.com/myorg/[^/]+/\.github/workflows/release\.yml@refs/heads/main$' \
       --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
-      "${REGISTRY}/myapp@${DIGEST}"
-    # Promotion = copy manifest by digest to prod namespace (blobs deduped, near-zero bytes).
-    crane copy "${REGISTRY}/dev/myapp@${DIGEST}" "${REGISTRY}/prod/myapp@${DIGEST}"
+      "${REGISTRY}/dev/myapp@${DIGEST}"
+    # Promotion = copy the manifest and its referrers (signature, SBOM) to the prod namespace
+    # (blobs deduped, near-zero bytes). `crane copy` would leave the signature behind.
+    oras cp --include-referrers "${REGISTRY}/dev/myapp@${DIGEST}" "${REGISTRY}/prod/myapp:${GITHUB_SHA}"
 ```
 
 ### 4.3 cosign signing + Rekor + admission verify (with BROKEN→FIX)
@@ -500,17 +501,16 @@ Keyless signing in CI binds the signature to the workflow's OIDC identity and re
 ```bash
 # Sign in CI (keyless: Fulcio issues a short-lived cert for the OIDC identity).
 # Keyless is the default since cosign v2 — no COSIGN_EXPERIMENTAL flag needed.
-cosign sign --yes "${REGISTRY}/myapp@${DIGEST}"
-# Signature stored as an OCI referrer; entry appended to the Rekor transparency log.
+cosign sign --yes "${REGISTRY}/dev/myapp@${DIGEST}"
+# Signature stored as an OCI referrer in the same repository (dev/myapp); entry appended to the Rekor transparency log.
 ```
 
 The admission controller verifies at pod admit time. Here is the critical mistake teams make:
 
 ```yaml
 # Kyverno ImageValidatingPolicy — admission-time signature verification.
-# NOT kyverno.io/v1 ClusterPolicy: 1.17 shipped these CEL types at GA, and 1.19
-# (2026-08-20) officially deprecated ClusterPolicy/Policy -- 1.19 is the LAST release
-# with full support for them; removal lands in v1.20.
+# NOT kyverno.io/v1 ClusterPolicy: v1.20 no longer has it. These CEL types are
+# stable since v1.17.
 apiVersion: policies.kyverno.io/v1
 kind: ImageValidatingPolicy
 metadata:
@@ -549,7 +549,7 @@ spec:
             MIIB... (Fulcio root CA)
             -----END CERTIFICATE-----
           identities:
-            - subject: "https://github.com/myorg/*/.github/workflows/release.yml@refs/heads/main"
+            - subjectRegExp: '^https://github\.com/myorg/[^/]+/\.github/workflows/release\.yml@refs/heads/main$'
               issuer: "https://token.actions.githubusercontent.com"
           ctlog:
             url: https://rekor.sigstore.dev     # require transparency-log inclusion
@@ -570,6 +570,8 @@ cosign verify \
 ```
 
 The lesson: "is it signed?" is the wrong question. "Is it signed by an identity I trust, recorded in a transparency log?" is the right one. See [`cross_cutting/supply_chain_security_pipeline.md`](cross_cutting/supply_chain_security_pipeline.md).
+
+<!-- clip attacker-signature-passes-until-the-name-is-pinned -->
 
 ### 4.4 Replication + pull-through cache + garbage collection
 
@@ -611,6 +613,14 @@ func (gc *GarbageCollector) Sweep(ctx context.Context) error {
 			live[layer.Digest] = true
 		}
 		live[m.Config.Digest] = true
+		// A multi-arch tag points at an index: mark each platform manifest and its blobs.
+		for _, child := range m.Manifests {
+			cm, _ := gc.db.GetManifest(ctx, child.Digest)
+			live[child.Digest], live[cm.Config.Digest] = true, true
+			for _, l := range cm.Layers {
+				live[l.Digest] = true
+			}
+		}
 
 		// ───────────────────────────────────────────────────────────
 		// BROKEN: forgets that a blob referenced by ANOTHER tag's manifest
@@ -625,8 +635,8 @@ func (gc *GarbageCollector) Sweep(ctx context.Context) error {
 		//      (2) include referrers (signatures, SBOMs, attestations).
 		refs, _ := gc.db.GetReferrers(ctx, t.ManifestDigest)
 		for _, ref := range refs {
-			live[ref.Digest] = true
 			rm, _ := gc.db.GetManifest(ctx, ref.Digest)
+			live[ref.Digest], live[rm.Config.Digest] = true, true
 			for _, l := range rm.Layers {
 				live[l.Digest] = true
 			}
@@ -652,6 +662,10 @@ func (gc *GarbageCollector) Sweep(ctx context.Context) error {
 ```
 
 Two non-negotiables: (1) GC is **two-phase** — mark everything across all tags before sweeping anything, or you delete shared layers; (2) GC runs in **read-only/maintenance mode** or with a generous grace window, or a push racing the sweep loses its just-uploaded blob.
+
+<!-- clip sweep-keeps-shared-layers -->
+
+<!-- clip sweep-races-a-push -->
 
 ---
 
@@ -816,7 +830,7 @@ OTel span hierarchy for a pull: `pull → resolve_tag → get_manifest (Redis/Po
 **Runbook 3 — GC deleted a live blob (`manifest unknown` / `blob unknown` on pull).**
 - Symptom: a previously working tag fails to pull with `BLOB_UNKNOWN`; pods crash-loop.
 - Diagnosis: inspect last GC run logs; the blob digest is referenced by a live manifest but absent in S3 — a marking bug or grace-window miss (see §4.4 BROKEN→FIX).
-- Mitigation: restore the blob from S3 versioning/backup or re-push from a CI cache; freeze GC immediately.
+- Mitigation: copy the blob back from another region or re-push it from a CI cache; freeze GC immediately.
 - Resolution: enforce two-phase mark across all tags + referrers, widen grace window to 2 h, run GC dry-run first comparing delete-set against live-set.
 
 **Runbook 4 — Replication lag (cross-region p95 > 15 min).**
@@ -836,6 +850,8 @@ OTel span hierarchy for a pull: `pull → resolve_tag → get_manifest (Redis/Po
 **3. Signature-exists-but-not-signer — a poisoned image admitted.** A team's admission policy verified only that *a* keyless signature existed (§4.3 BROKEN), not the signer identity. In a red-team exercise, an engineer signed a tampered image with a personal GitHub identity and it admitted to a staging cluster. No production breach, but it proved the gate was theater. Fix: pin issuer + subject. See [`cross_cutting/supply_chain_security_pipeline.md`](cross_cutting/supply_chain_security_pipeline.md).
 
 **4. A CRITICAL CVE shipped because the gate keyed on tag, not digest.** Promotion verified scan status for tag `v2.1`, but a re-push moved `v2.1` to a new, unscanned digest before promotion. The gate read the old (passing) digest's status. A `log4shell`-class CVE reached production for ~6 hours across 4 clusters before detection. Fix: always gate on the immutable digest, resolve tag→digest at gate time.
+
+<!-- clip tag-moves-digest-stays -->
 
 **5. Scan backlog blocked all releases for 3 hours.** The Trivy vuln-DB refresh job failed silently for 18 hours; scans slowed to a crawl and the SQS queue grew to 4,000. Every promotion stalled because `scan_status` stayed `pending`. ~25 release pipelines were blocked. Fix: alert on vuln-DB age + queue depth, HPA on queue depth.
 
@@ -921,7 +937,7 @@ Per-principal token-bucket rate limiting in Redis: anonymous (100/6h), authentic
 S3 gives 11-nines durability, effectively infinite capacity, and lets registry API pods stay stateless (blobs aren't on node disks). The cost is higher per-GET latency than local disk, which you erase with a Redis manifest cache and a regional blob pull-through cache. A filesystem driver is faster cold but requires replicated block storage and couples capacity to nodes — awkward once a multi-terabyte hot working set has to be visible to every API replica.
 
 **Q: How do you promote an image from dev to prod without re-uploading gigabytes?**
-Promotion is a manifest copy by digest (`crane copy dev/app@sha256:... prod/app@sha256:...`); since blobs are content-addressed and already present, only the small manifest moves and the layers are deduped. The copy is gated: the exact digest must have a passing Trivy scan and a valid cosign signature with pinned issuer/subject. Keying on the immutable digest (not the tag) prevents a re-pushed tag from sneaking an unscanned image past the gate.
+Promotion copies the manifest and its referrers by digest (`oras cp --include-referrers dev/app@sha256:... prod/app:<git-sha>`), so the signature goes with the image; since blobs are content-addressed and already present, only small manifests move and the layers are deduped. The copy is gated: the exact digest must have a passing Trivy scan and a valid cosign signature with pinned issuer/subject. Keying on the immutable digest (not the tag) prevents a re-pushed tag from sneaking an unscanned image past the gate.
 
 **Q: What's the worst-case failure mode of this system and how do you bound it?**
 A pull-path outage — if the origin and all regional caches fail, no node can pull and deploys/autoscaling stall fleet-wide. You bound it with the 99.95% pull-path SLO (≤ 21.6 min/month error budget), multi-region caches that serve independently of origin, S3's 11-nines durability for the blobs themselves, and pre-warming critical images onto nodes so a registry blip doesn't block already-scheduled pods. GC and signature bugs are bounded by two-phase reachability and issuer/subject pinning respectively.
