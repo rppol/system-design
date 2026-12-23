@@ -61,20 +61,17 @@ then set g "digest differs: alert"
 paint n3 red
 expect 1 n3 red
 
-> The new text gets in only by a PR: first an eval run, then a new pin.
+> A new text needs a PR with an eval run. This one fails, so it stays out.
 quote any model-visible change needs at least a trajectory eval
-quote pin the listing digest so the change could not reach the agent without a PR
+quote forbidden calls 0
+quote `goodwill` stays finance-only
 set g ""
 paint n3 orange
 show ev
 send n3 ev
-then send ev n3 green
-then paint n3 green
-then set pin "of listing 2"
-expect 1 n3 green
-
-> Now the digest is the same as the pinned one. So the agent takes listing 2.
-quote If the live listing digest does not match the pinned digest, the agent either refuses to start that tool set or drops the changed tools
-hide o2
-move n3 0.9,2.35
-expect 1 n3 green
+then paint ev red
+set ev "refunds too often"
+then paint n3 red
+set g "stays out"
+expect 1 n3 red
+expect 1 o2 blue

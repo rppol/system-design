@@ -3,7 +3,7 @@ writer mlops-02
 page mlops/case_studies/design_a_continuous_training_and_champion_challenger_system.md
 stage 1 7.04 50
 st cells 0.7556,3.06 grey "_" side=156 tall=52 "stopped"
-ap cells 1.2444,3.06 grey "_" side=156 tall=52 "approved by mistake"
+ap cells 1.2444,3.06 grey "_" side=156 tall=52 "approved"
 tr cells 1,4.66 grey "_" side=332 tall=38 "known frauds: the card owner reported them"
 f0 dot 0.7667,0.98 purple
 f1 dot 0.8333,0.98 purple
@@ -55,6 +55,7 @@ expect 1 f4+f5+f6+f7 purple
 > Any new model wins this way. But of all 8 frauds it stops only 3, not 4.
 quote Any challenger that declines anything looks better.
 math 2 + 1 = 3
+set o+n ""
 fill o 4/8
 fill n 3/8
 then set o "4 of 8"

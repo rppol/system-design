@@ -1,12 +1,12 @@
 # Monitoring: why does an alert stay silent after an update?
 writer mlops-02
 page mlops/case_studies/design_a_gpu_fleet_driver_and_engine_upgrade_campaign.md
-stage 1 6.8 50
+stage 1 7.1 50
 P plot 1,3.34 w=320 h=190 x=0..10 y=-8..112 "time" "load of one GPU"
 lim curve P "0,95 10,95" red
 lt text P:2.1,103 "alert above 95"
-up curve P "4,-8 4,90" grey hidden
-ut text P:4.2,30 left hidden "update to 4.9.0"
+up curve P "4,-8 4,108" grey hidden
+ut text P:4.2,103 left hidden "update to 4.9.0"
 old curve P "0,58 1.5,66 3,60 4,64" blue hidden
 real curve P "4,64 6,76 8,88 9.4,97" grey hidden
 new curve P "4,0.64 9.4,0.97" purple hidden
@@ -14,9 +14,13 @@ one curve P "0,58 1.5,66 3,60 4,64 6,76 8,88 9.4,97" green hidden
 d dot P:0,58 blue
 r dot P:4,64 grey hidden
 n dot P:4,0.64 purple hidden
+m dot P:4,0.64 purple hidden
 c dot P:0,58 green hidden
+rule cells 1.25,6.5 green hidden "_" side=148 tall=34
+set rule[0] "rule: new, or old / 100"
+to text 0.86,6.5 ""
 b bell 0.6222,6.5 blue h=36 beside "alert" "quiet"
-t text 1.1944,6.5 ""
+t text 1,7.2 ""
 
 > An alert reads one number, the load of a GPU. It rings above 95 percent.
 quote A team that wrote `DCGM_FI_DEV_GPU_UTIL > 95`
@@ -46,20 +50,26 @@ then set n "0.97"
 
 > One fix: a rule in between reads the old or the new name and gives one number.
 quote It unions old and new names, converts units to the new ones
-quote `gpu:util_ratio > 0.95`
-hide r+real+new
-set lt "alert above 0.95"
-set b "asks this rule"
-move n P:9.4,97
-then paint n green
+quote DCGM_FI_DEV_GPU_UTIL_RATIO or (DCGM_FI_DEV_GPU_UTIL / 100)
+example 64 0.64 the load at the update in this clip, with the old and the new name
+hide r+real+new+n
+show rule+d
+then send d rule "64" blue
+then send rule to "0.64" green
+then show m
+then send m rule "0.64" purple
+then send rule to "0.64" green
 
 > One line from start to end, also over the update. Now the alert rings.
 quote the canonical series is continuous across the flip in either direction
-hide n+old
+quote `gpu:util_ratio > 0.95`
+hide d+m+old
+set lt "alert above 0.95"
 show c
 then follow c one
 then set c "0.97"
-paint b red
+then send rule to "0.97" green
+then paint b red
 set b "rings"
 set t "57 of 212 rules had this problem"
 quote 57 of 212 rules

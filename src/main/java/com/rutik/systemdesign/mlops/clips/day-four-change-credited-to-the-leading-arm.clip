@@ -63,7 +63,9 @@ trace hc
 > A bandit test sends more traffic to the prompt that looks best. So C gets most.
 quote put 78% of traffic on variant C by day 5
 quote serves the arm whose sampled value is highest
-show al4
+hide ma+mc
+set g ""
+then show al4
 then show cl0
 show cl1
 then show cl2
@@ -80,15 +82,17 @@ quote Arm C got most traffic after a UI change on day 4; its "lift" is the UI ch
 math (3 * 42 + 45) / 4 = 42.75
 math (3 * 43.2 + 8 * 46.2) / 11 = 45.38
 math 45.38 - 42.75 = 2.6
-set g ""
 move ma P:12.2,42.75
 move mc P:12.2,45.38
-then set g "gap: 2.6 points, but half of it is the date"
+then show ma+mc
+set g "gap: 2.6 points, but half of it is the date"
 
 > One fix: count a draft more when its prompt had a small chance to be picked.
 quote weight each reward by 1 / propensity
 quote every bandit decision logs its propensity
-show al0 from al4
+hide ma+mc
+set g ""
+then show al0 from al4
 show al1 from al4
 show al2 from al4
 show al3 from al4
@@ -117,5 +121,6 @@ math 45 - 43.8 = 1.2
 set g ""
 move ma P:12.2,43.8
 move mc P:12.2,45
-then set g "gap: 1.2 points"
+then show ma+mc
+set g "gap: 1.2 points"
 set r "one team: 6 points became 1.2, and maybe no gain"

@@ -26,10 +26,16 @@ quote About 4.3 s per attempt, 8 attempts, about 35 s before NCCL reports the li
 send b c lost blue
 fill nic 2/8
 set nic "try 2"
+fill dog 8.6/600
+set dog "8.6 s"
+math 2 * 4.3 = 8.6
 example 2 5 two of the eight tries
 then send b c lost blue
 fill nic 5/8
 set nic "try 5"
+fill dog 21.5/600
+set dog "21.5 s"
+math 5 * 4.3 = 21.5
 then send b c lost blue
 fill nic 1
 set nic "try 8"
@@ -41,7 +47,6 @@ quote Surfaces a dead link as a NCCL error
 quote about 35 s before NCCL reports the link failure
 set nic "35 s: error"
 paint nic red
-send b c lost red
 then paint b red
 set b "link error"
 
@@ -66,7 +71,7 @@ then fill dog 35/600
 set dog "35 s"
 set nic "not started"
 
-> Only the watchdog, a time limit for the swap, sees it. It stops all at 10 min.
+> The watchdog, a time limit for passing results, sees it. It stops all at 10 min.
 quote 10 minutes for NCCL by default
 quote Watchdog aborts collectives that never complete
 fill dog 5/10

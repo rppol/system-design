@@ -81,7 +81,7 @@ math 10 + 2 = 12
 math 10 - 2 = 8
 expect 5 a0+a1+a2+b0+b1 gold
 
-> B lost its hard questions, and A has five. So B looks much better.
+> B lost two hard questions, and A now has five. So B looks much better.
 quote looked better because its hardest requests had moved to arm A
 math 3 + 2 = 5
 math 7 / 12 = 0.58
@@ -97,7 +97,8 @@ quote A 50/50 test with 48.6% of users in arm B is broken, not unlucky.
 math 100 * 10 / 20 = 50
 math 100 * 8 / 20 = 40
 show sh
-then fill sh 8/20
+then set sh ""
+fill sh 8/20
 then set sh "40%, not 50%"
 
 > One fix: count each user in the half that the test chose. Now both are equal.

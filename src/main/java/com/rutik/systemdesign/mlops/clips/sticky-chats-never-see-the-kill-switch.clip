@@ -90,7 +90,7 @@ then move c1 1.2056,2.34
 move c2 1.2056,2.7
 move c3 1.2056,3.06
 
-> One fix: a list of bad versions comes first. A kill switch belongs there too.
+> One fix: a new first check. Is the version of this chat on a list of bad ones?
 quote kill switch and revoked digests are checked before stickiness
 move c1 0.5722,2.86
 move c2 0.5722,3.26
