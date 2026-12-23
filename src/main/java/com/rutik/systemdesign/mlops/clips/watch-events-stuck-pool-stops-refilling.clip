@@ -15,7 +15,7 @@ e value 3.05,2.15 purple hidden "ADD"
 e2 value 3.05,2.95 purple hidden "ADD"
 u users 0.95,3.87 h=30 "claims" ""
 p bar 2.2,3.65 green w=130 1 "" "1,800 ready"
-q1 bar 2.2,3.95 red w=130 hidden 0.3 "pool 1" "stuck"
+q1 bar 2.2,3.95 red w=130 hidden 0.3 "pool 1" "gate shut"
 q2 bar 2.2,4.25 green w=130 hidden 0.6 "pool 2" ""
 q3 bar 2.2,4.55 green w=130 hidden 0.6 "pool 3" ""
 q4 bar 2.2,4.85 green w=130 hidden 0.6 "pool 4" ""
@@ -71,6 +71,16 @@ then move e2 0.95,2.95
 then set k "gate open"
 paint k gold
 hide e2
+math 1,500 + 300 = 1,800
+then fill p 1
+set p "1,800 ready"
+
+> The gate is open again. So when claims take 300 more, it can order 300 more.
+quote after each create batch it waits for the informer to see the `ADD` events
+quote smooths the 300-create bursts
+send u p
+then fill p 1500/1800
+set p "1,500 ready"
 then send k s "create 300" orange
 then fill p 1
 set p "1,800 ready"
@@ -80,6 +90,7 @@ quote Fix: shard into pools of about 450, one worker per pool
 quote 4 pools of 450 instead of 1 of 1,800
 hide p
 then show q1+q2+q3+q4
+set k "one gate per pool"
 example 1..4 names of the four pools
 then fill q2+q3+q4 1
 then set q2+q3+q4 "full"

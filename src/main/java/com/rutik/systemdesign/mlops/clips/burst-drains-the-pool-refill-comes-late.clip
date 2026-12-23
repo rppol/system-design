@@ -143,5 +143,7 @@ expect 12 r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12 green
 quote Raising the refill cap shortens the second term only.
 example 200 a refill rate that is two times higher
 math 3,600 / 200 = 18
+math 45 + 18 = 63
 fill f 18/45
-set f "18 s at 200 / s"
+then set f "18 s at 200 / s"
+set t "63 s"

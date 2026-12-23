@@ -586,6 +586,8 @@ whose input vanished and which therefore never fires. A team that wrote
 `DCGM_FI_DEV_GPU_UTIL > 95` is in the BROKEN position of the sibling module; a team that writes
 `gpu:util_ratio > 0.95` is not, whichever exporter runs on the node.
 
+<!-- clip renamed-metric-leaves-the-alert-silent -->
+
 A contract test runs in CI over every rule and dashboard query. It fails the build when a name
 is missing from the set the fleet will export at the next phase:
 
@@ -913,7 +915,7 @@ stopped hitting. Golden accuracy passed and the paired latency comparison caught
 
 | Control | Without | With |
 |---|---|---|
-| Canonical series and CI audit | 57 of 212 rules and 23 of 38 dashboards affected, 9 pages dark | 0 rules dark, 0 consumer edits |
+| Canonical series and CI audit | 57 of 212 rules and 23 dashboard panels affected, 9 pages dark | 0 rules dark, 0 consumer edits |
 | Pre-flight VBIOS check | 37 nodes (2.9%) would fail the upgrade | 0 failures from VBIOS |
 | Headroom-sized waves | 25% of nodes at once, TTFT x3 for 11 minutes | 6% batches, TTFT within 5% of control |
 | Training slice rotation | 691 GPU-hours lost per job | 205 GPU-hours per job |

@@ -1,0 +1,65 @@
+# Monitoring: why does an alert stay silent after an update?
+writer mlops-02
+page mlops/case_studies/design_a_gpu_fleet_driver_and_engine_upgrade_campaign.md
+stage 1 6.8 50
+P plot 1,3.34 w=320 h=190 x=0..10 y=-8..112 "time" "load of one GPU"
+lim curve P "0,95 10,95" red
+lt text P:2.1,103 "alert above 95"
+up curve P "4,-8 4,90" grey hidden
+ut text P:4.2,30 left hidden "update to 4.9.0"
+old curve P "0,58 1.5,66 3,60 4,64" blue hidden
+real curve P "4,64 6,76 8,88 9.4,97" grey hidden
+new curve P "4,0.64 9.4,0.97" purple hidden
+one curve P "0,58 1.5,66 3,60 4,64 6,76 8,88 9.4,97" green hidden
+d dot P:0,58 blue
+r dot P:4,64 grey hidden
+n dot P:4,0.64 purple hidden
+c dot P:0,58 green hidden
+b bell 0.6222,6.5 blue h=36 beside "alert" "quiet"
+t text 1.1944,6.5 ""
+
+> An alert reads one number, the load of a GPU. It rings above 95 percent.
+quote A team that wrote `DCGM_FI_DEV_GPU_UTIL > 95`
+follow d old
+
+> The program that reports the number gets an update. The number has a new name.
+quote dcgm-exporter 4.9.0 is a breaking change to every dashboard and alert that reads GPU metrics
+trace up
+show ut
+then hide d
+set b "no data"
+
+> The GPU gets too busy. The alert asks for the old name: no data, no alarm.
+quote a rule whose input vanished and which therefore never fires
+show r
+then follow r real
+then set r "97%"
+example 97 a high load for this clip
+
+> Change only the name? The new number goes from 0 to 1, and 0.97 is not above 95.
+quote a rename-only fix would leave `> 95` on a 0 to 1 ratio (never true)
+example 0.97 the same load as a share
+show n
+set b "quiet"
+then follow n new
+then set n "0.97"
+
+> One fix: a rule in between reads the old or the new name and gives one number.
+quote It unions old and new names, converts units to the new ones
+quote `gpu:util_ratio > 0.95`
+hide r+real+new
+set lt "alert above 0.95"
+set b "asks this rule"
+move n P:9.4,97
+then paint n green
+
+> One line from start to end, also over the update. Now the alert rings.
+quote the canonical series is continuous across the flip in either direction
+hide n+old
+show c
+then follow c one
+then set c "0.97"
+paint b red
+set b "rings"
+set t "57 of 212 rules had this problem"
+quote 57 of 212 rules

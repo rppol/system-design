@@ -372,6 +372,8 @@ card-testing bursts they included the next five attempts as well. The challenger
 In shadow it looked 3.1 points better on recall; on the canary it was 0.8 points worse, and the
 canary caught it only because the leading-indicator guard on decline rate fired.
 
+<!-- clip velocity-counter-already-counts-this-payment -->
+
 ```python
 # FIXED: score the vector the champion scored, read from the feature log by transaction id
 def shadow_score(event, challenger, feature_log):
@@ -395,6 +397,8 @@ uses a 5% exploration rate so that 10 million rows produce enough explored fraud
 shadow week in production holds about the same count, 240 explored frauds, each weighted 200
 against about 123,000 frauds, so its estimate is about as noisy as this one; §4.5 sizes the paired
 version.
+
+<!-- clip champion-scores-zero-on-its-own-approvals -->
 
 ```python
 import numpy as np
@@ -919,7 +923,7 @@ and label and snapshot versioning in
 
 **Gate on champion-approved frauds only.** The first NA gate argued that the challenger "would
 have caught $410,000 of last month's fraud losses". It was promoted. Over the next 6 weeks NA
-fraud losses rose 14% (about $2.6 million) before matured labels showed recall at equal decline
+fraud losses rose 14% (about $3.7 million) before matured labels showed recall at equal decline
 rate had fallen 2.3 points. Fix: the exploration slice and IPW gate in §4.4. Cost: about
 $210,000 a month across regions.
 

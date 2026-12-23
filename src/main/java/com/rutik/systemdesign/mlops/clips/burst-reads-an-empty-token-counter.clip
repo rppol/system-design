@@ -18,7 +18,7 @@ c bar 1.0000,5.8000 green w=200 0 "counter" "0"
 lim mark 1.0694,5.6250 grey "limit 100,000"
 
 > A key may use 100,000 tokens in a minute. 60 requests come in the first 2 s.
-quote TPM limit 100,000 for key support-bot-prod, 60 requests arrive in the first 2 s
+quote TPM limit 100,000 for key support-bot-staging, 60 requests arrive in the first 2 s
 show r1+x1+r2+r3 from ut
 expect 60 r1+x1+r2+r3 blue
 
@@ -65,7 +65,7 @@ show x1n+r2n+r3n
 expect 37 r1 blue
 expect 23 x1n+r2n+r3n red
 
-> Each answer used only 2,600. So 100 go back for each, and one more fits.
+> Each request used only 2,600. So 100 go back for each, and one more fits.
 quote settle each to actual usage      :  37 x (2,700 - 2,600) = 3,700 tokens refunded
 quote admitted after refunds           :  1 more   (total 38 x 2,600 = 98,800)
 math 2,700 - 2,600 = 100

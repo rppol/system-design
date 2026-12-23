@@ -161,7 +161,7 @@ A request is admitted only if every level on its path has room. Here the childre
 ### Token quota: charge after response vs reserve then settle
 
 ```
-TPM limit 100,000 for key support-bot-prod, 60 requests arrive in the first 2 s
+TPM limit 100,000 for key support-bot-staging, 60 requests arrive in the first 2 s
 each request: prompt 1,200 tokens, max_tokens 1,500, actual completion about 1,400
 
 charge after response (broken)

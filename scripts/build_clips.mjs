@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds each SECTION/clips/NAME.clip into game/clips/NAME.clz, and lists name -> [height, hash] for each section that shows it.
-// Use: build_clips.mjs [--sheets DIR] [--strict] [--report] [FILE.clip ...]. With files it checks only those and publishes nothing.
+// Use: build_clips.mjs [--sheets DIR] [--jobs N] [--strict] [--report] [FILE.clip ...]. With files it checks only those and publishes nothing.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
@@ -22,12 +22,13 @@ const hash = (...parts) => { const h = createHash("sha256"); parts.forEach((p) =
 async function main() {
   const args = process.argv.slice(2), given = args.filter((a) => a.endsWith(".clip")).map((f) => resolve(f));
   const sheets = args.includes("--sheets") && args[args.indexOf("--sheets") + 1];
+  const most = args.includes("--jobs") ? +args[args.indexOf("--jobs") + 1] : Math.min(4, availableParallelism());
   const clips = readClips(given.length ? given : clipFiles()), faults = clips.flatMap((c) => c.facts.faults.map((f) => ({ file: short(c.file), ...f })));
   const markers = given.length ? null : readMarkers(studyPages(), clips.map((c) => c.name));
   if (markers) faults.push(...markers.faults);
 
   const todo = clips.filter((c) => given.length || sheets || c.asset?.key !== c.key), begin = Date.now();
-  await buildAll(todo, Math.min(4, availableParallelism(), Math.ceil(todo.length / 4)), { faults, sheets });
+  await buildAll(todo, Math.min(most, Math.ceil(todo.length / 4)), { faults, sheets });
   if (!given.length) publish(clips, markers.uses);
 
   faults.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);

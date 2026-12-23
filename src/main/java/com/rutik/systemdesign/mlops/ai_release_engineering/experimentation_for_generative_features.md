@@ -538,6 +538,8 @@ champion, and exposure was logged for the fallback bundle. Arm B ended with 48.6
 looked better because its hardest requests had moved to arm A. Fix: log the assigned arm and the
 served digest separately; analyze by assignment (intent to treat); alert on SRM daily.
 
+<!-- clip timeouts-push-hard-requests-into-the-other-arm -->
+
 **Judge changed mid-test.** The platform team upgraded the judge model on day 6 of a 14-day test.
 Both arms' scores rose by 4 points, and the gap between them halved because the new judge preferred
 the shorter answers of arm A. Fix: the judge digest is part of the experiment config and cannot

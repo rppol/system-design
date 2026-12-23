@@ -449,6 +449,8 @@ unit compares a ratio against a percentage threshold.
 per-pod utilization and memory under both the old and the new names, so a pod-level dashboard
 can look healthy while the node-level rules are already dark.
 
+<!-- clip renamed-metric-leaves-the-alert-silent -->
+
 ```yaml
 # BROKEN: rules written for 4.8.4, still loaded after the GPU Operator v26.7.3 upgrade
 - alert: GPUHotAndBusy
