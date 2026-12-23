@@ -1,0 +1,110 @@
+# Adaptive throttling: why does a client stop its own requests?
+writer backend-07
+page backend/rate_limiting_in_depth/rate_limiting_in_depth.md
+stage 36 21.6 10
+C device-mobile 2.6,4.6 blue h=34 beside
+S server 33.4,4.6 blue h=34 beside
+ct text 0.6,1.6 left "client"
+st text 35.4,1.6 right "server"
+G cells 16.8,4.6 gold "_" side=12 tall=40 "chance to stop: 0%"
+A bar 22.4,13.4 blue w=120 0 "asked, last 100" "0"
+B bar 22.4,15.6 green w=120 0 "2 x accepted, last 100" "0"
+dt text 16.8,11 hidden "stopped here"
+bf text 35.4,9 right ""
+l1 text 18,18.2 "1 box: 10 requests. blue: asked. green: accepted"
+l2 text 18,20.2 "red: refused by the server. grey: stopped by the client"
+X cells 20.6,13.4 gold hidden "_" side=36 tall=12 "60 more"
+Y cells 21.8,13.4 gold hidden "_" side=12 tall=12 "20 more"
+a cells 9,4.6 blue hidden "_ _ _ _ _|_ _ _ _ _" side=11 tall=11
+b cells 9,4.6 blue hidden "_ _ _ _ _|_ _ _ _ _" side=11 tall=11
+c cells 11.25,4.6 blue hidden "_ _|_ _" side=11 tall=11
+d cells 7.5,4.6 blue hidden "_ _ _|_ _ _" side=11 tall=11
+e cells 9.75,4.6 blue hidden "_ _ _ _|_ _ _ _" side=11 tall=11
+f cells 6,4.6 blue hidden "_|_" side=11 tall=11
+example 0 1 2 8 10 20 60 40 80 100 160 200 the requests of this drawing, always the last 100 of them
+math 2 * 100 = 200
+math 2 * 20 = 40
+math 2 * 40 = 80
+math 2 * 80 = 160
+math (100 - 40) / 101 = 0.59
+math (100 - 80) / 101 = 0.198
+math 0.59 * 100 = 59
+math 0.198 * 100 = 20
+
+> The client counts two things: requests it asked for, and those accepted.
+quote clients track their own accept rate
+show a from C
+then move a 26,4.6
+fill A 0.5
+set A "100"
+then paint a[0..9] green
+fill B 1
+set B "200"
+expect 10 a green
+
+> Now the server has too much work. Of the next 100 it accepts only 20.
+quote as the server's rejection rate rises
+hide a
+paint S red
+set st "busy server"
+then show b from C
+then move b 26,4.6
+then paint b[0..1] green
+paint b[2..9] red
+fill B 0.2
+set B "40"
+expect 2 b green
+expect 8 b red
+
+> "Asked" is now 60 longer than "2 x accepted". 60 of 101 is a chance of 59%.
+quote The probability only leaves zero once `requests > K * accepts`
+math 100 - 40 = 60
+math 100 + 1 = 101
+hide b
+show X
+then move X 16.8,10.3
+then set G "chance to stop: 59%"
+
+> Of the next 100, 60 stop at the client. Only 40 go on, and all are accepted.
+quote a per-request random draw decides whether to self-throttle
+hide X
+show c+d from C
+then move c 14.25,4.6
+move d 10.5,4.6
+then paint d[0..5] grey
+then move d 16.8,8.7
+show dt
+move c 26,4.6
+then paint S blue
+set st "server"
+paint c[0..3] green
+fill B 0.4
+set B "80"
+expect 6 d grey
+expect 4 c green
+
+> The gap is only 20 now, so the chance to stop falls to 20%.
+quote clients automatically reduce their send rate
+math 100 - 80 = 20
+hide c+d+dt
+then show Y
+then move Y 16.8,10.3
+then set G "chance to stop: 20%"
+
+> Now 2 boxes stop and 8 are accepted. The chance to stop goes back to 0.
+quote stopping the retry storm on the client side before the server is overwhelmed
+hide Y
+then show e+f from C
+then move e 12.75,4.6
+move f 9,4.6
+then paint f[0..1] grey
+then move f 16.8,8.7
+show dt
+move e 26,4.6
+then paint e[0..7] green
+fill B 0.8
+set B "160"
+then set G "chance to stop: 0%"
+set bf "chance before: 59%, 20%"
+expect 2 f grey
+expect 8 e green

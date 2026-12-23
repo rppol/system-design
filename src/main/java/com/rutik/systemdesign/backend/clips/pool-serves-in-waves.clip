@@ -1,0 +1,125 @@
+# Connection pool: how 10 connections serve 50 threads, and when they do not
+writer backend-03
+page backend/connection_pooling_deep_dive/connection_pooling_deep_dive.md
+stage 3 37 10
+P cells 2.4167,10 grey "_" side=52 tall=106 "HikariCP pool: maximumPoolSize 10"
+D database 3.1167,11.3 orange h=36 "database" "query: 200 ms"
+q text 1.0833,3.6 "50 threads"
+w1 cells 1.9917,10 blue "_ _|_ _|_ _|_ _|_ _" side=14 tall=14
+w2 cells 1.6583,10 blue "_ _|_ _|_ _|_ _|_ _" side=14 tall=14
+w3 cells 1.325,10 blue "_ _|_ _|_ _|_ _|_ _" side=14 tall=14
+w4 cells 0.9917,10 blue "_ _|_ _|_ _|_ _|_ _" side=14 tall=14
+w5 cells 0.6583,10 blue "_ _|_ _|_ _|_ _|_ _" side=14 tall=14
+o1 text 0.7833,22.2 ""
+o2 text 0.7833,23.9 ""
+t bar 1.875,29.7 grey w=210 0 "time" "0 ms"
+m mark 2.75,29.4 red ""
+mt text 2.65,32.1 right "connectionTimeout 5,000 ms"
+e text 2,34.5 ""
+x text 2,36.5 ""
+example 0 the clock and the bar start at nothing
+
+> 50 threads each want to ask the database. The pool lets 10 in, so 40 wait.
+quote participant T as 50 threads
+quote P-->>T: 10 connections granted
+quote 40 threads queued
+move w1 2.4167,10
+then send P D
+set q "40 wait"
+expect 40 w2+w3+w4+w5 blue
+
+> A query takes 200 ms. Then these 10 are done, and the next 10 go in.
+quote results after 200ms
+quote 30 threads still waiting
+fill t 200/5000
+set t "200 ms"
+then paint w1[0..9] green
+then move w1 2.5417,23
+then set o1 "10"
+set o2 "done"
+move w2 2.4167,10
+then send P D
+set q "30 wait"
+expect 10 w1 green
+expect 30 w3+w4+w5 blue
+
+> So groups of 10 take turns. The last group waits 800 ms, and all 50 are done.
+quote last thread's wave  = 5, so wait             = (5 - 1) x 200 ms = 800 ms
+quote total drain time    = 5 x 200 ms             = 1000 ms
+math 2 * 200 = 400
+math 3 * 200 = 600
+math 5 * 200 = 1000
+math 5 - 3 = 2
+math 2 * 10 = 20
+fill t 400/5000
+set t "400 ms"
+then paint w2[0..9] green
+then move w2 2.2083,23
+then set o1 "20"
+move w3 2.4167,10
+set q "20 wait"
+then fill t 600/5000
+set t "600 ms"
+then paint w3[0..9] green
+then move w3 1.875,23
+then set o1 "30"
+move w4 2.4167,10
+set q "10 wait"
+then fill t 800/5000
+set t "800 ms"
+then paint w4[0..9] green
+then move w4 1.5417,23
+then set o1 "40"
+move w5 2.4167,10
+set q "0 wait"
+set x "the last group waited 800 ms"
+then fill t 1000/5000
+set t "1,000 ms"
+then paint w5[0..9] green
+then move w5 1.2083,23
+then set o1 "50"
+expect 50 w1+w2+w3+w4+w5 green
+
+> Start again, but now a query takes 10 s. Again 10 threads go in and 40 wait.
+quote Problem case — DB slows to 10s
+quote 40 threads wait up to
+paint w1[0..9] blue
+paint w2[0..9] blue
+paint w3[0..9] blue
+paint w4[0..9] blue
+paint w5[0..9] blue
+move w1 1.9917,10
+move w2 1.6583,10
+move w3 1.325,10
+move w4 0.9917,10
+move w5 0.6583,10
+fill t 0
+set x ""
+set t "0 ms"
+set o1 ""
+set o2 ""
+set q "50 threads"
+set D "query: 10 s"
+then move w1 2.4167,10
+then send P D
+set q "40 wait"
+expect 40 w2+w3+w4+w5 blue
+
+> After 5,000 ms none of the 10 is done. The 40 that wait give up with an error.
+quote wave 1 has not even finished when the clock runs out
+quote every one of the 40 queued threads
+quote after 5000ms
+fill t 1
+set t "5,000 ms"
+then paint w2[0..9]+w3[0..9]+w4[0..9]+w5[0..9] red
+then move w2 2.2083,23
+move w3 1.875,23
+move w4 1.5417,23
+move w5 1.2083,23
+then set o1 "40"
+set o2 "gave up"
+set q "0 wait"
+set e "SQLTransientConnectionException"
+set x "same pool, same threads, slower query"
+expect 40 w2+w3+w4+w5 red
+expect 10 w1 blue

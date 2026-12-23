@@ -1244,8 +1244,8 @@ Send `SIGTERM` (not `SIGKILL`). Celery workers catch `SIGTERM`, stop fetching ne
 and wait for current tasks to complete (up to `--time-limit` seconds) before exiting.
 ARQ workers behave similarly — the event loop processes its current job batch and exits.
 For Kubernetes, set `terminationGracePeriodSeconds` to at least your longest expected task
-duration (e.g., 120 seconds), and configure `preStop` hooks to send `SIGTERM` before the
-pod is killed. Never send `SIGKILL` to workers directly — it bypasses graceful shutdown
+duration (e.g., 120 seconds). The kubelet sends `SIGTERM` itself and sends `SIGKILL` only
+when that period ends, so no `preStop` hook is needed for the signal. Never send `SIGKILL` to workers directly — it bypasses graceful shutdown
 and can leave tasks in an inconsistent state (partially processed, already acked).
 
 **Q15: What is the difference between at-most-once, at-least-once, and exactly-once task delivery?**

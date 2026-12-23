@@ -1,0 +1,94 @@
+# Search index: why does a deleted product come back?
+writer backend-07
+page backend/search_integration_patterns/search_integration_patterns.md
+stage 36 21.8 10
+I cells 27.4,7.4 grey "_" side=152 tall=96 "Elasticsearch index"
+wt text 0.8,2.4 left "writes on their way"
+P cells 27.4,5.4 blue "product:17" side=112 tall=28
+N cells 27.4,9.6 gold hidden "note:19" side=70 tall=26
+T bar 24.6,14.2 gold hidden w=90 0 "note lives" "60 s left"
+tt text 0.8,14.2 left ""
+o cells 6,9.6 orange hidden "write:18" side=80 tall=28
+d cells 6,5.4 purple hidden "delete:19" side=80 tall=28
+b cells 27.4,5.4 red hidden "product:18" side=112 tall=28
+D cells 6,5.4 purple hidden "deleted:19" side=88 tall=28
+r text 18,16.8 ""
+bf text 35.2,14.2 right ""
+lg text 18,19 "17, 18, 19: version numbers. A higher number is newer"
+l2 text 18,20.8 "orange: late write. purple: delete. red: refused or wrong"
+example 0 10 20 30 40 50 60 70 the seconds of this drawing
+example 1 3 6 7 the clock counts in tens of seconds
+
+> The index has version 17 of a product. A write with version 18 is late.
+quote v=17 price 90 v=18 price 80
+quote DB commits v=19 DELETE
+show o
+then move o 14,9.6
+then move o 6,9.6
+set r "18 did not get through, it waits for a retry"
+
+> The product is deleted, as version 19. The index keeps a note for 60 s.
+quote a delete's version is kept only for `index.gc_deletes` (60s default)
+set r ""
+show d
+then move d 27.4,5.4
+then hide P+d
+show N+T
+then fill T 1
+set tt "0 s after the delete"
+
+> 30 s later, write 18 tries again. It is older than 19, so it is refused.
+quote the index compares the incoming version with the stored one
+fill T 1/2
+set T "30 s left"
+count tt 1..3 "#0 s after the delete"
+then move o 15,9.6
+then paint o[0] red
+set r "18 is older than 19: refused"
+
+> Start again. This time the write waits 70 s, but the note is gone after 60 s.
+quote 70 s pass (gc_deletes 60s expired)
+set r ""
+paint o[0] orange
+move o 6,9.6
+fill T 1
+set T "60 s left"
+set tt "0 s after the delete"
+then fill T 0
+set T "0 s left"
+count tt 1..6 "#0 s after the delete"
+then hide N
+then set tt "70 s after the delete"
+
+> 18 finds nothing newer, so the index takes it. The deleted product is back.
+quote so a stale write delayed past that window recreates a deleted document
+move o 27.4,9.6
+then hide o
+show b
+then set r "nothing to compare with: accepted"
+expect 1 b red
+
+> Start again. One fix: write "deleted" as a normal version 19. It has no timer.
+quote index `status: deleted` as a normal versioned document that queries filter out
+hide b+T
+move o 6,9.6
+paint o[0] orange
+set r ""
+set tt ""
+then show P+o
+then show D
+then move D 27.4,5.4
+then hide P
+set tt "0 s after the delete"
+expect 1 D purple
+
+> After 70 s, write 18 still meets version 19. So it is refused.
+quote so a stale write delayed past that window recreates a deleted document
+quote A normal versioned document keeps its version; a delete forgets it after gc_deletes.
+count tt 1..7 "#0 s after the delete"
+then move o 15,9.6
+then paint o[0] red
+set r "18 is older than 19: refused"
+set bf "before: 18 was accepted"
+expect 1 o red
+expect 1 D purple

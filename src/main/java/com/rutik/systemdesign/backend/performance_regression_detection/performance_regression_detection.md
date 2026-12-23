@@ -70,6 +70,8 @@ maximise the difference between the segments. That question has an answer even w
 step is *smaller than the noise*, because a persistent 3% shift across 40 subsequent points
 is overwhelming evidence, while a single 3% excursion is nothing.
 
+<!-- clip small-step-shows-after-twenty-points -->
+
 **Why it matters.** The economics are brutal and asymmetric. A false positive costs an
 engineer half a day and one unit of trust in the system. Trust is not recoverable at the
 rate it is spent — after a dozen false alarms the gate is bypassed by policy, and from that
@@ -210,6 +212,8 @@ little, because the step is 6% and the run-to-run spread is 4%, but the persiste
 the shift across ten measured points is decisive. A threshold at 103 would have fired on
 commits 5 and 15 before the regression even landed.*
 
+<!-- clip small-step-shows-after-twenty-points -->
+
 ### 5.2 The detection pipeline
 
 ```mermaid
@@ -289,10 +293,10 @@ flowchart TD
     Range(["Suspect range<br/>good..bad"]) --> Mid(["Checkout midpoint"])
     Mid --> Run(["Run k reps<br/>interleaved with baseline"])
     Run --> CI(["Bootstrap CI on<br/>the paired delta"])
-    CI --> Q{"CI excludes zero<br/>in the bad direction?"}
-    Q -->|yes| Bad(["Mark BAD<br/>search lower half"])
-    Q -->|no, CI excludes<br/>the effect size| Good(["Mark GOOD<br/>search upper half"])
-    Q -->|CI spans both| More(["INCONCLUSIVE<br/>double k, re-run"])
+    CI --> Q{"CI against half<br/>the known effect?"}
+    Q -->|CI above it| Bad(["Mark BAD<br/>search lower half"])
+    Q -->|CI below it| Good(["Mark GOOD<br/>search upper half"])
+    Q -->|CI spans it| More(["INCONCLUSIVE<br/>double k, re-run"])
     More --> Run
     Bad --> Range
     Good --> Range
@@ -319,8 +323,8 @@ wrong half irrevocably.*
 
 ### 6.1 Why the fixed threshold flakes — the arithmetic
 
-Assume a per-run relative standard deviation of 3% (a good dedicated cloud VM; a shared
-runner is worse) and a gate set 5% above baseline.
+Assume a per-run relative standard deviation of 3% (a shared runner with an A/A floor of
+about 8%) and a gate set 5% above baseline.
 
 ```text
   z = threshold / sigma = 5 / 3 = 1.67
@@ -357,8 +361,10 @@ the ratio of your threshold to your noise. It is not a policy choice — it is a
   FIXED -- change-point detection over the series, same sigma
     no per-run threshold at all
     false-alarm rate set by the permutation test's alpha, e.g. 0.05
-      per SEGMENTATION, not per run
-    minimum detectable step ~ 1.5% with 20 points after the change
+      per SEGMENTATION, not per run. A new segmentation runs after each
+      merge, so false alarms add up: use a smaller alpha (Otava: 0.001)
+    minimum detectable step ~ 3% with 20 points after the change at 0.05,
+      and with about 35 points at 0.001
     alerts per week: single digits, and each one names a commit
 ```
 
@@ -491,8 +497,8 @@ Four details that are load-bearing:
 Recall from the methodology module that repetitions scale as `16(σ/δ)²`. Halving σ quarters
 your machine bill for the same sensitivity. These are the levers, in order of return:
 
-| Lever | Typical σ reduction | How | Cost |
-|-------|---------------------|-----|------|
+| Lever | Typical A/A floor | How | Cost |
+|-------|-------------------|-----|------|
 | Leave shared CI for a dedicated host | 6% → 2% | Any fixed-performance instance you do not share | One instance |
 | Never use burstable instances | removes a 2–10x cliff | Fixed-performance or metal family | None |
 | Disable turbo | 2% → 1.2% | `echo 1 > /sys/devices/system/cpu/intel_pstate/no_turbo` | ~15% lower absolute throughput, which does not matter for a relative comparison |
@@ -523,13 +529,13 @@ steal=$(vmstat 1 5 | tail -1 | awk '{print $17}')
 [ "$steal" -lt 1 ] || { echo "steal=${steal}% -- refusing to run"; exit 75; }
 ```
 
-**What you buy with a pinned bare-metal runner**, stated plainly: a shared CI runner at a
-6–8% noise floor cannot detect a 3% regression at any repetition count you would tolerate
-(`16 × (6/3)² = 64` reps per side, several hours per commit). A pinned metal box at 0.5%
-needs 1 rep to resolve 3% and 2 reps to resolve 1.5% (`16 × (0.5/1.5)² = 1.8`; at the
-0.6% of a pinned VM it is 3). One machine converts a class of
-regressions from undetectable to detected-per-commit. That is the whole pitch, and it is
-usually one instance against several engineer-days a quarter of missed-regression
+**What you buy with a pinned bare-metal runner**, stated plainly: a shared CI runner at an
+8% noise floor needs about 16 reps per side for a 3% regression, over two hours per commit
+at 4 minutes per run. (A floor is the 95% spread of a difference of two runs, so it is
+2.8 sigma of one run: 8% is a sigma of about 3%, and `16 × (3/3)² = 16`.) A pinned metal box
+at a 0.5% floor (sigma about 0.2%) needs 1 rep to resolve 3% and also 1 to resolve 1.5%.
+One machine converts a class of regressions from undetectable to detected-per-commit. That
+is the whole pitch, and it is usually one instance against several engineer-days a quarter of missed-regression
 archaeology.
 
 ### 6.5 Bisecting a statistical regression
@@ -547,6 +553,8 @@ step is wasted and the final answer is confidently wrong.
     eps = 0.10                                            ->  0.9^9  = 39%
     eps = 0.02 (k reps + CI predicate on a quiet box)     ->  0.98^9 = 83%
 ```
+
+<!-- clip one-wrong-answer-the-wrong-half -->
 
 **The fix is to change the predicate, not the search.** Instead of "is this run slower than
 that run", the predicate becomes a confidence-interval test with a third outcome:
@@ -822,7 +830,7 @@ nobody kept the results, so there was never a series to detect against.
   industrialises false alarms. Start at
   [`benchmarking_methodology.md`](../benchmarking_methodology/benchmarking_methodology.md).
 - **You will only run it on shared CI runners and will not fund anything better.** At a
-  6–8% floor you can detect blowups and nothing else. Build a wide-bounds threshold gate
+  6–8% floor, one run per commit detects blowups and nothing else. Build a wide-bounds threshold gate
   for blowups, be honest that that is all it is, and skip the statistics.
 - **Nobody will own the alerts.** An unowned detector is a machine for generating ignored
   tickets. The ownership question is a prerequisite, not a follow-up.
@@ -857,14 +865,14 @@ shipped in month five past a gate that was by then bypassed by default.
     outcome:    78 false failures, gate deleted, real regression missed
 
   FIXED
-    detector:   E-Divisive over the full commit series, permutation alpha 0.05
+    detector:   E-Divisive over the full commit series, permutation alpha 0.001
     runner:     one dedicated metal box, turbo off, cores 4-7 isolated (floor 0.6%)
     storage:    every sample array retained, keyed by commit_sha and commit_time
     ownership:  benchmark -> owning team map, 3-day triage box, default action REVERT
     pre-merge:  a SEPARATE wide gate at +25% purely for catastrophic blunders
-    outcome:    4 alerts in the first quarter, 3 of them real (2.9%, 6.1%, 4.4%
-                -- every one of them inside the old gate's 7.9% noise floor),
-                1 ratcheted as an accepted TLS change
+    outcome:    5 alerts in the first quarter: 3 regressions to fix (2.9%, 6.1%,
+                4.4%, every one of them inside the old gate's 7.9% noise floor),
+                1 ratcheted as an accepted TLS change, 1 improvement
 ```
 
 The diagnostic detail: the old gate could not have reliably caught any of the three real
@@ -881,6 +889,8 @@ half-day reading a diff that touched three Markdown files before concluding the 
 broken. It was not — it was a coin-flip search executed faithfully. Re-run with the
 CI-predicate from §6.5 at k=8 escalating to 32, it took 6 hours of machine time and named a
 commit that changed a serializer's default buffer size.
+
+<!-- clip one-wrong-answer-the-wrong-half -->
 
 **Pitfall 3 — Ordering the series by run time instead of commit time. (Quantified: 3
 phantom change points in one quarter.)**
@@ -977,7 +987,7 @@ For a candidate split it measures the mean pairwise distance between the two seg
 **Q: Why is the permutation test the important part rather than the energy statistic?**
 **Short:** It makes the false-alarm rate a value you choose, instead of one you inherit from however noisy your machine happens to be.
 
-With a fixed threshold, the alarm rate is determined by your noise: change the runner and the rate changes, with no visible edit anywhere. The permutation test asks how often randomly shuffled data would produce a split as good as the observed one, and you accept the split only if that fraction falls below an alpha you set — typically 0.05. Noise level affects sensitivity, meaning how small a change you can find, but no longer affects the false-alarm rate. That decoupling is what makes an alert queue stay quiet as you add benchmarks and change hardware.
+With a fixed threshold, the alarm rate is determined by your noise: change the runner and the rate changes, with no visible edit anywhere. The permutation test asks how often randomly shuffled data would produce a split as good as the observed one, and you accept the split only if that fraction falls below an alpha you set: 0.05 for a single look, and about 0.001 (the default of Apache Otava) when the test runs again after each merge, because false alarms add up. Noise level affects sensitivity, meaning how small a change you can find, but no longer affects the false-alarm rate. That decoupling is what makes an alert queue stay quiet as you add benchmarks and change hardware.
 
 **Q: Why must benchmark results be stored as a durable time series rather than pass/fail?**
 **Short:** Every detection technique worth having reads the history, so discarding results into a verdict permanently forecloses all of them.
@@ -992,7 +1002,7 @@ A re-run of a two-week-old commit writes a row whose run timestamp is today. Ord
 **Q: Why can a shared CI runner not detect a 3% regression?**
 **Short:** Its noise floor is typically 6–8%, and the repetitions needed scale with the square of the noise-to-effect ratio, making it prohibitively slow.
 
-Required repetitions per side are approximately sixteen times the square of sigma over delta. At 6% noise chasing a 3% effect that is sixty-four repetitions per side; interleaved, at ninety seconds each, over three hours of machine time for one commit. That is not viable per-commit, and it assumes the noise is well-behaved, which on a shared runner with co-resident jobs and hypervisor steal it is not. A pinned bare-metal host at 0.5% needs a single repetition to resolve 3% and two to resolve 1.5%, since sixteen times the square of 0.5 over 1.5 is 1.8. One machine converts a whole class of regressions from undetectable to detected per commit.
+Required repetitions per side are approximately sixteen times the square of sigma over delta. At an A/A floor of 8%, which is a sigma of about 3% for one run, a 3% effect needs sixteen repetitions per side; interleaved, at ninety seconds each, that is 48 minutes of machine time for one commit and 32 hours a day for 40 merges. That is not viable per-commit, and it assumes the noise is well-behaved, which on a shared runner with co-resident jobs and hypervisor steal it is not. A pinned bare-metal host at a 0.5% floor needs a single repetition to resolve 3% or 1.5%. One machine converts a whole class of regressions from undetectable to detected per commit.
 
 **Q: What concretely do you change on a host to lower a benchmark noise floor?**
 **Short:** Leave shared and burstable instances, disable turbo, pin the governor, isolate and pin cores, and confine the runner to a cgroup.
@@ -1132,9 +1142,10 @@ anything, the team ran the A/A test from the methodology module on those same ru
     NOISE FLOOR   8.30%
 ```
 
-The gate had been operating with a 5% margin against an 8.3% floor. Its false-failure rate
-per run was about 27%. It had produced 78 failures in six weeks, none reproducible. Nobody
-had done anything wrong except believe a number.
+The gate had been operating with a 5% margin against an 8.3% floor. The spread covers 1.96
+sigma of a difference of two runs, so one run has a sigma of about 3%, and the arithmetic of
+§6.1 gives 4.8% false failures. 40 merges a day for six weeks are 1,680 runs, and 78 of them
+had failed, none reproducible. Nobody had done anything wrong except believe a number.
 
 **Step 2 — Lower the floor before choosing an algorithm.** One dedicated bare-metal
 instance, prepared with the script from §6.4:
@@ -1146,7 +1157,7 @@ instance, prepared with the script from §6.4:
 ```
 
 Fifteen times the resolution, for one machine and a day of setup. At 0.55%, detecting a 3%
-effect needs a single repetition rather than the 123 per side the old runner would have
+effect needs a single repetition rather than the 16 per side the old runner would have
 demanded.
 
 **Step 3 — The BROKEN design and the FIXED one.**
@@ -1165,11 +1176,12 @@ demanded.
     pre-merge   k6 threshold at p(99) < 320ms  (SLO + 28%)
                 deliberately coarse: catches blunders, never noise
     post-merge  every merge -> queued on metal-bench-01
-                8 interleaved reps vs the stored baseline build
+                1 interleaved pair vs the stored baseline build: 2 runs
+                of 4 min per merge, 5.3 h a day for 40 merges
                 full sample arrays written to a Timescale hypertable,
                 keyed by commit_sha, ordered by commit_time,
                 tagged with env_hash and measured steal_pct
-    detector    E-Divisive over the trailing 400 commits, alpha 0.05,
+    detector    E-Divisive over the trailing 400 commits, alpha 0.001,
                 alert withheld until 5 points exist after the candidate
     routing     benchmark -> owning team, alert names the commit
                 and its author, 3-day triage box, default REVERT
@@ -1213,8 +1225,8 @@ A differential profile between the two sides then showed the change concentrated
 `ByteBuffer.allocate` and the surrounding copy loop, which made the fix a one-line pin.
 
 **Step 6 — The one CI could never have caught.** In week 8 a change passed every CI
-benchmark and then scored 41 in canary analysis, triggering an automatic rollback nine
-minutes into the deploy. The cause was a cache key change that dropped the production hit
+benchmark and then scored 41 in canary analysis, triggering an automatic rollback 55
+minutes into the deploy, after the warm-up and the 45-minute window. The cause was a cache key change that dropped the production hit
 rate from 71% to 44%. No CI benchmark could have detected it: the CI dataset was 500
 entries with a 100% hit rate, so the miss path — a database round trip — was never
 executed on either side. This is the structural argument for canary analysis as a second

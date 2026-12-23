@@ -159,6 +159,8 @@ Two operational notes. **A vhost is a Khepri-backed metadata object**, so creati
 
 Inside the broker, a message travels through a chain of Erlang processes — reader, channel, queue — and each link is **credit-based**. A sender starts with a fixed credit allowance, spends one per message, and stops when it runs out; the receiver grants more credit as it catches up. When a queue process cannot keep up, it stops granting credit to the channel, which stops granting credit to the reader, which stops reading from the socket. TCP backpressure does the rest.
 
+<!-- clip credit-runs-out-back-to-the-sender -->
+
 The observable symptom is a connection in the **`flow`** state in the management UI or `rabbitmqctl list_connections`. The docs describe this as a connection that "is experiencing blocking and unblocking several times a second, in order to keep the rate of message ingress at one that the rest of the server ... can handle." That is *not* an error and *not* an alarm. It means exactly one thing: **something downstream of this connection is slower than the connection is fast.**
 
 Diagnosing it is a matter of walking the chain: if channels are in flow but queues are not, the bottleneck is the channel process (often too many bindings, or a slow exchange type); if queue processes are the ones withholding credit, the bottleneck is the queue — disk for quorum queues, or a single overloaded queue process for classic ones. The fix for a saturated queue process is almost never "tune it"; it is to shard the work across more queues, because one queue is one Erlang process and that process is your ceiling.

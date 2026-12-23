@@ -102,7 +102,7 @@ flowchart TD
     class S1,R1 base
 ```
 
-Each layer adds a header on the way down the sender's stack (encapsulation) and strips the matching header in the same order climbing back up the receiver's stack (decapsulation) — the nesting-dolls model from Section 2 made concrete.
+Each layer adds a header on the way down the sender's stack (encapsulation) and strips the headers in reverse order, Ethernet first, climbing back up the receiver's stack (decapsulation) — the nesting-dolls model from Section 2 made concrete.
 
 ### ARP Resolution
 
@@ -197,7 +197,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    P(["Original packet<br/>3000 bytes"]) --> SPLIT{"MTU 1500:<br/>fragment"}
+    P(["Original payload<br/>3000 bytes"]) --> SPLIT{"MTU 1500:<br/>fragment"}
     SPLIT --> F1("Fragment 1<br/>bytes 0-1479<br/>offset 0, MF=1")
     SPLIT --> F2("Fragment 2<br/>bytes 1480-2959<br/>offset 185, MF=1")
     SPLIT --> F3("Fragment 3<br/>bytes 2960-2999<br/>offset 370, MF=0")
@@ -211,7 +211,7 @@ flowchart LR
     class R train
 ```
 
-Reassembly happens only at the destination host, never at intermediate routers — each fragment carries the offset shown above so the receiver can reorder the 1480/1480/40-byte pieces back into the original 3000-byte packet.
+Reassembly happens only at the destination host, never at intermediate routers — each fragment carries the offset shown above so the receiver can reorder the 1480/1480/40-byte pieces back into the original 3000-byte payload.
 
 **What this actually says.** "Cut the payload into MTU-sized slices, and label each slice with where it started — but count that label in units of 8 bytes, not 1."
 
@@ -219,13 +219,13 @@ The odd numbers 185 and 370 confuse everyone the first time. They are not byte p
 
 | Symbol | What it is |
 |--------|------------|
-| 3000 | Original IP packet size in bytes, header included |
+| 3000 | Original IP payload in bytes. With its 20-byte header the packet has 3020 |
 | 1500 | Link MTU — the hard ceiling per fragment |
 | 1480 | Payload each full fragment can carry (1500 minus a fresh 20-byte IP header) |
 | offset | Where this fragment's payload starts, **in 8-byte units** |
 | MF | "More Fragments" flag — 1 on every piece but the last |
 
-**Walk one example.** Push the 3000-byte packet through, byte by byte:
+**Walk one example.** Push the 3000-byte payload through, byte by byte:
 
 ```
   payload to carry     = 3000 bytes
@@ -272,6 +272,8 @@ flowchart LR
     class DST,SHRINK train
     class HOLE lossN
 ```
+
+<!-- clip small-ones-pass-big-ones-vanish -->
 
 PMTUD depends on the ICMP Fragmentation-Needed message reaching the sender; block it at the firewall and the sender never learns to shrink its segments, producing the exact silent-hang failure diagnosed in the Case Study (Section 14) below.
 
@@ -431,6 +433,8 @@ Direct routing wins on latency but needs direct reachability between endpoints; 
 
 **ARP cache poisoning**: An attacker sends gratuitous ARP replies mapping a legitimate IP to their MAC. All traffic destined for that IP goes to the attacker. Defense: Dynamic ARP Inspection (DAI) on managed switches.
 
+<!-- clip small-ones-pass-big-ones-vanish -->
+
 **ICMP filtering breaks PMTUD**: Many firewall policies block ICMP. This breaks Path MTU Discovery. TCP connections succeed but hang when transferring large payloads because the sender keeps trying to send 1500-byte packets that get silently dropped at a link with smaller MTU. Symptom: small HTTP requests work, large file uploads or downloads hang forever. Fix: allow ICMP Type 3 Code 4 (Fragmentation Needed) through firewalls, or configure TCP MSS clamping (iptables `--clamp-mss-to-pmtu`).
 
 **DNS TTL too high during migration**: A service migrating from IP A to IP B with TTL=86400 will have clients stuck on the old IP for up to 24 hours. Standard practice: lower TTL to 60–300s several hours before a migration, migrate, then restore TTL after confirming success.
@@ -471,7 +475,7 @@ Physical (bits on wire), Data Link (frame delivery within segment, MAC), Network
 **Q: Small requests to a service work, but large uploads across a VPN hang forever. What is the likely cause?**
 **Short:** A Path MTU Discovery black hole: a firewall drops the ICMP Fragmentation Needed message, so the sender never shrinks packets that the tunnel cannot carry.
 
-A: The tunnel adds encapsulation headers, so its MTU is lower than 1500, often around 1400. The sender still uses an MSS of 1460 and sets the DF bit, so every full-size segment is too big for the tunnel. The router at the tunnel entry drops the segment and sends back ICMP Type 3 Code 4 (Fragmentation Needed), and a blanket "block all ICMP" rule drops that message too. The sender never learns the smaller size, so it retransmits the same 1500-byte segment until the connection times out. Small requests fit in one packet below the tunnel MTU, which is why they keep working and why the bug looks like an application problem. Confirm it with `ping -M do -s 1472 <host>` (fails) against `ping -M do -s 1372 <host>` (works). Fix it by allowing ICMP Type 3 Code 4 through the firewall and by clamping the MSS on the tunnel interface, so the problem goes away even when some hop on the path still drops ICMP.
+A: The tunnel adds encapsulation headers, so its MTU is lower than 1500, often around 1400. The sender still uses an MSS of 1460 and sets the DF bit, so every full-size segment is too big for the tunnel. The router at the tunnel entry drops the segment and sends back ICMP Type 3 Code 4 (Fragmentation Needed), and a firewall rule that lets ping pass but drops this ICMP type loses that message too. The sender never learns the smaller size, so it retransmits the same 1500-byte segment until the connection times out. Small requests fit in one packet below the tunnel MTU, which is why they keep working and why the bug looks like an application problem. Confirm it with `ping -M do -s 1472 <host>` (fails) against `ping -M do -s 1372 <host>` (works). Fix it by allowing ICMP Type 3 Code 4 through the firewall and by clamping the MSS on the tunnel interface, so the problem goes away even when some hop on the path still drops ICMP.
 
 **Q: An AWS NAT gateway shows ErrorPortAllocation and some outbound calls time out. What is happening?**
 **Short:** The gateway ran out of source ports for one destination, since it holds about 55,000 concurrent connections per unique destination IP, port, and protocol.
@@ -580,13 +584,15 @@ DNS resolution (recursive lookup to get IP), TCP three-way handshake to the serv
 1. `ping` worked fine — ICMP Echo Request/Reply returned in ~15ms.
 2. Small HTTP requests worked fine.
 3. `traceroute` showed 5 hops, all responding.
-4. `tcpdump` on the sender showed the first 3 TCP segments sent, then silence — no ACK from receiver.
+4. `tcpdump` on the sender showed the first full-size segments sent again and again, with no ACK from the receiver.
 
-**Root Cause**: The VPN gateway had an MTU of 1400 bytes (VPN encapsulation overhead reduced the effective MTU). The sender's TCP was using MSS of 1460 (assuming standard 1500-byte Ethernet MTU). ICMP Type 3 Code 4 (Fragmentation Needed) messages from the VPN gateway were being dropped by the data center firewall (blanket "block all ICMP" rule). PMTUD was completely broken.
+**Root Cause**: The VPN gateway had an MTU of 1400 bytes (VPN encapsulation overhead reduced the effective MTU). The sender's TCP was using MSS of 1460 (assuming standard 1500-byte Ethernet MTU). ICMP Type 3 Code 4 (Fragmentation Needed) messages from the VPN gateway were being dropped by the data center firewall. Its rule let echo and time exceeded pass, so ping and traceroute worked, and dropped all other ICMP types. PMTUD was completely broken.
 
 **Fix**:
 1. Allowed ICMP Type 3 Code 4 through the firewall.
 2. Added TCP MSS clamping on the VPN interface: `iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu`
 3. Long-term: updated security group rules to explicitly allow ICMP Fragmentation Needed from all trusted infrastructure ranges.
 
-**Lesson**: Never block all ICMP. ICMP Type 3 Code 4 is not a security risk — it is critical infrastructure for TCP. A blanket ICMP block is a common misconfiguration that creates mysterious production issues.
+**Lesson**: Never block all ICMP. ICMP Type 3 Code 4 is not a security risk — it is critical infrastructure for TCP. A working `ping` does not prove that this type passes.
+
+<!-- clip small-ones-pass-big-ones-vanish -->

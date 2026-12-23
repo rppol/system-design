@@ -100,7 +100,7 @@ The 70/20/10 split looks like an arbitrary convention until you multiply it out.
 | layer time | `count × per-test cost`. What that layer contributes to the suite |
 | suite time | Sum of the layer times. What a developer waits for on every commit |
 
-**Walk one example.** A 1,000-test suite, priced with the per-layer costs from the tradeoff table in Section 8 (unit milliseconds, integration 5-30s, E2E minutes):
+**Walk one example.** A 1,000-test suite with low example costs per test. The tradeoff table in Section 8 gives higher real costs (integration 5-30s, E2E minutes):
 
 ```
   per-test cost:  unit 5 ms   |   integration 3 s   |   E2E 30 s
@@ -124,7 +124,7 @@ The 70/20/10 split looks like an arbitrary convention until you multiply it out.
 
 Two things fall out of this that are worth saying out loud in an interview. First, **the 700 unit tests contribute 3.5 seconds — 0.1% of the pyramid's runtime.** They are effectively free; there is no such thing as "too many unit tests" from a speed standpoint. Second, **even in the correct pyramid, E2E is 83% of the wall clock** despite being only 10% of the tests. That is why the guidance is "E2E for critical happy paths only" rather than "E2E for everything important" — every E2E test you add costs 6,000 unit tests' worth of time.
 
-This also explains the module's stated budgets (unit suite under 30 seconds, integration under 5 minutes). Working backwards: 700 unit tests in 30 seconds allows 43 ms per test, which is generous for a pure in-memory test and impossible the moment a test loads a Spring context. That single division is why the `@SpringBootTest`-on-everything pitfall in Section 10 turns a 30-second suite into a 25-minute one.
+This also explains the module's stated budgets (unit suite under 30 seconds, integration under 5 minutes). Working backwards: 700 unit tests in 30 seconds allows 43 ms per test, which is generous for a pure in-memory test and impossible the moment a test loads a Spring context. The 200 integration tests take 10 minutes one after another, so the 5-minute budget needs at least three parallel workers. The division for unit tests is why the `@SpringBootTest`-on-everything pitfall in Section 10 turns a 30-second suite into a 25-minute one.
 
 **Consumer-Driven Contract Testing with Pact**
 
@@ -346,6 +346,8 @@ class InventoryClientContractTest {
 // A service with 95% line coverage but 50% mutation score has weak tests
 ```
 
+<!-- clip planted-bug-survives-a-weak-test -->
+
 ### Property-Based Testing with jqwik
 
 ```java
@@ -377,7 +379,7 @@ class OrderPricingTest {
 
 - **Netflix**: relies heavily on property-based testing for codec and encoding logic; a property test found edge cases in video transcoding that 10,000 unit tests missed
 - **Amazon**: consumer-driven contracts across hundreds of microservices; if a provider breaks a contract, the deployment pipeline fails before reaching production
-- **Google**: test size annotations: small (no I/O, no sleeps, run in < 60s), medium (network to localhost, DB, < 5 min), large (any I/O, any time) — enforces the pyramid
+- **Google**: test size annotations: small (no I/O, no sleeps, run in < 60s), medium (network to localhost, DB, < 5 min), large (any I/O, < 15 min by default) — enforces the pyramid
 
 ---
 
@@ -451,7 +453,7 @@ Consumer-driven contract testing (Pact) lets each consumer team define the exact
 **Q: What is mutation testing and what does mutation score tell you?**
 **Short:** Mutation testing injects small bugs into code and checks whether the test suite catches them, scoring true test sensitivity.
 
-Mutation testing automatically introduces bugs (mutations) into the source code — changing `>` to `>=`, negating booleans, removing method calls — and then runs the test suite. If the suite catches the bug (a test fails), the mutant is "killed." Mutation score = killed mutants / total mutants. A score below 70% means your tests are not sensitive enough to catch real bugs. A service can have 90% line coverage with 40% mutation score if tests only assert that methods return non-null. PIT is the standard Java mutation testing tool; it's slow (can take hours for large codebases) so run it on CI nightly, not on every commit.
+Mutation testing automatically introduces bugs (mutations) into the source code — changing `>` to `>=`, negating booleans, removing method calls — and then runs the test suite. If the suite catches the bug (a test fails), the mutant is "killed." Mutation score = killed mutants / total mutants. A score below 70% means your tests are not sensitive enough to catch real bugs. A service can have 90% line coverage with 40% mutation score if tests only assert that methods return non-null. PIT is the standard Java mutation testing tool; it's slow (can take hours for large codebases), so run it on the full code base nightly and only on the changed classes in each pull request.
 
 **Q: When should you use @SpringBootTest vs @WebMvcTest vs @DataJpaTest?**
 **Short:** SpringBootTest loads the full context, WebMvcTest loads only MVC components, and DataJpaTest loads only JPA and the database.
@@ -538,6 +540,6 @@ WireMock stubs HTTP responses in-process so tests never make a real network call
 2. Rewrote assertions to check specific field values, not just non-null
 3. Added contract tests between order-service (consumer) and payment-service (provider) — immediately caught that the payment-service was returning `"amount"` as string instead of number
 4. Added Testcontainers integration tests for the idempotency key mechanism — discovered the UNIQUE constraint was missing on the table
-5. Added mutation testing to the CI nightly pipeline; set a gate: merge blocked if mutation score < 70%
+5. Added mutation testing: the changed classes in each pull request, the full code base each night; set a gate: merge blocked if the pull request score is < 70%
 
 **Result**: After 3 sprints, mutation score reached 74%. The next two refactoring efforts produced zero production incidents. Two contract test failures caught breaking API changes before they reached staging.

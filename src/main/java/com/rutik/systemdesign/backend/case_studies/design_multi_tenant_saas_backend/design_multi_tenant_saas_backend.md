@@ -221,7 +221,7 @@ sequenceDiagram
     participant CELL as Target Cell
 
     C->>GW: Request<br/>Host: acme.ourpm.io, Authorization: Bearer JWT
-    GW->>GW: Extract tenant hint (subdomain, then JWT `tid` claim, then client cert SAN)
+    GW->>GW: Extract tenant hint (client cert SAN, then JWT `tid` claim, then subdomain)
     GW->>RC: GET tenant:route:{tenantId}
     alt cache hit
         RC-->>GW: {tier, cellId, region}
@@ -234,12 +234,12 @@ sequenceDiagram
     CELL-->>C: Response
 ```
 
-Three sources feed the tenant hint, in priority order: the **subdomain** (`acme.ourpm.io`,
-convenience for browser sessions), the **JWT `tid` claim** (authoritative once a session
-exists — a subdomain can be spoofed in a header, a validated JWT claim cannot), and an **mTLS
-client-certificate SAN** for service-to-service and enterprise SIEM/webhook integrations that
-never carry a browser session at all. The gateway trusts the JWT over the subdomain whenever
-both are present — see §9 for what happens when a client is allowed to disagree with itself.
+Three sources feed the tenant hint, in priority order: an **mTLS client-certificate SAN** for
+service-to-service and enterprise SIEM/webhook integrations that never carry a browser session at
+all, the **JWT `tid` claim** (authoritative once a session exists: a subdomain can be spoofed in a
+header, a validated JWT claim cannot), and the **subdomain** (`acme.ourpm.io`, convenience for
+browser sessions). The gateway trusts the JWT over the subdomain whenever both are present — see §9
+for what happens when a client is allowed to disagree with itself.
 
 ### Mapping to the DATA Tier
 
@@ -352,18 +352,23 @@ public class TenantRoutingCache {
      * writes landing in a cell whose data is already stale relative to the new silo.
      */
     public Mono<Void> invalidate(String tenantId) {
-        return redis.delete("tenant:route:" + tenantId).then();
+        String key = "tenant:route:" + tenantId;
+        return redis.delete(key)
+            .then(Mono.delay(Duration.ofMillis(500)))
+            .then(redis.delete(key))     // second delete: a gateway can write the old row back
+            .then();
     }
 }
 ```
 
-The trap is not the cache itself — it is **assuming a TTL is a substitute for invalidation.**
-A 60-second TTL bounds the *worst case* if invalidation is ever missed; it must never be the
-*primary* mechanism, because 60 seconds of requests landing on a cell mid-cutover is exactly the
-kind of split-brain write the migration in §4.6 is built to prevent. Every write path that
-changes a tenant's `tier`/`cell_id` — provisioning, promotion, migration — invalidates
-synchronously, in the same transaction boundary as the registry update, before it reports
-success.
+The trap is not the cache itself — it is **assuming a TTL is a substitute for invalidation.** A
+60-second TTL bounds the *worst case* if invalidation is ever missed; it must never be the *primary*
+mechanism, because 60 seconds of requests landing on a cell mid-cutover is exactly the kind of
+split-brain write the migration in §4.6 is built to prevent. Every write path that changes a
+tenant's `tier`/`cell_id` — provisioning, promotion, migration — deletes the cache entry right after
+the registry update commits, and deletes it again after a short delay, before it reports success.
+Valkey is not part of the database transaction, and a gateway that read the old row can write it
+back after the first delete.
 
 ### 4.3 BROKEN -> FIXED: The Shared Cache Key That Leaks Across Tenants
 
@@ -408,6 +413,8 @@ t=140s  Globex's bob, an unrelated company, views HIS OWN ENG-123
         -> cache HIT on key "taskSummaries::ENG-123"
         -> bob's screen renders Acme's cached title and description
 ```
+
+<!-- clip two-companies-one-cache-key -->
 
 Nothing throws. The query that would have scoped correctly never runs, because the cache
 answered first. It surfaces as a support ticket — "I can see a task title that isn't mine" —
@@ -454,8 +461,10 @@ public class TenantPredicateStatementInspector implements StatementInspector {
     @Override
     public String inspect(String sql) {
         String lower = sql.toLowerCase(Locale.ROOT);
-        boolean touchesScopedTable = TENANT_SCOPED_TABLES.stream().anyMatch(lower::contains);
-        boolean hasTenantPredicate = lower.contains("tenant_id");
+        boolean touchesScopedTable = lower.startsWith("select")     // Hibernate also passes insert, update, delete
+            && TENANT_SCOPED_TABLES.stream().anyMatch(lower::contains);
+        int where = lower.indexOf(" where ");      // Hibernate also lists tenant_id in the select part
+        boolean hasTenantPredicate = where >= 0 && lower.indexOf("tenant_id", where) >= 0;
         if (touchesScopedTable && !hasTenantPredicate) {
             throw new MissingTenantPredicateException(sql);
         }
@@ -473,7 +482,7 @@ private final TenantPredicateStatementInspector inspector = new TenantPredicateS
 @Test
 void queryWithoutTenantPredicateIsRejected() {
     assertThrows(MissingTenantPredicateException.class, () ->
-        inspector.inspect("select * from tasks where short_id = ?"));
+        inspector.inspect("select t1_0.id,t1_0.tenant_id,t1_0.title from tasks t1_0 where t1_0.short_id=?"));
 }
 
 @Test
@@ -481,15 +490,21 @@ void queryWithTenantPredicateIsAllowed() {
     assertDoesNotThrow(() ->
         inspector.inspect("select * from tasks where tenant_id = ? and short_id = ?"));
 }
+
+@Test
+void insertIsNotChecked() {
+    assertDoesNotThrow(() ->
+        inspector.inspect("insert into tasks (tenant_id,title,id) values (?,?,?)"));
+}
 ```
 
 The lesson generalizes past caching: **any identifier that is unique only within a tenant's
-namespace — a display id, a sequence number, a slug — is unsafe as a standalone key anywhere
-data crosses tenant boundaries: a cache, a search index, a webhook payload, a log line.** The
-fix is never "remember to prefix it correctly"; it is a structural check that makes the
-unprefixed form impossible to ship. The inspector covers only SQL that Hibernate runs: a
-`JdbcTemplate` call or a raw JDBC path skips it, so Postgres Row-Level Security on the pooled
-tier (§3's data-tier table) stays the backstop for every path the inspector cannot see.
+namespace — a display id, a sequence number, a slug — is unsafe as a standalone key anywhere data
+crosses tenant boundaries: a cache, a search index, a webhook payload, a log line.** The fix is
+never "remember to prefix it correctly"; it is a structural check that makes the unprefixed form
+impossible to ship. The inspector covers only a SELECT that Hibernate runs: other statements, a
+`JdbcTemplate` call, or a raw JDBC path skip it, so Postgres Row-Level Security on the pooled tier
+(§3's data-tier table) stays the backstop for every path the inspector cannot see.
 
 ### 4.4 Per-Tenant Quota and Concurrency Enforcement — Shuffle Sharding
 
@@ -566,17 +581,19 @@ public class ShuffleShardAssignment {
 ```
 
 Each partition is a bounded worker pool sized with a Resilience4j `Bulkhead` (see
-[`fault_tolerance_patterns`](../../fault_tolerance_patterns/fault_tolerance_patterns.md)); a
-tenant whose requests exhaust both of its assigned partitions gets `429`s while every tenant
-outside those two partitions is unaffected. Premium/bridge cells use the same mechanism at
-`N = 4, K = 1` — fewer, larger partitions, because a bridge cell already has only 40 tenants and
-the goal shifts from statistical blast-radius reduction to near-per-tenant isolation.
+[`fault_tolerance_patterns`](../../fault_tolerance_patterns/fault_tolerance_patterns.md)); a tenant
+whose requests exhaust both of its assigned partitions gets `429`s while every tenant outside those
+two partitions is unaffected. Premium/bridge cells use the same mechanism at `N = 4, K = 1` — fewer,
+larger partitions, because a bridge cell has only 40 tenants. A loud tenant fully shares its one
+partition with about a quarter of the cell, 10 of 40 tenants. That share is larger than the 2.2% of
+a standard cell, but the number of tenants is about the same.
 
 ### 4.5 Tenant Provisioning as a Durable Workflow
 
-Provisioning is idempotent, resumable, and must roll back cleanly on partial failure — exactly
-the shape [`durable_execution_and_workflows`](../../durable_execution_and_workflows/durable_execution_and_workflows.md)
-covers in general; this is that pattern applied to one concrete, seven-step business process.
+Provisioning is idempotent, resumable, and must roll back cleanly on partial failure — exactly the
+shape
+[`durable_execution_and_workflows`](../../durable_execution_and_workflows/durable_execution_and_workflows.md)
+covers in general; this is that pattern applied to one concrete, six-step business process.
 
 ```mermaid
 stateDiagram-v2
@@ -625,7 +642,7 @@ public class TenantProvisioningWorkflowImpl implements TenantProvisioningWorkflo
             acts.configureSsoPlaceholder(tenantId, request.identityProviderHint());
             acts.seedDefaultWorkspace(tenantId, cell);
             acts.provisionBillingAccount(tenantId, request.plan());
-            acts.activateAndInvalidateRoutingCache(tenantId, cell);    // step 7
+            acts.activateAndInvalidateRoutingCache(tenantId, cell);    // step 6
             return tenantId;
         } catch (ActivityFailure failure) {
             // Every activity above is independently idempotent (looked up by a
@@ -672,28 +689,31 @@ sequenceDiagram
     M->>M: 4. Verify row-count + checksum parity
     M->>WS: 5. Drain: stop accepting new WS connections for this tenant
     Note over WS: existing connections finish in-flight ops,<br/>then reconnect against the new cell
-    M->>R: 6. Flip routing entry, invalidate cache (see §4.2)
+    M->>Old: 6a. Reject writes for this tenant (503+Retry-After)
+    M->>M: 6b. Wait until CDC has applied the last change
+    M->>R: 6c. Flip routing entry, invalidate cache (see §4.2)
     Note over M,R: writes rejected with 503+Retry-After<br/>for under 2 seconds
     M->>Old: 7. Schedule async cleanup after a 7-day retention window
 ```
 
-**Consistency guarantee during the copy.** Steps 1-4 run with the tenant fully live on the old
-cell — reads and writes continue there, and CDC keeps the new silo converging toward the old
-cell's current state. Step 5 (WebSocket drain) is what makes step 6 safe: a client mid-session
-that kept writing to the old cell through an open socket would race the cutover, so new writes
-are quiesced *before* the routing flip, not after. The routing flip itself (step 6) is the only
-moment writes are rejected, and it is a single registry `UPDATE` plus one cache invalidation
-call — under two seconds, an order of magnitude tighter than the DATA tier's own schema-level
-promotion because there is no DDL on this path, only a pointer swap.
+**Consistency guarantee during the copy.** Steps 1-4 run with the tenant fully live on the old cell
+— reads and writes continue there, and CDC keeps the new silo converging toward the old cell's
+current state. Step 5 (WebSocket drain) is what makes step 6 safe: a client mid-session that kept
+writing to the old cell through an open socket would race the cutover, so new writes are quiesced
+*before* the routing flip, not after. Step 6 is the only moment writes are rejected: the workflow
+stops the writes, waits until CDC has applied the last change, then does one registry `UPDATE` and
+one cache invalidation. That takes under two seconds, an order of magnitude tighter than the DATA
+tier's own schema-level promotion because there is no DDL on this path, only a pointer swap.
 
-**Rollback.** If post-cutover health checks (error rate, p99 latency, a synthetic
-canary transaction) fail within a 15-minute observation window, the routing entry flips back to
-the old cell — which is still fully intact and receiving CDC-replicated writes in reverse is
-*not* attempted; instead, the small number of writes that landed on the new silo during the
-failed window are replayed forward once the new silo's issue is fixed, using the same CDC
-stream, rather than un-migrating. **Never roll back a live cutover by trying to merge two
-divergent write histories** — flip back to the side that never stopped being consistent, and
-retry the migration once the new silo's problem is understood.
+**Rollback.** If post-cutover health checks (error rate, p99 latency, a synthetic canary
+transaction) fail within a 15-minute observation window, the routing entry flips back to the old
+cell — which is still fully intact and receiving CDC-replicated writes in reverse is *not*
+attempted; instead, the small number of writes that landed on the new silo during the failed window
+are replayed forward once the new silo's issue is fixed, using the same CDC stream. Until this
+replay the users do not see these writes, and a row that both sides changed needs a manual decision.
+**Never roll back a live cutover by trying to merge two divergent write histories** — flip back to
+the side that never stopped being consistent, and retry the migration once the new silo's problem is
+understood.
 
 ---
 
@@ -707,7 +727,7 @@ retry the migration once the new silo's problem is understood.
 | Provisioning execution | Async durable workflow, always | Synchronous, block until done | Enterprise infra provisioning takes minutes; making the API wait would violate the 150ms p99 target for an endpoint that is not even a CRUD path |
 | Quota enforcement layer | Gateway rate limit + shuffle-sharded worker pools inside the cell | Rate limit only | A rate limit bounds one tenant's request *count*; it does nothing once a request is admitted and then holds a worker or a DB connection for a long transaction |
 | Per-tenant encryption keys (BYOK) | Offered only on the silo tier (Vault Transit or customer-managed KMS key) | Offer to every tier | Per-row keys on a shared table destroy index usability and add a KMS round trip to every query; the tenants who need this contractually are exactly the tenants already paying for dedicated infrastructure |
-| Migration rollback strategy | Flip routing back to the untouched source, replay forward later | Reverse-sync new -> old | Merging two divergently-written histories is a distributed-consistency problem with no clean answer; never being inconsistent in the first place (§4.6) sidesteps it entirely |
+| Migration rollback strategy | Flip routing back to the untouched source, replay forward later | Reverse-sync new -> old | Merging two divergently-written histories is a distributed-consistency problem with no clean answer; a flip back within 15 minutes keeps the set of writes to replay small (§4.6) |
 
 **Isolation is a placement decision, not a fixed architecture.** The single biggest design risk
 in a system like this is treating "multi-tenant" as one static shape. Tenant 14,203 is a
@@ -826,7 +846,8 @@ no corresponding traffic increase platform-wide.
 
 1. Identify the tenant: `SELECT tenant_id, active_requests FROM cell_worker_pool_stats WHERE
    partition_id IN (?, ?) ORDER BY active_requests DESC LIMIT 5` — the shuffle-sharded partition
-   assignment (§4.4) narrows this to at most a handful of candidate tenants, not the whole cell.
+   assignment (§4.4) narrows this to about 96 of 479
+   tenants for one partition (479 x 2 / 10), and the sort by `active_requests` shows the loud one.
 2. Confirm with the per-org rate-limit dashboard: a bulk import or webhook replay shows as a
    sustained request-count plateau, not a single spike.
 3. Immediate mitigation: apply a temporary tighter `Bulkhead` limit scoped to that tenant's two
@@ -952,7 +973,7 @@ Enterprise silo: no sizing question at the cell level — one stack per tenant, 
 | Tier | Current allocation | Headroom | Growth to 20,000-tenant target |
 |---|---:|---|---|
 | Standard | 40 cells x 479 tenants | ~15% (each cell provisioned to 550) | Linear: every ~479 new standard signups adds one cell |
-| Premium | 20 cells x 40 tenants | ~27% (provisioned to 55) | Linear, plus inbound promotions from Standard (§9's trigger) |
+| Premium | 20 cells x 40 tenants | ~37.5% (provisioned to 55) | Linear, plus inbound promotions from Standard (§9's trigger) |
 | Enterprise | 30 dedicated stacks | N/A (provisioned per contract) | Sales-driven, not a technical growth curve |
 | Control plane (registry, routing cache, workflow engine) | Sized for 1,850 req/sec peak (§2) | ~3x at current provisioning | Scales with total request volume, not tenant count directly |
 
@@ -1051,29 +1072,29 @@ rollback is safe to run even without knowing exactly which step failed.
 
 **Q: You need to move a live enterprise-bound tenant from the pooled tier to a dedicated silo
 with minimal downtime. Walk through it.**
-**Short:** Bulk-copy live, CDC the delta, verify parity, drain sockets, then flip routing.
+**Short:** Bulk-copy live, CDC the delta, verify parity, drain sockets, stop writes, drain CDC, then flip routing.
 
-Provision the target silo, then bulk-copy the tenant's data while it stays fully live and
-writable on the old cell — no source lock. Start CDC replication to catch the delta that
-accumulates during the copy, then verify row-count and checksum parity between old and new.
-Before flipping routing, drain active WebSocket sessions so no client keeps writing to the old
-cell after the cutover — this is what makes the routing flip itself safe as a single, brief
-write-pause (well under two seconds: one registry update plus one cache invalidation) rather
-than a race. If post-cutover health checks fail, flip routing back to the old cell — which never
-stopped being consistent — rather than attempting to reverse-sync the new silo's writes back
-into it.
+Provision the target silo, then bulk-copy the tenant's data while it stays fully live and writable
+on the old cell — no source lock. Start CDC replication to catch the delta that accumulates during
+the copy, then verify row-count and checksum parity between old and new. Before flipping routing,
+drain active WebSocket sessions so no client keeps writing to the old cell after the cutover — this
+is what makes the routing flip itself safe as a single, brief write-pause (under two seconds: stop
+writes, drain CDC, one registry update, one cache invalidation with its second delete) rather than a
+race. If post-cutover health checks fail, flip routing back to the old cell — which never stopped
+being consistent — rather than attempting to reverse-sync the new silo's writes back into it.
 
 **Q: If something goes wrong right after a pool-to-silo cutover, why flip back to the old cell
 instead of fixing forward on the new one?**
 **Short:** The old cell is provably consistent; the new one just took its first live writes.
 
-The old cell received every write up to the moment of cutover and nothing has touched it since,
-so flipping back is a return to a known-good, fully consistent state. The new silo, by contrast,
-just started accepting live writes for the first time — if something is wrong post-cutover, you
-do not yet know whether the new silo's data is trustworthy. Rolling back to the side you know is
-consistent, then replaying the small number of writes the new silo received during its brief
-live window (via the same CDC stream) once its issue is diagnosed, avoids ever having to merge
-two divergently-written histories, which has no clean general solution.
+The old cell received every write up to the moment of cutover and nothing has touched it since, so
+flipping back is a return to a known-good, fully consistent state. The new silo, by contrast, just
+started accepting live writes for the first time — if something is wrong post-cutover, you do not
+yet know whether the new silo's data is trustworthy. Rolling back to the side you know is
+consistent, then replaying the small number of writes the new silo received during its brief live
+window (via the same CDC stream) once its issue is diagnosed, keeps the set of writes to merge
+small. Until this replay the users do not see these writes, and a row that both sides changed needs
+a manual decision.
 
 **Q: How do you prove a GDPR deletion request was actually completed, not just submitted?**
 **Short:** A signed per-store deletion confirmation, aggregated into an immutable audit record.

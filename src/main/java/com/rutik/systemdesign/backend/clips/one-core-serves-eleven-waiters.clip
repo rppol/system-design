@@ -1,0 +1,104 @@
+# Thread pool size: why can one core serve 11 threads?
+writer backend-01
+page backend/async_and_concurrency_patterns/async_and_concurrency_patterns.md
+stage 3.6 3.85 100
+L cells 0.72,1.92 grey "1|2|3|4|5|6|7|8|9|10|11" side=24 tall=14
+L12 cells 0.72,3 grey "12" side=24 tall=14
+lt text 0.76,0.78 "thread"
+T cells 2.42,1.92 grey "_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _" side=20 tall=14
+T12 cells 2.42,3 grey "_ _ _ _ _ _ _ _ _ _ _ _" side=20 tall=14
+tt text 2.42,0.78 "time: 1 box is 5 ms"
+g text 2.3,3.26 "purple dot: the core. blue: a thread waits"
+b bar 2.4,3.52 gold w=170 0 "core at work" ""
+E cells 2.3,4 gold hidden "11 11 11 11 11 11 11 11" side=30 tall=24 "8 cores, 11 threads each: 88 threads"
+K dot 1.18,0.98 purple hidden
+k12 dot 0.96,3 orange hidden
+example 1..12 the numbers of the threads in the drawing
+
+> A task works 5 ms on the core. Then it waits 50 ms for the database.
+quote For typical DB-heavy service (50ms wait, 5ms CPU)
+quote 88 threads x (5 / 55 CPU duty cycle)
+show K
+then move K T[0]
+then paint T[0] gold
+fill b 1/11
+set b "5 of 55 ms"
+then paint T[1..10] blue
+expect 1 T gold
+expect 10 T blue
+
+> A waiting thread does not need the core. So the core takes thread 2 now.
+quote a waiting thread costs a slot but no CPU
+math 5 + 5 = 10
+move K T[13]
+then paint T[13] gold
+paint T[14..22] blue
+fill b 2/11
+set b "10 of 55 ms"
+expect 2 T gold
+
+> Each new thread fits in the wait of the others, until there are 11.
+quote threads per core = 1 + 10 = 11
+quote Threads needed per core to keep that core busy while others wait
+set b ""
+move K T[26]
+then paint T[26] gold
+paint T[27..34] blue
+fill b 3/11
+then move K T[39]
+then paint T[39] gold
+paint T[40..46] blue
+fill b 4/11
+then move K T[52]
+then paint T[52] gold
+paint T[53..58] blue
+fill b 5/11
+then move K T[65]
+then paint T[65] gold
+paint T[66..70] blue
+fill b 6/11
+then move K T[78]
+then paint T[78] gold
+paint T[79..82] blue
+fill b 7/11
+then move K T[91]
+then paint T[91] gold
+paint T[92..94] blue
+fill b 8/11
+then move K T[104]
+then paint T[104] gold
+paint T[105..106] blue
+fill b 9/11
+then move K T[117]
+then paint T[117] gold
+paint T[118..118] blue
+fill b 10/11
+then move K T[130]
+then paint T[130] gold
+fill b 11/11
+set b "55 of 55 ms"
+expect 11 T gold
+
+> After 55 ms the data for thread 1 is there. The core goes back to it.
+quote Service time per request
+quote cpuTime + waitTime = 5 + 50 = 55ms
+move K T[11]
+then paint T[11] gold
+paint T[23]+T[35]+T[47]+T[59]+T[71]+T[83]+T[95]+T[107]+T[119]+T[131] blue
+set b "no gap"
+expect 12 T gold
+
+> Thread 12 wants the core at the same moment. It must wait: 11 is enough.
+quote threads per core = 1 + 10 = 11
+quote Threads needed per core to keep that core busy while others wait
+show k12
+then move k12 T12[11]
+then paint k12 red
+paint T12[11] red
+expect 1 T12 red
+
+> The machine has 8 cores, and each core can serve 11 threads: 88 in all.
+quote ioThreads = 8 cores x 11 = 88
+hide L12+T12+k12
+show E
+expect 8 E gold "11"

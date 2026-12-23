@@ -1,0 +1,110 @@
+# p99 and a cache: why do 95% hits not help?
+writer backend-05
+page backend/latency_budgets_and_slo_math/latency_budgets_and_slo_math.md
+stage 3.6 3.72 100
+h text 1.12,0.7 right "place"
+P value 3.82,2.92 gold hidden "p99"
+p0 text 1.12,0.94 right "1 to 90"
+p1 text 1.12,1.16 right "91"
+p2 text 1.12,1.38 right "92"
+p3 text 1.12,1.6 right "93"
+p4 text 1.12,1.82 right "94"
+p5 text 1.12,2.04 right "95"
+p6 text 1.12,2.26 right "96"
+p7 text 1.12,2.48 right "97"
+p8 text 1.12,2.7 right "98"
+p9 text 1.12,2.92 right "99"
+p10 text 1.12,3.14 right "100"
+b0 bar 2.05,0.94 orange w=170 1 "" "400 ms"
+b1 bar 2.05,1.16 orange w=170 1 "" "400 ms"
+b2 bar 2.05,1.38 orange w=170 1 "" "400 ms"
+b3 bar 2.05,1.6 orange w=170 1 "" "400 ms"
+b4 bar 2.05,1.82 orange w=170 1 "" "400 ms"
+b5 bar 2.05,2.04 orange w=170 1 "" "400 ms"
+b6 bar 2.05,2.26 orange w=170 1 "" "400 ms"
+b7 bar 2.05,2.48 orange w=170 1 "" "400 ms"
+b8 bar 2.05,2.7 orange w=170 1 "" "400 ms"
+b9 bar 2.05,2.92 orange w=170 1 "" "400 ms"
+b10 bar 2.05,3.14 orange w=170 1 "" "400 ms"
+av bar 2.05,3.54 blue w=170 1 "average" "400 ms"
+pv bar 2.05,3.78 gold w=170 1 "p99" "400 ms"
+lg text 0.58,4.06 left "orange: the slow way. green: from the cache"
+example 90..100 the places of 100 requests in this drawing
+example 1 the first place in this drawing
+example 20 400 the times of a fast and a slow answer, chosen for this drawing
+
+> 100 requests in the order of their times. p99 is the time at place 99: 400 ms.
+quote the 99th percentile request
+show P
+expect 11 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+b10 orange
+
+> A cache answers 95 in 20 ms. Five are not in it. The average falls to 39 ms.
+quote A cache improves the mean
+quote A 95% cache hit still pays the miss path 5% of the time
+math (95 * 20 + 5 * 400) / 100 = 39
+hide P
+set h "request"
+fill b0+b1+b3+b6+b8+b9 1/20
+paint b0+b1+b3+b6+b8+b9 green
+set b0+b1+b3+b6+b8+b9 "20 ms"
+fill av 39/400
+set av "39 ms"
+expect 5 b2+b4+b5+b7+b10 orange
+expect 6 b0+b1+b3+b6+b8+b9 green
+
+> In order again, the five come last. Place 99 is one: p99 stays at 400 ms.
+quote at a 95% hit rate the 99th percentile request is a miss by definition
+set h "place"
+move b3 2.05,1.38
+move b6 2.05,1.6
+move b8 2.05,1.82
+move b9 2.05,2.04
+move b2 2.05,2.26
+move b4 2.05,2.48
+move b5 2.05,2.7
+move b7 2.05,2.92
+then show P
+expect 5 b2+b4+b5+b7+b10 orange "400 ms"
+expect 1 P
+
+> Even with 98 hits, two slow ones are left, and place 99 is one of them.
+quote you need 99%+ hits
+math (98 * 20 + 2 * 400) / 100 = 28
+fill b2+b4+b5 1/20
+paint b2+b4+b5 green
+set b2+b4+b5 "20 ms"
+fill av 27.6/400
+set av "28 ms"
+expect 2 b2+b4+b5+b7+b10 orange "400 ms"
+
+> With 99 hits, place 99 is fast at last. Now p99 falls to 20 ms.
+quote To move p99 you need 99%+ hits
+math (99 * 20 + 1 * 400) / 100 = 24
+fill b7 1/20
+paint b7 green
+set b7 "20 ms"
+fill av 23.8/400
+set av "24 ms"
+then fill pv 1/20
+set pv "20 ms"
+expect 1 b2+b4+b5+b7+b10 orange "400 ms"
+
+> Or go back to 95 hits, and make the slow way faster: 100 ms. p99 falls with it.
+quote or you need to fix the miss path
+math (95 * 20 + 5 * 100) / 100 = 24
+fill b2+b4+b5+b7 1
+paint b2+b4+b5+b7 orange
+set b2+b4+b5+b7 "400 ms"
+fill av 39/400
+set av "39 ms"
+fill pv 1
+set pv "400 ms"
+then
+fill b2+b4+b5+b7+b10 1/4
+set b2+b4+b5+b7+b10 "100 ms"
+fill av 24/400
+set av "24 ms"
+fill pv 1/4
+set pv "100 ms"
+expect 5 b2+b4+b5+b7+b10 orange "100 ms"
+expect 1 pv "100 ms"

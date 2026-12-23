@@ -634,7 +634,8 @@ async for msg in consumer:
 ### Pitfall 3: Missing Prefetch Limit Causes Memory Exhaustion (RabbitMQ)
 
 ```python
-# BROKEN: No QoS set — RabbitMQ pushes ALL queued messages to the consumer immediately.
+# BROKEN: No QoS set. A classic queue pushes ALL its messages to the consumer immediately
+# (a quorum queue stops at 2,000 for each consumer).
 # With 500 k messages in queue, consumer OOMs before processing any.
 channel = await connection.channel()
 queue = await channel.declare_queue("invoicing", durable=True)
@@ -794,7 +795,7 @@ Store a unique message ID (Kafka `topic-partition-offset` or a business-level id
 **Q7: What is `prefetch_count` in RabbitMQ and why does it matter?**
 **Short:** prefetch_count limits unacknowledged messages pushed to a consumer, preventing memory exhaustion.
 
-`prefetch_count` sets the maximum number of unacknowledged messages RabbitMQ will push to a consumer at once. Without it, RabbitMQ floods the consumer with the entire queue backlog, causing memory exhaustion. A value of 10–100 is typical; higher values improve throughput at the cost of re-queuing more messages if the consumer crashes.
+`prefetch_count` sets the maximum number of unacknowledged messages RabbitMQ will push to a consumer at once. Without it, a classic queue floods the consumer with the entire backlog, which can exhaust its memory; a quorum queue stops at 2,000 messages for each consumer. A value of 10–100 is typical; higher values improve throughput at the cost of re-queuing more messages if the consumer crashes.
 
 **Q8: What is consumer lag, and how do you alert on it?**
 **Short:** Consumer lag is the gap between the latest offset and the group's committed offset per partition.
@@ -819,7 +820,7 @@ It enables exactly-once producer semantics: the broker assigns a producer ID and
 **Q12: How does schema evolution work with a schema registry?**
 **Short:** A schema registry enforces compatibility modes like BACKWARD and FORWARD across schema versions.
 
-Producers register a schema version before first publish; the registry assigns a schema ID embedded in the message header. Consumers fetch the schema by ID before deserialising. The registry enforces compatibility modes: BACKWARD (new schema can read old messages), FORWARD (old schema can read new messages), FULL (both). Additive changes (new optional field) are BACKWARD compatible. Removing a required field is not. Always test schema changes in a staging registry before promoting to production.
+Producers register a schema version before first publish; the registry assigns a schema ID embedded in the message header. Consumers fetch the schema by ID before deserialising. The registry enforces compatibility modes: BACKWARD (new schema can read old messages), FORWARD (old schema can read new messages), FULL (both). In Avro, a new optional field with a default is both BACKWARD and FORWARD compatible. Removing a field without a default is BACKWARD compatible but not FORWARD compatible, because an old consumer still looks for it. Always test schema changes in a staging registry before promoting to production.
 
 **Q13: What is the `acks="all"` setting and what does it guarantee vs `acks=1`?**
 **Short:** acks="all" waits for all in-sync replicas before returning, preventing data loss on leader failure.

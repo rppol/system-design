@@ -938,6 +938,8 @@ Caption: the three HTTP versions are one continuous attack on head-of-line block
 it at the application layer, HTTP/3 removes the residual TCP-level HOL by switching the transport to
 QUIC.
 
+<!-- clip one-lost-packet-stops-every-answer -->
+
 ### Resources
 
 **REST (Representational State Transfer)** models a service's domain as **resources** — nouns —

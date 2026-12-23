@@ -468,6 +468,8 @@ The poll loop's two literals (`LIMIT 100` and `sleep(0.1)`) are not style choice
 | relay instances | Horizontal multiplier — each one independently runs the same loop |
 | publish lag | Worst-case wait before an unpublished row is picked up: one full poll interval |
 
+<!-- clip second-relay-overtakes-the-first -->
+
 **Walk one example.** One relay instance, then the same loop scaled out:
 
 ```

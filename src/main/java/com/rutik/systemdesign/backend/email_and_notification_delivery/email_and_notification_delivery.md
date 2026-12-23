@@ -40,7 +40,7 @@ Email is the hardest channel because the receiving side is independent and adver
 
 - **Authenticate every sending domain with SPF, DKIM and DMARC, aligned to the `From:` domain.** Gmail and Yahoo require all three from bulk senders, and DMARC passes only when SPF or DKIM passes for a domain aligned with `From:`.
 - **Separate reputations by mail class.** Send transactional and marketing mail from different subdomains (and, at volume, different IP pools). Yahoo's guidance says to segregate email types by IP or DKIM domain, because each IP and DKIM domain carries its own reputation.
-- **Never send to a suppressed address.** Hard bounces, spam complaints and unsubscribes go into a suppression list that every send checks. Sending to known-bad addresses is the fastest way to lose reputation and, on Amazon SES, to get the account paused.
+- **Never send to a suppressed address.** Hard bounces and spam complaints go into a suppression list that every send checks; an unsubscribe turns off its list in the preferences. Sending to known-bad addresses is the fastest way to lose reputation and, on Amazon SES, to get the account paused.
 - **Make sending idempotent.** Each logical notification has a deterministic key. Retries and duplicate events must not produce a second email.
 - **Close the feedback loop.** Delivery, bounce, complaint and unsubscribe events from the provider are inputs, not logs. They update suppression and preference state within minutes.
 - **Unsubscribe must be one click and honored fast.** Google requires honoring within 48 hours and Yahoo within 2 days for bulk senders.
@@ -204,7 +204,7 @@ stateDiagram-v2
     class HardBounced,Complained,Suppressed lossN
 ```
 
-Every terminal state except `Delivered` writes to the suppression or preference store. `Delivered` is the only state that changes nothing.
+`HardBounced` and `Complained` write to the suppression store. The other terminal states, `Delivered`, `Suppressed` and `Skipped`, change nothing there.
 
 ### 5.5 Preference resolution
 
@@ -215,10 +215,12 @@ flowchart LR
     classDef warn fill:#5c4a35,stroke:#e5c07b,color:#dcdfe4
     classDef bad  fill:#5c3a3a,stroke:#e06c75,color:#dcdfe4
 
-    n(["Notification<br/>topic and priority"]) --> mand{"Mandatory class?<br/>security or legal"}
+    n(["Notification<br/>topic and priority"]) --> hard{"Address<br/>hard-bounced?"}
+    hard -->|"yes"| stop(["Do not send"])
+    hard -->|"no"| mand{"Mandatory class?<br/>security or legal"}
     mand -->|"yes"| sendAll("Send on required channel<br/>ignore opt-out")
     mand -->|"no"| sup{"Address suppressed<br/>or unsubscribed?"}
-    sup -->|"yes"| stop(["Do not send"])
+    sup -->|"yes"| stop
     sup -->|"no"| topic{"Topic enabled<br/>for channel?"}
     topic -->|"no"| stop
     topic -->|"yes"| quiet{"Inside quiet hours<br/>in user timezone?"}
@@ -227,7 +229,7 @@ flowchart LR
 
     class n io
     class sendAll,hold,go svc
-    class mand,sup,topic,quiet warn
+    class hard,mand,sup,topic,quiet warn
     class stop bad
 ```
 
@@ -289,6 +291,7 @@ record SendRequest(String idempotencyKey, long userId, String to, String topic,
 interface MessageLog {           // unique index on idempotency_key
     boolean insertIfAbsent(String key, long userId, String topic);
     void markSubmitted(String key, String provider, String providerMessageId);
+    void release(String key);    // deletes a key that is not SUBMITTED
 }
 interface Suppressions { boolean isSuppressed(String email, MailClass c); }
 interface Preferences {
@@ -322,7 +325,7 @@ final class EmailSender {
         if (sup.isSuppressed(r.to(), r.mailClass())) return Outcome.SUPPRESSED;
         if (r.mailClass() != MailClass.TRANSACTIONAL && !prefs.allows(r.userId(), r.topic(), "email"))
             return Outcome.PREFERENCE_OFF;
-        if (r.mailClass() == MailClass.MARKETING
+        if (r.mailClass() != MailClass.TRANSACTIONAL
                 && prefs.nextSendWindow(r.userId(), Instant.now()).isPresent())
             return Outcome.DEFERRED_QUIET_HOURS;          // caller re-enqueues with a delay
 
@@ -337,7 +340,7 @@ final class EmailSender {
         };
 
         // Gate 3: provider with failover. Only retry on the next provider for errors that
-        // prove the first provider did NOT accept the message (connect failure, 5xx before accept).
+        // prove the first provider did NOT accept the message (connection refused, DNS failure, HTTP 429).
         for (EmailProvider p : providers) {
             try {
                 String id = p.send(from, r.to(), m);
@@ -348,6 +351,7 @@ final class EmailSender {
                 // fall through to next provider
             }
         }
+        log.release(r.idempotencyKey());   // no provider took it, so the next try may send
         return Outcome.RETRY_LATER;   // all providers unhealthy: queue retries with backoff
     }
 }
@@ -381,20 +385,24 @@ import java.time.Instant;
 enum FeedbackType { DELIVERY, HARD_BOUNCE, SOFT_BOUNCE, COMPLAINT, UNSUBSCRIBE }
 
 record Feedback(String eventId, String provider, String email, FeedbackType type,
-                String smtpStatus, Instant at) {}
+                String smtpStatus, String listId, Instant at) {}   // listId: UNSUBSCRIBE only
 
 interface SuppressionStore {
     void suppress(String email, String reason, Instant at);              // all mail
     void suppressNonTransactional(String email, String reason, Instant at);
     int recordSoftBounce(String email, Instant at);                      // returns count in 7 days
 }
+interface PreferenceStore { void disable(String email, String listId, String source, Instant at); }
 interface ProcessedEvents { boolean markIfNew(String provider, String eventId); }
 
 final class FeedbackHandler {
     private static final int SOFT_BOUNCE_LIMIT = 3;   // assumption: 3 soft bounces in 7 days
-    private final SuppressionStore store; private final ProcessedEvents seen;
+    private final SuppressionStore store; private final PreferenceStore prefs;
+    private final ProcessedEvents seen;
 
-    FeedbackHandler(SuppressionStore store, ProcessedEvents seen) { this.store = store; this.seen = seen; }
+    FeedbackHandler(SuppressionStore store, PreferenceStore prefs, ProcessedEvents seen) {
+        this.store = store; this.prefs = prefs; this.seen = seen;
+    }
 
     void handle(Feedback f) {
         if (!seen.markIfNew(f.provider(), f.eventId())) return;   // at-least-once delivery
@@ -402,7 +410,7 @@ final class FeedbackHandler {
         switch (f.type()) {
             case HARD_BOUNCE -> store.suppress(email, "hard_bounce " + f.smtpStatus(), f.at());
             case COMPLAINT   -> store.suppressNonTransactional(email, "complaint", f.at());
-            case UNSUBSCRIBE -> store.suppressNonTransactional(email, "unsubscribe", f.at());
+            case UNSUBSCRIBE -> prefs.disable(email, f.listId(), "one_click", f.at());
             case SOFT_BOUNCE -> {
                 if (store.recordSoftBounce(email, f.at()) >= SOFT_BOUNCE_LIMIT)
                     store.suppress(email, "repeated_soft_bounce", f.at());
@@ -668,6 +676,8 @@ void onOrderPaid(OrderPaid e) {
 ```
 
 **Suppressing the whole user base after a DKIM mistake.** A key rotation published the new DKIM selector but the ESP kept signing with the removed one. Gmail rejected mail with DKIM failures, the bounce handler classified every `5.x.x` as a hard bounce, and 30% of active users were suppressed within an hour. Fix: classify authentication-related `5.7.x` rejections as sender-side failures, alert on bounce-rate spikes, and require a sudden jump in hard bounces to pause automatic suppression until a human reviews it.
+
+<!-- clip own-mistake-blocks-good-readers -->
 
 **Unsubscribing users who never clicked.** An unsubscribe link performed the opt-out on `GET`. Corporate mail scanners fetched every link in incoming mail to check for malware, and thousands of B2B users were unsubscribed. Fix: one-click unsubscribe uses `POST` per RFC 8058; the `GET` page asks for confirmation.
 

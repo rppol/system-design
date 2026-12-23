@@ -1,0 +1,100 @@
+# Too many requests: does a longer queue help?
+writer backend-01
+page backend/async_and_concurrency_patterns/async_and_concurrency_patterns.md
+stage 3.6 3.3 100
+wt text 2.4,0.74 "queue of 1,000, one box is 50"
+nt text 2.4,0.96 "waiting: 0"
+U users 0.96,1.46 blue h=34 "callers" "1,600 a second"
+Q cells 2.4,1.3 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5 tall=26
+P gear 3.62,1.46 blue h=34 "88 threads" "1,600 a second"
+c user 3.62,2.64 purple h=34 "one caller" ""
+r dot 3.22,2.46 purple hidden
+bt text 2.26,2.86 "time until the answer"
+a bar 2.26,3.12 orange w=150 0 "1,000 places" ""
+b bar 2.26,3.4 green w=150 0 "50 places" ""
+lim cells 2.6125,3.26 purple "_" side=3 tall=46 below "the caller gives up at 0.5 s"
+example 0 the empty queue at the start
+example 0.5 a time limit of the caller, between the two results of the page
+
+> 88 threads finish 1,600 requests a second. If 1,600 come evenly, none waits.
+quote ceiling : lambda_max = 88 threads / 0.055s = 1600 req/s
+quote queue full (1000 tasks) wait = 1000 / 1600
+quote compare a 50-slot queue
+send U P green
+
+> Now 1,800 come each second. 200 too many each second fill the queue.
+quote arrivals climb to 1800 req/s -- 200 req/s more than the pool can retire.
+math 200 + 200 = 400
+math 400 + 200 = 600
+math 600 + 200 = 800
+math 800 + 200 = 1000
+math 20 * 50 = 1000
+set U "1,800 a second"
+send U Q[0]
+then paint Q[16..19] orange
+set nt "waiting: 200"
+then
+then paint Q[12..15] orange
+set nt "waiting: 400"
+then
+then paint Q[8..11] orange
+set nt "waiting: 600"
+then
+then paint Q[4..7] orange
+set nt "waiting: 800"
+then
+then paint Q[0..3] orange
+set nt "waiting: 1,000"
+expect 20 Q orange
+
+> A request at the end waits 0.625 s for a thread. Its caller gives up at 0.5 s.
+quote queue full (1000 tasks) wait = 1000 / 1600 = 0.625s
+show r
+then move r 1.54,2
+then move r Q[0]
+quote requests whose callers have usually timed out already
+then move r Q[15]
+fill a 0.735
+then paint c grey
+set c "gave up"
+move r Q[19]
+fill a 0.919
+then set a "wait 0.625 s"
+
+> The work takes 0.055 s more. The answer comes after 0.680 s: nobody is there.
+quote total latency = 0.625 + 0.055 = 0.680s
+quote requests whose callers have usually timed out already
+move r 3.36,1.3
+then hide r
+fill a 1
+then set a "0.680 s"
+send P c lost
+
+> Start again, with a queue of 50. It is full too, but the wait is 0.031 s.
+quote compare a 50-slot queue: wait = 50 / 1600 = 0.031s
+hide Q[0..18]
+set wt "queue of 50, one box is 50"
+set nt "waiting: 50"
+paint c purple
+set c ""
+then move r 3.22,2.46
+then show r
+then move r 3.22,1.7
+then move r Q[19]
+then fill b 0.046
+set b "wait 0.031 s"
+
+> The answer comes after 0.086 s, long before 0.5 s. The caller is still there.
+quote compare a 50-slot queue: wait = 50 / 1600 = 0.031s
+math 0.031 + 0.055 = 0.086
+move r 3.36,1.3
+then hide r
+fill b 0.126
+then set b "0.086 s"
+then send P c green
+
+> The 200 too many get a "no" at once. Both queues finish 1,600 a second.
+quote Both queues serve exactly 1600 req/s
+quote a queue short enough that rejection arrives faster than the client's timeout
+send U Q[19] blue
+then send Q[19] U "no" red

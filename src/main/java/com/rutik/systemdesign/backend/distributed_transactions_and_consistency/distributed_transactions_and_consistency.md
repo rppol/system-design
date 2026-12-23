@@ -93,27 +93,27 @@ The coordinator sends a `PREPARE` message to all participants. Each participant:
 A participant that has voted `VOTE_COMMIT` is in the *prepared* (uncertain) state: it may neither commit nor abort on its own, so it holds its locks and waits. It can run a cooperative termination protocol and ask its peers, but that only helps if some reachable peer already knows the decision — if every peer it can reach is also prepared-and-uncertain, none of them can decide, and the transaction is stuck until the coordinator (or its durable decision log) comes back. Note precisely what is blocked: only the prepared participants and anything contending for their locks; a participant that voted `VOTE_ABORT`, or that never received `PREPARE`, can time out and abort unilaterally. In a system with hundreds of participants and an SLA of 100ms, a coordinator failure can hold locks for minutes, causing cascading timeouts. This is why 2PC is rarely acceptable in microservices.
 
 **Why 2PC is rarely used in microservices**
-- Participants hold locks across a network round-trip (2× latency minimum).
+- Participants hold locks across a network round trip, vote back and decision out.
 - Coordinator is a single point of failure.
 - Recovery requires the coordinator log to be durable and accessible.
 - Heterogeneous services (different databases, messaging systems) rarely expose the XA interface needed for 2PC.
 - CAP: 2PC keeps consistency and gives up availability during a partition (it is CP, not "not partition-tolerant") — a participant that cannot reach the coordinator blocks rather than deciding on its own.
 
 ```
-lock_hold             = 2 x RTT
+lock_hold             = RTT of the slowest participant
 contended_throughput  = 1 / lock_hold
 ```
 
-**Read it like this.** "A participant holds its locks for up to the full width of two network round trips, because it cannot know the outcome until the slowest participant has voted and the coordinator has told everyone."
+**Read it like this.** "A participant holds its locks for one full round trip of the slowest participant, because it cannot know the outcome until the slowest participant has voted and the coordinator has told everyone."
 
-The "2× latency minimum" line is doing a lot of work. It is not the coordinator's latency budget that hurts — it is that the number becomes the *lock hold time* on every row the transaction touched, and lock hold time is the denominator of contended throughput.
+The lock-hold line is doing a lot of work. It is not the coordinator's latency budget that hurts — it is that the number becomes the *lock hold time* on every row the transaction touched, and lock hold time is the denominator of contended throughput.
 
 | Symbol | What it is |
 |--------|------------|
 | RTT | One network round trip between coordinator and a participant |
 | Phase 1 | PREPARE out, votes back. One RTT, paced by the *slowest* participant |
 | Phase 2 | COMMIT/ABORT out, acks back. One more RTT |
-| `2 × RTT` | Upper bound on lock hold at a participant, measured from its own PREPARE to the decision. The first participant prepared pays close to the full 2 RTT; the slowest voter pays about 1. Size capacity off the bound |
+| `1 × RTT` | Lock hold at a participant, from its own PREPARE to the decision, when the coordinator sends all PREPAREs at once. The whole transaction takes 2 × RTT, but the first half trip and the last ack hold no lock. PREPAREs sent one after the other add one RTT each for the first participant |
 | Blocking window | If the coordinator dies after phase 1, lock hold becomes "until coordinator recovery" — unbounded |
 | Contended throughput | `1 / lock hold time` — serial transactions per second on any single hot row |
 
@@ -123,25 +123,26 @@ The "2× latency minimum" line is doing a lot of work. It is not the coordinator
   Phase 1 (PREPARE + votes)     10 ms
   Phase 2 (COMMIT + acks)       10 ms
   ------------------------------------
-  Lock hold (worst case)        20 ms      vs ~1 ms for a purely local transaction  = 20x
+  Whole transaction             20 ms
+  Lock hold (1 x RTT)           10 ms      vs ~1 ms for a purely local transaction  = 10x
 
   Against a 100 ms SLA:  100 - 20 = 80 ms left for all business logic
 
   Throughput on one contended row:
     local  1 ms hold  ->  1000 / 1   = 1,000 txn/s
-    2PC   20 ms hold  ->  1000 / 20  =    50 txn/s      20x collapse
+    2PC   10 ms hold  ->  1000 / 10  =   100 txn/s      10x collapse
 
   Coordinator crashes after phase 1, recovers in 5 minutes:
-    lock hold = 300,000 ms  =  15,000x the normal hold
+    lock hold = 300,000 ms  =  30,000x the normal hold
 ```
 
-Note that the participant count barely moves the first number — 3 participants or 100, it is
-still two round trips, paced by the slowest voter. What the participant count changes is the
-*probability* of the last row: every additional participant is another process that can vanish
-mid-protocol, and another set of locks frozen when the coordinator does. The 20 ms is the
-advertised price; the 300,000 ms is the one that ends up in the incident review, and no timeout
-setting on the participant side can shorten it, because a participant that voted `VOTE_COMMIT`
-has surrendered its right to decide.
+Note that the participant count barely moves the first number — 3 participants or 100, it is still
+two round trips, paced by the slowest voter. What the participant count changes is the *probability*
+of the last row: every additional participant is another process that can vanish mid-protocol, and
+another set of locks frozen when the coordinator does. The 10 ms is the advertised price; the
+300,000 ms is the one that ends up in the incident review, and no timeout setting on the participant
+side can shorten it, because a participant that voted `VOTE_COMMIT` has surrendered its right to
+decide.
 
 
 
@@ -151,7 +152,7 @@ Adds a `PRE-COMMIT` phase between prepare and commit to allow participants to de
 
 **Phases**: `PREPARE` → `PRE-COMMIT` (ack that coordinator decided COMMIT) → `COMMIT`
 
-**What it solves**: In 2PC, a participant in the prepared state cannot distinguish between "coordinator crashed before deciding" and "coordinator decided ABORT". In 3PC, if a participant has received `PRE-COMMIT`, it knows the coordinator decided COMMIT, so it can complete the commit independently.
+**What it solves**: In 2PC, a participant in the prepared state cannot tell whether the coordinator crashed before deciding or decided COMMIT. In 3PC, if a participant has received `PRE-COMMIT`, it knows the coordinator decided COMMIT, so it can complete the commit independently.
 
 **What it does NOT solve**: 3PC is non-blocking only under a *synchronous* model — bounded message delay, bounded clock drift, and fail-stop crashes — because its timeouts must be able to distinguish "crashed" from "slow". Real networks are asynchronous, and non-blocking atomic commitment there is as hard as consensus, which FLP (Fischer, Lynch and Paterson, 1985) proved no deterministic protocol can guarantee — agreement and termination together, with even one crash failure. So 3PC does not "solve" 2PC's blocking in a real network; it only moves the failure. Worse, its timeout-driven unilateral commit trades safety away: during a network partition two groups can time out and decide different outcomes (split-brain), so 3PC can end up *inconsistent* where 2PC would merely have stalled. That, not a lack of partition tolerance, is why 3PC is essentially never used in practice; production systems reach for consensus-replicated coordinators (Paxos/Raft) instead.
 
@@ -232,7 +233,7 @@ HTTP APIs that trigger mutations (payment, order placement) must be safe to retr
 2. Server checks a `idempotency_requests` table for this key.
 3. If found and processing is complete, return the cached response immediately.
 4. If found and processing is in-flight, return `409 Conflict` (or wait and retry).
-5. If not found, process the request, store the result alongside the key in a single transaction.
+5. If not found, first commit a row for the key with the status `in progress` (a unique key stops a second request). Then process the request, and store the result with the status `complete` in the transaction of the business write.
 
 ```mermaid
 flowchart LR
@@ -245,7 +246,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     client(["Client sends<br/>Idempotency-Key"]) --> lookup{"key in<br/>idempotency_requests?"}
-    lookup -->|"not found"| process("Process request,<br/>store result + key<br/>in one transaction")
+    lookup -->|"not found"| process("Commit key as in progress,<br/>process request,<br/>store result as complete")
     lookup -->|"complete"| cached("Return cached<br/>response")
     lookup -->|"in flight"| conflict("Return 409 Conflict<br/>or wait and retry")
     process --> respond(["Response to client"])
@@ -317,12 +318,12 @@ sequenceDiagram
     Coord->>C: PREPARE
     A-->>Coord: VOTE_COMMIT
     B-->>Coord: VOTE_COMMIT
-    C-->>Coord: VOTE_ABORT
+    C-->>Coord: VOTE_COMMIT
     Note over Coord: Coordinator CRASHES<br/>before deciding
-    Note over A,B: locks still held,<br/>waiting...<br/>cannot commit or abort<br/>unilaterally
+    Note over A,C: locks still held,<br/>waiting...<br/>cannot commit or abort<br/>unilaterally
 ```
 
-A and B already voted `VOTE_COMMIT` and are holding locks when the coordinator crashes; with no decision to act on, they block until it recovers — this is the blocking problem that makes 2PC unsuitable once participants span independently-operated microservices.
+A, B and C already voted `VOTE_COMMIT` and are holding locks when the coordinator crashes; with no decision to act on, they block until it recovers — this is the blocking problem that makes 2PC unsuitable once participants span independently-operated microservices.
 
 ### Saga Choreography Flow
 
@@ -434,11 +435,9 @@ public enum OrderSagaState {
     STARTED,
     ORDER_CREATED,
     INVENTORY_RESERVED,
-    PAYMENT_CHARGED,
     COMPLETED,
     PAYMENT_FAILED,
-    INVENTORY_RELEASING,
-    ORDER_CANCELLING,
+    COMPENSATING,
     CANCELLED,
     FAILED
 }
@@ -455,6 +454,9 @@ public class OrderSaga {
 
     @Enumerated(EnumType.STRING)
     private OrderSagaState state;
+
+    @Version
+    private long version;                         // two replies at once: the second save fails
 
     private Instant createdAt;
     private Instant updatedAt;
@@ -480,6 +482,7 @@ public class OrderSagaOrchestrator {
     @Transactional
     public void onOrderCreated(UUID sagaId, UUID orderId) {
         OrderSaga saga = sagaRepository.findById(sagaId).orElseThrow();
+        if (saga.getState() != OrderSagaState.STARTED) return;   // late or duplicate reply
         saga.setState(OrderSagaState.ORDER_CREATED);
         sagaRepository.save(saga);
         commandGateway.send(new ReserveInventoryCommand(sagaId, orderId));
@@ -488,14 +491,24 @@ public class OrderSagaOrchestrator {
     @Transactional
     public void onInventoryReserved(UUID sagaId) {
         OrderSaga saga = sagaRepository.findById(sagaId).orElseThrow();
+        if (saga.getState() != OrderSagaState.ORDER_CREATED) return;   // late or duplicate reply
         saga.setState(OrderSagaState.INVENTORY_RESERVED);
         sagaRepository.save(saga);
         commandGateway.send(new ChargePaymentCommand(sagaId, saga.getOrderId()));
     }
 
     @Transactional
+    public void onPaymentCharged(UUID sagaId) {
+        OrderSaga saga = sagaRepository.findById(sagaId).orElseThrow();
+        if (saga.getState() != OrderSagaState.INVENTORY_RESERVED) return;   // late or duplicate reply
+        saga.setState(OrderSagaState.COMPLETED);
+        sagaRepository.save(saga);
+    }
+
+    @Transactional
     public void onPaymentFailed(UUID sagaId, String reason) {
         OrderSaga saga = sagaRepository.findById(sagaId).orElseThrow();
+        if (saga.getState() != OrderSagaState.INVENTORY_RESERVED) return;   // late or duplicate reply
         saga.setState(OrderSagaState.PAYMENT_FAILED);
         saga.setFailureReason(reason);
         sagaRepository.save(saga);
@@ -506,7 +519,8 @@ public class OrderSagaOrchestrator {
     @Transactional
     public void onInventoryReleased(UUID sagaId) {
         OrderSaga saga = sagaRepository.findById(sagaId).orElseThrow();
-        saga.setState(OrderSagaState.ORDER_CANCELLING);
+        if (saga.getState() != OrderSagaState.PAYMENT_FAILED) return;   // late or duplicate reply
+        saga.setState(OrderSagaState.COMPENSATING);
         sagaRepository.save(saga);
         commandGateway.send(new CancelOrderCommand(sagaId, saga.getOrderId()));
     }
@@ -514,6 +528,7 @@ public class OrderSagaOrchestrator {
     @Transactional
     public void onOrderCancelled(UUID sagaId) {
         OrderSaga saga = sagaRepository.findById(sagaId).orElseThrow();
+        if (saga.getState() != OrderSagaState.COMPENSATING) return;   // late or duplicate reply
         saga.setState(OrderSagaState.CANCELLED);
         sagaRepository.save(saga);
     }
@@ -523,6 +538,10 @@ public class OrderSagaOrchestrator {
 ### 6.3 Idempotent Saga Participant
 
 Each participant receives saga commands at least once: the relay can publish a row twice, and the orchestrator resends a command after a timeout. So each participant runs the transactional inbox: it inserts a dedup key into an inbox table in the same transaction as its business write, and a duplicate fails the primary key and is skipped. For saga commands, use `sagaId + step` as the key, not `topic-partition-offset`, because a resend from the orchestrator is a new record at a new offset. The consumer code, the race in check-then-insert and the inbox retention rules are in [Messaging Patterns](../messaging_patterns/messaging_patterns.md).
+
+A compensation can also arrive before its step, when the step is still stuck in a queue. The participant then stores a cancellation marker for `sagaId + step`, and it skips the late step when it finds the marker.
+
+<!-- clip undo-arrives-before-the-step -->
 
 ### 6.4 Broken 2PC vs. Saga Compensation
 
@@ -557,6 +576,8 @@ public void onCreditFailed(UUID sagaId) {
     sagaRepository.save(saga);
 }
 ```
+
+<!-- clip rollback-stops-at-the-network -->
 
 ### 6.5 Delivery Semantics Comparison — Concrete Numbers
 
@@ -778,13 +799,13 @@ The subtle part is that the relay only ever *cares about* the unpublished rows, 
 ```
 
 A sustained 6.4 rows/second is a trivially small write rate — which is the whole lesson. Nothing
-about the traffic was extreme; the table reached 50 million rows purely because nothing ever
-deleted from it, and once a poll takes longer than the 500 ms interval the relay is permanently
-behind, overlapping its own runs and pinning the database. Both fixes are needed and they fix
-different things: the partial index makes the *scan* cheap regardless of table size, and the
-retention job makes the *table* small. Ship only the index and storage grows without bound
-(and the index is still rebuilt on every publish flip); ship only the cleanup and the relay is
-still doing an unindexed sort on every poll.
+about the traffic was extreme; the table reached 50 million rows purely because nothing ever deleted
+from it, and once a poll takes longer than the 500 ms interval the relay is permanently behind and
+pins the database. `fixedDelay` counts from the end of the last run, so runs do not overlap, they
+start later. Both fixes are needed and they fix different things: the partial index makes the *scan*
+cheap regardless of table size, and the retention job makes the *table* small. Ship only the index
+and storage grows without bound (and the index is still rebuilt on every publish flip); ship only
+the cleanup and the relay is still doing an unindexed sort on every poll.
 
 ### Pitfall 5: Missing Idempotency on Forward Steps
 
@@ -871,7 +892,7 @@ A true database rollback is a physical undo: the exact bytes written are removed
 **Q: What are idempotency keys and how should they be scoped and expired?**
 **Short:** An idempotency key deduplicates retries by returning the original response, scoped per operation type with an expiry matching the retry window.
 
-An idempotency key is a client-generated unique identifier (typically UUID v4) attached to a mutating request. The server uses this key to detect and deduplicate retries, returning the original response without reprocessing. Keys should be scoped per operation type (not reused across different endpoint types). They should be stored with the operation's result in a single atomic transaction. Expiry should match the retry window: 24 hours for payment APIs (matching typical client retry timeouts), 7 days for long-running workflows. After expiry, the same key can be used for a genuinely new request. Keys stored without TTL cause unbounded table growth.
+An idempotency key is a client-generated unique identifier (typically UUID v4) attached to a mutating request. The server uses this key to detect and deduplicate retries, returning the original response without reprocessing. Keys should be scoped per operation type (not reused across different endpoint types). Commit the key first with the status `in progress`, then store the result with the status `complete` in the transaction of the business write. Expiry should match the retry window: 24 hours for payment APIs (matching typical client retry timeouts), 7 days for long-running workflows. After expiry, the same key can be used for a genuinely new request. Keys stored without TTL cause unbounded table growth.
 
 **Q: What is the difference between at-least-once, at-most-once, and exactly-once delivery, and why does exactly-once stop at the edge of the broker?**
 **Short:** Kafka transactions make a read-process-write loop exactly-once only inside Kafka, so a write to a database or an HTTP call still needs an idempotent consumer.
@@ -956,6 +977,7 @@ stateDiagram-v2
     SEAT_RESERVED --> FARE_LOCKED: LockFareCmd<br/>to Pricing Svc
     FARE_LOCKED --> PAYMENT_CHARGED: ChargePaymentCmd<br/>to Payment Svc (approved)
     FARE_LOCKED --> PAYMENT_FAILED: ChargePaymentCmd<br/>to Payment Svc (declined)
+    FARE_LOCKED --> PAYMENT_FAILED: CancelPaymentCmd<br/>after 8 min without an answer
     PAYMENT_CHARGED --> COMPLETED: SendConfirmationCmd<br/>to Notification Svc
     PAYMENT_FAILED --> FARE_UNLOCKED: UnlockFareCmd<br/>to Pricing Svc
     FARE_UNLOCKED --> CANCELLED: ReleaseSeatCmd<br/>to Reservation Svc
@@ -975,7 +997,7 @@ The happy path (STARTED to COMPLETED) and the compensation path (PAYMENT_FAILED 
 
 4. **Notification is non-compensatable**: Sending a confirmation email cannot be undone. If payment succeeds but notification fails, the orchestrator retries the notification up to 5 times, then marks the saga COMPLETED_WITH_NOTIFICATION_FAILURE and queues a background retry job. It does NOT compensate the payment.
 
-5. **Fare lock expiry**: Price locks expire in 10 minutes on the Pricing Service side. The orchestrator must complete the payment step within this window. If the payment step takes more than 8 minutes (timeout approaching), the orchestrator aborts and compensates rather than risking a race with fare expiry.
+5. **Fare lock expiry**: Price locks expire in 10 minutes on the Pricing Service side. The orchestrator must complete the payment step within this window. If the payment step takes more than 8 minutes (timeout approaching), the orchestrator aborts and compensates rather than risking a race with fare expiry. It first sends `CancelPaymentCmd` with the same idempotency key, which stops an open charge or refunds a finished one, and gives back fare and seat only after the answer.
 
 **Saga state table DDL**:
 

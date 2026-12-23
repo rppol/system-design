@@ -156,6 +156,8 @@ A request that arrives here --------^  waits 75 ms before its first instruction.
 
 This is the throttling paradox: the more threads you run against a fixed quota, the *earlier* in each period you exhaust it, and the longer the frozen tail becomes — while the utilisation metric, averaged over the period, goes *down*. Low CPU utilisation plus high `container_cpu_cfs_throttled_seconds_total` is the signature, and it is the exact opposite of what "we are not CPU-bound" intuition suggests.
 
+<!-- clip quota-used-up-then-wait -->
+
 ### Pod termination — the window you actually have
 
 ```mermaid

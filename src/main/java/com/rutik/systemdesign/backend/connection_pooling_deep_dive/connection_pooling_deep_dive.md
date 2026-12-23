@@ -99,7 +99,7 @@ Defaults above are from the HikariCP 7.x README and `HikariConfig` source. `keep
 
 Transaction mode with PgBouncer multiplexes many application connections to a small number of PostgreSQL connections — critical for applications with thousands of connection pool threads.
 
-**What transaction mode actually breaks.** PgBouncer's own feature matrix marks these as never available under transaction pooling: `SET`/`RESET`, `LISTEN`, `WITH HOLD` cursors, `PREPARE`/`DEALLOCATE`, `PRESERVE ROWS`/`DELETE ROWS` temp tables, the `LOAD` statement, and session-level advisory locks. One exception is worth knowing: since PgBouncer 1.21, *protocol-level* named prepared statements (what JDBC's `useServerPrepStmts` issues) are tracked and do work in transaction and statement mode when `max_prepared_statements` is non-zero — its default is 200. SQL-level `PREPARE` is still unsupported. `default_pool_size` defaults to 20 server connections per user/database pair.
+**What transaction mode actually breaks.** PgBouncer's own feature matrix marks these as never available under transaction pooling: `SET`/`RESET`, `LISTEN`, `WITH HOLD` cursors, `PREPARE`/`DEALLOCATE`, `PRESERVE ROWS`/`DELETE ROWS` temp tables, the `LOAD` statement, and session-level advisory locks. One exception is worth knowing: since PgBouncer 1.21, *protocol-level* named prepared statements (what pgjdbc issues from the `prepareThreshold` execution on, the fifth by default) are tracked and do work in transaction and statement mode when `max_prepared_statements` is non-zero — its default is 200. SQL-level `PREPARE` is still unsupported. `default_pool_size` defaults to 20 server connections per user/database pair.
 
 ---
 
@@ -127,7 +127,7 @@ flowchart LR
         D -->|found + CAS ok| R
         D -->|none free| W[queue on<br/>handoffQueue]
         W -->|offered by returner| R
-        W -.->|timeout| F([ConnectionTimeoutException])
+        W -.->|timeout| F([SQLTransientConnectionException])
     end
 
     subgraph ReturnPath["return()"]
@@ -186,7 +186,7 @@ stateDiagram-v2
     class Retired lossN
 ```
 
-*A connection cycles between Idle and InUse on every borrow/return; the HouseKeeper thread is what moves it sideways into Validating (idle past keepaliveTime) or forward into Retired (past maxLifetime or idleTimeout), checking every 30 seconds independent of application traffic.*
+*A connection cycles between Idle and InUse on every borrow/return; each connection has its own timers for `keepaliveTime` and `maxLifetime`, and the HouseKeeper task, every 30 seconds, only closes connections over `idleTimeout` and fills the pool up to `minimumIdle`.*
 
 ---
 
@@ -206,7 +206,7 @@ spring:
       maximum-pool-size: 10          # database's capacity, not application desire
       minimum-idle: 10               # = maximumPoolSize; HikariCP recommends a fixed-size pool
       connection-timeout: 5000       # fail fast: 5s wait max (not 30s default)
-      idle-timeout: 600000           # remove idle after 10 minutes
+      idle-timeout: 600000           # acts only when minimum-idle < maximum-pool-size
       max-lifetime: 1740000          # 29 minutes (< firewall/LB 30-min timeout)
       keepalive-time: 60000          # keepalive test every 60s (min allowed 30000)
       leak-detection-threshold: 10000 # warn if connection held > 10s (min allowed 2000)
@@ -215,10 +215,9 @@ spring:
       # isValid(), and HikariCP strongly recommends leaving this unset in that case.
       # connection-test-query: SELECT 1  # legacy drivers without isValid() only
       data-source-properties:
-        cachePrepStmts: true
-        prepStmtCacheSize: 250
-        prepStmtCacheSqlLimit: 2048
-        useServerPrepStmts: true
+        prepareThreshold: 5            # server-side prepared statement from the fifth execution on
+        preparedStatementCacheQueries: 256
+        preparedStatementCacheSizeMiB: 5
 ```
 
 ### 6.2 Connection Validation
@@ -232,8 +231,8 @@ spring:
 //   - On borrow: if connection was idle > 500ms. That window is HikariPool's
 //     ALIVE_BYPASS_WINDOW_MS, overridable only via the JVM system property
 //     -Dcom.zaxxer.hikari.aliveBypassWindowMs=<ms> (it is NOT a HikariConfig setter).
-//   - For keepaliveTime: periodic validation of idle connections, driven by the
-//     HouseKeeper task (period 30s, -Dcom.zaxxer.hikari.housekeeping.periodMs)
+//   - For keepaliveTime: periodic validation of idle connections, driven by
+//     a timer of each connection (KeepaliveTask, up to 20% earlier at random)
 //   - If isValid() fails: connection is closed, new connection created
 
 // BROKEN: relying on borrow-time validation alone. keepaliveTime did not exist
@@ -251,7 +250,8 @@ hikariConfig.setKeepaliveTime(60_000); // 60 seconds
 hikariConfig.setMaxLifetime(1_740_000); // 29 minutes
 // Connections approaching maxLifetime are retired gracefully
 // New connections created to replace them
-// Stagger retirement to avoid replacing all connections simultaneously
+// HikariCP takes a random part of up to 25% off maxLifetime for each connection,
+// so they do not retire together
 ```
 
 ### 6.3 Leak Detection
@@ -296,6 +296,7 @@ public void longRunningProcess() {
 
 ### 6.4 Pool Exhaustion Scenario
 
+<!-- clip pool-serves-in-waves instead -->
 ```mermaid
 sequenceDiagram
     participant T as 50 threads
@@ -319,12 +320,12 @@ sequenceDiagram
     P-->>T: 10 connections granted
     T->>D: execute query (10s)
     Note over T: 40 threads wait up to<br/>connectionTimeout
-    P--xT: ConnectionTimeoutException<br/>after 5000ms
+    P--xT: SQLTransientConnectionException<br/>after 5000ms
 ```
 
-*The pool behaves identically in both runs — grant up to `maximumPoolSize`, queue the rest — but a 200ms query drains and refills the pool every cycle while a 10s query holds all 10 connections past the 5000ms `connectionTimeout`, turning healthy queuing into `ConnectionTimeoutException` for every waiter. The fix is never to enlarge the pool blindly: watch `hikaricp_connections_pending` — a value pinned near maximumPoolSize means the query, not the pool, is the real bottleneck.*
+*The pool behaves identically in both runs — grant up to `maximumPoolSize`, queue the rest — but a 200ms query drains and refills the pool every cycle while a 10s query holds all 10 connections past the 5000ms `connectionTimeout`, turning healthy queuing into `SQLTransientConnectionException` for every waiter. The fix is never to enlarge the pool blindly: watch `hikaricp_connections_pending` together with the query time. When both rise, the query, not the pool, is the real bottleneck.*
 
-**What this actually says.** "A queued thread waits one full query duration for every 10 threads ahead of it — so whether you get served or get an exception is decided entirely by query latency, never by how deep the queue is."
+**What this actually says.** "A queued thread waits one full query duration for every 10 threads ahead of it — so whether you get served or get an exception is decided by query latency and by how many full pools of threads wait ahead of you."
 
 The queue drains in *waves* of `maximumPoolSize`. That gives an exact test for whether a pool is too small: compute the wait for the last thread in line and compare it to `connectionTimeout`.
 
@@ -335,7 +336,7 @@ The queue drains in *waves* of `maximumPoolSize`. That gives an exact test for w
 | `W` | Query duration; how long one wave lasts |
 | `wave(k)` | `ceil(k / P)` — which wave the k-th thread is served in |
 | `wait(k)` | `(wave(k) - 1) × W` — how long that thread sits pending |
-| `connectionTimeout` | Wall clock a waiter tolerates before `ConnectionTimeoutException` (5000ms) |
+| `connectionTimeout` | Wall clock a waiter tolerates before `SQLTransientConnectionException` (5000ms) |
 
 **Walk one example.** The two runs in the diagram, 50 threads against a 10-connection pool:
 
@@ -348,7 +349,7 @@ The queue drains in *waves* of `maximumPoolSize`. That gives an exact test for w
     degraded run, W = 10 s (same pool, same 50 threads)
       waves that fit in the timeout = 5000 / 10000 = 0.5 waves
       -> wave 1 has not even finished when the clock runs out
-      every one of the 40 queued threads           -> ConnectionTimeoutException
+      every one of the 40 queued threads           -> SQLTransientConnectionException
 
     how many waiters this pool COULD serve at 200 ms
       waves within timeout = 5000 / 200            = 25
@@ -389,7 +390,7 @@ This is the single most common way a per-service configuration that looks conser
       I_safe = 100 / 20                     = 5 instances
       instance 6 onward                     -> FATAL: sorry, too many clients already
 
-    after halving the pool to the formula's 9-10
+    after halving the pool to 10
       total_conns = 30 x 10                 = 300 attempted
       I_safe      = 100 / 10                = 10 instances -> still 3x short
 
@@ -444,7 +445,9 @@ The failure mode is a race, not a leak: if both sides expire the connection at t
     the collision (defaults)
       LB_timeout  = 1,800,000 ms   (30 min)
       maxLifetime = 1,800,000 ms   (HikariCP default, also 30 min)
-      margin      = 1,800,000 - 1,800,000     = 0 ms   <- race condition
+      margin      = 1,800,000 - 1,800,000     = 0 ms in the worst case
+        (a random part of up to 25% is taken off maxLifetime, so most
+         connections leave between 22.5 and 30 min)
 
     the rule applied
       maxLifetime = LB_timeout - 30,000
@@ -491,7 +494,7 @@ Hold time, not query time, is the denominator. A transaction that spends 5ms que
 
 No database work changed and no connection was added; only the checkout window moved. This is why "the database is slow" is so often wrong — at 20 req/s the database in this example is 99% idle, and adding read replicas or a bigger instance would improve nothing. Watch `hikaricp_connections_acquire_seconds` alongside actual query timings: a large gap between them is exactly this pattern.
 
-**minimumIdle causing connection thrashing**: If minimumIdle is set to 0 (no warm connections), every incoming request must create a new connection — five or six serial round trips plus a server-side fork (see Section 1), so single-digit milliseconds on a same-AZ link and far more across a region — and that lands as latency on the first request after an idle period. HikariCP's documented advice is to leave minimumIdle unset, which makes it equal maximumPoolSize and gives you a fixed-size pool "for maximum performance and responsiveness to spike demands."
+**minimumIdle causing connection thrashing**: If minimumIdle is set to 0 (no warm connections), a request that finds no idle connection must create one: five or six serial round trips plus a server-side fork (see Section 1), so single-digit milliseconds on a same-AZ link and far more across a region. A returned connection stays for `idleTimeout` (10 minutes), so the first requests after a longer quiet time pay. HikariCP's documented advice is to leave minimumIdle unset, which makes it equal maximumPoolSize and gives you a fixed-size pool "for maximum performance and responsiveness to spike demands."
 
 **Ignoring connectionTimeout in error handling**: When the pool exhausts, HikariCP itself throws `java.sql.SQLTransientConnectionException` with the message `<poolName> - Connection is not available, request timed out after Nms (total=…, active=…, idle=…, waiting=…)`; Spring's `DataSourceUtils` then wraps it in `CannotGetJdbcConnectionException`. (There is no `HikariPool$PoolTimeoutException` class — do not catch by that name.) Many applications treat all DataAccessException as retriable — retrying a pool exhaustion exception will not help (the pool is still exhausted). Detect this specific exception and return 503 Service Unavailable rather than retrying.
 
@@ -590,15 +593,15 @@ Compare query duration against pool wait time — `hikaricp_connections_pending`
 This PostgreSQL error means total connection attempts across all app instances exceeded max_connections, and the fix is a pooling proxy like PgBouncer, not smaller per-service pools. In the illustrative scenario in section 14, 30 instances each running a 20-connection HikariCP pool attempted 600 connections against a PostgreSQL server left at the default max_connections=100 — six times over the limit — and every excess attempt failed with this exact error. Deploying PgBouncer in transaction mode let the applications keep their existing pool sizes while multiplexing the real traffic down to 50 actual PostgreSQL connections, because PgBouncer only holds a real connection for the duration of one transaction rather than one client session. Put a pooling proxy in front of PostgreSQL before assuming the fix is a bigger database instance or smaller application pools.
 
 **Q: What happens if you set HikariCP's minimumIdle to 0?**
-**Short:** With no warm idle connections kept, every request after an idle gap pays the full connection-creation cost of five or six round trips.
+**Short:** With no minimum of warm connections, the first requests after an idle gap longer than idleTimeout pay for connection creation, five or six round trips.
 
-Setting minimumIdle to 0 means the pool keeps no warm connections ready, so a request arriving after any idle period pays the full cost of creating a new connection first. Connection creation involves a TCP handshake, optional TLS negotiation, and database authentication — five or six serial round trips, so several milliseconds even inside one availability zone — which becomes added latency on the first request after any idle gap instead of being hidden ahead of time. This connection thrashing is worst for bursty traffic patterns, where the pool repeatedly drains to zero idle connections and then pays the creation cost again for the next burst. Keep minimumIdle equal to maximumPoolSize, HikariCP's own recommended default, so the pool maintains warm connections sized to expected steady-state concurrency.
+Setting minimumIdle to 0 means the pool guarantees no warm connections, so a request arriving after an idle period longer than `idleTimeout` pays the full cost of creating a new connection first. Connection creation involves a TCP handshake, optional TLS negotiation, and database authentication — five or six serial round trips, so several milliseconds even inside one availability zone — which becomes added latency on the first requests after such a gap instead of being hidden ahead of time. This connection thrashing is worst for bursty traffic patterns, where the pool repeatedly drains to zero idle connections and then pays the creation cost again for the next burst. Keep minimumIdle equal to maximumPoolSize, HikariCP's own recommended default, so the pool maintains warm connections sized to expected steady-state concurrency.
 
 ---
 
 ## 13. Best Practices
 
-- Start with pool size = (DB core count * 2) + effective spindle count per application server, and multiply by instance count before comparing against `max_connections`. Adjust based on metrics.
+- The formula (DB core count * 2) + effective spindle count is the target for active connections of all instances together. Divide it by the instance count, or put PgBouncer in front and give the number to its server pool. Adjust based on metrics.
 - Always set maxLifetime 30 seconds below any load balancer or firewall idle timeout.
 - Enable leakDetectionThreshold = 10000 in all non-production environments to catch leaks early.
 - Enable keepaliveTime = 60000 on connections that may sit idle through NAT timeouts.
@@ -619,7 +622,7 @@ See the [Java case study: design_connection_pool](../../java/case_studies/design
 
 **Fix**: Deployed PgBouncer in transaction mode. Application continues to use 20-connection pools. PgBouncer forwards transactions to only 50 PostgreSQL connections. Total PostgreSQL connections: 50 (constant). Application pools: 600 (unchanged). PgBouncer acts as a multiplexer.
 
-**Longer term**: Reduced HikariCP pool to 10 per instance based on the formula (PostgreSQL on a 4-core server with one disk: (4*2)+1 = 9 ≈ 10 per instance). With PgBouncer: 30 * 10 = 300 connections through PgBouncer → 50 real PostgreSQL connections, a 6:1 fan-in and 250/300 = 83% fewer real connections than the client side opens.
+**Longer term**: Reduced HikariCP pool to 10 per instance, because PgBouncer now holds the real connections. The formula sizes the PgBouncer pool for the whole database: a 24-core server with one disk gives (24*2)+1 = 49, about 50. With PgBouncer: 30 * 10 = 300 connections through PgBouncer → 50 real PostgreSQL connections, a 6:1 fan-in and 250/300 = 83% fewer real connections than the client side opens.
 
 ```mermaid
 flowchart LR

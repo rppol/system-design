@@ -1,0 +1,126 @@
+# Hashed emails: why does a table of codes still name its users?
+writer backend-06
+page backend/privacy_engineering_and_data_lifecycle/privacy_engineering_and_data_lifecycle.md
+stage 36 21.6 10
+example 256 the hash function of the page, SHA-256
+et text 0.8,2.4 left "emails of the users"
+at text 35.6,2.4 right "analytics table"
+G gear 16.8,6.9 blue h=34 beside
+gl text 16.8,9.9 "hash"
+OW person 17.6,1.8 gold hidden h=26 beside "key owner"
+KE key 14.9,1.9 gold hidden h=20 beside
+gk text 35.4,11.9 right ""
+W detective 3,12.2 orange hidden h=30 beside "has the customer list" ""
+G2 gear 16.8,17.1 blue hidden h=34 beside
+g2l text 16.8,20.3 hidden "same hash"
+e0 cells 5,4.9 blue "dan@m.test" side=86 tall=24
+t0 cells 32,4.9 grey hidden "ca34" side=50 tall=24
+n0 cells 32,4.9 grey hidden "b2d8" side=50 tall=24
+o0 cells 26.2,4.9 gold hidden "b2d8" side=50 tall=24
+l0 cells 5,15.7 orange hidden "dan@m.test" side=86 tall=24
+c0 cells 24,15.7 orange hidden "ca34" side=50 tall=24
+e1 cells 5,7.7 blue "jon@m.test" side=86 tall=24
+t1 cells 32,7.7 grey hidden "f855" side=50 tall=24
+n1 cells 32,7.7 grey hidden "c684" side=50 tall=24
+o1 cells 26.2,7.7 gold hidden "c684" side=50 tall=24
+l1 cells 5,18.5 orange hidden "jon@m.test" side=86 tall=24
+c1 cells 24,18.5 orange hidden "f855" side=50 tall=24
+
+> A hash turns each email into a code. The analytics table gets only the codes.
+quote replaced emails with `sha256(email)`
+then send e0 G
+then show t0 from G
+then send e1 G
+then show t1 from G
+then dim e0+e1
+expect 2 t0+t1 grey
+
+> The same email always gives the same code. Somebody hashes a list of customers.
+quote anyone with a list of candidate emails can hash them and match
+show W
+show l0+l1
+show G2+g2l
+then send l0 G2
+then show c0 from G2
+then send l1 G2
+then show c1 from G2
+expect 2 l0+l1 orange
+
+> Each code is laid beside the table. The pairs are equal, so the names are back.
+quote computed hashes for the customer list and matched 96% of rows in minutes
+then move c0 26.2,4.9
+then paint t0[0] red
+paint c0[0] red
+then move c1 26.2,7.7
+then paint t1[0] red
+paint c1[0] red
+hide G+gl
+then hide c0
+move l0 24.4,4.9
+paint l0[0] red
+then hide c1
+move l1 24.4,7.7
+paint l1[0] red
+then set gk "red: the person is known"
+expect 2 t0+t1 red
+
+> Start again. One fix: a secret key goes into the hash, and the codes change.
+quote switch to keyed HMAC tokens with the key outside analytics
+hide t0+t1+W+G2+g2l+l0+l1
+set gk ""
+set g2l ""
+then show G+gl
+then show e0+e1
+then show OW+KE
+then move KE 16.8,4.1
+then set gl "hash + key"
+move l0 5,15.7
+move c0 24,15.7
+move l1 5,18.5
+move c1 24,18.5
+then send e0 G
+then show n0 from G
+then send e1 G
+then show n1 from G
+then dim e0+e1
+expect 2 n0+n1 grey
+
+> The list is hashed without the key. Now no code is equal to one in the table.
+quote without the key, an attacker cannot compute tokens for candidate emails
+move KE 14.9,1.9
+set gl "hash"
+set g2l "hash, no key"
+paint l0[0] orange
+paint c0[0] orange
+paint l1[0] orange
+paint c1[0] orange
+then show W
+show l0+l1
+show G2+g2l
+then send l0 G2
+then show c0 from G2
+then move c0 26.2,4.9
+then send l1 G2
+then show c1 from G2
+then move c1 26.2,7.7
+then set gk "no pair is equal"
+expect 2 c0+c1 orange
+
+> The owner of the key can still make each code. So it stays personal data.
+quote It is still pseudonymisation, not anonymisation, because the key holder can re-identify
+hide c0+c1
+set gk ""
+dim W+l0+l1+G2
+set g2l "hash, no key: no equal pair"
+then move KE 16.8,4.1
+then set gl "hash + key"
+show e0+e1
+then send e0 G
+then show o0 from G
+then paint n0[0] gold
+send e1 G
+then show o1 from G
+then paint n1[0] gold
+then set gk "gold: the key owner knows"
+expect 2 n0+n1 gold
+expect 2 o0+o1 gold

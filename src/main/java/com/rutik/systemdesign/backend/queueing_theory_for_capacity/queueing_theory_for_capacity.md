@@ -93,7 +93,7 @@ xychart-beta
     line [20, 33, 50, 100, 200, 1000]
 ```
 
-*Same server, same 10ms of work per request. Between 50% and 80% busy the response time doubles; between 80% and 99% it multiplies by twenty. The knee sits between 0.80 and 0.90 — that is the whole reason "70% is a target and 95% is an outage."*
+*Same server, same 10ms of work per request. Between 50% and 80% busy the response time grows 2.5 times; between 80% and 99% it multiplies by twenty. The knee sits between 0.80 and 0.90 — that is the whole reason "70% is a target and 95% is an outage."*
 
 ### Wait time as a multiple of service time
 
@@ -163,13 +163,15 @@ flowchart LR
         direction TB
         s0(["36 req/s hashed<br/>to 4 queues"])
         s1["q1 · 9 req/s"]
-        s2["q2 · 9 req/s"]
+        s2["q2, q4 · 9 req/s each"]
         s3["q3 idle · request waits anyway"]
         s4["R = 1000 ms"]
         s0 --> s1
         s0 --> s2
         s0 --> s3
         s1 --> s4
+        s2 --> s4
+        s3 --> s4
     end
 
     subgraph Pool["One M/M/4 queue — shared"]
@@ -289,7 +291,7 @@ The ratio `Wq / S = rho / (1 - rho)` is the whole story:
 
 Read the last column against the fourth. Moving from 50% to 95% utilization cuts the fleet by **47%** and multiplies response time by **10**. Moving from 95% to 99% saves a further 2% of hardware and multiplies response time by 5 again. This is why 70% is a target and 95% is an outage: at 95% you have bought a rounding error of cost saving and sold your entire latency budget.
 
-The **knee** is where the second derivative peaks — for M/M/1 the curve is visually gentle to about 0.8 and visually vertical after 0.9. Practically, the knee is defined by your SLO, not by the math: it is the `ρ` at which `S/(1-ρ)` first exceeds your latency budget. Compute it explicitly. With `S = 10ms` and a 60ms budget, `10/(1-ρ) = 60` gives `ρ = 0.833` — that is your ceiling, and your autoscaling target must sit meaningfully below it.
+The **knee** is not a special point of the formula: the curve only gets steeper, visually gentle to about 0.8 and visually vertical after 0.9. The knee is defined by your SLO: it is the `ρ` at which `S/(1-ρ)` first exceeds your latency budget. Compute it explicitly. With `S = 10ms` and a 60ms budget, `10/(1-ρ) = 60` gives `ρ = 0.833` — that is your ceiling, and your autoscaling target must sit meaningfully below it.
 
 ### 6.3 Kingman's VUT approximation — the third factor
 
@@ -346,6 +348,8 @@ A "95% cache hit rate" — which every dashboard calls excellent — is a `Cs²`
 
 Nothing on a utilization dashboard distinguishes these two systems. Both read 80% CPU.
 
+<!-- clip uneven-work-makes-the-line -->
+
 **And the lever this hands you.** Take the cache above and reduce the *miss penalty* from 100ms to 20ms — with the same 95% hit rate, by adding a second-level cache or a covering index:
 
 ```
@@ -392,6 +396,8 @@ Take 4 servers, each with `S = 100ms` (so `μ = 10 req/s`), and a total arrival 
 ```
 
 The mechanism is simple: in the split design a request can wait behind a busy server while a peer sits idle. Pooling makes idle capacity universally available, and the benefit grows with `c` — the same comparison at c=16 is larger still.
+
+<!-- clip one-line-or-one-per-till -->
 
 **Where pooling breaks, and it breaks often.** Sticky sessions pin a user to one server. Sharded state means only one server holds the data. Consistent-hash routing for cache locality deliberately partitions. Kafka consumer groups assign a partition to exactly one consumer. Every one of these is a decision to accept the `c × M/M/1` penalty in exchange for locality or ordering — which is a legitimate trade, but it must be a *priced* one. If you shard for cache locality and the hit rate improves 5% while your effective response time triples, you lost. The mitigation is finer partitioning (many more partitions than servers, so load balances by the law of large numbers) plus work stealing where the semantics allow it.
 
@@ -482,7 +488,7 @@ Check the target against the SLO before adopting it, and use `Sc` — the queue 
 
 ### 6.7 Autoscaling on a lagging proxy
 
-**Why CPU is the wrong signal.** Three reasons, and the third is fatal.
+**Why CPU is the wrong signal.** Four reasons, and the last is fatal.
 
 *It compresses exactly where you need resolution.* Between the healthy zone and the knee, the signal barely moves while the thing you care about triples:
 
@@ -493,6 +499,10 @@ Check the target against the SLO before adopting it, and use `Sc` — the queue 
   signal change:  70 -> 90        = +29%
   latency change: 3.33S -> 10S    = +200%
 ```
+
+*It falls when the pods are blocked.* When all threads wait for a slow downstream, the pod finishes fewer requests per second, so it uses less CPU while the requests pile up.
+
+<!-- clip blocked-pods-look-idle -->
 
 *It lags.* Scrape interval (15–60s) plus HPA sync period (15s default) plus pod scheduling plus JVM warmup (30–120s) is routinely 2–4 minutes end to end. At `ρ = 0.95` a queue builds a great deal of backlog in four minutes.
 
@@ -561,6 +571,8 @@ The asymmetric `behavior` block is not decoration. Scaling up late costs latency
 ```
 
 Rejecting 17% of traffic in 1ms is strictly better than serving 100% of it 10 seconds late, and it is better for the *client* too, which can fail over or retry against a healthy region instead of holding a socket open.
+
+<!-- clip longer-queue-only-later-answers -->
 
 ```java
 // Bounded queue + fast reject + a caller-visible signal. Java 25.
@@ -693,7 +705,7 @@ Three details that are routinely wrong: `LinkedBlockingQueue()` with no argument
 
 ## 10. Common Pitfalls
 
-**Pitfall 1: capacity by division, sized to 100% utilization.** A logistics API was sized as `peak QPS / measured max QPS per instance` — 14,000 / 500 = 28 instances, with a "20% buffer" added by hand for 34. The measured 500 req/s per instance had been taken at 99% CPU in a benchmark. In production the fleet ran at ρ = 0.93 and p99 sat at 1.9 seconds against a 400ms SLO. Two months of "the code must be slow" investigation produced a 12% improvement in mean service time and no SLO change, because at ρ = 0.93 the response time is 14.3× S and shaving S by 12% shaves R by 12% — still 1.7 seconds. Re-planning at ρ = 0.70, with the same two-of-three-AZ survival factor the original plan also lacked, required 60 instances — `14,000 / (500 × 0.70 × 2/3) = 60`, against 40 for the happy path alone; p99 fell to **215ms in a single deploy**. Quantified impact: 2 engineer-months wasted, SLO breached for 9 weeks, fixed by a spreadsheet.
+**Pitfall 1: capacity by division, sized to 100% utilization.** A logistics API was sized as `peak QPS / measured max QPS per instance` — 14,000 / 500 = 28 instances, with a "20% buffer" added by hand for 34. The measured 500 req/s per instance had been taken at 99% CPU in a benchmark. In production the fleet ran at ρ = 0.82, where the response time is 5.7× S, and p99 sat at 1.1 seconds against a 400ms SLO. Two months of "the code must be slow" investigation cut the mean service time by 12%. That lowered ρ to 0.72 as well, so p99 fell to about 620ms, still over the SLO. Re-planning at ρ = 0.70, with the same two-of-three-AZ survival factor the original plan also lacked, required 60 instances — `14,000 / (500 × 0.70 × 2/3) = 60`, against 40 for the happy path alone; p99 fell to **about 290ms in a single deploy**. Quantified impact: 2 engineer-months wasted, SLO breached for 9 weeks, fixed by a spreadsheet.
 
 ```python
 # BROKEN: sizes the fleet to the point where response time is infinite.
@@ -711,11 +723,13 @@ instances = math.ceil(peak_qps / (usable_qps_per_instance * AZ_SURVIVING))
 #           ceil(14000 / (350 * 0.6667)) = 60   -> 60 instances, 20 per AZ
 ```
 
-**Pitfall 2: an unbounded queue presented as resilience.** A pricing service used `new LinkedBlockingQueue<>()` — the no-argument constructor, which is unbounded at `Integer.MAX_VALUE` — because "rejecting requests looks bad to the client." During a 14-minute marketing spike at 1.6x capacity the queue reached 340,000 entries. Every dequeued request was 40+ seconds past the caller's 3-second deadline, so **goodput was zero for eleven of those fourteen minutes** while the throughput dashboard read a healthy 1,050 req/s. Heap grew 2.1GB — 340,000 queued requests retaining roughly 6KB each — and a full GC extended the incident. The bounded replacement (100 entries = 100ms of work) shed 37% of requests in under a millisecond each and held p99 at 118ms through the identical spike the following week. Rejecting a third of traffic instantly beat serving all of it 40 seconds late, and the callers agreed — their failover to a second region worked, which it could not do while the socket was held open.
+**Pitfall 2: an unbounded queue presented as resilience.** A pricing service used `new LinkedBlockingQueue<>()` — the no-argument constructor, which is unbounded at `Integer.MAX_VALUE` — because "rejecting requests looks bad to the client." During a 9-minute marketing spike at 1.6x capacity, 630 more requests a second arrived than left, and the queue reached 340,000 entries. After five seconds the wait passed the caller's 3-second deadline, and at the end it was five minutes, so **goodput was zero for almost the whole spike** while the throughput dashboard read a healthy 1,050 req/s. Heap grew 2.1GB — 340,000 queued requests retaining roughly 6KB each — and a full GC extended the incident. The bounded replacement (100 entries = 100ms of work) shed 37% of requests in under a millisecond each and held p99 at 118ms through the identical spike the following week. Rejecting a third of traffic instantly beat serving all of it minutes late, and the callers agreed — their failover to a second region worked, which it could not do while the socket was held open.
 
 **Pitfall 3: `CallerRunsPolicy` mistaken for graceful degradation.** The team above first tried `CallerRunsPolicy` on a bounded queue. It made things worse: when the pool is full the *acceptor* thread runs the task, so it stops accepting connections, and the queue relocates into the kernel accept backlog (`somaxconn`) where no application metric can see it. Connection-establishment time went from 0.4ms to 8 seconds while every in-application metric stayed green. Use `AbortPolicy` and return an explicit 503; degradation must be visible.
 
 **Pitfall 4: autoscaling on CPU for a latency-bound service.** An API doing 80% of its wall time waiting on a downstream service was autoscaled on 70% CPU. When the downstream slowed from 20ms to 200ms, per-request wall time went from 25ms to 205ms, in-flight concurrency went from 300 to 2,460 by Little's Law, and every thread pool in the fleet filled. CPU *fell* — the pods were doing less work per second because they were blocked — so the HPA **scaled the fleet down** from 44 pods to 26, directly amplifying the incident. Impact: a downstream degradation became a full outage in under 4 minutes. Fix: scale on in-flight concurrency (`http_inflight_requests`, target 7 per pod), which rises when either `λ` or `W` rises, and add a `scaleDown` stabilization window of 300 seconds so the controller cannot remove capacity during a latency event.
+
+<!-- clip blocked-pods-look-idle -->
 
 **Pitfall 5: budgeting the mean and ignoring the variance.** A read API's capacity model used `S = 6.9ms` (its measured mean) and M/M/1, predicting `R = 34.5ms` at ρ = 0.8. Production sat at 153ms. The service time was bimodal — 95% cache hits at 2ms, 5% misses at 100ms — giving `Cs² = 9.58` and, through Kingman, a predicted 152.9ms that matched observation to within a millisecond. The team's first instinct was to add machines. The actual fix was to cut the *miss* penalty from 100ms to 20ms with a covering index, which left the hit rate untouched, moved the mean only from 6.9ms to 2.9ms, and took response time to **19.3ms — 8x, with zero new hardware.** Measure `Cs²`, not just the mean; it costs one extra aggregation over the latency histogram you already have.
 
@@ -769,7 +783,7 @@ Concretely: four servers with `S = 100ms` each and 36 req/s total, `ρ = 0.9` in
 **Q: Why is autoscaling on CPU a bad idea for a latency-sensitive service?**
 **Short:** CPU is a lagging, saturating proxy for queue depth — it compresses the signal near the knee and cannot express how far over capacity you are.
 
-Three failures. It compresses: going from ρ=0.7 to ρ=0.9 moves CPU from 70% to 90%, a 29% change in the signal, while response time goes from 3.33S to 10S, a 200% change — the controller barely notices the thing you care about most. It lags: scrape interval plus HPA sync period plus pod scheduling plus JVM warmup is routinely 2–4 minutes, during which a queue at ρ=0.95 accumulates a large backlog. And it saturates: CPU is bounded at 100%, so at 3x over capacity and at 10x over capacity it reads the same, and the controller cannot compute the right step size. Worse, for an I/O-bound service CPU moves the *wrong way* — when a downstream slows, threads block, CPU falls, and the HPA scales *down* mid-incident. Scale on in-flight concurrency instead (Little's Law makes it rise when either λ or W rises), on requests-per-target, or on queue depth, with an asymmetric behaviour policy: aggressive scale-up, a 300-second stabilization window on scale-down.
+Three failures. It compresses: going from ρ=0.7 to ρ=0.9 moves CPU from 70% to 90%, a 29% change in the signal, while response time goes from 3.33S to 10S, a 200% change — the controller barely notices the thing you care about most. It lags: scrape interval plus HPA sync period plus pod scheduling plus JVM warmup is routinely 2–4 minutes, during which a queue at ρ=0.95 accumulates a large backlog. And it saturates: CPU is bounded at 100%, so at 3x over capacity and at 10x over capacity it reads the same, and the controller cannot compute the right step size. Worse, for an I/O-bound service CPU moves the *wrong way* — when a downstream slows, all threads block, the pods finish fewer requests, CPU falls, and the HPA scales *down* mid-incident. Scale on in-flight concurrency instead (Little's Law makes it rise when either λ or W rises), on requests-per-target, or on queue depth, with an asymmetric behaviour policy: aggressive scale-up, a 300-second stabilization window on scale-down.
 
 **Q: Why is an unbounded queue a latency bomb, and what should replace it?**
 **Short:** A queue converts an arrival-rate deficit into wait time rather than into capacity, so an unbounded one has no defined worst-case latency.
@@ -899,7 +913,7 @@ Production reality at 36 instances: ρ = 0.833 fleet-wide on a good day, and p99
 
 The mean matched the plan. Nobody had ever computed the second moment.
 
-**Step 2 — the model explained the observation exactly.** At the fleet's actual `ρ = 0.833`:
+**Step 2 — the model explained the observation exactly.** Each pod puts a request into one of 8 queues by cart id, one queue for each vCPU, and a request cannot move to a free vCPU, so the single-server formula is a fair fit. One shared queue would wait far less (§6.4). At the fleet's actual `ρ = 0.833`:
 
 ```
   M/M/1 assumption (Cs^2 = 1):
@@ -913,7 +927,7 @@ The mean matched the plan. Nobody had ever computed the second moment.
 
 The plan was not merely aggressive on utilization; it was using a model that under-predicted its own latency by 2.5x on top of that.
 
-**Step 3 — attack variability before buying hardware.** The 8% cold-cart path did three sequential database round trips. Collapsing them into one query with a covering index took that path from 210ms to 46ms:
+**Step 3 — attack variability before buying hardware.** The 8% cold-cart path did three sequential database round trips and joined their rows in application code, which used most of the CPU of the service. One query with a covering index does the join in the database and took that path from 210ms to 46ms:
 
 ```
     92% at 9 ms,  8% at 46 ms
@@ -933,7 +947,7 @@ The plan was not merely aggressive on utilization; it was using a model that und
 
 ```
   1. peak lambda                                          = 12,000 req/s
-  2. S (CPU) after the fix                                =  9.6 ms mean CPU
+  2. S (CPU) after the fix: 80% of 11.96 ms, as before    =  9.6 ms mean CPU
   3. per-instance at rho = 1.0:   8 / 0.0096              = 833 req/s
      per-instance at rho = 0.70:  833 * 0.70              = 583 req/s
      check the SLO: R = S/(1-rho) with Kingman's V = 0.85
@@ -948,7 +962,7 @@ The plan was not merely aggressive on utilization; it was using a model that und
 
 The corrected plan needs **33 instances where the broken plan bought 36** — fewer machines, at a lower planning utilization (0.70 against 0.833), because the variability fix raised per-instance throughput.
 
-**Step 5 — replace the autoscaling signal and add admission control.** The HPA had targeted 70% CPU. During a downstream slowdown two months earlier it had scaled *down* from 34 pods to 19, because blocked threads consume no CPU. Replaced with:
+**Step 5 — replace the autoscaling signal and add admission control.** The HPA had targeted 70% CPU. During a downstream slowdown two months earlier it had scaled *down* from 34 pods to 19, because pods full of blocked threads finish fewer requests per second. Replaced with:
 
 ```yaml
 metrics:
@@ -969,15 +983,15 @@ Plus a bounded executor sized from Little's Law — `0.100 s × 583 req/s ≈ 58
 | Metric | Before | After | Change |
 |--------|--------|-------|--------|
 | Instances at peak | 36 | 33 | -8% |
-| Fleet utilization at peak | 0.833 | 0.70 | -13pp |
-| Mean response time | 371ms | 34ms | **-91%** |
-| p99 | 1,340ms | 187ms | **-86%**, inside the 250ms SLO |
+| Fleet utilization at peak | 0.833 | 0.44, and 0.65 with one AZ lost | -39pp |
+| Mean response time | 371ms | 20ms | **-95%** |
+| p99 | 1,340ms | 90ms | **-93%**, inside the 250ms SLO |
 | `Cs²` | 4.73 | 0.70 | -85% |
-| AZ-loss drill | fleet OOM | p99 241ms, no shedding | passes |
+| AZ-loss drill | fleet OOM | p99 140ms, no shedding | passes |
 | DB connections fleet-wide | 360 | 132 | -63% |
 | Autoscaler behaviour on a downstream slowdown | scaled **down** 34 -> 19 | scaled **up** 33 -> 51 | correct direction |
 | Goodput during a 1.6x spike | ~0 (unbounded queue) | 100% of admitted, 11% shed in <1ms | bounded |
 
-**What actually mattered, ranked.** The query rewrite that cut `Cs²` from 4.73 to 0.70 was worth 6x and cost one afternoon — it was invisible to every dashboard the team had, because it changed the *shape* of the distribution while barely moving the mean. Choosing ρ = 0.70 from the SLO instead of inheriting ρ = 0.833 from a division was worth the rest of the latency and, counter-intuitively, *saved* three instances. The autoscaling-signal change did not improve steady-state latency at all but converted one specific failure mode from an outage into a non-event. And the admission control changed nothing on a normal day, which is exactly the point: it is the thing that decides what happens on the day that is not normal.
+**What actually mattered, ranked.** The query rewrite that cut `Cs²` from 4.73 to 0.70 was worth 6x and cost one afternoon — it was invisible to every dashboard the team had, because they showed the mean service time and not the *shape* of the distribution. Choosing ρ = 0.70 from the SLO instead of inheriting ρ = 0.833 from a division was worth the rest of the latency and, counter-intuitively, *saved* three instances. The autoscaling-signal change did not improve steady-state latency at all but converted one specific failure mode from an outage into a non-event. And the admission control changed nothing on a normal day, which is exactly the point: it is the thing that decides what happens on the day that is not normal.
 
 **The one-line version for a design review:** capacity is `λ`, `S`, `Cs²` and a chosen `ρ` — and if your plan does not name all four, it is a division, not a plan.

@@ -1,0 +1,112 @@
+# Tied requests: one request waits in two lines
+writer backend-07
+page backend/tail_latency_and_fan_out/tail_latency_and_fan_out.md
+stage 36 25 10
+C server 2.4,9 blue h=28 beside
+ct text 0.6,6.4 left "caller"
+A server 32.6,4.8 blue h=30 beside
+B server 32.6,13.2 blue h=30 beside
+at text 35.4,1.6 right "server A"
+bt text 35.4,16 right "server B"
+LA cells 17.8,4.8 grey "_ _ _ _ _ _" side=32 tall=30
+LB cells 17.8,13.2 grey "_ _ _ _ _ _" side=32 tall=30
+wt text 26.8,1.6 "at work"
+a1 cells 26.8,4.8 blue "_" side=26 tall=22
+a2 cells 23.2,4.8 blue "_" side=26 tall=22
+a3 cells 19.6,4.8 blue "_" side=26 tall=22
+b1 cells 26.8,13.2 blue "_" side=26 tall=22
+S cells 16,4.8 gold hidden "r" side=26 tall=22
+T cells 23.2,13.2 gold hidden "r" side=26 tall=22
+mt text 31.6,9.1 right ""
+v text 26.8,16 "at work"
+q dot 32.1,10.6 gold hidden
+p dot 33.3,7.6 gold hidden
+r text 1,18.2 left ""
+r2 text 1,19.8 left ""
+W cells 21.8,9 grey hidden "border" side=264 tall=16
+w1 text 0.6,3.4 left hidden "region 1"
+w2 text 0.6,13.2 left hidden "region 2"
+m2 text 30.8,7.3 right ""
+example 40 half of the round trip of 80 ms
+math 80 / 2 = 40
+lg text 18,22.2 "gold r: a copy of our request. blue: other work"
+l2 text 18,23.8 "green: answered. red: work done twice"
+
+> Two servers have a line of work. Our request goes into both lines at once.
+quote Both replicas are enqueued at t=0.
+show S+T from C
+expect 2 S+T gold "r"
+
+> The line at B is shorter. So the copy at B comes to the front first.
+quote Whichever server DEQUEUES the request first
+move b1 32.6,13.2
+then hide b1
+move T 26.8,13.2
+
+> B starts to work on it, and at the same time tells A: "started".
+quote sends "started" to its peer, which then drops its copy from the queue
+send B A gold
+set mt "started"
+
+> A drops its copy and has done no work for it. B sends the answer.
+quote which drops its copy before doing any work
+hide S
+set mt ""
+then paint T[0] green
+then move T 6,9
+expect 1 T green
+expect 3 a1+a2+a3 blue
+
+> Start again. This time both copies come to the front at the same moment.
+quote The window in which both servers can start is the time of one network message
+hide T+a2+a3
+paint T[0] gold
+move b1 26.8,13.2
+move T 23.2,13.2
+move S 23.2,4.8
+then show b1+S+T
+then hide a1+b1
+move S 26.8,4.8
+move T 26.8,13.2
+expect 2 S+T gold
+
+> Each says "started", but the other works already. So the work is done twice.
+quote the paper reports under **1%** duplicate disk utilization
+set mt "started"
+show q+p
+then move q 32.1,7.6
+move p 33.3,10.6
+then hide q+p
+set mt ""
+paint S[0] red
+paint T[0] green
+then move T 6,9
+set r "near servers: rare, under 1% of the work is double"
+expect 1 S red
+expect 1 T green
+
+> Start again, far apart. The message needs 40 ms, and A starts before it comes.
+quote at 80ms cross-region RTT the cancellation needs about 40ms and arrives after both replicas have finished
+hide S+T
+paint S[0] gold
+paint T[0] gold
+move S 23.2,4.8
+move T 26.8,13.2
+move q 32.1,10.6
+set r ""
+show W+w1+w2
+then show a1+S+T
+then show q
+set m2 "started, needs 40 ms"
+then hide a1
+move S 26.8,4.8
+move q 32.1,9.2
+then paint T[0] green
+paint S[0] red
+move q 32.1,8.4
+then move T 6,9
+then move q 32.1,7.5
+then set r "near: cancelled in time, under 1% double"
+set r2 "far: the message is too late, work done twice"
+expect 1 S red
+expect 1 T green

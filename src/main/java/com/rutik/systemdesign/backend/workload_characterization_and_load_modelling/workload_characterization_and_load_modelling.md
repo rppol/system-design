@@ -98,7 +98,7 @@ The jump from `Ca² = 1` to `Ca² = 8` multiplies queueing delay by 4.5 at fixed
 
 | Family | Model | Cache behaviour |
 |--------|-------|-----------------|
-| Uniform over `N` | `randomUUID()` or `randInt(0, N)` | hit rate is a step function of `cacheSize / N` — 100% or near-0% |
+| Uniform over `N` | `randomUUID()` or `randInt(0, N)` | hit rate is `cacheSize / N`, capped at 100%: 100% for a 20,000-key seed, 1% for 10.2M keys |
 | **Zipf**, exponent `s` | `P(rank k) ∝ k^-s` | smooth hit-rate curve; `s ≈ 0.8–1.1` for most catalogues |
 | Fixed hot set + uniform tail | 5% of keys get 80% of hits | crude but far better than uniform; a 20-minute fix |
 | Trace replay | actual observed key sequence | exact, including temporal locality LRU exploits |
@@ -155,12 +155,12 @@ rank:      1    2    3    4    5    6    7    8    9   10   11   12
            |    |    |    |    |    |    |    |    |    |    |    |
 uniform  | #  | #  | #  | #  | #  | #  | #  | #  | #  | #  | #  | #  |   0.1 hits/key
 zipf     |####|##  |##  |#   |#   |#   |#   |#   |#   |#   |#   |#   |
-         |7.4k|3.9k|2.7k|2.1k|1.7k|1.5k|1.3k|1.2k|1.0k|0.9k|0.9k|0.8k|
+         |27k |14k |10k |7.7k|6.3k|5.3k|4.6k|4.1k|3.7k|3.3k|3.1k|2.8k|
 
 CACHE OF 100,000 ENTRIES (1% of the key space)
   uniform over 20,000 seeded keys   -> whole key space fits -> hit rate 99.4%
   zipf s=0.91 over 10.2M keys       -> top 1% carries ~56%  -> hit rate 78.4%
-                                        (LRU + temporal locality lifts 56% -> 78%)
+                                        (repeat visits to the same key lift 56% -> 78%)
 
   DELTA:      21.0 percentage points of hit rate
   MISS RATE:  0.6%  ->  21.6%          =  36x more requests reach the database
@@ -170,6 +170,8 @@ CACHE OF 100,000 ENTRIES (1% of the key space)
 The uniform model does not produce a *slightly* optimistic hit rate. It produces a
 qualitatively different regime: once the synthetic key space fits in cache, the database
 disappears from the test entirely, and no amount of extra RPS brings it back.
+
+<!-- clip test-with-fifty-keys-spares-the-database -->
 
 ### 5.3 The diurnal curve you must test at
 
@@ -182,8 +184,9 @@ xychart-beta
 ```
 
 Peak-to-mean is 3.4x. A capacity test run at the daily mean of 4,900 RPS certifies a fleet
-that is 71% short at 16:00, and a test that ramps to peak over 30 minutes never exercises
-the autoscaler behaviour that matters at 08:00, where traffic doubles in 11 minutes.
+that is 71% short at 16:00. A test that starts at its target rate never exercises the autoscaler
+behaviour that matters after 08:00, where per-minute data shows traffic doubling in 11 minutes.
+The two-hour points above hide that step.
 
 ### 5.4 Shadow traffic with side-effect containment
 
@@ -285,10 +288,8 @@ WITH ordered AS (
 )
 SELECT round(quantile_cont(epoch(ts - prev_ts), 0.50), 2) AS think_p50_s,
        round(quantile_cont(epoch(ts - prev_ts), 0.90), 2) AS think_p90_s,
-       round(avg(cnt), 1)                                  AS reqs_per_session
+       (SELECT round(count(*) / count(DISTINCT session_id), 1) FROM ordered) AS reqs_per_session
 FROM ordered
-JOIN (SELECT session_id, count(*) AS cnt FROM spans GROUP BY session_id) s
-  USING (session_id)
 WHERE prev_ts IS NOT NULL AND ts - prev_ts < INTERVAL 10 MINUTE;
 ```
 
@@ -366,10 +367,12 @@ scan — and no single Zipf exponent describes it. In that case do not fit; repl
 key sequence directly, which also preserves the temporal locality that LRU exploits and that
 an i.i.d. Zipf draw destroys.
 
-That last point costs real accuracy: sampling keys i.i.d. from a fitted `s = 0.91` produced a
-71.2% hit rate against the 78.4% the same distribution achieves when replayed in observed
-order. The 7.2-point gap is temporal locality — real users request the same product three
-times in ninety seconds, and an i.i.d. sampler never does.
+That last point costs real accuracy: sampling keys i.i.d. from a fitted `s = 0.91` gives a 45%
+hit rate in a warm 100,000-entry LRU, against the 78.4% that the observed order achieves. No
+cache of that size can pass 56% on independent draws, because the top 100,000 keys carry only
+56% of the requests. The 33-point gap is temporal locality: real users request the same product
+three times in ninety seconds. A generator that samples from the fit has to add those repeats,
+which is what `repeat_share` does in §6.4.
 
 ### 6.4 Encoding the distribution in the generator
 
@@ -388,7 +391,8 @@ constants — the artifact's provenance is what makes the run auditable.
     {"route": "/v2/cart/items",    "method": "POST", "weight": 9.4},
     {"route": "/v2/orders",        "method": "POST", "weight": 4.1}
   ],
-  "key_distribution": {"family": "zipf", "s": 0.91, "n": 10200000, "r2": 0.978},
+  "key_distribution": {"family": "zipf", "s": 0.91, "n": 10200000, "r2": 0.978,
+                       "repeat_share": 0.58},
   "payload_bytes": {"p50": 1240, "p95": 34100, "p99": 210400, "max": 4194304},
   "arrival": {"family": "poisson_diurnal", "peak_rps": 16800, "mean_rps": 4900, "ca2": 2.7},
   "think_time_s": {"family": "lognormal", "p50": 4.8, "p90": 21.3},
@@ -420,7 +424,20 @@ const cdf = new SharedArray('zipf-cdf', function () {
   return Array.from(w);
 });
 
+// Independent draws alone stop at a 45% hit rate. repeat_share of the requests ask again for a
+// recent key; 0.58 is the value at which the run reproduces production's hit rate.
+const recent = [];                       // per VU
 export function pickKey() {
+  if (recent.length > 0 && Math.random() < model.key_distribution.repeat_share) {
+    return recent[Math.floor(Math.random() * recent.length)];
+  }
+  const key = drawKey();
+  recent.push(key);
+  if (recent.length > 20) recent.shift();
+  return key;
+}
+
+function drawKey() {
   const { n } = model.key_distribution;
   const u = Math.random();
   if (u >= cdf[cdf.length - 1]) {        // tail: rare keys, close enough to uniform
@@ -441,6 +458,8 @@ coordinated-omission failure documented in
 Always check that the generator's *achieved* rate matches its configured rate before reading
 any latency number.
 
+<!-- clip tester-waits-with-the-server -->
+
 ### 6.5 Modelling the arrival process
 
 Three arrival shapes, each worth a separate run:
@@ -448,7 +467,7 @@ Three arrival shapes, each worth a separate run:
 ```javascript
 export const options = {
   scenarios: {
-    // 1. Steady peak - the capacity number. Open model, Poisson-ish by construction.
+    // 1. Steady peak - evenly spaced starts (Ca^2 = 0), so its ceiling is an upper limit; run the burst too.
     peak: {
       executor: 'constant-arrival-rate',
       rate: 16800, timeUnit: '1s', duration: '20m',
@@ -457,11 +476,11 @@ export const options = {
     // 2. Morning ramp - traffic doubles in 11 minutes; tests the autoscaler, not the app.
     ramp: {
       executor: 'ramping-arrival-rate',
-      startRate: 4200, timeUnit: '1s',
-      stages: [{ target: 8100, duration: '11m' }, { target: 8100, duration: '10m' }],
+      startRate: 1900, timeUnit: '1s',
+      stages: [{ target: 3800, duration: '11m' }, { target: 3800, duration: '10m' }],
       preAllocatedVUs: 2000, maxVUs: 5000, startTime: '25m',
     },
-    // 3. Cron burst - 0 to 17k in under a second at :00, then back down.
+    // 3. Cron burst - 4,900 to 17,000 in one second at :00, then back down.
     burst: {
       executor: 'ramping-arrival-rate',
       startRate: 4900, timeUnit: '1s',
@@ -511,6 +530,7 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT id, total_cents, created_at
 FROM orders
 WHERE tenant_id = 4417 AND created_at > now() - INTERVAL '30 days'
+  AND status <> 'CANCELLED'
 ORDER BY created_at DESC LIMIT 50;
 ```
 
@@ -520,6 +540,7 @@ Staging, `orders` = 10,000 rows, 50 tenants uniformly distributed (200 rows each
 Limit  (cost=0.29..8.44 rows=50 width=24) (actual time=0.021..0.288 rows=50 loops=1)
   ->  Index Scan Backward using orders_tenant_created_idx on orders
         Index Cond: ((tenant_id = 4417) AND (created_at > ...))
+        Filter: (status <> 'CANCELLED'::order_status)
         Buffers: shared hit=9
 Execution Time: 0.331 ms
 ```
@@ -663,7 +684,9 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-Running it on the §1 model:
+Running it on a first re-fitted model, with keys, rows and arrivals corrected but payload sizes and
+errors not yet. This run replays recorded arrival times, because `constant-arrival-rate` alone gives
+`Ca² = 0`:
 
 ```
 dimension              production        model        tolerance  verdict
@@ -813,7 +836,7 @@ Ranked by observed impact-per-hour-of-work on a typical read-heavy service:
 | | Fitted (Zipf `s`) | Trace replay |
 |---|---|---|
 | Reproduces popularity | yes | yes |
-| Reproduces temporal locality | no — cost measured at 7.2 points of hit rate | yes |
+| Reproduces temporal locality | only with a repeat share; independent draws measured 33 points of hit rate too low | yes |
 | Scalable to 3x peak | yes, trivially | requires synthesizing new keys |
 | Storage | 40 bytes of JSON | 1 hour of keys ≈ 380 MB compressed |
 | Survives model decay | fits are re-run cheaply | must re-record |
@@ -855,7 +878,7 @@ mechanism, no modelling.
 
 **Pitfall 1 — Uniform keys certified a cache that did not exist.** The service in §1 passed at
 50,000 RPS in staging with a 99.4% hit rate over 20,000 seeded product ids in a 100,000-entry
-cache. Production ran 10.2M ids at `s = 0.91` for a 78.4% hit rate. First real peak at 5,000
+cache. Production ran 10.2M ids at `s = 0.91` for a 78.4% hit rate. The first real morning at 5,000
 RPS put 1,080 QPS on a connection pool sized against the test's 300 QPS. p99 went from 240ms
 to 9.1s, 5xx hit 14%, and the incident lasted 41 minutes.
 
@@ -866,8 +889,8 @@ export default function () {
   http.get(`https://api.internal/v2/products/${id}`);
 }
 
-// FIXED - fitted Zipf over the true key space; the miss rate is now the real one.
-import { pickKey } from './zipf.js';                 // s=0.91, n=10.2M (see 6.4)
+// FIXED - fitted Zipf over the true key space plus repeats; the miss rate is now close to the real one.
+import { pickKey } from './zipf.js';                 // s=0.91, n=10.2M, repeat_share=0.58 (see 6.4)
 export default function () {
   http.get(`https://api.internal/v2/products/${pickKey()}`);
 }
@@ -946,9 +969,9 @@ no longer existed, and the search tier fell over at 62% of its "certified" capac
 The pattern of "passes at 10x the failing rate" almost always means a downstream tier was invisible during the test rather than merely under-stressed. The usual mechanism is a uniform key distribution over a small seeded key space: once the synthetic key space fits in cache, the hit rate approaches 100%, the database sees a trickle, and adding RPS does not change that. Check the test's cache hit rate against production's — a gap from 99% to 78% means the test put roughly 1/36th of the real per-request load on the database. Confirm by comparing database QPS per API RPS between the two environments; if the ratio differs by more than about 2x, the model is the bug, not the code.
 
 **Q: Why is a uniform random key distribution worse than a crude hot-set approximation?**
-**Short:** Uniform makes hit rate a step function of cache size over key-space size, so it is either near-100% or near-zero, never realistic.
+**Short:** With uniform keys the hit rate is just cache size over key count: 100% for a small seeded set, about 1% for the real key space, and never the real rate.
 
-With uniform access, either the key space fits in cache and everything hits, or it does not and almost everything misses — there is no smooth middle, which is exactly where every real system lives. A crude "5% of keys get 80% of requests" hot set takes twenty minutes to implement and reproduces the smooth hit-rate curve, usually landing within 5–8 points of a properly fitted Zipf. Perfect is not the bar here; being in the right regime is. Fit the exponent properly when the number will be used for capacity planning, and use the hot set when you just need the test to stop lying.
+With uniform access every key is equally likely, so the hit rate is the share of the keys that fit in the cache. A 20,000-key seed fits a 100,000-entry cache and everything hits; the real 10.2M keys do not, and 99% of the requests miss. Real traffic asks for a few keys often and most keys rarely, so its hit rate lies in between. A crude "5% of keys get 80% of requests" hot set takes twenty minutes to implement, and you can adjust its size until the hit rate of the test matches production. Perfect is not the bar here; being in the right regime is. Fit the exponent properly when the number will be used for capacity planning, and use the hot set when you just need the test to stop lying.
 
 **Q: How do you fit a key-access distribution from production, and how do you know the fit is any good?**
 **Short:** Rank keys by frequency, regress log-count on log-rank, and reject the fit if the r-squared falls below about 0.90.
@@ -998,7 +1021,7 @@ Provenance means the production window the model was derived from and the date, 
 **Q: Why does an i.i.d. draw from a correctly fitted Zipf still understate cache hit rate?**
 **Short:** Because it destroys temporal locality — real users re-request the same key within seconds, and LRU exploits that recency.
 
-The fitted exponent reproduces how often each key is accessed over the whole window, but not when. Real access sequences cluster: a user views a product, adds it to a cart and checks stock within ninety seconds, so the same key hits a warm cache entry three times. An independent draw spreads those three accesses uniformly across the hour, and any that fall after eviction become misses. On one measured service, replaying the observed key order gave a 78.4% hit rate where i.i.d. sampling from the same fitted distribution gave 71.2% — a 7.2-point gap that is entirely locality. If that gap matters for your capacity number, replay the sequence rather than sampling from the fit.
+The fitted exponent reproduces how often each key is accessed over the whole window, but not when. Real access sequences cluster: a user views a product, adds it to a cart and checks stock within ninety seconds, so the same key hits a warm cache entry three times. An independent draw spreads those three accesses uniformly across the hour, and any that fall after eviction become misses. On one measured service, replaying the observed key order gave a 78.4% hit rate where i.i.d. sampling from the same fitted distribution gave 45%, a 33-point gap that is entirely locality. If that gap matters for your capacity number, replay the sequence, or let a measured share of the generator's requests repeat a recent key.
 
 **Q: A synthetic load test sends only valid requests. What does that miss?**
 **Short:** Every error-handling path, which is often more expensive per request than the success path and which grows during incidents.
@@ -1048,7 +1071,7 @@ A profile collected under an unrepresentative load shows you the hot paths of a 
 - **Version the model as a file** with its derivation window, coverage percentage and date. `workload.json` in the repo, next to the test.
 - **Fit the key distribution and check the `r2`.** Below 0.90, stop fitting and replay the sequence.
 - **Seed to within 50% of production row counts** on the tables under test, and reproduce column skew, not just row count. Verify with `pg_stats.n_distinct` and `most_common_freqs`.
-- **Measure `Ca²` from production timestamps** and pick an arrival scenario that reproduces it. Never use a constant rate for user-facing traffic.
+- **Measure `Ca²` from production timestamps** and pick an arrival scenario that reproduces it. Never use a constant rate as the only run for user-facing traffic.
 - **Run three arrival scenarios per capacity exercise:** steady peak, ramp, and burst. They fail differently.
 - **Add a cold-cache scenario** that flushes the cache and applies full peak immediately. It is the post-deploy behaviour, and it is 4–5x the steady-state database rate.
 - **Model the observed error rate**, including the error kinds, because error paths are usually less optimized and grow during incidents.
@@ -1068,7 +1091,7 @@ A profile collected under an unrepresentative load shows you the hot paths of a 
 
 **Context.** A multi-tenant product-catalogue API: 5,000 RPS mean, 16,800 RPS peak, 3,100 tenants, PostgreSQL 19 with a 412M-row `orders` table, Redis holding 100,000 cache entries, HikariCP pool of 40 per instance across 24 instances. The nightly load test had been green at 50,000 RPS for eight months.
 
-**The incident.** On a Tuesday at 16:04 UTC, p99 went from 240ms to 9.1s and the 5xx rate reached 14%. The database showed 1,080 QPS where dashboards historically showed 30. Connection-pool wait time went from 0.4ms to 2,900ms. The team scaled from 24 to 60 instances, which made it worse — 60 instances times 40 connections is 2,400 connections against a `max_connections` of 500, so the pool acquisition queue simply moved. Rolling back to 24 instances and raising the cache TTL from 60s to 900s mitigated at 16:45. Total: 41 minutes, 14% error rate at peak, roughly 2.4M failed requests.
+**The incident.** On a Tuesday at 10:16 UTC, p99 went from 240ms to 9.1s and the 5xx rate reached 14%. The database showed 1,080 QPS where the load test had shown 30. Connection-pool wait time went from 0.4ms to 2,900ms. The team scaled from 24 to 60 instances, which made it worse — 60 instances times 40 connections is 2,400 connections against a `max_connections` of 1,000, so the pool acquisition queue simply moved. Rolling back to 24 instances and raising the cache TTL from 60s to 900s mitigated at 10:57. Total: 41 minutes, 14% error rate at peak, roughly 1.7M failed requests.
 
 **Why the load test was green.** The model, reconstructed from the script:
 
@@ -1103,6 +1126,7 @@ Three defects compound. Uniform ids over a 20,000-key space inside a 100,000-ent
 
 ```javascript
 import http from 'k6/http';
+import { check } from 'k6';
 import { pickKey, pickTenant, pickBody } from './model.js';   // reads workload.json, v2026-08-25.1
 
 const BASE = 'https://api.staging';
@@ -1128,12 +1152,14 @@ export const options = {
 export default function () {
   const r = Math.random() * 100;
   const tenant = pickTenant();                   // sampled from observed share distribution
-  if (r < 38.1)      http.get(`${BASE}/v2/products/${pickKey()}`, hdr(tenant));
-  else if (r < 55.3) http.post(`${BASE}/v2/search`, pickBody('search'), hdr(tenant));
-  else if (r < 67.9) http.get(`${BASE}/v2/cart`, hdr(tenant));
-  else if (r < 77.3) http.post(`${BASE}/v2/cart/items`, pickBody('cart_items'), hdr(tenant));
-  else if (r < 81.4) http.post(`${BASE}/v2/orders`, pickBody('orders'), hdr(tenant));
-  else               http.get(`${BASE}/v2/products/${pickKey()}`, hdr(tenant));  // tail -> mix head
+  let res;
+  if (r < 38.1)      res = http.get(`${BASE}/v2/products/${pickKey()}`, hdr(tenant));
+  else if (r < 55.3) res = http.post(`${BASE}/v2/search`, pickBody('search'), hdr(tenant));
+  else if (r < 67.9) res = http.get(`${BASE}/v2/cart`, hdr(tenant));
+  else if (r < 77.3) res = http.post(`${BASE}/v2/cart/items`, pickBody('cart_items'), hdr(tenant));
+  else if (r < 81.4) res = http.post(`${BASE}/v2/orders`, pickBody('orders'), hdr(tenant));
+  else               res = http.get(`${BASE}/v2/products/${pickKey()}`, hdr(tenant));  // tail -> mix head
+  check(res, { 'status below 400': (r) => r.status > 0 && r.status < 400 });
 }
 ```
 
@@ -1144,15 +1170,15 @@ Plus the state changes, which mattered as much as the script: `orders` restored 
 | Metric | Old model | New model | Production |
 |--------|-----------|-----------|-----------|
 | Cache hit rate | 99.4% | 77.1% | 78.4% |
-| DB QPS at 5,000 RPS | 30 | 1,041 | 1,080 |
+| DB QPS at 5,000 RPS | 30 | 1,145 | 1,080 |
 | Reported ceiling | ">50,000 RPS" | 8,400 RPS | actual failure at ~5,000 RPS pre-fix |
 | p99 at 5,000 RPS | 41 ms | 268 ms | 240 ms |
 | Pool wait p99 at peak | 0.1 ms | 84 ms | — |
 | Small-tenant probe p99 | not measured | 1,890 ms | 1,840 ms |
 
-The new model reproduced production within 1.3 points on hit rate, 3.6% on database QPS and 11% on p99 — and it reported a ceiling of 8,400 RPS against a peak requirement of 16,800, which is the finding the old test existed to produce and never could.
+The new model reproduced production within 1.3 points on hit rate, 6% on database QPS and 12% on p99 — and it reported a ceiling of 8,400 RPS against a peak requirement of 16,800, which is the finding the old test existed to produce and never could.
 
-**Fixes the honest model then justified.** A covering index on `(tenant_id, created_at, status) INCLUDE (total_cents)` took the reporting query from 4,106ms to 31ms. Per-tenant cache partitioning capped any single tenant at 15% of entries, taking the small-tenant probe's p99 from 1,890ms to 310ms. Pool sizing moved from 40 to 18 per instance across 24 instances — 432 connections, inside `max_connections` — after the queueing arithmetic in [`queueing_theory_for_capacity`](../queueing_theory_for_capacity/queueing_theory_for_capacity.md) showed the larger pool was adding contention, not throughput. Measured ceiling after all three: 19,200 RPS, 14% above peak requirement.
+**Fixes the honest model then justified.** A covering index on `(tenant_id, created_at, status) INCLUDE (id, total_cents)` took the reporting query from 4,106ms to 31ms. Per-tenant cache partitioning capped any single tenant at 15% of entries, taking the small-tenant probe's p99 from 1,890ms to 310ms. Pool sizing moved from 40 to 18 per instance across 24 instances — 432 connections, less than half of `max_connections` — after the queueing arithmetic in [`queueing_theory_for_capacity`](../queueing_theory_for_capacity/queueing_theory_for_capacity.md) showed the larger pool was adding contention, not throughput. Measured ceiling after all three: 19,200 RPS, 14% above peak requirement.
 
 **What was institutionalized.** `workload.json` lives in the repository and is regenerated by a weekly job from the previous week's logs. The fidelity gate from §6.8 runs after every nightly load test and fails the build on any dimension out of tolerance; it has fired four times in seven months, three of them real drift and one a logging change that broke the extraction query. The small-tenant probe became a permanent production SLI. And the load-test report template now requires the model version and the fidelity table above the capacity number — a run without them does not get published, which is the entire discipline in one sentence.
 

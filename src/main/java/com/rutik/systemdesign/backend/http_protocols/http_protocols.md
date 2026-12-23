@@ -20,6 +20,8 @@ HTTP/1.1 added persistent connections and chunked transfer but remained fundamen
 
 **Key insight**: HTTP/2 over a lossy connection can perform worse than HTTP/1.1 with multiple connections. By multiplexing all traffic into one TCP stream, a single lost TCP segment stalls all HTTP/2 requests. HTTP/3's move to QUIC solves this fundamental architectural problem.
 
+<!-- clip one-lost-packet-stops-every-answer -->
+
 ---
 
 ## 3. Core Principles
@@ -94,10 +96,10 @@ sequenceDiagram
     par Stream 1
         C->>S: HEADERS + DATA (Req1)
         S-->>C: HEADERS + DATA (Resp1)
-    and Stream 2
+    and Stream 3
         C->>S: HEADERS + DATA (Req2)
         S-->>C: HEADERS + DATA (Resp2)
-    and Stream 3
+    and Stream 5
         C->>S: HEADERS + DATA (Req3)
         S-->>C: HEADERS + DATA (Resp3)
     end
@@ -331,7 +333,7 @@ flowchart TD
 
 ### 6.3 ALPN and SNI
 
-ALPN (Application-Layer Protocol Negotiation) is a TLS extension that allows the client to advertise supported application protocols during the TLS ClientHello. The server selects the best match. This enables HTTPS to negotiate HTTP/1.1 vs HTTP/2 vs HTTP/3 in a single TLS handshake.
+ALPN (Application-Layer Protocol Negotiation) is a TLS extension that allows the client to advertise supported application protocols during the TLS ClientHello. The server selects the best match. This lets HTTPS choose HTTP/1.1 or HTTP/2 in the TLS handshake over TCP. HTTP/3 runs over QUIC, so a client learns of it from an `Alt-Svc` header or a DNS HTTPS record, and then offers `h3` in the QUIC handshake.
 
 ```mermaid
 sequenceDiagram
@@ -340,13 +342,13 @@ sequenceDiagram
 
     C->>S: ClientHello<br/>SNI = api.example.com<br/>ALPN offers h2, http/1.1
     Note over S: Picks protocol + certificate<br/>by SNI hostname
-    S-->>C: ServerHello<br/>ALPN selects h2
+    S-->>C: ServerHello, EncryptedExtensions<br/>ALPN selects h2
     Note over C,S: Connection proceeds over HTTP/2
 
     Note over S: SNI routing (same IP, many certs)<br/>api.example.com to Certificate A<br/>app.example.com to Certificate B
 ```
 
-Both fields travel in the same ClientHello/ServerHello pair — ALPN settles the protocol version, SNI lets the server pick which certificate to present — before either side has exchanged a single encrypted byte.
+The client sends both fields in the ClientHello, in clear text: SNI lets the server pick which certificate to present, ALPN settles the protocol version. In TLS 1.3 the server gives its ALPN choice in EncryptedExtensions, which is encrypted; in TLS 1.2 it is in the ServerHello.
 
 ### 6.4 HSTS (HTTP Strict Transport Security)
 
@@ -400,6 +402,8 @@ The scale is set by bandwidth, not by the stream limit. Google measured a Rapid 
 
 *The stream limit counts protocol state; the attack lives in the work the reset does not cancel.*
 
+<!-- clip cancelled-request-still-runs -->
+
 The defences bound work and resets per connection, then close the connection, since rejecting single requests leaves the attacker's connection open:
 
 | Server | Defence |
@@ -445,7 +449,7 @@ public ResponseEntity<Product> getProduct(
         WebRequest request) {
 
     Product product = productService.findById(id);
-    String etag = '"' + product.getVersion() + '"';
+    String etag = "\"" + product.getVersion() + "\"";
 
     if (request.checkNotModified(etag)) {
         return ResponseEntity.status(304).build();  // 304 Not Modified
@@ -543,7 +547,7 @@ TLS 1.2 requires 2 RTTs for a full handshake (1 RTT for TCP, 2 for TLS = 3 RTTs 
 **Q: What is ALPN and why is it needed?**
 **Short:** ALPN lets a client advertise supported protocols in the TLS ClientHello so the server can select HTTP/2 without an extra round trip.
 
-ALPN (Application-Layer Protocol Negotiation) is a TLS extension allowing the client to advertise supported application protocols (h2, http/1.1, h3) in the ClientHello. The server picks the best supported protocol and includes it in the ServerHello. Without ALPN, a client would need a separate round trip to negotiate the application protocol, or use a different port per protocol. ALPN enables HTTP/2 to be selected during the TLS handshake on port 443.
+ALPN (Application-Layer Protocol Negotiation) is a TLS extension allowing the client to advertise supported application protocols (h2, http/1.1) in the ClientHello. The server picks the best supported protocol and returns it in EncryptedExtensions (TLS 1.3) or in the ServerHello (TLS 1.2). `h3` is offered only inside a QUIC handshake. Without ALPN, a client would need a separate round trip to negotiate the application protocol, or use a different port per protocol. ALPN enables HTTP/2 to be selected during the TLS handshake on port 443.
 
 **Q: What does the HTTP Cache-Control: max-age directive do, and how does it differ from Expires?**
 **Short:** Cache-Control max-age counts freshness from serving time and takes precedence over the legacy absolute-date Expires header.
@@ -635,11 +639,11 @@ Five limits cover the three known families. First, keep `MAX_CONCURRENT_STREAMS`
 
 > **This case study is an illustrative composite**, not a published incident report. The protocol mechanics and the round-trip arithmetic below are exact and reproducible; the app, the timings and the "measured" before/after figures are constructed to make the mechanics concrete.
 
-**Problem**: A mobile API had slow load times on first launch despite fast database queries and minimal processing. Cold start on mobile was 3.5–5 seconds. Warm launch (subsequent) was 200ms.
+**Problem**: A mobile API had slow load times on first launch despite fast database queries and minimal processing. Cold start on mobile was 3.5–5 seconds.
 
 **Investigation**:
 1. A proxy capture showed roughly 600ms elapsing before the first response byte on a 150ms-RTT mobile link.
-2. After TLS, 8 HTTP/1.1 requests to 2 domains (6 to api.example.com, 2 to cdn.example.com), each on its own connection.
+2. After TLS, 8 HTTP/1.1 requests to api.example.com, over the 6 connections that a client opens to one origin.
 3. Every request carried an oversized header set: an 800-byte JWT in the `Authorization` request header plus ~400 bytes of debugging headers from a dev-mode build accidentally shipped to prod, so ~1.2 KB of headers per request, uncompressed, on every one of the 8 requests.
 
 **Root Cause**: Three compounding issues:
@@ -687,7 +691,7 @@ That distinction is the whole lesson. The naive model — multiply the handshake
     all 8 requests in one round trip         =  150 ms
     ------------------------------------------------------
     all 8 responses started by               =  450 ms
-    warm start with TLS 1.3 0-RTT resumption =  150 ms  (TCP only)
+    warm start with TLS 1.3 0-RTT resumption =  300 ms  (TCP + request)
 
     round-trip saving on a cold start = 750 - 450       =  300 ms
       of which the TLS 1.2 -> 1.3 bump                  =  150 ms
@@ -704,7 +708,7 @@ So round trips account for ~300 ms, and that is the *only* part of the win this 
 
 **Results** — deliberately only what the ledger above derives, with no headline app-level percentage:
 - Network time until all 8 responses have started, cold: **750ms → 450ms**, a 300ms / 40% cut. Every millisecond of that is traceable to a line in the walk-through.
-- Warm start once TLS 1.3 0-RTT resumption applies: **450ms → 150ms**, the TCP handshake alone.
+- Warm start once TLS 1.3 0-RTT resumption applies: **450ms -> 300ms**, one TCP handshake and one request round trip.
 - Uplink header bytes per cold start: **~9.6 KB → ~1 KB**, roughly 90% less, which is also what stops the request wave stalling behind a cold congestion window.
 - The app's end-to-end 3.5s cold start also contains rendering, asset fetch and client-side work that this ledger says nothing about, so no whole-app percentage is quoted. Quoting one off a network-layer change is exactly the error the ledger exists to prevent — if you want that number, measure the app, not the protocol.
 

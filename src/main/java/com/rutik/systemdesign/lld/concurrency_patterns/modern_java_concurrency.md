@@ -84,6 +84,8 @@ flowchart LR
 
 *A carrier pool of 2 runs 4 virtual threads because half are unmounted, waiting on I/O — this is the whole mechanism behind "thousands of virtual threads, a handful of OS threads."*
 
+<!-- clip waiting-thread-leaves-its-carrier -->
+
 Scope tree: a `StructuredTaskScope` owns its forked subtasks the way a stack frame owns its callees — the parent cannot exit until every child has finished or been cancelled, and scopes nest.
 
 ```mermaid
@@ -230,7 +232,7 @@ Diagnose remaining pins with the `jdk.VirtualThreadPinned` JFR event, which repo
 ## 9. When to Use / When NOT to Use
 
 **Use virtual threads when:**
-- The workload is I/O-bound (DB calls, HTTP calls, file I/O) and blocking code is the natural expression of the logic.
+- The workload is I/O-bound (DB calls, HTTP calls) and blocking code is the natural expression of the logic.
 - You currently size a thread pool by `N_CPUs × (1 + wait/compute)` — that formula is the tell that threads are spending most of their life blocked, exactly what virtual threads are for.
 - You want straight-line, debuggable, blocking-style code instead of a `CompletableFuture` chain, without losing throughput.
 

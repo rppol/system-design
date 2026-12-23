@@ -1,0 +1,195 @@
+# Row lock: why do more pods make a slow checkout slower?
+writer backend-06
+page backend/performance_incident_playbook/performance_incident_playbook.md
+stage 36 25 10
+example 1 the slowest hundredth, which is the p99
+P server 3,11.5 blue h=38 beside
+pt text 0.8,14.8 left "40 pods"
+S server 30.5,3.5 grey h=34 beside
+sl text 28.1,1.8 right "other service"
+K cells 30.5,11.5 grey "_" side=32 tall=32
+kl text 30.5,14.6 "lock of the row"
+kh text 30.5,16.2 ""
+wt text 19,8.9 ""
+fx text 16,11 ""
+fy text 16,12.8 ""
+B1 bar 20.5,18.8 blue w=140 180/360 "buyers that come" "180 a second"
+B2 bar 20.5,20.8 green w=140 323/360 "buyers that fit" "323 a second"
+B3 bar 20.5,22.8 purple hidden w=140 31/100 "database CPU" "31%"
+lg text 0.8,24.6 left "blue: a buyer, orange: a buyer that waits for the lock"
+b1 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b2 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b3 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b4 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b5 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b6 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b7 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b8 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b9 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b10 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b11 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+b12 cells 5.8,11.5 blue hidden "_" side=16 tall=16
+
+> All buyers of one item need its lock, one at a time. Each holds it for 3.1 ms.
+quote A row lock serializes all transactions touching that row
+quote Lock hold time on `inventory(sku)` | 3.1 ms | 15.4 ms
+quote Demand on the top SKU (a promoted item) | 180/s | 180/s
+quote 323 reservations/s
+then show b1 from P
+then move b1 30.5,11.5
+set kh "held 3.1 ms"
+then move b1 34.6,11.5
+then hide b1
+then show b2 from P
+then move b2 30.5,11.5
+then move b2 34.6,11.5
+then hide b2
+then show b3 from P
+then move b3 30.5,11.5
+then move b3 34.6,11.5
+then hide b3
+
+> New code calls another service while it holds the lock. Now that takes 15.4 ms.
+quote 65 reservations/s
+quote moved inside a `SELECT FOR UPDATE` on a hot row, raising lock hold time from 3.1ms to 15.4ms
+set kh ""
+then show b4 from P
+then move b4 30.5,11.5
+then send K S "call"
+then send S K
+then set kh "held 15.4 ms"
+fill B2 65/360
+paint B2 red
+set B2 "65 a second"
+
+> Only 65 a second fit now, and 180 come. So a line grows.
+quote caps that row's throughput at 65/s against 180/s of demand
+then show b5 from P
+then move b5 27.6,11.5
+paint b5[0] orange
+then show b6 from P
+then move b6 25.6,11.5
+paint b6[0] orange
+then show b7 from P
+then move b7 23.6,11.5
+paint b7[0] orange
+send K S "call"
+then send S K
+then move b4 34.6,11.5
+then hide b4
+move b5 30.5,11.5
+move b6 27.6,11.5
+move b7 25.6,11.5
+paint b5[0] blue
+then show b8 from P
+then move b8 23.6,11.5
+paint b8[0] orange
+then show b9 from P
+then move b9 21.6,11.5
+paint b9[0] orange
+then show b10 from P
+then move b10 19.6,11.5
+paint b10[0] orange
+set wt "slowest 1% of checkouts: 4.8 s"
+expect 5 b6+b7+b8+b9+b10 orange
+
+> The database CPU is at 31%. It has little to do, because the holder waits.
+quote A checkout service at 4.8s p99 with 31% database CPU
+quote CPU was low because the transactions were *waiting*, not working
+send K S "call" wait
+then show B3
+
+> 72 pods in place of 40 let more buyers into the line. There is still one lock.
+quote was scaled from 40 to 72 pods. p99 went to 7.1 seconds
+quote the extra pods only deepened the queue
+set pt "72 pods"
+then show b11 from P
+then move b11 17.6,11.5
+paint b11[0] orange
+then show b12 from P
+then move b12 15.6,11.5
+paint b12[0] orange
+then show b1 from P
+then move b1 13.6,11.5
+paint b1[0] orange
+send S K
+then move b5 34.6,11.5
+then hide b5
+move b6 30.5,11.5
+move b7 27.6,11.5
+move b8 25.6,11.5
+move b9 23.6,11.5
+move b10 21.6,11.5
+move b11 19.6,11.5
+move b12 17.6,11.5
+move b1 15.6,11.5
+paint b6[0] blue
+then show b2 from P
+then move b2 13.6,11.5
+paint b2[0] orange
+then show b3 from P
+then move b3 11.6,11.5
+paint b3[0] orange
+then set wt "slowest 1% of checkouts: 7.1 s"
+expect 9 b7+b8+b9+b10+b11+b12+b1+b2+b3 orange
+
+> Start again with 40 pods. The code makes the call first, then takes the lock.
+quote Fetch BEFORE the transaction.
+quote Measured after the fix: lock hold time 3.2ms, hot-row ceiling 312/s against 180/s of demand
+quote was scaled from 40 to 72 pods
+hide b6+b7+b8+b9+b10+b11+b12+b1+b2+b3+B3
+set wt ""
+set kh ""
+set pt "40 pods"
+set B2 ""
+fill B2 0
+paint B2 green
+then move b1 5.8,11.5
+move b2 5.8,11.5
+move b3 5.8,11.5
+move b4 5.8,11.5
+move b5 5.8,11.5
+move b6 5.8,11.5
+move b7 5.8,11.5
+move b8 5.8,11.5
+move b9 5.8,11.5
+move b10 5.8,11.5
+move b11 5.8,11.5
+move b12 5.8,11.5
+paint b1[0] blue
+paint b2[0] blue
+paint b3[0] blue
+paint b4[0] blue
+paint b5[0] blue
+paint b6[0] blue
+paint b7[0] blue
+paint b8[0] blue
+paint b9[0] blue
+paint b10[0] blue
+paint b11[0] blue
+paint b12[0] blue
+then send P S "call"
+then send S P
+then show b3 from P
+then move b3 30.5,11.5
+set kh "held 3.2 ms"
+fill B2 312/360
+set B2 "312 a second"
+
+> Now 312 a second fit and 180 come, so the line does not grow.
+quote hot-row ceiling 312/s against 180/s of demand
+quote the extra pods only deepened the queue
+then move b3 34.6,11.5
+then hide b3
+then send P S "call"
+then send S P
+then show b4 from P
+then move b4 30.5,11.5
+then move b4 34.6,11.5
+then hide b4
+then send P S "call"
+then send S P
+then show b5 from P
+then move b5 30.5,11.5
+then set fx "call first, then the lock"
+set fy "more pods add buyers, not locks"

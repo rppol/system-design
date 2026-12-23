@@ -1,0 +1,174 @@
+# Page cache: why does a nightly copy make reads slow until the morning?
+writer backend-06
+page backend/os_and_io_performance/os_and_io_performance.md
+stage 36 29.6 10
+example 1..4 the places of a very small memory and the pages of the copy
+example 1 the slowest hundredth, which is the p99
+example 320 600 the way of the bar back to 40 ms in this drawing
+U person 2.4,3.4 blue h=30 beside "users"
+T bar 26.8,3.4 blue w=60 40/600 "slowest 1% of requests" "40 ms"
+a1 text 10.2,9.7 ""
+ck text 35.8,7.6 right ""
+ml text 13,7.6 left "memory"
+S cells 17.7,11.4 grey "_ _ _ _" side=34 tall=28
+D database 2.4,11.4 blue h=32
+dl text 3,14.2 "disk"
+ol text 27.6,14.2 hidden "out"
+J gear 17.7,17.9 purple hidden h=26 beside "copy job" ""
+S2 cells 17.7,24.4 grey hidden "_ _ _ _" side=34 tall=28
+D2 database 2.4,24.4 blue hidden h=32
+d2l text 3,27.1 hidden "disk"
+rl text 19.2,21.4 left hidden "memory of a replica"
+lg text 0.8,29.2 left "orange: users need it, purple: only the copy"
+h1 cells 12.0,11.4 orange "H1" side=34 tall=28
+h2 cells 15.8,11.4 orange "H2" side=34 tall=28
+h3 cells 19.6,11.4 orange "H3" side=34 tall=28
+h4 cells 23.4,11.4 orange "H4" side=34 tall=28
+c1 cells 12.0,11.4 purple hidden "1" side=34 tall=28
+c2 cells 12.0,11.4 purple hidden "2" side=34 tall=28
+c3 cells 12.0,11.4 purple hidden "3" side=34 tall=28
+c4 cells 12.0,11.4 purple hidden "4" side=34 tall=28
+
+> The pages that users need are in memory. A read there takes about 100 ns.
+quote Every query that needed a dropped page went from a 100 ns RAM hit
+quote p99 rose from 40 ms to 600 ms
+send h1 U
+then set ml "memory: 100 ns a read"
+expect 4 h1+h2+h3+h4 orange
+
+> At 02:00 a job copies the whole database. New pages push old ones out.
+quote A payments service ran a `pg_dump` of a 180 GiB database to local disk at 02:00
+quote drops the others first
+set ml "memory"
+set ck "02:00"
+show J+ol
+link S J purple
+then show c1 from D
+move h1 15.8,11.4
+move h2 19.6,11.4
+move h3 23.4,11.4
+move h4 27.6,11.4
+then hide h4
+send S J purple
+then show c2 from D
+move c1 15.8,11.4
+move h1 19.6,11.4
+move h2 23.4,11.4
+move h3 27.6,11.4
+then hide h3
+send S J purple
+
+> In this small memory only pages of the copy are left. No user needs them.
+quote Streaming 180 GiB through the page cache evicted much of the working set
+then show c3 from D
+move c2 15.8,11.4
+move c1 19.6,11.4
+move h1 23.4,11.4
+move h2 27.6,11.4
+then hide h2
+send S J purple
+then show c4 from D
+move c3 15.8,11.4
+move c2 19.6,11.4
+move c1 23.4,11.4
+move h1 27.6,11.4
+then hide h1
+send S J purple
+then hide J
+unlink S J
+expect 4 c1+c2+c3+c4 purple
+
+> One request needs many pages. Each one now comes from the disk: 700 us.
+quote went from a 100 ns RAM hit to a ~700 us EBS gp3 read
+set ck ""
+send U a1 "H1?"
+then send c4 D
+then set dl "700 us"
+move h1 12.0,11.4
+move h2 12.0,11.4
+move h3 12.0,11.4
+move h4 12.0,11.4
+then show h1 from D
+move c4 15.8,11.4
+move c3 19.6,11.4
+move c2 23.4,11.4
+move c1 27.6,11.4
+then hide c1
+fill T 320/600
+set T "320 ms"
+paint T red
+send U a1 "H2?"
+then send h1 D
+then show h2 from D
+move h1 15.8,11.4
+move c4 19.6,11.4
+move c3 23.4,11.4
+move c2 27.6,11.4
+then hide c2
+fill T 1
+set T "600 ms"
+expect 2 h1+h2 orange
+
+> Each page comes back only when a user asks for it. It takes until 03:15.
+quote From 02:00 to roughly 03:15 every morning, the *API's* p99 rose from 40 ms to 600 ms
+quote re-warming from live traffic, one page at a time
+then send U a1
+then send h2 D
+then show h3 from D
+move h2 15.8,11.4
+move h1 19.6,11.4
+move c4 23.4,11.4
+move c3 27.6,11.4
+then hide c3
+fill T 320/600
+set T "320 ms"
+then send U a1
+then send h3 D
+then show h4 from D
+move h3 15.8,11.4
+move h2 19.6,11.4
+move h1 23.4,11.4
+move c4 27.6,11.4
+then hide c4
+fill T 40/600
+set T "40 ms"
+paint T blue
+set ck "03:15"
+set dl "disk"
+expect 4 h1+h2+h3+h4 orange
+
+> The next night the job reads from a replica: a copy on another host.
+quote Read from a replica on another host.
+set ck "02:00"
+set ml "memory"
+hide ol
+show S2+D2+d2l+rl+J
+link S2 J purple
+move c1 12.0,24.4
+move c2 12.0,24.4
+move c3 12.0,24.4
+move c4 12.0,24.4
+then show c1 from D2
+then send S2 J purple
+then show c2 from D2
+move c1 15.8,24.4
+then send S2 J purple
+
+> The copy fills the memory over there. The pages of the users stay here.
+quote Morning p99 went from 600 ms to 44 ms
+then show c3 from D2
+move c2 15.8,24.4
+move c1 19.6,24.4
+then send S2 J purple
+then show c4 from D2
+move c3 15.8,24.4
+move c2 19.6,24.4
+move c1 23.4,24.4
+then send S2 J purple
+then set ck "morning"
+then send h4 U
+fill T 44/600
+set T "44 ms"
+set ml "memory: 100 ns a read"
+expect 4 h1+h2+h3+h4 orange
+expect 4 c1+c2+c3+c4 purple

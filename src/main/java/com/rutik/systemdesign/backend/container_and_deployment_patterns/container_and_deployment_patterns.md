@@ -75,7 +75,7 @@ flowchart LR
     class extract mathOp
     class entry,result io
 ```
-*The builder stage compiles with the full JDK toolchain; the runtime stage copies only compiled layers into a JRE-only image, ordered from least-changing (dependencies) to most-changing (application code) to maximize Docker layer-cache reuse — this ordering is what takes the final image from ~800MB down to ~180MB.*
+*The builder stage compiles with the full JDK toolchain; the runtime stage copies only compiled layers into a JRE-only image, ordered from least-changing (dependencies) to most-changing (application code) to maximize Docker layer-cache reuse — the JRE-only base takes the image from ~800MB down to ~180MB, and the order makes rebuilds and pulls fast.*
 
 **Canary Deployment (Istio)**
 
@@ -105,7 +105,7 @@ flowchart LR
     class ramp train
     class rollback mathOp
 ```
-*Istio's VirtualService splits traffic by weight (90/10 here); monitoring the canary's error rate and p99 latency decides whether to ramp toward 100% and retire v1, or roll back to 0% — with no new pods required either way.*
+*Istio's VirtualService splits traffic by weight (90/10 here); monitoring the canary's error rate and p99 latency decides whether to ramp toward 100% and retire v1, or roll back to 0%. A rollback needs no new pods. A ramp needs more v2 pods first, because one pod cannot take the traffic of three.*
 
 ---
 
@@ -193,12 +193,12 @@ The number 75 is the interesting part, but the word "container's" is the load-be
                           overhead budget          =    256 Mi
 ```
 
-The failure is silent in exactly the wrong way: the JVM starts fine, serves traffic fine, and
-is killed by the kernel only once real load pushes the heap past the limit — so it looks like
-a traffic-triggered application bug rather than a launch-flag mistake. Section 10 has this
-exact incident. Note also that 75% is a ceiling, not a reservation: the 25% remainder is a
-budget for everything the JVM allocates outside the heap, and a service with heavy Netty
-direct buffers may need to drop to 60–65% rather than assume the default is safe.
+The failure is silent in exactly the wrong way: the JVM starts fine, serves traffic fine, and is
+killed by the kernel only once real load pushes the heap past the limit — so it looks like a
+traffic-triggered application bug rather than a launch-flag mistake. Section 10 has an incident with
+the same OOM kill, caused by a fixed `-Xmx2g`. Note also that 75% is a ceiling, not a reservation:
+the 25% remainder is a budget for everything the JVM allocates outside the heap, and a service with
+heavy Netty direct buffers may need to drop to 60–65% rather than assume the default is safe.
 
 The same cgroup limits also pick the garbage collector. JDK 25 LTS still selects SerialGC when it
 sees one CPU or less than 1,792 MB of memory, so a pod with `limits.cpu: 1` or `limits.memory: 1Gi`
@@ -315,17 +315,16 @@ Probes are usually tuned by adjusting whichever field looks wrong. The right way
   readiness   3 x  5 s  =   15 s            how long a sick pod keeps receiving traffic
 
   Worst-case bad-pod traffic exposure:
-    up to 5 s until the next readiness check  +  15 s of failures  =  20 s
+    first failed check after up to 5 s  +  2 more checks x 5 s  =  up to 15 s
 ```
 
 The startup probe is what makes the other two safe to keep tight. Without it, liveness must be
-padded with `initialDelaySeconds` large enough to cover the slowest cold start — and that
-padding then applies for the container's entire life, so a JVM that deadlocks after an hour of
-uptime still waits out the full startup grace before being restarted. Splitting the budget in
-two lets startup be generous (5 minutes, once) while liveness stays aggressive (30 seconds,
-forever). Note the readiness period is deliberately shorter than liveness: pulling a pod out of
-rotation is cheap and reversible, restarting one is not, so you want to detect "unhealthy"
-faster than you conclude "dead."
+padded with `initialDelaySeconds` large enough to cover the slowest cold start — and that delay
+counts once, from the container start. A hang in this time is found late, and a start that takes
+longer is killed by liveness. Splitting the budget in two lets startup be generous (5 minutes, once)
+while liveness stays aggressive (30 seconds, forever). Note the readiness period is deliberately
+shorter than liveness: pulling a pod out of rotation is cheap and reversible, restarting one is not,
+so you want to detect "unhealthy" faster than you conclude "dead."
 
 **Probe lifecycle**
 
@@ -350,7 +349,7 @@ stateDiagram-v2
 
 ```yaml
 # Ensure at least 3 pods are always available during voluntary disruptions
-# (node drains, cluster upgrades, rolling updates)
+# (node drains, cluster upgrades). A rolling update follows maxUnavailable, not this budget
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -375,7 +374,7 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: order-service
-  minReplicas: 3
+  minReplicas: 5   # above the PDB minAvailable of 3, so a node drain can go on
   maxReplicas: 20
   metrics:
     - type: Resource
@@ -569,7 +568,7 @@ quadrantChart
 
 Use **RollingUpdate** (default) for most deployments — low risk, zero downtime, minimal extra resources.
 
-Use **Blue-Green** when: you need instant rollback capability, the deployment includes a database schema change that must be atomic with the application change, or you cannot tolerate the partial-state period during rolling updates (some pods running old version, some new).
+Use **Blue-Green** when: you need instant rollback capability, or you cannot tolerate the partial-state period during rolling updates (some pods running old version, some new).
 
 Use **Canary** when: deploying high-risk changes, validating new features on a small percentage of users before full exposure, or running A/B tests. Requires Istio or Argo Rollouts for percentage-based traffic splitting.
 
@@ -589,7 +588,7 @@ flowchart LR
 
     start(["New deployment"]) --> q1{"Old + new versions<br/>cannot coexist?"}
     q1 -->|"yes"| recreate["Recreate<br/>brief downtime"]
-    q1 -->|"no"| q2{"Need instant rollback or<br/>atomic DB cutover?"}
+    q1 -->|"no"| q2{"Need instant rollback or<br/>one version in traffic?"}
     q2 -->|"yes"| bluegreen["Blue-Green<br/>2x resources"]
     q2 -->|"no"| q3{"High-risk change or<br/>gradual validation?"}
     q3 -->|"yes"| canary["Canary<br/>progressive traffic shift"]
@@ -612,11 +611,15 @@ Do NOT set CPU limits on JVM applications unless absolutely necessary — CFS (C
 
 **CPU limits causing latency spikes**: A team set `cpu: limit: 500m` on a Spring Boot service. Under moderate load, the service experienced p99 latency spikes of up to 100ms, tied to the 100ms CFS period. A 500m limit grants 50ms of CPU time per period, so once the threads use that quota, they wait for the next period and `container_cpu_cfs_throttled_periods_total` climbs. The JVM's GC, JIT compilation, and request handling would occasionally need more than 500m CPU for a brief burst, causing throttling. Fix: remove CPU limits entirely; use CPU requests only. CPU requests ensure scheduling fairness; limits add throttling that hurts latency-sensitive services.
 
+<!-- clip quota-used-up-then-wait -->
+
 **Memory limit set too low causing OOM**: A team moved a service from a VM to Kubernetes and kept `-Xmx2g` from the VM start script, under `memory: limit: 512Mi`. An explicit `-Xmx` overrides the JVM's container-aware default, so the heap could grow to 2 GB inside a 512 MiB cgroup, and the kernel OOM-killed the container under load, again and again. Fix: remove `-Xmx` and set `-XX:MaxRAMPercentage=75.0`, so the heap is 75% of the container limit and the rest stays free for metaspace, thread stacks and direct buffers. `-XX:+UseContainerSupport` is on by default since JDK 10 (and 8u191), so it only documents intent. Without `MaxRAMPercentage` the default heap is 25% of the container limit, which wastes memory but does not cause the OOM.
 
 **HPA scale-to-zero on CPU alone**: A team set `minReplicas: 0` on an HPA whose only metric was CPU utilization, and the API server rejected the object. CPU and memory come from running pods, so at zero replicas there is nothing to measure and no signal to scale back up. Fix: drive the 0-to-1 step from an object or external metric that exists without the pods, such as broker lag or queue depth. For HTTP services, add a buffering layer (KEDA HTTP add-on, Knative activator), because a Service does not hold requests while no pod is ready.
 
 **No preStop sleep with rolling update**: During a rolling update, old pods received connection refused errors for 2-3 seconds after shutdown. iptables rules from kube-proxy take time to propagate to load balancers. The pod stopped accepting connections before all load balancers were updated. Fix: add `lifecycle.preStop.sleep.seconds: 10` (5 to 10 s is the usual range, sized to your measured endpoint propagation time; stable since Kubernetes 1.34, runs in the kubelet so it works on distroless images with no shell or `/bin/sleep`), which delays SIGTERM by 10 seconds and gives iptables propagation time.
+
+<!-- clip keep-serving-until-the-news-arrives -->
 
 **Blue-green with database migrations**: A team deployed a new service version with additive DB migrations (new columns) alongside the blue-green deployment. After switching to green, they ran `ALTER TABLE` to remove the columns that blue required. In the next incident, they rolled back to blue — but blue was reading columns that no longer existed. Fix: use expand-contract pattern for DB migrations; never run destructive migrations until the old version is fully decommissioned.
 
@@ -663,7 +666,7 @@ Liveness determines if the process is alive — failure triggers a container res
 **Q: What is the startup probe in Kubernetes and when should you use it?**
 **Short:** Startup probes gate liveness and readiness until a slow-starting app finishes booting, avoiding premature restarts.
 
-The startup probe prevents liveness and readiness probes from interfering with slow-starting applications. Before the startup probe succeeds, liveness and readiness probes are not evaluated. Configure `failureThreshold * periodSeconds` to cover the maximum possible startup time (Spring Boot cold start: 10-30 seconds). Once the startup probe succeeds, it is no longer checked — liveness and readiness take over. Without a startup probe, you would set `initialDelaySeconds=60` on liveness, meaning if the JVM hangs after startup, Kubernetes waits 60 seconds before restarting. With a startup probe, liveness reacts immediately after startup completes.
+The startup probe prevents liveness and readiness probes from interfering with slow-starting applications. Before the startup probe succeeds, liveness and readiness probes are not evaluated. Configure `failureThreshold * periodSeconds` to cover the maximum possible startup time (Spring Boot cold start: 10-30 seconds). Once the startup probe succeeds, it is no longer checked — liveness and readiness take over. Without a startup probe, you would set `initialDelaySeconds=60` on liveness, so a hang in the first 60 seconds is found late, and a start that needs more than 60 seconds plus the failure budget is killed. With a startup probe, liveness reacts immediately after startup completes.
 
 **Q: How should you size JVM heap in a Kubernetes container?**
 **Short:** Enable container-aware JVM flags and cap the heap at roughly 75% of the container's memory limit.
@@ -673,12 +676,12 @@ Always use `-XX:+UseContainerSupport` (on by default) to make the JVM container-
 **Q: What is a Pod Disruption Budget (PDB) and why is it important?**
 **Short:** A PDB sets the minimum pods that must stay available, stopping voluntary disruptions from draining a deployment's whole capacity at once.
 
-A PDB specifies the minimum number (or percentage) of pods of a replicated application that must be available at any time. During voluntary disruptions (node drains for maintenance, cluster upgrades, rolling updates), Kubernetes respects PDBs: it will not drain a node if doing so would violate the PDB. Without a PDB, a node drain can terminate all pods of a deployment simultaneously if they all happen to be on the same node — causing a complete outage. Set `minAvailable` to at least the majority of replicas: for 5 replicas, set `minAvailable=3`. This ensures at least 3 pods are always serving traffic during any rolling operation.
+A PDB specifies the minimum number (or percentage) of pods of a replicated application that must be available at any time. During voluntary disruptions (node drains for maintenance, cluster upgrades), Kubernetes respects PDBs: it will not drain a node if doing so would violate the PDB. Without a PDB, a node drain can terminate all pods of a deployment simultaneously if they all happen to be on the same node — causing a complete outage. Set `minAvailable` to at least the majority of replicas: for 5 replicas, set `minAvailable=3`. This ensures at least 3 pods are always serving traffic during a drain. A rolling update of the Deployment is limited by `maxUnavailable` and not by the PDB.
 
 **Q: When would you choose blue-green over rolling update deployment?**
-**Short:** Choose blue-green when you need instant rollback, an atomic schema cutover, or no two versions running simultaneously.
+**Short:** Choose blue-green when you need instant rollback or only one version in traffic at a time. Schema changes still need expand-contract.
 
-Blue-green is preferred when: you need instant rollback capability (switch selector back in < 1 second vs rolling forward with rolling update taking minutes), you have database schema changes that are tightly coupled to the application version (both must cut over at the same time), your service cannot tolerate having two versions running simultaneously (conflicting session formats, incompatible API versions with shared state), or you are running acceptance tests against the new version in production before switching traffic. The cost is maintaining 2x the compute resources during the deployment. For most stateless services with backward-compatible changes, rolling update is simpler and equally safe.
+Blue-green is preferred when: you need instant rollback capability (switch selector back in < 1 second vs rolling forward with rolling update taking minutes), your service cannot have two versions in traffic at once (conflicting session formats, incompatible API versions with shared state), or you are running acceptance tests against the new version in production before switching traffic. The cost is maintaining 2x the compute resources during the deployment. For most stateless services with backward-compatible changes, rolling update is simpler and equally safe.
 
 **Q: How does HPA work and what are common pitfalls?**
 **Short:** HPA scales replicas from polled metrics every 15 seconds, but flapping, slow reaction, and rollout thrashing are common pitfalls.
@@ -711,9 +714,9 @@ The drain command blocks indefinitely on the protected pods, because the evictio
 Kubernetes assigns every pod to Guaranteed, Burstable, or BestEffort QoS based on its resource requests and limits, and BestEffort pods are OOM-killed first under node memory pressure. Guaranteed requires every container's memory and CPU requests to equal their limits; Burstable sets at least one request lower than its limit, which is the `order-service` deployment in §6 with `requests.memory: 512Mi` and `limits.memory: 1Gi`; BestEffort sets no requests or limits at all. When a node hits memory pressure, the kubelet evicts pods first by whether their usage exceeds their requests, then by pod priority, then by how far usage exceeds requests. If the kernel OOM killer acts first, it picks by `oom_score_adj`: 1000 for BestEffort, -997 for Guaranteed, and a value scaled by the memory request for Burstable. Either way BestEffort dies first, then Burstable in order of most-over-request, and Guaranteed only as a last resort. A pod exceeding its own `limits.memory` gets OOM-killed regardless of QoS class or node pressure, since that is separate per-container enforcement, and leaving BestEffort pods with no memory limit at all is the riskiest configuration on a shared node.
 
 **Q: When would you choose canary over blue-green, or the reverse, for a risky release?**
-**Short:** Choose canary for gradual, metrics-gated exposure, and blue-green when the change needs an atomic, all-or-nothing cutover.
+**Short:** Choose canary for gradual, metrics-gated exposure, and blue-green when all users must change version at once.
 
-Choose canary when you want gradual, metrics-gated exposure at roughly 1.2x resource cost, and blue-green when every user must be on one version at a time with instant, atomic rollback. Canary, from the quadrant chart in §8, exposes a small percentage of real traffic to the new version while both versions run side by side during the ramp, ideal for validating a risky change against real user behavior, but it requires Istio or Argo Rollouts and a team disciplined enough to watch metrics at each step. Blue-green commits every user to one version at a time and is preferred when the change includes a database migration that must be atomic with the code, or when two versions running simultaneously would corrupt shared state — the 2x resource cost buys a rollback that is a single Service selector patch rather than a gradual ramp-down. A team facing slow-burn feature risk should reach for canary; a team facing an all-or-nothing schema cutover should reach for blue-green.
+Choose canary when you want gradual, metrics-gated exposure at roughly 1.2x resource cost, and blue-green when every user must be on one version at a time with instant, atomic rollback. Canary, from the quadrant chart in §8, exposes a small percentage of real traffic to the new version while both versions run side by side during the ramp, ideal for validating a risky change against real user behavior, but it requires Istio or Argo Rollouts and a team disciplined enough to watch metrics at each step. Blue-green commits every user to one version at a time and is preferred when two versions in traffic at once would corrupt shared state — the 2x resource cost buys a rollback that is a single Service selector patch rather than a gradual ramp-down. A team facing slow-burn feature risk should reach for canary; a team that needs all users on one version should reach for blue-green, with expand-contract for the schema.
 
 **Q: What do you give up operationally by switching to a distroless base image, and why is it usually still worth it?**
 **Short:** Distroless images drop interactive shell debugging, but the smaller attack surface and CVE count are usually worth the tradeoff.

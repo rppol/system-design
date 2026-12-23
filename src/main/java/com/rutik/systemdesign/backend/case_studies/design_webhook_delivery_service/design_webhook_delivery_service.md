@@ -36,7 +36,7 @@ The second insight is that delivery is a promise with a shelf life, not a guaran
 | Delivery ordering | **Per-endpoint best-effort**, not guaranteed | See below — global ordering is not offered and should not be promised |
 | Retry window | Exhausted within 33 h of first attempt, 7 attempts total | Long enough to survive a customer's overnight outage, short enough that a stale event stops mattering |
 | Availability, accept path | 99.95%/month (21.9 min/month) | A downstream customer outage must never become our outage |
-| Delivery-log retention | 30 days hot-queryable, 1 year cold/archived | Support and compliance windows differ; see §10 |
+| Delivery-log retention | 7 days hot, days 8-30 cold (Parquet, queried with Athena) | Support and compliance windows differ; see §10 |
 | Signature verification | HMAC-SHA256, 5-minute replay tolerance | Matches the de facto industry convention (Stripe, Svix) — see §6 |
 | Auto-disable | An endpoint that fails its **entire** retry ladder on 20 consecutive deliveries within 30 minutes is disabled and the tenant is emailed | Distinguishes "having a bad night" from "gone forever" |
 
@@ -453,6 +453,7 @@ public class Dispatcher {
         CircuitBreaker breaker = breakers.breakerFor(task.endpointUrl());
         if (breaker.getState() == CircuitBreaker.State.OPEN) {
             recordSkipped(task);
+            rescheduleAfterCooldown(task);             // 30 s, else the row stays due
             return;                                    // no network call at all
         }
 
@@ -469,15 +470,18 @@ public class Dispatcher {
             long start = System.nanoTime();
             HttpResponse<Void> resp = http.send(req, HttpResponse.BodyHandlers.discarding());
             recordAttempt(task, resp.statusCode(), Duration.ofNanos(System.nanoTime() - start));
+            boolean delivered = resp.statusCode() / 100 == 2;
             boolean retryable = resp.statusCode() == 429 || resp.statusCode() >= 500;
-            breaker.onOutcome(!retryable);
+            breaker.onOutcome(delivered);
             if (retryable) {
                 rescheduleNextLadderStep(task);
             }
-        } catch (HttpTimeoutException | ConnectException e) {
-            recordAttempt(task, 0, READ_TIMEOUT);        // 0 = no response, timeout/refused
+        } catch (IOException e) {                        // timeouts and refused connections too
+            recordAttempt(task, 0, READ_TIMEOUT);        // 0 = no response
             breaker.onOutcome(false);
             rescheduleNextLadderStep(task);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();          // shutdown: the row stays due
         } finally {
             bulkhead.release();
         }
@@ -597,6 +601,8 @@ public void rotateSecret(UUID subscriptionId) {
 
 During the overlap window the signing interceptor signs with both secrets and sends both signatures in `Webhook-Signature`, so the receiver's verifier passes if the one secret it holds matches either signature. A receiver can therefore load the new secret at any time inside the window. Stripe and the Standard Webhooks spec do the same: one signature per active secret, and the receiver accepts the request if any one matches (§6). A cron job clears `signing_secret_previous` once `previous_secret_expires_at` passes, so a leaked old secret has a hard, bounded lifetime rather than living forever.
 
+<!-- clip both-signatures-while-the-secret-changes -->
+
 ### 4.5 The Retry Ladder as a Delayed-Message Schedule
 
 ```sql
@@ -642,11 +648,13 @@ public class RetryLadder {
 }
 ```
 
-A scheduler poller (`FOR UPDATE SKIP LOCKED` on `idx_tasks_due`, identical mechanics to the outbox relay in §4.1) picks up due tasks and hands them to the dispatcher. **Retryable outcomes** are connection failures, timeouts, `429`, and any `5xx`; **non-retryable** are any other `4xx` — a `400` or `404` means the receiver looked at the request and rejected it on its merits, and retrying it 7 times over 33 hours wastes a slot that a transient failure needs.
+A scheduler poller (`FOR UPDATE SKIP LOCKED` on `idx_tasks_due`, identical mechanics to the outbox relay in §4.1) picks up due tasks and hands them to the dispatcher. **Retryable outcomes** are connection failures, timeouts, `429`, and any `5xx`; **non-retryable** are any `3xx` and any other `4xx`. Both still count as a failure for the circuit breaker. A `400` or `404` means the receiver looked at the request and rejected it on its merits, and retrying it 7 times over 33 hours wastes a slot that a transient failure needs.
 
 ### 4.6 SSRF-Safe Egress — Resolve, Validate, Then Pin
 
 A tenant-supplied URL is, by definition, untrusted input that this system is about to make an outbound HTTP request to — the textbook SSRF setup. `http://localhost/admin`, `http://169.254.169.254/latest/meta-data/`, and a DNS name an attacker controls that resolves to an internal IP the moment after validation but before the connection (a DNS-rebinding TOCTOU) are all in scope. See [`../../backend_security_owasp/backend_security_owasp.md`](../../backend_security_owasp/backend_security_owasp.md) for the general OWASP treatment; this is the concrete implementation for one specific untrusted-URL surface.
+
+<!-- clip name-moves-after-the-check -->
 
 ```mermaid
 flowchart LR
@@ -741,7 +749,7 @@ See [`../../rabbitmq_deep_dive/rabbitmq_deep_dive.md`](../../rabbitmq_deep_dive/
 
 **Shopify** signs with `X-Shopify-Hmac-Sha256`. As of a **September 2024** update to its retry mechanism, Shopify retries a failing webhook **up to 8 times over a 4-hour window** with exponential backoff — a significant compression from the prior policy of roughly 19 attempts over 48 hours. If an endpoint keeps failing across many events, Shopify **removes the webhook subscription entirely**; after that, no further events are queued or sent, and the merchant's app must re-register the subscription via the Admin API to resume delivery. That is a sharper cliff than Stripe's "disable, keep the config, allow re-enable" pattern, and it is worth naming as a design choice in an interview: a shorter retry window trades customer inconvenience for lower operator cost of keeping a fleet of near-permanently-failing subscriptions alive.
 
-**Svix** (webhook-delivery-as-a-service, and the closest reference architecture to this entire case study) implements the emerging **Standard Webhooks** specification: headers `svix-id`, `svix-timestamp`, and `svix-signature`, with the signed content built as `"{svix-id}.{svix-timestamp}.{body}"` and a spec-recommended **5-minute replay tolerance** — structurally identical to §4.4's own signer, because §4.4 was written against this same convention. Svix's retry schedule is **immediate, then +5s, +5min, +30min, +2h, +5h, +10h, +10h** — 8 attempts spanning roughly 32 hours. An endpoint is **automatically disabled after failures persist for 5 days**, with the important nuance that the 5-day clock only starts once failures have been observed across a 24-hour span with at least 12 hours between the first and last failure — a design explicitly built to not trip on a single bad afternoon.
+**Svix** (webhook-delivery-as-a-service, and the closest reference architecture to this entire case study) implements the emerging **Standard Webhooks** specification: headers `svix-id`, `svix-timestamp`, and `svix-signature`, with the signed content built as `"{svix-id}.{svix-timestamp}.{body}"` and a spec-recommended **5-minute replay tolerance** — structurally identical to §4.4's own signer, because §4.4 was written against this same convention. Svix's retry schedule is **immediate, then +5s, +5min, +30min, +2h, +5h, +10h, +10h** — 8 attempts spanning roughly 27.5 hours. An endpoint is **automatically disabled after failures persist for 5 days**, with the important nuance that the 5-day clock only starts once failures have been observed across a 24-hour span with at least 12 hours between the first and last failure — a design explicitly built to not trip on a single bad afternoon.
 
 **AWS EventBridge API destinations** is the AWS-native equivalent of a webhook dispatcher, worth knowing because interviewers use it to probe whether a candidate understands what "the platform already solved this" looks like. Each API destination has an **`InvocationRateLimitPerSecond`** setting — a direct analog to §4.3's per-endpoint concurrency cap, except expressed as a rate rather than a concurrency ceiling. Each invocation has a hard **5-second client execution timeout**; a rule targeting an API destination defaults to **`MaximumEventAgeInSeconds` = 86,400 (24 hours)** and **`MaximumRetryAttempts` = 185**, retrying only on `401`, `407`, `409`, `429`, and `5xx` (never on other `4xx`, matching §4.5's own retryable/non-retryable split), and respecting a `Retry-After` response header when present. After retries are exhausted, the event goes to a configured **dead-letter queue** if one exists, or is silently dropped if not — which is precisely why §4.5's `DEAD_LETTERED` status is a required column, not an afterthought.
 
@@ -824,7 +832,7 @@ Redrive is dangerous specifically because it lets an operator generate deliverie
 
 **1. The dead endpoint that stalled global delivery — composite scenario, not a specific reported incident.** *The following is an illustrative composite built from the failure mode described in §4.3, not a report of any named company's outage.* A platform running the naive shared-pool dispatcher from §4.3 onboarded an enterprise customer whose load balancer was configured to silently black-hole connections during a maintenance window rather than reset them. With no per-endpoint isolation and a JDK default connect timeout measured in minutes, that single customer's retries progressively claimed threads from the shared 200-thread pool. **Global p99 delivery latency rose from 400 ms to 38 seconds and stayed there for 40 minutes** before an on-call engineer identified the one endpoint and manually paused its subscription. The fix shipped afterward was exactly §4.3's: a bulkhead semaphore per endpoint and an explicit 3-second connect timeout. The quantified lesson: **40 minutes of degraded delivery for every tenant, caused by zero tenants' events actually being the problem.**
 
-**2. Redrive without a success check double-charged customers — composite scenario.** A support engineer, investigating a customer's report of "missing" `order.shipped` webhooks, redrove every `order.shipped` delivery task for that tenant over the past 7 days — including ones that had, in fact, succeeded (the customer's own receiver had a display bug, not a delivery bug). The receiver's integration triggered an automated "print shipping label" workflow on that event with **no idempotency check of its own**. Roughly 340 orders received duplicate shipping labels, at an estimated $4.50 per wasted label plus manual reconciliation time — **~$1,530 in direct waste, plus a multi-hour support escalation.** This is precisely why Runbook 3 above requires a prior-success check before any redrive, and why the receiver-side dedup contract in §5 has to be stated loudly rather than assumed.
+**2. Redrive without a success check printed shipping labels twice - composite scenario.** A support engineer, investigating a customer's report of "missing" `order.shipped` webhooks, redrove every `order.shipped` delivery task for that tenant over the past 7 days — including ones that had, in fact, succeeded (the customer's own receiver had a display bug, not a delivery bug). The receiver's integration triggered an automated "print shipping label" workflow on that event with **no idempotency check of its own**. Roughly 340 orders received duplicate shipping labels, at an estimated $4.50 per wasted label plus manual reconciliation time — **~$1,530 in direct waste, plus a multi-hour support escalation.** This is precisely why Runbook 3 above requires a prior-success check before any redrive, and why the receiver-side dedup contract in §5 has to be stated loudly rather than assumed.
 
 **3. Secret rotation with no overlap window broke every integration at once.** An earlier version of this design rotated a tenant's signing secret by simply overwriting it — no `signing_secret_previous`, no grace period. The moment the new secret was generated, **every in-flight and subsequently-scheduled delivery started failing signature verification on the receiver side**, because the receiver's own deploy of the updated secret lagged the rotation by the time it takes a human to read an email and redeploy — typically hours. Every retry in the ladder during that window failed for the same non-fixable reason (wrong secret), burning the entire retry budget on a guaranteed failure. The fix is §4.4's dual-secret overlap: rotation is a *migration*, not a *cutover*, and it needs the same overlap discipline as any breaking API change.
 
@@ -895,7 +903,7 @@ Cold tier:       860 GB x $0.0125                      =   $11/month
 Total                                                     $372/month
 ```
 
-Monthly range partitions on `attempted_at`, `DETACH PARTITION` at the 7-day boundary, export to Parquet, `DROP` — the identical maneuver the ledger case study runs on financial postings, applied here to delivery-attempt history. `$372/month` against 745.8M attempts/day (about 22.4B a month) is about **$0.017 per million attempts** — cheap enough that no one should ever be tempted to skip logging an attempt to save space.
+Daily range partitions on `attempted_at`, `DETACH PARTITION` at the 7-day boundary, export to Parquet, `DROP` — the identical maneuver the ledger case study runs on financial postings, applied here to delivery-attempt history. `$372/month` against 745.8M attempts/day (about 22.4B a month) is about **$0.017 per million attempts** — cheap enough that no one should ever be tempted to skip logging an attempt to save space.
 
 ### Kafka — Domain Event Bus and Fan-Out Consumer
 
@@ -907,7 +915,7 @@ Peak (4x):                       9,260/sec
 Consumer throughput/thread (matcher does a subscription lookup + N inserts):
   theoretical 500 msg/sec; at 50% efficiency  = 250 msg/sec/thread
 Threads required at peak: 9,260 / 250          = 38 -> partition count 48
-  (48 = 16 instances x 3 threads, headroom to 12,000 msg/sec)
+  (48 threads, headroom to 12,000 msg/sec)
 ```
 
 Partition key is `tenantId`, which keeps one tenant's domain events in relative order through the bus and caps fan-out-matcher parallelism at 48 — the same ceiling-not-bottleneck tradeoff the payment case study makes with `sagaId`.
@@ -915,12 +923,16 @@ Partition key is `tenantId`, which keeps one tenant's domain events in relative 
 ### Retry Scheduler
 
 ```
-Attempts/day requiring a scheduled retry (not the immediate first attempt):
-  745,800,000 - 600,000,000 (immediate-only successes+first-tries) = 145,800,000
+Attempts/day, first attempts included (§4.2):                          745,800,000
 Scheduler poll: batch 1,000 rows every 100ms = 10,000 due-tasks/sec theoretical
 At 40% efficiency (dispatch handoff + status UPDATE):                 4,000/sec effective
-Peak due-task rate: 145,800,000 / 86,400 x 4 (diurnal)                 = 6,750/sec
-Workers needed: 6,750 / 4,000                                          = 2 (run 3 for HA)
+Peak due-task rate (from §2):                                          34,528/sec
+Workers needed: 34,528 / 4,000 = 8.6                                   -> 9 (run 10 for HA)
+
+delivery_tasks: 600,000,000 rows/day x ~1 KB payload                   = ~600 GB/day
+  Drop finished rows by daily partition after the 33 h ladder:
+  3 daily partitions x 600 GB                                          = ~1.8 TB
+  Or store the payload once per event: 200,000,000 x ~1 KB             = ~200 GB/day
 ```
 
 ### Cost Summary at Steady State
@@ -928,13 +940,15 @@ Workers needed: 6,750 / 4,000                                          = 2 (run 
 ```
 Dispatcher fleet (12 x c7g.xlarge-class)              ~ $1,050/month
 PostgreSQL (task/log tables, primary + replica)       ~   $700/month
+delivery_tasks storage (1.8 TB x $0.115 x 2)          ~   $410/month
 Kafka (3 brokers, ~200 GB retained)                   ~   $900/month
-Fan-out matcher + scheduler (5 instances)              ~   $400/month
+Fan-out matcher (48 threads) + scheduler
+  (10 workers), 5 instances                           ~   $400/month
 Cold storage (Parquet + Athena queries)                ~    $50/month
                                                           -----------
-                                                          ~ $3,100/month
+                                                          ~ $3,510/month
 
-Against 600M deliveries/day (18B/month): about $0.17 per million deliveries.
+Against 600M deliveries/day (18B/month): about $0.20 per million deliveries.
 Against the $1,530 double-delivery incident in §9: the entire monthly
 infrastructure bill is about 2x that ONE preventable redrive mistake.
 ```
@@ -975,7 +989,7 @@ No, and this is a strict allowlist decision, not a denylist one: only timeouts, 
 
 By validating the *resolved IP address*, never the URL string — a string-based filter can always be defeated by a CNAME to an internal host, a redirect, or an alternate IP encoding. The egress path in §4.6 resolves DNS once, checks every returned address against the RFC 1918 ranges plus link-local and the cloud metadata block (`169.254.0.0/16`), and then connects pinned to that specific validated IP rather than re-resolving at connect time — the pin is what defeats a DNS-rebinding attack, where the name would otherwise resolve to something different a few hundred milliseconds later. Redirects are never auto-followed, because a `3xx` response can point anywhere and following it silently reopens the exact hole the resolve-then-pin step just closed.
 
-**Q: A redrive tool re-sent a batch of webhooks and a customer says they got charged twice. What went wrong?**
+**Q: A redrive tool re-sent a batch of webhooks and a customer says their shipping labels were printed twice. What went wrong?**
 **Short:** The redrive re-sent deliveries that had already succeeded, to a receiver with no dedup.
 
 The redrive replayed deliveries indiscriminately over a time window rather than checking whether each one had already succeeded, and it landed on a receiver whose own downstream action (creating a shipping label, in the real composite in §9) had no idempotency check of its own. Two independent fixes close this: the redrive tool itself should refuse to silently resend a delivery task whose last attempt was a `2xx`, surfacing an explicit confirmation instead; and the receiver-side contract — publish loudly, demonstrate in sample code — is that any webhook handler triggering a side effect must dedupe on `event_id` first, because at-least-once delivery guarantees this will eventually happen even without a redrive bug.
@@ -1003,7 +1017,7 @@ Because "commit the business transaction, then publish" and "publish, then commi
 **Q: How do you keep 30 days of delivery-attempt history from overwhelming the primary database?**
 **Short:** Partition by day, detach and archive old partitions instead of deleting rows.
 
-By never letting the working table grow unbounded in the first place: `attempted_at` is a monthly (in practice, near-daily) range partition key, the hot tier holds 7 days for support-queryable latency, and at the boundary the oldest partition is `DETACH`ed and exported to columnar storage rather than bulk-deleted. `DETACH PARTITION` is a catalog operation — instant — where `DELETE FROM ... WHERE attempted_at < X` on hundreds of millions of rows is a multi-hour operation that fights autovacuum the entire time. At this design's volume (§10), that difference is the gap between a routine nightly job and a maintenance-window incident.
+By never letting the working table grow unbounded in the first place: `attempted_at` is a daily range partition key, the hot tier holds 7 days for support-queryable latency, and at the boundary the oldest partition is `DETACH`ed and exported to columnar storage rather than bulk-deleted. `DETACH PARTITION` is a catalog operation — instant — where `DELETE FROM ... WHERE attempted_at < X` on hundreds of millions of rows is a multi-hour operation that fights autovacuum the entire time. At this design's volume (§10), that difference is the gap between a routine nightly job and a maintenance-window incident.
 
 ---
 

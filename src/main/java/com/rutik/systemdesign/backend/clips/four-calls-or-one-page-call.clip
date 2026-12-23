@@ -1,0 +1,122 @@
+# Product page: four calls from the phone, or one call to a gateway?
+writer backend-01
+page backend/api_gateway_patterns/api_gateway_patterns.md
+stage 3.6 3.45 100
+Z cells 2.93,1.89 grey "_" side=218 tall=214 "data centre"
+P device-mobile 0.9,1.12 blue h=40 "phone" ""
+D cells 0.9,2.22 grey "_|_|_|_" side=62 tall=22 below "the page"
+G gateway 2.26,1.84 gold hidden h=38 "gateway" ""
+S cells 2.26,2.48 grey hidden "_ _ _ _" side=16 tall=16 below "parts so far"
+C value 3.55,1.06 blue "catalog"
+R value 3.55,1.57 orange "pricing"
+I value 3.55,2.08 purple "inventory"
+V value 3.55,2.59 teal "reviews"
+ct text 3.92,1.31 right "40 ms"
+rt text 3.92,1.82 right "25 ms"
+it text 3.92,2.33 right "15 ms"
+vt text 3.76,2.83 right "90 ms"
+o bar 2.4,3.18 orange w=170 0 "four calls" ""
+n bar 2.4,3.44 green w=170 0 "one call" ""
+sum text 2.3,3.72 ""
+
+> A product page needs four parts. Each part comes from its own service.
+quote Useful when a single client view (product detail page) requires data from catalog, inventory, pricing, and reviews.
+quote catalog : 40ms
+quote pricing : 25ms
+quote inventory : 15ms
+quote reviews : 90ms
+math 3 + 1 = 4
+send C+R+I+V D grey
+expect 4 D grey
+
+> The phone asks catalog first. The trip takes 60 ms, the work 40 ms.
+quote client on mobile at 60ms network RTT per round trip
+math 60 + 40 = 100
+send P C blue wait
+fill o 30/410
+then fill o 70/410
+then send C P "name" blue
+fill o 100/410
+then paint D[0] blue
+set D[0] "name"
+set o "100 ms"
+expect 1 D blue
+
+> The other parts go the same way. Each one pays for the slow trip again.
+quote client calls them itself : 4 x 60 RTT = 240ms network
+quote 410ms gateway composes them
+math 100 + 60 + 25 = 185
+math 185 + 60 + 15 = 260
+math 260 + 60 + 90 = 410
+send P R orange wait
+fill o 142/410
+then send R P "price" orange
+fill o 185/410
+then paint D[1] orange
+set D[1] "price"
+set o "185 ms"
+send P I purple wait
+fill o 222/410
+then send I P "stock" purple
+fill o 260/410
+then paint D[2] purple
+set D[2] "stock"
+set o "260 ms"
+send P V teal wait
+fill o 335/410
+then send V P "rating" teal
+fill o 1
+then paint D[3] teal
+set D[3] "rating"
+set o "410 ms"
+
+> Start again. The phone makes one call, to a gateway near the services.
+quote gateway composes them : 60 RTT + 20 hop = 80ms
+paint D[0..3] grey
+set D[0..3] ""
+then show G+S
+then send P G gold wait
+fill n 30/410
+
+> The gateway asks all four at once. This hop is short: 20 ms there and back.
+quote gateway composes them : 60 RTT + 20 hop = 80ms
+quote Ask all four services at the same time, then wait for whichever one is slowest
+send G C blue wait
+send G R orange wait
+send G I purple wait
+send G V teal wait
+fill n 40/410
+
+> Three answers come early and wait. The page is ready when reviews answers.
+quote the aggregate can never be faster than `reviews` at 90ms
+math 4 - 1 = 3
+send I G purple
+fill n 65/410
+then paint S[2] purple
+send R G orange
+fill n 75/410
+then paint S[1] orange
+send C G blue
+fill n 90/410
+then paint S[0] blue
+then fill n 130/410
+then send V G teal
+fill n 140/410
+then paint S[3] teal
+
+> One full page goes over the slow trip: 170 ms and not 410 ms.
+quote gateway composes them : 60 RTT + 20 hop = 80ms
+quote 90 (slowest, parallel) = 90ms
+math 80 + 90 = 170
+send G P gold
+fill n 170/410
+then paint D[0] blue
+paint D[1] orange
+paint D[2] purple
+paint D[3] teal
+set D[0] "name"
+set D[1] "price"
+set D[2] "stock"
+set D[3] "rating"
+set n "170 ms"
+set sum "60 trip + 20 hop + 90 reviews = 170 ms"

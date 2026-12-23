@@ -1,0 +1,146 @@
+# The TCP window: how much may be on the way
+writer backend-07
+page backend/tcp_ip_deep_dive/tcp_ip_deep_dive.md
+stage 36 28.2 10
+S server 2.6,6 blue h=30 beside
+R server 33.4,6 blue h=30 beside
+st text 0.8,1.8 left "sender"
+rt text 35.2,1.8 right "receiver"
+wt text 18,1.8 "window: 64 KB"
+P cells 17.9,6 grey "_" side=262 tall=56
+e1 cells 31,15.4 grey "_" side=18 tall=18
+e4 cells 30.7,17.1 grey hidden "_" side=102 tall=102
+et text 25,15.4 right "room for 64 KB"
+T bar 8.8,13.2 purple w=70 0 "time" "0 ms"
+r1 text 0.8,18.2 left ""
+r2 text 0.8,20 left ""
+x cells 6.4,6 gold hidden "_" side=8 tall=8
+y cells 6.4,6 gold hidden "_" side=8 tall=8
+m1 cells 9,6 gold hidden "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=8 tall=8
+m2 cells 9,6 gold hidden "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=8 tall=8
+m3 cells 9,6 gold hidden "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=8 tall=8
+m4 cells 9,6 gold hidden "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=8 tall=8
+n1 cells 9,6 gold hidden "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=8 tall=8
+n2 cells 9,6 gold hidden "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=8 tall=8
+k dot 29,10.6 green hidden
+q dot 6,10.6 purple hidden
+w0 value 26,10.6 orange hidden "window: 0"
+w4 value 26,10.6 orange hidden "window: 4 MB"
+lg text 18,23.4 "gold box: 64 KB of data. green dot: it has arrived"
+l2 text 18,25.1 "purple dot: the sender asks for room"
+l3 text 18,26.8 "gold sender: it must wait. grey pipe: the line"
+example 0 1 20 40 60 the start, one box, and the quarters of the round trip of 80 ms
+math 4 * 1024 / 64 = 64
+
+> The window says how much may be on the way without an answer: here 64 KB.
+quote You may have at most one window's worth of unacknowledged bytes in flight
+show x from S
+
+> One box, and the window is used up. The sender stops. The line is almost empty.
+quote it is limited by how many bytes it is allowed to leave unacknowledged while it waits one round trip
+paint S gold
+then move x 29.6,6
+fill T 40/80
+set T "40 ms"
+expect 1 x gold
+
+> The green dot comes back after 80 ms. Only now may the next box go.
+quote window = 64 KB, RTT = 80 ms
+move x 31,15.4
+then show k
+then move k 4.6,10.6
+fill T 80/80
+set T "80 ms"
+then hide k+x
+paint S blue
+show y from S
+expect 1 y gold
+
+> 64 KB in each 80 ms is 6.6 Mbps, even if the line could carry far more.
+quote 65,536 bytes / 0.080 s  =  819,200 B/s  =  0.82 MB/s  =  6.6 Mbps
+move k 29,10.6
+fill T 0
+set T "0 ms"
+paint S gold
+then move y 29.6,6
+fill T 40/80
+set T "40 ms"
+then move y 31,15.4
+then show k
+then move k 4.6,10.6
+fill T 80/80
+set T "80 ms"
+then hide k+y
+paint S blue
+set r1 "window 64 KB: 6.6 Mbps"
+
+> With a 4 MB window, 64 boxes go before the first answer: 419 Mbps.
+quote 4,194,304 bytes / 0.080 s  =  52.4 MB/s  =  419 Mbps
+hide e1
+move k 29,10.6
+fill T 0
+set T "0 ms"
+set wt "window: 4 MB"
+set et "room for 4 MB"
+show e4
+then show m1 from S
+then move m1 18.5,6
+fill T 20/80
+set T "20 ms"
+then show m2 from S
+then move m1 28,6
+move m2 18.5,6
+fill T 40/80
+set T "40 ms"
+then show m3 from S
+move m1 28.3,14.7
+then show k
+then move m2 28,6
+move m3 18.5,6
+move k 16.8,10.6
+fill T 60/80
+set T "60 ms"
+then show m4 from S
+move m2 33.1,14.7
+then paint S gold
+then move m3 28,6
+move m4 18.5,6
+move k 4.6,10.6
+fill T 80/80
+set T "80 ms"
+then hide k
+paint S blue
+set r2 "window 4 MB: 419 Mbps"
+expect 64 m1+m2+m3+m4 gold
+
+> The receiver reads too slowly, and its room gets full. It says: window 0. Stop.
+quote Receiver buffer is full. Sender freezes and sends periodic 1-byte probes
+hide T
+move m3 28.3,19.5
+then move m4 28,6
+then move m4 33.1,19.5
+then show w0
+then move w0 8,10.6
+then hide w0
+paint S gold
+set wt "window: 0"
+expect 64 m1+m2+m3+m4 gold
+
+> The sender asks now and then. When there is room again, it sends again.
+quote to learn when it reopens
+show q
+then move q 29,10.6
+then hide q
+hide m1+m2
+then hide m3+m4
+then show w4
+then move w4 8.6,10.6
+then hide w4
+paint S blue
+set wt "window: 4 MB"
+then show n1 from S
+then move n1 18.5,6
+then show n2 from S
+then move n1 28,6
+move n2 18.5,6
+expect 32 n1+n2 gold

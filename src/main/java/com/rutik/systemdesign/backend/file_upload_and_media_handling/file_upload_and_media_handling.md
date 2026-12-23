@@ -215,7 +215,7 @@ flowchart LR
     class publish warn
 ```
 
-The fan-out steps are independent jobs with their own retries. A 360p rendition can publish first, so the video becomes playable at low quality while 1080p is still encoding. The architecture-level treatment of this DAG, with cost and capacity numbers, is in [Large Blobs & Media Pipelines](../../hld/large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md).
+The fan-out steps are independent jobs with their own retries. This graph publishes once, when all sizes are packaged. To make the video playable earlier, package and publish the 360p rendition first and add the other sizes to the manifest when they are ready. The architecture-level treatment of this DAG, with cost and capacity numbers, is in [Large Blobs & Media Pipelines](../../hld/large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md).
 
 ---
 
@@ -230,14 +230,14 @@ POST /v1/uploads
 Content-Type: application/json
 Idempotency-Key: 6f1c2a3e-1d1e-4c55-9d2c-0b6c1a7f1e10
 
-{ "filename": "IMG_2041.HEIC", "size": 4194304,
-  "declaredType": "image/heic", "sha256": "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=" }
+{ "filename": "IMG_2041.jpg", "size": 4194304,
+  "declaredType": "image/jpeg", "sha256": "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=" }
 
 HTTP/1.1 201 Created
 Location: /v1/uploads/upl_01JDX4
 { "id": "upl_01JDX4", "state": "INITIATED",
   "method": "PUT", "url": "https://uploads-quarantine.s3.amazonaws.com/q/...&X-Amz-Expires=900",
-  "headers": { "Content-Type": "image/heic",
+  "headers": { "Content-Type": "image/jpeg",
                "x-amz-checksum-sha256": "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=" },
   "expiresAt": "2026-11-25T14:15:00Z" }
 ```
@@ -263,7 +263,7 @@ CREATE TABLE uploads (
                     'READY','REJECTED','EXPIRED','FAILED')),
   reject_reason   text,
   lease_until     timestamptz,
-  expires_at      timestamptz NOT NULL,      -- grant expiry; sweeper key
+  expires_at      timestamptz NOT NULL,      -- expiry of the last grant; sweeper key
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX uploads_sweep ON uploads (state, expires_at) WHERE state IN ('INITIATED','UPLOADING');
@@ -379,6 +379,8 @@ public void complete(UploadRow row, java.util.List<CompletedPart> clientParts) {
     jobs.enqueue("verify-upload", row.id());                // idempotency key = upload id
 }
 ```
+
+For a multipart upload S3 checks the CRC32C of each part, not the client's `sha256`. The verify worker computes SHA-256 while it reads the object and rejects a mismatch. Each new batch of part URLs moves `expires_at` to the expiry of that batch, so the sweeper does not end an upload that still runs.
 
 Part-size arithmetic matters at the edges. With the 5 MiB minimum and 10,000 parts, 5 MiB parts cap an object at about 48.8 GiB. A client that hard-codes 5 MiB parts fails on a 60 GB file at part 10,001. Compute the part size from the declared size, as above, and prefer 64 to 128 MiB parts for throughput on good links.
 
@@ -526,7 +528,7 @@ ClamAV's daemon (`clamd`) scans a stream sent over a socket with the `INSTREAM` 
 | `MaxFiles` | 10000 | Archive members scanned |
 | `AlertExceedsMax` | no | When `yes`, an over-limit file is flagged `Heuristics.Limits.Exceeded` |
 
-The trap is the default `AlertExceedsMax no`: a 150 MB file is silently **not scanned** and nothing is flagged. Set `AlertExceedsMax yes` and treat that verdict as "unscanned, do not promote", or route large files to a different policy (block, accept only from trusted tenants, or scan with a commercial engine).
+The trap is the default `AlertExceedsMax no`: when clamd reads the file from disk (`SCAN`), or when `StreamMaxLength` was raised, a 150 MB file is silently **not scanned** and nothing is flagged. Set `AlertExceedsMax yes` and treat that verdict as "unscanned, do not promote", or route large files to a different policy (block, accept only from trusted tenants, or scan with a commercial engine).
 
 ```java
 import java.io.*;
@@ -568,7 +570,7 @@ UPDATE uploads SET state = 'SCANNING', lease_until = now() + interval '10 minute
  WHERE id = :id AND state = 'UPLOADED';
 ```
 
-A worker that dies leaves a `SCANNING` row with an expired lease; a sweeper resets it to `UPLOADED` after the lease passes. Combine this with the inbox and DLQ patterns in [Messaging Patterns](../messaging_patterns/messaging_patterns.md), and keep media work on a separate queue from user-facing jobs so a burst of 4K video uploads cannot delay password-reset emails.
+A worker that dies leaves a `SCANNING` or `PROCESSING` row with an expired lease; a sweeper resets it to `UPLOADED` after the lease passes. Combine this with the inbox and DLQ patterns in [Messaging Patterns](../messaging_patterns/messaging_patterns.md), and keep media work on a separate queue from user-facing jobs so a burst of 4K video uploads cannot delay password-reset emails.
 
 Quotas have several numbers, and production systems need all of them:
 
@@ -724,7 +726,7 @@ response.setHeader("Content-Disposition",
 // and this handler is deployed only on the usercontent domain
 ```
 
-**The 150 MB file that was "scanned clean".** The pipeline marked anything ClamAV did not flag as clean. With the default `MaxFileSize` of 100M and `AlertExceedsMax no`, every file over 100 MB passed without being scanned. Fix: set `AlertExceedsMax yes`, treat `Heuristics.Limits.Exceeded` as unscanned, and add a test that uploads a 101 MB file with the EICAR test string past the 100 MB mark.
+**The 150 MB file that was "scanned clean".** The pipeline marked anything ClamAV did not flag as clean. clamd read the files from a shared disk with `SCAN`, so `StreamMaxLength` did not apply. With the default `MaxFileSize` of 100M and `AlertExceedsMax no`, every file over 100 MB passed without being scanned. Fix: set `AlertExceedsMax yes`, treat `Heuristics.Limits.Exceeded` as unscanned, and add a test that uploads a 101 MB file with the EICAR test string past the 100 MB mark.
 
 **Invisible storage bill from abandoned multipart uploads.** A mobile app started a multipart upload for every video draft. Users abandoned 30% of drafts. Parts were never completed or aborted, did not appear in normal object listings, and accumulated for 14 months before a cost review found them. Fix: an `AbortIncompleteMultipartUpload` lifecycle rule on day one, plus a dashboard on incomplete-upload bytes.
 
@@ -783,7 +785,7 @@ A client can upload an HTML page named `cat.jpg` with `Content-Type: image/jpeg`
 **Q: Your ClamAV pipeline reports every file as clean. Why might large files be unscanned?**
 **Short:** With default limits, clamd skips files over MaxFileSize (100M) and, with AlertExceedsMax off, flags nothing instead of reporting an error.
 
-`clamd.conf` defaults include `MaxFileSize 100M`, `MaxScanSize 400M` and `StreamMaxLength 100M`, and ClamAV cannot scan files over 2 GB at all. Unless `AlertExceedsMax yes` is set, an over-limit file is simply not flagged, so a pipeline that treats "no virus found" as clean promotes unscanned files. Enable the alert, treat `Heuristics.Limits.Exceeded` as unscanned, and give large files a separate policy.
+`clamd.conf` defaults include `MaxFileSize 100M`, `MaxScanSize 400M` and `StreamMaxLength 100M`, and ClamAV cannot scan files over 2 GB at all. Unless `AlertExceedsMax yes` is set, an over-limit file is simply not flagged, so a pipeline that treats "no virus found" as clean promotes unscanned files. `INSTREAM` over `StreamMaxLength` returns an error instead, which the client must not read as clean. Enable the alert, treat `Heuristics.Limits.Exceeded` as unscanned, and give large files a separate policy.
 
 **Q: How do you make a presigned upload URL safe to hand to a browser?**
 **Short:** Scope it to one server-chosen key, method, size and checksum, keep the TTL to minutes, and upload into a private quarantine location.
@@ -926,9 +928,10 @@ void verify(String uploadId) throws Exception {
     try (var in = Files.newInputStream(tmp)) {
         if (!clamdScan(in, "clamd").equals("CLEAN")) { uploads.reject(uploadId, "scan"); return; }
     }
+    uploads.transition(uploadId, "SCANNING", "PROCESSING");
     var renditions = vips.reencodeToWebp(tmp, List.of(1600, 800, 320));    // strips EXIF, destroys polyglots
     storage.putAll("photos-serving", renditions);                           // served only from the usercontent CDN host
-    uploads.transition(uploadId, "SCANNING", "READY");
+    uploads.transition(uploadId, "PROCESSING", "READY");
 }
 ```
 

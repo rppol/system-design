@@ -1166,7 +1166,7 @@ guard parenting if the structure is user-editable.
 **Lang:** *
 **Roles:** apis-frameworks/data-formats-and-api-contracts @1, data-movement/event-streaming-and-processing @2
 
-The producer's serializer registers the schema once and prepends its numeric id to every message instead of the schema itself, so consumers fetch the schema by id and cache it while the bytes on the wire stay small. Registration is checked against a compatibility mode per subject — backward compatibility by default, meaning a new schema must still be able to read data written by the previous one — which turns a removed required field from a 3am consumer crash into a failed produce at deploy time.
+The producer's serializer registers the schema once and prepends its numeric id to every message instead of the schema itself, so consumers fetch the schema by id and cache it while the bytes on the wire stay small. Registration is checked against a compatibility mode per subject — backward compatibility by default, meaning a new schema must still be able to read data written by the previous one — which turns a new field without a default from a 3am consumer crash into a failed produce at deploy time.
 
 Use it as soon as more than one team reads a topic: it is the enforcement point for the event contract, and it covers Avro, Protobuf and JSON Schema alike.
 

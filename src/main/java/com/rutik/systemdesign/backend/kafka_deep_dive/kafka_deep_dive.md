@@ -126,6 +126,8 @@ this area.
 Properties props = new Properties();
 props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, "broker:9092");
 props.put(ConsumerConfig.GROUP_ID_CONFIG, "invoice-renderers");   // a SHARE group id
+// the default is "implicit", and then acknowledge() throws IllegalStateException
+props.put(ConsumerConfig.SHARE_ACKNOWLEDGEMENT_MODE_CONFIG, "explicit");
 props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
 props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
 
@@ -372,6 +374,8 @@ sequenceDiagram
 
 The producer wraps writes to multiple partitions in one transaction; the coordinator commits atomically by writing a COMMITTED marker to every affected partition, so read_committed consumers only ever see fully committed data, never a partial or aborted write.
 
+<!-- clip result-and-bookmark-in-one-commit -->
+
 ### Delivery Semantics: Commit Ordering and Failure Modes
 
 ```mermaid
@@ -565,8 +569,7 @@ try {
         // });
     }
 } finally {
-    // commitSync on close to flush final offsets before leaving group
-    consumer.commitSync();
+    // No commit here: after an exception it would skip records that are not done
     consumer.close();
 }
 ```
@@ -673,7 +676,7 @@ kafka-consumer-groups.sh \
 
 **Robinhood — Exactly-Once Financial Events**: Robinhood has described writing stock purchase events to Kafka and Postgres, with downstream services consuming them via Kafka Streams under exactly-once semantics, and a sub-one-second trade confirmation SLA across 5-10 Kafka hops depending on product type. Source discipline matters here: those numbers come from third-party write-ups of Robinhood conference talks (Kafka Summit 2019 and Kafka Summit Americas 2021), not from a Robinhood engineering-blog post you can cite, so quote the architecture confidently and the figures with that caveat attached. Note the precise guarantee: the idempotent producer dedupes *retries* within a session, and transactions make a multi-partition write plus its consumer offsets atomic — neither makes an external side effect exactly-once.
 
-**Confluent Schema Registry in Production** *(illustrative composite, not a published incident)*: a breaking schema change (removing a required field from an Avro schema) takes down a downstream consumer service during trading hours. The recovery pattern is to enable BACKWARD compatibility enforcement in Schema Registry and have CI reject non-compatible schema PRs before they reach production.
+**Confluent Schema Registry in Production** *(illustrative composite, not a published incident)*: a breaking schema change (removing a required field from an Avro schema) takes down a downstream consumer service during trading hours. The recovery pattern is to enable FULL compatibility enforcement in Schema Registry (BACKWARD, the default, allows a removed field) and have CI reject non-compatible schema PRs before they reach production.
 
 ---
 
@@ -779,14 +782,16 @@ The sizing rule is a ceiling function, and rounding it the wrong way is the diff
 
 Note the asymmetry that makes this a genuine design decision: **consumers can be scaled up and down freely, partitions effectively only go up.** Increasing partitions later rehashes keys to different partitions, which breaks per-key ordering and forces repartitioning of any Kafka Streams state store keyed on those records. That is why the 2x-to-5x headroom multiplier exists — you are buying the option to scale consumers later without a migration.
 
+<!-- clip more-lines-split-one-customer -->
+
 **Pitfall 2 — Auto-commit with processing errors causing data loss.**
-A team used `enable.auto.commit=true` (the default). When a consumer processed 500 records and one threw a NullPointerException, the exception was caught and logged, but the auto-commit timer had already committed the offset. The failed record was silently lost. Fix: always disable auto-commit in business event consumers. Use `commitSync()` only after all records in the batch are confirmed processed.
+A team used `enable.auto.commit=true` (the default). When a consumer processed 500 records and one threw a NullPointerException, the exception was caught and logged, but the loop went on, so a later `poll()` auto-committed the offset of the whole batch. The failed record was silently lost. Fix: disable auto-commit in business event consumers, send a record that fails to the dead letter topic, and call `commitSync()` only after each record of the batch is processed or stored there.
 
 **Pitfall 3 — max.poll.interval.ms exceeded causing rebalances.**
 A consumer batch included a record that triggered a slow external HTTP call (5 seconds per record). With 500 records per poll, one poll took 2500 seconds. The default `max.poll.interval.ms=300000` (5 minutes) was exceeded. The consumer's own heartbeat thread then left the group, the coordinator triggered a rebalance, reassigned the partition to another instance, which re-processed the same records. Fix: reduce `max.poll.records` to a size that can be processed within `max.poll.interval.ms`. For slow processing, use asynchronous processing with manual flow control, or increase the interval.
 
 **Pitfall 4 — Using string keys with high cardinality causing partition skew.**
-A team used the full UUID of the user as the partition key. With 12 partitions and 10,000 active users, the hash distribution should be even. However, 90% of their traffic came from 50 enterprise accounts. All enterprise account events hashed to 3 partitions, creating a severe skew. Fix: choose partition keys that distribute load evenly — consider composite keys or a tier-based routing key rather than raw entity IDs for power-law distributed workloads.
+A team used the full UUID of the user as the partition key. With 12 partitions and 10,000 active users, the hash distribution should be even. However, 90% of their traffic came from 3 of these users, all enterprise accounts. Each user ID hashes to one partition, so at most 3 of the 12 partitions took nearly all events. Fix: choose partition keys that distribute load evenly — consider composite keys or a tier-based routing key rather than raw entity IDs for power-law distributed workloads.
 
 **Pitfall 5 — Schema evolution without compatibility check breaking consumers.**
 A producer team changed an Avro field type from `string` to `long` (the field held a numeric ID). They registered the new schema without checking compatibility. Every consumer service was on a fixed schema version and began throwing `SerializationException` (wrapping an Avro `AvroTypeException: Found long, expecting string`) immediately. The incident lasted 47 minutes. Fix: enforce Schema Registry compatibility mode (BACKWARD or FULL) and add schema compatibility verification as a mandatory CI check before any schema change is merged.
@@ -795,7 +800,7 @@ A producer team changed an Avro field type from `string` to `long` (the field he
 A team set `acks=all` believing they had full durability. However, `min.insync.replicas` defaulted to 1. With a 3-broker cluster, `acks=all` waits for every replica that is in the ISR at that moment, and `min.insync.replicas=1` lets the ISR shrink to the leader alone without rejecting writes. During a slow-follower episode both followers dropped out of the ISR, so `acks=all` behaved exactly like `acks=1`. When the leader then failed, the writes it alone held were lost. Fix: set `min.insync.replicas=2` for a 3-replica topic. This ensures data is on at least 2 brokers before the producer receives an acknowledgement.
 
 **Pitfall 7 — Ignoring consumer lag until it cascades.**
-A streaming pipeline had consistent 0-lag during normal operations. During a Black Friday traffic spike, producers sent 10x normal volume. Consumers could not keep up and lag grew to 50 million records over 6 hours. Downstream systems dependent on near-real-time data (inventory, pricing) were serving 6-hour-old state. Fix: set lag-based autoscaling (HPA on consumer group lag in Kubernetes via KEDA) with alerting thresholds at 10k records lag. Treat consumer lag as a primary SLA metric, not an afterthought.
+A streaming pipeline had consistent 0-lag during normal operations. During a Black Friday traffic spike, producers sent 10x normal volume. Consumers could not keep up and lag grew to 50 million records over 6 hours. Downstream systems dependent on near-real-time data (inventory, pricing) were serving state that was about 40 minutes old. Fix: set lag-based autoscaling (HPA on consumer group lag in Kubernetes via KEDA) with alerting thresholds at 10k records lag. Treat consumer lag as a primary SLA metric, not an afterthought.
 
 **Read it like this.** "Lag is a bathtub. It fills at whatever rate production exceeds consumption, and it drains at whatever rate consumption exceeds production — and a tub that took six hours to fill does not empty the moment you turn the tap down."
 
@@ -1028,7 +1033,8 @@ sequenceDiagram
     R->>R: process risk
     R->>K: produce to orders.approved
     R->>K: sendOffsetsToTransaction
-    R->>A: commitTx, write audit<br/>(idempotent upsert)
+    R->>A: write audit<br/>(idempotent upsert)
+    R->>K: commitTx
     deactivate R
 ```
 
@@ -1055,21 +1061,31 @@ while (running) {
 
     producer.beginTransaction();
     try {
+        List<AuditRow> audits = new ArrayList<>();
         for (ConsumerRecord<String, TradeOrder> record : records) {
             RiskDecision decision = riskEngine.evaluate(record.value());
             ProducerRecord<String, RiskDecision> result =
                 new ProducerRecord<>("orders.approved", record.key(), decision);
             producer.send(result);
+            audits.add(new AuditRow(record.topic(), record.partition(), record.offset(), decision));
         }
         // Atomically commit offsets AND produced records
         producer.sendOffsetsToTransaction(
             getOffsets(records),
             consumer.groupMetadata()
         );
+        // Idempotent upsert, before the commit: a crash here replays the batch.
+        auditDb.upsertAll(audits);
         producer.commitTransaction();
     } catch (Exception e) {
         producer.abortTransaction();
-        // records will be reprocessed from last committed offset
+        // The next poll() goes on after this batch, so step back or the batch is lost.
+        Map<TopicPartition, OffsetAndMetadata> committed =
+            consumer.committed(consumer.assignment());
+        committed.forEach((tp, saved) -> {
+            if (saved != null) consumer.seek(tp, saved.offset());
+            else consumer.seekToBeginning(List.of(tp));
+        });
     }
 }
 ```
@@ -1077,10 +1093,10 @@ while (running) {
 **Schema Evolution**:
 - `TradeOrder` Avro schema registered with `FULL_TRANSITIVE` compatibility.
 - When the team needed to add a `regulatoryRegion` field (initially absent), they added it with a default value of `"UNKNOWN"`. All existing messages deserialized correctly with the default. All new messages carried the field explicitly.
-- Schema Registry CI check: any PR touching `.avsc` files triggers a `GET /compatibility/subjects/{subject}/versions/latest` check against the registry staging environment. Non-compatible schemas fail the build.
+- Schema Registry CI check: any PR touching `.avsc` files triggers a `POST /compatibility/subjects/{subject}/versions/latest` check against the registry staging environment. Non-compatible schemas fail the build.
 
 **Outcomes** *(illustrative figures for this constructed scenario — not measured public data)*:
-- No duplicate trade executions attributable to producer retries or consumer restarts, because every write is inside a transaction and the audit path is an idempotent upsert.
+- No duplicate trade executions attributable to producer retries or consumer restarts, because every Kafka write is inside a transaction and the audit path is an idempotent upsert.
 - Consumer lag monitored via KEDA: at peak trading hours (market open), consumer pods autoscale from 4 to 16 based on a lag threshold of 5,000 records.
 - Rebalancing during rolling deployments: switching from the default eager `RangeAssignor` to `CooperativeStickyAssignor` shrinks partition unavailability from a whole-group pause to only the partitions actually moving. On Kafka 4.0+, `group.protocol=consumer` removes the client-side assignment round entirely.
 

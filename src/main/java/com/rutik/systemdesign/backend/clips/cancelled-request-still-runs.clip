@@ -1,0 +1,183 @@
+# HTTP/2 Rapid Reset: why the request limit never stops the attacker
+writer backend-04
+page backend/http_protocols/http_protocols.md
+stage 3 29 10
+A detective 0.7833,8.1 red h=32 "attacker" ""
+U user 0.7833,19.5 green hidden h=32 "other user" ""
+C cells 2.1,6.5 blue "_" side=84 tall=34 "limit: 100 open"
+X cells 2.975,6.5 purple hidden "_" side=108 tall=34 "Netty: 200 in 30 s"
+r value 1.4667,4.1 orange hidden "50"
+q value 1.4667,4.1 red hidden "cancel"
+R cells 2.5417,17.5 grey "_ _ _ _ _|_ _ _ _ _" side=32 tall=32
+rl text 2.5417,22.5 "all workers of the server"
+u cells 1.2667,17.5 green hidden "ask" side=28 tall=28
+n text 2,27.7 "one orange box: 50 jobs that run"
+n2 text 2,25.5 ""
+set C[0] "0 open"
+j0 cells 1.9417,15.7 orange hidden "50" side=28 tall=28
+j1 cells 2.2417,15.7 orange hidden "50" side=28 tall=28
+j2 cells 2.5417,15.7 orange hidden "50" side=28 tall=28
+j3 cells 2.8417,15.7 orange hidden "50" side=28 tall=28
+j4 cells 3.1417,15.7 orange hidden "50" side=28 tall=28
+j5 cells 1.9417,19.3 orange hidden "50" side=28 tall=28
+j6 cells 2.2417,19.3 orange hidden "50" side=28 tall=28
+j7 cells 2.5417,19.3 orange hidden "50" side=28 tall=28
+j8 cells 2.8417,19.3 orange hidden "50" side=28 tall=28
+j9 cells 3.1417,19.3 orange hidden "50" side=28 tall=28
+link A C plain
+math 10 * 50 = 500
+math 3 * 50 = 150
+example 50 requests are drawn in groups of 50, and the server has 500 workers in this drawing
+
+> 50 requests come on one line. The server counts 50 as open and starts 50 jobs.
+quote HTTP/2 Control-Frame Abuse: Rapid Reset
+quote protocol view (what MAX_CONCURRENT_STREAMS=100 sees)
+quote open streams | 0 0 0 0 0 0 0 0 every stream reset within microseconds
+quote It counts streams that are open in the protocol state machine
+show r from A
+then hide r
+set C[0] "50 open"
+then show j0 from C
+expect 1 j0 orange
+
+> The attacker cancels them at once. Now 0 are open, but the 50 jobs still run.
+quote a stream leaves that count the moment it is reset
+quote while the request it carried may already be parsed, dispatched, and running
+show q from A
+then hide q
+set C[0] "0 open"
+expect 1 j0 orange
+
+> So the limit of 100 never stops the attacker, who asks and cancels all the time.
+quote Each reset frees a stream slot at once, so the stream limit never trips
+show r from A
+then hide r
+set C[0] "50 open"
+then show j1 from C
+show q from A
+then hide q
+set C[0] "0 open"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j2 from C
+show q from A
+then hide q
+set C[0] "0 open"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j3 from C
+show q from A
+then hide q
+set C[0] "0 open"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j4 from C
+show q from A
+then hide q
+set C[0] "0 open"
+expect 5 j0+j1+j2+j3+j4 orange
+
+> 10,000 requests a second, 50 ms for each job: 500 jobs run, and 0 are open.
+quote = 10,000 req/s per connection x 0.050 s
+quote = 500 handlers from ONE connection
+math 0.050 * 1000 = 50
+show r from A
+then hide r
+set C[0] "50 open"
+then show j5 from C
+show q from A
+then hide q
+set C[0] "0 open"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j6 from C
+show q from A
+then hide q
+set C[0] "0 open"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j7 from C
+show q from A
+then hide q
+set C[0] "0 open"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j8 from C
+show q from A
+then hide q
+set C[0] "0 open"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j9 from C
+show q from A
+then hide q
+set C[0] "0 open"
+expect 10 j0+j1+j2+j3+j4+j5+j6+j7+j8+j9 orange
+
+> Another user asks for something. No worker is free, so this user must wait.
+quote the attack lives in the work the reset does not cancel
+show U
+then show u from U
+then move u 1.63,17.5
+then
+set n2 "no place for the other user"
+
+> Start again. One fix: count cancels. Netty cuts the line at 200 in 30 seconds.
+quote count resets in both directions per connection
+quote servers default to 200 of each per 30 seconds
+hide u+j0+j1+j2+j3+j4+j5+j6+j7+j8+j9
+set n2 ""
+set C[0] "0 open"
+move u 1.2667,17.5
+show X
+set X[0] "0 cancels"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j0 from C
+show q from A
+then hide q
+set C[0] "0 open"
+set X[0] "50 cancels"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j1 from C
+show q from A
+then hide q
+set C[0] "0 open"
+set X[0] "100 cancels"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j2 from C
+show q from A
+then hide q
+set C[0] "0 open"
+set X[0] "150 cancels"
+then show r from A
+then hide r
+set C[0] "50 open"
+then show j3 from C
+show q from A
+then hide q
+set C[0] "0 open"
+set X[0] "200 cancels"
+then unlink A C
+paint X[0] red
+set n2 "the line of the attacker is cut"
+expect 4 j0+j1+j2+j3 orange
+
+> The attacker is out, with only 200 jobs. The other user finds a free worker.
+quote then close the connection, since rejecting single requests leaves the attacker's connection open
+dim A
+then show u from U
+then move u 1.9417,19.3
+expect 4 j0+j1+j2+j3 orange

@@ -243,8 +243,8 @@ What this means for a backend team:
   1 us    |########                 syscall (2x), context switch, minor fault
  10 us    |################         contended lock wakeup, device write cache
 100 us    |################################          local NVMe read, fsync(PLP)
-  1 ms    |##################################        same-AZ RTT, EBS read/fsync
- 10 ms    |####################################      cross-AZ (low end), disk seek
+  1 ms    |##################################        cross-AZ RTT, EBS read/fsync
+ 10 ms    |####################################      disk seek
 100 ms    |######################################    cross-region RTT, S3 GET
 
            ^                                    ^
@@ -309,6 +309,8 @@ sequenceDiagram
 ```
 
 *Neither side is malfunctioning. Nagle correctly refuses to send a second small segment while one is unacknowledged, and delayed ACK correctly waits up to 40 ms to piggyback the ACK on a response the server cannot produce because it is still waiting for the body. The result is a hard 40 ms floor on any write-write-read exchange, and it appears in a latency histogram as a spike at exactly 40 ms with nothing on either side of it.*
+
+<!-- clip two-waits-make-forty-ms -->
 
 ### 5.4 CFS Throttling — Identical CPU Consumption, One Pod Stalls
 
@@ -491,12 +493,14 @@ posix_fadvise(fd, 0, 0, POSIX_FADV_RANDOM);      /* disable readahead: it is pur
 posix_fadvise(fd, off, len, POSIX_FADV_DONTNEED);/* drop these pages: the right call
                                                     after streaming a huge file you
                                                     will never re-read, so it does not
-                                                    evict your hot working set */
+                                                    evict your working set */
 madvise(addr, len, MADV_SEQUENTIAL);
 madvise(addr, len, MADV_DONTNEED);
 ```
 
-`POSIX_FADV_DONTNEED` after a backup or a bulk export is the highest-value one-liner in this list: without it, a nightly 200 GiB dump evicts the entire hot working set and your p99 is bad for an hour every morning for reasons no application metric explains.
+`POSIX_FADV_DONTNEED` after a backup or a bulk export is the highest-value one-liner in this list: without it, a nightly 200 GiB dump evicts much of the working set (Linux protects only the pages that it saw read at least two times) and your p99 is bad for an hour every morning for reasons no application metric explains.
+
+<!-- clip night-copy-pushes-the-hot-pages-out -->
 
 ### 6.5 Dirty-Page Writeback Stalls
 
@@ -504,12 +508,12 @@ Dirty pages accumulate until the kernel decides to write them back. Two threshol
 
 ```bash
 sysctl vm.dirty_background_ratio   # 10  -> background writeback starts at 10% of memory
-sysctl vm.dirty_ratio              # 20  -> WRITERS ARE BLOCKED at 20%
+sysctl vm.dirty_ratio              # 20  -> writers are paused from 15% (the middle), and never pass 20%
 sysctl vm.dirty_expire_centisecs   # 3000 -> a page is "old" after 30 s
 sysctl vm.dirty_writeback_centisecs # 500 -> the flusher wakes every 5 s
 ```
 
-Crossing `dirty_ratio` does not queue anything — it makes the *writing process itself* do the writeback synchronously, inside `balance_dirty_pages()`. On a big host that is a multi-second stall inside a `write()` call that normally returns in a microsecond:
+The flusher threads do the writing. Past the middle between the two limits, the kernel puts each *writing process* to sleep inside `write()`, in `balance_dirty_pages()`, for up to 200 ms per batch of pages. So a `write()` that normally returns in a microsecond runs at the speed of the disk:
 
 ```
   Host with 256 GiB RAM, backing store sustaining 500 MB/s:
@@ -517,9 +521,9 @@ Crossing `dirty_ratio` does not queue anything — it makes the *writing process
     dirty_ratio 20%  ->  up to 51.2 GiB of dirty pages allowed
     flushing 51.2 GiB at 500 MB/s = 102 SECONDS
 
-  A single write() that happens to cross the threshold blocks the caller
-  until enough of that backlog drains. In a request thread, that is a
-  102-second p100 and a cascade of timeouts behind it.
+  No single write() waits 102 seconds. But as long as the bulk writer keeps
+  the backlog high, every other writer on the host is paused again and
+  again. In a request thread, a few pauses of 200 ms are a timeout.
 ```
 
 **The fix is to express the limits in bytes, not percentages**, so they stop scaling with RAM:
@@ -601,6 +605,8 @@ cat /sys/fs/cgroup/cpu.max
 ```
 
 The critical property: **quota is consumed by all runnable threads in parallel.** With T threads all running, quota burns at T core-microseconds per wall-microsecond.
+
+<!-- clip quota-used-up-then-wait -->
 
 ```
   quota      = 400 ms of CPU per 100 ms period
@@ -702,7 +708,7 @@ cat /sys/kernel/mm/transparent_hugepage/defrag
 # always defer defer+madvise [madvise] never
 ```
 
-With `enabled=always`, a page fault that cannot immediately find a free 2 MiB block triggers **synchronous memory compaction** inside the faulting thread — hundreds of milliseconds of stall on a fragmented host, appearing in your latency histogram as an unexplained multi-hundred-millisecond spike. `khugepaged` adds background compaction stalls on top. And for `fork`-based persistence (Redis `BGSAVE`), copy-on-write granularity becomes 2 MiB: writing **one byte** copies 2 MiB, which both spikes latency and can multiply memory usage far past what was planned for.
+With `defrag=always`, a page fault that cannot immediately find a free 2 MiB block triggers **synchronous memory compaction** inside the faulting thread. The default, `defrag=madvise`, does this only for memory that asked for huge pages with `madvise(MADV_HUGEPAGE)`. The cost is hundreds of milliseconds of stall on a fragmented host, appearing in your latency histogram as an unexplained multi-hundred-millisecond spike. `khugepaged` adds background compaction stalls on top. And for `fork`-based persistence (Redis `BGSAVE`), copy-on-write granularity becomes 2 MiB: writing **one byte** copies 2 MiB, which both spikes latency and can multiply memory usage far past what was planned for.
 
 ```bash
 # What MongoDB, Redis, Oracle and Couchbase all document:
@@ -989,24 +995,27 @@ A payments service ran a `pg_dump` of a 180 GiB database to local disk at 02:00.
 Two mechanisms, both from §6.4 and §6.5, compounding:
 
 ```
-  1. Streaming 180 GiB through the page cache evicted the entire hot
-     working set. Every query that had been a 100 ns RAM hit became a
-     ~700 us EBS gp3 read. The 75-minute recovery was the cache
-     re-warming from live traffic, one page at a time.
+  1. Streaming 180 GiB through the page cache evicted much of the
+     working set: Linux keeps pages that were read two times on a
+     protected active list and drops the others first. Every query that
+     needed a dropped page went from a 100 ns RAM hit to a ~700 us EBS
+     gp3 read. The 75-minute recovery was the cache re-warming from live
+     traffic, one page at a time.
 
   2. Host had 256 GiB RAM, vm.dirty_ratio = 20 -> up to 51 GiB of dirty
-     pages allowed before balance_dirty_pages() forces the WRITER to do
-     synchronous writeback. Backing store sustained ~500 MB/s, so an
-     unlucky write() blocked for multiple seconds inside the syscall.
+     pages allowed. Past the middle of the two limits (15%),
+     balance_dirty_pages() pauses every WRITER for up to 200 ms at a
+     time, so the API's own write() calls ran at the speed of the disk.
 ```
 
-*Fix*, three lines and no application change:
+*Fix*, three steps and no application change:
 
 ```bash
-# 1. Do not let the dump poison the page cache: drop each chunk after writing it.
-pg_dump ... | dd of=/backup/dump.sql oflag=direct bs=1M
-# (or POSIX_FADV_DONTNEED over the output file after each flush; the `nocache`
-#  utility wraps this for arbitrary commands)
+# 1. Read from a replica on another host. pg_dump makes the server read the whole
+#    database through its page cache, and no flag on the output file changes that.
+#    oflag=direct keeps the output file out of the page cache too, and it needs
+#    iflag=fullblock, because dd turns O_DIRECT off at the first short read.
+pg_dump -h REPLICA_HOST ... | dd of=/backup/dump.sql iflag=fullblock oflag=direct bs=1M
 
 # 2. Cap the dirty backlog in BYTES so it stops scaling with RAM.
 sysctl -w vm.dirty_background_bytes=$((512 * 1024 * 1024))
@@ -1018,7 +1027,9 @@ systemd-run --scope -p IOWeight=10 -p CPUWeight=10 pg_dump ...
 
 **Morning p99 went from 600 ms to 44 ms, and the 75-minute recovery window disappeared entirely.** The backup got about 20% slower and nobody noticed, because nothing was waiting on it.
 
-**The generalizable rule**: any process that streams more data than you have RAM is a **page-cache eviction event** for everything else on the host, and the kernel has no idea your bulk job is less important than your request path. Say so explicitly — `O_DIRECT`, `POSIX_FADV_DONTNEED`, or an I/O cgroup weight.
+<!-- clip night-copy-pushes-the-hot-pages-out -->
+
+**The generalizable rule**: any process that streams more data than you have RAM is a **page-cache eviction event** for everything else on the host, and the kernel protects only the pages that it saw read at least two times. Say so explicitly — `O_DIRECT`, `POSIX_FADV_DONTNEED`, or an I/O cgroup weight.
 
 ---
 
@@ -1076,7 +1087,7 @@ A: Detection is one file: `/sys/fs/cgroup/cpu.stat` gives `nr_periods`, `nr_thro
 **Q: You benchmark a query and it takes 40ms the first time and 2ms every time after. What did you measure?**
 **Short:** The first run measured storage and every run after measured the page cache, so the fast number describes your RAM rather than your disk.
 
-A: Linux caches every file page read in free memory with no fixed size limit, and reads ahead on sequential access, so the second run of any I/O benchmark is served from RAM at roughly 100ns per access instead of 50-800us from the device. The ratio is routinely 10-20x, and a capacity plan built on the warm number is wrong by that factor — and fails precisely when the working set outgrows RAM, which is when traffic is highest. Fix the measurement: `sync && echo 3 > /proc/sys/vm/drop_caches` before each run for cold numbers, or open with `O_DIRECT` to bypass the cache entirely, and use `cachestat` or `vmtouch` to confirm what is actually resident. The corollary in production is that a benchmark showing a 99.99% cache hit ratio is not testing storage at all — and the inverse trap is a nightly bulk job streaming more data than you have RAM, which evicts the entire hot working set and degrades everything else for as long as the cache takes to re-warm.
+A: Linux caches every file page read in free memory with no fixed size limit, and reads ahead on sequential access, so the second run of any I/O benchmark is served from RAM at roughly 100ns per access instead of 50-800us from the device. The ratio is routinely 10-20x, and a capacity plan built on the warm number is wrong by that factor — and fails precisely when the working set outgrows RAM, which is when traffic is highest. Fix the measurement: `sync && echo 3 > /proc/sys/vm/drop_caches` before each run for cold numbers, or open with `O_DIRECT` to bypass the cache entirely, and use `cachestat` or `vmtouch` to confirm what is actually resident. The corollary in production is that a benchmark showing a 99.99% cache hit ratio is not testing storage at all — and the inverse trap is a nightly bulk job streaming more data than you have RAM, which evicts much of the working set and degrades everything else for as long as the cache takes to re-warm.
 
 **Q: Why is a database's commit latency a property of its storage rather than of the database?**
 **Short:** A durable commit requires an fsync, and no database configuration makes an fsync faster than the device beneath it.
@@ -1096,7 +1107,7 @@ A: `O_DIRECT` bypasses the page cache, so every read goes to the device and ever
 **Q: Why do database vendors tell you to disable transparent huge pages?**
 **Short:** The problem is the allocation path, not the pages: THP triggers synchronous memory compaction inside a faulting thread, stalling it for hundreds of milliseconds.
 
-A: THP maps 2MiB pages instead of 4KiB, which genuinely reduces TLB pressure. The damage is in how those pages are obtained. With `enabled=always`, a fault that cannot find a free 2MiB block triggers synchronous compaction in the faulting thread — hundreds of milliseconds of stall on a fragmented host, appearing as unexplained multi-hundred-millisecond spikes that no application metric attributes to anything. `khugepaged` adds background compaction stalls on top. There is a second, sharper mechanism for `fork`-based persistence: copy-on-write granularity becomes 2MiB, so Redis writing a single byte during a `BGSAVE` copies 2MiB, which spikes latency and can multiply memory far past what was planned. MongoDB, Redis, Oracle and Couchbase all document `never` for both `enabled` and `defrag`; `madvise` is the nuanced middle, giving huge pages only where the application explicitly asks.
+A: THP maps 2MiB pages instead of 4KiB, which genuinely reduces TLB pressure. The damage is in how those pages are obtained. With `defrag=always`, or in memory marked with `MADV_HUGEPAGE` under the default `defrag=madvise`, a fault that cannot find a free 2MiB block triggers synchronous compaction in the faulting thread: hundreds of milliseconds of stall on a fragmented host, appearing as unexplained multi-hundred-millisecond spikes that no application metric attributes to anything. `khugepaged` adds background compaction stalls on top. There is a second, sharper mechanism for `fork`-based persistence: copy-on-write granularity becomes 2MiB, so Redis writing a single byte during a `BGSAVE` copies 2MiB, which spikes latency and can multiply memory far past what was planned. MongoDB, Redis, Oracle and Couchbase all document `never` for both `enabled` and `defrag`; `madvise` is the nuanced middle, giving huge pages only where the application explicitly asks.
 
 **Q: What is the real cost of a context switch?**
 **Short:** The direct cost is 1-3 microseconds, but the cache and TLB refill afterwards is commonly one to two orders of magnitude larger and appears in no counter.
@@ -1119,9 +1130,9 @@ A: The bandwidth-delay product is what must be in flight to saturate a link: 10 
 A: TCP's handshake is one RTT and a full TLS 1.3 handshake is another, so time-to-first-byte on a new connection is 2 RTT before your request is even transmitted: about 0.8ms same-AZ, 3ms cross-AZ, and roughly 130ms cross-region — larger than most SLOs, spent doing nothing. Server-side crypto adds real CPU on top: roughly 50-100us for an ECDHE P-256 exchange and 0.5-1ms for an RSA-2048 signature, which is why a connection storm is a CPU event as well as a latency one. The fix is not to establish connections: pooling with generous keep-alive, HTTP/2 or HTTP/3 multiplexing over a single connection, and TLS session resumption. The trap is a pool whose idle timeout is *shorter than your call interval* — a 30-second idle eviction against a downstream called every 45 seconds means every single request pays the full setup cost, while looking in every metric exactly like a slow downstream. Check the pool's connection-creation rate: if it tracks the request rate, the pool is not pooling.
 
 **Q: A write() call that normally returns in a microsecond occasionally blocks for seconds. What is going on?**
-**Short:** Dirty pages crossed vm.dirty_ratio, so the kernel made the writing thread perform writeback synchronously inside balance_dirty_pages.
+**Short:** Too many dirty pages: the kernel puts each writer to sleep inside balance_dirty_pages(), up to 200 ms at a time, until the disk catches up.
 
-A: The kernel allows dirty pages to accumulate up to `vm.dirty_ratio`, defaulting to 20% of memory. Crossing that threshold does not queue work — it forces the *writing process itself* to do writeback synchronously, blocking inside the `write()` call until enough of the backlog drains. On a 256GiB host, 20% is up to 51GiB of dirty pages, and flushing that to a device sustaining 500MB/s is 102 seconds; even a fraction of that inside a request thread is a p100 catastrophe with a cascade of timeouts behind it. The defaults are percentages, so they get more dangerous as hosts get larger — which is exactly backwards. The fix is to express the limits in bytes so they stop scaling with RAM: set `vm.dirty_background_bytes` and `vm.dirty_bytes` to roughly what the device can flush in a couple of seconds, for example 512MiB and 1GiB. Watch `Dirty` and `Writeback` in `/proc/meminfo` to see the backlog live, and give bulk writers their own I/O cgroup weight so they cannot build the backlog that stalls the request path.
+A: The kernel allows dirty pages to accumulate up to `vm.dirty_ratio`, defaulting to 20% of memory. The flusher threads write them back, and past the middle between the background limit (10%) and this one the kernel puts each *writing process* to sleep inside its `write()` call, for up to 200ms per batch of pages, so that it writes no faster than the disk. On a 256GiB host, 20% is up to 51GiB of dirty pages, and flushing that to a device sustaining 500MB/s takes 102 seconds. For all that time every other writer on the host is paused again and again, and a few pauses inside one request thread are a timeout. The defaults are percentages, so they get more dangerous as hosts get larger — which is exactly backwards. The fix is to express the limits in bytes so they stop scaling with RAM: set `vm.dirty_background_bytes` and `vm.dirty_bytes` to roughly what the device can flush in a couple of seconds, for example 512MiB and 1GiB. Watch `Dirty` and `Writeback` in `/proc/meminfo` to see the backlog live, and give bulk writers their own I/O cgroup weight so they cannot build the backlog that stalls the request path.
 
 **Q: What is the difference between a major and a minor page fault, and why does the distinction matter for latency?**
 **Short:** A minor fault is satisfied from memory in a couple of microseconds while a major fault waits on storage, so they differ by roughly fifty times.
@@ -1167,7 +1178,7 @@ A: With `CONFIG_SCHED_CLASS_EXT`, a user-space loader attaches a BPF scheduler (
 
 **5. Size every thread pool from the cgroup, never from the node.** `-XX:ActiveProcessorCount`, `GOMAXPROCS`, explicit executor sizes. Runtimes have historically disagreed about cgroup detection, so set it explicitly rather than trusting the default (§6.7).
 
-**6. Never publish an I/O benchmark that did not drop caches or use `O_DIRECT`.** The warm number is 10-20x the cold one and describes your RAM. And give any bulk job that streams more than RAM an explicit `POSIX_FADV_DONTNEED`, `O_DIRECT`, or I/O cgroup weight, so it stops evicting the hot working set of everything else (§6.4, §10).
+**6. Never publish an I/O benchmark that did not drop caches or use `O_DIRECT`.** The warm number is 10-20x the cold one and describes your RAM. And give any bulk job that streams more than RAM an explicit `POSIX_FADV_DONTNEED`, `O_DIRECT`, or I/O cgroup weight, so it stops evicting the working set of everything else (§6.4, §10).
 
 **7. Express `vm.dirty_*` in bytes rather than percentages.** The percentage defaults get more dangerous as hosts get larger, which is backwards. Cap the backlog at what the device flushes in a couple of seconds (§6.5).
 
@@ -1203,11 +1214,11 @@ Four hypotheses, four teams, one shared mistake: nobody had divided a measured n
 |---|---|---|---|---|
 | Fetch 40,000 order rows | 3.1 s | ~2 s at this row count | 1.5x | Physics. Fine |
 | CSV encode + gzip | 2.4 s | ~2 s of CPU | 1.2x | Physics. Fine |
-| **Write 4,200 progress rows** | **51 s** | 4,200 x 1 ms fsync = 4.2 s | **12x** | **Queue** |
+| **Write 4,000 progress rows** | **51 s** | 4,000 x 1 ms fsync = 4 s | **13x** | **Queue** |
 | **Upload 180 MiB to S3** | **17 s** | 180 MiB at 100 MB/s = 1.8 s | **9.4x** | **Queue** |
 | Job bookkeeping | 0.4 s | - | - | Fine |
 
-Two legs at 12x and 9.4x. Both were queues, and each turned out to be two defects stacked.
+Two legs at 13x and 9.4x. Both were queues, and each turned out to be two defects stacked.
 
 **Defect 1 — one `fsync` per progress row, plus CFS throttling on top.**
 
@@ -1219,7 +1230,7 @@ fio --name=f --rw=write --bs=4k --size=64m --fdatasync=1 \
 # fsync p50: 980 us   p99: 2.1 ms      <- EBS gp3. This is the floor.
 ```
 
-4,200 sequential commits at ~1 ms is 4.2 seconds of irreducible `fsync`, and they were measuring 51. The extra 47 seconds was the second defect:
+4,000 sequential commits at ~1 ms is 4 seconds of irreducible `fsync`, and they were measuring 51. `fio` ran on an idle volume. At the peak, 900 exports an hour make 1,000 commits a second, and the WAL, heap and index writes behind them pass the 3,000 IOPS of a baseline gp3 volume. So each commit waited in the queue of the volume and took about 9 ms: 36 seconds. Throttling stretched that to 51:
 
 ```bash
 cat /sys/fs/cgroup/cpu.stat
@@ -1228,30 +1239,31 @@ cat /sys/fs/cgroup/cpu.stat
 # throttled_usec 2416000000
 ```
 
-The pod was limited to 2 cores. The JVM sized its ForkJoinPool, GC threads and the S3 SDK's transfer manager from the **node's 8 cores**, producing roughly 11 runnable threads during an upload. Eleven threads burn a 200 ms quota in about 18 ms of wall time, freezing the cgroup for the other 82 ms of every period.
+The pod was limited to 2 cores. The JVM sized its ForkJoinPool, GC threads and the S3 SDK's transfer manager from the **node's 8 cores**, producing roughly 11 runnable threads during an upload. Eleven threads burn a 200 ms quota in about 18 ms of wall time, freezing the cgroup for the other 82 ms of the period. With 37% of the periods frozen like this, 30% of the wall time is lost, and 36 s / 0.70 = 51 s.
 
 **Defect 2 — a nightly backup evicting the page cache, plus a dirty-page stall.**
 
 The 02:00-03:20 window matched a `pg_dump` of a 210 GiB database on the same node, streamed to local disk. Two mechanisms, both from §6.4 and §6.5:
 
 ```
-  1. Streaming 210 GiB through the page cache evicted Postgres's hot
-     working set. Every index probe that had been a ~100 ns RAM hit
-     became a ~700 us EBS read. That is the "Postgres is slow at night"
-     report, and pg_stat_statements could not see it because the
-     QUERIES were unchanged -- only the pages under them were.
+  1. Streaming 210 GiB through the page cache evicted much of
+     Postgres's working set. Every index probe that needed a dropped
+     page went from a ~100 ns RAM hit to a ~700 us EBS read. That is the
+     "Postgres is slow at night" report, and pg_stat_statements could
+     not see it because the QUERIES were unchanged -- only the pages
+     under them were.
 
   2. Host: 128 GiB RAM, vm.dirty_ratio = 20 -> up to 25.6 GiB of dirty
-     pages before balance_dirty_pages() makes the WRITER do synchronous
-     writeback. At ~450 MB/s that backlog is 57 seconds, and an unlucky
-     write() blocked inside the syscall for multiple seconds.
+     pages. At ~450 MB/s that backlog takes 57 seconds to drain, and
+     balance_dirty_pages() pauses every WRITER on the host, up to 200 ms
+     at a time, while it is high.
 ```
 
 **FIXED — four changes, none of them in the CSV writer**
 
 ```java
 // 1. Batch the progress writes: one fsync per 500 rows instead of per 10.
-//    4,200 commits -> 84 commits. 4.2 s of fsync -> 0.08 s.
+//    4,000 commits -> 80 commits. 4 s of fsync -> 0.08 s.
 @Transactional
 public void recordProgress(long jobId, List<ProgressRow> batch) {
     jdbc.batchUpdate("INSERT INTO export_progress (job_id, row_no, ts) VALUES (?,?,?)",
@@ -1277,9 +1289,10 @@ env:
 ```
 
 ```bash
-# 4. Stop the backup poisoning the page cache, and cap the dirty backlog in
-#    bytes so it no longer scales with the host's RAM.
-pg_dump ... | dd of=/backup/dump.sql oflag=direct bs=1M
+# 4. Dump from a replica on another node, because pg_dump makes the server read
+#    the whole database through its page cache. Keep the output file out of the
+#    cache too, and cap the dirty backlog in bytes so it no longer scales with RAM.
+pg_dump -h REPLICA_HOST ... | dd of=/backup/dump.sql iflag=fullblock oflag=direct bs=1M
 sysctl -w vm.dirty_background_bytes=$((512 * 1024 * 1024))
 sysctl -w vm.dirty_bytes=$((1024 * 1024 * 1024))
 systemd-run --scope -p IOWeight=10 -p CPUWeight=10 pg_dump ...

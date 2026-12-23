@@ -44,6 +44,8 @@ Spring Batch 6 (6.0 GA 2025-11-19, shipped by Spring Boot 4.x) is built on Sprin
 4. **Stateful readers/writers via `ExecutionContext`**: `ItemStream.update(ExecutionContext)` saves progress after each chunk; `open(ExecutionContext)` restores it on restart.
 5. **`@StepScope` is lazy**: beans annotated `@StepScope` are created per step execution. This enables late binding of `JobParameters` and `StepExecutionContext`, through `@JobParameter String fileName` (Batch 6.1) or the equivalent `#{jobParameters['fileName']}` SpEL.
 
+<!-- clip bookmark-saved-with-the-chunk -->
+
 ---
 
 ## 4. Types / Architectures / Strategies

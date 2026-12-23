@@ -1,0 +1,115 @@
+# Protobuf: how an old program steps over a field it does not know
+writer backend-04
+page backend/grpc_and_protobuf/grpc_and_protobuf.md
+stage 3 32 10
+p cells 1.5,5.3 blue hidden "0A 05 41 6C 69 63 65 10 1E" side=21 tall=26 "9 bytes in hex: 1E is 30"
+n cells 2.8542,5.3 purple hidden "1A 02 4E 59" side=21 tall=26 "4 more bytes"
+R mark p[0] gold hidden
+b1 text 0.6667,13.3 left "0A says"
+f1 value 1.75,13.3 gold hidden "field 1"
+k1 value 2.7333,13.3 gold hidden "next: a length"
+l1 value 1.75,13.3 gold hidden "5 bytes long"
+f2 value 1.75,13.3 gold hidden "field 2"
+k2 value 2.7333,13.3 gold hidden "next: a number"
+f3 value 1.75,13.3 gold hidden "field 3"
+k3 value 2.7333,13.3 gold hidden "next: a length"
+l3 value 1.75,13.3 gold hidden "2 bytes long"
+G cells 2,20.9 grey "_ _" side=150 tall=38 "what the old reader knows"
+g1 text 1.3583,24.5 "field 1: name"
+g2 text 2.6417,24.5 "field 2: age"
+v1 value 1.75,13.3 green hidden "Alice"
+v2 value 2.7333,13.3 green hidden "30"
+v3 value 2.8542,13.3 purple hidden "town: NY"
+e text 2,27.9 ""
+q text 2,30.5 "gold: read now, triangle: the old reader"
+example 1 2 3 4 59 the bytes 1A 02 4E 59 are field 3 with the text NY, chosen for this drawing
+math 3 * 8 + 2 = 26
+
+> A program packs the name Alice and the age 30 into 9 bytes, with no field names.
+quote Message: Person
+quote Full encoding: 0A 05 41 6C 69 63 65 10 1E (9 bytes)
+quote Field names are NOT in the wire format.
+set b1 ""
+show v1+v2
+then
+then move v1 p[4]
+move v2 p[8]
+then hide v1+v2
+show p
+expect 9 p blue
+
+> The reader takes the first byte. It says two things: field 1, a length is next.
+quote read back: 10 >> 3 = 1 (field), 10 & 7 = 2 (wire type)
+show R
+paint p[0] gold
+then show f1+k1 from p[0]
+set b1 "0A says"
+
+> The length is 5. So the reader takes the next 5 bytes: they are the name.
+quote Length: 5 (length of "Alice")
+hide f1+k1
+set b1 ""
+move v1 p[4]
+paint p[0] blue
+move R p[1]
+then paint p[1] gold
+then show l1 from p[1]
+set b1 "05 says"
+then move R p[2]
+paint p[1] blue
+then move R p[6]
+then paint p[2..6] gold
+then show v1
+then move v1 G[0]
+expect 5 p gold
+
+> The next byte says field 2, a number is next. The number is 30: the age.
+quote read back: 16 >> 3 = 2 (field), 16 & 7 = 0 (wire type)
+quote Value: 30 = 0x1E
+hide l1
+set b1 ""
+move v2 p[8]
+paint p[1..6] blue
+move R p[7]
+then paint p[7] gold
+then show f2+k2 from p[7]
+set b1 "10 says"
+then move R p[8]
+paint p[7] blue
+then paint p[8] gold
+then show v2
+then move v2 G[1]
+
+> A newer program adds a town as field 3. The old reader does not know field 3.
+quote so a receiver can skip fields it has never heard of and keep going
+hide f2+k2
+set b1 ""
+paint p[8] blue
+show v3
+then
+then move v3 n[1]
+then hide v3
+show n
+then move R n[0]
+then paint n[0] gold
+then show f3 from n[0]
+set b1 "1A says"
+expect 3 n purple
+
+> But the byte also says: a length is next. It is 2, so the reader jumps 2 bytes.
+quote read a length then that many bytes
+quote old code reading new messages just steps over the additions
+show k3 from n[0]
+then
+then move R n[1]
+then hide f3+k3
+set b1 ""
+paint n[0] purple
+paint n[1] gold
+then show l3 from n[1]
+set b1 "02 says"
+then
+then move R 3.375,5.3
+paint n[1] purple
+then set e "Field 3 is skipped. Name and age are right."
+

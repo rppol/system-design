@@ -1,0 +1,57 @@
+# Digital ID: how to show your age and hide your address
+writer backend-01
+page backend/auth_and_authorization_systems/authorization_frontier.md
+stage 3.6 3.75 100
+I bank 0.86,1.2 blue h=36 "issuer" ""
+H device-mobile 0.86,2.5 purple h=36 "holder" ""
+V beer-stein 0.86,3.82 teal h=36 "bar" ""
+f1 value 1.92,0.95 blue hidden "age 34 + kxp"
+f2 value 1.92,1.33 orange hidden "address + qrt"
+P cells 3.42,1.14 grey "_|_" side=80 tall=34 "page"
+g1 value 1.92,3.58 blue hidden "age 34 + kxp"
+P2 cells 3.42,3.77 gold hidden "caf|ebd" side=80 tall=34 "signed page"
+c value 2.72,3.58 blue hidden "caf"
+u value 1.42,3.96 red hidden "?"
+e text 1.92,3.96 ""
+example 34 an age for this example
+
+> An issuer knows two facts about a person. Each one gets a salt: random letters.
+quote for each selectively-disclosable claim, the issuer computes
+quote ships the salt+name+value triples separately as Disclosures
+math 1 + 1 = 2
+show f1+f2 from I
+expect 2 f1+f2
+
+> A hash turns each fact and its salt into a fingerprint for the page.
+quote replaces plaintext claim values with salted digests
+send f1 P[0] blue
+then set P[0] "caf"
+send f2 P[1] orange
+then set P[1] "ebd"
+
+> The issuer signs the page. The holder gets the page and both facts.
+quote Holder stores<br/>SD-JWT + all Disclosures<br/>(age, address, ...)
+paint P[0..1] gold
+set P "signed page"
+then move P 3.42,2.44
+move f1 1.92,2.25
+move f2 1.92,2.63
+
+> A bar asks for the age. The holder sends the signed page and only the age.
+quote Verifier A<br/>receives SD-JWT +<br/>ONE Disclosure: age
+send V H "age?" teal
+then show P2 from P
+show g1 from f1
+
+> The bar makes the fingerprint again. It is on the signed page: the age is right.
+quote recompute digest(age)<br/>confirm in signed payload<br/>address: never seen
+show c from g1
+then paint c green
+paint P2[0] green
+paint g1 green
+
+> The other fingerprint tells the bar neither the name nor the value of that fact.
+quote reaches the verifier only as a digest, without its name or value
+show u
+then move u 2.72,3.96
+then set e "address: not sent"

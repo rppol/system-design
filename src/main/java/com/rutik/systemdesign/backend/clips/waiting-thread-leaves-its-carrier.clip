@@ -1,0 +1,64 @@
+# Virtual threads: what happens to the real thread when one waits?
+writer backend-01
+page backend/async_and_concurrency_patterns/async_and_concurrency_patterns.md
+stage 3.6 3.25 100
+rt text 0.98,0.8 "ready"
+C cells 2.08,1.12 blue "_" side=92 tall=44 "carrier, a real thread"
+N cells 2.08,2.82 teal hidden "_" side=92 tall=44 below "a second real thread"
+P cells 3.5,1.92 grey "_" side=84 tall=40 below "waiting place"
+D database 3.5,1.06 blue h=36 "database" ""
+X file-code 3.4,2.98 grey h=36 "native code" ""
+dt text 0.88,3.48 "done"
+v1 value 0.98,1.12 blue "VT 1"
+v2 value 0.98,1.52 orange "VT 2"
+v3 value 0.98,1.92 purple "VT 3"
+v4 value 0.98,2.32 gold "VT 4"
+example 1..4 the numbers of the virtual threads in the drawing
+
+> Virtual threads (VT) are cheap. A carrier, one real thread, runs them in turn.
+quote Cheap, lightweight threads. One per blocking I/O operation is fine.
+move v1 C[0]
+expect 4 v1+v2+v3+v4
+
+> VT 1 asks the database. Now it must wait, so it gets off the carrier.
+quote Virtual threads unmount from their carrier during ordinary blocking I/O
+send C D "query" blue
+then move v1 P[0]
+
+> The carrier is free at once. It does not wait: it runs VT 2.
+quote Carrier reused<br/>by another VT
+move v2 C[0]
+
+> VT 2 is done. The answer for VT 1 is there, so VT 1 gets on again.
+quote VT remounted<br/>continues
+move v2 1.46,3.48
+then send D P[0] "rows" blue
+then move v1 C[0]
+
+> VT 3 calls native code, code outside Java. In such a call it cannot get off.
+quote A virtual thread cannot unmount while a native frame sits on its stack
+move v1 2.02,3.48
+then move v3 C[0]
+then link C X red
+then send C X
+
+> So the carrier stands still too. VT 4 is ready, but nothing can run it.
+quote holds the carrier platform thread for the whole duration of the call
+paint C[0] red
+then move v4 1.36,1.12
+then move v4 0.98,2.32
+
+> Go back. One fix: a second real thread makes the native call.
+quote submit it to a small, explicitly sized platform-thread executor
+unlink C X
+paint C[0] blue
+show N
+then send C N "job" purple
+then send N X purple wait
+
+> VT 3 gets off and waits for the result. The carrier is free for VT 4.
+quote VT parks on<br/>the Future, NOT pinned
+quote VT unmounts<br/>carrier freed
+move v3 P[0]
+then move v4 C[0]
+expect 1 C blue

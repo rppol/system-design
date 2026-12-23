@@ -1,0 +1,122 @@
+# Kafka partitions: why does one more line break the order?
+writer backend-05
+page backend/kafka_deep_dive/kafka_deep_dive.md
+stage 3.6 3.42 100
+K2 value 2,0.8 purple hidden "hash 46 mod 8 = 6"
+S storefront 0.82,0.96 blue h=30 "shop"
+K value 2,0.8 purple "hash 46 mod 4 = 2"
+l0 text 0.94,1.42 right "line 0"
+R0 cells 1.74,1.42 grey "_ _ _ _ _" side=26 tall=20
+g0 gear 2.66,1.58 blue h=20
+l1 text 0.94,1.69 right "line 1"
+R1 cells 1.74,1.69 grey "_ _ _ _ _" side=26 tall=20
+g1 gear 2.66,1.85 blue h=20
+l2 text 0.94,1.96 right "line 2"
+R2 cells 1.74,1.96 grey "_ _ _ _ _" side=26 tall=20
+g2 gear 2.66,2.12 blue h=20
+l3 text 0.94,2.23 right "line 3"
+R3 cells 1.74,2.23 grey "_ _ _ _ _" side=26 tall=20
+g3 gear 2.66,2.39 blue h=20
+l4 text 0.94,2.5 right hidden "line 4"
+R4 cells 1.74,2.5 grey hidden "_ _ _ _ _" side=26 tall=20
+g4 gear 2.66,2.66 blue hidden h=20
+l5 text 0.94,2.77 right hidden "line 5"
+R5 cells 1.74,2.77 grey hidden "_ _ _ _ _" side=26 tall=20
+g5 gear 2.66,2.93 blue hidden h=20
+l6 text 0.94,3.04 right hidden "line 6"
+R6 cells 1.74,3.04 grey hidden "_ _ _ _ _" side=26 tall=20
+g6 gear 2.66,3.2 blue hidden h=20
+l7 text 0.94,3.31 right hidden "line 7"
+R7 cells 1.74,3.31 grey hidden "_ _ _ _ _" side=26 tall=20
+g7 gear 2.66,3.47 blue hidden h=20
+at text 3.43,1.56 hidden "4 lines, then 8"
+A cells 3.43,1.8 grey hidden "_ _ _" side=28 tall=24
+bt text 3.43,2.56 hidden "8 from the start"
+B cells 3.43,2.8 grey hidden "_ _ _" side=28 tall=24
+ft text 3.43,2.04 hidden "read: first to last"
+a cells 2.34,1.96 blue "x" side=22 tall=16
+b cells 2.04,1.96 blue "x" side=22 tall=16
+m0 cells 1.74,1.96 orange hidden "1" side=22 tall=16
+m1 cells 1.44,1.96 orange hidden "2" side=22 tall=16
+m2 cells 2.34,3.04 orange hidden "3" side=22 tall=16
+n0 cells 2.34,3.04 orange hidden "1" side=22 tall=16
+n1 cells 2.04,3.04 orange hidden "2" side=22 tall=16
+n2 cells 1.74,3.04 orange hidden "3" side=22 tall=16
+lg text 0.58,3.74 left "orange: one customer. x: other customers"
+example 0..8 the lines and the orders of this drawing
+example 46 the hash of one customer in this drawing
+math 46 mod 4 = 2
+math 46 mod 8 = 6
+
+> A sum picks the line: the hash of the customer, mod 4. Here it is always line 2.
+quote the hash distribution should be even
+send S K
+then show m0 from K
+then send S K
+then show m1 from K
+expect 2 m0+m1 orange
+
+> One reader takes a line from the front. So order 1 comes before order 2.
+quote which breaks per-key ordering
+move a g2
+then hide a
+move b R2[4]
+move m0 R2[3]
+move m1 R2[2]
+
+> The team adds four lines. The old orders stay where they are.
+quote partitions effectively only go up
+show R4+R5+R6+R7+at+A+ft
+show l4+l5+l6+l7
+show g4+g5+g6+g7
+expect 2 m0+m1 orange
+
+> Order 3 comes. The sum is now mod 8, and the same customer gets line 6.
+quote Increasing partitions later rehashes keys to different partitions
+hide K
+show K2
+then send S K2
+then show m2 from K2
+expect 1 m2 orange
+
+> Line 6 has no other orders. So its reader takes order 3 at once.
+quote which breaks per-key ordering
+move m2 g6
+then move m2 A[0]
+
+> Later line 2 comes to orders 1 and 2. Read as 3, 1, 2: the order is broken.
+quote which breaks per-key ordering
+move b g2
+move m0 R2[4]
+move m1 R2[3]
+then hide b
+move m0 g2
+move m1 R2[4]
+then move m0 A[1]
+move m1 g2
+then move m1 A[2]
+then paint m2[0]+m0[0]+m1[0] red
+
+> Start again. One fix: 8 lines from the start, and the sum never changes.
+quote you are buying the option to scale consumers later without a migration
+show bt+B
+then send S K2
+then show n0 from K2
+then show n1 from K2
+then show n2 from K2
+expect 3 n0+n1+n2 orange
+
+> All three wait in line 6, so its reader takes them in order: 1, 2, 3.
+quote partitions effectively only go up
+move n0 g6
+move n1 R6[4]
+move n2 R6[3]
+then move n0 B[0]
+move n1 g6
+move n2 R6[4]
+then move n1 B[1]
+move n2 g6
+then move n2 B[2]
+then paint n0[0]+n1[0]+n2[0] green
+expect 3 n0+n1+n2 green
+expect 3 m0+m1+m2 red

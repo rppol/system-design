@@ -1,0 +1,100 @@
+# RabbitMQ prefetch: why does one worker get the whole queue?
+writer backend-07
+page backend/rabbitmq_deep_dive/rabbitmq_deep_dive.md
+stage 36 23 10
+q text 18,1.4 "classic queue"
+S cells 18,4.7 grey "_" side=76 tall=42
+Q cells 18,4.7 orange "40,000" side=62 tall=30
+gt text 26,8.2 left hidden "give me work"
+L text 35.6,4.7 right hidden "limit: 50 each"
+M bar 28.8,20.4 blue hidden w=90 0 "memory of worker 1" ""
+W cells 18,17.6 grey "1 2 3 4 5 6 7 8 9 10" side=30 tall=30
+wt text 1,20.4 left "one worker"
+lg text 18,22.2 "grey: no work. blue: works. red: dead"
+a0 cells 2.7,14 orange hidden "50" side=27 tall=20
+a1 cells 6.1,14 orange hidden "50" side=27 tall=20
+a2 cells 9.5,14 orange hidden "50" side=27 tall=20
+a3 cells 12.9,14 orange hidden "50" side=27 tall=20
+a4 cells 16.3,14 orange hidden "50" side=27 tall=20
+a5 cells 19.7,14 orange hidden "50" side=27 tall=20
+a6 cells 23.1,14 orange hidden "50" side=27 tall=20
+a7 cells 26.5,14 orange hidden "50" side=27 tall=20
+a8 cells 29.9,14 orange hidden "50" side=27 tall=20
+a9 cells 33.3,14 orange hidden "50" side=27 tall=20
+b0 cells 2.7,14 orange hidden "50" side=27 tall=20
+b4 cells 16.3,14 orange hidden "50" side=27 tall=20
+b8 cells 29.9,14 orange hidden "50" side=27 tall=20
+k0 dot 2.7,16 green hidden "done"
+k4 dot 16.3,16 green hidden "done"
+k8 dot 29.9,16 green hidden "done"
+example 1 2 3 4 5 6 7 8 9 10 the numbers of the ten workers
+
+> 40,000 messages wait. Worker 1 connects first and sets no limit.
+quote Ten consumer pods, one classic queue, no `basic.qos` call.
+hide W[1..9]
+then send W[0] Q "give me work"
+
+> With no limit, a classic queue sends all 40,000 to worker 1 at once.
+quote The first pod to connect received the entire 40,000-message backlog into its client-side buffer
+move Q 4.2,13.4
+then paint W[0] blue
+show M
+then fill M 0.6
+
+> Nine more workers connect. The queue is empty, so they get nothing.
+quote the other nine received nothing and reported healthy
+show W[1..9]
+set wt "ten workers"
+then send W[1..9] S
+show gt
+expect 9 W grey
+
+> The memory of worker 1 is full, and it dies. All 40,000 go back.
+quote Memory on the first pod climbed until the OOM killer took it, at which point all 40,000 messages requeued
+hide gt
+fill M 1
+then paint M red
+then paint W[0] red
+then move Q 18,4.7
+fill M 0
+
+> Now worker 2 gets all of them, and the same thing starts again.
+quote and the next pod repeated the exercise
+paint M blue
+name M "memory of worker 2"
+then move Q 6.4,13.4
+then paint W[1] blue
+fill M 0.6
+expect 1 W blue
+
+> Start again with a limit (prefetch): 50 messages at most for each worker.
+quote Fix: always call `basic.qos`
+quote basicQos(50)
+move Q 18,4.7
+fill M 0
+paint W[0..1] grey
+then hide M
+show L
+
+> Each worker gets 50. The rest stays in the queue, and all ten work.
+quote caps the number of *unacknowledged* deliveries the broker will push to each consumer
+math 40,000 - 10 * 50 = 39,500
+show a0+a1+a2+a3+a4+a5+a6+a7+a8+a9 from Q
+set Q[0] "39,500"
+then paint W[0..9] blue
+expect 10 W blue
+expect 10 a0+a1+a2+a3+a4+a5+a6+a7+a8+a9 orange "50"
+
+> Whoever finishes says "done" and gets 50 more. No worker holds too many.
+quote no consumer holds a second message until it acks the first
+math 39,500 - 3 * 50 = 39,350
+paint a0+a4+a8 green
+then hide a0+a4+a8
+show k0+k4+k8
+then move k0 13.4,8
+move k4 18,9.4
+move k8 22.6,8
+then hide k0+k4+k8
+then show b0+b4+b8 from Q
+set Q[0] "39,350"
+expect 10 W blue

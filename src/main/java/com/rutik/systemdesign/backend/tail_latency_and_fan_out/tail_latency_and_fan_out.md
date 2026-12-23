@@ -191,7 +191,7 @@ flowchart LR
     class t4 req
 ```
 
-*Hedging pays a latency price before it acts — it waits out the p95 before firing the backup, so it cannot help a request that was going to be slow from the first microsecond. Tied requests act at t=0 and pay a cancellation message instead, which is why they need replicas close enough that the cancellation beats the duplicate work.*
+*Hedging pays a latency price before it acts — it waits out the p95 before firing the backup, so it cannot bring a slow request below the p95. Tied requests act at t=0 and pay a cancellation message instead, which is why they need replicas close enough that the cancellation beats the duplicate work.*
 
 ### Where a p50-optimized system loses its p999
 
@@ -315,11 +315,13 @@ public final class HedgedCaller {
 
 Three properties make this safe and are all easy to omit:
 
-1. **The delay is the live p95, not a constant.** A hardcoded 50ms hedge delay on a service whose p95 drifts to 60ms hedges every request and doubles your fleet load.
+1. **The delay is the live p95, not a constant.** A hardcoded 50ms hedge delay on a service whose p95 drifts to 60ms hedges far more than 5% of the requests, and it doubles your fleet load once nearly all of them take over 50ms.
 2. **The budget is a rate limiter, not a percentage of the current second.** Under an incident every request is past p95, so a percentage-of-current-traffic rule authorises 100% hedging exactly when the fleet cannot take it.
 3. **Losing the race does not fail the request, and neither does losing it early.** The request fails only once every attempt that will ever exist has failed — which is why `outstanding` is decremented on the path where the hedge is *skipped* as well as on the path where it fails. The naive version completes `winner` exceptionally the moment the primary errors, which is before the hedge has even been scheduled to fire, so the peer never gets its turn.
 
 The paper's measured result on a BigTable benchmark: hedging after 10ms cut the 99.9th percentile of a 1000-key lookup from **1800ms to 74ms** — a 24x reduction — while sending **2%** more requests.
+
+<!-- clip second-copy-after-a-short-wait -->
 
 ### 6.4 Tied requests with cross-server cancellation
 
@@ -344,7 +346,9 @@ void onStartedNotice(StartedNotice n) {
 }
 ```
 
-The window in which both servers can start is exactly one network RTT — sub-millisecond inside a datacentre against operations measured in milliseconds, which is why the paper reports under **1%** duplicate disk utilization. Dean and Barroso measured tied requests cutting median latency **16%** (19ms to 16ms) and the 99.9th percentile by nearly **40%** (98ms to 61ms) on a **mostly idle** cluster; on a busy one the same technique gave 21% at the median and 32% at the 99.9th. The technique does not survive a WAN: at 80ms cross-region RTT the cancellation arrives after both replicas have finished.
+The window in which both servers can start is the time of one network message, which is under a millisecond inside a datacentre against operations measured in milliseconds, which is why the paper reports under **1%** duplicate disk utilization. Dean and Barroso measured tied requests cutting median latency **16%** (19ms to 16ms) and the 99.9th percentile by nearly **40%** (98ms to 61ms) on a **mostly idle** cluster; on a busy one the same technique gave 21% at the median and 32% at the 99.9th. The technique does not survive a WAN: at 80ms cross-region RTT the cancellation needs about 40ms and arrives after both replicas have finished.
+
+<!-- clip first-to-start-cancels-the-other -->
 
 ### 6.5 Measuring the tail honestly with HdrHistogram
 
@@ -391,7 +395,7 @@ Head-of-line blocking is one slow item at the front of a queue delaying everythi
 | Thread pool | One task holding a thread starves the queue behind it | Bulkheads: separate pools per dependency class |
 | Message consumer | One poison partition key stalls an ordered partition | Per-key concurrency, or a DLQ with fast eviction |
 
-**LIFO versus FIFO under overload.** Suppose 1,000 req/s of capacity, 1,400 req/s arriving, and a 2-second client timeout. Under FIFO the queue grows 400/s, and after 5 seconds the request at the head has been waiting 5 seconds — its client abandoned it 3 seconds ago. FIFO then spends 100% of its capacity computing answers nobody will read: goodput collapses to zero while throughput reads 1,000 req/s. Under LIFO the freshest arrival is served first, so the requests being served have waited milliseconds and their clients are still there. The old requests at the bottom starve and get dropped — which is the correct outcome, because they were already lost.
+**LIFO versus FIFO under overload.** Suppose 1,000 req/s of capacity, 1,400 req/s arriving, and a 2-second client timeout. Under FIFO the queue grows 400/s. A request that arrives 5 seconds into the overload finds 2,000 requests ahead of it, waits 2 seconds and reaches the head at second 7, when its client gives up. From then on every request at the head is too old. FIFO then spends 100% of its capacity computing answers nobody will read: goodput collapses to zero while throughput reads 1,000 req/s. Under LIFO the freshest arrival is served first, so the requests being served have waited milliseconds and their clients are still there. The old requests at the bottom starve and get dropped — which is the correct outcome, because they were already lost.
 
 ```java
 // Adaptive LIFO: FIFO while the queue is healthy, LIFO once queue delay exceeds target.
@@ -497,6 +501,8 @@ Pair it with a bounded queue so the starved requests are actually rejected rathe
 
 **Pitfall 1: computing the fleet p99 by averaging per-host p99s.** A payments team's Grafana panel used `avg(rate(...))` over a per-pod p99 gauge. During a two-hour incident one of 24 pods had a corrupted local disk cache and was serving reads at 6 seconds; the dashboard showed a fleet p99 of 310ms — inside the 500ms SLO — while **4.2% of all checkout requests** (the sick pod's share) were timing out at the client's 3-second budget. The incident was found by a customer support escalation, not by monitoring. Quantified impact: 2h10m undetected, roughly 91,000 failed checkouts.
 
+<!-- clip one-bad-pod-lost-in-the-average -->
+
 ```promql
 # BROKEN: averages a percentile. The number produced exists nowhere in the data
 # and is dominated by the healthy majority, so it hides a single sick host.
@@ -515,13 +521,15 @@ histogram_quantile(
 
 Add a companion panel for `max by (pod)` of the per-pod p99 — the fleet quantile is correct but still smooths one bad pod, and the max is what pages you.
 
-**Pitfall 2: a hedge with a hardcoded delay becomes a load doubler.** A search team hedged after a fixed 20ms, chosen when the service's p95 was 18ms. Six months and three feature launches later the p95 had drifted to 24ms. Every request now hedged, doubling internal QPS from 40k to 78k, which pushed utilization from 62% to well past the knee — p99 went from 31ms to 890ms and the cluster needed an emergency 40% scale-out at 02:40. The hedge that existed to protect the tail was the sole cause of the incident. Fix: compute the delay from a live rolling p95 with a floor, and cap reissues with a rate limiter rather than a percentage of current traffic.
+**Pitfall 2: a hedge with a hardcoded delay becomes a load doubler.** A search team hedged after a fixed 20ms, chosen when the service's p95 was 18ms. Six months and three feature launches later the p95 had drifted to 24ms. Nearly all requests now took over 20ms, so 95% of them hedged, doubling internal QPS from 40k to 78k, which pushed utilization from 62% to well past the knee — p99 went from 31ms to 890ms and the cluster needed an emergency 40% scale-out at 02:40. The hedge that existed to protect the tail was the sole cause of the incident. Fix: compute the delay from a live rolling p95 with a floor, and cap reissues with a rate limiter rather than a percentage of current traffic.
 
 **Pitfall 3: profiling the tail with a profiler that only sees the p50.** A team spent six weeks optimising a serialization hot path that async-profiler showed as 34% of CPU. The p50 improved 41%, from 12ms to 7ms. The p999 did not move at all: it was CPU quota throttling. The pod had `cpu.limit = 2` against 8 threads doing bursty work, so the CFS scheduler exhausted the quota partway into each 100ms period and froze every thread until the period rolled over — visible as `container_cpu_cfs_throttled_seconds_total` climbing, and completely invisible to a CPU-time profiler because throttled time is not CPU time. Impact: six engineer-weeks, zero SLO movement. The one-line fix was removing the CPU limit (keeping the request), which took p999 from 780ms to 95ms in one deploy. Profile the tail with wall-clock sampling and correlate with the throttling counter before touching code — see [Performance Profiling](../performance_profiling/performance_profiling.md).
 
 **Pitfall 4: retry storms disguised as tail mitigation.** A service with three tiers each configured for 3 attempts produces `3 × 3 × 3 = 27` leaf calls for one user request once every attempt is failing. That 27x is a ceiling, and a 20% leaf error rate is enough to walk toward it: the extra attempts push the leaf further past capacity, the error rate rises, more attempts multiply, and the loop closed in about 90 seconds — converting a partial degradation into a total outage. Retries and hedges must be budgeted globally, not per-hop: Envoy's `retry_budget` and gRPC's retry throttling both exist for this. Cap retries at one hop — usually the one closest to the user — and set every other tier to zero.
 
-**Pitfall 5: an unbounded queue in front of a fast service.** A team sized their thread pool at 32 and left `LinkedBlockingQueue` unbounded because "rejecting requests looks bad." At 1,400 req/s against 1,000 req/s capacity the queue reached 84,000 entries in the 3.5 minutes before the pods were restarted, and every dequeued request had been waiting far past the client's 2-second deadline. Throughput on the dashboard read a healthy 1,000 req/s; **goodput was zero** from five seconds into the spike — the depth passed 2,000, which is the 2-second deadline at 1,000 req/s — until the restart. The heap grew about 500MB (84,000 queued requests retaining roughly 6KB each), and the resulting full GCs made it worse. Fix: bound the queue to roughly 100ms of work at capacity (100 entries here), reject beyond it with a fast 503 plus `Retry-After`, and switch to adaptive LIFO so the requests you do serve are the fresh ones.
+<!-- clip three-tries-on-each-floor -->
+
+**Pitfall 5: an unbounded queue in front of a fast service.** A team sized their thread pool at 32 and left `LinkedBlockingQueue` unbounded because "rejecting requests looks bad." At 1,400 req/s against 1,000 req/s capacity the queue reached 84,000 entries in the 3.5 minutes before the pods were restarted, and every dequeued request had been waiting far past the client's 2-second deadline. Throughput on the dashboard read a healthy 1,000 req/s; **goodput was zero** from seven seconds into the spike until the restart: the depth passed 2,000 at second five, which is the 2-second deadline at 1,000 req/s, and those requests reached the head two seconds later. The heap grew about 500MB (84,000 queued requests retaining roughly 6KB each), and the resulting full GCs made it worse. Fix: bound the queue to roughly 100ms of work at capacity (100 entries here), reject beyond it with a fast 503 plus `Retry-After`, and switch to adaptive LIFO so the requests you do serve are the fresh ones.
 
 **Pitfall 6: measuring latency at the wrong boundary.** Server-side timers start when the request handler is entered — after the connection was accepted, after TLS, after the request sat in the accept backlog and the thread-pool queue. A service reporting a 9ms p99 from inside the handler was measured at 340ms from the load balancer's `target_processing_time`, and the entire gap was accept-queue wait invisible to the application. Always compare an in-process histogram against an edge-measured one; the difference is your queueing, and queueing is where the tail lives.
 
@@ -564,12 +572,12 @@ Take 20 hosts with 1,000 requests each. Nineteen serve everything at 100ms and r
 **Q: What are hedged requests and what does the hedge delay have to be set to?**
 **Short:** A hedge sends a duplicate to a second replica after waiting the operation's live p95, taking whichever answers first and cancelling the loser.
 
-Waiting the p95 before firing is what makes it cheap: by construction only about 5% of requests are still outstanding at that point, so the extra load is roughly 5%. Dean and Barroso measured a 1000-key BigTable lookup's 99.9th percentile fall from 1800ms to 74ms with just 2% more requests. Two things must be true or it backfires. First, the delay must be computed from a **live rolling p95**, not a constant: a fixed 20ms hedge on a service whose p95 drifts from 18ms to 24ms suddenly hedges every request and doubles fleet load — a real and common outage cause. Second, reissues must be capped by an absolute rate limiter (Dean and Barroso suggest ~5%), because during an incident every request is past p95 and a percentage-of-current-traffic rule authorises 100% hedging at the worst possible moment. Hedging is also read-only: hedging a payment authorisation charges twice.
+Waiting the p95 before firing is what makes it cheap: by construction only about 5% of requests are still outstanding at that point, so the extra load is roughly 5%. Dean and Barroso measured a 1000-key BigTable lookup's 99.9th percentile fall from 1800ms to 74ms with just 2% more requests. Two things must be true or it backfires. First, the delay must be computed from a **live rolling p95**, not a constant: a fixed 20ms hedge on a service whose p95 drifts from 18ms to 24ms hedges far more than 5% of the requests, and it doubles fleet load once nearly all of them take over 20ms. Second, reissues must be capped by an absolute rate limiter (Dean and Barroso suggest ~5%), because during an incident every request is past p95 and a percentage-of-current-traffic rule authorises 100% hedging at the worst possible moment. Hedging is also read-only: hedging a payment authorisation charges twice.
 
 **Q: How do tied requests differ from hedged requests, and when do you prefer them?**
 **Short:** Tied requests enqueue on two replicas at once and cancel the loser at dequeue time, so they act at t equals zero instead of waiting out the p95.
 
-A hedge cannot help a request that was doomed from the first microsecond, because it deliberately waits the p95 first. A tied request goes to both replicas immediately, each carrying the other's identity; whichever server *dequeues* it first — meaning it is about to start work — sends a "started" notice to the peer, which drops its copy before doing any work. The duplicate-work window is one intra-datacentre RTT, well under a millisecond, which is why the paper reports under 1% extra disk utilization while cutting median latency 16% and the 99.9th percentile by nearly 40% on a mostly idle cluster (21% and 32% on a busy one). Prefer tied requests when queueing delay dominates the tail and replicas are close. They fail across regions: at an 80ms cross-region RTT the cancellation arrives long after both replicas finished, so you pay full duplicate cost.
+A hedge cannot bring a slow request below the p95, because it deliberately waits the p95 first. A tied request goes to both replicas immediately, each carrying the other's identity; whichever server *dequeues* it first — meaning it is about to start work — sends a "started" notice to the peer, which drops its copy before doing any work. The duplicate-work window is the time of one message inside the datacentre, well under a millisecond, which is why the paper reports under 1% extra disk utilization while cutting median latency 16% and the 99.9th percentile by nearly 40% on a mostly idle cluster (21% and 32% on a busy one). Prefer tied requests when queueing delay dominates the tail and replicas are close. They fail across regions: at an 80ms cross-region RTT the cancellation arrives long after both replicas finished, so you pay full duplicate cost.
 
 **Q: A team optimized the hot path and improved p50 by 40 percent while p999 did not move at all. What is going on?**
 **Short:** The tail is a different code path, so work that speeds up the common case never touches the stall that produces p999.
@@ -584,7 +592,7 @@ The sum assumes perfect positive correlation: that every request slow in A is al
 **Q: Why is LIFO better than FIFO when a service is overloaded?**
 **Short:** FIFO serves the oldest request, whose client has usually already timed out, so it spends full capacity producing answers nobody reads.
 
-With 1,000 req/s of capacity, 1,400 req/s arriving and a 2-second client deadline, a FIFO queue grows 400/s and within five seconds the head-of-queue request has been waiting five seconds — abandoned three seconds ago. Throughput still reads 1,000 req/s while **goodput is zero**. LIFO serves the newest arrival, whose client is still waiting, so useful completions continue; the old requests at the bottom starve, which is correct because they were already lost. Production practice is adaptive LIFO: FIFO while queue delay is below a target (Facebook uses 5ms), flipping to LIFO above it, since LIFO is unfair and unnecessary when the queue is healthy. Pair it with a **bounded** queue — LIFO on an unbounded queue is a memory leak with a latency SLO, since the starved requests accumulate instead of being rejected.
+With 1,000 req/s of capacity, 1,400 req/s arriving and a 2-second client deadline, a FIFO queue grows 400/s, and seven seconds into the overload the request at the head has waited its full two seconds; every later one has waited longer. Throughput still reads 1,000 req/s while **goodput is zero**. LIFO serves the newest arrival, whose client is still waiting, so useful completions continue; the old requests at the bottom starve, which is correct because they were already lost. Production practice is adaptive LIFO: FIFO while queue delay is below a target (Facebook uses 5ms), flipping to LIFO above it, since LIFO is unfair and unnecessary when the queue is healthy. Pair it with a **bounded** queue — LIFO on an unbounded queue is a memory leak with a latency SLO, since the starved requests accumulate instead of being rejected.
 
 **Q: You need a parent p99 of 10ms across a 100-way fan-out. What percentile must each leaf hit?**
 **Short:** Roughly p99.99, because the leaf quantile needed is 0.99 to the power of one over 100, which equals 0.9999.
@@ -712,7 +720,7 @@ The corrected panel immediately surfaced two pods running 60x the fleet latency,
 
 **Step 3 — attributing the shard tail.** Wall-clock profiling plus JFR on the shards found three sources, none of them CPU work:
 
-| Source | Contribution to shard p999 | Evidence |
+| Source | Contribution to shard p99.99 | Evidence |
 |--------|---------------------------|----------|
 | G1 mixed GC | 210ms typical, 640ms worst | `jdk.GCPhasePause` |
 | CFS quota throttling | up to 100ms per period, ~9 periods/min | `container_cpu_cfs_throttled_seconds_total` at 0.9 s/s |
@@ -722,9 +730,9 @@ The CPU flame graph showed none of them — throttled and paused time is not CPU
 
 **Step 4 — the fixes, in the order they were applied.**
 
-1. **Removed the CPU limit** (kept the request at 6 cores). Throttling went to zero. Shard p999: 1,180ms -> 690ms.
-2. **Moved to generational ZGC** on Java 25. GC pauses fell from 210ms to under 1ms at a measured 11% throughput cost, absorbed by the capacity freed in step 1. Shard p999: 690ms -> 340ms.
-3. **Throttled Lucene merges** to 40MB/s and moved them to off-peak. Shard p999: 340ms -> 190ms.
+1. **Removed the CPU limit** (kept the request at 6 cores). Throttling went to zero. Shard p99.99: 1,180ms -> 690ms.
+2. **Moved to generational ZGC** on Java 25. GC pauses fell from 210ms to under 1ms at a measured 11% throughput cost, absorbed by the capacity freed in step 1. Shard p99.99: 690ms -> 340ms.
+3. **Throttled Lucene merges** to 40MB/s and moved them to off-peak. Shard p99.99: 340ms -> 190ms.
 4. **Reduced fan-out from 120 shards to 30** fatter shards. `1 - 0.99^30 = 26%` exposure instead of 70%, and the parent's required leaf percentile relaxed from p99.99 to p99.966.
 5. **Added hedged shard reads** with the delay pinned to the shard's live rolling p95 (then ~14ms) and a hard budget of 450 hedges/sec against 270,000 shard-reads/sec — well under 1%.
 6. **Adaptive LIFO plus a 64-deep bounded queue** on the shard request path, with fast 503 plus `Retry-After` beyond it.

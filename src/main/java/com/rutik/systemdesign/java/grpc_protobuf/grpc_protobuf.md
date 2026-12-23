@@ -161,6 +161,8 @@ The NAME "name"/"age" never appears. Field number 1 and 2 are the identity.
 and the decoder choice into a single byte, followed by the value — which is why the format
 is both self-describing enough to skip unknown fields and small enough to beat JSON."
 
+<!-- clip old-reader-steps-over-the-new-field -->
+
 That packing is the reason field numbers 1-15 are worth guarding for hot fields: they are
 the only ones whose tag still fits in a single byte.
 

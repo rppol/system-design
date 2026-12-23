@@ -200,6 +200,7 @@ public class OrderProjection {
 
     @EventHandler
     public void on(OrderCreatedEvent event, @Timestamp Instant createdAt) {
+        if (readRepository.existsById(event.getOrderId())) return;   // a second delivery must not reset a later status
         OrderReadModel readModel = OrderReadModel.builder()
             .orderId(event.getOrderId())
             .userId(event.getUserId())
@@ -341,25 +342,25 @@ Without a snapshot, load time is `O(total events)` and therefore increases forev
 
 | Symbol | What it is |
 |--------|------------|
-| `sequenceNumber` | The aggregate's event count so far — its version |
+| `sequenceNumber` | Number of the event in its aggregate, from 0, so number 49 is the 50th event |
 | `SNAPSHOT_THRESHOLD` (50) | Write a snapshot every 50 events |
-| `sequenceNumber % 50 == 0` | Fires exactly on the multiples. The `> 0` guard skips version 0 |
-| Events replayed on load | `sequenceNumber − (latest snapshot version)` — at most `threshold − 1` |
-| Worst-case replay | 49 events, reached just before the next snapshot fires |
-| Average replay | `(threshold − 1) / 2` = 24.5 events |
+| `sequenceNumber % 50 == 0` | Fires exactly on the multiples. The `> 0` guard skips number 0 |
+| Events replayed on load | `sequenceNumber - (latest snapshot version)`, at most `threshold - 1`; before the first snapshot `sequenceNumber + 1`, at most `threshold` |
+| Worst-case replay | 50 events before the first snapshot (numbers 0 to 49), 49 after it |
+| Average replay | `(threshold − 1) / 2` = 24.5 events after the first snapshot |
 
 **Walk one example.** The same aggregate at three ages, with and without snapshots:
 
 ```
   version    no snapshot        with threshold 50
               (replay all)      snapshot at    replay
-     49            49                 0          49        worst case
-    120           120               100          20
-  1,000         1,000             1,000           0        best case
- 10,000        10,000            10,000           0
+     49            50              none          50        worst case
+    120           121               100          20
+  1,000         1,001             1,000           0        best case
+ 10,000        10,001            10,000           0
 
-  Bound:  replay <= 50 - 1 = 49 events, forever
-  A 10,000-event aggregate:  10,000 / 49  =  204x fewer events to load
+  Bound:  replay <= 50 events, forever
+  A 10,000-event aggregate:  10,000 / 50  =  200x fewer events to load
 ```
 
 **Why the threshold is a genuine tradeoff, not a bigger-is-better dial.** Lowering it shortens
@@ -510,13 +511,15 @@ Do NOT use event sourcing for: simple CRUD applications without complex business
 
 **Mutable events**: An engineer realized that an event was emitted with incorrect data and directly updated the event in the event store database. This corrupted the event log — all projections rebuilt from the event store now had inconsistent state. The only valid fixes are: emit a compensating event, or if absolutely necessary, delete and recreate from a point before the bad event with extreme care. Events are immutable; treat them as append-only.
 
-**Putting business logic in event sourcing handlers**: Event sourcing handlers (`@EventSourcingHandler`) should only update aggregate state — no DB calls, no external calls, no conditional branching beyond assignment. One team put a discount calculation in the event handler which called a pricing service. When replaying events for projection rebuild, the pricing service was called thousands of times, causing rate limiting failures. Fix: all business logic belongs in command handlers; event handlers are pure state assignment.
+**Putting business logic in event sourcing handlers**: Event sourcing handlers (`@EventSourcingHandler`) should only update aggregate state — no DB calls, no external calls, no conditional branching beyond assignment. One team put a discount calculation in an event sourcing handler which called a pricing service. Each command loads the aggregate and replays its events, so each load called the pricing service again for every old discount event, and the calls hit its rate limit. Fix: all business logic belongs in command handlers; event sourcing handlers are pure state assignment.
 
 **No snapshots for high-event aggregates**: A shopping cart aggregate accumulated events for each item add/remove/quantity-change. After 6 months in production, some carts had 5000 events. Loading a cart required replaying 5000 events, taking 800ms. Fix: add snapshots every 50 events. After adding snapshots, cart load time was 12ms.
 
 **Eventual consistency in read models causing UX bugs**: After placing an order, the user was redirected to the order detail page. The GET /orders/:id endpoint read from the CQRS read model. The projection was processed asynchronously (500ms lag). Users saw "Order not found" for 500ms after placing. Fix: either use synchronous projection for the new order (write-through to read model in same transaction), or implement "read your own writes" using the event store directly for the first read.
 
 **Wall-clock time in a projection handler**: A projection set `createdAt = Instant.now()` when it handled `OrderCreatedEvent`. A year later the team rebuilt the read model to add a column. The replay ran in 40 minutes, and every one of 2 million orders got a `createdAt` inside that 40-minute window. The "orders per day" report showed zero orders for the whole year before. Fix: take every time value from the event (`@Timestamp Instant` in Axon, or an `occurredOn` field in the payload), never from the clock at handling time. The same rule applies to random IDs and to any lookup of current data: a replay must produce the same rows as the first run.
+
+<!-- clip rebuilt-table-gets-todays-date -->
 
 ---
 
@@ -643,7 +646,7 @@ Make every projection handler an idempotent upsert keyed by the event's unique I
 
 **Solution with event sourcing**:
 - `AccountAggregate` with events: `AccountOpened`, `MoneyDeposited`, `MoneyWithdrawn`, `TransferInitiated`, `TransferCompleted`, `AccountFrozen`
-- KurrentDB (formerly EventStoreDB) as event store: streams per account ID, immutable events, 7-year retention
+- KurrentDB (formerly EventStoreDB) as event store: streams per account ID, immutable events, kept for the life of the account (the audit looks back 7 years)
 - Two projections: `current_balance` table (fast balance lookups), `transaction_history` table (paginated transaction list)
 - Temporal query API: `GET /accounts/{id}/balance?at=2023-01-01T00:00:00Z` replays events up to timestamp
 - Snapshot every 200 events (accounts rarely exceed this)

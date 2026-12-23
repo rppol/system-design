@@ -1,0 +1,84 @@
+# DNS rebinding: the address changes after the check
+writer backend-02
+page backend/backend_security_owasp/backend_security_owasp.md
+stage 3 5.1 80
+A detective 1.05,1 orange h=40 "attacker" ""
+N server 2.9,1 purple h=38 "his name server" "evil.com is at"
+n1 value 2.9,1.98 grey "203.0.113.7"
+n2 value 2.9,1.98 red hidden "169.254.169.254"
+S server 1.05,3.1 blue h=42 "your server" ""
+P globe 2.9,3 green h=36 "public site" "203.0.113.7"
+M vault 2.9,4.35 gold h=36 "internal: keys" "169.254.169.254"
+r1 value 1.05,4.35 grey hidden "203.0.113.7"
+r2 value 1.05,4.35 red hidden "169.254.169.254"
+r3 value 1.05,4.35 grey hidden "203.0.113.7"
+x text 1.05,4.85 ""
+c shield 1.8,4.35 blue hidden h=26 beside
+k key 1.5,3.45 gold hidden h=22
+example 203 0 113 7 an address that RFC 5737 keeps for examples
+
+> The attacker asks your server to fetch a page from evil.com, his own name.
+quote an attacker controls a URL that the server fetches
+send A S "fetch evil.com"
+
+> Your server asks for the address of evil.com. It is public, so it passes.
+quote resolved the hostname and checked that the address was public
+send S N "evil.com?"
+then show r1 from n1
+then show c from S
+then paint r1+c green
+set x "public: passes"
+expect 1 r1 green "203.0.113.7"
+
+> Now he puts an internal address behind his name. A key store answers there.
+quote An attacker set up a domain with a 0-second TTL
+quote cloud metadata endpoints (169.254.169.254)
+send A N "change it" red
+then hide n1
+show n2 from N
+
+> To connect, your server asks for the address again. Nobody checks this one.
+quote performed the actual HTTP request after a separate DNS resolution
+quote the second lookup returned an internal IP
+send S N "evil.com?"
+then hide r1+c
+set x ""
+then show r2 from n2
+then set x "not checked"
+
+> So it fetches the secret keys and hands them to the attacker.
+quote hands the IAM credentials straight back to the attacker
+send S M "fetch" red
+then show k from M
+then move k 1.5,1
+then paint A red
+set A "has the keys"
+
+> Start again: your server asks once, checks the address and keeps it.
+quote resolve DNS once, validate the IP
+hide k+r2+n2
+paint c blue
+set x ""
+paint A orange
+set A ""
+then show n1
+then send S N "evil.com?"
+then show r3 from n1
+then show c from S
+then paint r3+c green
+set x "public: passes, kept"
+
+> He changes the address again, but your server does not ask a second time.
+quote then use the IP directly for the connection
+send A N "change it" red
+then hide n1
+show n2 from N
+expect 1 r3 green "203.0.113.7"
+
+> It connects to the address that it checked. The key store stays out of reach.
+quote Connect to the validated IP, not the hostname
+send S P "fetch" green
+then send P S "page"
+then send S A "page"
+set x "only this one is used"
+expect 1 r3 green "203.0.113.7"

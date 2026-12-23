@@ -1,0 +1,72 @@
+# Saga: what if the undo arrives before the step?
+writer backend-03
+page backend/distributed_transactions_and_consistency/distributed_transactions_and_consistency.md
+stage 3 33 10
+O tree-structure 0.8833,12.5 blue h=36 "orchestrator"
+I warehouse 3.0667,12.5 purple h=36 "stock service"
+S cells 3,18.7 blue "_ _ _ _ _" side=18 tall=18 below "5 items free"
+q cells 2,5.5 grey "_" side=130 tall=58 "slow queue"
+N value 3,24.1 gold hidden "42 is cancelled"
+a envelope 1.5,13.1 orange hidden h=22 "reserve"
+b envelope 1.5,13.1 teal hidden h=22 "give back"
+b2 envelope 1.5,13.1 teal hidden h=22 "give back"
+t bar 1.05,19.5 grey hidden w=100 0 "" ""
+tt text 1.05,21.3 hidden "waits for an answer"
+x text 2,29.9 ""
+k text 2,32 "saga 42: one order in steps, red: taken for good"
+example 5 the stock of this example
+example 1 one item for this order
+
+> For order 42 the stock service must reserve 1 item. The message gets stuck.
+quote while the forward command is still delayed in a queue or a retry
+quote reserve inventory for saga 42
+show a
+then move a 2,6.5
+
+> No answer comes in time. So the orchestrator gives up and sends "give back".
+quote the orchestrator times out a step and starts compensating
+quote release inventory for saga 42
+show t+tt
+fill t 1
+then show b
+then move b 2.2667,13.1
+
+> Nothing is reserved yet. The wrong way: the stock service does nothing.
+quote as a no-op because nothing is reserved
+hide b+t+tt
+then send I O "nothing to do"
+expect 5 S blue
+
+> Now the late message comes in. 1 item is taken, and nobody will give it back.
+quote then arrives and reserves stock that no saga will ever release
+move a 2.2667,13.1
+then hide a
+paint S[4] red
+set S "4 items free"
+math 5 - 1 = 4
+expect 4 S blue
+expect 1 S red
+
+> Start again. "Give back" finds nothing, so the service keeps a note: cancelled.
+quote store a cancellation marker for `sagaId + step` when a compensation finds no forward effect
+paint S[4] blue
+set S "5 items free"
+move a 2,6.5
+then show a
+show b2
+then move b2 2.2667,13.1
+then hide b2
+show N from I
+set k "saga 42: one order in steps"
+
+> The late message meets the note. It is refused, and all 5 items stay free.
+quote When the forward command arrives, the participant sees the marker and skips it, then replies
+move a 2.2667,13.1
+then move a 1.9167,25.7
+then send N a red
+then fail a
+name a ""
+then send I O "skipped" green
+set x "the note stops the late reserve message"
+set k "saga 42: one order in steps, red cross: refused"
+expect 5 S blue

@@ -71,6 +71,8 @@ A caller sending a request never sees the batching strategy directly, but it exp
 
 A single global queue is the right starting point for an internal tool with one caller. The moment a second paying tenant shares the pool, a burst from tenant A produces queueing latency for tenant B that has nothing to do with B's own traffic — the classic noisy-neighbor failure. Per-tenant queues (or at minimum per-tenant concurrency caps enforced ahead of a shared queue) are what keeps that isolated.
 
+<!-- clip each-company-takes-a-turn -->
+
 ### 4.4 Prefill/decode disaggregation and its effect on routing
 
 Some serving stacks split the two phases of generation onto different hardware pools: **prefill** (processing the input prompt, compute-bound, benefits from more FLOPs) runs on one set of GPUs, and **decode** (generating tokens one at a time, memory-bandwidth-bound) runs on another. From this module's vantage point, disaggregation is not an internal detail — it changes what the HTTP boundary has to route. A request now has two hops instead of one: it must land on a prefill worker, then the resulting KV cache state must be handed off (over the network, or via a shared cache) to a decode worker before the stream to the client can begin. That handoff is additional latency in the TTFT budget, and if it fails or times out, the client-facing symptom is identical to any other backend error — a stalled or empty stream. The internal mechanics of the handoff belong to [vLLM Deep Dive](../../llm/vllm_deep_dive/vllm_deep_dive.md); what the HTTP layer owns is treating the two-hop path as one logical request with one deadline and one cancellation scope.
@@ -195,6 +197,8 @@ sequenceDiagram
 ```
 
 Detecting the disconnect is necessary but not sufficient — the gateway has to actively signal the model worker to stop, because the worker has no independent way to know the socket on the other end closed.
+
+<!-- clip reader-leaves-worker-keeps-writing -->
 
 ---
 

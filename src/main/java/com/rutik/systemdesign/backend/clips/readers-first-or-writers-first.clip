@@ -1,0 +1,118 @@
+# Schema change: which side goes to the new version first?
+writer backend-01
+page backend/api_contracts_and_schema_governance/api_contracts_and_schema_governance.md
+stage 3.6 3 100
+Q cells 2.15,1.22 grey "_" side=140 tall=40 "queue"
+W server 0.92,1.22 blue h=34 "writer" "schema v1"
+R server 3.66,1.22 blue h=34 "reader" "schema v1"
+ft text 3.12,1.98 "the reader looks for"
+F cells 3.12,2.22 blue "id note" side=40 tall=26
+a1 cells 1.02,1.78 blue hidden "id note" side=40 tall=24
+a2 cells 1.02,1.78 blue hidden "id note" side=40 tall=24
+b1 cells 0.8,1.78 orange hidden "id" side=40 tall=24
+b2 cells 0.8,1.78 orange hidden "id" side=40 tall=24
+c1 cells 1.24,1.78 orange hidden "id note tip" side=40 tall=24
+v text 3.12,2.83 ""
+t1 text 2.3,3.12 ""
+t2 text 2.3,3.33 ""
+
+> A writer puts messages in a queue. The reader looks for 2 fields: id and note.
+quote p1(["Producer<br/>old schema"]) -->|"writes"| d1[("Stored data<br/>old schema")]
+math 1 + 1 = 2
+show a1
+then move a1 1.86,1.78
+then move a1 Q[0]
+then
+then move a1 1.8,2.53
+then move a1 3.12,2.53
+then paint a1[0..1] green
+set v "both are there"
+expect 2 F blue
+
+> Version 2 has no note. Wrong order first: only the writer goes to v2.
+quote Safe changes: remove a field, add an optional field with a default.
+example 2 the version after v1
+hide a1
+set v ""
+paint W orange
+set W "schema v2"
+then show b1
+then move b1 1.86,1.78
+then move b1 Q[0]
+expect 1 b1 orange "id"
+
+> The old reader still looks for a note. There is none, so it fails.
+quote Picking the wrong mode for your rollout order is a common source of the "safe" deploy that wasn't.
+move b1 1.8,2.53
+then move b1 2.9,2.53
+then paint F[0] green
+then paint F[1] red
+set v "no note: it fails"
+then paint R red
+expect 1 F red "note"
+
+> Start again. Now the reader goes first: its v2 does not look for a note.
+quote BACKWARD compatibility is the one that lets you deploy new consumers first
+hide b1
+set v ""
+paint W blue
+set W "schema v1"
+paint F[0..1] blue
+paint R blue
+then paint R orange
+set R "schema v2"
+then hide F[1]
+paint F[0] orange
+
+> The writer still sends v1. The new reader takes the id and skips the note.
+quote they must already tolerate data still written under the old schema
+show a2
+then move a2 1.86,1.78
+then move a2 Q[0]
+then
+then move a2 1.8,2.53
+then move a2 3.12,2.53
+then paint a2[0] green
+then dim a2[1]
+set v "it works"
+
+> Then the writer goes to v2 too. This rule is called BACKWARD: readers first.
+quote BACKWARD: consumers upgrade first
+hide a2
+set v ""
+paint W orange
+set W "schema v2"
+then show b2
+then move b2 1.86,1.78
+then move b2 Q[0]
+then
+then move b2 1.8,2.53
+then move b2 2.9,2.53
+then paint b2[0] green
+set v "it works"
+set t1 "field removed: BACKWARD, reader first"
+
+> Start again. Another v2 adds a tip. The old reader skips it: writer first.
+quote deploy new producers first, and old consumers must still tolerate what they emit
+quote Safe changes: add a field
+hide b2
+set v ""
+paint W blue
+set W "schema v1"
+paint R blue
+set R "schema v1"
+paint F[0..1] blue
+show F[1]
+then
+then paint W orange
+set W "schema v2"
+then show c1
+then move c1 1.86,1.78
+then move c1 Q[0]
+then
+then move c1 1.8,2.53
+then move c1 3.34,2.53
+then paint c1[0]+c1[1] green
+then dim c1[2]
+set v "it works"
+set t2 "field added: FORWARD, writer first"

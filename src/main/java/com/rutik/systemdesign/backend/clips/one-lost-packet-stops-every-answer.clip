@@ -1,0 +1,120 @@
+# Head-of-line blocking: one lost packet stops three answers
+writer backend-04
+page backend/http_protocols/http_protocols.md
+stage 3 33 10
+S server 0.7833,5.5 blue h=30 "server" ""
+W browser 0.7833,24.1 blue h=30 "page" ""
+B cells 2.2667,15.1 grey "_ _ _ _ _ _ _ _ _" side=27 tall=30
+bt text 0.7833,15.1 "TCP"
+G cells 2.2667,22.7 grey "_ _ _ _ _ _ _ _ _" side=27 tall=30
+a0 text 1.4917,25.7 "answer 1"
+a1 text 2.2667,25.7 "answer 2"
+a2 text 3.0417,25.7 "answer 3"
+z x 1.8083,11.3 red hidden h=18
+zt text 1.6917,9.7 right hidden "lost"
+n text 2,28.9 "one colour: one answer"
+m text 2,31.1 ""
+k0 cells 1.2333,4.5 purple hidden "1" side=23 tall=24
+k1 cells 1.4917,4.5 orange hidden "2" side=23 tall=24
+k2 cells 1.75,4.5 teal hidden "3" side=23 tall=24
+k3 cells 2.0083,4.5 purple hidden "4" side=23 tall=24
+k4 cells 2.2667,4.5 orange hidden "5" side=23 tall=24
+k5 cells 2.525,4.5 teal hidden "6" side=23 tall=24
+k6 cells 2.7833,4.5 purple hidden "7" side=23 tall=24
+k7 cells 3.0417,4.5 orange hidden "8" side=23 tall=24
+k8 cells 3.3,4.5 teal hidden "9" side=23 tall=24
+example 1..9 three answers of three packets each, chosen for this drawing
+math 3 * 3 = 9
+
+> HTTP/2: three answers share one line. Each is cut into 3 packets: 9 in all.
+quote HTTP/2 multiplexes all streams over one TCP connection
+show k0+k1+k2+k3+k4+k5+k6+k7+k8 from S
+expect 3 k0+k3+k6 purple
+expect 3 k1+k4+k7 orange
+expect 3 k2+k5+k8 teal
+
+> TCP gives packets to the page only in their order. 1, 2 and 3 arrive and pass.
+quote TCP's in-order delivery guarantee
+move k0 1.2333,15.1
+move k1 1.4917,15.1
+move k2 1.75,15.1
+then
+move k0 1.2333,22.7
+move k1 2.0083,22.7
+move k2 2.7833,22.7
+
+> Packet 4 gets lost. 5 to 9 arrive, but TCP holds them back until 4 is there.
+quote no data from any stream can be delivered to the application until the lost segment is retransmitted and received
+move k3 2.0083,9.7
+then dim k3
+show z+zt
+move k4 2.2667,15.1
+move k5 2.525,15.1
+move k6 2.7833,15.1
+move k7 3.0417,15.1
+move k8 3.3,15.1
+then set a0+a1+a2 "waits for 4"
+expect 5 k4+k5+k6+k7+k8
+
+> The server sends 4 again. Only now all the others can pass.
+quote until the lost segment is retransmitted and received
+hide k3
+hide z+zt
+move k3 2.0083,4.5
+then show k3 from S
+then move k3 2.0083,15.1
+then
+move k3 1.4917,22.7
+move k4 2.2667,22.7
+move k5 3.0417,22.7
+move k6 1.75,22.7
+move k7 2.525,22.7
+move k8 3.3,22.7
+then set a0+a1+a2 "complete"
+expect 9 k0+k1+k2+k3+k4+k5+k6+k7+k8
+
+> Again, with HTTP/3. It runs on QUIC: each answer has its own order. 4 gets lost.
+quote each stream is independently sequenced
+hide k0+k1+k2+k3+k4+k5+k6+k7+k8
+set a0 "answer 1"
+set a1 "answer 2"
+set a2 "answer 3"
+set bt "QUIC"
+then
+move k0 1.2333,4.5
+move k1 1.4917,4.5
+move k2 1.75,4.5
+move k3 2.0083,4.5
+move k4 2.2667,4.5
+move k5 2.525,4.5
+move k6 2.7833,4.5
+move k7 3.0417,4.5
+move k8 3.3,4.5
+then show k0+k1+k2+k3+k4+k5+k6+k7+k8 from S
+then
+move k0 1.2333,15.1
+move k1 1.4917,15.1
+move k2 1.75,15.1
+then
+move k0 1.2333,22.7
+move k1 2.0083,22.7
+move k2 2.7833,22.7
+move k3 2.0083,9.7
+then dim k3
+show z+zt
+
+> The packets of answers 2 and 3 pass at once. Only answer 1 waits for packet 4.
+quote loss on one QUIC stream no longer stalls the others
+move k4 2.2667,15.1
+move k5 2.525,15.1
+move k6 2.7833,15.1
+move k7 3.0417,15.1
+move k8 3.3,15.1
+then
+move k4 2.2667,22.7
+move k5 3.0417,22.7
+move k7 2.525,22.7
+move k8 3.3,22.7
+then set a1+a2 "complete"
+set a0 "waits for 4"
+set m "TCP stopped all 3 answers, QUIC only 1"

@@ -42,7 +42,7 @@ None of these four is optional infrastructure work a backend team can defer inde
 NIST finalized **FIPS 203 (ML-KEM)** on August 13, 2024 as the standardized post-quantum key-encapsulation mechanism (the algorithm formerly known as CRYSTALS-Kyber). The deployed TLS 1.3 group is **X25519MLKEM768**: the classical X25519 elliptic-curve exchange run in parallel with ML-KEM-768, and the two shared secrets are combined (not chosen between) to derive the final key.
 
 Hybrid, not pure ML-KEM, is the default for two independent reasons:
-1. **Defense against an implementation flaw in the newer algorithm.** ML-KEM is mathematically younger than elliptic-curve cryptography and has had far less cryptanalytic attention. If a flaw is later found in ML-KEM, the X25519 component still protects the connection against a classical attacker — the hybrid is only as weak as its weakest *proven-broken* component, not its newest one.
+1. **Defense against an implementation flaw in the newer algorithm.** ML-KEM is mathematically younger than elliptic-curve cryptography and has had far less cryptanalytic attention. If a flaw is later found in ML-KEM, the X25519 component still protects the connection against a classical attacker — the hybrid stays safe as long as one of its two components stays unbroken.
 2. **Defense against the quantum threat the classical component cannot cover.** If a large quantum computer arrives, X25519 alone falls, and ML-KEM-768 is what continues to protect the session — this is the actual post-quantum guarantee, and it is the reason to run PQ at all.
 
 Either component failing alone leaves the other standing; both would need to fail for the session to be compromised.
@@ -59,7 +59,7 @@ RFC 9000 (the base QUIC transport spec) already gives every QUIC connection **co
 
 ### 4.4 Why post-quantum signatures are a separate, harder problem than post-quantum key exchange
 
-Key exchange only needs the two parties in *this* handshake to support the new algorithm — swap the ephemeral key share, done. Signatures are structurally worse: a certificate signed with a post-quantum signature algorithm (**FIPS 204 / ML-DSA**, or **FIPS 205 / SLH-DSA**) has to be verified by every client that will ever see it, for the certificate's entire validity period, and the certificate sits inside a **chain** — leaf, intermediate, root — where every link needs a compatible signature. ML-DSA signatures and public keys run into the low kilobytes (roughly an order of magnitude larger than a P-256 ECDSA signature, which is under 100 bytes), and SLH-DSA signatures are larger still. A 2-3 certificate chain, each carrying a post-quantum signature, can push the TLS Certificate message from a few KB to tens of KB — which reintroduces the exact same fragmentation risk described in §5's third diagram, except for the *Certificate* message instead of the *ClientHello*, and multiplied across every hop of the chain. This is why PQ key exchange shipped years before PQ signatures are anywhere near broad deployment: it's a strictly harder rollout, not a slower version of the same one.
+Key exchange only needs the two parties in *this* handshake to support the new algorithm — swap the ephemeral key share, done. Signatures are structurally worse: a certificate signed with a post-quantum signature algorithm (**FIPS 204 / ML-DSA**, or **FIPS 205 / SLH-DSA**) has to be verified by every client that will ever see it, for the certificate's entire validity period, and the certificate sits inside a **chain** — leaf, intermediate, root — where every link needs a compatible signature. ML-DSA signatures and public keys run into the low kilobytes (the smallest ML-DSA signature is 2,420 bytes, more than 30 times a P-256 ECDSA signature of about 70 bytes), and SLH-DSA signatures are larger still. A 2-3 certificate chain, each carrying a post-quantum signature, can push the TLS Certificate message from a few KB to tens of KB — which reintroduces the exact same fragmentation risk described in §5's third diagram, except for the *Certificate* message instead of the *ClientHello*, and multiplied across every hop of the chain. This is why PQ key exchange shipped years before PQ signatures are anywhere near broad deployment: it's a strictly harder rollout, not a slower version of the same one.
 
 ### 4.5 Certificate lifetime compression — the schedule
 
@@ -130,6 +130,8 @@ flowchart LR
 
 An on-path censor or ISP sees the outer, decoy SNI on the wire; only the terminating server, holding the private key matching the ECH config published in DNS, can decrypt the inner ClientHello to learn the real hostname.
 
+<!-- clip name-in-the-inner-envelope -->
+
 ### ClientHello exceeds one TCP segment / QUIC initial packet
 
 ```
@@ -187,37 +189,37 @@ The exception is a JVM service that terminates or originates TLS itself through 
 
 The one place application code is affected: **certificate-pinning code** (mobile apps, service-to-service mTLS clients) that hard-codes a certificate or public key hash now has to tolerate rotation on a much shorter cycle (§4.5) — pinning logic written assuming a year of stability will start breaking on the new 47-day cadence unless it already handles rotation gracefully.
 
-### 6.3 A load balancer configuration that silently drops oversized ClientHellos — broken, then fixed
+### 6.3 An SNI router that reads only the first segment: broken, then fixed
 
-**Broken** — an HAProxy config with a hand-tuned TLS record buffer sized for pre-PQ ClientHellos, silently truncating anything larger instead of erroring clearly:
+**Broken**: a hand-written SNI router calls `Read` once and takes the result for the whole ClientHello:
 
-```
-# haproxy.cfg (illustrative, trimmed)
-global
-    tune.ssl.default-dh-param 2048
-    # tune.bufsize left at an old, small default sized for classical ClientHellos —
-    # never revisited when PQ groups were enabled upstream
-    tune.bufsize 4096
-
-frontend https_in
-    bind *:443 ssl crt /etc/haproxy/certs/example.com.pem
+```go
+buf := make([]byte, 4096)
+n, err := conn.Read(buf) // one Read: often only the first segment
+if err != nil {
+    return err
+}
+name, err := parseSNI(buf[:n]) // fails: the TLS record is not complete
 ```
 
-With PQ groups enabled on the client and a buffer sized years before hybrid key shares existed, a fraction of handshakes fail with no application-level error — TCP resets or hangs at the TLS layer, invisible to anything logging at the HTTP layer.
+A classical ClientHello came in one segment, so this worked for years. A hybrid one of about 1.6 KB comes in two, so the parser fails and the router closes the connection with no TLS alert. A larger buffer does not help, because 1.6 KB fits in 4,096 bytes already.
 
-**Fixed** — bump the buffer explicitly and verify against a real oversized ClientHello, rather than trusting the platform default was already large enough:
+**Fixed**: bytes 3 and 4 of the TLS record header hold the record length. Read until the whole record is there:
 
-```
-global
-    tune.bufsize 16384    # comfortably covers a ~1.6 KB hybrid PQ ClientHello
-                            # plus normal extensions, SNI, ALPN offer list
-
-frontend https_in
-    bind *:443 ssl crt /etc/haproxy/certs/example.com.pem
+```go
+head := make([]byte, 5)
+if _, err := io.ReadFull(conn, head); err != nil {
+    return err
+}
+body := make([]byte, binary.BigEndian.Uint16(head[3:5]))
+if _, err := io.ReadFull(conn, body); err != nil {
+    return err
+}
+name, err := parseSNI(append(head, body...))
 ```
 
 ```bash
-# Verify: force a PQ-heavy ClientHello at the load balancer and confirm the
+# Verify: send a hybrid ClientHello to the router and confirm the
 # handshake completes rather than hanging or resetting
 openssl s_client -connect lb.example.com:443 -groups X25519MLKEM768 -tls1_3 </dev/null
 ```
@@ -261,7 +263,7 @@ openssl s_client -connect lb.example.com:443 -groups X25519MLKEM768 -tls1_3 </de
 
 ## 10. Common Pitfalls
 
-**A load balancer silently dropped or hung on connections offering post-quantum groups, and nobody connected the symptom to the cause.** As documented across the tldr.fail tracker (§7), the failure mode is not a clear TLS alert — it is a hang or a bare TCP reset, because the middlebox never got far enough into TLS to send a proper error. Teams chasing "random connection failures, seems intermittent" for weeks eventually traced it to exactly this: their load balancer or a corporate TLS-inspecting proxy in the client's network path was reading only the first TCP segment of the ClientHello and choking once PQ key shares pushed it past one segment. The fix is either a middlebox software update or, if you control the terminator, verifying its buffer sizing explicitly (§6.3) rather than trusting an old default.
+**A load balancer silently dropped or hung on connections offering post-quantum groups, and nobody connected the symptom to the cause.** As documented across the tldr.fail tracker (§7), the failure mode is not a clear TLS alert — it is a hang or a bare TCP reset, because the middlebox never got far enough into TLS to send a proper error. Teams chasing "random connection failures, seems intermittent" for weeks eventually traced it to exactly this: their load balancer or a corporate TLS-inspecting proxy in the client's network path was reading only the first TCP segment of the ClientHello and choking once PQ key shares pushed it past one segment. The fix is either a middlebox software update or, if you control the terminator, testing it with a ClientHello that comes in two segments (§6.3).
 
 **A corporate TLS-inspecting middlebox broke once ECH was enabled by an upstream CDN the company had no control over.** A firewall or DLP appliance doing SNI-based policy enforcement (allow/deny by hostname before decryption) depends on reading the real SNI in plaintext. When a site behind a CDN turned on ECH by default, every client behind that corporate middlebox started presenting an outer ClientHello with a decoy hostname the appliance couldn't map to any policy rule — some appliances failed open (letting everything through, silently defeating the policy), others failed closed (blocking the connection outright, breaking legitimate traffic). This is a known, structural tension: ECH's privacy goal and SNI-based network policy enforcement are direct opposites, and there is no configuration that satisfies both — the organization has to choose to inspect at a different layer (e.g., DNS-based or endpoint-based policy) instead of relying on SNI.
 
@@ -349,7 +351,7 @@ Post-quantum key exchange is a TLS handshake concern, handled entirely by the TL
 **Q: How would you verify whether a given server actually negotiates post-quantum key exchange, without trusting a vendor's marketing claim?**
 **Short:** Force the group with openssl s_client -groups and read the negotiated group back from the handshake output.
 
-Run `openssl s_client -connect host:443 -groups X25519MLKEM768 -tls1_3 </dev/null` and inspect the `Negotiated TLS1.3 group` line in the output (OpenSSL 3.5+) — if it names an `MLKEM`-suffixed group, the negotiation succeeded; if the connection falls back to a classical-only group or fails outright, either the server declined the offered group or something in the path (per §10) is incompatible with the larger ClientHello. `curl --curves X25519MLKEM768 -v` gives an equivalent check that's easier to script into CI. This is strictly better than trusting a vendor's "PQ-ready" claim, which — per §10's pitfall — frequently means key exchange only, not signatures.
+Run `openssl s_client -connect host:443 -groups X25519MLKEM768 -tls1_3 </dev/null` and inspect the `Negotiated TLS1.3 group` line in the output (OpenSSL 3.5+) — if it names an `MLKEM`-suffixed group, the negotiation succeeded; if the handshake fails, either the server declined the offered group or something in the path (per §10) is incompatible with the larger ClientHello. `curl --curves X25519MLKEM768 -v` gives an equivalent check that's easier to script into CI. This is strictly better than trusting a vendor's "PQ-ready" claim, which — per §10's pitfall — frequently means key exchange only, not signatures.
 
 **Q: What is the difference between a middlebox "failing open" versus "failing closed" when ECH breaks its SNI-based policy, and why does it matter?**
 **Short:** Failing open silently drops the security policy; failing closed blocks legitimate traffic — both are bad, differently.
@@ -377,7 +379,7 @@ The client-facing server (the one presenting the outer ClientHello and holding t
 
 - Verify post-quantum negotiation with `openssl s_client -groups` or `curl --curves` against your own terminator rather than trusting a vendor's dashboard claim.
 - Upgrade the TLS *terminator's* library (OpenSSL 3.5+, BoringSSL, or your CDN's managed stack) — this is almost always where post-quantum key exchange and ECH both need to land, not application code.
-- Explicitly size any hand-tuned TLS record/buffer setting on load balancers and proxies for a ~1.6 KB post-quantum ClientHello, and test with a forced-PQ handshake rather than trusting an old default.
+- Test each load balancer and proxy with a ClientHello that comes in two segments (the test script on tldr.fail does this).
 - Check tldr.fail before assuming a given middlebox, proxy, or appliance already handles oversized ClientHellos correctly.
 - Do not enable ECH on a network relying on SNI-based policy enforcement without first deciding how that policy will be enforced afterward — the conflict is structural, not a bug to patch around.
 - Treat "PQ-ready" claims in vendor documentation as key-exchange-only unless the document explicitly names a post-quantum signature algorithm for the certificate chain itself.
@@ -390,13 +392,13 @@ The client-facing server (the one presenting the outer ClientHello and holding t
 
 **Problem** (illustrative composite grounded in publicly documented industry patterns — not a specific named incident): a mid-size CDN operator serving several thousand customer domains ran a TLS terminator fleet with a mix of managed load balancer instances and a smaller set of self-hosted edge proxies still on an older TLS library. Customers were increasingly asking whether the CDN supported "quantum-safe" TLS, driven by their own compliance teams citing NIST's FIPS 203 finalization and the general industry move toward hybrid PQ key exchange.
 
-**Rollout approach**: the managed load balancer fleet was upgraded first — a library version bump enabling `X25519MLKEM768` as a negotiable group, defaulted on, with no customer-visible configuration change required. The smaller fleet of self-hosted edge proxies needed an explicit review of buffer sizing (the same class of issue as §6.3's HAProxy example) before enabling PQ groups, because their TLS record buffers had been tuned years earlier for classical ClientHello sizes and had never been revisited.
+**Rollout approach**: the managed load balancer fleet was upgraded first — a library version bump enabling `X25519MLKEM768` as a negotiable group, defaulted on, with no customer-visible configuration change required. The smaller fleet of self-hosted edge proxies needed a check of the code that reads the ClientHello (the same fault as in §6.3) before enabling PQ groups, because their old SNI router read only the first segment.
 
 **What broke during rollout, and how it was caught**: a subset of connections from customers behind older corporate network appliances began failing intermittently once PQ groups were enabled broadly — the same fragmentation failure mode documented on tldr.fail (§5's third diagram, §10's first pitfall). The CDN operator's response mirrored what Cloudflare and Google have both done publicly: identify the specific appliance vendor and version from failing connection logs, reach out directly where a vendor relationship existed, and in the interim offer affected customers a documented opt-out (disable PQ negotiation for their specific domain) rather than forcing every customer through the same rollout timeline regardless of their downstream network's readiness.
 
 **Results after the rollout stabilized**:
 - The managed load balancer fleet negotiated hybrid PQ key exchange for the substantial majority of eligible TLS 1.3 connections within weeks of the default flipping on, consistent with the broad industry adoption curve Cloudflare's own public reporting describes for its network.
-- The self-hosted edge proxies required an explicit buffer-size fix before enabling PQ groups at all — deploying PQ negotiation without first checking that configuration would have reproduced the exact tldr.fail-style failure on infrastructure the operator directly controlled, which is precisely the mistake §6.3's "broken" example illustrates.
+- The self-hosted edge proxies required a fix of that read loop before enabling PQ groups at all — deploying PQ negotiation without first checking that code would have reproduced the exact tldr.fail-style failure on infrastructure the operator directly controlled, which is precisely the mistake §6.3's "broken" example illustrates.
 - The documented per-customer opt-out reduced support escalations from the affected minority behind incompatible corporate appliances, converting an intermittent, hard-to-diagnose failure into an explicit, self-service configuration choice while those customers worked with their own vendors to patch the underlying appliance.
 
-**Lessons**: post-quantum key exchange's rollout risk is concentrated almost entirely in infrastructure nobody has looked at in years — old buffer-size tuning, unpatched middleboxes, corporate appliances outside the CDN operator's control — not in the cryptography itself. The mitigation pattern that worked (self-hosted infrastructure audited and fixed *before* enabling; external, uncontrolled infrastructure handled via documented opt-out plus vendor engagement) generalizes to ECH rollout as well, where the equivalent uncontrolled infrastructure is SNI-inspecting corporate middleboxes rather than buffer-limited TLS terminators.
+**Lessons**: post-quantum key exchange's rollout risk is concentrated almost entirely in infrastructure nobody has looked at in years — old ClientHello parsers, unpatched middleboxes, corporate appliances outside the CDN operator's control — not in the cryptography itself. The mitigation pattern that worked (self-hosted infrastructure audited and fixed *before* enabling; external, uncontrolled infrastructure handled via documented opt-out plus vendor engagement) generalizes to ECH rollout as well, where the equivalent uncontrolled infrastructure is SNI-inspecting corporate middleboxes rather than TLS terminators that read once.

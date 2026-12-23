@@ -1,0 +1,124 @@
+# RabbitMQ channel: why do two threads on one channel break the connection?
+writer backend-07
+page backend/rabbitmq_deep_dive/rabbitmq_deep_dive.md
+stage 36 24.6 10
+xt text 0.6,1.6 left "reader"
+at text 0.6,7.8 left "thread 1"
+bt text 0.6,20.4 left hidden "thread 2"
+Tx gear 2.6,4.2 purple h=26 beside
+Ta gear 2.6,10.4 blue h=26 beside
+Tb gear 2.6,17.8 orange hidden h=26 beside
+J cells 13.4,4.2 grey "_" side=108 tall=28 "channel 1"
+K cells 13.4,10.4 grey "_" side=108 tall=28 "channel 2"
+N cells 13.4,17.8 grey hidden "_" side=108 tall=28 "channel 3"
+Z cells 22.4,11 grey "_" side=20 tall=164
+zt text 22.4,1.6 "connection"
+bk text 30.6,1.6 "broker"
+R cells 30.6,10.4 grey "_ _ _" side=30 tall=28 "1, then 2, then 3"
+P cells 30.6,17.8 grey hidden "_ _ _" side=30 tall=28 "1, then 2, then 3"
+O cells 30.6,10.4 red hidden "close" side=44 tall=22
+rt text 30.6,13.2 ""
+pt text 30.6,20.6 ""
+l1 text 18,22.4 "1: method, 2: header, 3: body. red: wrong or closed"
+l2 text 18,24 "blue: thread 1. orange: thread 2. purple: reader"
+M cells 30.6,4.2 purple hidden "job" side=34 tall=22
+A1 cells 9.8,10.4 blue hidden "A1" side=26 tall=22
+A2 cells 9.8,10.4 blue hidden "A2" side=26 tall=22
+A3 cells 9.8,10.4 blue hidden "A3" side=26 tall=22
+B1 cells 9.8,10.4 blue hidden "B1" side=26 tall=22
+B2 cells 9.8,10.4 blue hidden "B2" side=26 tall=22
+B3 cells 9.8,10.4 blue hidden "B3" side=26 tall=22
+C1 cells 9.8,10.4 orange hidden "C1" side=26 tall=22
+D1 cells 9.8,10.4 blue hidden "B1" side=26 tall=22
+D2 cells 9.8,10.4 blue hidden "B2" side=26 tall=22
+D3 cells 9.8,10.4 blue hidden "B3" side=26 tall=22
+E1 cells 9.8,17.8 orange hidden "C1" side=26 tall=22
+E2 cells 9.8,17.8 orange hidden "C2" side=26 tall=22
+E3 cells 9.8,17.8 orange hidden "C3" side=26 tall=22
+example 1 2 3 the pieces, threads and channels of this drawing
+
+> A message A leaves as three pieces in a fixed order: method, header, body.
+quote Publishing one message means writing three frames in order on the same channel id
+link Ta K
+then show A1 from Ta
+then move A1 27.2,10.4
+show A2 from Ta
+then move A2 30.6,10.4
+show A3 from Ta
+then move A3 34,10.4
+then set rt "A is complete"
+expect 3 A1+A2+A3 blue
+
+> A reader uses the same connection, but its own channel. That works well.
+quote A channel is a lightweight virtual session multiplexed over the connection.
+hide A1+A2+A3
+set rt ""
+show M
+then move M 5.9,4.2
+
+> Now thread 2 comes and shares channel 2. Thread 1 sends B1 and B2.
+quote Two threads on one channel is the bug
+hide M
+show bt+Tb
+then link Tb K
+then show B1 from Ta
+then move B1 27.2,10.4
+show B2 from Ta
+then move B2 30.6,10.4
+then set rt "waits for piece 3"
+expect 2 B1+B2 blue
+
+> Before B3 leaves, thread 2 puts its own piece C1 into the same channel.
+quote a second thread interleaving its own frames on the same channel id corrupts the stream
+show C1 from Tb
+then move C1 34,10.4
+then paint C1[0] red
+set rt "a wrong piece"
+expect 1 C1 red "C1"
+
+> The broker cannot repair this. It closes the connection, for the reader too.
+quote each one killing the connection and every consumer on it
+quote It closes the connection with a framing error.
+hide C1+B1+B2
+set rt ""
+show O
+then move O 22.4,10.4
+then paint Z[0] red
+paint J[0] red
+paint K[0] red
+hide O
+then show B3 from Ta
+then move B3 17,10.4
+show M
+then move M 26,4.2
+then paint B3[0] red
+paint M[0] red
+
+> Start again: a new connection, and one channel for each thread.
+quote The rule is one channel per thread, or a channel pool with strict checkout.
+hide B3+M
+paint J[0] grey
+paint K[0] grey
+paint Z[0] grey
+unlink Tb K
+show N+P
+then link Tb N
+
+> The pieces take turns on the connection, but each belongs to a channel.
+quote Every frame carries a channel id
+show D1 from Ta
+then move D1 27.2,10.4
+show E1 from Tb
+then move E1 27.2,17.8
+show D2 from Ta
+then move D2 30.6,10.4
+show E2 from Tb
+then move E2 30.6,17.8
+show D3 from Ta
+then move D3 34,10.4
+show E3 from Tb
+then move E3 34,17.8
+then set rt "B is complete"
+set pt "C is complete"
+expect 3 D1+D2+D3 blue
+expect 3 E1+E2+E3 orange

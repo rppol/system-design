@@ -1,0 +1,99 @@
+# Graceful shutdown: why a pod goes on serving after it must stop
+writer backend-03
+page backend/distributed_system_operational_patterns/distributed_system_operational_patterns.md
+stage 3 34 10
+C logos:kubernetes 0.8667,8.3 h=34 "Kubernetes"
+A pod 1.8167,8.3 teal h=36 "pod A"
+K logos:kafka-icon 2.6167,5.5 h=30 "Kafka"
+B pod 3.2167,8.3 orange h=36 "pod B"
+as text 1.8167,2.1 "running"
+n1 server 0.8167,21.3 grey h=30 "node 1"
+n2 server 1.7833,21.3 grey h=30 "node 2"
+n3 server 2.75,21.3 grey h=30 "node 3"
+l1 cells 1.2167,19.7 blue "A B" side=20 tall=24
+l2 cells 2.1833,19.7 blue "A B" side=20 tall=24
+l3 cells 3.15,19.7 blue "A B" side=20 tall=24
+r1 dot 2.0667,9.5 gold hidden
+r2 dot 2.2,9.5 gold hidden
+t bar 1.8333,25.5 grey hidden w=150 0 "time" "0 of 60 s"
+ev text 2.1,4 ""
+x text 2,28.5 ""
+k text 2,30.8 "node: a machine, its list: pods that take requests"
+k2 text 2,32.7 "yellow: a request, blue dot: news on its way"
+paint l1[0]+l2[0]+l3[0] teal
+paint l1[1]+l2[1]+l3[1] orange
+quote all inside the 60s `terminationGracePeriodSeconds` budget
+example 0 1 2 3 the start of the clock, and the nodes of this example
+
+> Kubernetes deletes pod A. It tells the pod and the nodes at the same time.
+quote When a pod is deleted, Kubernetes starts its shutdown and removes it from the Service endpoints in parallel.
+send C A "delete"
+send C n1+n2+n3 late
+
+> The wrong way: A stops at once. The nodes still have A on their lists: errors.
+quote load balancers are still sending new traffic to the terminating pod
+fail A
+set as "stopped"
+then send l1[0] A red
+then send l2[0] A red
+then send l3[0] A red
+set x "the news needs 1 to 5 seconds"
+quote For the 1-5 seconds it takes those iptables rules to propagate across nodes
+expect 3 l1[0]+l2[0]+l3[0] teal
+
+> Start again. A must stop, but it first waits 5 s and goes on serving.
+quote Sleep first and the process is still fully healthy while that race resolves.
+quote preStop sleeps 5s<br/>while iptables propagates
+heal A teal
+set as "running"
+set x ""
+show t
+then send C A "preStop"
+send C n1+n2+n3 late
+then set as "preStop: waits 5 s"
+then send l1[0] A gold
+then send A l1[0] "ok" green
+then send l1[0]+l2[0] A gold
+then show r1+r2
+expect 2 r1+r2 gold
+
+> In these 5 s each node takes A off its list. New requests go to pod B.
+quote The 5-second preStop must come first
+arrive C n1
+then hide l1[0]
+arrive C n2
+then hide l2[0]
+arrive C n3
+then hide l3[0]
+fill t 5/60
+set t "5 of 60 s"
+then send l1+l2+l3 B gold
+expect 0 l1[0]+l2[0]+l3[0]
+
+> Now A gets the stop signal, SIGTERM. Two open requests get up to 30 s to end.
+quote The kubelet sends SIGTERM only after the preStop hook completes
+quote in-flight requests<br/>drain, up to 30s
+example 2 the open requests of this example
+send C A "SIGTERM"
+then set as "takes no new ones"
+then send A K
+set ev "event"
+then move r1 1.2167,17.3
+move r2 2.2,17.3
+then hide r1+r2
+fill t 35/60
+set t "35 of 60 s"
+math 5 + 30 = 35
+
+> The last one still sent an event to Kafka. So A closes its Kafka sender last.
+quote the Kafka flush must come *last*
+set ev "close"
+send A K
+then set as "Kafka closed"
+fill t 40/60
+set t "40 of 60 s"
+math 35 + 5 = 40
+then dim A
+set as "terminated"
+set x "20 s are left, and no request was lost"
+quote 20 s of slack absorbs a slow request

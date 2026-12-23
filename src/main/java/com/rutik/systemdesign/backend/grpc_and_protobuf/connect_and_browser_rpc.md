@@ -46,7 +46,7 @@ The parent module's gRPC-Web section (§10, "gRPC-Web vs gRPC") describes the di
 | Needs a translating proxy for browsers | Yes | No (that IS the translation, but a separate proxy usually still does it) | No — the origin server speaks it natively |
 | Browser client streaming | N/A (no browser gRPC) | Unsupported | Constrained by `fetch` half-duplex — see 4.2 |
 | Server streaming from a browser | N/A | Supported | Supported |
-| Interop with existing gRPC servers | — | Needs a proxy in front of a plain gRPC server | A Connect *client* can call a plain gRPC or gRPC-Web server directly |
+| Interop with existing gRPC servers | — | Needs a proxy in front of a plain gRPC server | A Go or Node.js client can call a plain gRPC server when it selects gRPC; a browser client can call a gRPC-Web server |
 
 ### 4.2 Streaming from a browser — support and its honest limits
 
@@ -115,6 +115,8 @@ flowchart LR
 ```
 
 One handler, one port, no translator — the server itself understands what the browser is already capable of sending, and a native gRPC client hits the same port unmodified.
+
+<!-- clip last-line-the-browser-cannot-see -->
 
 ### buf breaking in CI
 
@@ -263,11 +265,11 @@ breaking:
   run: buf breaking --against '.git#branch=main'
 ```
 
-Broken run's actual failure shape — this is what a reviewer sees in the CI log, not a hypothetical:
+A broken run gives this in the CI log. Here `main` also had `string email = 2;`, and the branch deleted it and changed the type of `name`:
 
 ```
-proto/greet/v1/greet.proto:8:3:Field "1" on message "GreetRequest" changed type from "string" to "int32".
-proto/greet/v1/greet.proto:12:3:Field "2" with name "email" on message "GreetRequest" was deleted without a reserved name.
+proto/greet/v1/greet.proto:7:1:Previously present field "2" with name "email" on message "GreetRequest" was deleted.
+proto/greet/v1/greet.proto:8:3:Field "1" with name "name" on message "GreetRequest" changed type from "string" to "int32".
 ```
 
 `buf breaking` exits non-zero on either line and the PR cannot merge — the same governance the parent module's §10 pitfall on reused field numbers describes, enforced mechanically instead of by review discipline.
@@ -285,11 +287,13 @@ http_filters:
     typed_config:
       "@type": type.googleapis.com/envoy.extensions.filters.http.cors.v3.Cors
   - name: envoy.filters.http.router
+    typed_config:
+      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
 ```
 
 This buys unary and server-streaming only, adds one hop and one more service to deploy, monitor, and version alongside the actual gRPC server, and still leaves `curl` unable to poke the API directly (gRPC-Web framing is still binary-and-trailer-shaped, just relocated).
 
-**Fixed — the Connect server from §6.2 answers the same browser request with no Envoy in the path**, and the same origin also answers a plain gRPC client on the identical port with no config divergence between "the browser path" and "the internal path." The Envoy YAML above is simply deleted, not replaced by different Envoy YAML.
+**Fixed — the Connect server from §6.2 answers the same browser request with no Envoy in the path**, and the same origin also answers a plain gRPC client on the identical port with no config divergence between "the browser path" and "the internal path." The Envoy YAML above is simply deleted, not replaced by different Envoy YAML. If the page has another origin than the API, the Connect server must answer the CORS preflight that Envoy answered before. In Go, wrap the mux with a CORS handler and take the headers from `connectrpc.com/cors`.
 
 ---
 
@@ -310,7 +314,7 @@ This buys unary and server-streaming only, adds one hop and one more service to 
 | Extra infrastructure | Envoy (or nginx grpc-web module) process | None — origin server handles it |
 | `curl`-able | No | Yes, for unary and JSON |
 | Bidirectional streaming from a browser | Not supported | Not supported (browser `fetch` half-duplex — a platform limit, not a Connect one) |
-| Interop with existing plain gRPC infra | Needs the proxy in front | Client can call a plain gRPC server directly with no code change |
+| Interop with existing plain gRPC infra | Needs the proxy in front | A Go or Node.js client can call a plain gRPC server when it selects the gRPC protocol; a browser client needs the proxy |
 | Migration cost from existing gRPC service | Add a proxy + config | Regenerate with the Connect plugin; same `.proto`, same business logic |
 | Governance (lint/breaking) | Via `buf`, same as any Protobuf project | Identical — Connect adds nothing here |
 | Maturity/ecosystem size vs pure gRPC | gRPC is older, wider industry deployment | Connect is newer; check current library support for your specific language before committing |
@@ -379,7 +383,7 @@ The WHATWG Fetch Standard requires `duplex: "half"` for a streamed request body,
 **Q: What does `buf breaking` actually compare, and what triggers a failure?**
 **Short:** buf breaking diffs the current schema against a reference (usually the main branch) and fails on wire- or source-incompatible changes.
 
-`buf breaking --against '.git#branch=main'` compiles both the working-tree `.proto` set and the referenced git state, then diffs them for changes the configured breaking-change category considers unsafe — deleting a field without reserving it, changing a field's type incompatibly, renumbering, removing an RPC. On a violation it prints a `file:line:col:message` line per break (e.g. `greet.proto:8:3:Field "1" on message "GreetRequest" changed type from "string" to "int32".`) and exits non-zero, which a CI step turns into a blocked merge — this is the mechanical enforcement of the same rules the parent module's §10 "reusing field numbers" pitfall describes by hand.
+`buf breaking --against '.git#branch=main'` compiles both the working-tree `.proto` set and the referenced git state, then diffs them for changes the configured breaking-change category considers unsafe — deleting a field (in `FILE` and `PACKAGE` even when it is reserved), changing a field's type incompatibly, renumbering, removing an RPC. On a violation it prints a `file:line:col:message` line per break (e.g. `greet.proto:8:3:Field "1" with name "name" on message "GreetRequest" changed type from "string" to "int32".`) and exits non-zero, which a CI step turns into a blocked merge — this is the mechanical enforcement of the same rules the parent module's §10 "reusing field numbers" pitfall describes by hand.
 
 **Q: What is the Buf Schema Registry (BSR) and what does it add over a `.proto` file checked into git?**
 **Short:** BSR is a hosted, versioned home for a Protobuf module that CI can generate from and consumers can pull without vendoring `.proto` files.
@@ -422,9 +426,9 @@ Deleting the Envoy `grpc_web` filter only works if something else now answers gR
 Because Connect generates from the identical `.proto` service definition gRPC uses, the generated server interface a handler implements is structurally the same shape (request in, response or stream out, `context.Context` for cancellation/deadlines). Migrating an existing `connect-go`-eligible gRPC service typically means re-running codegen with the Connect plugin and swapping the HTTP server construction (§6.2's `RegisterGreetServiceHandler` and `connecthttp.Mount` calls replacing a plain `grpc.NewServer()` registration) — the method bodies implementing actual business logic do not need to change.
 
 **Q: What happens if a Connect client calls a plain (non-Connect) gRPC server?**
-**Short:** It works unmodified — a Connect client can speak the gRPC protocol to any standard gRPC server.
+**Short:** It works with no server change when the client selects the gRPC protocol; a browser client cannot, so it needs a gRPC-Web proxy in front of the server.
 
-Because Connect client libraries implement the gRPC wire protocol as one of their supported protocols (alongside Connect and gRPC-Web), pointing a `connect-go` or `connect-es`-with-`createGrpcWebTransport` client at an existing, unmodified gRPC server works with no server-side change — this is what makes Connect adoption incremental: teams can start writing new clients against old servers before migrating the servers themselves.
+Connect client libraries implement the gRPC wire protocol as one of their supported protocols (alongside Connect and gRPC-Web), so a `connect-go` client with its gRPC option, or a Node.js client that uses `createGrpcTransport` from `@connectrpc/connect-node`, can call an existing gRPC server with no server-side change. The default is the Connect protocol, which a plain gRPC server does not understand, so the client must select gRPC. A browser client has only the Connect and gRPC-Web transports, so it still needs a proxy such as Envoy in front of a plain gRPC server. This makes Connect adoption incremental for backend callers: teams can start writing new clients against old servers before migrating the servers themselves.
 
 **Q: Why does `buf breaking`'s default `FILE` category matter over the alternative categories?**
 **Short:** FILE-level breaking checks are conservative and treat each proto file's public surface as the compatibility boundary — the safest default.
@@ -458,7 +462,7 @@ The team in §14 ran an Envoy sidecar solely to translate gRPC-Web framing for a
 **Migration**: the two dashboard-facing services were regenerated with `connect-go` alongside their existing `grpc-go`-generated code (both can be produced from the same `buf.gen.yaml` template targeting the same `.proto` files), and the server construction was swapped from a bare `grpc.NewServer()` registration to the `connecthttp.Mount` pattern from §6.2 (with unencrypted HTTP/2 turned on through `http.Protocols`), wired to answer Connect, gRPC, and gRPC-Web on the existing port. The dashboard's fetch calls were repointed at `createConnectTransport` (§6.3) instead of the Envoy sidecar's URL.
 
 **Results after migration**:
-- The Envoy sidecar and its `grpc_web`/`cors` filter config were deleted outright — one fewer process per environment, one fewer config file to keep synchronized with `.proto` changes.
+- The Envoy sidecar and its `grpc_web`/`cors` filter config were deleted outright — one fewer process per environment, one fewer config file to keep synchronized with `.proto` changes. The CORS rules moved to the Go server.
 - Dashboard developers could `curl` a unary endpoint directly during local development without any proxy running, cutting debugging round-trips when diagnosing a failing dashboard call.
 - The two migrated services' internal Go-to-Go calls were unaffected — they still spoke plain gRPC to every other internal consumer, because the Connect handler answers all three protocols from the same registration.
 

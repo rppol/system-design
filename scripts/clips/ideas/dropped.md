@@ -1,5 +1,7 @@
 # Dropped ideas
 
+run-again-from-the-top | the clip replay-reads-the-log (llm) shows the same idea; its marker is now in backend/durable_execution_and_workflows/durable_execution_and_workflows.md and technologies/temporal_durable_execution/temporal_durable_execution.md
+append-only-at-the-right-place | the clip lost-answer-doubles-a-piece (hld) shows the same idea, and its marker is already in backend/file_upload_and_media_handling/file_upload_and_media_handling.md at 6.4
 lost-update-last-item | hld/clips/last-item-sold-twice.clip shows the same race and the same fix; its marker is now also in database/database_fundamentals/database_fundamentals.md (section 14)
 one-suffix-token-swaps-per-step | The requested clip would teach an automated jailbreak procedure.
 agreeing-items-cancel-and-the-regression-shows | same idea as the finished clip shared-questions-cancel-out (llm), which uses other numbers (198 questions), so no marker here

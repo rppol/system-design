@@ -32,8 +32,8 @@ The second insight is that **some stores cannot delete one person cheaply, and p
 |---|---|---|
 | Statutory response | Within one month of receipt, extendable by two further months with notice (Art. 12(3)) | The legal ceiling |
 | Internal SLO, end to end | 20 days p99 | Leaves 10 days of buffer for retries, a store outage and human review before the one-month line |
-| Online stores (accounts, search, cache, CRM) | Erased within 24 h of verification | The user expects the account to disappear quickly; most stores can do it cheaply |
-| Immutable stores (backups, event log, lake) | Unusable within 24 h (keys destroyed), physically gone within their retention window | The physics of the store, made explicit |
+| Online stores (accounts, search, cache, CRM) | Hidden at once, erased within 24 h after the 7-day cooling-off window (§4.10) | The user expects the account to disappear quickly; most stores can do it cheaply |
+| Immutable stores (backups, event log, lake) | Unusable within 24 h after the same window (keys destroyed), physically gone within their retention window | The physics of the store, made explicit |
 | Missed stores | 0 known stores without a registered handler | The data map gate in CI (§4.1) enforces it |
 | Resurrection | 0 erased subjects re-appearing after restore or replay | Suppression checks on every re-ingestion path |
 | Evidence | Per-store receipt for 100% of requests | Supervisory authorities ask for proof, not intent |
@@ -93,9 +93,9 @@ Spike (privacy news cycle, 10x):   12,000/day for about a week
 
 ```
 Identifiers resolved per user (avg):     6
-Store handlers invoked per request:      12 store handlers + 4 processor calls = 16 activities
-Activities/day:                          1,200 x 16 = 19,200
-Activities/day at spike:                 192,000  -> 2.2 activities/s average
+Store handlers invoked per request:      11 store handlers + 4 processor calls = 15 activities
+Activities/day:                          1,200 x 15 = 18,000
+Activities/day at spike:                 180,000  -> 2.1 activities/s average
 ```
 
 The orchestration load is tiny. The cost is in two stores.
@@ -112,15 +112,16 @@ Physical delete, copy-on-write, daily batch:
   1,200 users x 60 active days = 72,000 (user, day) pairs per day
   each pair rewrites at least the one file holding that user's rows for that day
   -> up to 72,000 files x 512 MB = 36.9 TB rewritten per DAY
-  weekly: 8,400 users x 60 = 504,000 file hits over 584,000 files
-  -> in practice, close to the whole 292 TB lake rewritten every week
+  one weekly batch instead: 8,400 users x 60 = 504,000 file hits over 584,000 files
+  many hits land on the same file: 1 - e^(-504,000/584,000) = 58% of files
+  -> about 170 TB of the 292 TB lake rewritten every week
 
 Crypto-shredding instead:
   delete 1 key row per user -> 1,200 row deletes per day
   physical purge rides on the routine compaction that already rewrites files
 ```
 
-That comparison, 292 TB a week against 1,200 row deletes a day, is why §4.5 exists.
+That comparison, 170 TB a week against 1,200 row deletes a day, is why §4.5 exists.
 
 ### Backups
 
@@ -189,24 +190,24 @@ The orchestrator does not know how to delete anything. It knows which handlers t
 stateDiagram-v2
     [*] --> RECEIVED: request logged, deadline set
     RECEIVED --> VERIFYING: identity check sent
-    VERIFYING --> REJECTED: identity not confirmed in 14 days
+    VERIFYING --> REJECTED: identity not confirmed in 7 days
     VERIFYING --> COOLING_OFF: identity confirmed, account locked
     COOLING_OFF --> CANCELLED: requester cancels within 7 days
     COOLING_OFF --> RESOLVING: 7 days elapsed
-    RESOLVING --> ON_HOLD: legal hold on subject
-    ON_HOLD --> RESOLVING: hold released
     RESOLVING --> ERASING: identifiers frozen
     ERASING --> VERIFYING_ERASURE: all handlers returned receipts
-    ERASING --> ESCALATED: handler failing past day 15
+    ERASING --> ESCALATED: permanent failure, or still open on day 15
     ESCALATED --> ERASING: handler fixed
     VERIFYING_ERASURE --> COMPLETED: re-scan finds nothing
     VERIFYING_ERASURE --> ERASING: re-scan found residue
+    VERIFYING_ERASURE --> ON_HOLD: nothing left, but a store is held
+    ON_HOLD --> ERASING: hold released
     COMPLETED --> [*]
     REJECTED --> [*]
     CANCELLED --> [*]
 ```
 
-Two states carry most of the design. `ESCALATED` is a page to a human on day 15, not day 29, because a store outage on day 28 cannot be fixed in one day. `VERIFYING_ERASURE` is separate from `ERASING` because a handler that returns success is a claim; a re-scan that finds nothing is evidence.
+Two states carry most of the design. `ESCALATED` is a page to a human on the first permanent failure and on day 15 at the latest, not day 29, because a store outage on day 28 cannot be fixed in one day. `VERIFYING_ERASURE` is separate from `ERASING` because a handler that returns success is a claim; a re-scan that finds nothing is evidence.
 
 **Shared primitives.** Backend's `case_studies/` has no `cross_cutting/` directory; shared primitives live as modules in the section. This design leans on:
 
@@ -278,6 +279,8 @@ The gate catches the common case (a new column in a mapped store). It cannot cat
 
 Every downstream store indexes the person by a different key. The search index has `user_id`; the email vendor has the email address; the PSP has a customer id; the lake has a pseudonym; the support desk has the email the person used three years ago. Those mappings mostly live in store 1, the accounts database. Delete store 1 first and the pipeline can no longer find the person anywhere else.
 
+<!-- clip address-book-goes-last -->
+
 ```java
 public record SubjectIdentifiers(
         String requestId,
@@ -330,11 +333,14 @@ public interface ErasureWorkflow {
 
     @SignalMethod
     void cancelByRequester();          // only accepted during the cooling-off window (4.10)
+    @SignalMethod
+    void holdReleased(String store);   // 4.8
 }
 
 public class ErasureWorkflowImpl implements ErasureWorkflow {
 
     private boolean cancelled;
+    private final Set<String> released = new HashSet<>();
 
     private final StoreHandlers handlers = Workflow.newActivityStub(StoreHandlers.class,
             ActivityOptions.newBuilder()
@@ -354,6 +360,34 @@ public class ErasureWorkflowImpl implements ErasureWorkflow {
     public void cancelByRequester() { cancelled = true; }
 
     @Override
+    public void holdReleased(String store) { released.add(store); }
+
+    /** A permanent failure pages the store team at once. The store stays open until its fix works. */
+    private Receipt eraseOrPage(ErasureRequest req, StoreTask t, SubjectIdentifiers ids) {
+        while (true) {
+            try {
+                return handlers.erase(t, ids);
+            } catch (ActivityFailure permanent) {
+                control.escalate(req.requestId(), List.of(t.store()));          // one open page per store
+                Workflow.sleep(Duration.ofHours(4));
+            }
+        }
+    }
+
+    /** Returns only when a re-scan of these stores finds nothing. Residue after 3 rounds pages a human. */
+    private void verifyOrErase(ErasureRequest req, List<StoreTask> tasks, SubjectIdentifiers ids) {
+        List<String> residue = handlers.verifyAll(tasks, ids);
+        for (int round = 1; !residue.isEmpty(); round++) {
+            if (round > 3) {
+                control.escalate(req.requestId(), residue);
+                Workflow.sleep(Duration.ofHours(4));
+            }
+            for (String store : residue) eraseOrPage(req, taskFor(tasks, store), ids);
+            residue = handlers.verifyAll(tasks, ids);
+        }
+    }
+
+    @Override
     public ErasureOutcome erase(ErasureRequest req) {
         Instant deadline = req.receivedAt().plus(Duration.ofDays(30));          // internal ceiling
         control.lockAndHideAccount(req);                                        // reversible
@@ -366,14 +400,16 @@ public class ErasureWorkflowImpl implements ErasureWorkflow {
 
         // Phase 1: everything except the identity store, in parallel.
         Map<String, Promise<Receipt>> running = new LinkedHashMap<>();
+        List<StoreTask> held = new ArrayList<>();
         for (StoreTask t : plan) {
-            if (t.isIdentityStore()) continue;
             if (control.underLegalHold(ids, t.store())) {                       // 4.8
-                running.put(t.store(), Async.function(control::recordHeld, req.requestId(), t.store()));
-            } else {
-                running.put(t.store(), Async.function(handlers::erase, t, ids));
+                control.recordHeld(req.requestId(), t.store());
+                held.add(t);
+            } else if (!t.isIdentityStore()) {
+                running.put(t.store(), Async.function(this::eraseOrPage, req, t, ids));
             }
         }
+        List<StoreTask> active = plan.stream().filter(t -> !held.contains(t)).toList();
 
         // Escalate to a human on day 15 if anything is still running; keep waiting afterwards.
         Promise<Void> all = Promise.allOf(new ArrayList<Promise<?>>(running.values()));
@@ -385,19 +421,22 @@ public class ErasureWorkflowImpl implements ErasureWorkflow {
         all.get();
 
         // Phase 2: the identity store, only after every other store has a receipt.
-        Receipt identity = handlers.erase(plan.stream().filter(StoreTask::isIdentityStore).findFirst().orElseThrow(), ids);
+        for (StoreTask t : active)
+            if (t.isIdentityStore()) running.put(t.store(), Workflow.newPromise(eraseOrPage(req, t, ids)));
 
         // Phase 3: verification re-scan (4.9). Residue sends the workflow back to erase that store.
-        List<String> residue = handlers.verifyAll(plan, ids);
-        int rounds = 0;
-        while (!residue.isEmpty() && rounds++ < 3) {
-            for (String store : residue) handlers.erase(taskFor(plan, store), ids);
-            residue = handlers.verifyAll(plan, ids);
+        verifyOrErase(req, active, ids);
+        control.answerRequester(req.requestId(), held, deadline);               // names what was kept and why
+
+        // A held store can only be erased later with the frozen ids, so the key lives until then.
+        for (StoreTask t : held) {
+            Workflow.await(() -> released.contains(t.store()));
+            running.put(t.store(), Workflow.newPromise(eraseOrPage(req, t, ids)));
         }
-        if (!residue.isEmpty()) control.escalate(req.requestId(), residue);
+        verifyOrErase(req, held, ids);
 
         control.destroyRequestKey(req.requestId());                             // frozen ids become unreadable
-        return control.complete(req.requestId(), collect(running), identity, deadline);
+        return control.complete(req.requestId(), collect(running));
     }
 }
 ```
@@ -409,7 +448,7 @@ The changes, each a separate interview answer:
 3. **The suppression entry is written before any deletion**, so a restore or replay that runs during the workflow is already blocked.
 4. **Every store has a handler that returns a receipt**, and the workflow waits for all of them; a consumer that missed an event cannot silently drop a request.
 5. **The workflow is durable.** If the orchestrator crashes on day 9, it resumes on day 9 with every completed receipt intact; activities are retried with backoff for days, not minutes.
-6. **A human is paged on day 15**, leaving half the statutory month to fix a broken store.
+6. **A human is paged on the first permanent failure, and on day 15 for anything still open**, leaving half the statutory month to fix a broken store.
 7. **No new copies.** The identifiers travel inside the encrypted workflow state, not in a broadcast event that lands in seven days of topic retention and every consumer's logs.
 
 ### 4.4 Per-Store Strategies
@@ -431,7 +470,7 @@ public record Receipt(String store, String requestId, Strategy strategy, long it
 | Strategy | Mechanism | Data unusable | Bytes physically gone | Use for |
 |---|---|---|---|---|
 | `DELETE` | Delete rows, keys, documents, objects | Immediately | After store-internal cleanup (VACUUM, segment merge) and backup expiry | OLTP, search, cache, object storage |
-| `CRYPTO_SHRED` | Destroy the per-user data key | Immediately on key destruction | When the encrypted bytes age out or are compacted | Event log, lake, backups |
+| `CRYPTO_SHRED` | Destroy the per-user data key | Within 10 minutes of key destruction (cached keys) | When the encrypted bytes age out or are compacted | Event log, lake, backups |
 | `EXPIRE` | Do nothing per request; prove the store's maximum age | At the store's retention limit | Same | Logs, short-retention topics |
 | `PSEUDONYMIZE` | Replace direct identifiers, delete the mapping | When the mapping is deleted, if the remaining data is not re-identifiable | Mapping gone immediately | Warehouse aggregates |
 | `RETAIN_MINIMIZED` | Strip non-required fields, restrict access, keep the rest | Restricted, not erased | At end of the legal retention period | Invoices, legal holds |
@@ -483,7 +522,7 @@ Store-specific mechanics worth knowing for the interview:
 
 ### 4.5 Crypto-Shredding: Making Immutable Stores Forget
 
-Three stores cannot delete one person cheaply: the event log, the lake and backups. §2 shows the lake case: physical deletion approaches a full 292 TB rewrite every week. The design therefore encrypts personal fields **at write time** with a per-user data encryption key (DEK), and erasure destroys the key.
+Three stores cannot delete one person cheaply: the event log, the lake and backups. §2 shows the lake case: physical deletion, even in one weekly batch, rewrites about 170 TB of 292 TB. The design therefore encrypts personal fields **at write time** with a per-user data encryption key (DEK), and erasure destroys the key.
 
 ```java
 /** Field-level envelope encryption with one DEK per user. */
@@ -493,7 +532,7 @@ public class SubjectCrypto {
 
     private final UserKeyStore keys;          // Postgres table: pseudonym -> wrapped DEK
     private final KmsClient kms;              // one KEK in KMS wraps every DEK
-    private final DekCache keyCache;          // in-process cache of unwrapped DEKs
+    private final DekCache keyCache;          // in-process cache of unwrapped DEKs, entries live 10 minutes
 
     public byte[] encrypt(String pseudonym, byte[] plaintext, byte[] aad) throws GeneralSecurityException {
         SecretKey dek = keys.getOrCreate(pseudonym, () -> kms.generateDataKey(KEK_ID));  // cached, wrapped at rest
@@ -506,11 +545,11 @@ public class SubjectCrypto {
                 .put((byte) 1).put(iv).put(ct).array(); // 1-byte format version for future rotation
     }
 
-    /** Erasure: once the wrapped DEK row is gone (and its backups expire), every ciphertext is noise. */
+    /** Erasure: once the wrapped DEK row, its cached copies and its backups are gone, every ciphertext is noise. */
     @Transactional
     public void shred(String pseudonym) {
         keys.delete(pseudonym);
-        keyCache.invalidate(pseudonym);
+        keyCache.invalidate(pseudonym);       // this process only; other processes drop it within 10 minutes
     }
 }
 ```
@@ -521,11 +560,13 @@ Three details decide whether crypto-shredding is real or theatre:
 - **The key table's backups must expire before the data's backups do.** If the wrapped-DEK table is backed up for 35 days, a restore of that table on day 34 brings the key back and every shredded ciphertext in a 2-year lake becomes readable again. The key table gets a separate backup policy: 7 days, and restores of it consult the suppression list (§4.7) before re-inserting any row.
 - **Only the personal fields are encrypted, and they are encrypted under the pseudonym, not the user id.** Event structure, timestamps and product ids stay in clear so the lake remains useful for aggregate analytics. Whether the remaining clear fields can re-identify the person is a legal judgment: Recital 26 says pseudonymised data that could be attributed to a person "by the use of additional information" is still personal data, and identifiability depends on "all the means reasonably likely to be used" ([Recital 26](https://gdpr-info.eu/recitals/no-26/)). Precise location trails, for example, re-identify people easily; this design stores them only in a separate, bucketed table that is physically purged.
 
+<!-- clip restored-key-opens-old-data -->
+
 Physical removal still happens, just not per request. The lake's routine compaction rewrites files and drops rows whose pseudonym appears in the shredded list, and snapshot expiry then removes the old files. Iceberg's documentation is explicit that data files are not deleted until no snapshot that may be used for time travel or rollback references them, and that regularly expiring snapshots is what deletes unused data files ([Iceberg maintenance](https://iceberg.apache.org/docs/latest/maintenance/)). The lake handler's receipt sets `physicallyGoneBy` to the next compaction plus the snapshot-expiry window (7 days in this design).
 
 ### 4.6 Kafka: Bounded Expiry and Tombstones
 
-The domain-event topics use the topic default retention of 7 days (`retention.ms` = 604800000) ([Kafka 4.4 topic configs](https://kafka.apache.org/44/configuration/topic-configs/)). For them the strategy is `EXPIRE` plus crypto-shredding of personal fields in event payloads: the data is unusable immediately and gone in at most 7 days, inside every deadline.
+The domain-event topics use the topic default retention of 7 days (`retention.ms` = 604800000) ([Kafka 4.4 topic configs](https://kafka.apache.org/44/configuration/topic-configs/)). For them the strategy is `EXPIRE` plus crypto-shredding of personal fields in event payloads: the data is unusable within 10 minutes and gone in at most 7 days, inside every deadline.
 
 The compacted `user-profile` topic is different: compaction keeps the latest value per key forever. Erasure writes a tombstone (a `null` value for the user's key), and two topic settings decide when the bytes actually leave the broker:
 
@@ -544,7 +585,7 @@ Four paths re-introduce erased data: a database restore from before the erasure,
 CREATE TABLE erasure_suppression (
     subject_hash   BYTEA PRIMARY KEY,          -- HMAC-SHA256(pepper, normalized identifier)
     request_id     TEXT        NOT NULL,
-    identifier_kind TEXT       NOT NULL,       -- user_id | email | phone | psp_customer
+    identifier_kind TEXT       NOT NULL,       -- user_id | pseudonym | email | phone | psp_customer
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     expires_at     TIMESTAMPTZ NOT NULL         -- longest backup or replay window + margin
 );
@@ -561,7 +602,7 @@ Art. 17(3) lists cases in which the right to erasure does not apply to the exten
 | Mechanism | Example | What the pipeline does |
 |---|---|---|
 | Retention rule in the data map | Invoices kept under tax law | Handler runs `RETAIN_MINIMIZED`: deletes non-required fields, restricts the rest to the finance role, schedules deletion at end of the period |
-| Subject-level legal hold | Open fraud case, litigation hold | Orchestrator records `HELD` for the affected stores, erases everything else, and resumes those stores when the hold is released |
+| Subject-level legal hold | Open fraud case, litigation hold | Orchestrator records `HELD` for the affected stores, erases everything else, keeps the frozen identifiers and their key, and erases those stores with them when the hold is released |
 
 Both outcomes appear in the response to the requester as categories retained and the reason, not as silence. A hold that has no expiry and no owner is reviewed monthly; "on hold" is not a place requests go to be forgotten.
 
@@ -581,7 +622,7 @@ public VerifyResult verifyElasticsearch(StoreTask t, SubjectIdentifiers ids) thr
 }
 ```
 
-The evidence log stores, per request: request id, received and verified timestamps, jurisdiction, per-store strategy, receipt time, `physicallyGoneBy`, verifier result, and any retained categories with their legal basis reference. It stores **no identifiers**. An auditor can confirm that request `er_7Q1` was completed in 11 days across 16 handlers without the log becoming store number 13.
+The evidence log stores, per request: request id, received and verified timestamps, jurisdiction, per-store strategy, receipt time, `physicallyGoneBy`, verifier result, and any retained categories with their legal basis reference. It stores **no identifiers**. An auditor can confirm that request `er_7Q1` was completed in 11 days across 15 handlers without the log becoming store number 13.
 
 ### 4.10 Intake: the API, the Clock and the Abuse Case
 
@@ -618,11 +659,11 @@ The abuse case is the one engineers forget: **an erasure request is a powerful a
 | Channel | Verification | Cooling-off before irreversible steps |
 |---|---|---|
 | In-app, recently authenticated session | Re-authentication (password or passkey) plus confirmation email to the account address | 7 days, during which the user can cancel from any signed-in device |
-| Web form, not signed in | Link sent to the account email; must be clicked within 14 days | 7 days |
+| Web form, not signed in | Link sent to the account email; must be clicked within 7 days | 7 days |
 | Support agent on behalf of a user | Same email confirmation; the agent cannot bypass it | 7 days |
 | Authorized agent (CCPA-style) | Signed authorization plus confirmation from the account owner | 7 days |
 
-The cooling-off window is the same idea as DELF's "temporarily reversible" deletions: during it, the account is locked and hidden (the user sees it as gone), but no irreversible step (key destruction, processor calls) has run. After it, the workflow proceeds. Seven days uses less than a quarter of the statutory month and catches the most common takeover pattern, in which the real owner notices a confirmation email they did not trigger.
+The cooling-off window is the same idea as DELF's "temporarily reversible" deletions: during it, the account is locked and hidden (the user sees it as gone), but no irreversible step (key destruction, processor calls) has run. After it, the workflow proceeds. Seven days uses less than a quarter of the statutory month and catches the most common takeover pattern, in which the real owner notices a confirmation email they did not trigger. The two waits together, 7 days to confirm and 7 days to cool off, end on day 14 at the latest. The page on day 15 and the 20-day target both start from receipt, so a longer confirmation time would use them up before any store is erased.
 
 ### 4.11 Two Handlers, End to End
 
@@ -705,18 +746,18 @@ Three habits are visible in both: retryable and permanent failures are different
 |---|---|---|---|
 | Coordination | Durable orchestrated workflow | Broadcast `user.deleted` event | Choreography has no completion tracking, no deadline and no proof (§4.3) |
 | Order | Resolve identifiers, suppress, erase leaves, erase identity store last | Delete account first | The identity store holds the keys to find everything else |
-| Lake, event log, backups | Crypto-shredding with per-user DEKs, physical purge at compaction | Per-request physical rewrite | Physical rewrite approaches 292 TB a week at this scale |
+| Lake, event log, backups | Crypto-shredding with per-user DEKs, physical purge at compaction | Per-request physical rewrite | Physical rewrite is about 170 TB a week at this scale |
 | Key storage | Wrapped DEKs in a table, one KMS KEK | One KMS key per user | KMS key deletion has a 7-30 day waiting period and per-key cost |
 | Logs | `EXPIRE` within 30 days and no PII in logs by policy | Per-request log scrubbing | Scrubbing log stores per request is slow and incomplete; keep PII out |
 | Warehouse | Pseudonym-keyed, rebuilt from the lake | Per-request deletes in BI marts | Marts are derived; fix the source and rebuild |
 | Proof | Per-store receipts + independent verifier + PII-free evidence log | Trust handler success | A handler can succeed against the wrong index |
 | Re-ingestion | Keyed-hash suppression list with bounded expiry | No suppression | Restores and replays resurrect erased people |
-| Escalation | Human page at day 15 | Alert at day 29 | Half the statutory month is the repair window |
+| Escalation | Human page on the first permanent failure, on day 15 at the latest | Alert at day 29 | Half the statutory month is the repair window |
 | Ownership | Store teams own handlers; platform owns orchestrator and data map gate | Central team writes every handler | Only the store owner knows what erased means for its store |
 
 | Dimension | Hard delete | Crypto-shredding | Pseudonymization | Bounded expiry |
 |---|---|---|---|---|
-| Time to unusable | Immediate | Immediate | Immediate if mapping deleted and data not re-identifiable | Up to the retention limit |
+| Time to unusable | Immediate | Within 10 minutes | Immediate if mapping deleted and data not re-identifiable | Up to the retention limit |
 | Cost per request | Low in OLTP, very high in columnar or immutable stores | One row delete | One mapping delete | Zero |
 | Works on backups | No (until they expire) | Yes, if key backups expire first | Partly | Yes |
 | Main risk | Missed copies | Key resurrected from a key-table backup | Remaining fields re-identify | Retention quietly extended |
@@ -744,7 +785,7 @@ Three habits are visible in both: retryable and permanent failures are different
 | Java | 25 (LTS) | Handlers, orchestrator workers, crypto | Section baseline; `javax.crypto` AES-GCM for field encryption |
 | Temporal | current stable server and Java SDK | Durable erasure workflow, timers, retries | Days-long workflows with exact resume after crashes |
 | PostgreSQL | 19 | Accounts, billing, wrapped DEK table, suppression list, evidence log | One transactional home for small control tables |
-| AWS KMS | n/a | Key-encryption key wrapping per-user DEKs | Hardware-backed KEK; DEK rows give instant shredding |
+| AWS KMS | n/a | Key-encryption key wrapping per-user DEKs | Hardware-backed KEK; DEK rows can be deleted with no waiting period |
 | Apache Kafka | 4.3.x (KRaft) | Event topics with bounded retention, compacted profile topic | Explicit `retention.ms` and `max.compaction.lag.ms` make expiry provable |
 | Apache Iceberg | Java 1.12.0 | Lake tables, delete files, snapshot expiry | Row-level deletes and expiry semantics documented and controllable |
 | Elasticsearch | 9.5 | User and content search | Delete by query, count-based verification |
@@ -771,13 +812,13 @@ Three habits are visible in both: retryable and permanent failures are different
 |---|---|---|---|
 | Requests completed within 20 days | 99% | any request at day 15 not completed | yes |
 | Requests past the statutory month | 0 | any | yes, sev-1 |
-| Online stores erased within 24 h of verification | 99% | > 5% over 24 h | no, ticket |
+| Online stores erased within 24 h after the cooling-off window | 99% | > 5% over 24 h | no, ticket |
 | Verifier residue after 3 rounds | 0 | any | yes |
 | Re-ingestion path without suppression check | 0 | CI or scan finding | no, blocking ticket |
 
 ### Runbook 1: A Handler Is Failing for Many Requests
 
-1. Check whether failures are retryable (store down, rate-limited vendor) or permanent (schema changed, field renamed). Retryable ones need patience and capacity; permanent ones need a fix before day 15.
+1. Check whether failures are retryable (store down, rate-limited vendor) or permanent (schema changed, field renamed). Retryable ones need patience and capacity; permanent ones page at once and need a fix before day 15.
 2. If a processor's API is down, keep retrying with backoff for days; record the vendor's incident reference on affected requests.
 3. Never mark a store `COMPLETED` manually to clear the queue. If a store truly cannot erase (vendor contract gap), the request records that store as an exception with the reason, and the privacy officer decides on the response.
 
@@ -806,7 +847,7 @@ The stories below are **illustrative composites** built from the failure modes i
 
 **1. Delete the account first.** A team's first erasure job deleted the user row and then tried to clean other stores by email. The email lived only on the user row. For five months, 14,000 requests "completed" in the accounts database while the CRM, the email vendor and the support desk kept the person's data. A complainant's DSAR reply revealed it. Fix: §4.2 and §4.3, identifiers frozen first, identity store last.
 
-**2. The broadcast event that leaked.** A `user.deleted` event carried the email address so consumers could find the user. It sat in a 7-day topic, in a dead-letter queue with 30-day retention, and in three consumers' debug logs. Every erasure created four new copies of the data it was meant to remove. Fix: identifiers inside encrypted workflow state, never broadcast.
+**2. The broadcast event that leaked.** A `user.deleted` event carried the email address so consumers could find the user. It sat in a 7-day topic, in a dead-letter queue with 30-day retention, and in three consumers' debug logs. Every erasure created five new copies of the data it was meant to remove. Fix: identifiers inside encrypted workflow state, never broadcast.
 
 **3. The key table restore.** A team built crypto-shredding correctly for its lake but backed up the wrapped-DEK table with the same 35-day policy as everything else. After an unrelated incident, the key table was restored from a 3-week-old snapshot. Keys for 25,000 shredded users came back, and their lake records were readable again for 2 days until the verifier flagged residue. Fix: §4.5, a shorter backup window for the key table and suppression on its restore.
 
@@ -830,7 +871,7 @@ The stories below are **illustrative composites** built from the failure modes i
 
 ```
 Workflows/day: 1,200 normal, 12,000 at spike
-Activities/day: 19,200 normal, 192,000 at spike -> 2.2/s average at spike
+Activities/day: 18,000 normal, 180,000 at spike -> 2.1/s average at spike
 Temporal: a small cluster (3 frontend/history nodes) is far above this load
 Workers: one worker deployment per store team, 2 replicas each, sized for the
          spike within each store's or vendor's rate limit
@@ -854,12 +895,12 @@ All of these are small against the stores' normal write load. The design's cost 
 ### Lake: Crypto-Shredding vs Physical Rewrite (illustrative prices; check current pricing)
 
 ```
-Physical rewrite approach (from §2): close to 292 TB rewritten per week
-  compute at an assumed $5 per TB processed        ~ $1,460/week
+Physical rewrite approach (from §2): about 170 TB rewritten per week
+  compute at an assumed $5 per TB processed        ~ $850/week
   plus write amplification and snapshot churn: every rewritten file is
-  retained until snapshot expiry, so storage peaks at nearly 2x for the window
+  retained until snapshot expiry (7 days), so storage peaks at about 1.6x
   storage at an assumed $0.023/GB-month:
-    extra 292 TB x 1,000 GB/TB x $0.023 ~ $6,700/month of transient storage
+    extra 170 TB x 1,000 GB/TB x $0.023 ~ $3,900/month of transient storage
 
 Crypto-shredding approach:
   1,200 key-row deletes/day: negligible
@@ -895,7 +936,7 @@ Lookups: every restored row, replayed event and processor sync checks one hash;
 **Q: Why not just publish a user.deleted event and let every team handle it?**
 **Short:** A broadcast has no completion tracking, no deadline and no proof, and it often copies the very data being erased.
 
-Consumers that are down or mid-deploy miss the event; nobody knows which stores acted; and an event that carries an email to help consumers find the user creates new copies in topics, dead-letter queues and logs. An orchestrated, durable workflow runs a registered handler per store to a receipt, retries for days, pages a human at day 15, and keeps identifiers in encrypted workflow state rather than broadcasting them.
+Consumers that are down or mid-deploy miss the event; nobody knows which stores acted; and an event that carries an email to help consumers find the user creates new copies in topics, dead-letter queues and logs. An orchestrated, durable workflow runs a registered handler per store to a receipt, retries for days, pages a human on a permanent failure or at day 15, and keeps identifiers in encrypted workflow state rather than broadcasting them.
 
 **Q: In what order do you erase the stores?**
 **Short:** Resolve and freeze identifiers, write the suppression entry, erase every other store, then erase the identity store last.
@@ -905,7 +946,7 @@ The accounts database is usually the only place that maps a user id to emails, p
 **Q: How do you erase one person from an append-only lake or a backup?**
 **Short:** Encrypt personal fields with a per-user key at write time and destroy the key, then purge physically during routine compaction.
 
-At this design's scale, physically deleting each person's rows from a 2-year lake approaches a full 292 TB rewrite per week. Crypto-shredding turns erasure into deleting one wrapped-key row; the ciphertext in the lake and in every backup becomes unreadable immediately. The rows are removed physically when compaction rewrites their files and snapshot expiry removes the old ones, and the receipt records that date.
+At this design's scale, physically deleting each person's rows from a 2-year lake rewrites about 170 TB of 292 TB per week, even in one weekly batch. Crypto-shredding turns erasure into deleting one wrapped-key row; the ciphertext in the lake and in every backup becomes unreadable within 10 minutes, when the last cached key expires. The rows are removed physically when compaction rewrites their files and snapshot expiry removes the old ones, and the receipt records that date.
 
 **Q: What breaks crypto-shredding in practice?**
 **Short:** Restoring the key table from a backup brings shredded keys back, so key backups must expire first and be suppressed on restore.

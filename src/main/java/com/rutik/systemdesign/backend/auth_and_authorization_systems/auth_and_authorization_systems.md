@@ -125,7 +125,7 @@ sequenceDiagram
     A-->>C: access_token + refresh_token
 ```
 
-*Six steps, one secret: only the client that generated `code_verifier` can pass step 6's hash check, so an intercepted authorization code alone is worthless to an attacker.*
+*One secret: only the client that generated `code_verifier` can pass the hash check at the end, so an intercepted authorization code alone is worthless to an attacker.*
 
 PKCE (Proof Key for Code Exchange) prevents authorization code interception. Even if the `code` is intercepted (e.g., from the redirect URI in a native app), the attacker cannot exchange it without the `code_verifier` that only the original client knows.
 
@@ -277,7 +277,9 @@ RBAC and ABAC (above) are not the whole picture once permissions vary **per obje
 | ReBAC (Zanzibar-style: OpenFGA, SpiceDB, Permify) | Relation-tuple graph reachability | `document:roadmap#viewer@user:anne` | Per-object, per-user permissions at scale — sharing, nested folders, team/group inheritance |
 | Policy-as-code (OPA/Rego, AWS Cedar) | Declarative policy evaluated by an engine | Rego rule; Cedar `permit(principal, action, resource) when {...}` | Centrally authored, versioned, auditable policy logic; Cedar adds a managed evaluation service (Verified Permissions) |
 
-The central operational tradeoff in a Zanzibar-style system is that **`Check` (is this specific access allowed?) is cheap and cacheable, while `ListObjects` (what may this user see, across all objects?) is expensive** — it is a graph walk that cannot be pushed into a SQL `WHERE` clause, because the permission may be derived through arbitrary relation composition rather than stored as a flat row. See §6 for both calls side by side. The consistency knob follows from the same graph model: a **new-enemy problem** arises when a `Check` reads a replica that has not caught up with a very recent revocation, letting a just-removed user through for a short window; Zanzibar's paper calls the consistency token that pins a read to at-least-this-recent state a **zookie**, and OpenFGA and SpiceDB both expose the same idea (SpiceDB calls it a **ZedToken**), trading latency for recency on a per-call basis.
+The central operational tradeoff in a Zanzibar-style system is that **`Check` (is this specific access allowed?) is cheap and cacheable, while `ListObjects` (what may this user see, across all objects?) is expensive** — it is a graph walk that cannot be pushed into a SQL `WHERE` clause, because the permission may be derived through arbitrary relation composition rather than stored as a flat row. See §6 for both calls side by side. The consistency knob follows from the same graph model: a **new-enemy problem** arises when a `Check` reads a replica that has not caught up with a very recent revocation, letting a just-removed user through for a short window; Zanzibar's paper calls the consistency token that pins a read to at-least-this-recent state a **zookie**, and SpiceDB exposes the same idea as a **ZedToken**. OpenFGA has no such token: each query picks a mode, `MINIMIZE_LATENCY` (may read a cache) or `HIGHER_CONSISTENCY` (reads the database). Both trade latency for recency on a per-call basis.
+
+<!-- clip removed-user-read-from-an-old-copy -->
 
 ### AuthZEN Authorization API 1.0: the PEP-to-PDP Contract
 
@@ -547,17 +549,13 @@ public class RefreshTokenService {
         String tokenId = claims.getTokenId();
 
         String redisKey = "refresh:" + familyId + ":" + tokenId;
-        String status = redis.opsForValue().get(redisKey);
-
-        if (status == null) {
+        // The delete is the check: of two requests with the same token, only one deletes the key
+        if (!Boolean.TRUE.equals(redis.delete(redisKey))) {
             // Token not found — either never issued or already used
             // This could be a replay attack — revoke entire family
             revokeFamily(familyId);
             throw new SecurityException("Refresh token reuse detected — session revoked");
         }
-
-        // Atomically delete old token and issue new one
-        redis.delete(redisKey);
 
         String newTokenId = UUID.randomUUID().toString();
         String newRedisKey = "refresh:" + familyId + ":" + newTokenId;
@@ -963,6 +961,8 @@ List<String> visibleDocuments = listResponse.getObjects(); // e.g. ["document:ro
 
 Use `Check` on the hot path for a single access decision (rendering one page, gating one API call). Reserve `ListObjects` for building "what can this user see" views, and never approximate it with a loop of per-object `Check` calls — see §10 for what that costs at scale.
 
+<!-- clip right-comes-through-the-folder -->
+
 ### AuthZEN Access Evaluation from a Spring PEP
 
 The PEP below speaks only AuthZEN, so the PDP behind `authz.pdp-url` can be OPA, OpenFGA, or a vendor engine without a code change. It fails closed: a timeout, a 5xx, or an unparseable body all deny.
@@ -1070,7 +1070,7 @@ POST /access/v1/evaluations
 | Per-object permissions    | No — same role, same access everywhere | Possible, but modeled as attributes, not relationships | Native — the whole point of the model             | Cedar: yes, via resource attributes; OPA: however you write it |
 | Cheap operation           | Role check (in-token)       | Single attribute lookup                   | `Check` (is X allowed on Y?)                      | Single policy evaluation                   |
 | Expensive operation       | N/A                          | Cross-cutting audit of all policies       | `ListObjects` (what can X see?) — a graph walk, not a SQL `WHERE` | Enumerating every resource a policy would permit |
-| Consistency concern       | None — role assignment is simple state | None beyond normal DB consistency | New-enemy problem — a stale check lets a just-revoked user through; solved with a zookie/ZedToken | None beyond policy store consistency       |
+| Consistency concern       | None — role assignment is simple state | None beyond normal DB consistency | New-enemy problem — a stale check lets a just-revoked user through; solved with a zookie/ZedToken, or `HIGHER_CONSISTENCY` in OpenFGA | None beyond policy store consistency       |
 
 ---
 
@@ -1255,9 +1255,9 @@ Zanzibar-style relationship-based access control (ReBAC) expresses every permiss
 `Check` answers a single yes/no question — does this specific path from subject to object exist in the relation graph — so it can stop at the first satisfying path and is trivially cacheable per subject/object/relation triple. `ListObjects` answers a fundamentally different question — of all objects of this type, which ones is this subject related to — which requires walking the graph outward from the subject because the relation may be derived through arbitrary composition, such as folder inheritance or group membership, and cannot be expressed as a SQL `WHERE` clause against a flat permissions table. This is the tradeoff that breaks naive "just filter in the application layer" designs: a loop that calls `Check` once per candidate object degrades linearly with the object count and collapses at scale, while `ListObjects` is answered as one bounded traversal by the authorization server. Use `Check` on the hot path for a single access decision, and `ListObjects` for building "what can this user see" views.
 
 **Q: What is the new-enemy problem in Zanzibar-style authorization, and how is it addressed?**
-**Short:** A stale check can let a just-revoked user through; a zookie or ZedToken pins the read to recent state.
+**Short:** A stale check can let a just-revoked user through; a zookie or ZedToken pins the read to state at least as new as the write.
 
-The new-enemy problem occurs when an authorization check reads from a replica that has not yet caught up with a very recent write — most dangerously, a permission revocation — so a user who was just removed from access is still permitted for a short window after the revocation should have taken effect. Google's original Zanzibar paper solves this with a consistency token called a zookie, which a client can pass on a `Check` call to require the read be at least as recent as the write that produced the zookie; OpenFGA and SpiceDB both implement the same idea, with SpiceDB calling its token a ZedToken. The tradeoff is latency: requiring strong, pinned consistency on every check costs more than reading from the nearest replica, so both systems expose tunable consistency levels and leave the choice — accept a small staleness window for speed, or pin recency for correctness — to the application, made per call rather than globally.
+The new-enemy problem occurs when an authorization check reads from a replica that has not yet caught up with a very recent write — most dangerously, a permission revocation — so a user who was just removed from access is still permitted for a short window after the revocation should have taken effect. Google's original Zanzibar paper solves this with a consistency token called a zookie, which a client can pass on a `Check` call to require the read be at least as recent as the write that produced the zookie; SpiceDB implements the same idea as a ZedToken, and OpenFGA offers a per-query mode instead, where `HIGHER_CONSISTENCY` skips the cache and reads the database. The tradeoff is latency: requiring strong, pinned consistency on every check costs more than reading from the nearest replica, so both systems expose tunable consistency levels and leave the choice — accept a small staleness window for speed, or pin recency for correctness — to the application, made per call rather than globally.
 
 **Q: When should you choose RBAC over ReBAC, and when does that choice break down?**
 **Short:** Choose RBAC for a small fixed set of roles that do not vary per object; ReBAC once access is per-object.
@@ -1326,7 +1326,7 @@ flowchart LR
     class proj,team,rep train
 ```
 
-*Every downstream service re-checks `tenantId` independently via `@TenantFilter` even though the gateway already rejects cross-tenant requests — defense in depth, not a single trust boundary.*
+*Every downstream service re-checks `tenantId` in its own repository queries even though the gateway already rejects cross-tenant requests — defense in depth, not a single trust boundary.*
 
 **Token Claims:**
 

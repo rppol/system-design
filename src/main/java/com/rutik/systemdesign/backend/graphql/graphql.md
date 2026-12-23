@@ -152,6 +152,8 @@ flowchart LR
 
 Without batching, resolving each user's department independently fans out into 10 extra one-by-one queries (11 total); DataLoader collects every pending department ID and fetches them in a single `WHERE id IN (...)` query (2 total).
 
+<!-- clip ten-asks-share-one-trip -->
+
 **The idea behind it.** "Query count grows with your result set instead of with your schema depth — so the cost of a page is set by how many rows it happens to return, not by how the query was written."
 
 The name "N+1" hides the important property: N is not a constant you control at development time. It is the page size a client picked at runtime, which is why this bug passes every test written against three seed rows and then melts under a production page of 500.
@@ -162,7 +164,7 @@ The name "N+1" hides the important property: N is not a constant you control at 
 | N | One query per returned user, issued independently by the child field resolver |
 | `1 + N` | Total round trips without batching |
 | 2 | Total with DataLoader — the root query plus one batched `WHERE id IN (...)` |
-| Batch window | The tick during which DataLoader accumulates pending keys before firing one query |
+| Batch window | The time until the next dispatch (in JavaScript, one tick), in which DataLoader accumulates pending keys before firing one query |
 | Request cache | DataLoader's per-request memo, so a department requested by 10 users is fetched once |
 
 **Walk one example.** Assume a modest 2 ms per database round trip:
@@ -196,9 +198,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     C([Client]) --> GW["Apollo Router<br/>routes and composes"]
-    GW --> US["User Service<br/>owns User.id, name"]
-    GW --> OS["Order Service<br/>extends User: orders"]
-    GW --> PS["Product Service<br/>extends Order: items"]
+    GW -->|"1. user"| US["User Service<br/>owns User.id, name"]
+    GW -->|"2. orders by user key"| OS["Order Service<br/>extends User: orders"]
+    GW -->|"3. items by order key"| PS["Product Service<br/>extends Order: items"]
     US --> J(("Join via<br/>key refs"))
     OS --> J
     PS --> J
@@ -209,7 +211,7 @@ flowchart LR
     class US,OS,PS frozen
 ```
 
-The gateway composes the three services' schemas, routes each field to the service that owns it, and joins the partial results back together using each type's `@key` reference.
+The gateway composes the three services' schemas, routes each field to the service that owns it, and joins the partial results back together using each type's `@key` reference. Here each step needs the key from the step before it, so the three calls run in sequence. Steps that do not depend on each other run in parallel.
 
 ---
 
@@ -293,14 +295,7 @@ public class DepartmentDataLoader {
 
     private final DepartmentRepository deptRepo;
 
-    // Called by DataLoader when batch is ready
-    public CompletableFuture<List<Department>> load(List<Long> ids) {
-        return CompletableFuture.supplyAsync(() ->
-            deptRepo.findAllById(ids)
-        );
-    }
-
-    // Register DataLoader in GraphQL context
+    // The batch function runs at each dispatch, with all the keys that wait
     public DataLoader<Long, Department> create() {
         BatchLoader<Long, Department> batchLoader = ids -> {
             List<Department> depts = deptRepo.findAllById(ids);
@@ -448,7 +443,7 @@ sequenceDiagram
 
     Note over C: Build time: SHA-256 hash<br/>of query string = a1b2c3d4...
     C->>S: hash only (sha256Hash=a1b2c3d4)
-    S-->>C: 404 PersistedQueryNotFound (miss)
+    S-->>C: 200, errors: PersistedQueryNotFound (miss)
     C->>S: full query + hash (first use)
     S-->>C: result (stores hash to query mapping)
     Note over C,S: Subsequent requests
@@ -733,8 +728,8 @@ The September 2025 edition is the first since October 2021. OneOf input objects 
 
 **Migration to GraphQL**:
 ```graphql
-query AppLaunch($userId: ID!) {
-  user(id: $userId) {
+query AppLaunch {
+  me {
     name
     avatarUrl
     unreadNotificationCount
@@ -744,7 +739,7 @@ query AppLaunch($userId: ID!) {
       postsCount
     }
   }
-  feed(userId: $userId, first: 10) {
+  feed(first: 10) {
     edges {
       node {
         id
@@ -756,7 +751,7 @@ query AppLaunch($userId: ID!) {
     }
     pageInfo { hasNextPage endCursor }
   }
-  recommendations(userId: $userId, first: 5) {
+  recommendations(first: 5) {
     id
     title
     thumbnailUrl
@@ -764,7 +759,7 @@ query AppLaunch($userId: ID!) {
 }
 ```
 
-One request, returning only the fields the mobile app needed. DataLoader batched all author lookups. The gateway fan-out to the three microservices in parallel.
+One request, returning only the fields the mobile app needed. DataLoader batched all author lookups. The server took the user from the token, so the gateway called the three microservices in parallel.
 
 **Results**:
 - Launch API calls: 5 → 1
@@ -772,4 +767,4 @@ One request, returning only the fields the mobile app needed. DataLoader batched
 - Payload size: 12 KB combined → 3.8 KB (only requested fields)
 - Developer experience: frontend team could iterate on data requirements without backend API changes
 
-**Tradeoff accepted**: GraphQL caching is more complex (POST requests, variable responses). Solution: persisted queries with GET requests for the AppLaunch query, enabling CDN caching with 30s TTL.
+**Tradeoff accepted**: GraphQL caching is more complex (POST requests, variable responses). Solution: persisted queries with GET for the public queries only, with a 30s CDN TTL. AppLaunch holds data of one user, so it is sent with `Cache-Control: private, no-store`, and the server takes the user from the token, not from a `$userId` argument.

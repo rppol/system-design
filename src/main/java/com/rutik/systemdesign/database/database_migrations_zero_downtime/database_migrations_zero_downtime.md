@@ -258,11 +258,13 @@ When using Kafka/schema-based messaging, the message schema is separate from the
 Avro schema evolution compatibility modes:
 BACKWARD:  New schema can read data written with old schema (new readers, old writers)
            Adding fields with defaults = backward compatible
-           Removing required fields = NOT backward compatible
+           Adding a field without a default = NOT backward compatible
+           Removing fields = backward compatible
 
 FORWARD:   Old schema can read data written with new schema (old readers, new writers)
-           Adding required fields = not forward compatible
-           Removing fields = forward compatible
+           Adding fields = forward compatible
+           Removing fields with defaults = forward compatible
+           Removing a field without a default = NOT forward compatible
 
 FULL:      Both backward and forward compatible
            Only add/remove fields with defaults
@@ -271,6 +273,8 @@ FULL:      Both backward and forward compatible
 **Stated plainly.** "Compatibility is named after which side is allowed to be new — BACKWARD means the reader may upgrade first, FORWARD means the writer may, and FULL means you no longer have to care about deploy order."
 
 The direction names confuse everyone because they describe *who is reading old data*, not who deploys first. The practical translation is a deployment-ordering constraint, which is the same problem the expand-contract pattern solves at the database level.
+
+<!-- clip readers-first-or-writers-first -->
 
 | Symbol | What it is |
 |--------|------------|

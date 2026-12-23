@@ -905,6 +905,8 @@ private final Map<K, V> cache = new ConcurrentHashMap<>();// FIX
 try { CTX.set(user); handle(); } finally { CTX.remove(); }   // FIX
 ```
 
+<!-- clip name-tag-left-on-the-worker -->
+
 **4. Double-checked locking without `volatile`.** A lazy singleton used DCL on a non-`volatile` field. A second thread could observe the field as non-null while the constructor's writes were not yet visible, handing out a **half-constructed** object.
 
 ```java

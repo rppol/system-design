@@ -1,0 +1,105 @@
+# Bounced mail: when our own mistake puts good users on the stop list
+writer backend-04
+page backend/email_and_notification_delivery/email_and_notification_delivery.md
+stage 3 7.7 50
+S server 0.68,1.15 blue h=36 beside "sender" "signature ok"
+P person 2.79,1.15 gold h=36 beside "a person" ""
+L cells 1.6,3.5 grey "_ _ _ _ _ _ _ _ _ _ _" side=19 tall=22
+l text 2.97,3.5 left "stop list"
+g cells 0.93,6.05 blue "× _ _ _" side=19 tall=22 below "Gmail"
+o cells 1.99,6.05 blue "_ _ _ _ _ _ _" side=19 tall=22 below "other mailboxes"
+i text 2.97,6.05 left "inboxes"
+H gear 2.79,4.75 purple h=30 "handler" ""
+x cells 0.645,2.4 orange hidden "×" side=19 tall=19
+a cells 1.027,2.4 orange hidden "1 2 3" side=19 tall=19
+b cells 1.99,2.4 orange hidden "4 5 6 7 8 9 10" side=19 tall=19
+c cells 1.027,2.4 orange hidden "1 2 3" side=19 tall=19
+d cells 1.99,2.4 orange hidden "4 5 6 7 8 9 10" side=19 tall=19
+k value 1.5,4.8 red hidden "5.1.1"
+m value 1.62,4.8 red hidden "5.7.30"
+n text 2,7.35 "one box: mail to 10% of the users. ×: dead address"
+n2 text 2,7.75 "orange: sent or delivered, red: came back"
+paint g[0] grey
+example 1..10 ten boxes stand for all users, so each box is 10% of them
+math 100 / 10 = 10
+
+> Mail to a dead address comes back with code 5.1.1. It goes on the stop list.
+quote enhanced code `5.1.1`) means the mailbox does not exist
+quote Suppress the address immediately
+show x+a+b from S
+then move x 0.645,5.1
+move a 1.027,6.05
+move b 1.99,6.05
+then paint x[0] red
+show k from x
+then move k H
+then hide k
+set H "5.1.1: dead"
+then move x L[0]
+expect 1 x red
+
+> The sender's own signature breaks. Gmail sends good mail back: code 5.7.30.
+quote the ESP kept signing with the removed one. Gmail rejected mail with DKIM failures
+quote `5.7.30` for DKIM failure
+hide a+b
+set H ""
+move a 1.027,2.4
+move b 1.99,2.4
+paint S red
+set S "signature bad"
+then show c+d from S
+then move c 1.027,5.1
+move d 1.99,6.05
+then paint c[0..2] red
+show m from c
+expect 3 c red
+
+> The handler reads each 5 as "dead address". 30% of the users get on the list.
+quote the bounce handler classified every `5.x.x` as a hard bounce, and 30% of active users were suppressed within an hour
+move m H
+then hide m
+set H "5: dead"
+then move c 1.027,3.5
+expect 4 x+c red
+
+> The signature is repaired, but the list still stops the mail to these users.
+quote Never send to a suppressed address.
+hide d
+set H ""
+move m 1.62,4.8
+send P S "repair" green
+then paint S blue
+set S "signature ok"
+then show a+b from S
+then move a 1.027,2.94
+move b 1.99,6.05
+expect 4 x+c red
+
+> Go back. Now the handler reads the whole code: 5.7.30 is our own fault.
+quote classify authentication-related `5.7.x` rejections as sender-side failures
+hide a+b
+move a 1.027,2.4
+move b 1.99,2.4
+paint S red
+set S "signature bad"
+move c 1.027,5.1
+show d
+then show m from c
+then move m H
+then hide m
+set H "5.7: our fault"
+then send H P "alarm" red
+then set P "looks"
+expect 1 x red
+
+> A person repairs the signature. Mail 1 to 3 goes again, and all users get it.
+quote until a human reviews it
+hide c
+send P S "repair" green
+then paint S blue
+set S "signature ok"
+set P ""
+then show a from S
+then move a 1.027,6.05
+expect 1 x red
+expect 10 a+d orange

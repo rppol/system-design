@@ -38,7 +38,7 @@ Key insight: The hardest problem in messaging is not sending messages — it is 
 **Delivery semantics**:
 - At-most-once: message is sent once; if lost in transit, it is not retried. Fast but lossy.
 - At-least-once: message is retried until acknowledged. Consumers must be idempotent.
-- Exactly-once: achieved in Kafka with transactional producers + read_committed consumers, or in general with the Outbox pattern.
+- Exactly-once: achieved in Kafka with transactional producers + read_committed consumers. The Outbox pattern alone gives at-least-once, so its consumers must drop duplicates.
 
 **Backpressure**: Consumers must not be overwhelmed. Kafka's max.poll.records and AMQP's prefetch count are the primary levers.
 
@@ -728,14 +728,21 @@ public class OrderService {
 @Scheduled(fixedDelay = 500)
 @Transactional
 public void publishOutboxEvents() {
-    List<OutboxEvent> pending = outboxRepo.findByStatus(OutboxStatus.PENDING);
-    pending.forEach(event -> {
-        kafkaTemplate.send("orders", event.getAggregateId(), event.getPayload());
-        event.setStatus(OutboxStatus.PUBLISHED);
-    });
-    outboxRepo.saveAll(pending);
+    for (OutboxEvent event : outboxRepo.findTop100ByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING)) {
+        try {
+            // send() only returns a future: wait for the broker before the row is marked
+            kafkaTemplate.send("orders", event.getAggregateId(), event.getPayload())
+                .get(5, TimeUnit.SECONDS);
+        } catch (Exception ex) {
+            log.error("Outbox event {} not sent, the next run tries again", event.getId(), ex);
+            break;  // a later event of the same order must not go out first
+        }
+        event.setStatus(OutboxStatus.PUBLISHED);  // managed entity, saved at commit
+    }
 }
 ```
+
+If the poller stops after a send and before its commit, it sends the event again. So delivery is at-least-once, and consumers must drop duplicates by the event id. Run one poller at a time, for example with ShedLock.
 
 ---
 
@@ -1050,7 +1057,7 @@ public void placeOrder(Order order) {
     // Both in same DB transaction — atomic
 }
 
-// Transactional outbox relay: runs every 500ms, reads PENDING, publishes, marks PUBLISHED
+// Transactional outbox relay: runs every 500ms, reads PENDING, publishes, waits for the broker, marks PUBLISHED
 ```
 
 ---
@@ -1096,7 +1103,7 @@ With `@RetryableTopic`, a failed record is published to `orders-retry-0` and the
 **Q: What is the Outbox pattern and why is it needed with Kafka?**
 **Short:** The Outbox pattern writes the event in the same DB transaction, then a separate relay publishes it to Kafka reliably.
 
-The Outbox pattern solves the dual-write problem: when you need to write to a database and publish a Kafka event atomically. Without it, the two operations are independent — a crash between DB commit and Kafka send leaves the system in an inconsistent state. The Outbox pattern stores the event as a row in an outbox table within the same database transaction as the business write. A separate relay process (polling or Debezium CDC) reads pending outbox rows and publishes them to Kafka, then marks them as published. Because the business write and the outbox row are in the same transaction, they always succeed or fail together. Debezium CDC-based relay is preferred in production because it reads from the database write-ahead log rather than polling, providing near-real-time publishing.
+The Outbox pattern solves the dual-write problem: when you need to write to a database and publish a Kafka event atomically. Without it, the two operations are independent — a crash between DB commit and Kafka send leaves the system in an inconsistent state. The Outbox pattern stores the event as a row in an outbox table within the same database transaction as the business write. A separate relay process (polling or Debezium CDC) reads pending outbox rows and publishes them to Kafka, waits until the broker confirms, then marks them as published. Because the business write and the outbox row are in the same transaction, they always succeed or fail together. Debezium CDC-based relay is preferred in production because it reads from the database write-ahead log rather than polling, providing near-real-time publishing.
 
 **Q: What is the difference between concurrency in @KafkaListener and partition count?**
 **Short:** In a consumer group each partition has one owner, so threads beyond the partition count idle; a Kafka 4.2 share group removes that cap but drops ordering.

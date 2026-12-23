@@ -102,7 +102,7 @@ flowchart LR
 
 ```javascript
 import http from 'k6/http';
-import { check, sleep } from 'k6';
+import { check } from 'k6';
 import { Rate, Trend } from 'k6/metrics';
 
 // Custom metrics
@@ -110,14 +110,24 @@ const orderCreateRate = new Rate('order_create_success');
 const orderCreateDuration = new Trend('order_create_duration');
 
 export const options = {
-  // Scenario: ramp up, steady state, ramp down
-  stages: [
-    { duration: '2m', target: 50 },   // ramp up to 50 VUs
-    { duration: '10m', target: 50 },  // stay at 50 VUs
-    { duration: '2m', target: 100 },  // spike to 100 VUs
-    { duration: '5m', target: 100 },  // stay at 100 VUs
-    { duration: '2m', target: 0 },    // ramp down
-  ],
+  // Scenario: ramp up, steady state, ramp down. The targets are iterations per second,
+  // so a slow server does not lower the load.
+  scenarios: {
+    orders: {
+      executor: 'ramping-arrival-rate',
+      startRate: 0,
+      timeUnit: '1s',
+      preAllocatedVUs: 50,
+      maxVUs: 500,
+      stages: [
+        { duration: '2m', target: 50 },   // ramp up to 50/s
+        { duration: '10m', target: 50 },  // stay at 50/s
+        { duration: '2m', target: 100 },  // spike to 100/s
+        { duration: '5m', target: 100 },  // stay at 100/s
+        { duration: '2m', target: 0 },    // ramp down
+      ],
+    },
+  },
 
   // Pass/fail criteria — build fails if violated
   thresholds: {
@@ -170,8 +180,6 @@ export default function(data) {
       'order status correct': (r) => r.json('status') === 'PENDING',
     });
   }
-
-  sleep(1); // think time between iterations
 }
 ```
 
@@ -303,6 +311,8 @@ instead of ignoring it the way real users do. Real internet traffic is open-mode
 clicking Buy does not wait for someone else's request to finish first — so an arrival-rate
 executor keeps firing at 1000 RPS and lets the queue build, which is what production does.
 
+<!-- clip tester-waits-with-the-server -->
+
 **Read it like this.** The p999 rule above says "0.1% of requests are worse than 2100ms" —
 multiply that fraction by real traffic to turn a percentile into a headcount.
 
@@ -340,7 +350,8 @@ java -agentpath:/async-profiler/libasyncProfiler.so=start,event=cpu,file=/tmp/pr
 
 # 2. DB-bound: check slow query log
 # PostgreSQL: log queries > 100ms
-SET log_min_duration_statement = 100;
+ALTER SYSTEM SET log_min_duration_statement = 100;
+SELECT pg_reload_conf();
 SELECT query, calls, mean_exec_time, stddev_exec_time
 FROM pg_stat_statements
 ORDER BY mean_exec_time DESC LIMIT 20;
@@ -414,7 +425,7 @@ Use soak tests specifically for detecting: memory leaks (heap growing 1MB/hour �
 
 ## 10. Common Pitfalls
 
-**Testing without warmup**: A team ran a 5-minute load test and reported p99 latency of 350ms. Production p99 was 80ms. The test included the first 2 minutes of JVM startup where the JIT had not yet compiled hot methods. Fix: run a 2-minute ramp-up period before collecting measurements. In k6, put the warmup and the measured phase in separate scenarios and set thresholds on the tagged sub-metric only, for example `'http_req_duration{scenario:steady}': ['p(99)<200']`. (`--no-thresholds` switches off every threshold for the whole run, so it cannot exclude only the warmup.)
+**Testing without warmup**: A team ran a 5-minute load test and reported p99 latency of 350ms. Production p99 was 80ms. The test included the first 2 minutes of JVM startup where the JIT had not yet compiled hot methods. Fix: run a 2-minute warmup and leave its samples out of the result. A ramp-up stage in the same scenario still counts, so in k6 put the warmup and the measured phase in separate scenarios and set thresholds on the tagged sub-metric only, for example `'http_req_duration{scenario:steady}': ['p(99)<200']`. (`--no-thresholds` switches off every threshold for the whole run, so it cannot exclude only the warmup.)
 
 **Using averages in SLOs**: An SLO defined as "average response time < 100ms" passed while p99 was 2 seconds. The average was pulled down by the 95% of fast requests, masking the 1-in-20 slow requests. Fix: always define SLOs on percentiles (p95 < 200ms, p99 < 500ms).
 
@@ -539,10 +550,10 @@ If measured throughput plateaus below what Little's Law predicts for a given con
 
 ## 14. Case Study
 
-**Problem**: A checkout service handled 500 RPS in production without issues. After adding a promotional discount feature, load testing at 500 RPS showed p99 latency jumping from 120ms to 2800ms.
+**Problem**: A checkout service handled 500 RPS in production without issues. After adding a promotional discount feature, a load test with the same 200 fixed users (each waits about 0.3 s between requests) reached only 83 RPS in place of 500, and p99 latency jumped from 120ms to 2800ms.
 
 **Investigation during load test**:
-1. HikariCP metrics showed `hikaricp.connections.pending` spiking to 8 during the load test
+1. HikariCP metrics showed `hikaricp.connections.pending` at about 150: all 20 connections were busy, and 20 / 0.24 s = 83 requests a second is all they can serve. With a fixed arrival rate of 500 RPS the line would have grown until the end of the test.
 2. `pg_stat_statements` showed a new query: `SELECT * FROM promotions WHERE user_id = ? AND active = true ORDER BY created_at` — mean exec time 240ms
 3. `EXPLAIN ANALYZE` showed a sequential scan on the `promotions` table (500K rows)
 4. The promotions query was executed once per checkout request but was never profiled in unit tests
@@ -557,6 +568,6 @@ xychart-beta
     bar [120, 2800, 95]
 ```
 
-*One missing index turned a 120ms p99 into 2800ms at the same 500 RPS — a 23x collapse — the composite index brought it back to 95ms and raised breakpoint capacity to 2200 RPS.*
+*One missing index turned a 120ms p99 into 2800ms with the same 200 users — a 23x collapse — the composite index brought it back to 95ms and raised breakpoint capacity to 2200 RPS.*
 
 **Lesson**: One missing index on a new query path collapsed p99 by 23x. Performance test caught it before production launch. The fix took 30 minutes; production impact would have been a complete checkout outage during peak.

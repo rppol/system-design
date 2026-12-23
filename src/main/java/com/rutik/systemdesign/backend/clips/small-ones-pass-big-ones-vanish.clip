@@ -1,0 +1,106 @@
+# Path MTU: why do small requests work while big transfers hang?
+writer backend-06
+page backend/osi_model_and_networking/osi_model_and_networking.md
+stage 36 24.4 10
+example 200 the size of one small request
+S server 3.2,8.6 blue h=38 beside
+st text 0.8,5.6 left "sender"
+R server 33.2,8.6 blue h=38 beside
+rt text 35.4,5.6 right "receiver"
+w1 cells 24.1,6.5 grey "_" side=92 tall=11
+w2 cells 24.1,10.7 grey "_" side=92 tall=11
+tl text 24.3,3.2 "tunnel: 1,400 bytes at most"
+G gateway 16.9,8.6 grey h=32 beside
+gt text 16.9,5.6 "router"
+F cells 9,18 orange "_" side=9 tall=38
+ft text 7.8,18 right "firewall"
+nw text 29.9,18 right "way for notes"
+W bar 10.6,3.2 blue hidden w=50 0 "wait"
+a cells 7.6,8.6 blue hidden "200" side=32 tall=17
+b cells 29.4,8.6 green hidden "200" side=32 tall=17
+c cells 7.6,8.6 blue hidden "200" side=32 tall=17
+d cells 29.4,8.6 green hidden "200" side=32 tall=17
+p1 cells 8.6,8.6 blue hidden "1,500" side=50 tall=42
+p2 cells 8.6,8.6 blue hidden "1,500" side=50 tall=42
+p3 cells 8.6,8.6 blue hidden "1,500" side=50 tall=42
+n1 value 16.6,18 gold hidden "max 1,400"
+n2 value 16.6,18 gold hidden "max 1,400"
+q1 cells 8.6,8.6 blue hidden "1,400" side=46 tall=24
+q2 cells 8.6,8.6 blue hidden "1,400" side=46 tall=24
+q3 cells 8.6,8.6 blue hidden "1,400" side=46 tall=24
+X text 12,13 hidden ""
+Y text 14,21.8 hidden ""
+fail X+Y
+
+> A small request of 200 bytes goes through the tunnel, and an answer comes back.
+quote Symptom: small HTTP requests work
+show a from S
+then move a 30,8.6
+then hide a
+then show b from R
+then move b 6.9,8.6
+
+> A full packet has 1,500 bytes. The tunnel takes 1,400 at most, so it is dropped.
+hide b
+quote S(["Sender 1500B packet, DF=1"])
+quote no, e.g. 1400B link
+then show p1 from S
+then move p1 12,8.6
+then show X
+paint p1[0] red
+
+> The router sends a note back: 1,400 at most. But the firewall drops the note.
+quote it sends ICMP "Fragmentation Needed" back
+quote Its rule let echo and time exceeded pass, so ping and traceroute worked, and dropped all other ICMP types
+hide p1+X
+then show n1 from G
+then move n1 14,18
+then show Y
+paint n1 red
+
+> The sender hears nothing. It waits and sends the same 1,500 bytes again.
+quote so it retransmits the same 1500-byte segment until the connection times out
+hide n1+Y
+then show W
+fill W 1
+then show p2 from S
+then move p2 12,8.6
+then show X
+paint p2[0] red
+
+> Small requests still pass, so the network looks healthy.
+quote Small requests fit in one packet below the tunnel MTU
+hide p2+W+X
+then show c from S
+then move c 30,8.6
+then hide c
+then show d from R
+then move d 6.9,8.6
+
+> One fix: the firewall lets such a note pass. Now the sender learns the limit.
+quote Allowed ICMP Type 3 Code 4 through the firewall.
+hide d
+then move F 9,22.4
+move ft 7.8,22.4
+then show p3 from S
+then move p3 12,8.6
+then show X
+paint p3[0] red
+then show n2 from G
+then move n2 5,18
+then move n2 5,12.6
+
+> It cuts the data into packets of 1,400 bytes, and all of them arrive.
+quote The sender reduces its packet size.
+hide p3+X
+then set st "sends 1,400 at most"
+then show q1 from S
+then move q1 29,8.6
+then move q1 33,12.6
+show q2 from S
+then move q2 29,8.6
+show q3 from S
+then move q2 33,15.2
+move q3 29,8.6
+then move q3 33,17.8
+expect 3 q1+q2+q3 blue

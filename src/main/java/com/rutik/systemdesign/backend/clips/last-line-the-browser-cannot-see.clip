@@ -1,0 +1,103 @@
+# gRPC in a browser: why the page never hears that a call failed
+writer backend-04
+page backend/grpc_and_protobuf/connect_and_browser_rpc.md
+stage 3 31.5 10
+S server 0.85,5.7 blue h=32 "gRPC server" ""
+N server 0.85,13.5 blue hidden h=32 "Connect" "server"
+X gateway 0.85,14.5 purple hidden h=30 "proxy" ""
+B browser 0.85,24.3 blue h=32 "browser" ""
+W cells 2.3667,22.7 grey "_" side=256 tall=62
+w text 2.3667,18.1 ""
+h value 1.5833,4.1 blue hidden "head: 200"
+d value 2.3167,4.1 blue hidden "data"
+l value 3.0167,4.1 red hidden "last: failed"
+c cells 2.6417,13.3 red hidden "data failed" side=66 tall=32
+e cells 2.6417,13.3 red hidden "data failed" side=66 tall=32
+k value 1.9,13.3 red hidden "head: 503"
+r value 2.7667,13.3 red hidden "why it failed"
+v text 2.3667,27.9 ""
+g1 text 2.53,16.9 right ""
+g2 text 2,24.3 ""
+g3 text 3.05,24.3 ""
+n text 2,30.7 "grey box: what the page can read. Red: the call failed"
+
+> A gRPC server answers in three parts: a head, then the data, then a last line.
+quote gRPC's `grpc-status` and `grpc-message` are sent as trailers after the response body
+paint c[0]+e[0] blue
+example 200 the HTTP status of a gRPC answer, also when the call fails
+show h from S
+then show d from S
+then show l from S
+expect 3 h+d+l
+
+> The browser holds the last line back. The page sees only 200 and data.
+quote A browser can receive the DATA frames but never sees whether the call actually succeeded.
+move h 1.7167,22.7
+then move d W[0]
+then move l 2.9667,16.9
+then set v "the page thinks: all is well"
+expect 3 h+d+l
+
+> gRPC-Web: a proxy packs the last line into the data. Now the page can read it.
+quote repacking the trailer into the response body as a special data frame
+quote requiring a translating proxy (typically Envoy) in front of the actual gRPC server
+hide h+d+l
+set v ""
+move h 1.5833,4.1
+move d 2.3167,4.1
+move l 3.0167,4.1
+then show h+d+l
+show X
+then move h 1.5833,13.3
+move d 2.3167,13.3
+move l 3.0167,13.3
+then hide d+l
+show c
+then move h 1.7167,22.7
+then move c 2.7333,22.7
+then set v "the page knows: failed"
+expect 1 h blue
+
+> Connect, for a stream of answers: its server puts the last line in the data.
+quote Connect sends that as an ordinary framed message in the body
+hide h+c+X+S
+set v ""
+move h 1.5833,13.3
+then show N
+then show h from N
+then show e from N
+then move h 1.7167,22.7
+then move e 2.7333,22.7
+then set v "the page knows: failed"
+expect 1 h blue
+
+> Connect, for a call with one answer: the head says 503, and then comes why.
+quote `503` for `unavailable`) with error detail as a JSON body
+hide h+e
+set v ""
+then show k from N
+then show r from N
+then move k 1.9,22.7
+then move r 2.7667,22.7
+then set v "the page knows: failed"
+expect 2 k+r red
+
+> The page cannot read the last line of gRPC. The other two put it where it can.
+quote A browser can receive the DATA frames but never sees whether the call actually succeeded.
+hide k+r
+set v ""
+move k 1.9,13.3
+move e 2.6417,13.3
+move l 3.0167,4.1
+show S
+then show l from S
+then move l 2.9667,16.9
+then set g1 "gRPC: not readable"
+then show e from N
+then move e 2,21.5
+then set g2 "gRPC-Web, Connect"
+then show k from N
+then move k 3.05,21.5
+then set g3 "Connect"
+expect 1 l red
+expect 1 k red

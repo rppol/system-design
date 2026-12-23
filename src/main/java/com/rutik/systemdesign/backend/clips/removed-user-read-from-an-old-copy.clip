@@ -1,0 +1,75 @@
+# Access check on an old copy: the removed user gets in
+writer backend-01
+page backend/auth_and_authorization_systems/auth_and_authorization_systems.md
+stage 3.6 2.8 100
+O user 0.86,1.26 gold h=36 "owner" ""
+P leader-db 2.62,1.26 gold h=38 "main copy" "v1"
+R replica-db 2.62,2.86 blue h=38 "second copy" "v1"
+G shield 1.68,2.86 teal h=36 "check" ""
+B user 0.86,2.86 purple h=36 "bob" ""
+lp cells 3.58,1.14 grey "_" side=80 tall=36 "viewers"
+lr cells 3.58,2.74 grey "_" side=80 tall=36 "viewers"
+bp value 3.58,1.14 purple "bob"
+br value 3.58,2.74 purple "bob"
+t value 1.92,1.62 gold hidden "token v2"
+
+> Bob may view a document. The list of viewers is on two copies.
+math 1 + 1 = 2
+quote a Check reads a replica that has not caught up with a very recent revocation
+send P R "copy"
+expect 2 bp+br purple "bob"
+
+> The owner removes Bob. The main copy is at v2, the second copy not yet.
+quote a very recent write — most dangerously, a permission revocation
+send O P "remove bob" gold
+then set P "v2"
+hide bp
+then set lp[0] "nobody"
+send P R "v2" gold late
+expect 1 bp+br purple "bob"
+
+> Bob asks at this moment. The check reads the old list, so Bob gets in.
+quote letting a just-removed user through for a short window
+send B G purple
+then send G R teal
+then send R G teal
+then send G B "yes" orange
+then set B "is in"
+
+> The change lands a moment later. That is too late.
+quote a user who was just removed from access is still permitted for a short window
+arrive P R
+then set R "v2"
+hide br
+then set lr[0] "nobody"
+
+> Start again. The write gives a token with its version. The check gets it.
+quote Zanzibar's paper calls the consistency token that pins a read to at-least-this-recent state a zookie
+set B ""
+set P+R "v1"
+set lp[0]+lr[0] ""
+show bp+br
+then send O P "remove bob" gold
+then set P "v2"
+hide bp
+then set lp[0] "nobody"
+send P R "v2" gold late
+show t from P
+then move t 1.68,2.16
+
+> Bob asks. The token wants v2, but this copy is at v1. So the check waits.
+quote require the read be at least as recent as the write that produced the zookie
+send B G purple wait
+then send G R "v2?" teal wait
+then paint R orange
+
+> The change lands. Now the copy is new enough. Bob is not on the list: no.
+quote require the read be at least as recent as the write that produced the zookie
+arrive P R
+then set R "v2"
+paint R blue
+hide br
+then set lr[0] "nobody"
+then send R G "v2" teal
+then send G B "no" red
+expect 2 lp+lr grey "nobody"

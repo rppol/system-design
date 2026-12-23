@@ -1,0 +1,181 @@
+# Event replay: why all old orders got the date of today
+writer backend-04
+page backend/event_sourcing_and_cqrs/event_sourcing_and_cqrs.md
+stage 3 36 10
+S storefront 0.7333,12.3 blue h=32 "shop" ""
+L cells 2,4.3 grey "_ _ _ _ _ _ _ _" side=39 tall=20 "event log, each event with its day"
+H gear 2,12.9 purple h=32
+h text 1.7667,12.1 right "handler"
+C clock 3,11.3 gold h=28 beside "" ""
+t text 3.1833,11.3 left "Jan 5"
+base text 2,33.9 "table: orders of each day. One box: 250,000 orders"
+base2 text 2,35.7 "red: wrong day"
+d0 text 0.8,31.7 "Jan 5"
+d1 text 1.4,31.7 "Mar 9"
+d2 text 2,31.7 "Jul 2"
+d3 text 2.6,31.7 "Oct 8"
+d4 text 3.2,31.7 hidden "today"
+f text 2.4,14.7 left hidden "day: from the event"
+e0 cells 0.7458,4.3 orange hidden "_" side=39 tall=16
+e1 cells 1.1042,4.3 orange hidden "_" side=39 tall=16
+e2 cells 1.4625,4.3 orange hidden "_" side=39 tall=16
+e3 cells 1.8208,4.3 orange hidden "_" side=39 tall=16
+e4 cells 2.1792,4.3 orange hidden "_" side=39 tall=16
+e5 cells 2.5375,4.3 orange hidden "_" side=39 tall=16
+e6 cells 2.8958,4.3 orange hidden "_" side=39 tall=16
+e7 cells 3.2542,4.3 orange hidden "_" side=39 tall=16
+set e0[0] "Jan 5"
+set e1[0] "Jan 5"
+set e2[0] "Mar 9"
+set e3[0] "Jul 2"
+set e4[0] "Jul 2"
+set e5[0] "Jul 2"
+set e6[0] "Oct 8"
+set e7[0] "Oct 8"
+example 5 9 2 8 four days of one year, chosen for this drawing
+math 8 * 250000 = 2000000
+
+> Orders come in. Each goes into a log, and a handler puts it on its day.
+quote A projection set `createdAt = Instant.now()` when it handled `OrderCreatedEvent`
+set t "Jan 5"
+then show e0+e1 from S
+then set L[0] "Jan 5"
+paint L[0] orange
+set L[1] "Jan 5"
+paint L[1] orange
+then move e0+e1 2,11.1
+then send C H "day"
+then move e0 0.8,29.3
+move e1 0.8,27.5
+then set t "Mar 9"
+then show e2 from S
+then set L[2] "Mar 9"
+paint L[2] orange
+then move e2 2,11.1
+then send C H "day"
+then move e2 1.4,29.3
+expect 3 e0+e1+e2 orange
+
+> The handler gets the day from the clock. While orders come in, that is right.
+quote never from the clock at handling time
+set t "Jul 2"
+then show e3+e4+e5 from S
+then set L[3] "Jul 2"
+paint L[3] orange
+set L[4] "Jul 2"
+paint L[4] orange
+set L[5] "Jul 2"
+paint L[5] orange
+then move e3+e4+e5 2,11.1
+then send C H "day"
+then move e3 2,29.3
+move e4 2,27.5
+move e5 2,25.7
+then set t "Oct 8"
+then show e6+e7 from S
+then set L[6] "Oct 8"
+paint L[6] orange
+set L[7] "Oct 8"
+paint L[7] orange
+then move e6+e7 2,11.1
+then send C H "day"
+then move e6 2.6,29.3
+move e7 2.6,27.5
+expect 8 e0+e1+e2+e3+e4+e5+e6+e7 orange
+
+> A year later the team builds the table again. First it empties the table.
+quote A year later the team rebuilt the read model to add a column.
+set t "today"
+show d4
+hide e0+e1+e2+e3+e4+e5+e6+e7
+
+> The handler reads the log but takes the clock's day. All 2 million get today.
+quote every one of 2 million orders got a `createdAt` inside that 40-minute window
+move e0 0.7458,4.3
+move e1 1.1042,4.3
+move e2 1.4625,4.3
+move e3 1.8208,4.3
+move e4 2.1792,4.3
+move e5 2.5375,4.3
+move e6 2.8958,4.3
+move e7 3.2542,4.3
+then show e0+e1
+then move e0+e1 2,11.1
+then send C H "day"
+then paint e0[0]+e1[0] red
+set e0[0] "today"
+set e1[0] "today"
+then move e0 3.2,29.3
+move e1 3.2,27.5
+then show e2
+then move e2 2,11.1
+then send C H "day"
+then paint e2[0] red
+set e2[0] "today"
+then move e2 3.2,25.7
+then show e3+e4+e5
+then move e3+e4+e5 2,11.1
+then send C H "day"
+then paint e3[0]+e4[0]+e5[0] red
+set e3[0] "today"
+set e4[0] "today"
+set e5[0] "today"
+then move e3 3.2,23.9
+move e4 3.2,22.1
+move e5 3.2,20.3
+then show e6+e7
+then move e6+e7 2,11.1
+then send C H "day"
+then paint e6[0]+e7[0] red
+set e6[0] "today"
+set e7[0] "today"
+then move e6 3.2,18.5
+move e7 3.2,16.7
+expect 8 e0+e1+e2+e3+e4+e5+e6+e7 red
+
+> Empty it again. Now the handler takes the day from the event, not the clock.
+quote take every time value from the event
+hide e0+e1+e2+e3+e4+e5+e6+e7
+dim C+t
+show f
+move e0 0.7458,4.3
+paint e0[0] orange
+set e0[0] "Jan 5"
+move e1 1.1042,4.3
+paint e1[0] orange
+set e1[0] "Jan 5"
+move e2 1.4625,4.3
+paint e2[0] orange
+set e2[0] "Mar 9"
+move e3 1.8208,4.3
+paint e3[0] orange
+set e3[0] "Jul 2"
+move e4 2.1792,4.3
+paint e4[0] orange
+set e4[0] "Jul 2"
+move e5 2.5375,4.3
+paint e5[0] orange
+set e5[0] "Jul 2"
+move e6 2.8958,4.3
+paint e6[0] orange
+set e6[0] "Oct 8"
+move e7 3.2542,4.3
+paint e7[0] orange
+set e7[0] "Oct 8"
+then show e0+e1
+then move e0+e1 2,11.1
+then move e0 0.8,29.3
+move e1 0.8,27.5
+then show e2
+then move e2 2,11.1
+then move e2 1.4,29.3
+then show e3+e4+e5
+then move e3+e4+e5 2,11.1
+then move e3 2,29.3
+move e4 2,27.5
+move e5 2,25.7
+then show e6+e7
+then move e6+e7 2,11.1
+then move e6 2.6,29.3
+move e7 2.6,27.5
+expect 8 e0+e1+e2+e3+e4+e5+e6+e7 orange

@@ -84,7 +84,7 @@ Every durable-execution engine covered in §11 expresses some version of this ta
 
 The taxonomy above looks identical across vendors; the *architecture* underneath it does not, and conflating them is the single biggest source of wrong intuition when reading a vendor's docs. Three genuinely different shapes, illustrated by the products in §11 that best represent them:
 
-1. **Central log, replay-the-whole-function.** A separate control plane (Temporal Service, Cadence, Netflix Conductor's server) owns the append-only history for every execution. A worker fetches the history, replays the function from the top on every new decision, and the control plane never executes a line of user code. This is the architecture §6 describes in the most depth, because it makes the determinism constraint the sharpest.
+1. **Central log, replay-the-whole-function.** A separate control plane (Temporal Service, Cadence) owns the append-only history for every execution. A worker fetches the history, replays the function from the top on every new decision, and the control plane never executes a line of user code. This is the architecture §6 describes in the most depth, because it makes the determinism constraint the sharpest.
 2. **Journaled invocation, no separate database required.** Restate's server is a single self-hosted binary that both routes invocations and owns the journal — there is no external Service cluster and no external database dependency to run it. The programming model still replays a handler against its journal on recovery, but state reads/writes for a "virtual object" are first-class journaled operations rather than something reconstructed purely from replayed function calls.
 3. **Library, not infrastructure — the log is your own database.** DBOS ships as a language library your application imports; workflow state and step outputs are rows in **your own Postgres**, written and read by ordinary SQL from inside your process. There is no separate control-plane cluster at all — recovery is another process (or the same one, on restart) querying Postgres for incomplete workflows and resuming them. This is the sharpest architectural departure from family 1: adopting the pattern does not mean adopting a new piece of infrastructure, only a library and a schema.
 
@@ -98,7 +98,7 @@ Every engine offers some mix of two strategies for the hazard in §6.5, and the 
 
 | Strategy | Mechanism | Cost |
 |---|---|---|
-| **In-code branching (patch/version gate)** | A version marker recorded in the history the first time an execution takes the new branch; old executions see no marker and take the old branch | The old branch must stay in the codebase until every execution that predates the patch has closed, then be deleted in a second deploy |
+| **In-code branching (patch/version gate)** | A version marker recorded in the history the first time an execution reaches the gate; an execution that passed this point before the deploy has no marker and takes the old branch | The old branch must stay in the codebase until every execution that predates the patch has closed, then be deleted in a second deploy |
 | **Pinned execution + parallel deploys** | An execution is pinned to the code build it started on for its entire life; a new build only affects newly-started executions | No branching in the code at all, but two or more builds must run simultaneously until the old one's executions drain — an operational cost, not a code cost |
 
 ---
@@ -129,6 +129,8 @@ flowchart LR
 ```
 
 The history is what survives the crash; the local variables are only ever a replay of it, which is why steps 1-3 never re-run their side effects on the way back to step 4.
+
+<!-- clip replay-reads-the-log -->
 
 ```mermaid
 flowchart LR
@@ -169,11 +171,11 @@ flowchart LR
     classDef bad fill:#3b4048,stroke:#e06c75,stroke-width:2px,color:#abb2bf
     classDef note fill:#3b4048,stroke:#56b6c2,stroke-width:2px,color:#abb2bf
 
-    A(New code deployed<br/>with a version gate) --> B(Does this history<br/>already carry a marker)
-    B -->|"No - execution predates the deploy"| C(Take the legacy branch)
-    B -->|"Yes - execution started after"| D(Take the new branch)
+    A(New code deployed<br/>with a version gate) --> B(Did this execution pass<br/>the gate line before)
+    B -->|"Yes, and it has no marker"| C(Take the legacy branch)
+    B -->|"No, or it has a marker"| D(Take the new branch)
     C --> E(Replay matches history,<br/>execution continues normally)
-    D --> F(New marker recorded,<br/>execution continues normally)
+    D --> F(Marker is in the history,<br/>execution continues normally)
     E --> G(Legacy branch must stay<br/>until this execution closes)
     F --> H(New branch is the only<br/>path for every later run)
 
@@ -251,7 +253,7 @@ public void run(Order order) {
 ```
 
 ```java
-// FIXED — recorded once as a marker event, replayed as the same value forever after
+// FIXED — computed from the run ID and a counter, so each replay gives the same value
 public void run(Order order) {
     String idempotencyKey = Workflow.randomUUID().toString();
     Workflow.newActivityStub(PaymentActivities.class).charge(order, idempotencyKey);
@@ -291,33 +293,35 @@ This is exactly why side-effecting work is pushed into a separate unit rather th
 
 ### 6.4 History growth and the checkpoint-and-restart primitive
 
-A history that grows without bound eventually cannot be loaded and replayed in a worker's memory in reasonable time, so every engine in this family enforces a size or event-count ceiling. The practical answer, common across engines under different names (Temporal's Continue-As-New is the concrete example), is the same shape everywhere: the function periodically closes its current history and starts a fresh one with a small, explicit carry-over state, so a logically single, years-long process is actually a chain of short-lived executions stitched together by a shared identity. Skipping this for anything that loops indefinitely — an entity that waits on a signal forever, a subscription that renews every month — is how a history silently grows for months until it hits the ceiling and the execution is terminated (§10).
+A history that grows without bound eventually cannot be loaded and replayed in a worker's memory in reasonable time, so every engine in this family enforces a size or event-count ceiling. The practical answer, common across engines under different names (Temporal's Continue-As-New is the concrete example), is the same shape everywhere: the function periodically closes its current history and starts a fresh one with a small, explicit carry-over state, so a logically single, years-long process is actually a chain of short-lived executions stitched together by a shared identity. Skipping this for anything that loops indefinitely — an entity that waits on a signal forever, an account workflow that records each login — is how a history silently grows for months until it hits the ceiling and the execution is terminated (§10).
 
 ### 6.5 Versioning hazards — the part that is genuinely under-taught
 
-**The hazard, stated plainly.** Long-running executions guarantee that code will change while executions are in flight. When a new deploy changes the sequence of commands a function emits — reorders two steps, removes one, changes which branch a conditional takes — every execution that is mid-flight and has *not yet reached* that point in its history will replay against code that no longer matches what it already recorded. The result is not a graceful error message; it is a **non-determinism failure on every affected execution, simultaneously, the moment each one's next decision is due.** If the runtime automatically retries failed decisions (most do, because a transient worker crash looks identical from the outside), the result is a **crash loop**: the same execution fails, retries, fails again, forever, consuming worker CPU and filling logs, until someone deploys a fix or manually terminates the execution.
+**The hazard, stated plainly.** Long-running executions guarantee that code will change while executions are in flight. When a new deploy changes the sequence of commands a function emits — reorders two steps, removes one, changes which branch a conditional takes — every in-flight execution that has *already passed* that point, or stands in the middle of it, will replay against code that no longer matches what it recorded. An execution that is still before the point runs the new code with no conflict. The result is not a graceful error message; it is a **non-determinism failure on every affected execution, simultaneously, the moment each one's next decision is due.** If the runtime automatically retries failed decisions (most do, because a transient worker crash looks identical from the outside), the result is a **crash loop**: the same execution fails, retries, fails again, forever, consuming worker CPU and filling logs, until someone deploys a fix or manually terminates the execution.
 
 **Why "just deploy and restart" is a data-loss event here, when it would be a non-event anywhere else.** In a stateless service, redeploying and restarting is close to free — every request is independent, so the worst case is a handful of in-flight requests getting a 503 and retrying. A durable execution is not a request; it is a *process with history*, and that history is a contract with the exact code that wrote it. Restarting the worker fleet on new code does not lose the data in the sense of deleting rows — the history is still there — but it can strand every in-flight execution in a state where it can never make forward progress again without manual intervention, which is functionally the same outcome as data loss from the business's point of view: work that was accepted and is now stuck.
 
-**Patching, the general shape.** The universal fix is a **version gate**: branch explicitly on whether this particular execution's history already contains a marker recording that it took the new path.
+**Patching, the general shape.** The universal fix is a **version gate**: branch explicitly on whether this execution already passed the changed point without a marker.
 
 ```java
 // Temporal Java SDK: GetVersion as the concrete vehicle for a version gate
 int version = Workflow.getVersion("use-fraud-check-v2", Workflow.DEFAULT_VERSION, 1);
 RiskScore score;
 if (version == Workflow.DEFAULT_VERSION) {
-    score = legacyActivities.legacyRiskScore(order);      // no marker in history: old executions
+    score = legacyActivities.legacyRiskScore(order);      // passed this line before the deploy
 } else {
-    score = fraudActivities.fraudCheckV2(order);           // marker recorded: new executions
+    score = fraudActivities.fraudCheckV2(order);           // every other run: marker recorded
 }
 ```
 
 The lifecycle has four steps, and skipping the fourth is how a codebase silently accumulates dead branches nobody dares delete:
 
-1. **Patch** — deploy the two-branch version. Executions that predate the deploy have no marker and take the old branch; new executions record a marker and take the new one.
+1. **Patch** — deploy the two-branch version. Executions that passed this point before the deploy have no marker and take the old branch. Every other execution records a marker and takes the new one.
 2. **Drain** — wait, and verify rather than guess, until every execution that predates the patch has closed.
 3. **Deprecate** — deploy a marker that asserts "everything is on the new branch now" while still tolerating the old marker if one somehow remains.
 4. **Remove** — delete the gate and the old branch entirely.
+
+<!-- clip new-code-reads-an-old-log -->
 
 **The alternative shape — pin instead of branch.** Rather than writing a conditional into the code, some engines let an execution stay pinned to the exact build it started on for its entire life, while new executions start on whatever build is current. This trades a code cost (the gate, forever until step 4) for an operational cost (two or more worker builds alive simultaneously until the old one's pinned executions all drain) — genuinely useful when an execution can run for months and a codebase full of permanent version gates becomes its own maintenance burden.
 
@@ -361,16 +365,16 @@ Between the moment this wait starts and the moment it resolves — thirty days, 
 
 **Cancellation is cooperative, never preemptive.** A cancellation request is delivered as an event; the running function (and any step it is waiting on) must observe it and unwind deliberately. This is why a long-running step that never checks in with the runtime — no heartbeat, no cooperative check — cannot be cancelled cleanly; it runs to completion or to its own timeout regardless of the cancellation request.
 
-**Compensation is the durable-execution answer to the Saga pattern's hardest part: writing the unwind path by hand.** [`distributed_transactions_and_consistency`](../distributed_transactions_and_consistency/distributed_transactions_and_consistency.md) teaches compensation as application code you sequence and track yourself — a compensating step per forward step, invoked in reverse order, with your own bookkeeping of which steps actually committed. Inside a durable-execution engine, that bookkeeping is free: the history already records exactly which steps completed, so a `try`/`catch` around the forward sequence, with a compensation call per already-completed step in reverse, is ordinary code — no separate saga-state table, no separate tracking of "how far did we get" because the history already answers that question precisely.
+**Compensation is the durable-execution answer to the Saga pattern's hardest part: writing the unwind path by hand.** [`distributed_transactions_and_consistency`](../distributed_transactions_and_consistency/distributed_transactions_and_consistency.md) teaches compensation as application code you sequence and track yourself — a compensating step per forward step, invoked in reverse order, with your own bookkeeping of which steps actually committed. Inside a durable-execution engine, that bookkeeping is free: the history already records how far the function got, so a `try`/`catch` around the forward sequence, with a compensation call per started step in reverse, is ordinary code, with no separate saga-state table and no separate tracking of "how far did we get".
 
 ```java
 public void run(Order order) {
     List<Runnable> compensations = new ArrayList<>();
     try {
-        inventoryActivities.reserve(order);
         compensations.add(0, () -> inventoryActivities.release(order));
-        paymentActivities.charge(order);
+        inventoryActivities.reserve(order);
         compensations.add(0, () -> paymentActivities.refund(order));
+        paymentActivities.charge(order);
         shippingActivities.ship(order);
     } catch (ActivityFailure e) {
         for (Runnable compensate : compensations) compensate.run();
@@ -378,6 +382,8 @@ public void run(Order order) {
     }
 }
 ```
+
+Add the undo before the step: a step can work and still fail for the caller when its answer is lost. So each undo must be safe when nothing happened.
 
 ---
 
@@ -401,7 +407,7 @@ public void run(Order order) {
 |---|---|---|
 | Multi-step state | Reconstructed by hand from a `status` column and joins | Reconstructed automatically by replay |
 | Long waits (days) | A cron sweep, or a scheduled job re-triggering the consumer | A native durable timer — no polling infrastructure |
-| Compensation on failure | Hand-tracked: a table of "which steps committed", a hand-written unwind | Free: the history already answers "which steps committed" |
+| Compensation on failure | Hand-tracked: a table of "which steps committed", a hand-written unwind | Free: the history records how far the function got, a `try`/`catch` runs the undo steps |
 | "Where is order 12345 right now" | A query across tables, hopefully indexed on `status` | A first-class query against the execution, always answerable |
 | Throughput ceiling | Very high — a queue message is cheap | Materially lower per execution — a step costs a database write on the control-plane side |
 | Debuggability of a stuck item | Grep the logs, hope the right one was logged | A single ordered history, replayable and diffable |
@@ -411,11 +417,11 @@ public void run(Order order) {
 
 | Engine family | Programming model | Where the durable log lives | Determinism burden |
 |---|---|---|---|
-| **Central-log, replay-whole-function** (Temporal, Cadence, Netflix Conductor's server mode) | Ordinary code in a general-purpose language; the control plane never runs it | A separate control-plane cluster you deploy and operate (or a managed equivalent) | Heaviest — the *entire* function is subject to replay, so every line is in scope for the constraint list in §6.2 |
+| **Central-log, replay-whole-function** (Temporal, Cadence) | Ordinary code in a general-purpose language; the control plane never runs it | A separate control-plane cluster you deploy and operate (or a managed equivalent) | Heaviest — the *entire* function is subject to replay, so every line is in scope for the constraint list in §6.2 |
 | **Journaled invocation, self-contained server** (Restate) | Ordinary code; `ctx.run()`-style wrapping per step, first-class "virtual object" state | A single self-hostable binary Restate itself ships, no external database required | Similar in shape to the central-log family (replay against a journal), but stateful "virtual objects" make entity-style state a first-class primitive instead of something you reconstruct purely by replay discipline |
 | **Library over your own database** (DBOS) | Ordinary code; step functions checkpoint their output as rows in your own Postgres | Your existing Postgres — no separate control-plane cluster at all | Lighter operationally (no new infrastructure to run), but the same core rule still applies: the sequence of step calls a workflow function makes must be reproducible on recovery |
 | **Managed code-first replay** (AWS Lambda durable functions) | Ordinary Lambda handler code; side effects wrapped in SDK steps, waits suspend the function | Lambda's own checkpoint store, managed by AWS | Same as the central-log family: the handler re-runs from the top on every resume, so §6.2's rules apply in full |
-| **DSL / JSON state machine** (AWS Step Functions, Azure Durable Functions' orchestrator functions sit closer to code, Step Functions closer to DSL) | A declarative definition (Amazon States Language JSON for Step Functions) or, for Azure, ordinary orchestrator-function code with the same event-sourced replay model as the central-log family | The managed cloud service | Step Functions: none in the traditional sense, because there is no arbitrary code to replay — the tradeoff is expressive power, not safety. Azure Durable Functions: the same replay discipline as the central-log family, because its orchestrator functions are genuinely replayed code |
+| **DSL / JSON state machine** (Conductor, AWS Step Functions, Azure Durable Functions' orchestrator functions sit closer to code, Step Functions closer to DSL) | A declarative definition (a JSON task graph for Conductor, Amazon States Language JSON for Step Functions) or, for Azure, ordinary orchestrator-function code with the same event-sourced replay model as the central-log family | The managed cloud service, or the Conductor server | Conductor and Step Functions: none in the traditional sense, because there is no arbitrary code to replay — the tradeoff is expressive power, not safety. Azure Durable Functions: the same replay discipline as the central-log family, because its orchestrator functions are genuinely replayed code |
 
 ---
 
@@ -481,9 +487,9 @@ Durable execution works by replaying a function from its recorded history to reb
 "At-least-once" is a promise about the step *finishing*, not about the underlying side effect happening exactly one time. If a worker crashes after a payment provider accepts a charge but before the engine records that success, the engine correctly retries the step — and the retry places a second charge unless the call itself carries an idempotency key the provider can deduplicate on. This is exactly the same idempotency discipline required of a hand-rolled saga step; the engine removes the bookkeeping around retries, not the requirement that the retried call be safe to repeat.
 
 **Q: What actually breaks in production when you deploy new workflow code while executions are still in flight?**
-**Short:** Old executions replay against code whose command sequence no longer matches their recorded history.
+**Short:** Executions that already passed the changed point replay against code whose command sequence no longer matches their history.
 
-Any change that alters the sequence of commands a function emits — reordering steps, removing one, changing which branch a conditional takes — causes every execution that is mid-flight and has not yet reached that point in its history to fail a non-determinism check the moment its next decision comes due. If the engine retries failed decisions automatically, which most do by default, the result is every affected execution crash-looping simultaneously rather than failing once cleanly — which is why this class of change requires an explicit version gate, not just a passing test suite.
+Any change that alters the sequence of commands a function emits — reordering steps, removing one, changing which branch a conditional takes — causes every in-flight execution that has already passed that point, or stands in the middle of it, to fail a non-determinism check the moment its next decision comes due. If the engine retries failed decisions automatically, which most do by default, the result is every affected execution crash-looping simultaneously rather than failing once cleanly — which is why this class of change requires an explicit version gate, not just a passing test suite.
 
 **Q: Why is "just redeploy and restart the worker fleet" a data-loss event for a durable-execution system, when it's routine for a stateless service?**
 **Short:** A stateless restart drops nothing but in-flight requests; here it can permanently strand in-flight executions.
@@ -508,7 +514,7 @@ On pickup, a worker fetches the execution's history and re-executes the function
 **Q: Why does a durable execution need something like a "checkpoint and restart" primitive at all — why can't the history just grow forever?**
 **Short:** A worker must load and replay the whole history into memory, so an unbounded history eventually becomes unreplayable.
 
-Replay works by loading the execution's history and re-running the function against it, which means the history has to fit comfortably in a worker's memory and replay in reasonable time — every engine in this family therefore enforces a hard event-count or byte-size ceiling. The answer for a process that is logically single and years-long — an entity that waits on signals forever, a subscription renewing every month — is to periodically close the current history and start a fresh one carrying forward only the small state that actually matters, so what looks like one continuous execution from the outside is really a chain of short executions under a shared identity.
+Replay works by loading the execution's history and re-running the function against it, which means the history has to fit comfortably in a worker's memory and replay in reasonable time — every engine in this family therefore enforces a hard event-count or byte-size ceiling. The answer for a process that is logically single and years-long — an entity that waits on signals forever, an account workflow that records each login — is to periodically close the current history and start a fresh one carrying forward only the small state that actually matters, so what looks like one continuous execution from the outside is really a chain of short executions under a shared identity.
 
 **Q: How does a durable timer sleep for thirty days without holding a thread, a connection, or any worker memory open for that whole time?**
 **Short:** The wait is server-side state on the control plane, not a blocked call in the worker process.
@@ -523,7 +529,7 @@ The whole mechanism depends on replay producing the exact same outcome every tim
 **Q: Walk through the version-gate pattern for shipping a behavior change safely to a long-lived workflow.**
 **Short:** Branch on a recorded marker, drain old executions, deprecate the marker, then delete the old branch.
 
-The pattern has four steps: deploy a two-branch version where the branch taken depends on whether a version marker already exists in that execution's history (old executions have none and take the legacy branch; new executions record one and take the new branch); wait, verified rather than assumed, until every execution predating the change has closed; deploy a deprecation marker asserting every execution is now on the new branch; and only then delete the old branch and the gate itself. Skipping the last step is how a codebase accumulates permanent dead branches nobody trusts enough to remove.
+The pattern has four steps: deploy a two-branch version where the branch taken depends on whether a version marker already exists in that execution's history (executions that passed this point before the deploy have none and take the legacy branch; every other execution records one and takes the new branch); wait, verified rather than assumed, until every execution predating the change has closed; deploy a deprecation marker asserting every execution is now on the new branch; and only then delete the old branch and the gate itself. Skipping the last step is how a codebase accumulates permanent dead branches nobody trusts enough to remove.
 
 **Q: What is "pinned" versioning, and what problem does it solve that in-code version gates do not?**
 **Short:** Pinning keeps an execution on its starting code build for life instead of branching inside the code.
@@ -561,14 +567,14 @@ All three give a workflow that survives crashes and long waits; they differ in w
 Temporal and Restate both introduce a piece of infrastructure your application talks to over the network. DBOS is imported as a library into your own service; a workflow function's steps checkpoint their output as ordinary rows in the Postgres database you already operate, and recovery is another process (or the same one, on restart) querying that same Postgres for incomplete work and resuming it. This removes "a new failure domain" from the adoption cost almost entirely — the durability dependency is a database most teams already run in production — while the core determinism obligation (a workflow function's sequence of step calls must be reproducible on recovery) still applies.
 
 **Q: What does "compensation" mean inside a durable-execution engine, and how is it different from writing Saga compensation by hand?**
-**Short:** The engine's history already tracks which steps committed, so compensation is ordinary try/catch code.
+**Short:** The engine's history records how far the function got, so compensation is ordinary try/catch code.
 
-Hand-rolled Saga compensation, as covered in [`distributed_transactions_and_consistency`](../distributed_transactions_and_consistency/distributed_transactions_and_consistency.md), requires your own bookkeeping of exactly which forward steps actually committed before a later step failed, so the right subset of compensating actions can run in reverse order. Inside a durable-execution engine, that bookkeeping already exists as the history — a `try`/`catch` around the forward sequence, appending a compensating action after each step that actually succeeds, is enough, because the history is the authoritative record of what already happened; no separate saga-state table is needed to answer "how far did we get."
+Hand-rolled Saga compensation, as covered in [`distributed_transactions_and_consistency`](../distributed_transactions_and_consistency/distributed_transactions_and_consistency.md), requires your own bookkeeping of exactly which forward steps actually committed before a later step failed, so the right subset of compensating actions can run in reverse order. Inside a durable-execution engine, that bookkeeping already exists as the history — a `try`/`catch` around the forward sequence, adding each compensating action just before its step, is enough, because the history records how far the function got, and each compensation is safe when its step did nothing; no separate saga-state table is needed to answer "how far did we get."
 
 **Q: What actually happens when a workflow's event history hits its hard size limit?**
 **Short:** The execution is terminated outright — not paused, not archived, simply stopped.
 
-Every engine in this family enforces a ceiling on history size or event count, because a worker has to load and replay the whole thing into memory on every new decision. Crossing it does not degrade gracefully — the execution is terminated, mid-flight, and whatever work it represented stops with no automatic recovery path beyond starting over. The preventive fix is designing any workflow that loops indefinitely — an entity, a subscription, an agent session — with a checkpoint-and-restart boundary from the start, not discovering the ceiling in production months after launch.
+Every engine in this family enforces a ceiling on history size or event count, because a worker has to load and replay the whole thing into memory on every new decision. Crossing it does not degrade gracefully — the execution is terminated, mid-flight, and whatever work it represented stops with no automatic recovery path beyond starting over. The preventive fix is designing any workflow that loops indefinitely — an entity, an account workflow that records each login, an agent session — with a checkpoint-and-restart boundary from the start, not discovering the ceiling in production months after launch.
 
 **Q: How do you actually verify, before deploying, that a code change to a long-running workflow is safe to ship?**
 **Short:** Replay real production histories against the candidate code as a required CI gate.
@@ -582,7 +588,7 @@ Reasoning about the constraint list in §6.2 by eye catches the obvious violatio
 - **Treat the determinism constraint list as a linter, not a memory test.** Where the SDK offers static analysis (a workflow sandbox, a determinism checker), run it in CI; where it does not, mandate replay tests as the gate instead — do not rely on code review alone to catch a `HashMap` iteration or a stray clock read.
 - **Never let workflow code touch I/O, the wall clock, randomness, or unordered collections directly.** Every one of those belongs behind the runtime's deterministic accessor or pushed into a side-effecting step; this is the single rule from which most of the pattern's other advice derives.
 - **Make every side-effecting step idempotent, independent of the engine's retry guarantee.** An idempotency key threaded through to the downstream system is still your responsibility — the engine guarantees the step keeps trying until it reports success, not that the underlying call happens exactly once.
-- **Design the checkpoint-and-restart boundary before the first long-lived execution ships, not after one hits the history ceiling.** Any workflow shaped as an indefinite loop — an entity, a subscription, a session — needs this from day one.
+- **Design the checkpoint-and-restart boundary before the first long-lived execution ships, not after one hits the history ceiling.** Any workflow shaped as an indefinite loop — an entity, an account workflow that records each login, a session — needs this from day one.
 - **Version-gate any change that reorders, removes, or reconditions a step, and always finish the four-step lifecycle.** A patch left in "step 1: deployed" forever is a permanent liability; schedule the drain-verify-deprecate-remove steps as real follow-up work, not an aspiration.
 - **Reach for a queue first, and justify the engine, not the other way around.** The decision table in §9 exists because the default architectural instinct should be the cheaper tool; adopt the heavier one when the workload's shape genuinely demands it.
 - **Pick the engine architecture that matches your operational appetite, not just the API you like best.** A library-over-your-own-Postgres model (DBOS) and a separate-control-plane model (Temporal) trade code ergonomics for operational footprint in opposite directions — decide which cost your team is actually equipped to carry.
@@ -598,7 +604,7 @@ Reasoning about the constraint list in §6.2 by eye catches the obvious violatio
 
 **Before.** A checkout flow spanning inventory reservation, payment authorization and shipping dispatch was implemented as: an `orders` table with a six-value `status` enum, an `attempt_count` column per step, one Kafka consumer per step publishing to the next step's topic, a dead-letter topic per consumer for exhausted retries, and a cron job running every five minutes that scanned for rows stuck in `PAYMENT_PENDING` or `RESERVATION_PENDING` longer than a threshold and re-published them. Compensation — releasing inventory if payment failed, refunding payment if shipping failed — was a second set of hand-written consumers keyed off failure events, with no single place that recorded which compensating actions still needed to run if the process crashed mid-unwind. Answering "where is order 12345 right now" meant joining the orders table against the consumer-group offsets and hoping nothing was mid-flight in a way the status column didn't capture.
 
-**The trigger.** A production incident: a consumer crashed after debiting a customer's card but before publishing the "charged" event, leaving the order stuck in `PAYMENT_PENDING`. The cron sweeper, seeing no distinction between "never charged" and "charged but not recorded", re-published the payment step, and the retry — lacking an idempotency key, because the original code had never needed one inside a single request — charged the customer a second time. The postmortem's root cause was not the missing idempotency key alone; it was that no single component in the system had an authoritative answer to "did this step already run", which is precisely the property a durable-execution history provides for free.
+**The trigger.** A production incident: a consumer crashed after debiting a customer's card but before publishing the "charged" event, leaving the order stuck in `PAYMENT_PENDING`. The cron sweeper, seeing no distinction between "never charged" and "charged but not recorded", re-published the payment step, and the retry — lacking an idempotency key, because the original code had never needed one inside a single request — charged the customer a second time. The postmortem's root cause was not the missing idempotency key alone; it was that no single component in the system had an authoritative answer to "did this step already run", and that is a question a durable-execution history can answer. The history answers it for each step whose result was recorded. For a crash between the charge and the record only the idempotency key answers it (§6.3).
 
 **After.** The checkout flow became one workflow function: reserve, charge, ship, in sequence, each call a step with its own retry policy and an idempotency key threaded through to the payment provider, wrapped in a `try`/`catch` that ran the appropriate compensating step (release, refund) in reverse order on failure. The `status` enum, the `attempt_count` column, the per-step consumers, the dead-letter topics and the cron sweeper were all deleted — every one of them existed only to reconstruct progress the workflow engine's history now provides directly. "Where is order 12345 right now" became a direct query against the execution rather than a cross-table join.
 

@@ -1,0 +1,151 @@
+# RabbitMQ timeout: why does finished work come back?
+writer backend-07
+page backend/rabbitmq_deep_dive/rabbitmq_deep_dive.md
+stage 36 24.4 10
+qt text 1,2.6 left "quorum"
+qu text 1,4.2 left "queue"
+xt text 27,17.6 left ""
+xu text 27,19.6 left ""
+Q cells 18,3.4 grey "_ _ _ _" side=40 tall=30
+wt text 1,10 left "worker"
+W cells 18,10 grey "_ _ _ _" side=40 tall=30
+G gear 32,10 blue h=34 beside
+rt text 1,18.6 left "results"
+R cells 18,18.6 grey "_ _ _ _|_ _ _ _" side=40 tall=20
+T bar 18,14.2 blue w=160 0 "time" "0 of 30 min"
+v1 cells 11.4,3.4 orange "v1" side=34 tall=24
+v2 cells 15.8,3.4 orange "v2" side=34 tall=24
+v3 cells 20.2,3.4 orange "v3" side=34 tall=24
+v4 cells 24.6,3.4 orange "v4" side=34 tall=24
+r1 cells 11.4,17.4 green hidden "v1" side=34 tall=16
+r2 cells 15.8,17.4 green hidden "v2" side=34 tall=16
+r3 cells 20.2,17.4 green hidden "v3" side=34 tall=16
+r4 cells 24.6,17.4 green hidden "v4" side=34 tall=16
+s1 cells 11.4,19.8 red hidden "v1" side=34 tall=16
+s2 cells 15.8,19.8 red hidden "v2" side=34 tall=16
+s3 cells 20.2,19.8 red hidden "v3" side=34 tall=16
+lg text 18,22.2 "orange: not done. green: done. red: done twice"
+l2 text 18,23.8 "gold bar: the time is over. grey worker: stopped"
+example 0 3 4 10 20 30 four videos of 10 minutes each in this drawing
+math 4 * 10 = 40
+
+> A worker takes four videos at once. Each video needs 10 minutes.
+quote A video-transcoding consumer
+quote The deliveries of one prefetch window leave the broker together
+move v1 11.4,10
+move v2 15.8,10
+move v3 20.2,10
+move v4 24.6,10
+expect 4 v1+v2+v3+v4 orange
+
+> It does one after the other, and will say "done" only after the last one.
+quote acks only at the end
+fill T 1/3
+set T "10 of 30 min"
+then paint v1[0] green
+show r1 from v1
+fill T 2/3
+set T "20 of 30 min"
+then paint v2[0] green
+show r2 from v2
+fill T 1
+set T "30 of 30 min"
+then paint v3[0] green
+show r3 from v3
+expect 3 r1+r2+r3 green
+
+> 30 minutes are over and no "done" came. The broker takes all four back.
+quote the broker takes the delivery back into the queue and cancels the consumer
+paint T gold
+paint G grey
+then move v1 11.4,3.4
+move v2 15.8,3.4
+move v3 20.2,3.4
+move v4 24.6,3.4
+then paint v1[0] orange
+paint v2[0] orange
+paint v3[0] orange
+
+> A worker takes them again. So the three finished videos are made twice.
+quote The pipeline produced duplicate outputs and never made forward progress
+paint T blue
+paint G blue
+fill T 0
+set T "0 of 30 min"
+then move v1 11.4,10
+move v2 15.8,10
+move v3 20.2,10
+move v4 24.6,10
+then fill T 1/3
+set T "10 of 30 min"
+then paint v1[0] green
+show s1 from v1
+fill T 2/3
+set T "20 of 30 min"
+then paint v2[0] green
+show s2 from v2
+fill T 1
+set T "30 of 30 min"
+then paint v3[0] green
+show s3 from v3
+then set xt "made twice: 3"
+expect 3 s1+s2+s3 red
+
+> Start again. One fix: take one video at a time, and say "done" after it.
+quote reduce prefetch to 1 and ack each message as soon as it is done
+hide r1+r2+r3+s1+s2+s3
+set xt ""
+move v1 11.4,3.4
+move v2 15.8,3.4
+move v3 20.2,3.4
+move v4 24.6,3.4
+paint v1[0] orange
+paint v2[0] orange
+paint v3[0] orange
+fill T 0
+set T "0 of 30 min"
+then move v1 11.4,10
+then fill T 1/3
+set T "10 of 30 min"
+then paint v1[0] green
+show r1 from v1
+then link W[0] Q[0] "done"
+send W[0] Q[0] green
+then hide v1
+expect 1 r1+r2+r3+r4 green
+
+> The time starts again for each video, so no finished video comes back.
+quote so that each message gets its own 30 minutes
+fill T 0
+set T "0 of 30 min"
+move v2 15.8,10
+then fill T 1/3
+set T "10 of 30 min"
+then paint v2[0] green
+show r2 from v2
+then link W[1] Q[1] "done"
+send W[1] Q[1] green
+then hide v2
+fill T 0
+set T "0 of 30 min"
+then move v3 20.2,10
+then fill T 1/3
+set T "10 of 30 min"
+then paint v3[0] green
+show r3 from v3
+then link W[2] Q[2] "done"
+send W[2] Q[2] green
+then hide v3
+fill T 0
+set T "0 of 30 min"
+then move v4 24.6,10
+then fill T 1/3
+set T "10 of 30 min"
+then paint v4[0] green
+show r4 from v4
+then link W[3] Q[3] "done"
+send W[3] Q[3] green
+then hide v4
+then set xt "made twice: 0"
+set xu "before: 3"
+expect 4 r1+r2+r3+r4 green

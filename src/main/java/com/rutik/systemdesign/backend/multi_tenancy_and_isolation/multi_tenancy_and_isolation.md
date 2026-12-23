@@ -157,17 +157,18 @@ them without downtime or a rewrite." The move only stays cheap if the tenant-con
 propagation from §6 was done correctly from day one:
 
 1. **Provision the dedicated stack** — a new deployment (or namespace) of the exact same
-   service image, pointed at a dedicated database (already covered by the data-tier
-   migration in the case study's §4.11) or, for the compute-only case, a dedicated read
-   replica and connection pool.
+   service image, plus a dedicated database that the data-tier migration in the case
+   study's §4.11 fills or, for the compute-only case, a dedicated read replica and
+   connection pool.
 2. **Add a routing rule** at the tenant-resolution layer (§6.1) that maps this one tenant ID
    to the new stack's endpoint — nothing downstream of tenant resolution needs to know a
    routing decision happened, because every service already treats tenant ID as an opaque,
    already-resolved value, never re-derived.
-3. **Dual-run and shift traffic** — canary a percentage of the tenant's own traffic to the
-   new stack (never mixed with other tenants' traffic, since it is already dedicated),
-   watching the tenant's own SLO dashboard (§6.9).
-4. **Cut over fully**, then decommission the old routing rule. The tenant's `tenantId` never
+3. **Canary the compute, then move the data**: send a percentage of the tenant's own traffic
+   to the new stack while it still uses the pooled database, so both stacks read and write
+   the same rows, and watch the tenant's own SLO dashboard (§6.9).
+4. **Cut over fully**: when the data copy has caught up, stop the tenant's writes for a
+   moment, switch to the dedicated database and route 100% to the new stack, then decommission the old routing rule. The tenant's `tenantId` never
    changes, so every downstream system (cache keys, log queries, audit trails) keeps working
    without a migration of its own.
 
@@ -379,6 +380,8 @@ X's report data in a response tenant A's browser renders. No exception, no log l
 monitoring signal — a cross-tenant leak that looks, from every system's point of view, like a
 completely normal successful request.
 
+<!-- clip name-tag-left-on-the-worker -->
+
 **FIXED — `ScopedValue` (JDK 25, finalized under JEP 506) rebound by a `TaskDecorator`:**
 
 ```java
@@ -411,7 +414,7 @@ public class TenantResolvingFilter extends OncePerRequestFilter {
 public class TenantAwareTaskDecorator implements TaskDecorator {
     @Override
     public Runnable decorate(Runnable task) {
-        String tenantId = TenantContext.TENANT_ID.orElse(null);
+        String tenantId = TenantContext.TENANT_ID.isBound() ? TenantContext.TENANT_ID.get() : null;
         return () -> {
             if (tenantId == null) {
                 task.run();
@@ -528,19 +531,19 @@ The arithmetic behind why this matters is in §6.6.
 ### 6.6 The cardinality bomb, computed
 
 Take one histogram metric — request duration — with three ordinary dimensions and the
-Prometheus client libraries' default 11 buckets (Micrometer's `publishPercentileHistogram()`
-emits several times more for a timer, which only makes this worse):
+Prometheus client libraries' default 11 buckets, which give 14 series for each label set (also `+Inf`, `_sum` and
+`_count`; Micrometer's `publishPercentileHistogram()` emits several times more for a timer, which only makes this worse):
 
 ```
-http_method (5 values) x status_class (5 values) x endpoint (30 values) x histogram buckets (11)
-  = 5 x 5 x 30 x 11 = 8,250 time series
+http_method (5 values) x status_class (5 values) x endpoint (30 values) x series per histogram (14)
+  = 5 x 5 x 30 x 14 = 10,500 time series
 ```
 
 That is a perfectly ordinary series count for one metric. Now add a raw, unbucketed `tenant_id`
 tag across 5,000 tenants:
 
 ```
-8,250 x 5,000 tenants = 41,250,000 time series — from ONE histogram metric
+10,500 x 5,000 tenants = 52,500,000 time series — from ONE histogram metric
 ```
 
 A single metric now dwarfs the total series budget most Prometheus/VictoriaMetrics/Mimir
@@ -549,7 +552,7 @@ deployments plan for across their *entire* fleet. The mitigation from §6.5 — 
 from 5,000 to 51:
 
 ```
-8,250 x 51 = 420,750 time series — a 98.98% reduction, same metric, same buckets
+10,500 x 51 = 535,500 time series — a 98.98% reduction, same metric, same buckets
 ```
 
 The long tail does not disappear from observability, it moves to a system built for high
@@ -663,6 +666,8 @@ public class WeightedFairTenantQueue {
     public Optional<Runnable> nextTask() { /* weighted round-robin over perTenant.keySet() */ return Optional.empty(); }
 }
 ```
+
+<!-- clip each-company-takes-a-turn -->
 
 Admission control is the layer above both: when the *fleet*, not any single tenant, is near
 saturation, shed load from the lowest-priority tenants first (free tier before paid, paid
@@ -873,6 +878,8 @@ cache slot. Fix: a tenant-scoped filter is mandatory on every search query the s
 namespaced by tenant ID as its first segment, enforced by a shared key-building helper rather
 than left to each call site.
 
+<!-- clip two-companies-one-cache-key -->
+
 **Forgetting to delete tenant data outside the primary database on offboarding.** Symptom: a
 GDPR erasure request is marked complete because the primary database rows are gone (the case
 study's §8 runbook), but the tenant's data is still recoverable from Redis (a cache entry with
@@ -950,7 +957,7 @@ An equal per-tenant cap wastes capacity on light tenants and starves genuinely h
 
 **Q: Why does an unbucketed `tenant_id` metric label risk taking down the metrics backend entirely?**
 **Short:** Metric label combinations multiply, so an unbounded tenant count turns one histogram into tens of millions of time series.
-A histogram with a handful of ordinary dimensions (method, status class, endpoint, bucket count) might sit around 8,000 time series — perfectly normal. Adding a raw `tenant_id` tag across 5,000 tenants multiplies that to over 41 million series from a single metric, which can exceed the storage and query budget most metrics backends are provisioned for across their entire fleet, degrading or crashing ingestion for every tenant's observability at once. The fix is tagging only the top-N tenants by traffic by name and bucketing the rest as `"other"`, with per-tenant visibility on the long tail coming from sampled traces or log queries instead.
+A histogram with a handful of ordinary dimensions (method, status class, endpoint, bucket count) might sit around 10,000 time series — perfectly normal. Adding a raw `tenant_id` tag across 5,000 tenants multiplies that to over 52 million series from a single metric, which can exceed the storage and query budget most metrics backends are provisioned for across their entire fleet, degrading or crashing ingestion for every tenant's observability at once. The fix is tagging only the top-N tenants by traffic by name and bucketing the rest as `"other"`, with per-tenant visibility on the long tail coming from sampled traces or log queries instead.
 
 **Q: How do you find the tenant responsible for the majority of your platform's load or cost?**
 **Short:** Attribute cost or request volume per tenant using the same top-N tagging used for metrics, then rank and sum.
@@ -965,8 +972,8 @@ A database-level erasure (`DELETE ... WHERE tenant_id = ?` or `DROP SCHEMA`, per
 Pool (shared compute, shared or RLS-scoped data) is the right default for the majority of a tenant base where per-tenant revenue and load are both low. Bridge (shared compute, isolated data — a schema or database per tenant) fits a tenant that needs real data isolation or schema customization but not a dedicated compute stack. Silo (both isolated) is justified only when at least one of three triggers fires: a compliance requirement a shared fleet cannot satisfy, a single tenant's traffic large enough to threaten every co-tenant's SLO, or per-tenant revenue that clears a dedicated stack's fully-loaded cost with margin — "the customer is important" alone is not one of the three.
 
 **Q: Walk through moving one tenant from the pooled tier to a dedicated silo without downtime or a rewrite.**
-**Short:** Provision the dedicated stack, add a routing rule for that one tenant, canary its own traffic, then cut over fully.
-Because every service in a correctly built system already treats `tenantId` as an opaque, already-resolved value (§6), the migration is purely a routing change: provision a dedicated deployment (and, per the case study's §4.11, a dedicated database), add a rule at the tenant-resolution layer mapping that one tenant's ID to the new endpoint, canary a percentage of that tenant's own traffic (never mixed with any other tenant's, since the new stack is already dedicated) while watching its own SLO dashboard, then cut over fully and decommission the old routing rule. No downstream cache key, log query, or audit trail needs to change, because the tenant's ID never changes — only where the request is routed to.
+**Short:** Provision the dedicated stack, add a routing rule for that one tenant, canary its own traffic, then switch the database and all traffic in one step.
+Because every service in a correctly built system already treats `tenantId` as an opaque, already-resolved value (§6), the migration needs no change in the services: provision a dedicated deployment (and, per the case study's §4.11, a dedicated database), add a rule at the tenant-resolution layer mapping that one tenant's ID to the new endpoint, canary a percentage of that tenant's own traffic (never mixed with any other tenant's, since the new stack is already dedicated) while watching its own SLO dashboard (the new stack still uses the pooled database during the canary), then switch the database and all traffic in one step and decommission the old routing rule. No downstream cache key, log query, or audit trail needs to change, because the tenant's ID never changes — only where the request is routed to.
 
 **Q: Why do most real multi-tenant platforms end up as a hybrid rather than picking one isolation model for everyone?**
 **Short:** Tenant load and revenue follow a power law, so only a small minority of tenants' economics justify full isolation.
@@ -1039,11 +1046,12 @@ public class TenantTierMigrationService {
 
         // 2. Canary: route a small percentage of THIS TENANT'S OWN traffic to the new
         //    stack — never mixed with any other tenant's traffic, since the endpoint
-        //    is already fully dedicated.
+        //    is already fully dedicated. It still uses the pooled database, so no write is lost.
         tenantRouter.setCanaryPercentage(tenantId, siloEndpoint, 5);
         canaryMonitor.watch(tenantId, Duration.ofMinutes(30));   // tenant's own SLO dashboard, §6.9
 
-        // 3. Ramp to 100% once the canary window is clean.
+        // 3. Once the canary window is clean: short write stop, switch to the dedicated database, 100%.
+        tenantDataMigration.cutOver(tenantId);
         tenantRouter.setCanaryPercentage(tenantId, siloEndpoint, 100);
 
         // 4. Decommission the pooled-tier routing entry. tenantId itself never changes,
@@ -1055,9 +1063,9 @@ public class TenantTierMigrationService {
 ```
 
 **Outcome.** The cutover completes with under a second of write unavailability (the same order
-of magnitude as the case study's own tier-promotion step 5) because only the routing flip, not
-any data or code migration, sits on the critical path — the data migration itself runs the
-case study's §4.11 procedure independently and in parallel. The remaining 3,999 pooled tenants
+of magnitude as the case study's own tier-promotion step 5) because only the short write stop
+and the switch of database and route sit on the critical path. The data copy runs before that,
+with the case study's §4.11 procedure, while the pooled database still takes all writes. The remaining 3,999 pooled tenants
 see no change in latency or availability during the entire migration, because the retailer's
 traffic was already contained by the per-tenant bulkhead (§6.8) that had been protecting the
 pooled fleet from exactly this kind of spike since before the contract was signed — the

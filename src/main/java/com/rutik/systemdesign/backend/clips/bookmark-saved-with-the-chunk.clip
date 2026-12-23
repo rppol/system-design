@@ -1,0 +1,87 @@
+# Batch jobs: a crash between two saves counts rows twice
+writer backend-02
+page backend/batch_processing_and_scheduling/batch_processing_and_scheduling.md
+stage 3 5 76
+a cells 2,1.05 blue "1 2 3 4" side=62 tall=36 "chunks of 10,000 rows"
+J gear 2.1,2.55 purple h=42 "job" ""
+n text 1.05,2.95 ""
+S cells 1.45,3.9 grey "_ _ _ _" side=46 tall=38 below "saved rows"
+K cells 2.96,3.9 grey "_" side=88 tall=38 below "bookmark"
+t text 1.45,4.75 "0 rows"
+c1 value 0.68,2.45 blue hidden "1"
+c2 value 0.68,2.45 blue hidden "2"
+c3 value 0.68,2.45 blue hidden "2"
+d2 value 0.68,2.45 blue hidden "2"
+e2 value 0.68,2.45 blue hidden "2"
+k1 value 2.96,3.9 gold hidden "after 1"
+k2 value 1.32,2.45 gold hidden "after 2"
+k3 value 1.32,2.45 gold hidden "after 2"
+example 0 1 2 3 4 the numbers of the chunks in this drawing, and the empty start
+
+> A job saves the rows of chunk 1. Then it saves a bookmark: go on after 1.
+quote Checkpoint and output in separate transactions
+show c1 from a[0]
+then move c1 S[0]
+then set t "10,000 rows"
+paint c1 green
+then show k1 from J
+expect 1 k1 gold "after 1"
+
+> It saves chunk 2. Then it crashes, before it can save the next bookmark.
+quote The job writes a chunk, commits, then updates the checkpoint in another transaction.
+show c2 from a[1]
+then move c2 S[1]
+then set t "20,000 rows"
+paint c2 green
+math 2 * 10000 = 20000
+then fail J
+expect 2 c1+c2 green
+
+> It starts again and reads the bookmark: go on after chunk 1.
+quote A crash between the two replays the chunk on resume
+heal J purple
+then send K J "after 1"
+
+> So it saves chunk 2 a second time. That is 10,000 rows too many.
+quote double-counts 10,000 rows
+show c3 from a[1]
+then move c3 S[2]
+then paint c3 red
+set t "30,000 rows, 20,000 are right"
+math 3 * 10000 = 30000
+expect 1 c3 red "2"
+
+> Go back. Now rows and bookmark wait for one save, called a transaction.
+quote Chunk output and checkpoint commit together.
+hide c2+c3
+set t "10,000 rows"
+then show d2 from a[1]
+show k2 from J
+then set n "not saved yet"
+expect 1 c1 green "1"
+
+> A crash before this save loses both. So the saved rows and bookmark agree.
+quote both the chunk's rows and the new `lastId` are either committed or not
+fail J
+hide d2+k2
+set n ""
+expect 1 c1 green "1"
+expect 1 k1 gold "after 1"
+
+> It starts again and reads the bookmark. After chunk 1 is right this time.
+quote A resumed attempt continues from `lastId` with no double-count.
+heal J purple
+then send K J "after 1" green
+expect 1 k1 gold "after 1"
+
+> One save brings in chunk 2 and the bookmark at once. Chunk 2 counts once.
+quote Commit each chunk's output and its checkpoint in the same transaction.
+show e2 from a[1]
+show k3 from J
+then
+then move e2 S[1]
+move k3 K[0]
+then hide k1
+paint e2 green
+set t "20,000 rows, right"
+expect 2 c1+e2 green

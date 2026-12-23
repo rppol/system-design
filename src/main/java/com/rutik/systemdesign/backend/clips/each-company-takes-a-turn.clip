@@ -1,0 +1,105 @@
+# Fair queue: how does one job get past 500 others?
+writer backend-05
+page backend/multi_tenancy_and_isolation/multi_tenancy_and_isolation.md
+stage 3.6 3.3 100
+ta text 0.58,0.64 left "one line for all companies"
+G gear 3.72,1.16 blue h=34
+gt text 3.72,0.64 "worker"
+D cells 2,1.52 grey "_ _ _ _" side=42 tall=30
+dt text 1.04,1.52 right "done"
+wa text 4,1.52 right ""
+tb text 0.58,2.08 left hidden "one line for each company"
+H gear 3.72,2.66 blue hidden h=34
+ht text 3.72,2.08 hidden "worker"
+E cells 2,3.26 grey hidden "_ _ _ _" side=42 tall=30
+et text 1.04,3.26 right hidden "done"
+wb text 4,3.26 right ""
+a1 cells 3.12,1 orange hidden "A1" side=38 tall=26
+a2 cells 2.68,1 orange hidden "A2" side=38 tall=26
+a3 cells 2.24,1 orange hidden "A3" side=38 tall=26
+a4 cells 2.24,1 orange hidden "A4" side=38 tall=26
+a5 cells 2.24,1 orange hidden "A5" side=38 tall=26
+a6 cells 2.24,1 orange hidden "A6" side=38 tall=26
+ad text 1.88,1 hidden "..."
+az cells 1.52,1 orange hidden "A500" side=38 tall=26
+b cells 1,1 purple hidden "B" side=38 tall=26
+c1 cells 3.12,2.38 orange hidden "A1" side=38 tall=26
+c2 cells 2.68,2.38 orange hidden "A2" side=38 tall=26
+c3 cells 2.24,2.38 orange hidden "A3" side=38 tall=26
+c4 cells 2.24,2.38 orange hidden "A4" side=38 tall=26
+c5 cells 2.24,2.38 orange hidden "A5" side=38 tall=26
+c6 cells 2.24,2.38 orange hidden "A6" side=38 tall=26
+cd text 1.88,2.38 hidden "..."
+cz cells 1.52,2.38 orange hidden "A500" side=38 tall=26
+d cells 3.12,2.72 purple hidden "B" side=38 tall=26
+lg text 0.58,3.66 left "orange: jobs of company A. purple: company B"
+example 0..6 the first jobs of company A in this drawing
+math 500 + 1 = 501
+
+> Company A puts 500 jobs into the line of one worker. They wait: A1, A2, A3 ...
+quote a burst of 500 requests from tenant A
+show a1
+then show a2
+then show a3
+show ad
+then show az
+
+> Now company B comes with one job. It is number 501 in the line.
+quote a single request from tenant B behind all 500 of them
+show b
+expect 1 b purple "B"
+
+> The worker goes on in this order: A1, A2, A3. So B waits for all 500 jobs.
+quote Plain FIFO processes requests in the order they arrive regardless of tenant
+move a1 G
+move a2 3.12,1
+move a3 2.68,1
+show a4 from ad
+then move a1 D[0]
+then move a2 G
+move a3 3.12,1
+move a4 2.68,1
+show a5 from ad
+then move a2 D[1]
+then move a3 G
+move a4 3.12,1
+move a5 2.68,1
+show a6 from ad
+then move a3 D[2]
+then set wa "B waits: 500 jobs"
+expect 3 a1+a2+a3 orange
+expect 1 b purple
+
+> Start again, with a line for each company. A has its 500 jobs, B has its one.
+quote perTenant.computeIfAbsent(
+show tb+H+ht+E+et
+show c1+c2+c3+cd+cz
+then show d
+expect 1 d purple
+
+> The worker takes one job from each line in turn: A1, then B. So B is done.
+quote interleaves dequeue order across tenants
+move c1 H
+move c2 3.12,2.38
+move c3 2.68,2.38
+show c4 from cd
+then move c1 E[0]
+then move d H
+then move d E[1]
+then set wb "B waited: 1 job"
+expect 2 c1+d
+
+> The line of B is empty now, so its turns go to A. The worker never stands still.
+quote idle tenants' unused turns go to whoever else has work
+move c2 H
+move c3 3.12,2.38
+move c4 2.68,2.38
+show c5 from cd
+then move c2 E[2]
+then move c3 H
+move c4 3.12,2.38
+move c5 2.68,2.38
+show c6 from cd
+then move c3 E[3]
+expect 3 c1+c2+c3 orange
+expect 1 d purple

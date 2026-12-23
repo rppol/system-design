@@ -1,0 +1,68 @@
+# Token exchange: why each service asks for a smaller token
+writer backend-01
+page backend/auth_and_authorization_systems/authorization_frontier.md
+stage 3.6 3.55 100
+S key 3.7,2.30 gold h=30
+st text 3.66,1.68 "token server"
+A user 0.78,0.95 purple h=32 "alice"
+G gateway 0.78,1.85 blue h=32 "gateway"
+O package 0.78,2.75 blue h=32 "orders"
+K cube 0.78,3.65 blue h=32 "stock"
+T0 cells 2.05,0.79 grey "alice|orders stock pay" side=56 tall=22
+C1 cells 2.05,2.59 grey hidden "alice|orders stock pay" side=56 tall=22
+C2 cells 2.05,3.49 grey hidden "alice|orders stock pay" side=56 tall=22
+T1 cells 2.8,2.14 grey hidden "alice gateway|orders" side=56 tall=22
+T2 cells 2.5,2.14 grey hidden "alice gateway orders|stock" side=56 tall=22
+Z detective 3.72,3.65 red hidden h=32 "thief"
+l text 2.3,3.94 "purple: names. gold: rights. red: stolen"
+paint T0[0]+C1[0]+C2[0]+T1[0..1]+T2[0..2] purple
+paint T0[1..3]+C1[1..3]+C2[1..3]+T1[2]+T2[3] gold
+
+> Alice calls the gateway. Her token holds all her rights: orders, stock and pay.
+quote User<br/>token: sub=alice
+send A G purple
+move T0 2.05,1.69
+
+> Wrong way first: the gateway passes the same token on, and so does orders.
+quote the user's access token forwarded through every internal hop
+send G O purple
+show C1 from T0
+then send O K purple
+show C2 from C1
+
+> A thief at the last service now has all rights of Alice. He can even pay.
+quote the user's access token forwarded through every internal hop
+show Z
+then paint C2[1..3] red
+expect 3 C2 red
+
+> Start again. The gateway trades her token for a smaller one at a token server.
+quote trading one security token for another
+hide C1+C2+Z
+then move T0 2.5,2.14
+then hide T0
+then show T1 from S
+then move T1 1.75,1.69
+
+> It is for Alice, through the gateway, and it is good for orders only.
+quote sub=alice, act.sub=gateway<br/>scope: orders:read only
+send G O purple
+move T1 1.75,2.59
+
+> Orders trades it again. The new token adds its name and is good for stock only.
+quote act.sub=order-service, act.act.sub=gateway<br/>scope: inventory:read only
+quote Every hop narrows scope and adds itself to the act chain
+move T1 2.8,2.14
+then hide T1
+then show T2 from S
+then move T2 2.05,2.59
+
+> A thief at the last service gets one right only. The token names the whole way.
+quote the exact path (gateway → order-service) the authority traveled through
+quote enforce that neither hop exceeded what it was given
+send O K purple
+move T2 2.05,3.49
+then show Z
+then paint T2[3] red
+expect 1 T2 red
+expect 3 T2 purple

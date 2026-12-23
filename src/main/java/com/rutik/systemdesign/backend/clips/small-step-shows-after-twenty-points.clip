@@ -1,0 +1,171 @@
+# Slow commit: why does a limit miss a 3% step that a cut through all results finds?
+writer backend-06
+page backend/performance_regression_detection/performance_regression_detection.md
+stage 36 25 10
+example 1..40 the commits of this drawing, with results that shake by 3%
+example 8 15 29 the places of the cut that the drawing stops at
+example 0..20 10.1 6.5 5.5 6.4 16.8 18.4 3.1 19.1 the scores, calculated from the drawn points with the code of 6.2
+P plot 15.4,9.3 w=270 h=130 x=0..41 y=90..112 "commits" "test result: higher is slower"
+nl text 29.8,10.2 left "normal"
+nn cells P:20.5,100 grey "_" side=266 tall=1
+T cells P:20.5,105 red hidden "_" side=266 tall=2
+tl text 29.8,6.9 left hidden "limit +5%"
+th text 29.8,3.9 left hidden "limit +10%"
+bl bell 31.6,12.8 red hidden h=26 beside
+C cells P:7.5,101 gold hidden "_" side=3 tall=126
+k1 text P:8,87.5 "8"
+k2 text P:15,87.5 "15"
+k3 text P:21,87.5 "21"
+k4 text P:29,87.5 "29"
+nr cells P:4.0,98.1 gold hidden "_" side=42 tall=3
+ns cells P:16.5,101.3 gold hidden "_" side=115 tall=3
+ml cells P:10.5,99.9 gold hidden "_" side=128 tall=3
+mr cells P:30.5,102.8 gold hidden "_" side=128 tall=3
+m3 text 29.8,7.8 left hidden "+3%"
+D bar 24,18.9 gold hidden w=130 0 "score of the cut" ""
+sc text 18,20.7 hidden "score: difference, and long sides count more"
+r text 18,22.5 ""
+lg text 0.8,24.6 left "each square: the test result of one commit"
+p1 cells P:1,99.9 blue "_" side=6 tall=6
+p2 cells P:2,102.1 blue "_" side=6 tall=6
+p3 cells P:3,95.7 blue "_" side=6 tall=6
+p4 cells P:4,96.1 blue "_" side=6 tall=6
+p5 cells P:5,98.6 blue "_" side=6 tall=6
+p6 cells P:6,97.8 blue "_" side=6 tall=6
+p7 cells P:7,96.3 blue "_" side=6 tall=6
+p8 cells P:8,100.8 blue "_" side=6 tall=6
+p9 cells P:9,102.7 blue "_" side=6 tall=6
+p10 cells P:10,101.9 blue "_" side=6 tall=6
+p11 cells P:11,99.1 blue hidden "_" side=6 tall=6
+p12 cells P:12,98.8 blue hidden "_" side=6 tall=6
+p13 cells P:13,98.6 blue hidden "_" side=6 tall=6
+p14 cells P:14,100.7 blue hidden "_" side=6 tall=6
+p15 cells P:15,107.0 blue hidden "_" side=6 tall=6
+p16 cells P:16,102.1 blue hidden "_" side=6 tall=6
+p17 cells P:17,100.2 blue hidden "_" side=6 tall=6
+p18 cells P:18,100.2 blue hidden "_" side=6 tall=6
+p19 cells P:19,97.8 blue hidden "_" side=6 tall=6
+p20 cells P:20,101.1 blue hidden "_" side=6 tall=6
+p21 cells P:21,102.0 orange hidden "_" side=6 tall=6
+p22 cells P:22,104.6 orange hidden "_" side=6 tall=6
+p23 cells P:23,103.3 orange hidden "_" side=6 tall=6
+p24 cells P:24,102.6 orange hidden "_" side=6 tall=6
+p25 cells P:25,99.4 orange hidden "_" side=6 tall=6
+p26 cells P:26,104.2 orange hidden "_" side=6 tall=6
+p27 cells P:27,103.9 orange hidden "_" side=6 tall=6
+p28 cells P:28,105.2 orange hidden "_" side=6 tall=6
+p29 cells P:29,100.7 orange hidden "_" side=6 tall=6
+p30 cells P:30,96.3 orange hidden "_" side=6 tall=6
+p31 cells P:31,106.4 orange hidden "_" side=6 tall=6
+p32 cells P:32,106.5 orange hidden "_" side=6 tall=6
+p33 cells P:33,100.6 orange hidden "_" side=6 tall=6
+p34 cells P:34,105.6 orange hidden "_" side=6 tall=6
+p35 cells P:35,103.2 orange hidden "_" side=6 tall=6
+p36 cells P:36,100.6 orange hidden "_" side=6 tall=6
+p37 cells P:37,104.8 orange hidden "_" side=6 tall=6
+p38 cells P:38,98.3 orange hidden "_" side=6 tall=6
+p39 cells P:39,103.3 orange hidden "_" side=6 tall=6
+p40 cells P:40,104.5 orange hidden "_" side=6 tall=6
+
+> Each commit gets one speed test. The results shake by 3%, also with equal code.
+quote Assume a per-run relative standard deviation of 3%
+quote per-run false failure = 4.8%
+show p11
+then show p12
+then show p13
+expect 13 p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12+p13 blue
+
+> A limit 5% above normal rings for one clean commit. That is a false alarm.
+quote a gate set 5% above baseline
+show T
+show tl
+then show p14
+then show p15
+then paint p15[0] red
+show bl
+expect 1 p15 red
+
+> A limit at 10% is quiet, but it only sees a slowdown of about 10% or more.
+quote BUT: minimum detectable regression is now 10%.
+quote The 3% creep this gate was built for is invisible.
+hide bl
+hide tl
+move T P:20.5,110
+then show th
+paint p15[0] blue
+then show p16
+then show p17
+then show p18
+then show p19
+then show p20
+
+> Commit 21 makes the code 3% slower. All results stay below the limit of 10%.
+quote The 3% creep this gate was built for is invisible.
+set lg "blue: the code before commit 21, orange: the code since"
+then show p21
+then show p22
+then show p23
+then show p24
+then show p25
+expect 5 p21+p22+p23+p24+p25 orange
+
+> Move a cut along. The score says how much the left and the right side differ.
+quote asks where you would cut it to maximise the difference between the segments
+quote long segments carry more weight
+hide T+th
+show C
+then show D+sc
+fill D 10.1/20
+set D "10.1"
+then move C P:14.5,101
+fill D 6.5/20
+set D "6.5"
+then move C P:20.5,101
+fill D 5.5/20
+set D "5.5"
+then move C P:7.5,101
+fill D 10.1/20
+set D "10.1"
+then show nr+ns
+then set r "5 slow results: the best cut is at commit 8, wrong"
+example 5 the slow results so far
+
+> More results come: 20 with the slow code.
+quote the twenty points after it that would tell you whether the level actually moved
+hide C+D+sc+nr+ns
+set r ""
+then show p26
+then show p27
+then show p28
+then show p29
+then show p30
+then show p31
+then show p32
+then show p33
+then show p34
+then show p35
+then show p36
+then show p37
+then show p38
+then show p39
+then show p40
+expect 20 p21+p22+p23+p24+p25+p26+p27+p28+p29+p30+p31+p32+p33+p34+p35+p36+p37+p38+p39+p40 orange
+
+> Try the cuts again. The best score is now at commit 21.
+quote minimum detectable step ~ 3% with 20 points after the change
+quote because a persistent 3% shift across 40 subsequent points is overwhelming evidence
+show C+D+sc
+fill D 16.8/20
+set D "16.8"
+then move C P:14.5,101
+fill D 18.4/20
+set D "18.4"
+then move C P:28.5,101
+fill D 3.1/20
+set D "3.1"
+then move C P:20.5,101
+fill D 19.1/20
+set D "19.1"
+then show ml+mr
+show m3
+then set r "20 slow results: the best cut is at commit 21"

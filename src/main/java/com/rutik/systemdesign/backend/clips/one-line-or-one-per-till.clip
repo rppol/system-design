@@ -1,0 +1,164 @@
+# Four servers: why is one shared line faster than a line for each server?
+writer backend-06
+page backend/queueing_theory_for_capacity/queueing_theory_for_capacity.md
+stage 36 22 10
+example 3 1 the server that is free and the full line in this drawing
+U users 2.4,7.7 grey h=30 beside
+example 1..4 the names of the servers
+R cells 8.3,7.7 purple "_" side=44 tall=28 "fixed rule"
+at text 18,17.2 hidden "average time of a request, 36 come each second"
+B1 bar 21,19 red hidden w=130 1000/1000 "a line for each" "1,000 ms"
+B2 bar 21,20.9 green hidden w=130 297/1000 "one shared line" "297 ms"
+fr text 29.7,9.4 hidden "free"
+lg text 0.8,15.1 left "orange: waits, blue: is served, green: done"
+s1 server 33.1,2.6 blue h=28 beside "1"
+s2 server 33.1,6 blue h=28 beside "2"
+s3 server 33.1,9.4 blue h=28 beside "3"
+s4 server 33.1,12.8 blue h=28 beside "4"
+r1 cells 2.4,7.7 orange hidden "_" side=16 tall=16
+r2 cells 2.4,7.7 orange hidden "_" side=16 tall=16
+r3 cells 2.4,7.7 orange hidden "_" side=16 tall=16
+r4 cells 2.4,7.7 orange hidden "_" side=16 tall=16
+r5 cells 2.4,7.7 orange hidden "_" side=16 tall=16
+r6 cells 2.4,7.7 orange hidden "_" side=16 tall=16
+r7 cells 2.4,7.7 orange hidden "_" side=16 tall=16
+r8 cells 2.4,7.7 orange hidden "_" side=16 tall=16
+r9 cells 2.4,7.7 orange hidden "_" side=16 tall=16
+
+> A fixed rule sends each request to one of 4 servers. Each has its own line.
+quote Four separate queues (sticky sessions, hash routing, or per-shard state), 9 req/s each
+then show r1 from U
+then move r1 13.4,7.7
+then move r1 30.3,2.6
+then paint r1[0] blue
+then show r2 from U
+then move r2 13.4,7.7
+then move r2 30.3,6
+then paint r2[0] blue
+then show r3 from U
+then move r3 13.4,7.7
+then move r3 30.3,9.4
+then paint r3[0] blue
+then show r4 from U
+then move r4 13.4,7.7
+then move r4 30.3,12.8
+then paint r4[0] blue
+expect 4 r1+r2+r3+r4 blue
+
+> By chance the next 4 all go to server 1. Server 3 is done and has no work.
+quote in the split design a request can wait behind a busy server while a peer sits idle
+then show r5 from U
+then move r5 13.4,7.7
+then move r5 28.1,2.6
+then show r6 from U
+then move r6 13.4,7.7
+then move r6 26.1,2.6
+then paint r3[0] green
+then hide r3
+show fr
+then show r7 from U
+then move r7 13.4,7.7
+then move r7 24.1,2.6
+then show r8 from U
+then move r8 13.4,7.7
+then move r8 22.1,2.6
+expect 4 r5+r6+r7+r8 orange
+
+> 4 wait in line 1 and cannot change to server 3. The average time is 1,000 ms.
+quote each with `S = 100ms` (so `μ = 10 req/s`), and a total arrival rate of `λ = 36 req/s`
+quote R = S / (1 - rho) = 100 / 0.1 = 1000 ms
+quote FOUR QUEUES OF ONE: R = 1000 ms
+then show r9 from U
+then move r9 13.4,7.7
+then move r9 28.1,6
+then show B1+at
+expect 5 r5+r6+r7+r8+r9 orange
+
+> Start again with the same servers and requests, but with one line for all.
+quote One shared queue of 4 servers
+hide R
+hide fr
+hide r1+r2+r4+r5+r6+r7+r8+r9
+then move r1 2.4,7.7
+paint r1[0] orange
+move r2 2.4,7.7
+paint r2[0] orange
+move r3 2.4,7.7
+paint r3[0] orange
+move r4 2.4,7.7
+paint r4[0] orange
+move r5 2.4,7.7
+paint r5[0] orange
+move r6 2.4,7.7
+paint r6[0] orange
+move r7 2.4,7.7
+paint r7[0] orange
+move r8 2.4,7.7
+paint r8[0] orange
+move r9 2.4,7.7
+paint r9[0] orange
+then show r1 from U
+then move r1 26.4,7.7
+then move r1 30.3,2.6
+then paint r1[0] blue
+then show r2 from U
+then move r2 26.4,7.7
+then move r2 30.3,6
+then paint r2[0] blue
+then show r3 from U
+then move r3 26.4,7.7
+then move r3 30.3,9.4
+then paint r3[0] blue
+then show r4 from U
+then move r4 26.4,7.7
+then move r4 30.3,12.8
+then paint r4[0] blue
+then show r5 from U
+then move r5 26.4,7.7
+then show r6 from U
+then move r6 24.3,7.7
+then show r7 from U
+then move r7 22.2,7.7
+then show r8 from U
+then move r8 20.1,7.7
+expect 4 r5+r6+r7+r8 orange
+
+> A server that is done takes the next one. So no server is free while one waits.
+quote Pooling makes idle capacity universally available
+then paint r3[0] green
+then hide r3
+move r5 30.3,9.4
+paint r5[0] blue
+move r6 26.4,7.7
+move r7 24.3,7.7
+move r8 22.2,7.7
+then show r9 from U
+then move r9 20.1,7.7
+then paint r1[0] green
+then hide r1
+move r6 30.3,2.6
+paint r6[0] blue
+move r7 26.4,7.7
+move r8 24.3,7.7
+move r9 22.2,7.7
+then paint r4[0] green
+then hide r4
+move r7 30.3,12.8
+paint r7[0] blue
+move r8 26.4,7.7
+move r9 24.3,7.7
+expect 2 r8+r9 orange
+
+> The same 4 servers and the same work, but 297 ms in place of 1,000 ms.
+quote FOUR QUEUES OF ONE: R = 1000 ms
+quote ONE QUEUE OF FOUR: R = 297 ms
+then paint r2[0] green
+then hide r2
+move r8 30.3,6
+paint r8[0] blue
+move r9 26.4,7.7
+then paint r5[0] green
+then hide r5
+move r9 30.3,9.4
+paint r9[0] blue
+then show B2

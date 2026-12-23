@@ -1,0 +1,126 @@
+# Hedged request: ask a second server after a short wait
+writer backend-07
+page backend/tail_latency_and_fan_out/tail_latency_and_fan_out.md
+stage 36 24.4 10
+C server 2.6,5 blue h=30 beside
+A server 33.6,5 blue h=30 beside
+B server 33.6,12.6 blue h=30 beside
+ct text 0.6,1.8 left "caller"
+at text 35.4,1.8 right "server A"
+bt text 35.4,9.4 right "server B"
+W bar 21,15.7 gold w=120 0 "wait" "0 ms"
+N bar 21,17.6 purple w=120 0 "sent for 100 answers" "0"
+bf text 27.7,19.2 left ""
+lg text 18,21.4 "1 box: 5 requests. blue: on its way. green: answered"
+l2 text 18,23.1 "orange: no answer after the wait. red: too much work"
+a cells 13,5 blue hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _" side=12 tall=12
+b cells 20.2,5.8 blue hidden "_" side=12 tall=12
+c cells 20.2,13.4 blue hidden "_" side=12 tall=12
+d cells 13,12.6 blue hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _" side=12 tall=12
+k dot 5,3 grey hidden "cancel"
+example 0 1 5 20 24 95 100 the requests and times of this drawing
+math 19 * 5 = 95
+math 100 + 5 = 105
+math 100 + 95 = 195
+
+> 100 requests go to server A. After 20 ms, 95 answers are back. 5 are missing.
+quote Waiting the p95 before firing is what makes it cheap
+show a+b from C
+fill N 100/200
+set N "100"
+then move a 22,5
+move b 29.2,5.8
+fill W 20/24
+set W "20 ms"
+then paint a[0..18] green
+move a 13,5
+then paint b[0] orange
+expect 19 a green
+expect 1 b orange
+
+> The wait is over. So the caller sends the same 5 requests to server B too.
+quote by construction only about 5% of requests are still outstanding at that point
+show c from C
+then move c 29.2,13.4
+fill N 105/200
+set N "105"
+expect 1 b orange
+expect 1 c blue
+
+> B answers first. The caller takes that, and cancels the copies at A.
+quote taking whichever answers first and cancelling the loser
+paint c[0] green
+then move c 20.2,5.8
+then show k
+then move k 29.2,3.6
+then hide b+k
+expect 19 a green
+expect 1 c green
+
+> Months later all answers are slower. After 20 ms only 5 are back.
+quote chosen when the service's p95 was 18ms
+quote the p95 had drifted to 24ms
+hide a+c
+move b 20.2,5.8
+paint a[0..18] blue
+paint b[0] blue
+fill W 0
+set W "0 ms"
+fill N 100/200
+set N "100"
+then show a+b from C
+then move a 22,5
+move b 29.2,5.8
+fill W 20/24
+set W "20 ms"
+then paint b[0] green
+move b 6.6,5.8
+paint a[0..18] orange
+expect 1 b green
+expect 19 a orange
+
+> But the wait is still 20 ms. So 95 of 100 go out twice, and all get slower.
+quote Nearly all requests now took over 20ms, so 95% of them hedged
+show d from C
+then move d 22,12.6
+fill N 195/200
+set N "195"
+then paint A+B red
+expect 19 d blue
+expect 19 a orange
+
+> Start again. Better: always measure when 95 of 100 are back. Wait that long.
+quote compute the delay from a live rolling p95 with a floor
+hide a+b+d
+name W "wait until 95 are back"
+move b 20.2,5.8
+paint A+B blue
+paint a[0..18] blue
+paint b[0] blue
+move c 20.2,13.4
+paint c[0] blue
+move k 5,3
+fill W 0
+set W "0 ms"
+fill N 100/200
+set N "100"
+then show a+b from C
+then move a 22,5
+move b 29.2,5.8
+fill W 1
+set W "24 ms"
+then paint a[0..18] green
+move a 13,5
+paint b[0] orange
+then show c from C
+then move c 29.2,13.4
+fill N 105/200
+set N "105"
+then paint c[0] green
+then move c 20.2,5.8
+then show k
+then move k 29.2,3.6
+then hide b+k
+set bf "before: 195"
+expect 19 a green
+expect 1 c green

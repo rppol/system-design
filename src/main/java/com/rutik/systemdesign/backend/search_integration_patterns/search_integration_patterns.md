@@ -42,7 +42,7 @@ A fifth question closes the loop: **ranking feedback**. Clicks, add-to-carts and
 - **The index is rebuildable.** If you cannot rebuild the whole index from the system of record with one command, you have made the index a second source of truth. Every design decision should keep the rebuild path alive and tested.
 - **Never write the index in the request path as the only propagation channel.** A dual write (database commit, then index call) loses updates whenever the process dies between the two calls, and it races when two requests update the same row. Propagate from a durable log of committed changes instead.
 - **Order by a version that comes from the database.** Use Elasticsearch external versioning (`version_type=external`) with a version the database assigns. The index then rejects stale writes for you.
-- **Deletes are writes too.** A delete must carry a version and must survive reordering. Elasticsearch keeps a deleted document's version only for `index.gc_deletes` (60s default), so a stale index operation that arrives later than that can resurrect the deleted document.
+- **Deletes are writes too.** A delete must survive reordering, so index it as a versioned write when the row still exists (section 6.4). Elasticsearch keeps a deleted document's version only for `index.gc_deletes` (60s default), so a stale index operation that arrives later than that can resurrect the deleted document.
 - **Clients talk to aliases, never to concrete indices.** The alias is the indirection that makes zero-downtime reindexing and rollback a metadata operation.
 - **Choose read-your-writes deliberately.** Most search traffic tolerates one or two seconds of lag. The few flows that do not (the editor who just saved a listing) get a targeted fix, not a cluster-wide `refresh=true`.
 - **Search returns identifiers; the database returns truth.** For anything where staleness has a cost (price, stock, permissions), hydrate the final page of hits from the system of record or a cache in front of it.
@@ -174,6 +174,8 @@ Two requests commit in order A then B, but their index calls complete in order B
 
 Caption: external versioning turns an out-of-order write into a harmless 409 conflict, because the index compares the incoming version with the stored one. The bottom row is the exception: a delete's version is kept only for `index.gc_deletes` (60s default), so a stale write delayed past that window recreates a deleted document.
 
+<!-- clip delete-note-expires-and-the-item-returns -->
+
 ### 5.4 Zero-downtime rebuild lifecycle
 
 ```mermaid
@@ -246,7 +248,7 @@ WHERE  id = 42
 RETURNING version;
 ```
 
-Soft deletes (`deleted_at`) are easier to index than hard deletes, because the delete is just another versioned row change. If you must hard-delete, the CDC delete event still carries the `before` image, and the indexer can use the last known version plus one.
+Soft deletes (`deleted_at`) are easier to index than hard deletes, because the delete is just another versioned row change. If you must hard-delete, the id-only indexer of section 6.4 finds no row and sends a delete without a version. An indexer that reads the CDC event itself can use the version in the `before` image plus one, when the event carries the full old row (in PostgreSQL, set `REPLICA IDENTITY FULL` on the table).
 
 ### 6.2 The transactional outbox variant
 
@@ -296,13 +298,13 @@ import java.util.*;
 // Event from Kafka: either an outbox row or a Debezium key. Only the id matters.
 record ChangeEvent(long productId, long kafkaOffset) {}
 
-// Current state from the system of record. deleted == true means index a delete.
+// Current state from the system of record. deleted == true means index the status "deleted".
 record ProductRow(long id, String title, long priceCents, String categoryPath,
                   String status, long version, boolean deleted) {}
 
 sealed interface BulkOp permits IndexOp, DeleteOp {}
 record IndexOp(String index, long id, long version, Map<String, Object> doc) implements BulkOp {}
-record DeleteOp(String index, long id, long version) implements BulkOp {}
+record DeleteOp(String index, long id) implements BulkOp {}   // the row is gone, so it has no version
 
 enum ItemResult { OK, VERSION_CONFLICT, RETRYABLE, PERMANENT }
 
@@ -331,20 +333,25 @@ final class ProductIndexer {
         List<BulkOp> ops = new ArrayList<>(ids.size());
         for (long id : ids) {
             ProductRow r = rows.get(id);
-            if (r == null) continue;  // hard-deleted and purged: the reconciler handles it
-            if (r.deleted() || !"active".equals(r.status())) {
-                ops.add(new DeleteOp(ALIAS, id, r.version()));
+            if (r == null) {
+                ops.add(new DeleteOp(ALIAS, id));
+            } else if (r.deleted() || !"active".equals(r.status())) {
+                // A normal versioned document keeps its version; a delete forgets it after gc_deletes.
+                ops.add(new IndexOp(ALIAS, id, r.version(), Map.of(
+                        "status", r.deleted() ? "deleted" : r.status(),
+                        "version", r.version())));
             } else {
                 ops.add(new IndexOp(ALIAS, id, r.version(), Map.of(
                         "title", r.title(),
                         "price_cents", r.priceCents(),
                         "category_path", r.categoryPath(),
+                        "status", r.status(),
                         "version", r.version())));
             }
         }
         if (ops.isEmpty()) return List.of();
 
-        // 3. One bulk request. Each item carries version_type=external.
+        // 3. One bulk request. Each index item carries version_type=external.
         List<ItemResult> results = search.bulk(ops);
         List<Long> retry = new ArrayList<>();
         for (int i = 0; i < ops.size(); i++) {
@@ -367,14 +374,17 @@ The bulk body the client sends for that batch looks like this. `version_type: ex
 
 ```json
 { "index":  { "_index": "products", "_id": "42", "version": 18, "version_type": "external" } }
-{ "title": "Trail runner", "price_cents": 8000, "category_path": "shoes/running", "version": 18 }
-{ "delete": { "_index": "products", "_id": "77", "version": 5, "version_type": "external" } }
+{ "title": "Trail runner", "price_cents": 8000, "category_path": "shoes/running", "status": "active", "version": 18 }
+{ "index":  { "_index": "products", "_id": "77", "version": 5, "version_type": "external" } }
+{ "status": "deleted", "version": 5 }
+{ "delete": { "_index": "products", "_id": "81" } }
 ```
 
-Three details carry the correctness:
+Four details carry the correctness:
 
+- **A deleted product stays in the index** as a small document with `status: deleted` and its version, and every query filters on `status: active`. Only a row that is gone from the database gets a real delete.
 - **A version conflict is success.** It means the index already holds a newer version. Treat it as an ack, or the consumer will retry it forever.
-- **Commit the Kafka offset after the bulk response,** not before. A crash between the two replays the batch, which is harmless because every write is versioned.
+- **Commit the Kafka offset after the bulk response,** not before. A crash between the two replays the batch, which is harmless because every index write is versioned and a second delete changes nothing.
 - **Write through the alias.** During a rebuild you point a second consumer at the new index (section 6.6) without touching this code.
 
 ### 6.5 Denormalization fan-out
@@ -441,13 +451,13 @@ The pipeline will drift: a DLQ that nobody drains, a mapping rejection, a connec
 -- Bucket the id space into 4,096 buckets and compute a checksum per bucket.
 SELECT  id % 4096                                                  AS bucket,
         count(*)                                                   AS n,
-        sum(hashtextextended(id::text || ':' || version::text, 0)) AS checksum
+        sum(hashtext(id::text || ':' || version::text))            AS checksum
 FROM    product
 WHERE   deleted_at IS NULL AND status = 'active'
 GROUP BY 1;
 ```
 
-The same aggregation runs in the index: store `bucket` and a precomputed `row_hash` on each document at index time, then run a `terms` aggregation on `bucket` with a `sum` of `row_hash`. Only buckets whose count or checksum differ get an id-level diff, and only the differing ids are re-enqueued through the normal pipeline. For 40 million products this turns a full comparison into 4,096 numbers plus a handful of bucket scans.
+The same aggregation runs in the index: store `bucket` and a precomputed `row_hash` on each document at index time, then run a `terms` aggregation on `bucket` with a `sum` of `row_hash`, over the documents with `status: active`. Keep the hash at 32 bits, as `hashtext` does: an Elasticsearch `sum` is a double and is exact only up to 2^53, which about 10,000 hashes of 32 bits in a bucket do not reach. Only buckets whose count or checksum differ get an id-level diff, and only the differing ids are re-enqueued through the normal pipeline. For 40 million products this turns a full comparison into 4,096 numbers plus a handful of bucket scans.
 
 ### 6.9 Ranking feedback
 

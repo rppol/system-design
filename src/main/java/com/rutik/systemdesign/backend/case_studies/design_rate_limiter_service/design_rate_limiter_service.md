@@ -57,7 +57,7 @@ traffic, restrictive for anonymous traffic — are opposite defaults on the same
 | Added latency at p99 | < 2 ms on top of the request's own processing time | The limiter must never be the reason a request misses its own SLO; it is infrastructure, not a feature the caller opted into |
 | Throughput | 500,000 requests/sec platform-wide at peak | The scale this design is sized against throughout §2 and §10 |
 | Fail-open vs fail-closed | Explicit, per caller class, not a single global switch | See the intuition above — one outage mode is provably wrong for at least one class of caller |
-| Consistency | "Fair", not "exact" — a tenant may see up to a bounded, documented overshoot during a burst (§4.4), never an unbounded one | Exactness costs a network round trip per request; the business does not need penny-perfect enforcement, it needs a limit nobody can blow through by 10x |
+| Consistency | "Fair", not "exact" — a tenant may see up to a bounded, documented overshoot during a burst (§4.3), never an unbounded one | Exactness costs a network round trip per request; the business does not need penny-perfect enforcement, it needs a limit nobody can blow through by 10x |
 | Multi-region | Each region enforces its own share of a tenant's global limit; no cross-region call is on the request path | A cross-ocean round trip alone burns the entire 2 ms budget |
 | Policy propagation | New limit live everywhere within 5 s worst case, typically < 200 ms | Bounds how long an incident-driven emergency throttle takes to actually bite (§8) |
 | Availability of the enforcement path | 99.99% — a limiter-store outage must degrade, never take the platform down | This is the single most common war story in the discipline (§9.1) |
@@ -143,26 +143,26 @@ leave the local pod to get an answer.
 
 ### Redis/Valkey Ops Budget Under the Hybrid Design
 
-The hybrid architecture (§4.4) converts most of the 1.2M decisions/sec into **local** decisions
-and reserves the shared store for reconciliation traffic, which scales with **gateway pod
-count and reconciliation frequency**, not with request volume:
+The hybrid architecture (§4.3) converts most of the 1.2M decisions/sec into **local** decisions and
+reserves the shared store for reconciliation traffic, which scales with **gateway pod count,
+reconciliation frequency, and active keys per pod**, not with request volume:
 
 ```
 Gateway pods:                          200
 Reconciliation interval:               1 second
-Reconciliation calls/sec = 200 pods x (1 call/sec) = 200 ops/sec, PER TENANT-SHARD
-  the pod owns a share of budget for every tenant it has seen recently, but one
-  reconciliation call is a pipelined multi-key request, not one round trip per tenant
+Network calls: 200 pods x 1 pipelined call/sec = 200 calls/sec
+  one call carries every key that the pod saw in this second
 
-Realistic pipelined reconciliation traffic:
-  200 pods x 1 pipelined call/sec = 200 ops/sec to the store, regardless of the
-  1.2M decisions/sec happening locally on the pods
+Store work: Valkey runs one script per key inside a call
+  scripts/sec = 200 x keys per pod per second
 
 Compare to a naive design (every decision hits the store):
-  1,200,000 ops/sec  vs.  200 ops/sec  =  6,000x reduction
+  a tenant with 50,000 req/sec on all 200 pods costs 200 scripts/sec,
+  not 50,000                                          =  250x reduction
+  a tenant with one request a second saves nothing
 ```
 
-That ratio — not a specific millisecond figure — is the entire argument for the hybrid over
+That ratio for the busy tenants, more than any millisecond figure, is the argument for the hybrid over
 a purely centralized limiter, and it is why the architecture in §3 spends its complexity
 budget on the local/global split rather than on making the central store faster.
 
@@ -189,10 +189,9 @@ Add the 5,000,000-IP fallback limiter (short TTL, high churn, GCRA state):
 Total resident rate-limit state: ~1.3 GB
 ```
 
-Well under a single Valkey node's memory even before sharding — the store is never
-memory-bound here, it is **operation-rate-bound** on the naive design and **pod-count-bound**
-on the hybrid one, which is exactly why §2's Redis-ops arithmetic mattered more than the
-memory arithmetic.
+Well under a single Valkey node's memory even before sharding — the store is never memory-bound
+here, it is **operation-rate-bound** on the naive design and bound by pods and active keys on the
+hybrid one, which is exactly why §2's Redis-ops arithmetic mattered more than the memory arithmetic.
 
 ---
 
@@ -260,10 +259,10 @@ sequenceDiagram
     GW->>LB: refill(key, granted_lease)
 ```
 
-*The client-facing decision (top) never waits on Valkey. The reconciliation exchange
-(bottom) happens on a timer, batched across every tenant the pod has recently served, and its
-latency is invisible to any individual request — it only has to complete before the pod's
-local budget for a hot key runs dry.*
+*The client-facing decision (top) does not wait on Valkey, except for the first request of a key
+that has no lease yet (§4.3). The reconciliation exchange (bottom) happens on a timer, batched
+across every tenant the pod has recently served, and its latency is invisible to any individual
+request — it only has to complete before the pod's local budget for a hot key runs dry.*
 
 **Shared primitives.** Backend's `case_studies/` has no `cross_cutting/` directory; by the
 convention documented in
@@ -335,7 +334,7 @@ On a request at time now, given the stored tat (default = now if absent):
 
 The mechanism is the same shape as the token bucket — burst tolerance plus a steady rate —
 but the storage is one timestamp instead of a token count that needs a separate refill
-computation, which is what makes it the natural fit for the hybrid design in §4.4: a pod can
+computation, which is what makes it the natural fit for the hybrid design in §4.3: a pod can
 hand a peer or reconcile a TAT value with a single comparable number, no separate "how many
 tokens have accrued since last touched" calculation.
 
@@ -384,17 +383,16 @@ public boolean allow(String key, int limit, Duration window) {
 }
 ```
 
-**Bug 1 — the lost update.** `GET` and the conditional `INCR` are two separate Redis
-commands issued from the application. Redis executes each one atomically, but the
-**pair** is not atomic: nothing stops another gateway pod's `GET` from landing between this
-pod's `GET` and its `INCR`. With `limit = 1000` and `count` currently at `999`: pod A reads
-`999`, pod B reads `999` before either has written back, both decide `999 < 1000` is true,
-both increment. The window now admits `1001` requests, and the overshoot compounds with every
-additional concurrent reader caught in the same window — at 200 gateway pods all serving one
-very popular tenant, a burst that straddles the read can lose dozens of updates in the same
-millisecond. This is a classic check-then-act race; single-threaded execution *inside* Redis
-does nothing to protect a read-then-write pair that spans two separate round trips from the
-client.
+**Bug 1 - the check is stale when the write lands.** `GET` and the conditional `INCR` are two
+separate Redis commands issued from the application. Redis executes each one atomically, but the
+**pair** is not atomic: nothing stops another gateway pod's `GET` from landing between this pod's
+`GET` and its `INCR`. With `limit = 1000` and `count` currently at `999`: pod A reads `999`, pod B
+reads `999` before either has written back, both decide `999 < 1000` is true, both increment. The
+window now admits `1001` requests, and the overshoot compounds with every additional concurrent
+reader caught in the same window — at 200 gateway pods all serving one very popular tenant, a burst
+that straddles the read can let dozens of extra requests through in the same millisecond. This is a
+classic check-then-act race; single-threaded execution *inside* Redis does nothing to protect a
+read-then-write pair that spans two separate round trips from the client.
 
 **Bug 2 — the immortal key.** The first branch calls `SET` and then, as a *second*, separate
 call, `EXPIRE`. If the process crashes, the connection drops, or the `EXPIRE` call itself
@@ -444,9 +442,11 @@ direct violation of the "the limiter is never the reason a request misses its ow
 requirement in §1.
 
 **The hybrid**: each pod enforces a **local GCRA bucket against a leased share of the global
-budget**, and reconciles that lease with Valkey on a fixed interval, independent of request
-volume.
+budget**, and reconciles that lease with Valkey on a fixed interval, independent of request volume.
+For a key that has no lease yet, the pod asks Valkey for one before it answers. Only this first
+request waits.
 
+<!-- clip each-gate-gets-a-small-share instead -->
 ```mermaid
 flowchart LR
     classDef io      fill:#3b4048,stroke:#61afef,stroke-width:2px,color:#abb2bf
@@ -499,10 +499,10 @@ connection-pool spread at this fleet size, not a universal constant):
   self-correcting within one reconciliation interval (1s) as leases are reclaimed.
 ```
 
-The bound is controlled entirely by two knobs the operator owns: `dt` (shrink it, and the
-worst case shrinks with it, at the cost of more reconciliation traffic — the §2 tradeoff) and
-`b` (shrink the per-pod burst allowance, and you trade smaller overshoot for more 429s on
-legitimate local bursts). This is the honest cost of not paying a Redis round trip on every
+The operator owns two knobs. `b` sets the size of the overshoot: a smaller per-pod burst
+allowance means less overshoot and more 429s on legitimate local bursts. `dt` sets how long an
+overshoot can last before leases are reclaimed: a shorter interval means more reconciliation
+traffic, the §2 tradeoff. This is the honest cost of not paying a Redis round trip on every
 request: a bounded, tunable, non-zero overshoot instead of an unbounded one.
 
 ### 4.4 Hot-Key / Hot-Shard Handling
@@ -766,21 +766,20 @@ need for a trustworthy clock (the TAT computation still depends on `now`), but i
 fix in both cases is the same: derive `now` from the store's own clock (`Valkey`'s `TIME` /
 an equivalent), never from the calling gateway pod's local clock.
 
-**3. A retry storm with no jitter turning a 10% throttle into a 100% outage — illustrative
-composite, quantified.** During a legitimate traffic spike, roughly 10% of requests across
-the platform were correctly throttled with `429` and a `Retry-After: 2` header. A widely-used
-SDK ignored the header and retried on a fixed 2-second timer. Every throttled client's retry
-landed in the same one-second window two seconds later, adding a synchronized spike equal to
-roughly 10% of total platform traffic on top of the traffic that was already at capacity —
-which pushed a further slice of *previously-fine* requests over the limit, whose retries then
-synchronized two seconds after *that*. Within four retry cycles (eight seconds), the
-throttled fraction had compounded from 10% to effectively 100% of requests failing, not
-because demand grew, but because the retries stopped being random noise and became a
-synchronized wave. The fix, on both sides: server-side, ensure `Retry-After` always carries
-enough entropy-friendly guidance (a range, not a single second value, where the protocol
-allows it); client-side (and this is the one the platform cannot fully control, which is why
-it needs to be documented prominently for API consumers), jittered backoff — wait
-`Retry-After + random(0, Retry-After)`, never a fixed delay.
+**3. A retry storm with no jitter turning a 10% throttle into a 36% throttle - illustrative
+composite, quantified.** During a legitimate traffic spike, roughly 10% of requests across the
+platform were correctly throttled with `429` and a `Retry-After: 2` header. A widely-used SDK
+ignored the header and retried on a fixed 2-second timer. Every throttled client's retry landed in
+the same one-second window two seconds later, adding a synchronized spike equal to roughly 10% of
+total platform traffic on top of the traffic that was already at capacity — which pushed a further
+slice of *previously-fine* requests over the limit, whose retries then synchronized two seconds
+after *that*. Within four retry cycles (eight seconds), the throttled fraction had grown from 10% to
+about 36% of requests, not because demand grew, but because the retries stopped being random noise
+and became a synchronized wave. The fix, on both sides: server-side, ensure `Retry-After` always
+carries enough entropy-friendly guidance (a range, not a single second value, where the protocol
+allows it); client-side (and this is the one the platform cannot fully control, which is why it
+needs to be documented prominently for API consumers), jittered backoff — wait `Retry-After +
+random(0, Retry-After)`, never a fixed delay.
 
 **4. Unbounded key growth OOMing the store — direct consequence of §4.2's Bug 2 at
 platform scale.** A version of the non-atomic `SET`-then-`EXPIRE` limiter (§4.2) ran in
@@ -800,7 +799,7 @@ well before `maxmemory` is reached.
 
 - **Treating the reconciliation interval as a constant across all tenants.** A very
   low-traffic tenant reconciling every 1 second like everyone else wastes ops for no
-  precision benefit; scale `dt` down for high-traffic tenants (tighter bound, §4.3) and up
+  precision benefit; scale `dt` down for high-traffic tenants (a shorter overshoot, §4.3) and up
   for low-traffic ones (fewer wasted round trips).
 - **Forgetting that a lease, once granted, is spent whether or not the local traffic
   materializes.** A pod that requested a large lease in anticipation of a spike that never
@@ -819,15 +818,16 @@ well before `maxmemory` is reached.
 ### Valkey Cluster Sizing
 
 ```
-Reconciliation ops/sec at 200 pods, 1s interval, pipelined:        ~200 ops/sec
+Reconciliation calls/sec at 200 pods, 1s interval:     ~200, each with one
+                                                       script per active key
 Policy pub/sub fan-out (rare, event-driven, not steady-state):    negligible
 Resident memory (from §2):                                          ~1.3 GB
 
 A single Valkey primary comfortably clears low-hundreds-of-thousands
-of ops/sec on modest hardware, so 200 ops/sec of reconciliation traffic
-is not what sizes this cluster — availability and hot-key isolation are.
+of ops/sec on modest hardware, so size it from
+  scripts/sec = 200 x active keys per pod
 
-Sizing driver: shard count for hot-key isolation (§4.4), not throughput.
+Sizing drivers: scripts/sec, and shard count for hot-key isolation (§4.4).
   8 shards, replication factor 2      -> one hot tenant's reconciliation
                                           traffic can saturate at most 1/8
                                           of aggregate cluster capacity
@@ -847,10 +847,10 @@ last window," not by cumulative history.
 ```
 At 10x platform traffic (5,000,000 req/sec):
   Local decisions/sec: still resolved in-process, no store impact
-  Reconciliation ops/sec: scales with POD COUNT, not request volume —
-    if pod count also grows ~10x to handle the raw compute load
-    (2,000 pods), reconciliation traffic grows to ~2,000 ops/sec,
-    still trivial for the store.
+  Reconciliation calls/sec: scales with POD COUNT, not request volume.
+    If pod count also grows ~10x to handle the raw compute load
+    (2,000 pods), it grows to ~2,000 calls/sec, and store work to
+    2,000 x active keys per pod.
   Hot-key risk grows, though: a tenant that was 8 pods' worth of
     traffic at 500k req/sec could be 80 pods' worth at 5M req/sec,
     which is exactly the case §4.4's sub-key sharding exists for —
@@ -859,11 +859,11 @@ At 10x platform traffic (5,000,000 req/sec):
     than uniformly sharding every tenant up front.
 ```
 
-The headline result: this architecture's dominant cost driver (gateway pod count, which is
-sized by the platform's actual request-serving compute needs regardless of rate limiting) and
-the rate limiter's own marginal cost (a few hundred extra ops/sec on a store that clears
-orders of magnitude more) stay decoupled from each other even at 10x scale, which is the
-entire point of pushing enforcement to the edge in §3.
+The headline result: this architecture's dominant cost driver (gateway pod count, which is sized by
+the platform's actual request-serving compute needs regardless of rate limiting) and the rate
+limiter's own marginal cost (store work that follows pods and active keys, not requests) stay
+decoupled from each other even at 10x scale, which is the entire point of pushing enforcement to the
+edge in §3.
 
 ### Cost Summary at Steady State
 
@@ -889,9 +889,9 @@ never letting rate limiting become the platform's latency floor.
 **Q: Why does a shared rate limiter need a hybrid local/central design instead of just calling Redis on every request?**
 **Short:** A Redis round trip on every request couples the platform's entire latency floor to the store's availability and adds real aggregate cost at scale.
 
-At 500,000 requests/sec, even a fast Redis round trip (well under a millisecond) means the limiter's own latency and availability profile becomes every request's latency and availability floor — and the aggregate held-open capacity across the fleet is real, quantifiable cost (§2). The hybrid design pushes enforcement to a local decision against a leased share of the global budget, so the store is only touched on a fixed schedule (reconciliation) rather than once per request — a roughly 6,000x reduction in store operations at this scale, at the cost of a small, bounded, tunable overshoot instead of perfect exactness.
+At 500,000 requests/sec, even a fast Redis round trip (well under a millisecond) means the limiter's own latency and availability profile becomes every request's latency and availability floor — and the aggregate held-open capacity across the fleet is real, quantifiable cost (§2). The hybrid design pushes enforcement to a local decision against a leased share of the global budget, so the store is only touched on a fixed schedule (reconciliation) rather than once per request: for a tenant at 50,000 requests/sec, about 200 store operations a second in place of 50,000, at the cost of a small, bounded, tunable overshoot instead of perfect exactness.
 
-**Q: Walk through the race condition in a naive GET-then-INCR rate limiter. What exact interleaving loses an update?**
+**Q: Walk through the race condition in a naive GET-then-INCR rate limiter. What exact interleaving admits a request over the limit?**
 **Short:** Two pods both read the pre-increment count before either writes back, so both admit and the limit is silently exceeded.
 
 `GET` and the conditional `INCR` are two separate round trips from the application, even though each individual Redis command is atomic. With the count at 999 and a limit of 1000: pod A issues `GET`, reads 999; before pod A's `INCR` lands, pod B issues its own `GET`, also reads 999 (pod A hasn't written yet); both compute `999 < 1000` as true and both increment, admitting a 1001st request against a 1000 cap. The fix is a single Lua script combining the read, the comparison, and the increment into one atomic Redis operation, so no other client's command can land in between.
@@ -902,9 +902,9 @@ At 500,000 requests/sec, even a fast Redis round trip (well under a millisecond)
 The first-request branch calls `SET` to create the counter and then, as a second, separate call, `EXPIRE` to give it a TTL. If the process crashes, the connection drops, or the `EXPIRE` call itself fails in the gap between the two, the key is left permanently in the store with no expiry. At platform scale, with millions of short-lived identities (IP addresses in particular), this leaks one immortal key per crash-during-that-window and eventually exhausts the store's memory, forcing evictions that hit live, correctly-TTLed keys instead. The fix is the same atomic Lua script as the race-condition fix: the TTL is stamped as part of the same indivisible operation that creates the key.
 
 **Q: Derive the worst-case overshoot bound for the local-lease hybrid design.**
-**Short:** Worst-case overshoot equals pod count times per-pod local burst allowance, both operator-tunable knobs.
+**Short:** Worst-case overshoot equals pod count times the per-pod burst allowance. The reconciliation interval only sets how long it lasts.
 
-In the pathological case where every gateway pod simultaneously holds a full lease and every pod's local GCRA bucket admits its own full burst allowance before the next reconciliation can claw anything back, the overshoot is `N x b`, where `N` is the pod count and `b` is the per-pod burst allowance in requests. With 200 pods and a burst allowance of 5, that bound is 1,000 requests — 100% over a 1,000-request limit in the theoretical worst case, though a real tenant's traffic touching only a handful of pods per second makes the realistic overshoot far smaller. The two knobs an operator can tune are the reconciliation interval (shrink it to shrink the bound, at the cost of more store traffic) and the per-pod burst allowance (shrink it to shrink the bound, at the cost of more false 429s on legitimate local bursts).
+In the pathological case where every gateway pod simultaneously holds a full lease and every pod's local GCRA bucket admits its own full burst allowance before the next reconciliation can claw anything back, the overshoot is `N x b`, where `N` is the pod count and `b` is the per-pod burst allowance in requests. With 200 pods and a burst allowance of 5, that bound is 1,000 requests — 100% over a 1,000-request limit in the theoretical worst case, though a real tenant's traffic touching only a handful of pods per second makes the realistic overshoot far smaller. An operator can tune two knobs: the per-pod burst allowance (shrink it to shrink the bound, at the cost of more false 429s on legitimate local bursts) and the reconciliation interval (shrink it to end an overshoot sooner, at the cost of more store traffic).
 
 **Q: What is GCRA and why does it fit this design better than a sliding window counter?**
 **Short:** GCRA stores one timestamp per identity instead of two counters, which is exactly the number the lease-reconciliation math needs.
@@ -927,9 +927,9 @@ The policy store is the durable source of truth; a control plane publishes an in
 Because the hybrid design resolves most decisions locally, a hot tenant's reconciliation traffic against Valkey scales with the number of gateway pods it touches, not with its own request rate — a tenant at 50,000 requests/sec still only generates on the order of a couple hundred reconciliation calls per second. For the rarer case where even that concentrates on one shard, the tenant's global counter is split into sub-counters keyed by pod id, with a periodic rebalancer summing them for the true total — the same local/central tradeoff applied one level down, trading a temporarily slightly-higher effective limit for spread load.
 
 **Q: How would you protect a rate-limiter service itself from a retry storm, and what makes that failure mode particularly dangerous?**
-**Short:** Fixed-delay client retries synchronize into waves that compound a partial throttle into a near-total outage within a few cycles.
+**Short:** Fixed-delay client retries synchronize into waves that more than triple a 10% throttle within four cycles.
 
-If throttled clients retry on a fixed delay rather than a jittered one, every client throttled in the same window retries in the same later window, adding a synchronized spike on top of already-saturated traffic — which pushes a new slice of previously-fine requests over the limit, whose retries then synchronize on the next fixed interval. This compounds geometrically rather than staying flat, so a 10% throttle rate can reach near-100% failure within a handful of retry cycles, purely from the synchronization, not from any actual demand growth. The defense is jittered backoff on the client side (`Retry-After` plus a random component) and, on the server side, avoiding blanket unjittered `Retry-After` values that make synchronization easy.
+If throttled clients retry on a fixed delay rather than a jittered one, every client throttled in the same window retries in the same later window, adding a synchronized spike on top of already-saturated traffic — which pushes a new slice of previously-fine requests over the limit, whose retries then synchronize on the next fixed interval. The rejected share grows each round, so a 10% throttle rate reaches about 36% after four rounds, purely from the synchronization, not from any actual demand growth. The defense is jittered backoff on the client side (`Retry-After` plus a random component) and, on the server side, avoiding blanket unjittered `Retry-After` values that make synchronization easy.
 
 **Q: Why return both the de facto `X-RateLimit-*` headers and the IETF-draft `RateLimit` Structured Fields?**
 **Short:** The draft is not yet an RFC and its syntax has changed across revisions, so it is additive, never a replacement, until it ships.

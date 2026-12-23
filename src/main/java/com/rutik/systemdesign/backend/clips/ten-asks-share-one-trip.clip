@@ -1,0 +1,203 @@
+# DataLoader: how ten questions share one trip to the database
+writer backend-04
+page backend/graphql/graphql.md
+stage 3 36 10
+u cells 1.7792,3.9 blue hidden "_ _ _ _ _ _ _ _ _ _" side=23 tall=24
+a cells 1.7792,6.8 grey "_ _ _ _ _ _ _ _ _ _" side=23 tall=24
+T cells 1.6667,13.3 grey hidden "_ _ _ _ _ _ _ _ _" side=23 tall=26
+t1 text 2.9833,3.9 left "users"
+t2 text 2.9833,6.8 left "answers"
+t3 text 2.9833,13.3 left ""
+D database 1.7792,25.3 purple h=34 "database" ""
+no bar 1.9167,30.7 red w=120 0 "no loader" ""
+yes bar 1.9167,32.9 green w=120 0 "with loader" ""
+n text 2,35.1 "number: department. Orange: not loaded, green: loaded"
+q0 cells 0.7667,3.9 orange hidden "4" side=23 tall=20
+q1 cells 0.9917,3.9 orange hidden "7" side=23 tall=20
+q2 cells 1.2167,3.9 orange hidden "1" side=23 tall=20
+q3 cells 1.4417,3.9 orange hidden "9" side=23 tall=20
+q4 cells 1.6667,3.9 orange hidden "4" side=23 tall=20
+q5 cells 1.8917,3.9 orange hidden "2" side=23 tall=20
+q6 cells 2.1167,3.9 orange hidden "8" side=23 tall=20
+q7 cells 2.3417,3.9 orange hidden "5" side=23 tall=20
+q8 cells 2.5667,3.9 orange hidden "3" side=23 tall=20
+q9 cells 2.7917,3.9 orange hidden "6" side=23 tall=20
+example 1..9 ten users with nine departments, chosen for this drawing
+math 1 + 3 = 4
+
+> One trip to the database brings 10 users. Each one has a department number.
+quote Query: list 10 users with their departments
+quote The root query that fetches the list of users
+show u+q0+q1+q2+q3+q4+q5+q6+q7+q8+q9 from D
+then fill no 1/11
+set no "1 trip, 2 ms"
+quote Assume a modest 2 ms per database round trip
+expect 10 u blue
+
+> With no loader, each user makes its own trip. The next one waits for it.
+quote each user's department independently fans out into 10 extra one-by-one queries
+then move q0 1.7792,21.1
+then paint q0[0] green
+move q0 a[0]
+then fill no 2/11
+then move q1 1.7792,21.1
+then paint q1[0] green
+move q1 a[1]
+then fill no 3/11
+then move q2 1.7792,21.1
+then paint q2[0] green
+move q2 a[2]
+then fill no 4/11
+set no "4 trips, 8 ms"
+math 4 * 2 = 8
+expect 3 q0+q1+q2 green
+
+> It goes on like that: 1 trip for the list and 10 for the users make 11.
+quote 11 x 2 ms  =  22 ms
+then move q3 1.7792,21.1
+then paint q3[0] green
+move q3 a[3]
+then fill no 5/11
+then move q4 1.7792,21.1
+then paint q4[0] green
+move q4 a[4]
+then fill no 6/11
+then move q5 1.7792,21.1
+then paint q5[0] green
+move q5 a[5]
+then fill no 7/11
+then move q6 1.7792,21.1
+then paint q6[0] green
+move q6 a[6]
+then fill no 8/11
+then move q7 1.7792,21.1
+then paint q7[0] green
+move q7 a[7]
+then fill no 9/11
+then move q8 1.7792,21.1
+then paint q8[0] green
+move q8 a[8]
+then fill no 10/11
+then move q9 1.7792,21.1
+then paint q9[0] green
+move q9 a[9]
+then fill no 11/11
+set no "11 trips, 22 ms"
+expect 10 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9 green
+
+> Start again. Each number waits in a tray. 4 is asked twice, but is there once.
+quote a department requested by 10 users is fetched once
+quote This call is deferred
+hide q0+q1+q2+q3+q4+q5+q6+q7+q8+q9
+fill yes 1/11
+set yes "list: 1 trip, 2 ms"
+show T
+set t3 "tray"
+then
+move q0 0.7667,3.9
+paint q0[0] orange
+move q1 0.9917,3.9
+paint q1[0] orange
+move q2 1.2167,3.9
+paint q2[0] orange
+move q3 1.4417,3.9
+paint q3[0] orange
+move q4 1.6667,3.9
+paint q4[0] orange
+move q5 1.8917,3.9
+paint q5[0] orange
+move q6 2.1167,3.9
+paint q6[0] orange
+move q7 2.3417,3.9
+paint q7[0] orange
+move q8 2.5667,3.9
+paint q8[0] orange
+move q9 2.7917,3.9
+paint q9[0] orange
+then show q0+q1+q2+q3+q4+q5+q6+q7+q8+q9
+then
+move q0 T[0]
+move q1 T[1]
+move q2 T[2]
+move q3 T[3]
+move q5 T[4]
+move q6 T[5]
+move q7 T[6]
+move q8 T[7]
+move q9 T[8]
+then move q4 T[0]
+then hide q4
+expect 9 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9 orange
+
+> When all have asked, one trip takes all the numbers to the database.
+quote fetches them in a single
+then
+move q0 1.7792,21.1
+move q1 1.7792,21.1
+move q2 1.7792,21.1
+move q3 1.7792,21.1
+move q4 1.7792,21.1
+move q5 1.7792,21.1
+move q6 1.7792,21.1
+move q7 1.7792,21.1
+move q8 1.7792,21.1
+move q9 1.7792,21.1
+then hide q0+q1+q2+q3+q5+q6+q7+q8+q9
+set D "has 9 numbers"
+
+> The rows can come back in another order. Your code must sort them like the tray.
+quote Must return results in same order as ids
+quote ids.stream().map(byId::get)
+paint q0[0] green
+move q0 1.4417,17.5
+paint q1[0] green
+move q1 2.1167,17.5
+paint q2[0] green
+move q2 0.7667,17.5
+paint q3[0] green
+move q3 2.5667,17.5
+paint q4[0] green
+move q4 1.4417,17.5
+paint q5[0] green
+move q5 0.9917,17.5
+paint q6[0] green
+move q6 2.3417,17.5
+paint q7[0] green
+move q7 1.6667,17.5
+paint q8[0] green
+move q8 1.2167,17.5
+paint q9[0] green
+move q9 1.8917,17.5
+then show q0+q1+q2+q3+q5+q6+q7+q8+q9 from D
+set D ""
+then fill yes 2/11
+set yes "2 trips, 4 ms"
+then
+move q0 T[0]
+move q1 T[1]
+move q2 T[2]
+move q3 T[3]
+move q4 T[0]
+move q5 T[4]
+move q6 T[5]
+move q7 T[6]
+move q8 T[7]
+move q9 T[8]
+
+> Each user gets its own department: 2 trips and 4 ms, not 11 and 22 ms.
+quote 2 x 2 ms  =   4 ms
+quote it stays at 2 queries and 4 ms
+quote 11 x 2 ms  =  22 ms
+show q4
+then
+move q0 a[0]
+move q1 a[1]
+move q2 a[2]
+move q3 a[3]
+move q4 a[4]
+move q5 a[5]
+move q6 a[6]
+move q7 a[7]
+move q8 a[8]
+move q9 a[9]
+expect 10 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9 green

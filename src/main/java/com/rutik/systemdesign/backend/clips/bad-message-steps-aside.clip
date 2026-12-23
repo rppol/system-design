@@ -1,0 +1,134 @@
+# Dead letter queue: how does a line get past a broken message?
+writer backend-05
+page backend/messaging_patterns/messaging_patterns.md
+stage 3.6 3.52 100
+G gear 3.68,1.08 blue h=36
+gt text 3.4,0.92 right "worker"
+Q cells 1.97,1.42 grey "_ _ _ _ _ _ _" side=33 tall=36
+W cells 3.68,1.42 grey "_" side=33 tall=36
+D cells 2.19,3.06 grey "_ _ _ _ _ _ _ _" side=34 tall=36
+dt text 0.62,2.76 left "done"
+X cells 1.03,2.32 grey "_ _" side=33 tall=36
+xt text 0.66,2.02 left "side box: dead letter queue"
+b bar 2.88,2.34 orange w=100 0 "waited" "0 s"
+tr text 2.38,2.58 left ""
+U user 1.64,2.5 purple hidden h=28
+lt text 0.58,3.52 left "red: it failed"
+rt text 0.58,3.76 left ""
+m1 cells 3.08,1.42 blue "1" side=27 tall=30
+m2 cells 2.71,1.42 blue "2" side=27 tall=30
+m3 cells 2.34,1.42 blue "3" side=27 tall=30
+m4 cells 1.97,1.42 blue "4" side=27 tall=30
+m5 cells 1.6,1.42 blue "5" side=27 tall=30
+m6 cells 2.34,1.42 blue hidden "6" side=27 tall=30
+m7 cells 1.97,1.42 blue hidden "7" side=27 tall=30
+m8 cells 3.08,1.42 blue hidden "8" side=27 tall=30
+example 0 5 the counts at the start and at the end of the tries
+example 1..8 the messages of this drawing
+
+> A worker takes messages from the front of the line. 1 and 2 are done at once.
+quote instead of blocking healthy messages queued behind it
+move m1 W[0]
+move m2 Q[6]
+move m3 Q[5]
+move m4 Q[4]
+move m5 Q[3]
+then move m1 D[0]
+move m2 W[0]
+move m3 Q[6]
+move m4 Q[5]
+move m5 Q[4]
+then move m2 D[1]
+expect 2 m1+m2 blue
+
+> Message 3 fails. The worker waits 1 s and tries it again. It fails again.
+quote Exponential backoff
+quote retry after 1s / 2s / 4s / 8s
+move m3 W[0]
+move m4 Q[6]
+move m5 Q[5]
+then move m3 3.68,1.18
+then move m3 W[0]
+then paint m3[0] red
+set tr "message 3: 1 try"
+then fill b 1/15
+set b "1 s"
+then move m3 3.68,1.18
+then move m3 W[0]
+then set tr "message 3: 2 tries"
+expect 1 m3 red
+
+> Then it waits 2, 4 and 8 s. More messages come, but the line stands still.
+quote How long a poison message occupies a consumer
+fill b 3/15
+set b "3 s"
+show m6
+then move m3 3.68,1.18
+then move m3 W[0]
+then set tr "message 3: 3 tries"
+then fill b 7/15
+set b "7 s"
+show m7
+then move m3 3.68,1.18
+then move m3 W[0]
+then set tr "message 3: 4 tries"
+then fill b 15/15
+set b "15 s"
+then move m3 3.68,1.18
+then move m3 W[0]
+then set tr "message 3: 5 tries"
+expect 1 m3 red
+expect 4 m4+m5+m6+m7 blue
+
+> 15 s are gone, and 3 still fails. So the worker puts it in a side box.
+quote 15 s                    0.2      <- DLQ at 4 retries
+quote once retries are exhausted the message moves to the DLQ
+move m3 X[0]
+expect 1 m3 red
+
+> The line moves again. Messages 4 to 7 are done without a wait.
+quote instead of blocking healthy messages queued behind it
+set b "0 s"
+fill b 0
+set tr ""
+move m4 W[0]
+move m5 Q[6]
+move m6 Q[5]
+move m7 Q[4]
+then move m4 D[2]
+then move m5 W[0]
+move m6 Q[6]
+move m7 Q[5]
+then move m5 D[3]
+then move m6 W[0]
+move m7 Q[6]
+then move m6 D[4]
+then move m7 W[0]
+then move m7 D[5]
+expect 4 m4+m5+m6+m7 blue
+
+> Message 8 cannot be read, and no wait mends that. It goes aside after one try.
+quote routes those straight to the dead-letter topic on the first attempt
+show m8
+then move m8 W[0]
+then move m8 3.68,1.18
+then move m8 W[0]
+then paint m8[0] red
+set tr "message 8: 1 try"
+then move m8 X[1]
+expect 2 m3+m8 red
+
+> A person mends the cause and sends both back into the line. Now they are done.
+quote after fixing the root cause, replay DLQ messages back to the original topic in controlled batches
+set tr ""
+show U
+then paint m3[0]+m8[0] blue
+then move m3 Q[6]
+move m8 Q[5]
+then move m3 W[0]
+move m8 Q[6]
+then move m3 D[6]
+move m8 W[0]
+then move m8 D[7]
+set rt "3 stopped the line for 15 s, 8 did not stop it"
+expect 8 m1+m2+m3+m4+m5+m6+m7+m8 blue

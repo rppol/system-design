@@ -1,0 +1,103 @@
+# Average of 80 p99s: how does one very slow pod stay hidden?
+writer backend-05
+page backend/latency_budgets_and_slo_math/latency_budgets_and_slo_math.md
+stage 3.6 3.76 100
+G cells 2.3,1.12 blue "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=11 "80 pods"
+va value 1.48,1.82 blue hidden "79 x 154 ms"
+vb value 3.08,1.82 red hidden "1 x 11 s"
+lt text 1.42,2.56 "average of the p99s"
+L value 1.42,2.3 green hidden "290 ms"
+rt text 3.16,2.56 hidden "p99 of all requests"
+R value 3.16,2.3 red hidden "10.9 s"
+B bell 3.78,2.46 red hidden h=26
+li text 2.3,2.82 "limit: 350 ms"
+zt text 0.6,3.14 left hidden "the 20 slowest of 800"
+q0 cells 0.685,3.4 blue hidden "_" side=12 tall=24
+q1 cells 0.855,3.4 blue hidden "_" side=12 tall=24
+q2 cells 1.025,3.4 blue hidden "_" side=12 tall=24
+q3 cells 1.195,3.4 blue hidden "_" side=12 tall=24
+q4 cells 1.365,3.4 blue hidden "_" side=12 tall=24
+q5 cells 1.535,3.4 blue hidden "_" side=12 tall=24
+q6 cells 1.705,3.4 blue hidden "_" side=12 tall=24
+q7 cells 1.875,3.4 blue hidden "_" side=12 tall=24
+q8 cells 2.045,3.4 blue hidden "_" side=12 tall=24
+q9 cells 2.215,3.4 blue hidden "_" side=12 tall=24
+q10 cells 2.385,3.4 red hidden "_" side=12 tall=24
+q11 cells 2.555,3.4 red hidden "_" side=12 tall=24
+q12 cells 2.725,3.4 red hidden "_" side=12 tall=24
+q13 cells 2.895,3.4 red hidden "_" side=12 tall=24
+q14 cells 3.065,3.4 red hidden "_" side=12 tall=24
+q15 cells 3.235,3.4 red hidden "_" side=12 tall=24
+q16 cells 3.405,3.4 red hidden "_" side=12 tall=24
+q17 cells 3.575,3.4 red hidden "_" side=12 tall=24
+q18 cells 3.745,3.4 red hidden "_" side=12 tall=24
+q19 cells 3.915,3.4 red hidden "_" side=12 tall=24
+M mark 3.915,3.4 gold hidden ""
+lg text 0.58,4.08 left "red: the slow pod. faded: the slowest 8 of 800"
+math (290 * 80 - 11000) / 79 = 154
+math 80 - 1 = 79
+example 10 20 800 ten requests from each pod, chosen for this drawing
+
+> 80 pods answer requests. One has a bad disk: its answers take about 11 seconds.
+quote One pod wedged on a degraded EBS volume was serving essentially every request in 11 seconds
+then paint G[53] red
+then show vb from G[53]
+expect 1 G red
+expect 79 G blue
+
+> Each pod reports one number: its p99. The other 79 say about 154 ms.
+quote computed `avg(p99)` over 80 pods
+show va from G[24]
+
+> The board takes the average: 290 ms. That is below the limit, so no alarm.
+quote the averaged panel showed 290ms, comfortably inside a 350ms line
+move va L
+move vb L
+then show L
+hide va+vb
+expect 1 L green "290 ms"
+
+> Start again. Now take the requests, 10 from each pod, and sort them all by time.
+quote Recomputing from summed histogram buckets
+show q0 from G[3]
+show q1 from G[27]
+show q2 from G[44]
+show q3 from G[66]
+show q4 from G[71]
+show q5 from G[12]
+show q6 from G[39]
+show q7 from G[58]
+show q8 from G[19]
+show q9 from G[76]
+show q10 from G[53]
+show q11 from G[53]
+show q12 from G[53]
+show q13 from G[53]
+show q14 from G[53]
+show q15 from G[53]
+show q16 from G[53]
+show q17 from G[53]
+show q18 from G[53]
+show q19 from G[53]
+then show zt
+expect 10 q10+q11+q12+q13+q14+q15+q16+q17+q18+q19 red
+
+> Go past the slowest 1 in 100, that is 8 of 800. The next one is the p99.
+quote more than 1% of traffic is slow
+math 800 / 100 = 8
+show M
+then move M q15
+dim q16+q17+q18+q19
+then move M q11
+dim q12+q13+q14+q15
+then set M "p99"
+expect 1 M gold "p99"
+
+> It is a request of the slow pod: 10.9 s, far over the limit. The alarm rings.
+quote showed the true fleet p99 at 10.9 seconds
+quote 1.25% of fleet traffic
+show R from q11
+then show rt
+then show B
+expect 1 R red "10.9 s"
+expect 1 L green "290 ms"

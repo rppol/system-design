@@ -325,6 +325,8 @@ sequenceDiagram
 
 Nothing is replayed against the outside world. The SDK intercepts every awaited call, finds its completion already in the history, and hands back the recorded value — so replay is pure re-derivation of in-memory state, which is exactly why it must be deterministic.
 
+<!-- clip replay-reads-the-log -->
+
 ### 5.4 Workflow Task lifecycle
 
 ```mermaid
@@ -876,10 +878,12 @@ if (patched('use-fraud-check')) { await fraudCheckV2(order); } else { await lega
 
 The lifecycle is always the same four steps, and skipping step 4 is how a codebase accumulates dead branches:
 
-1. **Patch** — deploy the two-branch version. Old executions take the old branch (they have no marker); new executions record a `MarkerRecorded` version marker and take the new one.
+1. **Patch** — deploy the two-branch version. Executions that passed this point before the deploy have no marker and take the old branch. Every other execution records a `MarkerRecorded` version marker and takes the new one.
 2. **Drain** — wait until every execution that predates the patch has closed. Verify with a visibility query, not with a guess.
 3. **Deprecate** — deploy `deprecate_patch("use-fraud-check")` / `DeprecatePatch`, which asserts "everything is on the new branch now" while still accepting the marker.
 4. **Remove** — delete the patch call and the old branch entirely.
+
+<!-- clip new-code-reads-an-old-log -->
 
 Each `GetVersion`/`patched` call writes **one marker event** per execution, so hundreds of live patches in a hot loop is itself a history-size problem.
 
@@ -1132,14 +1136,14 @@ class OrderWorkflow:
     async def run(self, order: Order) -> str:
         compensations = []
         try:
-            res = await workflow.execute_activity(reserve_inventory, order, start_to_close_timeout=timedelta(seconds=30))
-            compensations.append(lambda: workflow.execute_activity(release_inventory, res, start_to_close_timeout=timedelta(seconds=30)))
+            compensations.append(lambda: workflow.execute_activity(release_inventory, order, start_to_close_timeout=timedelta(seconds=30)))
+            await workflow.execute_activity(reserve_inventory, order, start_to_close_timeout=timedelta(seconds=30))
 
-            pay = await workflow.execute_activity(authorize_payment, order, start_to_close_timeout=timedelta(seconds=30))
-            compensations.append(lambda: workflow.execute_activity(refund_payment, pay, start_to_close_timeout=timedelta(seconds=30)))
+            compensations.append(lambda: workflow.execute_activity(refund_payment, order, start_to_close_timeout=timedelta(seconds=30)))
+            await workflow.execute_activity(authorize_payment, order, start_to_close_timeout=timedelta(seconds=30))
 
             return await workflow.execute_activity(ship_order, order, start_to_close_timeout=timedelta(minutes=5))
-        except Exception:
+        except (Exception, asyncio.CancelledError):   # a cancel is not an Exception
             for undo in reversed(compensations):     # unwind newest-first
                 await undo()                          # each is itself a retried activity
             raise
@@ -1149,18 +1153,18 @@ class OrderWorkflow:
 // Java 1.37 ships a Saga helper that does the same bookkeeping
 Saga saga = new Saga(new Saga.Options.Builder().setParallelCompensation(false).build());
 try {
-    String r = activities.reserveInventory(order);
-    saga.addCompensation(activities::releaseInventory, r);
-    String p = activities.authorizePayment(order);
-    saga.addCompensation(activities::refundPayment, p);
+    saga.addCompensation(activities::releaseInventory, order);
+    activities.reserveInventory(order);
+    saga.addCompensation(activities::refundPayment, order);
+    activities.authorizePayment(order);
     return activities.ship(order);
 } catch (ActivityFailure e) {
-    saga.compensate();
+    Workflow.newDetachedCancellationScope(() -> saga.compensate()).run();   // still runs after a cancel
     throw e;
 }
 ```
 
-Two things to notice. **Compensations are themselves activities**, so they get their own retries and their own idempotency requirements — a refund that fails must retry, not be swallowed. And **compensation only runs on cancel or failure, never on terminate** (§6.14), which is the operational reason `terminate` is dangerous.
+Three things to notice. **Each undo goes on the stack before its activity**, because an activity can time out after it did its work. So an undo takes the order, not the result of the step, and does nothing when it finds nothing. **Compensations are themselves activities**, so they get their own retries and their own idempotency requirements — a refund that fails must retry, not be swallowed. And **compensation only runs on cancel or failure, never on terminate** (§6.14), which is the operational reason `terminate` is dangerous.
 
 For the theory — why compensation is not rollback, what a semantic lock is, when to prefer orchestration over choreography — see [`backend/distributed_transactions_and_consistency`](../../backend/distributed_transactions_and_consistency/distributed_transactions_and_consistency.md) and [`hld/distributed_transactions`](../../hld/distributed_transactions/distributed_transactions.md). This page deliberately does not re-teach it.
 
@@ -1354,6 +1358,7 @@ Because everything is MIT, the migration between them is a client configuration 
 The workflow: reserve inventory, authorize payment, ship, notify. Compensate on failure. Accept a cancellation Signal, expose a status Query, allow an address change via Update, heartbeat the long shipping activity.
 
 ```python
+import asyncio
 from datetime import timedelta
 from temporalio import workflow, activity
 from temporalio.common import RetryPolicy
@@ -1394,19 +1399,19 @@ class OrderWorkflow:
         undo = []
         try:
             self.stage = "reserving"
-            res = await workflow.execute_activity(
+            undo.append(("release_inventory", order))     # before the step: it can time out after it worked
+            await workflow.execute_activity(
                 reserve_inventory, order, start_to_close_timeout=timedelta(seconds=30),
                 retry_policy=RETRY)
-            undo.append(("release_inventory", res))
 
             if self.cancelled:
                 raise ApplicationError("cancelled by customer", non_retryable=True)
 
             self.stage = "authorizing"
-            pay = await workflow.execute_activity(
+            undo.append(("refund_payment", order))
+            await workflow.execute_activity(
                 authorize_payment, order, start_to_close_timeout=timedelta(seconds=30),
                 retry_policy=RETRY)
-            undo.append(("refund_payment", pay))
 
             self.stage = "shipping"
             tracking = await workflow.execute_activity(
@@ -1421,7 +1426,7 @@ class OrderWorkflow:
 
             self.stage = "done"
             return tracking
-        except Exception:
+        except (Exception, asyncio.CancelledError):   # a cancel is not an Exception
             self.stage = "compensating"
             for name, arg in reversed(undo):
                 await workflow.execute_activity(
@@ -1975,7 +1980,7 @@ One `ProvisioningWorkflow` per tenant, workflow ID `provision-{tenantId}`, on ta
 
 - Each of the nine steps is an **activity** with `StartToClose` sized to the step and an idempotency key of `workflowId + activityId`.
 - The SSO step is a **Signal wait** with a 60-day timer as the escape hatch: `await workflow.wait_condition(lambda: self.sso_ready, timeout=timedelta(days=60))`. The customer's IT portal posts a webhook that signals the workflow. No polling, no cron, no queue.
-- Compensation is a **stack** built as steps succeed and unwound newest-first on failure (§6.15), so it cannot drift out of sync with the forward path the way the hand-written version did.
+- Compensation is a **stack**: each undo goes on it just before its step, and the stack unwinds newest-first on failure (§6.15), so it cannot drift out of sync with the forward path the way the hand-written version did.
 - A `status` **Query** and a `CustomerId` **search attribute** replace the three SQL queries. Support answers "where is Acme?" in the Web UI in seconds.
 - An **Update** lets sales change the tenant's plan tier mid-provisioning, with a validator rejecting the change after the verification step.
 

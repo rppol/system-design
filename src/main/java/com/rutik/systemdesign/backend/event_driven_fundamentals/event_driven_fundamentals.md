@@ -342,6 +342,8 @@ FULL COMPATIBILITY (both directions)
         Producers and consumers can deploy in any order.
 ```
 
+<!-- clip readers-first-or-writers-first -->
+
 ```java
 // Jackson configuration for forward compatibility (ignore unknown fields)
 @JsonIgnoreProperties(ignoreUnknown = true)

@@ -1,0 +1,117 @@
+# Erase by key: how a restored backup undoes it
+writer backend-02
+page backend/case_studies/design_gdpr_erasure_pipeline/design_gdpr_erasure_pipeline.md
+stage 3 6.2 72
+x text 2,0.78 "backup of the keys"
+B cells 2,1.38 grey "_ _" side=82 tall=40
+E cells 2,2.55 grey hidden "Ana _" side=82 tall=32
+et text 1.27,2.55 right ""
+T cells 2,3.7 grey "_ _" side=82 tall=40
+tt text 1.27,3.7 right "key table"
+L cells 2,5.05 grey "#### #### #### ####" side=82 tall=40
+na text 1.32,5.52 "rows of Ana"
+nb text 2.68,5.52 "rows of Ben"
+lt text 2,5.85 "data lake, as a reader sees it"
+d text 2,6.4 ""
+ka value T[0] orange "Ana's key"
+kb value T[1] blue "Ben's key"
+ba value B[0] orange hidden "Ana's key"
+bb value B[1] blue hidden "Ben's key"
+ra value T[0] orange hidden "Ana's key"
+rb value T[1] blue hidden "Ben's key"
+sa value 1.642,2 orange hidden "Ana's key"
+sb value 2.358,2 blue hidden "Ben's key"
+
+> The rows in the lake are locked. Each person has a key that opens their rows.
+quote encrypts personal fields **at write time** with a per-user data encryption key (DEK)
+send ka L[0..1] orange
+send kb L[2..3] blue
+then set L[0] "Oslo"
+set L[1] "Rome"
+paint L[0..1] orange
+set L[2] "Bonn"
+set L[3] "Riga"
+paint L[2..3] blue
+
+> The keys also go into a backup. In this example it is kept for 35 days.
+quote If the wrapped-DEK table is backed up for 35 days
+show ba from ka
+show bb from kb
+then set x "backup of the keys, kept for 35 days"
+
+> Ana asks to be erased. Only her key goes, and all her rows are locked again.
+quote erasure destroys the key
+hide ka
+then set L[0] "####"
+set L[1] "####"
+paint L[0..1] grey
+set d "Ana is erased"
+expect 2 L grey "####"
+
+> Day 34: the key table breaks. Without his key, the rows of Ben are locked too.
+quote a restore of that table on day 34 brings the key back
+set d "day 34"
+fail T
+fail kb
+then hide kb
+then set L[2] "####"
+set L[3] "####"
+paint L[2..3] grey
+expect 4 L grey "####"
+
+> The backup brings back both keys. The rows of Ben open again.
+quote a restore of that table on day 34 brings the key back
+heal T
+show ra from ba
+show rb from bb
+then send rb L[2..3] blue
+then set L[2] "Bonn"
+set L[3] "Riga"
+paint L[2..3] blue
+expect 2 ra+rb
+
+> But Ana's key is back too, and it opens all her rows. The erasure is undone.
+quote every shredded ciphertext in a 2-year lake becomes readable again
+send ra L[0..1] orange
+then set L[0] "Oslo"
+set L[1] "Rome"
+paint L[0..1] red
+set d "day 34: the data of Ana is back"
+expect 2 L red
+
+> Go back to the broken table. Now a list of erased people stands in the way.
+quote restores of it consult the suppression list (§4.7) before re-inserting any row
+hide ra
+hide rb
+set L[0] "####"
+set L[1] "####"
+set L[2] "####"
+set L[3] "####"
+paint L[0..3] grey
+set d "day 34"
+then show E
+set et "erased people"
+expect 4 L grey "####"
+
+> Each key meets the list. Ana is on it: her key stops. Ben is not: his passes.
+quote restores of it consult the suppression list (§4.7) before re-inserting any row
+show sa from ba
+show sb from bb
+then paint E[0] red
+paint sa red
+then move sb T[1]
+then send sb L[2..3] blue
+then set L[2] "Bonn"
+set L[3] "Riga"
+paint L[2..3] blue
+expect 2 L grey "####"
+
+> Key backups also live for 7 days only. After that, no key of Ana is left.
+quote The key table gets a separate backup policy: 7 days
+hide sa
+set x "backup of the keys, kept for 7 days"
+paint E[0] grey
+then hide ba
+then paint L[0..1] green
+set d "Ana stays erased: a list and short key backups"
+expect 2 L green "####"

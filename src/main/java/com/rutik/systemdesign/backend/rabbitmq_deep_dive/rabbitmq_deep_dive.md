@@ -327,7 +327,7 @@ RabbitMQ's own documentation states that using AMQP 0-9-1 transactions to guaran
 
 An AMQP 0-9-1 connection opens with a protocol header, then a `connection.start` / `connection.start-ok` SASL exchange, then `connection.tune` / `connection.tune-ok`, then `connection.open`. The tune step is where three limits are agreed: the maximum channel number, the maximum frame size, and the heartbeat interval. The rule is the same for all three: **if either side proposes 0 the larger value wins, otherwise the smaller wins** — so a client asking for "unlimited" gets whatever the server configured, and a client asking for a small value always gets it.
 
-Heartbeats default to **60 seconds**, with frames sent roughly every half-interval (about every 30 s) and the peer declared unreachable after **two missed heartbeats**. The docs' guidance for most environments is a lower value, in the 5-20 second range, because 60 s means a dead TCP connection can hold unacked messages hostage for two minutes before the broker requeues them.
+Heartbeats default to **60 seconds**, with frames sent roughly every half-interval (about every 30 s) and the peer declared unreachable after **two missed heartbeats**. The docs' guidance for most environments is a lower value, in the 5-20 second range, because 60 s means a dead TCP connection can hold unacked messages for about a minute before the broker requeues them.
 
 ```java
 ConnectionFactory factory = new ConnectionFactory();
@@ -344,7 +344,7 @@ Connection connection = factory.newConnection("order-service-publisher");
 
 ### Channels: what they are, and why one is not thread-safe
 
-A channel is a lightweight virtual session multiplexed over the connection. Every frame carries a channel id, and the broker keeps per-channel state: the current prefetch window, the publisher-confirm sequence number, the transaction state, and the set of delivery tags currently outstanding. Channels are cheap on the wire and *not free on the broker* — each one is Erlang processes and memory — so both extremes are wrong. Opening a channel per message is churn; RabbitMQ's own guidance is that a channel-open rate consistently above **100/second** signals bad connection management, and `channel_max` plus `channel_max_per_node` exist to cap the damage.
+A channel is a lightweight virtual session multiplexed over the connection. Every frame carries a channel id, and the broker keeps per-channel state: the prefetch limit that each new consumer gets, the publisher-confirm sequence number, the transaction state, and the set of delivery tags currently outstanding. Channels are cheap on the wire and *not free on the broker* — each one is Erlang processes and memory — so both extremes are wrong. Opening a channel per message is churn; RabbitMQ's own guidance is that a channel-open rate consistently above **100/second** signals bad connection management, and `channel_max` plus `channel_max_per_node` exist to cap the damage.
 
 The non-thread-safety is structural, not an implementation detail. Publishing one message means writing three frames in order on the same channel id:
 
@@ -360,7 +360,9 @@ The non-thread-safety is structural, not an implementation detail. Publishing on
 
 If two threads publish on one channel, their frames interleave and the broker sees a header frame where it expected a body frame. It closes the connection with a framing error. Nothing in the protocol lets the broker recover, and nothing in the client can serialise it for you without becoming a lock that destroys the concurrency you wanted. The rule is one channel per thread, or a channel pool with strict checkout.
 
-The second, subtler reason: **prefetch and confirm sequence numbers are per channel**. Two consumers sharing a channel share one prefetch window, so a bounded prefetch of 50 means 50 across both, not 50 each — and one slow consumer starves the other.
+<!-- clip two-threads-mix-the-frames -->
+
+The second, subtler reason: **confirm sequence numbers and delivery tags are per channel**. Two threads that publish on one channel cannot tell which confirm belongs to which publish. Prefetch is different: `basic.qos(50)` applies to each consumer on its own, so two consumers on one channel hold up to 50 messages each.
 
 ### The default exchange, and why "publishing to a queue" is a lie
 
@@ -498,7 +500,7 @@ channel.queueDeclare("orders.unrouted.q", true, false, false, null);
 channel.queueBind("orders.unrouted.q", "orders.unrouted", "");
 ```
 
-Use both. `mandatory` tells the publisher immediately; the alternate exchange keeps the payload for forensics. Note the interaction with confirms: an unroutable message is still **acked** by the broker, because "I took responsibility and decided it goes nowhere" is a successful outcome from the protocol's point of view. A confirm listener alone will never tell you about a routing-key typo.
+Choose one for each exchange. `mandatory` tells the publisher immediately; the alternate exchange keeps the payload for forensics. A message that goes through an alternate exchange counts as routed, so the `mandatory` flag returns nothing for it. Note the interaction with confirms: an unroutable message is still **acked** by the broker, because "I took responsibility and decided it goes nowhere" is a successful outcome from the protocol's point of view. A confirm listener alone will never tell you about a routing-key typo.
 
 ### Consumer acknowledgements: ack, nack, reject, and the `multiple` flag
 
@@ -511,13 +513,17 @@ Use both. `mandatory` tells the publisher immediately; the alternate exchange ke
 
 `basic.nack` is a RabbitMQ extension to AMQP 0-9-1 — `basic.reject` is the standard method and lacks the `multiple` flag, which is the entire reason `nack` exists.
 
-The important operational fact: **an unacked message is not lost and not available.** It sits in the queue's unacked set, counted separately from `messages_ready`, invisible to every other consumer, until either an ack/nack arrives, the channel or connection closes (automatic requeue), or `consumer_timeout` fires. A consumer that forgets to ack does not crash; it silently drains the queue into a limbo set and the queue stops delivering once the prefetch window fills.
+The important operational fact: **an unacked message is not lost and not available.** It sits in the queue's unacked set, counted separately from `messages_ready`, invisible to every other consumer, until either an ack/nack arrives, the channel or connection closes (automatic requeue), or `consumer_timeout` fires on a quorum queue. A consumer that forgets to ack does not crash; it silently drains the queue into a limbo set and the queue stops delivering once the prefetch window fills.
 
 ### `consumer_timeout`, and what a long handler costs you
 
-If a consumer does not acknowledge a delivery within `consumer_timeout` — **default 30 minutes (1,800,000 ms)** — the broker closes that channel with a `PRECONDITION_FAILED` error and requeues every delivery outstanding on it. Not just the slow one: *every* delivery on that channel, including the ones the consumer had already finished but not yet acked.
+If a consumer of a quorum queue does not acknowledge a delivery within `consumer_timeout`, **default 30 minutes (1,800,000 ms)**, the broker takes the delivery back into the queue and cancels the consumer. A client that does not support cancel notifications loses its channel with a `PRECONDITION_FAILED` error instead, and then every delivery on that channel goes back. Classic queues have no such timeout.
 
-That is a duplicate-processing amplifier. A handler that takes 35 minutes with a prefetch of 100 loses the channel and redelivers up to 100 messages, most of which were already processed. The fixes, in order of preference: make the handler faster; reduce prefetch so fewer messages are collateral; move the long work off the delivery thread and ack immediately with your own state tracking; and only then raise `consumer_timeout`. Raising it globally is a config that hides the shape of your workload from you.
+Each delivery has its own clock, and the clock starts when the broker sends it. The deliveries of one prefetch window leave the broker together, so they also time out together: not just the slow one, but also the ones that the consumer finished and did not ack yet.
+
+<!-- clip timeout-takes-back-the-finished-work -->
+
+That is a duplicate-processing amplifier. A consumer that takes 100 messages at once, needs 35 minutes for all of them and acks only at the end gets up to 100 messages redelivered, most of which were already processed. The fixes, in order of preference: ack each message when it is done; make the handler faster; reduce prefetch so fewer messages are collateral; move the long work off the delivery thread and ack immediately with your own state tracking; and only then raise `consumer_timeout`. Raising it globally is a config that hides the shape of your workload from you.
 
 ```ini
 # rabbitmq.conf - raise only with a reason you can state
@@ -526,7 +532,7 @@ consumer_timeout = 3600000   # 1 hour, in milliseconds
 
 ### Prefetch (`basic.qos`) arithmetic
 
-`basic.qos(prefetch)` caps the number of *unacknowledged* deliveries the broker will push to a channel (or, with `global=true`, share across the connection — a mode quorum queues do not support at all). It is the only flow-control knob most applications ever need, and both extremes are pathological.
+`basic.qos(prefetch)` caps the number of *unacknowledged* deliveries the broker will push to each consumer. (`global=true` shares one limit across all consumers of the channel. That mode is off by default since 4.3, and quorum queues do not support it.) It is the only flow-control knob most applications ever need, and both extremes are pathological.
 
 ```
   prefetch = 0 (default: unlimited)
@@ -545,6 +551,8 @@ consumer_timeout = 3600000   # 1 hour, in milliseconds
     is still in flight, so the round trip is amortised.
 ```
 
+The first case is the behavior of a classic queue. On a quorum queue, `prefetch = 0` means at most 2,000 unacknowledged messages for each consumer, which is still far too many for a slow handler.
+
 Size it from latency, not from taste:
 
 ```
@@ -559,7 +567,7 @@ Size it from latency, not from taste:
     processing time = 2 s, RTT = 1 ms
     prefetch >= (0.001 + 2) / 2 = 1.0005  ->  prefetch 1 or 2 is CORRECT here.
     A prefetch of 250 would park 249 messages in one worker's memory for
-    over 8 minutes while its peers idle - and blow consumer_timeout.
+    over 8 minutes while its peers idle.
 ```
 
 **The fairness failure is the one that reaches production.** Spring AMQP's listener containers default to `DEFAULT_PREFETCH_COUNT = 250`. With ten workers and a burst of 500 messages, the first two workers to connect take all 500 and the other eight sit idle — the broker cannot know the first worker is slow, only that its window is not full. Symptom: queue depth falls slowly, CPU on eight pods is flat, and adding pods changes nothing.
@@ -620,14 +628,14 @@ Two constraints follow from the Raft design and surprise people: quorum queues c
 
 ### Poison messages: `x-delivery-limit` and `delivery-count`
 
-A message that always fails is a poison message, and with `requeue=true` it loops forever, blocking the queue head and burning CPU. Quorum queues solve this in the broker: every delivery increments a `delivery-count` stored in the Raft log, and when it exceeds `x-delivery-limit` the message is dead-lettered (or dropped if there is no DLX).
+A message that always fails is a poison message, and with `requeue=true` it loops forever, blocking the queue head and burning CPU. Quorum queues solve this in the broker: every failed delivery (a `basic.reject`, a dead consumer) increments a `delivery-count` stored in the Raft log, and when it exceeds `x-delivery-limit` the message is dead-lettered (or dropped if there is no DLX).
 
-**Since 4.0 the default `x-delivery-limit` is 20**, and it is based on `delivery-count` rather than the older `acquired-count`. Setting `-1` disables the limit, which the docs advise against for the obvious reason.
+**Since 4.0 the default `x-delivery-limit` is 20.** Since 4.3 a `basic.nack` with `requeue=true` does not increase `delivery-count`, so a message that the consumer always nacks can loop without end. Use `basic.reject` with `requeue=true` when the limit must count the attempt. Setting `-1` disables the limit, which the docs advise against for the obvious reason.
 
 ```java
 // BROKEN - infinite redelivery loop. The message has a malformed date; every
 // consumer in the pool picks it up, throws, requeues it, and picks it up again.
-// The queue never drains and the DLQ stays empty because nothing rejects it.
+// The DLQ stays empty: a requeue with nack does not count toward x-delivery-limit.
 try {
     process(msg);
     channel.basicAck(tag, false);
@@ -642,7 +650,7 @@ try {
     process(msg);
     channel.basicAck(tag, false);
 } catch (TransientException e) {
-    channel.basicNack(tag, false, true);   // genuinely worth retrying
+    channel.basicReject(tag, true);        // worth retrying, and it counts as a failed attempt
 } catch (Exception e) {
     channel.basicNack(tag, false, false);  // permanent: straight to the DLX
 }
@@ -700,6 +708,8 @@ flowchart LR
 A message published into `wait.30s` has no consumer, expires after 30 s, and is dead-lettered into the real work queue. Chain queues with 30 s / 5 min / 30 min TTLs and you have an exponential-backoff retry ladder built entirely from broker configuration.
 
 **The trap: message TTL in a queue is evaluated at the head only.** Messages leave the queue in publish order, so a message with a 30-second TTL sitting behind a message with a 30-minute TTL waits 30 minutes. Per-message `expiration` values in a shared delay queue therefore do not work the way the name suggests. The correct pattern is **one queue per delay tier** with a queue-level `x-message-ttl`: every message in a given queue has the same TTL, so head-of-line ordering is also TTL ordering. This is the pattern in the diagram. Back each tier with a quorum queue so pending delayed messages are replicated.
+
+<!-- clip short-timer-behind-a-long-one -->
 
 On quorum queues, use the native features instead. For the *retry* use case, use delayed retry (4.3+, the `x-delayed-retry-type`, `x-delayed-retry-min` and `x-delayed-retry-max` arguments or their policy keys). For business scheduling, publish with `x-opt-delivery-time` (4.4+): AMQP 1.0 clients set it as a message annotation, and AMQP 0-9-1 clients set it as a header with a `long` value. Delayed messages count toward the queue's length limit. Keep per-tier TTL+DLX queues for classic queues and for brokers older than 4.4.
 
@@ -940,13 +950,14 @@ The single most common RabbitMQ page is "queue depth is climbing." Four differen
       ready climbing, unacked HIGH and FLAT  -> handlers are stuck. Thread dump the
                                                 consumer; expect a hung external call.
                                                 consumer_timeout will fire eventually
-                                                and requeue the lot.
+                                                (quorum queues) and requeue them.
       ready climbing, unacked CYCLING        -> redelivery loop. Check x-death and
                                                 delivery-count; a poison message.
 
   STEP 3 - why is the broker not handing out work?
     rabbitmqctl list_consumers queue_name prefetch_count
-      prefetch_count = 0 on one consumer -> unbounded prefetch; it took everything.
+      prefetch_count = 0 on one consumer -> no limit set; it took everything
+                                             (up to 2,000 on a quorum queue).
       single_active_consumer on the queue -> by design; only one gets deliveries.
       all windows full, handlers fast     -> the queue process itself is the
                                              bottleneck. Check step 4.
@@ -1061,7 +1072,7 @@ The second number needs three caveats before it means anything: it is vendor-run
 
 | Prefetch | Throughput | Fairness | Memory at the consumer | Blast radius of a crash |
 |----------|-----------|----------|------------------------|-------------------------|
-| 0 (unlimited) | High until it collapses | None — first consumer takes everything | Unbounded | Whole queue requeued |
+| 0 (unlimited; 2,000 on a quorum queue) | High until it collapses | None: the first consumer takes everything up to that limit | Unbounded on a classic queue | Everything it holds is requeued |
 | 1 | Bounded by RTT | Perfect | One message | One message |
 | 10-50 | Good | Good with slow handlers | Small | Up to 50 redelivered |
 | 100-300 (documented guidance) | Best for fast handlers | Poor with slow handlers | Moderate | Up to 300 redelivered |
@@ -1158,7 +1169,10 @@ A Python service opened a `BlockingConnection`, published one message, and close
 A Java service used a single `Channel` field on a Spring singleton and published from the HTTP request threads. It worked in staging with one user and produced `UNEXPECTED_FRAME` connection errors under concurrency, roughly once per thousand publishes, each one killing the connection and every consumer on it. The cause is in §6: a publish is three frames on one channel id, and two threads interleaving them corrupts the stream. Fix: `ThreadLocal<Channel>`, a pooled channel with strict checkout, or a client abstraction that owns the serialisation (Spring's `RabbitTemplate` handles this for you — the bug is almost always hand-rolled code).
 
 **Pitfall 3 — Unbounded prefetch turning ten workers into one.**
-Ten consumer pods, one queue, no `basic.qos` call. The first pod to connect received the entire 40,000-message backlog into its client-side buffer; the other nine received nothing and reported healthy. Memory on the first pod climbed until the OOM killer took it, at which point all 40,000 messages requeued and the next pod repeated the exercise. Fix: always call `basic.qos`, sized from §6's formula. The diagnostic is `rabbitmqctl list_consumers` — if one consumer's `prefetch_count` is 0, you have found it.
+
+<!-- clip first-worker-takes-the-whole-queue -->
+
+Ten consumer pods, one classic queue, no `basic.qos` call. The first pod to connect received the entire 40,000-message backlog into its client-side buffer; the other nine received nothing and reported healthy. Memory on the first pod climbed until the OOM killer took it, at which point all 40,000 messages requeued and the next pod repeated the exercise. Fix: always call `basic.qos`, sized from §6's formula. The diagnostic is `rabbitmqctl list_consumers` — if one consumer's `prefetch_count` is 0, you have found it.
 
 **Pitfall 4 — Assuming `ha-mode` still does something.**
 A team upgraded from 3.13 to 4.x, kept their `ha-all` policy in place, saw no errors, and believed their queues were replicated. They were not: the policy key was simply ignored, and every classic queue had exactly one copy. The outage arrived four months later with a node failure, and the post-mortem finding was that the HA policy had done nothing since the upgrade. Fix: after any 4.x upgrade, run `rabbitmqctl list_queues name type` and confirm the `type` column says `quorum` (or `stream`) for everything that matters. A policy that references a removed feature is not an error; it is a no-op, which is worse.
@@ -1166,14 +1180,16 @@ A team upgraded from 3.13 to 4.x, kept their `ha-all` policy in place, saw no er
 **Pitfall 5 — Per-message TTL in a shared delay queue.**
 A retry mechanism published messages into one `retry` queue with per-message `expiration` values of 10 s, 60 s, and 600 s, expecting each to pop out at its own time. It does not work: **TTL is evaluated at the head of the queue only**, so a 10-second message queued behind a 600-second message waits ten minutes. The symptom was a retry latency distribution with a long, inexplicable tail. Fix: one queue per delay tier with a queue-level `x-message-ttl`, or, on quorum queues, native delayed retry (4.3+) or `x-opt-delivery-time` (4.4+).
 
+<!-- clip short-timer-behind-a-long-one -->
+
 **Pitfall 6 — The dead-letter loop.**
 A DLQ was itself configured with `x-dead-letter-exchange` pointing back at the same DLX used by the main queue. A rejected message dead-lettered into the DLQ, and because the DLQ's own policy applied, it dead-lettered again, forever. Broker CPU rose steadily, the `x-death` header grew to thousands of entries, and message size grew with it until the connection frame limit was hit. Fix: a DLQ has no DLX. Also cap it — `x-max-length` on the DLQ with `x-overflow: drop-head` — so a runaway producer cannot fill the disk with messages nobody is reading.
 
 **Pitfall 7 — The unroutable-message black hole.**
-A routing key was changed from `order.created` to `orders.created` in a producer deploy. The exchange had no matching binding, so RabbitMQ discarded every message. Publisher confirms were enabled and every message was **acked**, because the broker successfully decided the message goes nowhere. No error was logged anywhere. The gap was discovered three hours later by a downstream team noticing zero throughput. Fix: publish with `mandatory=true` and log every `basic.return`, *and* configure an `alternate-exchange` so the payloads survive; then alert on the depth of the unroutable queue. Confirms alone cannot detect this class of bug — that is the lesson.
+A routing key was changed from `order.created` to `orders.created` in a producer deploy. The exchange had no matching binding, so RabbitMQ discarded every message. Publisher confirms were enabled and every message was **acked**, because the broker successfully decided the message goes nowhere. No error was logged anywhere. The gap was discovered three hours later by a downstream team noticing zero throughput. Fix: publish with `mandatory=true` and log every `basic.return`, or configure an `alternate-exchange` so the payloads survive and alert on the depth of its queue. Confirms alone cannot detect this class of bug — that is the lesson.
 
 **Pitfall 8 — `consumer_timeout` amplifying a slow handler.**
-A video-transcoding consumer took 40 minutes per message with a prefetch of 20. At the 30-minute default, the broker closed the channel with `PRECONDITION_FAILED` and requeued all 20 deliveries — including the 12 that had already been transcoded and uploaded. The pipeline produced duplicate outputs and never made forward progress, because each attempt timed out the same way. Fix, in order: reduce prefetch to 1 so the blast radius is one message; move the transcode off the delivery thread and ack immediately, tracking completion in your own store; raise `consumer_timeout` only as the last resort and only with a documented reason.
+A video-transcoding consumer took 2 minutes per message with a prefetch of 20, and it acked all 20 together at the end, after 40 minutes. At the 30-minute default, the broker cancelled the consumer and requeued all 20 deliveries, including the 15 that had already been transcoded and uploaded. The pipeline produced duplicate outputs and never made forward progress, because each attempt timed out the same way. Fix, in order: reduce prefetch to 1 and ack each message as soon as it is done, so that each message gets its own 30 minutes; move the transcode off the delivery thread and ack immediately, tracking completion in your own store; raise `consumer_timeout` only as the last resort and only with a documented reason.
 
 **Pitfall 9 — Polling `/api/queues` from monitoring.**
 A Prometheus job scraped the management HTTP API's `/api/queues` endpoint every 15 seconds against a cluster with roughly 40,000 queues. The aggregation required to answer that endpoint dominated one node's CPU, and the node that happened to serve the requests fell behind on its Raft duties, causing quorum queue leader elections. The monitoring was the outage. Fix: `rabbitmq_prometheus` at `/metrics` (aggregated, cheap), reserve `/metrics/detailed` for infrequent or on-demand use, and raise `collect_statistics_interval` if you still need the management UI.
@@ -1260,7 +1276,7 @@ Classic queue mirroring — the `ha-mode`, `ha-params`, `ha-sync-mode` policy fa
 **Q: Why is an AMQP channel not thread-safe?**
 **Short:** Publishing is a sequence of frames on one channel id, so two threads interleaving frames corrupts the stream and the broker closes the connection.
 
-Because a single logical publish is three frames written in order on the same channel id — a method frame, a content header frame, and one or more body frames. If two threads publish concurrently on one channel their frames interleave, the broker receives a header frame where it expects a body frame, and it terminates the connection with a framing error. There is no protocol-level recovery. There is a second, quieter reason too: prefetch windows, publisher-confirm sequence numbers, and transaction state are all per channel, so sharing one channel between two consumers means sharing one prefetch window. The rule is one channel per thread, or a pool with strict checkout; connections are the expensive object and are safe to share, channels are the cheap object and are not.
+Because a single logical publish is three frames written in order on the same channel id — a method frame, a content header frame, and one or more body frames. If two threads publish concurrently on one channel their frames interleave, the broker receives a header frame where it expects a body frame, and it terminates the connection with a framing error. There is no protocol-level recovery. There is a second, quieter reason too: publisher-confirm sequence numbers and transaction state are per channel, so two threads on one channel cannot tell which confirm belongs to which publish. The rule is one channel per thread, or a pool with strict checkout; connections are the expensive object and are safe to share, channels are the cheap object and are not.
 
 **Q: How do publisher confirms differ from AMQP transactions, and why are transactions about 250 times slower?**
 **Short:** Confirms are asynchronous and batched; a transaction commit is a synchronous fsync round trip per message, so the rate is bounded by latency.
@@ -1268,19 +1284,19 @@ Because a single logical publish is three frames written in order on the same ch
 They give the same durability guarantee and cost wildly different amounts. RabbitMQ's documentation states that using transactions to guarantee delivery decreases throughput by a factor of 250. The reason is structural: `tx.commit` blocks the publisher until the broker has durably committed and replied, so the achievable rate is `1 / (RTT + fsync latency)` — with a 1 ms round trip and a 3 ms fsync that is roughly 250 messages per second per channel regardless of broker capacity. Publisher confirms invert this: the publisher keeps sending, the broker acknowledges asynchronously and can acknowledge many sequence numbers at once with the `multiple` flag, so throughput is bounded by capacity rather than latency. Use confirms asynchronously with a bounded in-flight window; using `waitForConfirms` after every message reintroduces exactly the round trip you were avoiding.
 
 **Q: What does prefetch actually control, and what goes wrong at each extreme?**
-**Short:** It caps unacknowledged deliveries per channel; unlimited starves other consumers, and 1 caps throughput at one round trip per message.
+**Short:** It caps unacknowledged deliveries per consumer; unlimited starves other consumers, and 1 caps throughput at one round trip per message.
 
-`basic.qos(prefetch)` limits how many unacknowledged deliveries the broker will push to a channel. At the default of 0 the broker pushes the entire backlog at the first consumer that connects, which buffers it all in memory, starves every peer, and requeues everything when it runs out of heap. At 1 you get perfect fairness and serial throughput — every message costs a full round trip before the next one is sent, so a 1 ms link caps you near 1,000 msg/s per consumer regardless of handler speed. RabbitMQ's documented guidance is that values in the 100-300 range usually give optimal throughput, but that is guidance for *fast* handlers; the right size is roughly `(RTT + processing time) / processing time`, which for a two-second handler comes out at 1 or 2. Spring AMQP defaults to 250, which is why "we added workers and nothing got faster" is such a common RabbitMQ report.
+`basic.qos(prefetch)` limits how many unacknowledged deliveries the broker will push to each consumer. At the default of 0 a classic queue pushes the entire backlog at the first consumer that connects (a quorum queue stops at 2,000 messages for each consumer), which buffers it all in memory, starves every peer, and requeues everything when it runs out of heap. At 1 you get perfect fairness and serial throughput — every message costs a full round trip before the next one is sent, so a 1 ms link caps you near 1,000 msg/s per consumer regardless of handler speed. RabbitMQ's documented guidance is that values in the 100-300 range usually give optimal throughput, but that is guidance for *fast* handlers; the right size is roughly `(RTT + processing time) / processing time`, which for a two-second handler comes out at 1 or 2. Spring AMQP defaults to 250, which is why "we added workers and nothing got faster" is such a common RabbitMQ report.
 
 **Q: A message was published, confirms were on, the broker acked it, and no consumer ever saw it. What happened?**
 **Short:** It was unroutable — no binding matched, so the broker discarded it and still acked, because deciding it goes nowhere is a successful outcome.
 
-Almost certainly a routing-key or binding mismatch. A message published to an exchange with no matching binding is silently discarded, and critically the broker still sends `basic.ack`, because from the protocol's point of view it took responsibility and correctly determined the message routes nowhere. Publisher confirms cannot detect this class of bug at all. The two mechanisms that can are the `mandatory` flag, which makes the broker return the message to the publisher as a `basic.return` you can log, and the `alternate-exchange` exchange argument, which routes unroutable messages to a catch-all exchange so the payload survives for forensics. Use both, and alert on the depth of the unroutable queue.
+Almost certainly a routing-key or binding mismatch. A message published to an exchange with no matching binding is silently discarded, and critically the broker still sends `basic.ack`, because from the protocol's point of view it took responsibility and correctly determined the message routes nowhere. Publisher confirms cannot detect this class of bug at all. The two mechanisms that can are the `mandatory` flag, which makes the broker return the message to the publisher as a `basic.return` you can log, and the `alternate-exchange` exchange argument, which routes unroutable messages to a catch-all exchange so the payload survives for forensics. A message that takes the alternate exchange counts as routed, so `mandatory` returns nothing for it: choose one for each exchange, and alert on the returns or on the depth of the catch-all queue.
 
 **Q: What is the default x-delivery-limit on a quorum queue and why does it exist?**
 **Short:** 20 since RabbitMQ 4.0; it caps redeliveries so a poison message is dead-lettered instead of looping forever.
 
-The default is 20, based on the message's `delivery-count` (which replaced the older `acquired-count` basis in 4.0). Every delivery increments the count in the Raft log, and once it exceeds the limit the message is dead-lettered, or dropped if the queue has no dead-letter exchange. It exists because `basic.nack` with `requeue=true` on a permanently-failing message creates an infinite loop: the message returns to the queue head, the next consumer picks it up, throws the same exception, and requeues it — burning CPU, blocking the queue, and never reaching the DLQ. Setting `-1` disables the limit and is not recommended. Classic queues have no equivalent, so on classic queues the cap has to live in your consumer code.
+The default is 20, based on the message's `delivery-count`. Every failed delivery increments the count in the Raft log, and once it exceeds the limit the message is dead-lettered, or dropped if the queue has no dead-letter exchange. A `basic.reject` with `requeue=true` and a dead consumer count as failed; since 4.3 a `basic.nack` with `requeue=true` does not count and can loop without end. The limit exists because requeueing a permanently-failing message creates an infinite loop: the message returns to the queue head, the next consumer picks it up, throws the same exception, and requeues it — burning CPU, blocking the queue, and never reaching the DLQ. Setting `-1` disables the limit and is not recommended. Classic queues have no equivalent, so on classic queues the cap has to live in your consumer code.
 
 **Q: Are quorum queues memory hungry?**
 **Short:** No — they never hold message bodies in RAM, only a size-independent index of roughly 1 MB per 30,000 messages.
@@ -1295,17 +1311,17 @@ Declare a queue with `x-message-ttl: 1800000` and an `x-dead-letter-exchange` po
 **Q: Why did adding more consumer pods not increase throughput?**
 **Short:** Usually unbounded or oversized prefetch — the first consumers claimed the whole backlog, so the new pods had nothing to receive.
 
-The usual cause is prefetch, not capacity. With `basic.qos` unset (prefetch 0) or set high, the first consumers to connect fill their windows with the entire backlog and the broker has nothing left to give the new pods — from its side every consumer's window is legitimately full. The symptom is distinctive: queue depth falls slowly, most pods show near-zero CPU, and scaling out changes nothing. Diagnose with `rabbitmqctl list_consumers queue_name channel_pid prefetch_count`, which shows the per-consumer window directly. Two other causes are worth ruling out: a single-active-consumer setting on the queue, which deliberately allows only one consumer at a time, and the fact that one queue is one Erlang process — if the queue process itself is the bottleneck, no consumer count helps and you need to shard across queues.
+The usual cause is prefetch, not capacity. With `basic.qos` unset (prefetch 0: no limit on a classic queue, 2,000 on a quorum queue) or set high, the first consumers to connect can take the entire backlog into their windows, and the broker has nothing left to give the new pods — from its side every consumer's window is legitimately full. The symptom is distinctive: queue depth falls slowly, most pods show near-zero CPU, and scaling out changes nothing. Diagnose with `rabbitmqctl list_consumers queue_name channel_pid prefetch_count`, which shows the per-consumer window directly. Two other causes are worth ruling out: a single-active-consumer setting on the queue, which deliberately allows only one consumer at a time, and the fact that one queue is one Erlang process — if the queue process itself is the bottleneck, no consumer count helps and you need to shard across queues.
 
 **Q: What is the difference between a message being ready and unacknowledged?**
 **Short:** Ready means available for delivery; unacknowledged means delivered to a consumer, still owned by the queue, and invisible to everyone else.
 
-`messages_ready` are available for delivery to any consumer. `messages_unacknowledged` have been delivered but not yet acked: still owned by the queue, counted against the consumer's prefetch window, and invisible to every other consumer. They return to ready in exactly three cases — a `basic.nack`/`basic.reject` with `requeue=true`, the channel or connection closing (automatic requeue), or `consumer_timeout` firing. The operational significance is that a growing unacked count with a flat ready count means consumers are receiving and not finishing: a hung handler, a forgotten ack path on an exception branch, or a handler slower than `consumer_timeout`. Alert on unacked separately from depth; the two failures look identical on a total-message graph and have completely different causes.
+`messages_ready` are available for delivery to any consumer. `messages_unacknowledged` have been delivered but not yet acked: still owned by the queue, counted against the consumer's prefetch window, and invisible to every other consumer. They return to ready in exactly three cases — a `basic.nack`/`basic.reject` with `requeue=true`, the channel or connection closing (automatic requeue), or `consumer_timeout` firing on a quorum queue. The operational significance is that a growing unacked count with a flat ready count means consumers are receiving and not finishing: a hung handler, a forgotten ack path on an exception branch, or a handler slower than `consumer_timeout`. Alert on unacked separately from depth; the two failures look identical on a total-message graph and have completely different causes.
 
 **Q: What is consumer_timeout, what is its default, and what does it do when it fires?**
-**Short:** 30 minutes by default; the broker closes the whole channel with PRECONDITION_FAILED and requeues every delivery outstanding on it.
+**Short:** 30 minutes by default, on quorum queues; the broker takes the late deliveries back into the queue and cancels the consumer.
 
-`consumer_timeout` is the maximum time a delivery may stay unacknowledged, defaulting to 30 minutes (1,800,000 ms). When it expires the broker does not just requeue the slow message — it closes the entire channel with a `PRECONDITION_FAILED` error and requeues **every** delivery outstanding on that channel, including messages the consumer had already processed but not yet acked. That makes it a duplicate-processing amplifier: a 35-minute handler with a prefetch of 100 loses the channel and redelivers up to 100 messages. Fix it in this order — make the handler faster, reduce prefetch so the blast radius is smaller, move the long work off the delivery thread and ack immediately while tracking completion yourself, and only then raise the timeout with a documented reason.
+`consumer_timeout` is the maximum time a delivery may stay unacknowledged, defaulting to 30 minutes (1,800,000 ms). It applies to quorum queues only. When it expires, the broker returns the late deliveries to the queue and cancels the consumer; a client without support for cancel notifications gets its channel closed with `PRECONDITION_FAILED` instead. Each delivery has its own clock, but the deliveries of one prefetch window arrive together and so time out together, including messages the consumer had already processed but not yet acked. That makes it a duplicate-processing amplifier: a consumer that takes 100 messages, needs 35 minutes for them and acks only at the end gets up to 100 messages redelivered. Fix it in this order: ack each message when it is done, make the handler faster, reduce prefetch so the blast radius is smaller, move the long work off the delivery thread and ack immediately while tracking completion yourself, and only then raise the timeout with a documented reason.
 
 **Q: Does RabbitMQ support exactly-once delivery?**
 **Short:** No. It offers at-most-once and at-least-once, so the consumer must be idempotent; nothing about a broker makes an external side effect exactly-once.
@@ -1340,7 +1356,7 @@ A super stream, available since RabbitMQ 3.11, is a logical stream composed of N
 **Q: What does the mandatory flag do and how does it interact with publisher confirms?**
 **Short:** It makes the broker return an unroutable message instead of discarding it; confirms alone still ack unroutable messages, so they cannot detect the problem.
 
-`mandatory=true` tells the broker that if the message cannot be routed to at least one queue, it must send it back to the publisher as a `basic.return` rather than discarding it silently. It interacts with confirms in a way that surprises people: an unroutable message is still **acked**, because the broker did take responsibility and correctly determined the message routes nowhere, so a confirm listener alone will never surface a routing-key typo. The return arrives on a separate callback and — importantly — is delivered *before* the ack for that sequence number, so a publisher that treats an ack as unconditional success must check for a preceding return. The belt-and-braces production setup is `mandatory=true` with a logging return listener, plus an `alternate-exchange` on the exchange so the payloads themselves land somewhere inspectable.
+`mandatory=true` tells the broker that if the message cannot be routed to at least one queue, it must send it back to the publisher as a `basic.return` rather than discarding it silently. It interacts with confirms in a way that surprises people: an unroutable message is still **acked**, because the broker did take responsibility and correctly determined the message routes nowhere, so a confirm listener alone will never surface a routing-key typo. The return arrives on a separate callback and — importantly — is delivered *before* the ack for that sequence number, so a publisher that treats an ack as unconditional success must check for a preceding return. The alternative is an `alternate-exchange` on the exchange, so the payloads themselves land somewhere inspectable. With one in place the message counts as routed, and `mandatory` returns nothing.
 
 **Q: What happened to lazy queues in RabbitMQ 4.x?**
 **Short:** They stopped being a mode — CQv2 pages messages to disk by default, so `x-queue-mode` became redundant and now fails the declare.
@@ -1395,7 +1411,7 @@ In 3.13 AMQP 1.0 was a plugin that translated every message into an AMQP 0-9-1 m
 **Publishing**
 - Always publish through a named exchange, never through the default exchange, even when there is one queue today.
 - Enable publisher confirms and use them asynchronously with a bounded in-flight window and a republish-on-nack path.
-- Always set `mandatory=true` and log returns, and configure an `alternate-exchange`. Confirms cannot detect unroutable messages.
+- Set `mandatory=true` and log returns, or configure an `alternate-exchange` and alert on its queue. Confirms cannot detect unroutable messages.
 - Register a `connection.blocked` listener and log it loudly; otherwise a broker alarm becomes an unexplained thread stall in your service.
 - Never use `tx.select` for durability. It buys nothing over confirms and costs roughly 250x the throughput.
 
@@ -1403,7 +1419,7 @@ In 3.13 AMQP 1.0 was a plugin that translated every message into an AMQP 0-9-1 m
 - Always call `basic.qos`. Size it from `(RTT + processing time) / processing time`, not from a default.
 - Manual ack, after the work is done and committed. Auto-ack is at-most-once and should be a deliberate choice.
 - Make every consumer idempotent, keyed on a business id or message id recorded in the same transaction as the side effect.
-- Distinguish transient from permanent failures. `requeue=true` only for genuinely retryable errors; permanent failures go straight to the DLX.
+- Distinguish transient from permanent failures. `basic.reject` with `requeue=true` only for retryable errors, so that the delivery limit counts them; permanent failures go straight to the DLX.
 - Keep handlers well inside `consumer_timeout`. If you cannot, move the work off the delivery thread rather than raising the timeout.
 
 **Topology**
@@ -1474,8 +1490,9 @@ Each defect produced a different loss mode. (a) produced sporadic `UNEXPECTED_FR
 **The fix.**
 
 ```java
-// FIXED - a channel per thread, persistent messages, async confirms, mandatory,
-// and an alternate exchange so an unbound routing key is visible instead of silent.
+// FIXED - a channel per thread, persistent messages, async confirms, and mandatory.
+// The alternate exchange of the topology below catches an unbound routing key;
+// mandatory reports a message that even that exchange cannot route.
 private final ThreadLocal<Channel> channels = ThreadLocal.withInitial(this::newConfirmChannel);
 
 private Channel newConfirmChannel() {
@@ -1483,7 +1500,7 @@ private Channel newConfirmChannel() {
     ch.confirmSelect();
     ch.addConfirmListener(this::onAck, this::onNack);
     ch.addReturnListener((code, text, ex, key, props, body) ->
-        alerts.unroutable(ex, key, text));             // fires loudly on order.created.apac
+        alerts.unroutable(ex, key, text));
     return ch;
 }
 
@@ -1513,13 +1530,15 @@ rabbitmqadmin --vhost "/" queues declare --name "orders.unrouted.q" --type "clas
   --arguments '{"x-max-length":100000,"x-overflow":"drop-head"}'
 rabbitmqadmin --vhost "/" bindings declare --source "orders.unrouted" \
   --destination-type "queue" --destination "orders.unrouted.q" --routing-key ""
+rabbitmqctl set_policy orders-ae "^orders$" \
+  '{"alternate-exchange":"orders.unrouted"}' --apply-to exchanges
 
 # 3. Consumers first, then publishers, then delete the old queues at zero depth.
 # 4. Remove the dead 3.13-era policy that had been lying to everyone.
 rabbitmqctl clear_policy ha-all
 ```
 
-Consumer changes: `basicQos(50)` sized from a 25 ms average handler on a sub-millisecond link, manual ack after the database commit, and the bare catch replaced with a transient/permanent split so only genuinely retryable failures requeue — backed by `x-delivery-limit: 5` so a mis-classification cannot loop.
+Consumer changes: `basicQos(50)` sized from a 25 ms average handler on a sub-millisecond link, manual ack after the database commit, and the bare catch replaced with a transient/permanent split so only retryable failures requeue, with `basic.reject`, so that `x-delivery-limit: 5` counts them and a mis-classification cannot loop.
 
 **Outcome.**
 
@@ -1532,4 +1551,4 @@ Consumer changes: `basicQos(50)` sized from a 25 ms average handler on a sub-mil
 | `UNEXPECTED_FRAME` drops | Several per day | 0 |
 | Consumer utilisation | 2 of 12 pods doing all the work | Even across 12 pods |
 
-**What made this a case study rather than a bug report** is that the most damaging finding produced no error anywhere. Unroutable messages were acked. The `ha-all` policy was accepted. Both looked like success. The two habits that would have caught either one cost nothing to adopt: publish with `mandatory=true` and an alternate exchange from day one, and after every major upgrade verify behaviour with `list_queues name type` rather than trusting that a configuration which is still accepted is still doing something.
+**What made this a case study rather than a bug report** is that the most damaging finding produced no error anywhere. Unroutable messages were acked. The `ha-all` policy was accepted. Both looked like success. The two habits that would have caught either one cost nothing to adopt: publish with `mandatory=true` or through an exchange with an alternate exchange from day one, and after every major upgrade verify behaviour with `list_queues name type` rather than trusting that a configuration which is still accepted is still doing something.

@@ -22,7 +22,7 @@ Understanding UDP is essential for designing low-latency systems (gaming, VoIP, 
 
 ## 3. Core Principles
 
-- **UDP datagrams**: Fixed-size, self-contained. No state between datagrams. Drop on error, never retransmit.
+- **UDP datagrams**: Variable-size (the Length field says how long), self-contained. No state between datagrams. Drop on error, never retransmit.
 - **Checksum**: UDP has a 16-bit checksum (optional in IPv4, mandatory in IPv6). Detects corruption but does not prevent it.
 - **Multiplexing**: Port numbers distinguish services. Source port is ephemeral (client); destination port is well-known (server).
 - **QUIC connection**: Identified by a Connection ID (not IP:port) — a variable-length value of 0 to 20 bytes chosen by the endpoint that has to route on it — enabling connection migration when the client's IP changes.
@@ -158,7 +158,7 @@ RTT count is a protocol property; RTT duration is a physics property. Interviews
   TLS 1.2  -> QUIC 0-RTT  : 180 - 0  = 180 ms saved   (all of it)
 ```
 
-Scale that to a page pulling from 4 separate origins and the fresh-connection saving is 4 × 120 ms = 480 ms of dead air removed before rendering starts. Note also that 0-RTT is not free of tradeoffs: the first flight is replayable by an attacker, so 0-RTT data must be restricted to idempotent requests — which is why browsers send `GET` but never `POST` in a 0-RTT flight.
+A page that pulls from 4 separate origins at the same time still saves 120 ms, because the four handshakes overlap. Only origins that are found one after another add up: 4 × 120 ms = 480 ms. Note also that 0-RTT is not free of tradeoffs: the first flight is replayable by an attacker, so 0-RTT data must be restricted to idempotent requests — which is why browsers send `GET` but never `POST` in a 0-RTT flight.
 
 ### QUIC Head-of-Line Blocking vs TCP
 
@@ -198,6 +198,8 @@ flowchart TD
 ```
 
 TCP's strict in-order delivery means one lost segment on Stream 1 freezes bytes already received for Streams 2 and 3 in the kernel buffer (purple), never reaching the app; QUIC's independent per-stream sequencing means only Stream 1 waits on retransmission while Streams 2 and 3 (green) are delivered immediately.
+
+<!-- clip one-lost-packet-stops-every-answer -->
 
 ### QUIC Connection Migration
 
@@ -384,7 +386,7 @@ For wire-level checks, set `SSLKEYLOGFILE` on the client and give the key log to
 | Protocol | Overhead | Reliability | Latency | Use Case |
 |----------|---------|-------------|---------|----------|
 | UDP | 8 bytes | None | Lowest | DNS, NTP, gaming, streaming |
-| TCP | 20+ bytes | Full | RTT per message | HTTP, databases, file transfer |
+| TCP | 20+ bytes | Full | 1 RTT to connect; a lost segment stalls all later bytes | HTTP, databases, file transfer |
 | QUIC | ~20 bytes + overhead | Per-stream | 0-1 RTT | HTTP/3, WebTransport |
 | DTLS/UDP | ~13 bytes | Encryption only | Low | VoIP with security |
 
@@ -452,7 +454,7 @@ The two questions that actually decide the protocol are loss tolerance and wheth
 
 **Running a QUIC server without UDP GSO and GRO**: A server that sends one 1,200-byte datagram per `sendmsg()` pays one syscall, one stack walk, and one encryption per packet. In Cloudflare's test that meant 904,539 `sendmsg()` calls for 1 GB, against 18,824 with GSO. Check that the QUIC library enables `UDP_SEGMENT` and `UDP_GRO`, that the kernel is 5.0 or later, and that the container or VM network path does not disable them, before concluding HTTP/3 is slower than HTTP/2.
 
-**UDP socket reuse without SO_REUSEPORT**: Multiple threads cannot read from the same UDP socket without external locking. Use SO_REUSEPORT to create per-thread sockets all bound to the same port. Kernel distributes packets using a 4-tuple hash.
+**One UDP socket shared by many threads**: Each `recvfrom()` call is thread-safe and returns one whole datagram, but all threads compete for one receive queue, so adding threads stops helping at high packet rates. Use SO_REUSEPORT to create per-thread sockets all bound to the same port. Kernel distributes packets using a 4-tuple hash.
 
 ---
 
@@ -552,7 +554,7 @@ Game engines need to send high-frequency position updates (60–120 per second) 
 **Q: What is SO_REUSEPORT and why is it needed for high-throughput UDP servers?**
 **Short:** SO_REUSEPORT lets multiple threads each bind the same UDP port so the kernel spreads packets across them.
 
-SO_REUSEPORT lets multiple threads each bind their own socket to the same UDP port, with the kernel hashing packets across them by 4-tuple. Without it, a single UDP socket can only be read by one thread at a time, so multi-threaded receivers need external locking around `recvfrom()`, creating a serialization bottleneck at high packet rates. Each thread gets its own receive queue and can process packets independently, scaling UDP receive throughput roughly linearly with thread count on multi-core hosts. Use SO_REUSEPORT for any UDP server expected to handle more than a few hundred thousand packets per second.
+SO_REUSEPORT lets multiple threads each bind their own socket to the same UDP port, with the kernel hashing packets across them by 4-tuple. Without it, all threads call `recvfrom()` on one shared socket. That is safe without a lock in the application, and each call returns one whole datagram, but the threads compete for one receive queue, which is the bottleneck at high packet rates. With SO_REUSEPORT, each thread gets its own receive queue and can process packets independently, scaling UDP receive throughput roughly linearly with thread count on multi-core hosts. Use SO_REUSEPORT for any UDP server expected to handle more than a few hundred thousand packets per second.
 
 **Q: Why does UDP multicast-based service discovery often fail silently in cloud environments?**
 **Short:** Cloud networks often silently drop multicast traffic, so multicast-based service discovery fails without any error.
@@ -612,17 +614,19 @@ flowchart LR
     noretx --> rate1(["60 updates/s"])
     dedupe --> rate2(["99.997% delivered"])
     noretx -.-> batch("batch ACK<br/>8 seq# per bitfield")
-    dedupe -.-> batch
-    batch --> ackrate(["ACK rate<br/>60/s to ~15/s"])
+    dedupe -.-> acknow(["ACK at once"])
+    batch --> ackrate(["ACK rate<br/>60/s to 7.5/s"])
 
     class dg io
     class flag,batch mathOp
     class noretx,rate1 req
-    class retx,dedupe frozen
+    class retx,dedupe,acknow frozen
     class rate2 train
     class ackrate base
 ```
 
-The reliability flag is the routing decision: state updates take the no-retransmit hot path (green) since a stale position is worthless, while critical events take the retry-until-ack path (red) since losing a damage or respawn event breaks game consistency; batching acks into one 8-slot bitfield then cuts the ack rate 4x (60/s to about 15/s) without touching either path's semantics.
+The reliability flag is the routing decision: state updates take the no-retransmit path (cyan) since a stale position is worthless, while critical events take the retry-until-ack path (purple) since losing a damage or respawn event breaks game consistency; batching the acks of the state updates into one 8-slot bitfield then cuts that ack rate 8x (60/s to 7.5/s). A critical event is acked at once, because 8 packets take 133 ms and its retry timer is 50 ms.
+
+<!-- clip lost-position-is-skipped-lost-hit-is-resent -->
 
 After deploying this hybrid approach: critical events delivered 99.997% of the time, state update loss of 2% remained unchanged but was acceptable, and player-perceived jitter was eliminated compared to TCP. This is the approach used by every major game engine (Valve's Source engine, Epic's NetDriver, Unity Netcode).

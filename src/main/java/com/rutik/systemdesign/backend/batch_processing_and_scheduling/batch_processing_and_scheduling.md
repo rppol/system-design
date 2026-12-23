@@ -175,6 +175,8 @@ every time.
 ```
 *The schedule fires after the interval closes plus the allowed lateness. The wall-clock start time varies from run to run, and an interval-keyed job ignores it, which is why the retry and the backfill produce identical output.*
 
+<!-- clip window-that-follows-the-clock -->
+
 ### 5.3 Lifecycle of one run
 
 ```mermaid
@@ -387,6 +389,8 @@ public final class UsageRollupJob {
 
 Three details carry the correctness:
 
+<!-- clip bookmark-saved-with-the-chunk -->
+
 1. **Chunk output and checkpoint commit together.** If the process dies after a chunk, both the chunk's rows and the new `lastId` are either committed or not. A resumed attempt continues from `lastId` with no double-count. Splitting them into two transactions is the classic double-count bug. The `checkpoint` call also extends `lease_until`, so a job that keeps committing chunks keeps its lease; a job that stalls loses it.
 2. **A fresh start clears the interval.** The `DELETE` runs only when no checkpoint exists, so a full rerun (or a backfill) starts from an empty staging partition.
 3. **Publication is one transaction.** `publishAndSucceed` replaces the live partition from staging (`DELETE` the interval from `usage_daily`, `INSERT ... SELECT` from staging) and marks the ledger `SUCCEEDED` with `AND attempt = :token`. Readers see the old day or the new day, never a half-written one.
@@ -518,7 +522,7 @@ Export per job:
 
 | Metric | Type | Alert |
 |---|---|---|
-| `job_last_success_interval_end_seconds` | gauge (Unix time of the newest succeeded interval's end) | freshness: `time() - metric > 26 * 3600` for a daily job |
+| `job_last_success_interval_end_seconds` | gauge (Unix time of the newest succeeded interval's end) | freshness: `time() - metric > 28 * 3600` for a daily job (24 h period + 2 h lateness + run time + slack) |
 | `job_run_duration_seconds` | histogram | p95 above 2x the 30-day median |
 | `job_rows_out` | gauge per interval | change of more than 50% from the trailing 7-day median |
 | `job_runs_total{status}` | counter | any `DEAD` |
@@ -527,11 +531,11 @@ Export per job:
 ```yaml
 # Prometheus alerting rule: a daily job whose newest finished interval is too old.
 - alert: BatchJobStale
-  expr: time() - job_last_success_interval_end_seconds{job_name="usage_rollup"} > 26 * 3600
+  expr: time() - job_last_success_interval_end_seconds{job_name="usage_rollup"} > 28 * 3600
   for: 15m
   labels: { severity: page }
   annotations:
-    summary: "usage_rollup has not completed an interval in over 26 hours"
+    summary: "usage_rollup: the newest finished interval ended over 28 hours ago"
 ```
 
 The freshness rule fires whether the job failed, hung, was never scheduled, or its CronJob was deleted, which no error-based alert can do. The row-count rule catches the job that "succeeded" on an empty input because an upstream export did not land. Wider observability practice is in [Observability and Monitoring](../observability_and_monitoring/observability_and_monitoring.md).
@@ -591,7 +595,7 @@ Temporal Schedules default to the `Skip` overlap policy and a one-year catchup w
 
 | Cadence | Freshness | Runs per day | Overhead per run | Late-data exposure |
 |---|---|---|---|---|
-| Daily | up to ~26 h | 1 | amortised | small (one closing) |
+| Daily | up to ~27 h | 1 | amortised | small (one closing) |
 | Hourly | up to ~2 h | 24 | 24x startup cost | 24 closings to manage |
 | Every 5 min | minutes | 288 | startup dominates | constant; consider streaming |
 | Streaming | seconds | continuous | always-on cluster | handled by watermarks |
@@ -766,7 +770,7 @@ GitHub documents that scheduled workflows can be delayed during high load, that 
 **Q: How do you detect a batch job that has silently stopped running?**
 **Short:** Alert on freshness: the age of the newest successfully completed interval, which fires whether the job failed, hung or never started.
 
-Error alerts fire only when the job runs and fails. A deleted CronJob, a paused schedule, a broken trigger or a hung worker produce no error at all. Export the end time of the newest succeeded interval as a gauge and alert when `now` minus that value exceeds the period plus slack (26 hours for a daily job). Add a row-count anomaly alert to catch the job that succeeds on empty input because its upstream never arrived.
+Error alerts fire only when the job runs and fails. A deleted CronJob, a paused schedule, a broken trigger or a hung worker produce no error at all. Export the end time of the newest succeeded interval as a gauge and alert when `now` minus that value exceeds the period plus the allowed lateness, the run time and slack (28 hours for a daily job that starts at 02:00 and finishes before 03:00). Add a row-count anomaly alert to catch the job that succeeds on empty input because its upstream never arrived.
 
 **Q: What is the difference between ETL and ELT, and what does a backend team own in each?**
 **Short:** ETL transforms before loading; ELT loads raw data and transforms in the warehouse; the backend team owns a clean, stable, replayable extract either way.
@@ -813,9 +817,9 @@ Batch is cheapest when staleness of hours is acceptable and bulk work is efficie
 1. Replica A took the lock at 02:00 and started rolling up.
 2. At 02:15 the lock expired while A was still running. Replica B took it and started the same work.
 3. Both appended into `usage_daily` with `INSERT`, each covering `now() - 1 day`, slightly different windows.
-4. A also crashed at 02:19 during a deploy; Kubernetes restarted it, and the scheduler did not rerun the missed job, so part of A's window was written and part was not.
+4. A finished at 02:21 and B at 02:36. Both transactions committed, and no unique key on `(day, account_id)` stopped the second one.
 
-The next morning, `usage_daily` for the 29th had 1.8x the true units for most accounts. The monthly invoice run used it 36 hours later. About 6,300 of 11,000 accounts were overbilled by an average of 34%, and the company issued credit notes and spent two weeks on refunds and support.
+The next morning, `usage_daily` for the 29th had about twice the true units for most accounts. The monthly invoice run used it 36 hours later. About 6,300 of 11,000 accounts were overbilled by an average of 3% (one doubled day in a month of 30), and the company issued credit notes and spent two weeks on refunds and support.
 
 **The broken code.**
 
@@ -860,7 +864,7 @@ public void work() throws SQLException {
 
 **Monitoring added.**
 
-- `BatchJobStale`: newest succeeded rollup interval older than 26 hours pages the owning team.
+- `BatchJobStale`: newest succeeded rollup interval older than 28 hours pages the owning team.
 - Row and unit anomaly: total units for a day more than 40% above the trailing 7-day median blocks invoicing and alerts.
 - `job_runs_total{status="DEAD"}` above zero alerts.
 
@@ -872,6 +876,6 @@ public void work() throws SQLException {
 | Rollup runtime for 40 M events | 21 min, single pass on the primary | 17 min, 4,000 chunks on a replica |
 | Primary database CPU at 02:00 | +35% spike | under +5% |
 | Time to rerun a day after a bug fix | ad hoc SQL, 1 day of review | one ledger update, 17 min |
-| Time to detect a stopped job | 36 h (via customer complaints) | 26 h worst case by alert, usually minutes via `DEAD` |
+| Time to detect a stopped job | 36 h (via customer complaints) | about 2 h after the missed run by alert, usually minutes via `DEAD` |
 
-**The lesson.** The lock was not the bug; the design assumed exactly-once execution, and the lock was the only thing standing between that assumption and reality. Once the run was keyed by its interval, its output replaced rather than appended, and its commits were fenced, duplicates and crashes stopped mattering. The freshness alert made the remaining failure mode, the job that silently does not run, visible within a day.
+**The lesson.** The lock was not the bug; the design assumed exactly-once execution, and the lock was the only thing standing between that assumption and reality. Once the run was keyed by its interval, its output replaced rather than appended, and its commits were fenced, duplicates and crashes stopped mattering. The freshness alert made the remaining failure mode, the job that silently does not run, visible within hours.

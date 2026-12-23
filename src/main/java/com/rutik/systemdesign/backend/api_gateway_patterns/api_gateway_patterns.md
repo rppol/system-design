@@ -543,6 +543,8 @@ The latency row is the line the decision actually turns on. Treat the hop as a t
     net win                                              240ms
 ```
 
+<!-- clip four-calls-or-one-page-call -->
+
 That is the rule the latency bullet in Section 9 is really stating: a gateway that only *proxies* is pure tax, and a gateway that *aggregates* pays for itself several times over. Route-by-route, not gateway-wide, is the level at which this should be decided.
 
 ### Gateway Products Comparison
@@ -821,7 +823,7 @@ Configure a `CircuitBreaker` filter with a `fallbackUri` for every route. The fa
 
 **Solution: Spring Cloud Gateway**
 
-Phase 1: Deploy Spring Cloud Gateway behind existing AWS ALB. Mirror 10% of traffic to the gateway while Nginx handles the rest. Validate routing behavior.
+Phase 1: Deploy Spring Cloud Gateway behind existing AWS ALB. Mirror 10% of traffic to the gateway while Nginx still serves every request. Validate routing behavior.
 
 Phase 2: Implement global JWT authentication filter. Strip auth code from 20 services over 6 weeks. All auth now centralized.
 

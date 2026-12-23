@@ -21,9 +21,9 @@ last or not at all.
 The second insight is the one teams learn expensively: **a migration that does not make the
 organisation faster has failed even if the architecture diagram is correct.** The monolith's
 symptoms are 3-hour deploys, 25 engineers colliding, and scaling checkout to scale search. If after
-14 services the deploy is 20 minutes but a checkout change now touches four repositories and needs
-a coordinated release, the distributed monolith has been built. Measure deployment frequency and
-lead time from day zero, because those are the numbers the migration is actually for.
+6 services the deploy is 20 minutes but a checkout change now touches four repositories and needs a
+coordinated release, the distributed monolith has been built. Measure deployment frequency and lead
+time from day zero, because those are the numbers the migration is actually for.
 
 > **See also:** [Modular Monolith & Service Boundaries](../../modular_monolith_and_service_boundaries/modular_monolith_and_service_boundaries.md) for the modular-monolith alternative and for hardening boundaries before (or instead of) extracting services.
 
@@ -61,7 +61,7 @@ one of these, it should not happen.
 | # | Constraint | Value |
 |---|---|---|
 | N1 | Downtime budget for the entire migration | **Zero.** Every cutover is traffic-shifted, never a maintenance window |
-| N2 | Rollback time for any single step | < 60 seconds, no deployment |
+| N2 | Rollback time for any step before `Primary` | < 60 seconds, no deployment (after it, see the runbook in §8) |
 | N3 | p99 latency regression tolerance on any migrated endpoint | +20 ms, hard gate on cutover |
 | N4 | Data consistency during dual-run | Zero mismatches for 7 consecutive days before cutover |
 | N5 | Team capacity | 25 engineers, of whom ~6 can be on migration at any time without stopping the roadmap |
@@ -69,8 +69,7 @@ one of these, it should not happen.
 ### The three questions to ask before agreeing to any of this
 
 1. **"What is slow today, and is it the architecture?"** A 3-hour deploy is often a 3-hour test
-   suite. Splitting the codebase does not make a slow test suite fast; it makes it fourteen slow
-   test suites. Fix the pipeline first — it is cheaper and it is a prerequisite anyway.
+   suite. Splitting the codebase does not make a slow test suite fast; it makes it six slow test suites. Fix the pipeline first — it is cheaper and it is a prerequisite anyway.
 2. **"Do the team boundaries match the proposed service boundaries?"** Conway's law is not advice,
    it is an observation. Services that cut across team boundaries produce cross-team coordination
    on every change, which is precisely the problem being solved.
@@ -243,11 +242,11 @@ flowchart TD
     class search4,searchN,inv4,invN,prodN,ordN,payN,usrN train
 ```
 
-Each phase is independently rollbackable through the gateway's traffic weighting: Phase 2's search
-cutover runs both endpoints in parallel for 2 weeks while shifting weight 10% -> 50% -> 100%, and
-Phase 4's inventory cutover layers in Debezium CDC to replicate monolith writes throughout that
-parallel run, with cutover simply stopping CDC once the monolith starts delegating reads to the new
-service.
+Until its writes move, each phase is independently rollbackable through the gateway's traffic
+weighting: Phase 2's search cutover runs both endpoints in parallel for 2 weeks while shifting
+weight 10% -> 50% -> 100%, and Phase 4's inventory cutover layers in Debezium CDC to replicate
+monolith writes throughout that parallel run, with cutover moving all writes to the new service in
+one step and then stopping CDC.
 
 ### The five states every slice passes through
 
@@ -271,7 +270,7 @@ stateDiagram-v2
     Canary --> Primary: errors, p99<br/>in gate
     Canary --> Shadowed: rollback,<br/>flag to 0%
     Primary --> Reclaimed: 30 days<br/>stable
-    Primary --> Canary: rollback<br/>possible
+    Primary --> Canary: rollback by<br/>reverse CDC
     Reclaimed --> [*]
 
     class Routed base
@@ -344,14 +343,15 @@ What actually happens in production:
 1. **Latency collapses.** A 5-item order used to be one in-process transaction at ~180 ms. It is now
    `5 x 40 + 35 + 30 = 265 ms` of network on top of the database work, and measured p99 checkout
    went from **180 ms to 1.4 s** because each of those hops has its own tail.
-2. **The transaction is a lie.** `@Transactional` holds a database connection open across three
-   network calls. Under load the HikariCP pool exhausts — 20 connections divided by a 265 ms hold
+2. **The transaction is a lie.** `@Transactional` holds a database connection open across seven network calls. Under load the HikariCP pool exhausts — 20 connections divided by a 265 ms hold
    time is a hard ceiling of ~75 orders/second — and a timeout on `pricingClient` rolls back the
    order row while inventory has already been reserved. There is now inventory reserved for an order
    that does not exist.
 3. **Nothing is independently deployable.** Both services read tables the other writes, so a column
    change requires a coordinated release. The deploy is still 3 hours; it is now 3 hours across two
    repositories.
+
+<!-- clip rollback-stops-at-the-network -->
 
 The fix has three parts and all three are required. Removing any one leaves the distributed monolith
 intact.
@@ -512,7 +512,8 @@ The monolith's shared PostgreSQL database cannot be split all at once. The patte
 1. New service is deployed with its own database
 2. Debezium CDC connector reads the monolith DB's WAL for the relevant tables
 3. CDC events flow to Kafka, a consumer populates the new service's DB
-4. New service is in "shadow mode" (receives writes via monolith delegation) while CDC syncs reads
+4. New service is in "shadow mode": all writes still go to the monolith, CDC copies them, and the
+   reads of the new service are compared but not used
 5. After 4+ weeks of consistency validation, the new service takes primary ownership
 6. CDC sync stopped, monolith table deprecated
 
@@ -527,9 +528,10 @@ stateDiagram-v2
     DEPRECATED --> [*]
 ```
 
-Data ownership never splits across two writers — every extracted service walks this exact lifecycle,
-and `VALIDATING` only advances to `PRIMARY_OWNER` once the consistency validator shows zero
-mismatches for 7 consecutive days.
+Data ownership never splits across two writers — every extracted service walks this exact lifecycle.
+The percentage ramp in §4.9 therefore moves reads only. All writes move in one step at
+`PRIMARY_OWNER`. `VALIDATING` only advances to `PRIMARY_OWNER` once the consistency validator shows
+zero mismatches for 7 consecutive days.
 
 ```json
 // Debezium connector: read inventory table from monolith DB → Kafka
@@ -642,15 +644,15 @@ monolith's event/API schema to the new service's domain model.
 public class LegacyInventoryAdapter {
 
     InventoryItem fromLegacy(JsonNode legacy) {
+        int onHand = legacy.get("inv_qty_on_hand").asInt();
         return new InventoryItem(
             new Sku(legacy.get("prod_cat_code").asText()),          // prod_cat_code -> Sku
-            Quantity.onHand(legacy.get("inv_qty_on_hand").asInt()), // int -> value object
+            Quantity.onHand(Math.max(onHand, 0)),                   // int -> value object
             Quantity.reserved(legacy.get("inv_qty_rsvd").asInt()),
             // Legacy encodes "unlimited" as -1. The new model has no such concept;
             // translating it HERE is what stops -1 leaking into every downstream service.
-            legacy.get("inv_qty_on_hand").asInt() == -1
-                ? StockPolicy.UNLIMITED : StockPolicy.TRACKED,
-            legacy.get("legacy_id").asText()                        // kept for reconciliation only
+            onHand == -1 ? StockPolicy.UNLIMITED : StockPolicy.TRACKED,
+            legacy.get("id").asText()                               // the consumer deletes by this id
         );
     }
 }
@@ -716,6 +718,7 @@ public class InventoryRoutingConfig {
         return builder.routes()
             .route("inventory-new-service", r -> r
                 .path("/api/inventory/**")
+                .and().method(HttpMethod.GET)       // writes stay on the monolith during the ramp
                 .and().predicate(exchange -> {
                     // Route to new service only when flag is enabled
                     String userId = exchange.getRequest().getHeaders().getFirst("X-User-ID");
@@ -730,13 +733,14 @@ public class InventoryRoutingConfig {
             .build();
     }
 }
-// Rollback: flip "inventory-service-migration" flag to 0%
-// Cutover: increment flag from 1% → 10% → 50% → 100% over 2 weeks
+// Rollback before the writes move: flip "inventory-service-migration" flag to 0%
+// Cutover: increment flag from 1% to 10% to 50% to 100% of reads over 2 weeks,
+// then move all writes in one step: remove the method(GET) predicate
 ```
 
-Each migration step uses a feature flag rather than hardcoded routing. This allows instant rollback
-without a deployment (flip flag, 100% traffic back to monolith), gradual rollout by percentage, and
-user-specific rollout so internal users dogfood first.
+Each migration step uses a feature flag rather than hardcoded routing. Until the writes move, this
+allows instant rollback without a deployment (flip flag, 100% of reads back to monolith), gradual
+rollout by percentage, and user-specific rollout so internal users dogfood first.
 
 **Make the flag sticky per user.** Keying on `userId` rather than sampling per request is what stops
 a single user's session bouncing between two backends mid-checkout, which produces bug reports that
@@ -774,7 +778,7 @@ is a distributed monolith.
 
 | Decision | Chosen | Rejected | Why |
 |---|---|---|---|
-| Migration shape | Strangler fig, one slice at a time | Big-bang rewrite | Rollback per slice costs a flag flip; rollback of a rewrite costs the project |
+| Migration shape | Strangler fig, one slice at a time | Big-bang rewrite | Until `Primary`, rollback per slice costs a flag flip; rollback of a rewrite costs the project |
 | Control plane | API gateway, introduced first | Client-side routing; DNS switching | Gateway routing is instantaneous and reversible; DNS TTLs are not, and clients cannot be redeployed |
 | Data sync | Debezium CDC from the WAL | Polling the monolith's API | CDC is near-real-time and misses nothing between polls; the cost is a replication slot to operate |
 | Schema change | Expand-contract, always separated by a soak | In-place `ALTER` | Additive changes keep both sides live and preserve rollback |
@@ -886,7 +890,7 @@ not continued.
 
 **The shared database that made everything slower.** The first two extractions shipped in six weeks
 and both kept reading the monolith's tables, because separating the schema "could come later". A
-5-item checkout went from one in-process transaction to six network hops, and **p99 checkout moved
+5-item checkout went from one in-process transaction to seven network calls, and **p99 checkout moved
 from 180 ms to 1.4 s**, a 7.8x regression on the most valuable endpoint in the business. Worse,
 the `@Transactional` boundary now held a HikariCP connection open across those hops, capping
 throughput at roughly 75 orders/second against a Black Friday plan of 400. It took **nine weeks** to
@@ -929,9 +933,9 @@ separately, before the canary, and treat the canary as a correctness check only.
 
 ### The cost delta nobody budgets for
 
-The single most useful number in a migration proposal, and the one most often missing. Infrastructure
-cost goes **up**, usually 20-40%, and the migration is worth it anyway — but only if that is said
-out loud in advance rather than discovered in the third month.
+The single most useful number in a migration proposal, and the one most often missing.
+Infrastructure cost goes **up**, by 81% in the table below, and the migration is worth it anyway —
+but only if that is said out loud in advance rather than discovered in the third month.
 
 ```
 BEFORE — monolith
@@ -1027,7 +1031,7 @@ its backend until it is closed, so plan for a drain window sized to your connect
 **Q: What do you do if the new service has a bug after 50% traffic cutover?**
 **Short:** Flip the flag to 0% first, confirm the monolith absorbed the traffic, diagnose from traces, then restart the ladder at 1%.
 
-Flip the feature flag to 0% first, before diagnosing. This routes all traffic back to the monolith
+Flip the feature flag to 0% first, before diagnosing. This routes all reads back to the monolith
 within seconds with no deployment, and the diagnosis stops being urgent the moment users are off the
 broken path — the instinct to investigate while the incident is live is the most expensive habit in
 a migration. Then confirm the monolith actually absorbed it: its request rate should return to the
@@ -1035,8 +1039,9 @@ pre-canary baseline within a scrape interval, and if it does not, the monolith h
 the reduced load and needs a moment to scale back. Diagnose from the traces you already captured
 rather than by reproducing. When you re-enable, restart the ladder at 1% rather than resuming at
 50%, because the bug you fixed is evidence that your gate did not catch it and the gate has not
-changed. This whole answer only holds while the monolith is still warm and its data still current —
-after the `Reclaimed` phase the rollback is a reverse-CDC operation, not a flag flip.
+changed. This whole answer only holds while the monolith is still warm and its data still current.
+From the `Primary` phase on, the new service takes the writes, so the rollback is a reverse-CDC
+operation and not a flag flip.
 
 **Q: How long do you run the CDC sync in parallel?**
 **Short:** Run it at least 4 weeks, gated on zero persistent mismatches for 7 consecutive days from a hot-key-weighted validator.
@@ -1125,7 +1130,7 @@ The remaining 6% is usually not hard, it is just nobody's job.
 **Short:** Do not migrate when the pain is a slow pipeline, mismatched team boundaries, or missing observability, since a modular monolith is often cheaper.
 
 When the pain is not architectural. A 3-hour deploy is very often a 3-hour test suite, and splitting
-the codebase turns one slow suite into fourteen slow suites while adding network latency, partial
+the codebase turns one slow suite into six slow suites while adding network latency, partial
 failure and eventual consistency. Check the cheaper options first: fix the pipeline, and consider a
 modular monolith with enforced internal boundaries — Shopify's answer, and one that solves the
 coupling problem without the network. Also do not migrate if the team boundaries do not match the

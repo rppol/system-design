@@ -66,8 +66,8 @@ noise, and you almost never checked.
 **Key insight.** **The A/A test is the entire discipline in one move.** Take one commit.
 Build it twice. Run the benchmark against both builds as if they were different versions.
 Whatever difference comes out is, by construction, pure noise — the two things you compared
-are identical. That number is your **noise floor**, and it is the smallest effect your
-harness is entitled to talk about. If your A/A spread is 6%, a 5% "improvement" is
+are identical. That number is your **noise floor**, and it is the smallest effect that
+one pair of runs can show. If your A/A spread is 6%, a 5% "improvement" from one pair is
 indistinguishable from running the same code twice, and the honest report is *"below our
 detection threshold"*, not *"5% faster"*.
 
@@ -233,8 +233,10 @@ xychart-beta
 *Twelve A/A comparisons on a shared CI runner: identical code both sides, so every bar is
 noise. The flat line is the 5% regression the team wanted the gate to catch. Three of the
 twelve noise bars (5.9, -6.1 and 6.4) are larger than 5% in magnitude, and several more come
-within a point of it. This harness cannot detect a 5% regression, and a 5% gate built on it
-will fire on about one clean commit in four.*
+within a point of it. One pair of runs on this harness cannot show a 5% regression, and a 5%
+gate built on one pair will fire on about one clean commit in four.*
+
+<!-- clip same-code-against-itself -->
 
 ### 5.3 Where the mean, median and p99 land on real latency
 
@@ -294,7 +296,9 @@ flowchart TD
     class Ok good
 ```
 
-*Six gates, and the first one kills most benchmarks people bring to a design review.*
+*Six gates, and the first one kills most benchmarks people bring to a design review. Gate 2
+is for one pair of runs. With many pairs, compare the confidence interval of the median
+delta (6.2) with zero instead.*
 
 ---
 
@@ -311,7 +315,7 @@ git worktree add /tmp/side-b HEAD
 (cd /tmp/side-a && ./build.sh) && (cd /tmp/side-b && ./build.sh)
 
 # Run the harness against both as if they differed, interleaved, 100 pairs.
-# Fewer than ~40 and the 2.5/97.5 indices below degenerate to min and max.
+# With 40 pairs or fewer, the 97.5 index below is the maximum.
 for i in $(seq 1 100); do
   ./bench.sh /tmp/side-a >> a.jsonl
   ./bench.sh /tmp/side-b >> b.jsonl
@@ -331,17 +335,17 @@ a, b = medians(sys.argv[1]), medians(sys.argv[2])
 deltas = [100.0 * (y - x) / x for x, y in zip(a, b)]
 
 deltas.sort()
-# Nearest-rank percentiles. With n < 40 these indices collapse to deltas[0] and
-# deltas[-1] -- min and max wearing a "95%" label, which is how a noise floor gets
-# reported as twice its real width. Assert rather than trust the caller.
-assert len(deltas) >= 40, f"need >= 40 pairs for a 95% spread, got {len(deltas)}"
+# Nearest-rank percentiles. With n <= 40 the upper index is deltas[-1], and with n < 40
+# the lower one is deltas[0] -- min and max wearing a "95%" label, which is how a noise
+# floor gets reported as twice its real width. Assert rather than trust the caller.
+assert len(deltas) > 40, f"need more than 40 pairs for a 95% spread, got {len(deltas)}"
 lo = deltas[int(0.025 * len(deltas))]
 hi = deltas[int(0.975 * len(deltas))]
 
 print(f"A/A deltas      n={len(deltas)}")
 print(f"  median        {statistics.median(deltas):+.2f}%")
 print(f"  95% spread    {lo:+.2f}% .. {hi:+.2f}%")
-print(f"  NOISE FLOOR   {max(abs(lo), abs(hi)):.2f}%  <-- smallest defensible effect")
+print(f"  NOISE FLOOR   {max(abs(lo), abs(hi)):.2f}%  <-- smallest effect one pair can show")
 ```
 
 Real output from three environments running the same harness and the same commit:
@@ -354,7 +358,8 @@ Real output from three environments running the same harness and the same commit
 
 Same code, same benchmark, three orders of ambition. The bare-metal box is not "faster" —
 it is *quieter*, and quiet is what buys you resolution. Note the practical consequence: on
-the shared runner, nothing smaller than an 8% change can be discussed at all.
+the shared runner, one pair of runs cannot show a change smaller than 8%. More interleaved
+pairs shrink the error of the median and lower that limit (6.4).
 
 ### 6.2 A confidence interval on the delta, without assuming a shape
 
@@ -458,11 +463,12 @@ does not halve your benchmark bill — it quarters it."
 
 | Symbol | What it is |
 |--------|------------|
-| `sigma` | Relative standard deviation of a single measurement, from your A/A run |
+| `sigma` | Relative standard deviation of a single measurement. From an A/A run of single pairs it is about the noise floor divided by 2.8 (1.96 x √2) |
 | `delta` | Minimum detectable effect, chosen by you before you look at any data |
 | `n` | Repetitions **per side**. Total cost is `2n` runs, or `2n` per bisect step |
 
-**Walk three examples.** All want to detect a 3% regression:
+**Walk three examples.** All want to detect a 3% regression. The sigmas are example values of a
+noisier benchmark than the one in 6.1, where a floor of 7.9% means a sigma of about 2.8%:
 
 ```text
   Shared CI runner,    sigma = 6.0%   ->  n = 16 * (6.0/3)^2  =  64 reps per side
@@ -543,6 +549,8 @@ effect.
                         so the alternation itself cannot alias with a
                         periodic background job.
 ```
+
+<!-- clip second-one-runs-on-a-hot-machine -->
 
 Pair the samples by position and bootstrap the *paired* differences: it removes the
 between-round variance entirely and typically cuts the needed `n` by 2–4x on a noisy
@@ -773,7 +781,7 @@ uncontended fast path and reported it as the system's behaviour.
 ## 12. Interview Questions with Answers
 
 **Q: What is an A/A test in benchmarking and why does it matter more than the A/B result?**
-**Short:** An A/A test compares identical code against itself, so the delta it reports is pure noise and defines the smallest effect the harness can detect.
+**Short:** An A/A test compares identical code against itself, so the delta it reports is pure noise and defines the smallest effect that one pair of runs can show.
 
 Build the same commit twice, run the harness against both as if they were different versions, and record the delta. Because the two sides are identical, any difference is by definition measurement noise. The 95% spread of those deltas is your noise floor. It matters more than any A/B result because it is the precondition for interpreting one: a 5% improvement measured on a harness with a 7% floor is indistinguishable from running the same code twice. In practice a first A/A run typically retires most of a team's historical performance claims — shared CI runners commonly show 5–10% floors, which is larger than most optimisations anyone ships.
 
@@ -830,7 +838,7 @@ Frequency scaling and turbo can move throughput by 20–45% depending on how lon
 **Q: Why does halving your benchmark noise cut required repetitions by four, not two?**
 **Short:** Required sample size scales with the square of the noise-to-effect ratio, so noise enters the cost quadratically.
 
-For a two-sided test at the conventional 5% level with 80% power, the sample size per group is approximately 16 times the square of sigma over delta, where sigma is the per-measurement relative standard deviation and delta is the smallest effect you want to detect. Halving sigma divides that by four. Concretely, detecting a 3% regression needs about 64 repetitions per side on a shared runner at 6% noise, 8 per side on a dedicated virtual machine at 2%, and effectively 1 on quiet bare metal at 0.6%. At 90 seconds per repetition that is 3 hours 12 minutes versus 24 minutes versus under 10. This arithmetic, not raw machine speed, is the business case for a dedicated benchmarking host.
+For a two-sided test at the conventional 5% level with 80% power, the sample size per group is approximately 16 times the square of sigma over delta, where sigma is the per-measurement relative standard deviation and delta is the smallest effect you want to detect. Halving sigma divides that by four. Concretely, detecting a 3% regression needs about 64 repetitions per side on a shared runner with a sigma of 6%, 8 per side on a dedicated virtual machine with 2%, and effectively 1 on quiet bare metal with 0.6%. At 90 seconds per repetition that is 3 hours 12 minutes versus 24 minutes versus under 10. This arithmetic, not raw machine speed, is the business case for a dedicated benchmarking host.
 
 **Q: Should you disable ASLR when benchmarking?**
 **Short:** Disable it when you want the tightest possible A/B comparison, keep it and sample many process launches when you want a result that generalises.
@@ -865,7 +873,7 @@ A micro-benchmark isolates one function in-process with no I/O and can prove alg
 **Q: A colleague reports a 4% improvement with no error bar. What do you ask?**
 **Short:** Ask for the A/A noise floor of that harness, the repetition count, and the statistic reported, in that order.
 
-Start with the noise floor, because if it exceeds 4% the conversation ends there — the result is below detection and no amount of further analysis rescues it. Next ask how many repetitions and whether the two sides were interleaved or run sequentially, since sequential blocks manufacture differences of exactly this magnitude through thermal and cache drift. Then ask which statistic: a 4% improvement in the mean with an unchanged median usually means one run had fewer tail events, not that the code got faster. Finally ask whether the result reproduces in a fresh process on a different day. Effects created by layout luck or a warm page cache evaporate on re-run, and effects created by an algorithm do not.
+Start with the noise floor, because if it exceeds 4% and the number comes from one pair of runs, the result is below detection. Next ask how many repetitions and whether the two sides were interleaved or run sequentially, since sequential blocks manufacture differences of exactly this magnitude through thermal and cache drift. Then ask which statistic: a 4% improvement in the mean with an unchanged median usually means one run had fewer tail events, not that the code got faster. Finally ask whether the result reproduces in a fresh process on a different day. Effects created by layout luck or a warm page cache evaporate on re-run, and effects created by an algorithm do not.
 
 **Q: How does hypervisor steal time affect a cloud benchmark, and how do you handle it?**
 **Short:** Steal time is CPU your virtual machine was ready to use but the hypervisor gave to another tenant, and you should assert on it rather than average it in.
@@ -931,7 +939,7 @@ The `st` column in `vmstat` reports the percentage of time the virtual CPU was r
 
 ### Validating a 12% Serialization Win That Turned Out To Be 2.8%
 
-**Context.** A payments service serialized about 40,000 messages per second. An engineer
+**Context.** Each instance of a payments service serialized about 40,000 messages per second. An engineer
 proposed replacing reflection-based serialization with generated code and produced a
 micro-benchmark showing 12% lower CPU per message. The change touched 60 call sites and
 added a build-time code-generation step, so the team wanted the number verified before
@@ -951,8 +959,8 @@ The claimed 12% cleared the floor, but only barely — and the original claim ca
 single sequential run of each side, which is exactly the setup that manufactures a
 one-sided bias. The result was not yet trustworthy.
 
-**Step 2 — Reduce the floor before re-measuring.** Rather than repeat the benchmark 117
-times per side on the noisy runner (`16 × (8.1/3)² ≈ 117` per side to resolve 3%), the team
+**Step 2 — Reduce the floor before re-measuring.** The spread of one run on the noisy
+runner is `sigma ≈ 8.1 / 2.8 ≈ 2.9%`, so a 3% effect needs `16 × (2.9/3)² ≈ 15` runs per side. The team
 moved to a dedicated instance and spent 30 minutes on environment control:
 
 ```bash
@@ -973,7 +981,7 @@ Re-running the A/A test in that environment:
 ```
 
 The floor dropped 4x for half an hour of work, and the required repetition count for a 3%
-effect fell from 117 per side to 8.
+effect fell from 15 per side to 1 (`sigma ≈ 2.0 / 2.8 ≈ 0.7%`).
 
 **Step 3 — The BROKEN measurement, and the FIXED one.**
 

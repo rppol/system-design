@@ -1,0 +1,94 @@
+# Shared cache key: how one company reads the task of another
+writer backend-03
+page backend/case_studies/design_multi_tenant_saas_backend/design_multi_tenant_saas_backend.md
+stage 3 33.5 10
+A user 0.8333,4.9 purple h=34 "Alice" "of Acme"
+B user 0.8333,22.3 orange h=34 "Bob" "of Globex"
+T cells 2,13.5 grey "_|_" side=132 tall=32 "shared cache"
+D database 3.1667,13.7 grey h=36 "database" ""
+pa file-text 3.1667,5.1 purple hidden h=30 "ENG-123" "of Acme"
+pb file-text 3.1667,22.3 orange hidden h=30 "ENG-123" "of Globex"
+c clock 1.8667,3.9 grey h=22 beside "0 s"
+k1 value 1.1,11.9 purple hidden "ENG-123"
+k2 value 1.1,11.9 orange hidden "ENG-123"
+k3 value 0.98,11.9 purple hidden "acme:ENG-123"
+k4 value 0.98,15.1 orange hidden "globex:ENG-123"
+n1 file-text 3.1667,13.7 purple hidden h=22
+n2 file-text 2,11.9 purple hidden h=22
+n3 file-text 3.1667,13.7 purple hidden h=22
+n4 file-text 3.1667,13.7 orange hidden h=22
+a0 text 0.98,9.8 ""
+b0 text 0.98,18.8 ""
+x text 2,28.3 ""
+kt text 2,30.4 hidden "box on its way: the key that is asked for"
+lg text 2,32.3 "purple: from Acme, orange: from Globex"
+
+> Two companies share one system. Each has its own task with the number ENG-123.
+quote `ENG-123` exists **twice** in the system: once for Acme, once
+show pa+pb from D
+expect 2 pa+pb
+
+> Alice opens ENG-123. The cache does not have it, so the database gives it.
+quote cache MISS -> DB query correctly scoped to Acme's tenant_id
+quote t=0     Acme's alice views task ENG-123
+example 0 the clock starts here
+show kt
+show k1 from a0
+then move k1 2,11.9
+then move k1 3.1,13.7
+then hide k1
+show n1
+then move n1 2,11.9
+then move n1 1.25,4.1
+set T[0] "ENG-123"
+paint T[0] purple
+expect 1 T purple "ENG-123"
+
+> 140 s later Bob opens his ENG-123. The cache has that key: he gets Acme's task.
+quote t=140s  Globex's bob, an unrelated company, views HIS OWN ENG-123
+quote cache HIT on key "taskSummaries::ENG-123"
+name c "140 s"
+then show k2 from b0
+then paint k2 green
+set lg "purple: from Acme, green: the cache has this key"
+then show n2 from T[0]
+then move n2 1.25,20.9
+then set x "one key for two tasks, and no error"
+expect 2 n1+n2 purple
+expect 1 k2 green
+quote Nothing throws. The query that would have scoped correctly never runs
+
+> Start again. Now the company is a part of the key.
+quote the tenant id is part of the key
+hide n1+n2+k2
+set x ""
+set T[0] ""
+paint T[0] grey
+set lg "purple: from Acme, orange: from Globex"
+name c "0 s"
+example 0 the clock starts again
+then show k3 from a0
+then move k3 2,11.9
+then move k3 3,13.7
+then hide k3
+show n3
+then move n3 2,11.9
+then move n3 1.25,4.1
+set T[0] "acme:ENG-123"
+paint T[0] purple
+
+> Bob asks for another key. It is not in the cache, so he gets his own task.
+quote key = "@tenantContext.tenantId() + ':' + #shortId"
+name c "140 s"
+then show k4 from b0
+then move k4 2,15.1
+then move k4 3,13.7
+then hide k4
+show n4
+then move n4 2,15.1
+then move n4 1.25,20.9
+set T[1] "globex:ENG-123"
+paint T[1] orange
+set x "two keys for two tasks"
+expect 1 n4 orange
+expect 1 n3 purple

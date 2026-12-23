@@ -117,8 +117,9 @@ window has elapsed. Two integers replace a per-request timestamp log.
 
 The approximation's error comes entirely from the even-spread assumption. If the previous
 window's 80 requests all landed in its *first* second, the true overlap is zero but the
-formula still charges you 60 at `frac = 0.25` — it over-counts, so it fails closed. That is
-the right direction to be wrong in for a limiter.
+formula still charges you 60 at `frac = 0.25`: it over-counts and refuses too early. If they
+all landed in its *last* second, all 80 are still inside at `frac = 0.75`, but the formula
+charges only 20: it under-counts and lets too much through.
 
 ### Adaptive Throttling (Client-Side)
 
@@ -313,6 +314,8 @@ flowchart LR
 ```
 
 *The client tracks its own requests and accepts; as the server's rejection rate rises, `throttle_probability` climbs and a per-request random draw decides whether to self-throttle — stopping the retry storm on the client side before the server is overwhelmed. The probability only leaves zero once `requests > K * accepts`, so K=2 means the client tolerates the backend rejecting up to half its requests before it begins throttling itself.*
+
+<!-- clip client-drops-its-own-requests -->
 
 ---
 
@@ -511,11 +514,13 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         "local member = ARGV[4]\n" +
         "redis.call('ZREMRANGEBYSCORE', key, 0, now - window)\n" +
         "local count = redis.call('ZCARD', key)\n" +
-        "if count < limit then\n" +
+        "local allowed = count < limit and 1 or 0\n" +
+        "if allowed == 1 then\n" +
         "  redis.call('ZADD', key, now, member)\n" +
         "  redis.call('PEXPIRE', key, window)\n" +
-        "  return {1, limit - count - 1}\n" +
-        "else return {0, 0} end";
+        "end\n" +
+        "local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')\n" +
+        "return {allowed, limit - count - allowed, tonumber(oldest[2]) + window}";
 
     private final RedisTemplate<String, String> redisTemplate;
     private final DefaultRedisScript<List> script;
@@ -550,14 +555,15 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
         boolean allowed = result.get(0) == 1L;
         long remaining = result.get(1);
-        long resetAt = (now / windowMs + 1) * windowMs / 1000;
+        long freeAtMs = result.get(2);              // the oldest entry leaves the window
+        long resetAt = Math.ceilDiv(freeAtMs, 1000L);
 
         response.setHeader("X-RateLimit-Limit", String.valueOf(tier.getLimit()));
         response.setHeader("X-RateLimit-Remaining", String.valueOf(remaining));
         response.setHeader("X-RateLimit-Reset", String.valueOf(resetAt));
 
         if (!allowed) {
-            long retryAfterSeconds = (resetAt - now / 1000);
+            long retryAfterSeconds = Math.max(1, Math.ceilDiv(freeAtMs - now, 1000L));
             response.setHeader("Retry-After", String.valueOf(retryAfterSeconds));
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -639,8 +645,12 @@ http {
         }
 
         # Tighter limits for write operations -- the $write_key map above makes
-        # this a no-op for GET/HEAD, so no `if` is needed (or permitted) here.
+        # write_limit a no-op for GET/HEAD, so no `if` is needed (or permitted) here.
+        # This regex location wins over /api/ and takes no limit_req from it,
+        # so the two general limits stand here again.
         location ~* ^/api/(users|orders|payments) {
+            limit_req zone=api_limit burst=200 nodelay;
+            limit_req zone=ip_limit burst=20 nodelay;
             limit_req zone=write_limit burst=10 nodelay;
             proxy_pass http://backend;
         }
@@ -964,7 +974,7 @@ Enterprise customers often have hundreds or thousands of employees behind a shar
 **Q: What rate limit response headers should you return and what do each mean?**
 **Short:** Return X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, and Retry-After on every 429 response.
 
-`X-RateLimit-Limit`: the maximum requests allowed in the window. `X-RateLimit-Remaining`: how many requests the client can still make in the current window. `X-RateLimit-Reset`: Unix timestamp when the window resets and the full limit is available again. `Retry-After`: on a 429 response, the number of seconds the client must wait before retrying. These headers allow well-behaved clients to pre-emptively back off before exhausting their limit and to retry at exactly the right time rather than polling.
+`X-RateLimit-Limit`: the maximum requests allowed in the window. `X-RateLimit-Remaining`: how many requests the client can still make in the current window. `X-RateLimit-Reset`: Unix timestamp when the window resets; with a sliding log, as in the filter of section 6, it is the time when the oldest request leaves the window and one request is allowed again. `Retry-After`: on a 429 response, the number of seconds the client must wait before retrying. These headers allow well-behaved clients to pre-emptively back off before exhausting their limit and to retry at exactly the right time rather than polling.
 
 **Q: How would you rate limit a GraphQL API where requests have variable cost?**
 **Short:** Assign each GraphQL field a cost and cap total cost points per window instead of counting raw requests.
@@ -974,7 +984,7 @@ Assign a cost to each field and operation based on complexity (number of databas
 **Q: What is the sliding window counter approximation and what is its error bound?**
 **Short:** It estimates the current rate from two adjacent fixed windows, discounting the prior one by its remaining overlap.
 
-It approximates a sliding window from two adjacent fixed-window counters, discounting the previous one by how much of it still overlaps. The formula is `estimated = prev_count * (1 - elapsed_fraction) + curr_count`, where `elapsed_fraction` is how far through the current window you are. The error comes entirely from assuming the previous window's traffic was spread evenly across it, and it over-counts when that traffic was front-loaded — so the limiter errs toward failing closed, the right direction. The only large-scale published measurement is Cloudflare's: across 400 million requests, 0.003% were wrongly allowed or wrongly limited, with an average 6% gap between the real rate and the approximated one.
+It approximates a sliding window from two adjacent fixed-window counters, discounting the previous one by how much of it still overlaps. The formula is `estimated = prev_count * (1 - elapsed_fraction) + curr_count`, where `elapsed_fraction` is how far through the current window you are. The error comes entirely from assuming the previous window's traffic was spread evenly across it, so it can miss in both directions: it over-counts when that traffic came early in the window, and under-counts when it came late. The only large-scale published measurement is Cloudflare's: across 400 million requests, 0.003% were wrongly allowed or wrongly limited, with an average 6% gap between the real rate and the approximated one.
 
 **Q: How does Google's adaptive throttling work and why is it superior to static rate limiting for preventing cascading failures?**
 **Short:** Clients throttle themselves based on their own request-to-accept ratio, stopping retry storms before overload.
@@ -994,7 +1004,7 @@ Rate limiting enforces a hard cap: once the limit is exceeded, requests are reje
 **Q: How would you implement rate limiting across multiple data centers without requiring cross-DC synchronization on every request?**
 **Short:** Enforce a local share of the global limit per data center and periodically resync counts across regions.
 
-Use a two-level approach: a local Redis cluster per data center enforces a fraction of the total limit (`total_limit / num_datacenters`). Each data center enforces its local fraction without cross-DC calls. Periodically synchronize counts across data centers (every 5–10 seconds) to rebalance. This means clients can exceed the global limit by up to `(N-1) / N * limit` in the worst case during a synchronization interval, but eliminates cross-DC latency on every request. Cloudflare has published the edge version of this tradeoff: it keeps an isolated counting system inside each PoP rather than reporting every counter to one central service, because a central counter cannot meet edge latency and availability requirements — and it accepts the consequence that traffic spread across many data centers can stay under the per-data-center threshold while exceeding the aggregate.
+Use a two-level approach: a local Redis cluster per data center enforces a fraction of the total limit (`total_limit / num_datacenters`). Each data center enforces its local fraction without cross-DC calls. Fixed shares add up to the limit, so clients cannot pass it in total, but a client that uses only one data center gets only that share. So synchronize the counts every 5 to 10 seconds and give the busy data centers a larger share. While a data center still works with its old, larger share, the sum can pass the limit for that interval. No request pays cross-DC latency. Cloudflare has published the edge version of this tradeoff: it keeps an isolated counting system inside each PoP rather than reporting every counter to one central service, because a central counter cannot meet edge latency and availability requirements — and it accepts the consequence that traffic spread across many data centers can stay under the per-data-center threshold while exceeding the aggregate.
 
 **Q: What happens to your rate limiter when Redis is unavailable?**
 **Short:** Fail open for authenticated traffic and fail closed for unauthenticated endpoints when Redis is down.
@@ -1126,4 +1136,4 @@ rate-limiting:
 - Rate limiter adds 1.2ms average latency (0.8ms Redis round-trip + 0.4ms Lua execution)
 - Zero race conditions: atomic Lua scripts eliminate all boundary violations
 - During a credential leak incident, the compromised API key's burst of 50,000 requests in 10 seconds was blocked after 100 requests (free tier limit). Without rate limiting, the leak would have scraped 50,000 records.
-- Layered edge-then-origin limiting meant the CDN's IP rules absorbed the overwhelming majority of a volumetric HTTP flood and Nginx `limit_req` caught the residue, so no attack traffic reached the application servers. For scale context, the published records for HTTP request floods are Cloudflare's 17.2M rps (2021), 26M rps (2022), 71M rps (Feb 2023) and just over 201M rps (Aug 2023, HTTP/2 Rapid Reset) — a level the Aisuru-Kimwolf botnet reached again in December 2025, with HTTP floods Cloudflare reports as exceeding 200M rps. Volumetric records are measured in Tbps: Cloudflare blocked 7.3 Tbps in May 2025 and a record 31.4 Tbps in Q4 2025. Size the edge tier against those numbers, not against origin capacity.
+- Layered edge-then-origin limiting meant the CDN's IP rules absorbed the overwhelming majority of a volumetric HTTP flood and the Spring Boot filter refused the rest with a 429, so no attack traffic reached the endpoints behind it. For scale context, the published records for HTTP request floods are Cloudflare's 17.2M rps (2021), 26M rps (2022), 71M rps (Feb 2023) and just over 201M rps (Aug 2023, HTTP/2 Rapid Reset) — a level the Aisuru-Kimwolf botnet reached again in December 2025, with HTTP floods Cloudflare reports as exceeding 200M rps. Volumetric records are measured in Tbps: Cloudflare blocked 7.3 Tbps in May 2025 and a record 31.4 Tbps in Q4 2025. Size the edge tier against those numbers, not against origin capacity.

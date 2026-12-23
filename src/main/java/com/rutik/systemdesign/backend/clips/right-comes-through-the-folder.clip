@@ -1,0 +1,71 @@
+# May Anne read the document? The answer is in the folder
+writer backend-01
+page backend/auth_and_authorization_systems/auth_and_authorization_systems.md
+stage 3.6 3.35 100
+A user 0.92,1.5 purple h=38 "anne" ""
+D file-text 2.16,1.5 blue h=38 "roadmap" "document"
+F folder 2.16,3.16 blue h=38 "product" "folder"
+dv cells 3.5,1.04 grey "nobody" side=96 tall=38 "viewers"
+do cells 3.5,1.64 grey "nobody" side=96 tall=38 "owners"
+fv cells 3.5,2.72 grey "nobody" side=96 tall=38 "viewers"
+fo cells 3.5,3.36 grey "nobody" side=96 tall=38 "owners"
+n value 2.66,2.4 purple hidden "anne"
+q dot 1.26,1.34 purple hidden
+
+> The document roadmap lies in the folder product. All four lists are empty.
+quote document:roadmap#parent@folder:product
+math 2 * 2 = 4
+link D F "inside"
+expect 4 dv+do+fv+fo grey "nobody"
+
+> Anne wants to read the document. Is she a viewer of it, or an owner? No.
+quote define viewer: [user] or owner or viewer from parent
+show q
+then move q 1.8,1.34
+then move q 2.86,1.04
+then paint dv[0] red
+move q 2.86,1.64
+then paint do[0] red
+expect 2 dv+do red
+
+> A viewer of the folder may read what is inside. So the check goes to the folder.
+quote a document inherits "viewer" from its parent folder
+move q 2.56,1.96
+then move q 2.56,2.72
+then move q 2.86,2.72
+then paint fv[0] red
+move q 2.86,3.36
+then paint fo[0] red
+expect 4 dv+do+fv+fo red
+
+> Anne is in no list, so there is no way to the document. The answer is no.
+quote is there a path from the subject to the object
+send F A "no" red
+
+> Now Anne is added to the viewer list of the folder, not of the document.
+quote folder:product#viewer@user:anne
+hide q
+paint dv[0]+do[0]+fv[0]+fo[0] grey
+show n
+then set fv[0] ""
+move n fv[0]
+expect 3 dv+do+fo grey "nobody"
+
+> She asks again. The check goes to the document first, then to the folder.
+quote a document inherits "viewer" from its parent folder
+move q 1.26,1.34
+then show q
+then move q 1.8,1.34
+then move q 2.86,1.04
+then paint dv[0] red
+move q 2.86,1.64
+then paint do[0] red
+move q 2.56,1.96
+then move q 2.56,2.72
+
+> Here it finds her. The check stops at the first way that fits, and says yes.
+quote One graph traversal that stops at the first satisfying path
+move q 2.86,2.72
+then paint fv[0] green
+paint n green
+then send F A "yes" green

@@ -75,6 +75,8 @@ The engineering consequences are the same across all three, and they are the sub
 
 The most common engineering mistake in this whole field is treating pseudonymised data as anonymous. Hashing an email address with SHA-256 is pseudonymisation at best: anyone with a list of candidate emails can hash them and match. Under GDPR it is still personal data and still in scope for access and erasure.
 
+<!-- clip same-list-gives-the-names-back -->
+
 ### 4.2 Deletion techniques
 
 | Technique | What it does | Where it works | Where it fails |
@@ -168,6 +170,8 @@ flowchart LR
 ```
 
 Data is encrypted under a per-subject data-encryption key (DEK). The DEK is stored only in wrapped form, encrypted by a key-encryption key (KEK) in a KMS. Deleting the subject's wrapped DEK makes every ciphertext copy, in every backup and topic, unreadable. The subject key table itself must have short-lived backups, or the DEK survives in them.
+
+<!-- clip restored-key-opens-old-data -->
 
 ### 5.3 Where the copies hide
 
@@ -282,27 +286,28 @@ public final class ErasureOrchestrator {
 
     /** Idempotent: safe to call again after a crash; finished stores are skipped. */
     public void run(String requestId, String subjectId, Instant receivedAt) {
-        Instant due = receivedAt.plus(Duration.ofDays(30));      // internal SLA well inside one month
+        Instant due = receivedAt.plus(Duration.ofDays(21));      // internal SLA, a month can have 28 days
+        List<String> open = new ArrayList<>();
         for (String store : catalog.storesHolding(subjectId)) {
             if (ledger.isDone(requestId, store)) continue;
-            Optional<Hold> hold = ledger.activeHold(subjectId, store); // litigation hold, AML record duty
-            if (hold.isPresent()) {
-                handlers.get(store).restrict(subjectId);              // block processing, keep data
-                ledger.markExempt(requestId, store, hold.get().basis());
-                continue;
-            }
             try {
+                Optional<Hold> hold = ledger.activeHold(subjectId, store); // litigation hold, AML record duty
+                if (hold.isPresent()) {
+                    handlers.get(store).restrict(subjectId);              // block processing, keep data
+                    ledger.markExempt(requestId, store, hold.get().basis());
+                    continue;
+                }
                 EraseResult r = handlers.get(store).erase(subjectId, requestId); // must be idempotent
                 ledger.markDone(requestId, store, r.evidence());       // row counts, vendor ticket id, key id
-            } catch (RetryableException e) {
-                ledger.markRetry(requestId, store, e.getMessage());   // workflow engine retries with backoff
-                throw e;
             } catch (Exception e) {
-                ledger.markFailed(requestId, store, e.getMessage());
-                if (Instant.now().isAfter(due.minus(Duration.ofDays(7)))) ledger.page(store);
-                throw e;
+                open.add(store);                                       // go on: one broken store must not stop the others
+                if (e instanceof RetryableException) ledger.markRetry(requestId, store, e.getMessage());
+                else ledger.markFailed(requestId, store, e.getMessage());
+                if (Instant.now().isAfter(due.minus(Duration.ofDays(7)))) ledger.page(store);   // from day 14
             }
         }
+        if (!open.isEmpty())                                           // workflow engine retries with backoff
+            throw new IllegalStateException("not erased yet: " + open);
         ledger.complete(requestId);
     }
 }
@@ -434,6 +439,8 @@ public final class Pseudonymizer {
 ```
 
 An HMAC with a secret key resists the dictionary attack that breaks a plain hash: without the key, an attacker cannot compute tokens for candidate emails. It is still pseudonymisation, not anonymisation, because the key holder can re-identify. Two operational rules: keep the key in a secrets manager (see [HashiCorp Vault](../../technologies/hashicorp_vault/hashicorp_vault.md)) and never in the analytics environment, and remember that a token derived from an email is personal data for the person behind it, so erasure must remove token-keyed rows too.
+
+<!-- clip same-list-gives-the-names-back -->
 
 A tokenization vault is the stronger variant: random tokens (not derived from the value) plus a mapping table. Erasing the mapping row disconnects every token-keyed record from the person, and no key can re-derive it.
 
@@ -610,6 +617,8 @@ String id = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest
 String id = pseudonymizer.token(email.trim().toLowerCase(java.util.Locale.ROOT));
 ```
 
+<!-- clip same-list-gives-the-names-back -->
+
 **Erasure that missed the vendor.** The in-house pipeline deleted from all internal stores, but the CRM vendor kept the contact, and the vendor's next sync re-created the user in the internal marketing table. Fix: vendor handlers call the vendor's delete API with the request id, record the vendor's confirmation, and the sync job checks a suppression list of erased subject ids before inserting.
 
 **Logs as the largest PII store.** Request-body logging at `DEBUG` was enabled during an incident and never turned off. Six weeks of logs held full names, addresses and tokens for every request. Erasure could not reach them, and the logs were readable by 300 engineers. Fix: structured logging with a field deny-list enforced in the logging library, a CI test that fails if a known PII field name appears in a log statement, and log retention shorter than the response window.
@@ -618,7 +627,7 @@ String id = pseudonymizer.token(email.trim().toLowerCase(java.util.Locale.ROOT))
 
 **Kafka topic with 365-day retention and plaintext emails.** A "user-events" topic kept a year of events for replay. Each erasure request triggered a debate about rewriting the topic. Fix: encrypt identifying fields per subject before produce, so erasure is a key deletion; move replay to a compacted, keyed topic where a tombstone removes the subject's state.
 
-**Clock started at verification, not receipt.** The support tool started the deadline timer only after identity verification, which took up to two weeks. Responses went out at day 40 against a one-month GDPR window. Fix: start the clock when the request is received (Art. 12(3) runs from "receipt of the request"), and alert at day 20.
+**Clock started at verification, not receipt.** The support tool started the deadline timer only after identity verification, which took up to two weeks. Responses went out at day 40 against a one-month GDPR window. Fix: start the clock when the request is received (Art. 12(3) runs from "receipt of the request"), and alert at day 14.
 
 ---
 
@@ -654,9 +663,9 @@ Anyone holding a customer list can hash every entry and join, so the "anonymous"
 Soft delete is useful as an undo window and for referential integrity, but nothing has been erased. Pair it with a `purge_after` timestamp and a job that hard-deletes after a short grace period (for example 14 days), make unique indexes partial (`WHERE deleted_at IS NULL`) so returning users can re-register, and count the purge, not the flag, as the completion of an erasure request.
 
 **Q: What is crypto-shredding and when is it the right erasure technique?**
-**Short:** Encrypt each person's data under a per-subject key and destroy the key; every ciphertext copy, including backups and logs, becomes unreadable at once.
+**Short:** Encrypt each person's data under a per-subject key and destroy the key; every ciphertext copy, including backups and logs, becomes unreadable when the last cached key expires.
 
-It is the right tool where records cannot be deleted individually: event stores, time-retention Kafka topics, backups and replicated archives. Keep per-subject data keys in an application table wrapped by a few KMS keys, delete the wrapped key to erase, make sure the key table's own backups expire quickly, and encrypt before the first write, because plaintext copies made earlier are not covered.
+It is the right tool where records cannot be deleted individually: event stores, time-retention Kafka topics, backups and replicated archives. Keep per-subject data keys in an application table wrapped by a few KMS keys, delete the wrapped key to erase, keep any in-memory key cache to a few minutes, make sure the key table's own backups expire quickly, and encrypt before the first write, because plaintext copies made earlier are not covered.
 
 **Q: How do backups interact with a right-to-erasure request?**
 **Short:** Backups usually cannot be edited, so use short fixed retention, encryption and restore-time replay of the erasure ledger so erased people never come back.
@@ -666,7 +675,7 @@ Rewriting backups for one person is impractical. The defensible design is docume
 **Q: How long do you have to answer a GDPR erasure or access request?**
 **Short:** One month from receipt, extendable by two further months for complex or numerous requests, with the person told about the extension within the first month.
 
-GDPR Art. 12(3) sets the clock at "one month of receipt of the request", so it starts when the request arrives, not when identity verification finishes. Build the pipeline to finish well inside that (for example an internal 30-day SLA with alerts at day 20), because extensions need reasons and notice. California's CCPA allows 45 days plus one 45-day extension with notice, and India's DPDP Rules, 2025 allow up to 90 days (r.14(3)) from 2027-05-13.
+GDPR Art. 12(3) sets the clock at "one month of receipt of the request", so it starts when the request arrives, not when identity verification finishes. Build the pipeline to finish well inside that (for example an internal 21-day SLA with alerts from day 14, because the month from January 31 ends on February 28), because extensions need reasons and notice. California's CCPA allows 45 days plus one 45-day extension with notice, and India's DPDP Rules, 2025 allow up to 90 days (r.14(3)) from 2027-05-13.
 
 **Q: Why should erasure be modelled as a durable workflow rather than a script?**
 **Short:** It spans many stores and vendors over days, steps fail independently, and you must prove per-store completion, which needs durable state and retries.
@@ -768,7 +777,7 @@ Object Lock exists for record-keeping rules that demand immutability. If erasabl
 
 ## 14. Case Study
 
-**Problem.** A B2C subscription app with 9 million users in the EU, India and the US received about 1,200 erasure and 400 access requests per month. Erasure was a support runbook: an engineer ran a SQL script against the primary Postgres database, filed tickets for the search team and the data team, and emailed the CRM vendor. An internal audit sampled 50 completed requests and found personal data for 41 of them still present somewhere: 38 in the warehouse (the data team's ticket queue was 6 weeks behind), 27 in the CRM (vendor emails were never confirmed), all 50 in a 365-day Kafka `user-events` topic used for replay, and 9 users fully restored by a backup restore two months earlier. Median completion time was 47 days against GDPR's one-month window.
+**Problem.** A B2C subscription app with 9 million users in the EU, India and the US received about 1,200 erasure and 400 access requests per month. Erasure was a support runbook: an engineer ran a SQL script against the primary Postgres database, filed tickets for the search team and the data team, and emailed the CRM vendor. An internal audit sampled 50 completed requests and found personal data for every one of them still present somewhere: 38 in the warehouse (the data team's ticket queue was 6 weeks behind), 27 in the CRM (vendor emails were never confirmed), all 50 in a 365-day Kafka `user-events` topic used for replay, and 9 users fully restored by a backup restore two months earlier. Median completion time was 47 days against GDPR's one-month window.
 
 **Fix.** The team built the design in §5.1 in one quarter.
 

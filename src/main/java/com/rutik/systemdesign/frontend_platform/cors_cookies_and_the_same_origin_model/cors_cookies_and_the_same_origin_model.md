@@ -123,7 +123,7 @@ not the exception.
 | `HttpOnly` | unreadable from JavaScript | always, for session cookies — it removes the XSS exfiltration path |
 | `Secure` | HTTPS only | always; required for `SameSite=None` |
 | `SameSite=Strict` | never sent cross-site, including top-level navigation | high-value actions; breaks inbound links to logged-in pages |
-| `SameSite=Lax` | sent on top-level GET navigation only | the modern default when unspecified |
+| `SameSite=Lax` | sent on top-level GET navigation only | the default in Chrome and Edge when unspecified, not in Firefox and Safari |
 | `SameSite=None` | sent cross-site | required for a genuinely cross-site API; must pair with `Secure` |
 | `Domain` | widens to subdomains | omitting it is *narrower* and safer than setting it |
 | `Partitioned` (CHIPS) | one cookie jar per top-level site | third-party contexts that must still work under partitioning |
@@ -345,9 +345,10 @@ cross-site at all. All four have to hold. Three out of four fails silently as "l
 
 ### 6.4 `SameSite` and what changed under it
 
-`SameSite` defaults to `Lax` when unspecified, so a cookie set without the attribute is
-sent on top-level GET navigation and **not** on a cross-site `fetch`, a cross-site `POST`,
-or a request from an iframe.
+In Chrome and Edge `SameSite` defaults to `Lax` when unspecified (Firefox and Safari have no
+such default, so always set it), so there a cookie set without the attribute is sent on
+top-level GET navigation and **not** on a cross-site `fetch`, a cross-site `POST`, or a
+request from an iframe.
 
 ```
 Set-Cookie: session=...; HttpOnly; Secure; SameSite=Lax; Path=/
@@ -448,6 +449,8 @@ where CORS *does* apply. Server-side depth lives in
 [`../../backend/backend_security_owasp/backend_security_owasp.md`](../../backend/backend_security_owasp/backend_security_owasp.md);
 Server Function CSRF specifically is in
 [`../../react/server_components_and_server_functions/server_components_and_server_functions.md`](../../react/server_components_and_server_functions/server_components_and_server_functions.md).
+
+<!-- clip foreign-page-uses-your-cookie -->
 
 ### 6.9 The Storage Access API: unpartitioned cookies for an embed, on request
 
@@ -701,7 +704,7 @@ while looking intentional, so match against a list.
 **Q: CORS looks correct but the API says the user is not authenticated. What do you check?**
 **Short:** Whether the Cookie header is on the request at all, because SameSite or a host-only cookie scope drops it before CORS is ever consulted.
 
-`SameSite=Lax`, which is the default when the attribute is absent, prevents a cookie from
+`SameSite=Lax`, which is the default in Chrome and Edge when the attribute is absent, prevents a cookie from
 being attached to a cross-site `fetch`. Between same-site subdomains the usual cause is scope:
 a cookie set without `Domain` is host-only, so `app.example.com` never sends it to
 `api.example.com`. The request then arrives anonymous no matter how permissive the CORS headers

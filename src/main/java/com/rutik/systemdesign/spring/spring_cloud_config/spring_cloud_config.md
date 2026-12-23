@@ -288,6 +288,7 @@ spring:
       password: ${CONFIG_SERVER_PASSWORD}
       fail-fast: true                # fail startup if Config Server unreachable
       retry:
+        enabled: true                # retry is off by default
         initial-interval: 1000       # ms; retry on startup failure
         max-attempts: 6
         max-interval: 2000
@@ -594,6 +595,7 @@ spring:
     config:
       fail-fast: true
       retry:
+        enabled: true
         initial-interval: 1000
         max-attempts: 6
         max-interval: 2000
@@ -719,8 +721,8 @@ From highest to lowest with `spring.config.import=configserver:` in the packaged
 When the Vault backend is configured, Config Server connects to Vault using an authentication token (or AppRole, Kubernetes auth, etc.) and reads KV secrets from `{backend}/{application},{profile}` and the shared `{backend}/{default-key}` path, merging them with the Git properties it serves. It does not manage leases. For dynamic secrets (e.g., database credentials via Vault's database secret engine), Vault issues short-lived credentials with a lease TTL, and the component that holds and renews that lease is Spring Cloud Vault in the client: with `spring.cloud.vault.database.enabled=true` and a `role`, it writes `spring.datasource.username` and `spring.datasource.password` and renews the lease before expiry. When the lease cannot be renewed, a new credential pair must reach the connection pool, so plan pool-level credential rotation rather than a `@RefreshScope` on the `DataSource`. Use the Config Server path for static secrets and the client-side path for leased ones.
 
 **Q: What happens if the Config Server is unavailable when a microservice starts?**
-**Short:** With fail-fast=true the service throws at startup and retries with backoff instead of running misconfigured.
-If `spring.cloud.config.fail-fast=true` (recommended), the service throws an exception during startup and does not proceed. Combined with retry configuration (`spring.cloud.config.retry.*`), the client retries with exponential backoff for a configurable number of attempts before failing. If `fail-fast=false` (or `optional:configserver:` import), the service starts with local defaults or no externalized config — which can lead to running in a misconfigured state silently. In production, `fail-fast=true` with retry is the correct setting because it is better to fail loudly than to run silently misconfigured.
+**Short:** With fail-fast=true and retry.enabled=true the client retries with backoff, then the service stops at startup instead of running misconfigured.
+If `spring.cloud.config.fail-fast=true` (recommended), the service throws an exception during startup and does not proceed. With `spring.cloud.config.retry.enabled=true` (and the other `spring.cloud.config.retry.*` settings), the client retries with exponential backoff for a configurable number of attempts before failing. If `fail-fast=false` (or `optional:configserver:` import), the service starts with local defaults or no externalized config — which can lead to running in a misconfigured state silently. In production, `fail-fast=true` with retry is the correct setting because it is better to fail loudly than to run silently misconfigured.
 
 **Q: How would you make the Config Server itself highly available?**
 **Short:** Deploy multiple stateless Config Server instances behind a load balancer, each cloning the same Git repository.
@@ -750,7 +752,7 @@ The Config Server loads properties by combining three application names in order
 
 ## 13. Best Practices
 
-1. Use `spring.config.import=configserver:` (required, not optional) with `fail-fast: true` and retry in production. Silent startup with wrong config is worse than a failed startup.
+1. Use `spring.config.import=configserver:` (required, not optional) with `fail-fast: true` and `retry.enabled: true` in production. Silent startup with wrong config is worse than a failed startup.
 2. Never put `@RefreshScope` on `DataSource`, `EntityManagerFactory`, or `PlatformTransactionManager`. Only use it on lightweight config-holder beans.
 3. Store secrets in HashiCorp Vault, not in plaintext in the Git config repository. Use the `{cipher}` mechanism only as a last resort for non-Vault environments.
 4. Use separate Git repositories for non-sensitive config (public repo) and sensitive config (private repo). Configure multiple backends in composite Config Server.
@@ -814,11 +816,12 @@ spring:
   application:
     name: payment-service
   config:
-    import: "optional:configserver:http://config-server:8888"
+    import: "configserver:http://config-server:8888"
   cloud:
     config:
       fail-fast: true
       retry:
+        enabled: true
         max-attempts: 6
         initial-interval: 1000
         multiplier: 1.5
@@ -829,17 +832,15 @@ spring:
 ```
 
 ```java
-// A refresh-scoped DataSource: the bean is destroyed and rebuilt on /actuator/refresh,
-// so a rotated DB password from Vault takes effect without a restart.
-@Configuration
-public class DataSourceConfig {
+// A refresh-scoped holder for limits: rebuilt after /actuator/refresh.
+// Never do this to a DataSource (Pitfall 1 in §10).
+@Component
+@RefreshScope
+public class RateLimits {
+    @Value("${app.rate-limit.per-minute}")
+    private int perMinute;
 
-    @Bean
-    @RefreshScope
-    @ConfigurationProperties("app.datasource")
-    public HikariDataSource dataSource() {
-        return DataSourceBuilder.create().type(HikariDataSource.class).build();
-    }
+    public int perMinute() { return perMinute; }
 }
 ```
 
@@ -877,7 +878,7 @@ spring.cloud.config.retry.initial-interval: 0
 spring:
   cloud:
     config:
-      retry: { initial-interval: 1000, multiplier: 1.5, max-attempts: 6 }
+      retry: { enabled: true, initial-interval: 1000, multiplier: 1.5, max-attempts: 6 }
 # plus deploy with maxSurge/maxUnavailable so pods come up in waves, not all at once
 ```
 
@@ -890,7 +891,7 @@ spring.config.import: "configserver:http://config-server:8888"
 # FIXED: 3 replicas behind a Service VIP + server clones Git locally so it serves from disk during Git outages
 spring:
   config:
-    import: "optional:configserver:http://config-server:8888"   # optional avoids hard fail
+    import: "configserver:http://config-server:8888"   # still required: 3 replicas and retry cover a short outage
 # Config Server side:
   cloud:
     config:
@@ -928,9 +929,9 @@ public class RateLimiter {
 
 **What does Spring Cloud Bus add on top of `/actuator/refresh`?** `/actuator/refresh` refreshes one instance. Bus broadcasts a `RefreshRemoteApplicationEvent` over a shared broker (Kafka here) so a single `/actuator/busrefresh` triggers every subscribed instance, turning a per-pod operation into a fleet-wide fan-out.
 
-**Why is `@RefreshScope` lazy, and what is the cost?** Refresh-scoped beans are wrapped in a proxy; on refresh the target is discarded and rebuilt on the next method call. The cost is a one-time rebuild latency and the requirement that the bean be safely re-creatable (no in-flight state lost), which is why a `DataSource` works but a stateful in-flight connection holder does not.
+**Why is `@RefreshScope` lazy, and what is the cost?** Refresh-scoped beans are wrapped in a proxy; on refresh the target is discarded and rebuilt on the next method call. The cost is a one-time rebuild latency and the requirement that the bean be safely re-creatable (no in-flight state lost), which is why a small holder of limits or flags works and a `DataSource` with open connections does not.
 
-**What breaks if you refresh-scope a `DataSource` carelessly?** In-flight queries holding the old pool can fail when the bean is rebuilt mid-request. The safe pattern is a refresh-scoped Hikari pool with graceful shutdown semantics, refreshed during low traffic, or routing the changed value through a config bean rather than tearing down live connections.
+**What breaks if you refresh-scope a `DataSource`?** In-flight queries holding the old pool can fail when the bean is rebuilt mid-request. Keep the `DataSource` a singleton. For a new password, set it on the Hikari pool and call `softEvictConnections()`, so that each connection in use is closed only when it comes back to the pool.
 
 **How do you prevent a config rollout from taking down the Config Server?** Stagger pod startup (Kubernetes `maxSurge`/`maxUnavailable`), use client retry with backoff and jitter, cache Config Server responses, and run multiple Config Server replicas with a local Git clone so reads survive a Git provider outage.
 

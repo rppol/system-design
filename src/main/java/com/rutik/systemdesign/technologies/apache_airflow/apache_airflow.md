@@ -448,6 +448,8 @@ BashOperator(
 
 Built-in macros include `{{ ds }}`, `{{ ds_nodash }}`, `{{ data_interval_start }}`, `{{ data_interval_end }}`, `{{ ts }}`, `{{ run_id }}`, and `{{ macros.ds_add(ds, -7) }}`. **Params** attach validated, UI-overridable inputs to a DAG (`params={"region": Param("us", enum=["us","eu"])}`), surfaced in the "Trigger DAG w/ config" form. Templating is why you must derive the processing window from `{{ ds }}` / `data_interval_start`, never `datetime.now()` (§10).
 
+<!-- clip window-that-follows-the-clock -->
+
 ### 6.8 TaskGroups
 
 **TaskGroups** visually and logically group tasks inside one DAG without spawning a child DAG:

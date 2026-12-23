@@ -1,0 +1,116 @@
+# Kafka transaction: how does each result count once after a crash?
+writer backend-05
+page backend/kafka_deep_dive/kafka_deep_dive.md
+stage 3.6 3.5 100
+I cells 2.2,1.02 blue "40 41 42 43 44 45" side=44 tall=30 "orders to read"
+G mark 2.44,1.02 grey hidden "next: 43"
+G2 mark 3.74,1.02 grey hidden "next: 46"
+X value 3.5,2.1 red hidden "cancel"
+M mark I[0] gold "next: 40"
+P gear 0.98,2.1 blue h=42 "program"
+P2 gear 0.98,2.1 blue hidden h=42 "new program"
+C value 3.5,2.1 purple hidden "commit"
+example 0 3 6 the number of valid results in this drawing
+example 40..46 the places of six orders in the line, and the next one
+t0 value 1.8,2.1 orange hidden "40"
+t1 value 2.24,2.1 orange hidden "41"
+t2 value 2.68,2.1 orange hidden "42"
+t3 value 1.8,2.1 orange hidden "43"
+t4 value 2.24,2.1 orange hidden "44"
+t5 value 2.68,2.1 orange hidden "45"
+t6 value 1.8,2.1 orange hidden "43"
+t7 value 2.24,2.1 orange hidden "44"
+t8 value 2.68,2.1 orange hidden "45"
+r0 value 0.76,2.88 grey hidden "40"
+r1 value 1.145,2.88 grey hidden "41"
+r2 value 1.53,2.88 grey hidden "42"
+r3 value 1.915,2.88 grey hidden "43"
+r4 value 2.3,2.88 grey hidden "44"
+r5 value 2.685,2.88 grey hidden "45"
+r6 value 3.07,2.88 grey hidden "43"
+r7 value 3.455,2.88 grey hidden "44"
+r8 value 3.84,2.88 grey hidden "45"
+ot text 0.58,2.57 left "results"
+rd text 0.58,3.2 left "a read_committed reader gets 0 results"
+lg text 0.58,3.56 left "grey: not valid yet. green: valid. red: cancelled"
+lh text 0.58,3.8 left "orange: in work. gold: the bookmark"
+
+> The bookmark says 40. So the program reads orders 40, 41 and 42.
+quote produces the approval event plus its own consumer offsets inside one transaction
+show t0 from I[0]
+show t1 from I[1]
+show t2 from I[2]
+expect 3 t0+t1+t2
+
+> It writes three results. A read_committed reader does not get the grey ones.
+quote skips uncommitted and aborted transactions
+quote poll (isolation.level=read_committed)
+show r0 from t0
+show r1 from t1
+show r2 from t2
+hide t0+t1+t2
+expect 3 r0+r1+r2 grey
+
+> It also writes the new bookmark, 43. It is grey too, so 40 still counts.
+quote producer.sendOffsetsToTransaction(
+show G from P
+expect 1 G grey "next: 43"
+
+> One commit makes all of it valid at once: three results and the bookmark.
+quote This atomically commits both the result and the offset.
+show C from P
+then send C G green
+send C r2 green
+then paint r0+r1+r2 green
+hide G
+move M I[3]
+set M "next: 43"
+set rd "a read_committed reader gets 3 results"
+expect 3 r0+r1+r2 green
+
+> The next three: read and written. But the program dies before the commit.
+quote if the consumer crashes after processing but before committing
+hide C
+show t3 from I[3]
+show t4 from I[4]
+show t5 from I[5]
+then show r3 from t3
+show r4 from t4
+show r5 from t5
+hide t3+t4+t5
+then fail P
+expect 3 r3+r4+r5 grey
+
+> A new program starts. The three grey results are cancelled, for good.
+quote never a partial or aborted write
+hide P
+then show P2
+then show X
+then send X r5 red
+then paint r3+r4+r5 red
+dim r3+r4+r5
+
+> The bookmark was not moved either. So it reads 43, 44 and 45 again.
+quote a crash at any point before commitTx simply replays the same batch
+hide X
+show t6 from I[3]
+show t7 from I[4]
+show t8 from I[5]
+then show r6 from t6
+show r7 from t7
+show r8 from t8
+hide t6+t7+t8
+show G2 from P2
+expect 1 M gold "next: 43"
+
+> This time the commit comes. Six orders, six results, and none counts twice.
+quote This atomically commits both the result and the offset.
+show C from P2
+then send C G2 green
+send C r7 green
+then paint r6+r7+r8 green
+hide G2
+move M 3.74,1.02
+set M "next: 46"
+set rd "a read_committed reader gets 6 results"
+expect 6 r0+r1+r2+r6+r7+r8 green

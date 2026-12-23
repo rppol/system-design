@@ -1,0 +1,120 @@
+# A/A test: how small a difference can your benchmark show?
+writer backend-02
+page backend/benchmarking_methodology/benchmarking_methodology.md
+stage 3 6.8 60
+B package 2,1.1 purple h=34 "one build" ""
+C1 package 0.9,1.1 blue hidden h=34 "copy 1" ""
+C2 package 3.1,1.1 blue hidden h=34 "copy 2" ""
+N package 3.1,1.1 gold hidden h=34 "new version" ""
+m server 2,2.15 grey hidden h=24 beside "shared machine"
+m2 server 2,2.15 green hidden h=24 beside "quiet machine"
+r text 2,2.68 ""
+P plot 2,4.88 w=310 h=170 x=0..14 y=-9..9 "each dot: one pair of runs" "above 0: the right one is slower"
+z curve P grey "0,0 14,0"
+zt text P:-0.55,0 "0"
+u curve P red hidden "0,6.4 14,6.4"
+v curve P red hidden "0,-6.4 14,-6.4"
+q curve P green hidden "0,0.6 14,0.6"
+w curve P green hidden "0,-0.6 14,-0.6"
+bt text P:5,8.2 ""
+qt text P:5,2.5 ""
+d1 dot P:1,2.1 blue hidden
+d2 dot P:2,-4.4 blue hidden
+d3 dot P:3,5.9 blue hidden
+d4 dot P:4,-1.2 blue hidden
+d5 dot P:5,3.8 blue hidden
+d6 dot P:6,-6.1 blue hidden
+d7 dot P:7,0.4 blue hidden
+d8 dot P:8,4.7 blue hidden
+d9 dot P:9,-3.3 blue hidden
+d10 dot P:10,6.4 blue hidden
+d11 dot P:11,-2.0 blue hidden
+d12 dot P:12,1.5 blue hidden
+e1 dot P:1,0.2 blue hidden
+e2 dot P:3,0.55 blue hidden
+e3 dot P:5,-0.41 blue hidden
+e4 dot P:7,0.44 blue hidden
+e5 dot P:9,-0.57 blue hidden
+e6 dot P:11,0.6 blue hidden
+g dot P:13.2,5 gold hidden
+gt text P:12.9,3.4 ""
+g2 dot P:13.2,5 gold hidden
+gt2 text P:12.9,3.4 ""
+example 0 1 2 the zero line, and the numbers of the two copies
+example 4.4 6.4 the values -4.4 and 6.4 of the chart on the page
+example 12 the page writes the number as a word: twelve comparisons
+
+> Take one build and make two copies. They are the same code.
+quote Take one commit. Build it twice.
+show C1+C2 from B
+then dim B
+
+> Time both on a shared machine. Copy 2 looks 2.1% slower, with the same code.
+quote bar "A/A delta" [2.1, -4.4, 5.9
+quote Twelve A/A comparisons on a shared CI runner
+show m
+then send C1 m
+send C2 m
+then set r "copy 2: 2.1% slower"
+then show d1 from r
+expect 1 d1 blue
+
+> Again. This time copy 2 looks 4.4% faster.
+quote bar "A/A delta" [2.1, -4.4, 5.9
+set r ""
+send C1 m
+send C2 m
+then set r "copy 2: 4.4% faster"
+then show d2 from r
+expect 2 d1+d2 blue
+
+> After 12 pairs, the dots lie up to 6.4% away from zero. All of it is noise.
+quote Twelve A/A comparisons on a shared CI runner: identical code both sides, so every bar is
+quote 3.8, -6.1, 0.4, 4.7, -3.3, 6.4
+set r ""
+then show d3+d4+d5 from m
+then show d6+d7+d8 from m
+then show d9+d10+d11+d12 from m
+then trace u+v
+set bt "noise: up to 6.4%"
+expect 12 d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12 blue
+
+> A new version measures 5% slower. That lies inside the noise: nobody can tell.
+quote a 5% "improvement" from one pair is indistinguishable from running the same code twice
+hide C2
+then show N from B
+then send C1 m
+send N m
+then set r "new version: 5% slower"
+then show g from r
+then set gt "5%"
+expect 1 g gold
+
+> Start again on a quiet machine. The same code now differs by 0.6% at most.
+quote Pinned bare metal, isolcpus   NOISE FLOOR  0.60%
+hide d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12
+hide g+u+v+N+m
+set gt ""
+set bt ""
+set r ""
+then show C2 from B
+show m2
+then send C1 m2
+send C2 m2
+then show e1+e2+e3 from m2
+then show e4+e5+e6 from m2
+then trace q+w
+set qt "noise: up to 0.6%"
+expect 6 e1+e2+e3+e4+e5+e6 blue
+
+> Time the new version here: 5% slower, far outside the noise. Now it stands out.
+quote it is *quieter*, and quiet is what buys you resolution
+quote The flat line is the 5% regression the team wanted the gate to catch
+hide C2
+then show N from B
+then send C1 m2
+send N m2
+then set r "new version: 5% slower"
+then show g2 from r
+then set gt2 "5%"
+expect 1 g2 gold

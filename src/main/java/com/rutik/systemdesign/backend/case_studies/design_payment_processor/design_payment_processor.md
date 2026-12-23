@@ -687,15 +687,16 @@ public class OutboxRelay {
             """, OUTBOX_MAPPER, BATCH);
 
         for (OutboxRow row : batch) {
-            // Kafka key = sagaId keeps every command for one saga on one partition,
-            // which is what preserves per-saga ordering across the whole pipeline.
+            // Kafka key = sagaId keeps the commands of one saga on one partition. A forward step waits
+            // for the reply to the step before it (4.5), so two workers cannot swap the forward steps.
             kafka.send(topicFor(row.eventType()), row.aggregateId(), row.payload())
                  .join();   // synchronous: the UPDATE below must not outrun the broker
         }
 
         if (!batch.isEmpty()) {
             jdbc.update("UPDATE outbox_events SET published_at = NOW() WHERE id = ANY(?)",
-                        batch.stream().map(OutboxRow::id).toArray(UUID[]::new));
+                        ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid",
+                                batch.stream().map(OutboxRow::id).toArray())));
         }
     }
 }
@@ -1223,7 +1224,7 @@ Partitions must be >= consumer threads          -> 48 partitions
   (48 = 16 instances x 3 threads, divides evenly; headroom to 7,200 msg/sec)
 ```
 
-Partition key is `sagaId`, which puts every command for one payment on one partition and gives per-saga ordering for free. It also means a hot saga cannot be parallelized — correct, since a saga is inherently sequential — and that partition count is a *ceiling* on orchestrator parallelism that cannot be raised without a rebalance. Choose 48 now rather than 12.
+Partition key is `sagaId`, which puts every command for one payment on one partition and keeps the order in which the relay sent them. The orchestrator writes a forward step only after the reply to the step before it (§4.5), so that is also the order of the forward steps. Compensation commands are written together, and two relay workers can send them in any order. That is safe, because each one goes to a different service and is idempotent. It also means a hot saga cannot be parallelized — correct, since a saga is inherently sequential — and that partition count is a *ceiling* on orchestrator parallelism that cannot be raised without a rebalance. Choose 48 now rather than 12.
 
 Retention on command topics: 7 days, so a consumer group can be reset and replayed through a full week of history during an incident. At 6,000 msg/sec peak, average ~750 msg/sec, 400 bytes/msg: `750 x 400 x 86,400 x 7 = 181 GB` per replica, x3 replication factor = **544 GB** of broker storage for the command topics.
 
@@ -1300,7 +1301,7 @@ Acknowledge first that this invalidates the naive design — an interviewer aski
 **Q: How do you scale the orchestrator, and what limits it?**
 **Short:** The orchestrator is stateless and scales out, but the Kafka partition count caps parallelism and database connections set the second limit.
 
-The orchestrator is stateless — all state is in the database — so instances scale horizontally. The real limit is Kafka partition count: commands are keyed by `sagaId` to guarantee per-saga ordering, and a consumer group can have at most one active consumer per partition, so 48 partitions caps orchestrator parallelism at 48 consumer threads regardless of how many pods you run. That number must be chosen up front, because raising it later means a rebalance and, more subtly, changes which partition a given `sagaId` hashes to — in-flight sagas can end up with commands split across two partitions and lose their ordering. The secondary limit is database connections: at peak the orchestrator needs 72 concurrent server-side connections against a 16-vCPU node whose useful ceiling is around 33 by the HikariCP formula, which is why PgBouncer in transaction mode sits in between.
+The orchestrator is stateless — all state is in the database — so instances scale horizontally. The real limit is Kafka partition count: commands are keyed by `sagaId`, so one consumer at a time handles a saga, and a consumer group can have at most one active consumer per partition, so 48 partitions caps orchestrator parallelism at 48 consumer threads regardless of how many pods you run. That number must be chosen up front, because raising it later means a rebalance and, more subtly, changes which partition a given `sagaId` hashes to — in-flight sagas can end up with commands split across two partitions and lose their ordering. The secondary limit is database connections: at peak the orchestrator needs 72 concurrent server-side connections against a 16-vCPU node whose useful ceiling is around 33 by the HikariCP formula, which is why PgBouncer in transaction mode sits in between.
 
 **Q: What is the audit log for, and how long must you keep it?**
 **Short:** It is compliance and dispute evidence, and PCI DSS 10.5.1 requires 12 months of audit logs with the latest 3 months immediately available.

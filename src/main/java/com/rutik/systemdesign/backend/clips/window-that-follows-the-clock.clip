@@ -1,0 +1,86 @@
+# Batch jobs: why "the last 24 hours" counts events twice
+writer backend-02
+page backend/batch_processing_and_scheduling/batch_processing_and_scheduling.md
+stage 3 5.2 70
+wt text 2,0.8 ""
+P plot 2,1.95 w=310 h=60 x=0..30 y=0..1 tick=24
+b1 dot P:1,0.3 blue
+b2 dot P:5,0.3 blue
+b3 dot P:9,0.3 blue
+b4 dot P:14,0.3 blue
+b5 dot P:19,0.3 blue
+b6 dot P:22.6,0.3 blue
+p1 dot P:25,0.26 purple
+p2 dot P:25.5,0.58 purple
+p3 dot P:26.8,0.26 purple
+W bar P:14.12,0.9 orange hidden w=248 1 "" ""
+D bar P:12,0.9 green hidden w=248 1 "" ""
+M mark P:0,0 grey ""
+t1 text 0.72,3.25 left "blue: day 11-24"
+t2 text 0.72,3.57 left "purple: day 11-25"
+T cells 2,4.55 grey "_ _" side=110 tall=40 below "saved for the day 11-24"
+c1 value 1.49,4.55 orange hidden "7 events"
+c2 value 2.51,4.55 orange hidden "8 events"
+c3 value 1.49,4.55 green hidden "6 events"
+c4 value 1.49,4.55 green hidden "6 events"
+example 6 7 8 3 a small number of events on the time line of this drawing
+
+> A job counts the 6 blue events of 11-24. It runs at 02:07 on the next day.
+quote it actually started at 02:07
+move M P:26.12,0
+then set M "02:07"
+expect 6 b1+b2+b3+b4+b5+b6 blue
+
+> It takes the last 24 hours. So it misses a blue event and takes two of 11-25.
+quote A job keyed on now() - 1 day would read [02:07 on 11-24, 02:07 on 11-25) at 02:07
+set wt "window: the last 24 hours"
+show W from M
+dim b1
+dim p3
+then show c1 from W
+math 5 + 2 = 7
+expect 2 p1+p2+p3 purple
+
+> A retry starts at 03:15. "The last 24 hours" is now a later window.
+quote different window at 03:15
+move M P:27.25,0
+move W P:15.25,0.9
+set M ""
+then set M "03:15"
+show p3
+expect 3 p1+p2+p3 purple
+
+> Both runs add their count: 7 and 8 make 15 events, but the day had only 6.
+quote two overlapping windows, both appended
+math 7 + 8 = 15
+show c2 from W
+then paint c1+c2 red
+set wt "15 counted, 6 were there"
+expect 2 c1+c2 red
+
+> Start again. Now the job gets the name of the day, 11-24, as its window.
+quote the scheduler passes the interval; output for it is replaced, not appended.
+hide W+c1+c2
+set wt ""
+set M ""
+dim p1+p2+p3
+show b1
+move M P:26.12,0
+then set M "02:07"
+then show D
+set wt "window: the day 11-24"
+expect 6 b1+b2+b3+b4+b5+b6 blue
+
+> At 02:07 it reads that day: 6 events.
+quote A job keyed on its interval reads [11-24 00:00, 11-25 00:00)
+show c3 from D
+expect 1 c3 green "6 events"
+
+> The retry at 03:15 reads the same day and replaces the result. Still 6.
+quote same interval, same output
+move M P:27.25,0
+set M ""
+then set M "03:15"
+then show c4 from D
+then hide c3
+expect 1 c4 green "6 events"

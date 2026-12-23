@@ -1,0 +1,82 @@
+# A rollback across services: why the reserved items stay behind
+writer backend-03
+page backend/case_studies/design_microservices_migration/design_microservices_migration.md
+stage 3 32.5 10
+O server 1.0167,5.7 blue h=36 "order service" ""
+I warehouse 2.875,5.7 purple h=36 "stock service" ""
+S cells 2.875,10.7 blue "_ _ _ _ _" side=20 tall=20 below "5 items"
+P tag 2.875,21.7 teal h=34 "price service" ""
+T cells 1.0167,14.5 grey "_" side=116 tall=44 below "order data"
+ord value 0.9083,14.5 orange hidden "cancelled"
+msg envelope 1.375,16.1 orange hidden h=20
+m2 envelope 1.375,16.1 green hidden h=20
+w bar 2.0417,25.7 orange hidden w=110 0 "waiting" ""
+x text 2,28.1 ""
+k1 text 2,30.2 "blue: free, orange: open, green: committed"
+k2 text 2,32 "red: failed or stuck"
+set ord "order"
+example 5 the stock of this example
+
+> The order service opens a transaction and writes the order. It is still open.
+quote A 5-item order used to be one in-process transaction
+quote Order order = orderRepository.save(new Order(req));
+show ord from O
+expect 1 ord orange
+
+> In it, it asks the stock service for 2 items. That service commits at once.
+quote synchronous HTTP to the "independent" inventory service
+quote inventoryClient.reserve(item.sku(), item.qty());
+example 2 the items of this order
+send O I "reserve 2"
+then paint S[3..4] green
+then send I O "done" green
+expect 2 S green
+
+> Then it asks for the price. No answer comes, and the time runs out.
+quote a timeout on `pricingClient` rolls back the order row
+send O P "price?"
+show w
+then fill w 1
+paint P red
+then paint w red
+
+> So the order is rolled back. The 2 items stay reserved for no order at all.
+quote rolls back the order row while inventory has already been reserved
+quote There is now inventory reserved for an order that does not exist.
+hide w
+send O T "undo" orange
+then hide ord
+then paint S[3..4] red
+set x "a rollback undoes only its own transaction"
+expect 2 S red
+
+> Start again. The order and a message are saved together, and no call goes out.
+quote outbox.append(new OrderPlaced(order.id(), req.items()));   // same transaction, no network
+paint S[3..4] blue
+paint P teal
+set x ""
+paint ord orange
+then show ord+msg from O
+then paint ord+msg green
+expect 2 ord+msg green
+
+> Then the message goes out. The stock service reserves 2 items and says so.
+quote Inventory reserves, then emits its own event
+move msg I
+then hide msg
+then paint S[3..4] green
+then send I O "reserved" green
+expect 2 S green
+
+> The price fails again. Now a second message gives the 2 items back.
+quote a failure compensates rather than rolls back
+send O P "price?"
+then paint P red
+then show m2 from O
+then move m2 I
+then hide m2
+then paint S[3..4] blue
+then send I O "2 are back" green
+then set ord "cancelled"
+set x "undo in another service: a new message"
+expect 5 S blue

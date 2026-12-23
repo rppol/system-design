@@ -1,0 +1,160 @@
+# Retries in a chain: how one click becomes 27 calls
+writer backend-04
+page backend/fault_tolerance_patterns/fault_tolerance_patterns.md
+stage 3 37.5 10
+U user 2.15,3.1 blue h=32 beside "user" "one click"
+SA server 0.6833,8.7 blue h=28 beside "A" ""
+SB server 0.6833,14.3 blue h=28 beside "B" ""
+SC server 0.6833,19.9 blue h=28 beside "C" ""
+D database 0.6833,25.5 blue h=30 beside "database" ""
+a cells 2.4208,8.7 orange hidden "_" side=239 tall=24
+b0 cells 1.7458,14.3 orange hidden "_" side=77 tall=24
+b1 cells 2.4208,14.3 orange hidden "_" side=77 tall=24
+b2 cells 3.0958,14.3 orange hidden "_" side=77 tall=24
+c0 cells 1.5208,19.9 orange hidden "_" side=23 tall=24
+c1 cells 1.7458,19.9 orange hidden "_" side=23 tall=24
+c2 cells 1.9708,19.9 orange hidden "_" side=23 tall=24
+c3 cells 2.4208,19.9 orange hidden "_ _ _" side=23 tall=24
+c6 cells 3.0958,19.9 orange hidden "_ _ _" side=23 tall=24
+s3 cells 2.1958,19.9 orange hidden "_" side=23 tall=24
+s6 cells 2.8708,19.9 orange hidden "_" side=23 tall=24
+d0 cells 1.4458,25.5 red hidden "_" side=5 tall=24
+d1 cells 1.5208,25.5 red hidden "_" side=5 tall=24
+d2 cells 1.5958,25.5 red hidden "_" side=5 tall=24
+d3 cells 1.7458,25.5 red hidden "_ _ _" side=5 tall=24
+d6 cells 1.9708,25.5 red hidden "_ _ _" side=5 tall=24
+d9 cells 2.4208,25.5 red hidden "_ _ _ _ _ _ _ _ _" side=5 tall=24
+d18 cells 3.0958,25.5 red hidden "_ _ _ _ _ _ _ _ _" side=5 tall=24
+t9 cells 2.1208,25.5 red hidden "_" side=5 tall=24
+t18 cells 2.7958,25.5 red hidden "_" side=5 tall=24
+can bar 2.0417,30.9 green hidden w=130 1/27 "database can take" "1,000 a second"
+get bar 2.0417,33.1 red hidden w=130 0 "database gets" ""
+n text 2,36.3 "one box: one call. Green: answered, red: failed"
+paint d0[0] orange
+
+> A click goes through three services to the database, and it answers.
+quote one user request can become
+quote usually the database
+show a from U
+then set SA "1 call"
+show b0 from a
+then set SB "1 call"
+show c0 from b0
+then set SC "1 call"
+show d0 from c0
+then set D "1 call"
+paint d0[0] green
+then paint c0[0] green
+then paint b0[0] green
+then paint a[0] green
+expect 4 a+b0+c0+d0 green
+
+> The database fails now. C tries three times: 3 calls.
+quote `maxAttempts(3)` means `r = 3`
+quote 3^1 = 3 3,000 rps
+hide a+b0+c0+d0
+paint D red
+set SA+SB+SC+D ""
+paint a[0]+b0[0]+c0[0] orange
+then paint d0[0] red
+show a from U
+then set SA "1 call"
+show b0 from a
+then set SB "1 call"
+show c0 from b0
+then set SC "1 call"
+show d0 from c0
+then set D "1 call"
+show d1 from c0
+then set D "2 calls"
+show d2 from c0
+then set D "3 calls"
+then paint c0[0] red
+expect 3 d0+d1+d2 red
+
+> C gives up, so B asks C again. B tries three times too: 9 calls.
+quote 3^2 = 9 9,000 rps
+math 3 + 3 = 6
+show c1 from b0
+then set SC "2 calls"
+show d3 from c1
+then set D "6 calls"
+paint c1[0] red
+then show c2 from b0
+then set SC "3 calls"
+show d6 from c2
+then set D "9 calls"
+paint c2[0] red
+then paint b0[0] red
+expect 9 d0+d1+d2+d3+d6 red
+
+> B gives up, so A asks B again. A tries three times too: 27 calls.
+quote 3^3 = 27 27,000 rps
+math 9 + 9 = 18
+show b1 from a
+then set SB "2 calls"
+show c3 from b1
+then set SC "6 calls"
+show d9 from c3
+then set D "18 calls"
+paint c3[0..2] red
+then paint b1[0] red
+then show b2 from a
+then set SB "3 calls"
+show c6 from b2
+then set SC "9 calls"
+show d18 from c6
+then set D "27 calls"
+paint c6[0..2] red
+then paint b2[0] red
+then paint a[0] red
+expect 27 d0+d1+d2+d3+d6+d9+d18 red
+
+> 1,000 users click each second: 27,000 calls. So the database stays down.
+quote A database sized for 1000 rps sees 27,000 rps at n = 3. It does not recover
+set U "1,000 clicks a second"
+set n "the rows show one of the clicks. Red: a failed call"
+then show can+get
+then fill get 1
+then set get "27,000 a second"
+expect 27 d0+d1+d2+d3+d6+d9+d18 red
+
+> Start again. Only A may try three times, B and C try once: 3 calls, not 27.
+quote retry at exactly one layer
+quote set `maxAttempts(1)` everywhere else
+hide a+b0+b1+b2+c0+c1+c2+c3+c6+d0+d1+d2+d3+d6+d9+d18
+set SA+SB+SC+D+get ""
+fill get 0
+paint a[0]+b0[0]+b1[0]+b2[0]+c0[0] orange
+then show a from U
+then set SA "1 call"
+show b0 from a
+then set SB "1 call"
+show c0 from b0
+then set SC "1 call"
+show d0 from c0
+then set D "1 call"
+fill get 1/27
+paint c0[0]+b0[0] red
+then
+show b1 from a
+then set SB "2 calls"
+show s3 from b1
+then set SC "2 calls"
+show t9 from s3
+then set D "2 calls"
+fill get 2/27
+paint s3[0]+b1[0] red
+then
+show b2 from a
+then set SB "3 calls"
+show s6 from b2
+then set SC "3 calls"
+show t18 from s6
+then set D "3 calls"
+fill get 3/27
+paint s6[0]+b2[0] red
+then paint a[0] red
+set get "3,000 a second"
+math 3 * 1000 = 3000
+expect 3 d0+t9+t18 red

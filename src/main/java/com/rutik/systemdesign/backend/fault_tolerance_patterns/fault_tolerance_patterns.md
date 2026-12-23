@@ -238,12 +238,12 @@ CircuitBreakerRegistry registry = CircuitBreakerRegistry.of(config);
 CircuitBreaker circuitBreaker = registry.circuitBreaker("payment-service");
 
 // Decorate the call and attach a fallback per failure kind
-Callable<PaymentResponse> call = () -> paymentClient.charge(request);
+Callable<PaymentStatus> call = () -> paymentClient.getStatus(paymentId);
 
-PaymentResponse response = Decorators.ofCallable(call)
+PaymentStatus status = Decorators.ofCallable(call)
     .withCircuitBreaker(circuitBreaker)
-    .withFallback(List.of(CallNotPermittedException.class), ex -> getCachedResponse(request))
-    .withFallback(List.of(IOException.class), ex -> getDefaultResponse(request))
+    .withFallback(List.of(CallNotPermittedException.class), ex -> getCachedStatus(paymentId))
+    .withFallback(List.of(IOException.class), ex -> PaymentStatus.UNKNOWN)
     .call();
 ```
 
@@ -409,6 +409,8 @@ chain, one user request can become `r^n` requests at the deepest service.
 **Read it like this.** "Every layer that retries multiplies the layer below it, so three
 polite retries at three layers is a 27x hammer at the bottom."
 
+<!-- clip three-tries-on-each-floor -->
+
 Each team sets `maxAttempts(3)` locally and considers it conservative. Nobody owns the
 product, which is why the deepest service — usually the database — is the one that dies.
 
@@ -447,7 +449,7 @@ BulkheadConfig semaphoreBulkhead = BulkheadConfig.custom()
 // Thread pool bulkhead — full isolation, but adds thread switch overhead
 ThreadPoolBulkheadConfig threadPoolBulkhead = ThreadPoolBulkheadConfig.custom()
     .maxThreadPoolSize(10)      // dedicated thread pool of 10 threads
-    .coreThreadPoolSize(5)
+    .coreThreadPoolSize(10)     // equal to max: the pool adds threads above core only when the queue is full
     .queueCapacity(20)          // queue up to 20 waiting requests
     .keepAliveDuration(Duration.ofMillis(20))
     .build();
@@ -487,7 +489,8 @@ traffic reaches it.
 
   now the pitfall-5 case: JDBC call blocking 10 s, 20 permits
     20 permits / 10 s = 2 rps ceiling
-    the other 180 Tomcat threads are parked on the semaphore, still consumed
+    with a long maxWaitDuration, the other 180 Tomcat threads are parked
+    on the semaphore, still consumed
 ```
 
 The queue is the term people add for comfort and regret later. A queue does not raise
@@ -498,9 +501,9 @@ latency. Set `queueCapacity` to zero if you would rather shed load than serve 60
 `call_rate x call_latency`, using the dependency's p95, not its p50. At 200 rps a 50 ms
 dependency needs 10 threads and a 200 ms dependency needs 40, so a pool sized from traffic alone
 is wrong by the latency factor. Under-sizing looks like an outage that is not there: with a real
-peak of 12 concurrent calls against `maxThreadPoolSize = 10`, `(12 - 10) / 12 = 16.7%` of healthy
-calls get `BulkheadFullException`, and the dashboard shows a 16.7% availability drop that the
-dependency did not cause. Measure peak concurrency from traces, add about 20% (12 x 1.2 = 14.4,
+peak of 12 concurrent calls against `maxThreadPoolSize = 10` and `queueCapacity = 0`,
+`(12 - 10) / 12 = 16.7%` of healthy calls get `BulkheadFullException`, and the dashboard
+shows a 16.7% availability drop that the dependency did not cause. Measure peak concurrency from traces, add about 20% (12 x 1.2 = 14.4,
 so 15 threads), and alert on bulkhead rejections apart from downstream 5xx.
 
 ### Composing All Patterns Together
@@ -515,16 +518,16 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    BH{"Bulkhead<br/>concurrency gate"} --> RT("Retry<br/>outermost")
+    BH{"Bulkhead<br/>concurrency gate"} --> RT("Retry<br/>around the breaker")
     RT --> CB{"Circuit Breaker"}
     CB --> TL("TimeLimiter<br/>innermost")
-    TL --> CALL(["paymentClient.charge"])
+    TL --> CALL(["paymentClient.getStatus"])
     CB -.->|"CB open or call fails:<br/>retry re-enters whole block"| RT
 
     class BH,RT,CB,TL mathOp
     class CALL io
 ```
-*Decoration order is nesting order, not call order: Bulkhead gates entry, Retry is outermost around Circuit Breaker, and Circuit Breaker wraps TimeLimiter around the actual call — so every retry re-enters the whole circuit-breaker-protected block below it, and the breaker's failure count updates on each attempt.*
+*Decoration order is nesting order, not call order: Bulkhead gates entry, Retry wraps Circuit Breaker, and Circuit Breaker wraps TimeLimiter around the actual call — so every retry re-enters the whole circuit-breaker-protected block below it, and the breaker's failure count updates on each attempt. The bulkhead permit is held during the backoff waits too.*
 
 ```java
 @Service
@@ -537,19 +540,20 @@ public class ResilientPaymentService {
     private final PaymentClient paymentClient;
     private final PaymentCacheService cacheService;
 
-    public PaymentResponse charge(PaymentRequest request) {
+    // A read may answer with the last known status. A charge must not: it has no fallback.
+    public PaymentStatus getStatus(String paymentId) {
         // Decoration order matters:
         // TimeLimiter wraps the actual call (innermost)
         // CircuitBreaker wraps TimeLimiter
-        // Retry wraps CircuitBreaker (outermost — retries the whole CB-protected call)
+        // Retry wraps CircuitBreaker (retries the whole CB-protected call)
         // Bulkhead enforces concurrency limits before any of the above
 
-        Supplier<CompletableFuture<PaymentResponse>> futureSupplier =
-            () -> CompletableFuture.supplyAsync(() -> paymentClient.charge(request));
+        Supplier<CompletableFuture<PaymentStatus>> futureSupplier =
+            () -> CompletableFuture.supplyAsync(() -> paymentClient.getStatus(paymentId));
 
         // TimeLimiter.decorateFutureSupplier returns Callable<T> — it unwraps the
         // Future and applies the timeout. It does NOT return Supplier<CompletableFuture<T>>.
-        Callable<PaymentResponse> timeLimited =
+        Callable<PaymentStatus> timeLimited =
             TimeLimiter.decorateFutureSupplier(timeLimiter, futureSupplier);
 
         // Each with* wraps the previous one, so the nesting reads inside-out:
@@ -559,7 +563,7 @@ public class ResilientPaymentService {
                 .withCircuitBreaker(circuitBreaker)
                 .withRetry(retry)
                 .withBulkhead(bulkhead)
-                .withFallback(ex -> cacheService.getLastSuccessful(request.getUserId()))
+                .withFallback(ex -> cacheService.getLastStatus(paymentId))
                 .call();
         } catch (Exception ex) {
             throw new ServiceUnavailableException("Payment service unavailable", ex);
@@ -759,7 +763,7 @@ A team configured a read timeout of 3 seconds on their HTTP client but a circuit
 
 ### Pitfall 5: Semaphore Bulkhead in a Blocking Thread Model
 
-A team used a semaphore bulkhead (maxConcurrentCalls=20) for a blocking JDBC database call in a Tomcat-based Spring MVC application (200 threads default). Each JDBC call could block for up to 10 seconds under load. With 20 permits, only 20 threads could call the database at once. The other 180 Tomcat threads were queueing or blocking on the semaphore. Because the semaphore bulkhead ties up the caller's thread, it provided no actual isolation — the caller threads were still consumed. The fix: use a thread pool bulkhead with its own dedicated executor so that the JDBC call is executed in an isolated pool. The Tomcat thread is free only if the controller returns the `CompletableFuture` (Spring MVC then completes the response asynchronously). A controller that calls `.join()` on the future blocks the Tomcat thread again, and the bulkhead isolates nothing.
+A team used a semaphore bulkhead (maxConcurrentCalls=20, maxWaitDuration=30s) for a blocking JDBC database call in a Tomcat-based Spring MVC application (200 threads default). Each JDBC call could block for up to 10 seconds under load. With 20 permits, only 20 threads could call the database at once. The other 180 Tomcat threads were queueing or blocking on the semaphore. Because the semaphore bulkhead ties up the caller's thread, it provided no actual isolation — the caller threads were still consumed. With the default maxWaitDuration of 0, the bulkhead refuses call 21 at once and only 20 threads are held. The fix: use a thread pool bulkhead with its own dedicated executor so that the JDBC call is executed in an isolated pool. The Tomcat thread is free only if the controller returns the `CompletableFuture` (Spring MVC then completes the response asynchronously). A controller that calls `.join()` on the future blocks the Tomcat thread again, and the bulkhead isolates nothing.
 
 ```mermaid
 flowchart LR
@@ -909,7 +913,7 @@ Set `minimumNumberOfCalls` high enough that the circuit breaker does not trip on
 **Q: How do you size a thread pool bulkhead, and why does under-sizing cause false failures?**
 **Short:** Size a bulkhead to measured peak concurrent calls plus about 20% headroom, or it rejects healthy requests as if the dependency failed.
 
-Size a thread pool bulkhead to the peak number of concurrent calls to that one dependency, which is its call rate times its p95 latency, plus about 20 percent headroom. Do not size it from the calling service's total request rate. The thread pool config in §6 sets `maxThreadPoolSize=10` with `queueCapacity=20`, so at most 30 calls can be running or queued before `BulkheadFullException` fires, however much spare capacity the JVM has. If real demand peaks at 12 concurrent calls, the bulkhead rejects about 17% of healthy requests, and dashboards show a self-inflicted availability drop that looks like a dependency outage. Measure peak concurrency from production traces, size to that peak plus 20%, and alert on bulkhead-full rejections apart from real downstream errors, so you can tell the two apart.
+Size a thread pool bulkhead to the peak number of concurrent calls to that one dependency, which is its call rate times its p95 latency, plus about 20 percent headroom. Do not size it from the calling service's total request rate. The thread pool config in §6 sets `maxThreadPoolSize=10` with `queueCapacity=20`, so at most 30 calls can be running or queued before `BulkheadFullException` fires, however much spare capacity the JVM has. Set the queue to 0 and let real demand peak at 12 concurrent calls: the bulkhead rejects about 17% of healthy requests, and dashboards show a self-inflicted availability drop that looks like a dependency outage. With the queue of 20, those calls wait instead. Measure peak concurrency from production traces, size to that peak plus 20%, and alert on bulkhead-full rejections apart from real downstream errors, so you can tell the two apart.
 
 **Q: What is the difference between a fallback and a compensating transaction?**
 **Short:** A fallback substitutes an immediate alternative response, while a compensating transaction undoes a previously committed operation.
@@ -1041,11 +1045,11 @@ public class ResilienceConfig {
         return registry.bulkhead("critical-path",
             ThreadPoolBulkheadConfig.custom()
                 .maxThreadPoolSize(10)
-                .coreThreadPoolSize(5)
+                .coreThreadPoolSize(10)
                 .queueCapacity(15)
                 .build());
     }
 }
 ```
 
-**Results (illustrative — this case study is a worked design exercise, not a published postmortem; the figures below are the expected shape of the improvement, not measured outcomes at a named company):** the checkout service's error rate during downstream degradation events falls from 100% (complete outage) to only the share of traffic that genuinely depends on the failed provider, because every other path has a fallback. Mean time to detection drops from minutes (human-observed from dashboards) to seconds, since the circuit breaker opens and fires an alert rather than waiting for someone to notice. Recovery from fraud-detection model reloads becomes invisible to users, because the static rule fallback serves traffic for the duration of the reload.
+**Results (illustrative — this case study is a worked design exercise, not a published postmortem; the figures below are the expected shape of the improvement, not measured outcomes at a named company):** the checkout service's error rate during downstream degradation events falls from 100% (complete outage) to near zero when fraud detection or pricing fails, because both have a fallback. When payment is down, each checkout still fails, but fast and with `Retry-After`. Mean time to detection drops from minutes (human-observed from dashboards) to seconds, since the circuit breaker opens and fires an alert rather than waiting for someone to notice. Recovery from fraud-detection model reloads becomes invisible to users, because the static rule fallback serves traffic for the duration of the reload.

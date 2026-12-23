@@ -536,7 +536,7 @@ flowchart LR
 
 **Stale Elasticsearch causing customer support failures**: A product's price is updated in PostgreSQL. Debezium is 45 seconds behind (unusually high write load). Customer searches Elasticsearch and sees the old price. Customer calls support with the discrepancy. Fix: design the UI to fetch canonical price from PostgreSQL detail endpoint, using Elasticsearch only for discovery (list results). The detail page reads from the source of truth.
 
-**Event schema breaking consumers**: The events table payload format changes (a field is renamed). Debezium republishes the renamed field. All downstream consumers expecting the old field name fail. Fix: use a schema registry (Confluent Schema Registry) with Avro schema evolution rules. Schema changes must be backward-compatible (add fields, do not rename or remove). Consumers should use tolerant reader pattern (ignore unknown fields).
+**Event schema breaking consumers**: The events table payload format changes (a field is renamed). Debezium republishes the renamed field. All downstream consumers expecting the old field name fail. Fix: use a schema registry (Confluent Schema Registry) with Avro schema evolution rules. Set the subject to `FULL` compatibility: add or remove only fields that have a default, and do not rename a field. Consumers should use tolerant reader pattern (ignore unknown fields).
 
 **DataLoader N+1 in GraphQL federation**: A GraphQL resolver fetches a product (1 query) and then for each product fetches inventory (N queries). With 50 products, that's 51 database calls. Fix: use DataLoader (batching) to aggregate all inventory lookups into a single Redis MGET or a single SQL `WHERE id IN (...)` query. DataLoader deduplicates identical IDs and caches within a request.
 

@@ -1,0 +1,158 @@
+# Load test: why did a test with few keys miss the full database?
+writer backend-08
+page backend/workload_characterization_and_load_modelling/workload_characterization_and_load_modelling.md
+stage 5 41.6 10
+ta text 0.611,1.8 left "Load test: 20,000 keys"
+J value 4.875,2.2 green hidden "passed"
+U laptop 0.931,9 blue h=30 "test"
+C cells 2.792,7.4 grey "_ _ _ _ _|_ _ _ _ _" side=22 tall=22 "cache: room for 100,000 keys"
+D database 4.931,9 blue h=32 "database"
+ra text 0.611,12.8 left ""
+qa bar 3.514,15.1 purple w=150 0 "database queries / s" ""
+tb text 0.611,18.8 left ""
+V users 0.931,26 blue hidden h=30 "users"
+E cells 2.792,24.4 grey hidden "_ _ _ _ _|_ _ _ _ _" side=22 tall=22 "cache: room for 1% of the keys"
+F database 4.931,26 blue hidden h=32 "database"
+X text 4.403,24.4 ""
+rb text 0.611,29.8 left ""
+qb bar 3.514,32.1 purple hidden w=150 0 "database queries / s" ""
+sm mark 3.051,31.1 gold hidden "set up for 300"
+wb text 0.611,37 left ""
+lg text 0.611,39 left "1 box: 10,000 keys. row of 5 dots: all requests"
+lh text 0.611,40.8 left "blue dot: asks. green: found. orange: miss"
+K cells 2.250,6.1 blue hidden "_ _" side=22 tall=22
+L0 cells 2.069,24.4 blue hidden "_|_" side=22 tall=22
+L1 cells 2.431,24.4 blue hidden "_|_" side=22 tall=22
+L2 cells 2.792,24.4 blue hidden "_|_" side=22 tall=22
+L3 cells 3.153,24.4 blue hidden "_|_" side=22 tall=22
+L4 cells 3.514,24.4 blue hidden "_|_" side=22 tall=22
+f dot 2.069,7.4 blue hidden
+d1 dot 2.069,6.1 blue hidden
+d2 dot 2.431,6.1 blue hidden
+d3 dot 2.069,6.1 blue hidden
+d4 dot 2.431,6.1 blue hidden
+d5 dot 2.069,6.1 blue hidden
+g1 dot 2.069,23.1 blue hidden
+g2 dot 2.069,23.1 blue hidden
+g3 dot 2.792,25.7 blue hidden
+g4 dot 2.069,23.1 blue hidden
+g5 dot 3.514,24.4 blue hidden
+e1 dot 3.514,24.4 blue hidden
+e2 dot 3.514,24.4 blue hidden
+e3 dot 3.514,24.4 blue hidden
+e4 dot 3.514,24.4 blue hidden
+
+> A test asks for a product. The cache is empty, so the database has to answer.
+quote uniform over 20,000 seeded keys
+quote Zipfian over 10.2M ids
+show f from U
+then paint f orange
+move f 4.514,7.4
+
+> The cache keeps the answers. The test has only 20,000 keys, so all of them fit.
+quote whole key space fits
+math 2 * 10000 = 20000
+hide f
+show K from D
+then set ta "Load test: 20,000 keys, all fit"
+expect 2 K blue
+
+> Nearly every request is found now. Of 5,000 a second, only 30 go further.
+quote AT 5,000 RPS: 30 QPS -> 1,080 QPS
+quote hit rate 99.4%
+set ra "5,000 requests / s"
+show d1 from U
+then show d2 from U
+then show d3+d4 from U
+then show d5 from U
+then paint d1+d2+d3+d4+d5 green
+move d1 2.597,12.8
+move d2 2.847,12.8
+move d3 3.097,12.8
+move d4 3.347,12.8
+move d5 3.597,12.8
+then send C D "30" orange
+then fill qa 30/1080
+set qa "30"
+expect 5 d1+d2+d3+d4+d5 green
+expect 1 qa "30"
+
+> Ten times more requests make only 300 queries. So the test passes.
+quote 50,000 RPS in staging with a 99.4% hit rate over 20,000 seeded product ids
+quote sized against the test's 300 QPS
+hide d1+d2+d3+d4+d5
+then
+move d1+d3+d5 2.069,6.1
+move d2+d4 2.431,6.1
+paint d1+d2+d3+d4+d5 blue
+then set ra "50,000 requests / s"
+show d1+d2 from U
+then show d3+d4 from U
+then show d5 from U
+then paint d1+d2+d3+d4+d5 green
+move d1 2.597,12.8
+move d2 2.847,12.8
+move d3 3.097,12.8
+move d4 3.347,12.8
+move d5 3.597,12.8
+then send C D "300" orange
+then fill qa 300/1080
+set qa "300"
+then show J
+expect 5 d1+d2+d3+d4+d5 green
+expect 1 qa "300"
+expect 1 J green
+
+> Real users ask for 10.2 million keys. The same cache has room for only 1%.
+quote CACHE OF 100,000 ENTRIES (1% of the key space)
+show V+E+F+qb
+set tb "Real users: 10.2 million keys"
+then show L0+L1+L2+L3+L4 from X
+then set tb "Real users: 10.2 million keys, 1% fit"
+expect 10 L0+L1+L2+L3+L4 blue
+
+> Many ask for the same few keys: found. But one in five wants a rare key: a miss.
+quote AT 5,000 RPS: 30 QPS -> 1,080 QPS
+quote MISS RATE:  0.6%  ->  21.6%
+math 100 / 5 = 20
+set rb "5,000 requests / s"
+show g1 from V
+then show g2 from V
+then show g3+g4 from V
+then show g5 from V
+then paint g1+g2+g3+g4 green
+paint g5 orange
+move g1 2.597,29.8
+move g2 2.847,29.8
+move g3 3.097,29.8
+move g4 3.347,29.8
+move g5 4.514,24.4
+then fill qb 1
+set qb "1,080"
+then move g5 3.597,29.8
+expect 4 g1+g2+g3+g4 green
+expect 1 g5 orange
+expect 1 qb "1,080"
+
+> That is 1,080 queries a second. The database is set up for 300: a line grows.
+quote put 1,080 QPS on a connection pool sized against the test's 300 QPS
+show sm
+show e1 from V
+then paint e1 orange
+move e1 4.542,24.4
+show e2 from V
+then paint e2 orange
+move e2 4.319,24.4
+show e3 from V
+then paint e3 orange
+move e3 4.097,24.4
+expect 3 e1+e2+e3 orange
+expect 1 sm
+
+> The slowest 1% wait 9.1 s or more. The test had enough requests, but few keys.
+quote p99 went from 240ms to 9.1s
+show e4 from V
+then paint e4 orange
+move e4 3.875,24.4
+then set wb "real users, slowest 1%: from 240 ms to 9.1 s"
+expect 4 e1+e2+e3+e4 orange

@@ -1,0 +1,80 @@
+# A 10-second timer that takes 10 minutes. Why?
+writer backend-06
+page backend/rabbitmq_deep_dive/rabbitmq_deep_dive.md
+stage 36 22.4 10
+math 600 / 60 = 10
+example 0 5 300 the start of the clock, the time when C comes, and a time between 60 and 600 s
+C clock 2.4,2 blue h=26 beside
+ct text 4.6,2 left "0 s"
+qn text 0.8,4.4 left "wait queue, no reader"
+Q cells 11.5,8 grey "_" side=214 tall=48
+wn text 35.6,4.4 right "work queue"
+Q2 cells 11.5,16.4 grey hidden "_" side=214 tall=48
+W cells 30.5,8 green "_" side=104 tall=48
+A cells 1.9,8 purple hidden "A" side=26 tall=30
+At text 19.6,11.4 hidden "A: 600 s"
+B cells 1.9,8 orange hidden "B" side=26 tall=30
+E cells 1.9,16.4 orange hidden "C" side=26 tall=30
+Bt text 12.8,11.4 hidden "B: 10 s"
+qn2 text 0.8,13 left hidden "wait queue only for 10 s"
+r1 bar 15.2,20 red hidden w=140 600/600 "one queue" "B after 600 s"
+r2 bar 15.2,21.8 green hidden w=140 10/600 "two queues" "B after 10 s"
+
+> Message A must wait 600 seconds before its work starts. It enters a wait queue.
+quote per-message `expiration` values of 10 s, 60 s, and 600 s
+quote A message published into `wait.30s` has no consumer
+show A
+then move A 20,8
+then show At
+
+> B must wait only 10 seconds. It enters the same queue, behind A.
+quote a 10-second message queued behind a 600-second message
+show B
+then move B 14,8
+then show Bt
+
+> At 10 s the time of B is over. But the queue checks only its first message: A.
+quote message TTL in a queue is evaluated at the head only.
+count ct 0..10 "# s"
+then set Bt "time is up"
+paint B[0] red
+then move B 16.4,8
+then move B 14,8
+expect 1 B red
+
+> At 600 s A leaves, and only then can B leave. B comes 590 s too late.
+quote a 10-second message queued behind a 600-second message waits ten minutes
+math 600 - 10 = 590
+set ct "60 s"
+then set ct "300 s"
+then set ct "600 s"
+then hide At
+move A 33.6,8
+then hide Bt
+move B 20,8
+then move B 28.6,8
+then show r1
+
+> Start again, but with one wait queue for each time. B gets its own queue.
+quote The correct pattern is **one queue per delay tier**
+quote one queue per delay tier with a queue-level `x-message-ttl`
+hide A+B
+set ct "0 s"
+set qn "wait queue only for 600 s"
+show Q2+qn2
+then move A 1.9,8
+move B 1.9,16.4
+paint B[0] orange
+then show A+B
+then move A 20,8
+move B 20,16.4
+
+> In each queue all have the same time, so the first one in is the first one due.
+quote every message in a given queue has the same TTL, so head-of-line ordering is also TTL ordering
+count ct 0..5 "# s"
+then show E
+then move E 14,16.4
+then count ct 5..10 "# s"
+then move B 28.6,8
+then move E 20,16.4
+then show r2

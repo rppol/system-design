@@ -35,7 +35,7 @@ Imagine a bank that mails a withdrawal receipt only after the money is debited. 
 - **Natural idempotency**: some operations are naturally idempotent (SET status = 'SHIPPED' is safe to repeat; INCREMENT quantity by 1 is NOT)
 
 **Dead letter queue strategies**:
-- **Exponential backoff**: retry immediately, then after 1s, 2s, 4s, 8s... until max retries; then move to DLQ
+- **Exponential backoff**: retry after 1s, 2s, 4s, 8s... until max retries; then move to DLQ
 - **Separate DLQ per source**: avoids DLQ processing from one topic affecting another
 - **DLQ consumer**: monitoring, alerting, root cause analysis, manual replay after fix
 
@@ -100,6 +100,8 @@ stateDiagram-v2
 
 Each failure escalates the wait — 1s, 2s, 4s, 8s — before the next attempt; once retries are exhausted the message moves to the DLQ instead of blocking healthy messages queued behind it.
 
+<!-- clip bad-message-steps-aside -->
+
 ---
 
 ## 5. Architecture Diagrams
@@ -132,7 +134,7 @@ flowchart LR
 
 The order write and its outbox insert commit in one local transaction, so a Kafka outage never loses or fabricates an event — the relay polling every 500ms is the only component that talks to Kafka, and the dotted edge marks its `published_at` update as the confirmation step.
 
-**The idea behind it.** "A polling relay's maximum throughput is its batch size divided by its poll interval — nothing else. Two config values you probably copied from a blog post are silently setting the ceiling for your entire event pipeline."
+**The idea behind it.** "A polling relay's maximum throughput is at most its batch size divided by its poll interval. Two config values you probably copied from a blog post are silently setting the ceiling for your entire event pipeline."
 
 This is the calculation nobody runs until the outbox table is millions of rows deep and growing, because the relay looks perfectly healthy the whole time: it polls on schedule, it publishes successfully, it just cannot keep up.
 
@@ -140,7 +142,7 @@ This is the calculation nobody runs until the outbox table is millions of rows d
 |--------|------------|
 | `LIMIT 100` | Rows the relay claims per poll — the batch size |
 | 500 ms | Poll interval — how often the relay wakes up |
-| relay ceiling | `batch ÷ interval`. Hard maximum events/sec, regardless of load |
+| relay ceiling | `batch ÷ interval`. Upper limit of events/sec, when sending takes no time |
 | publish latency | Worst-case wait before an event reaches Kafka, roughly one interval |
 
 **Walk one example.** The configuration drawn above, and what it can and cannot absorb:
@@ -149,7 +151,7 @@ This is the calculation nobody runs until the outbox table is millions of rows d
   relay ceiling = 100 rows / 0.5 s = 200 events/sec
                 = 720,000 events/hour
 
-  ORDER RATE 150/sec -- fits
+  ORDER RATE 150/sec -- fits, if sending takes no time
     drains every poll, outbox table stays near empty
     publish latency = up to 500 ms
 
@@ -165,7 +167,9 @@ This is the calculation nobody runs until the outbox table is millions of rows d
     batch 500,         interval 100 ms         =  5,000 events/sec  (25x)
 ```
 
-The two levers are not equivalent even though they multiply the same way. **Larger batches cost you nothing per event but raise worst-case publish latency to a full interval; shorter intervals cut latency but multiply the query load on the database** — at 100 ms the relay is issuing 10 `SELECT ... FOR UPDATE SKIP LOCKED` queries per second per relay instance, forever, whether or not there is anything to publish. That polling floor is exactly the cost Debezium removes by tailing the WAL instead: it has no interval and therefore no ceiling of this shape, which is why the CDC variant reaches sub-100ms publish latency with zero idle database load.
+The relay in section 6 waits for each send, and `fixedDelay` starts after the run ends. With 5 ms for a send, 100 rows take 0.5 s more, so its real ceiling is `100 / (0.5 + 0.5) = 100 events/sec`, and 150 orders a second are too many for it.
+
+The two levers are not equivalent even though they multiply the same way. **Larger batches cost you nothing per event but raise worst-case publish latency to a full interval; shorter intervals cut latency but multiply the query load on the database** — at 100 ms the relay is issuing 10 `SELECT` queries per second per relay instance, forever, whether or not there is anything to publish. That polling floor is exactly the cost Debezium removes by tailing the WAL instead: it has no interval and therefore no ceiling of this shape, which is why the CDC variant reaches sub-100ms publish latency with zero idle database load.
 
 **Outbox Pattern (CDC with Debezium)**
 
@@ -184,7 +188,7 @@ flowchart LR
     topic --> consumers(["Downstream<br/>Consumers"])
 
     wal@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL WAL<br/>logical replication slot", pos: "b", h: 44 }
-    topic@{ icon: "logos:kafka", form: "square", label: "Kafka topic<br/>orders (under 100ms)", pos: "b", h: 44 }
+    topic@{ icon: "logos:kafka", form: "square", label: "Kafka topic<br/>order-events (under 100ms)", pos: "b", h: 44 }
 
     class connector mathOp
     class consumers io
@@ -229,7 +233,7 @@ The INSERT's `ON CONFLICT DO NOTHING` is the dedup check: a redelivered message 
 ```sql
 CREATE TABLE outbox_events (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    aggregate_type  VARCHAR(100) NOT NULL,   -- "Order", "Payment"
+    aggregate_type  VARCHAR(100) NOT NULL,   -- "order", "payment"
     aggregate_id    VARCHAR(36) NOT NULL,    -- aggregate root ID
     event_type      VARCHAR(200) NOT NULL,   -- "OrderCreated", "PaymentProcessed"
     payload         JSONB NOT NULL,
@@ -264,7 +268,7 @@ public class OrderService {
 
         // Outbox event saved in SAME transaction
         OutboxEvent event = OutboxEvent.builder()
-            .aggregateType("Order")
+            .aggregateType("order")
             .aggregateId(order.getId().toString())
             .eventType("OrderCreated")
             .payload(serializeToJson(new OrderCreatedEvent(
@@ -292,7 +296,8 @@ public class OutboxRelayJob {
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
 
-    @Scheduled(fixedDelay = 500)  // every 500ms
+    @SchedulerLock(name = "outbox-relay")  // ShedLock: one instance at a time
+    @Scheduled(fixedDelay = 500)  // 500ms after the last run ended
     @Transactional
     public void relayOutboxEvents() {
         List<OutboxEvent> pending = outboxEventRepository
@@ -308,21 +313,25 @@ public class OutboxRelayJob {
                 // transaction. Setting it from a producer callback runs after the commit,
                 // on Kafka's I/O thread, with no JPA session — the write is silently lost
                 // and the event is republished on every subsequent poll, forever.
-                kafkaTemplate.send(topic, partitionKey, event.getPayload())
-                    .get(5, TimeUnit.SECONDS);
+                ProducerRecord<String, String> out =
+                    new ProducerRecord<>(topic, partitionKey, event.getPayload());
+                // The inbox deduplicates on this: a second send gets a new offset, but the same id.
+                out.headers().add("id", event.getId().toString().getBytes(StandardCharsets.UTF_8));
+                kafkaTemplate.send(out).get(5, TimeUnit.SECONDS);
 
                 event.setPublishedAt(Instant.now());  // managed entity — flushed on commit
             } catch (Exception ex) {
-                // Leave publishedAt null; the next poll retries. At-least-once by design.
+                // Leave publishedAt null and stop; the next poll starts again at this event.
                 log.error("Failed to publish event {}, will retry next poll", event.getId(), ex);
+                break;  // a later event of the same order must not go out first
             }
         }
     }
 
     private String resolveKafkaTopic(String aggregateType) {
         return switch (aggregateType) {
-            case "Order" -> "order-events";
-            case "Payment" -> "payment-events";
+            case "order" -> "order-events";
+            case "payment" -> "payment-events";
             default -> throw new IllegalArgumentException("Unknown aggregate type: " + aggregateType);
         };
     }
@@ -355,8 +364,7 @@ public class OutboxRelayJob {
     "transforms.outbox.route.topic.replacement": "${routedByValue}-events",
 
     "key.converter": "org.apache.kafka.connect.storage.StringConverter",
-    "value.converter": "io.confluent.connect.avro.AvroConverter",
-    "value.converter.schema.registry.url": "http://schema-registry:8081"
+    "value.converter": "org.apache.kafka.connect.storage.StringConverter"
   }
 }
 ```
@@ -374,8 +382,9 @@ public class OrderEventConsumer {
     @KafkaListener(topics = "order-events", groupId = "inventory-consumer-group")
     @Transactional
     public void consume(ConsumerRecord<String, String> record) {
-        String messageId = record.headers().lastHeader("messageId") != null
-            ? new String(record.headers().lastHeader("messageId").value())
+        // Debezium and the polling relay both send the event id in the header "id"
+        String messageId = record.headers().lastHeader("id") != null
+            ? new String(record.headers().lastHeader("id").value(), StandardCharsets.UTF_8)
             : record.topic() + "-" + record.partition() + "-" + record.offset();
 
         // Attempt to insert deduplication record
@@ -766,9 +775,9 @@ A safe replay fixes the root cause first, replays in small rate-limited batches,
 The claim-check pattern stores a large payload in blob storage and publishes only a small reference to it on the message bus, instead of the payload itself. Kafka's default `message.max.bytes` is 1MB, and even where brokers are reconfigured larger, every byte published is replicated to every in-sync replica and retained for the topic's full retention window, commonly 7 days, so attaching a multi-megabyte file directly to millions of events multiplies storage and network cost across the cluster for data nobody queries by key. The claim-check pattern instead uploads the payload to S3 first, then publishes a message with just the URL, content type, and checksum, the same shape as the "keep outbox events small" guidance in §13, and the consumer fetches the actual payload only when it needs it. This also decouples the payload's lifecycle from the bus's retention policy, since an S3 lifecycle rule can expire the blob independently of how long the reference message is retained in Kafka.
 
 **Q: What size threshold should trigger switching a message from inline payload to claim-check, and how do you avoid orphaned blobs?**
-**Short:** Switch to claim-check between roughly 100KB and 1MB, and use an S3 lifecycle rule to expire blobs no message references.
+**Short:** Switch to claim-check between roughly 100KB and 1MB, and let an S3 lifecycle rule expire blobs that still carry the tag state=pending.
 
-A common threshold is somewhere between 100KB and 1MB, past which the inline payload meaningfully degrades broker throughput and consumer memory. Below roughly 100KB, most teams keep the payload inline, since the extra network round trip to fetch from S3 costs more in latency than it saves in broker load; above roughly 1MB, the inline cost in replication overhead and consumer heap pressure usually outweighs the extra hop. The orphaned-blob risk is real: if the producer uploads to S3 successfully but crashes before publishing the reference message, that blob is never referenced by anyone — mitigate with an S3 lifecycle policy that expires any object after a few days unless a "committed" tag is set post-processing, or by uploading the blob inside the same outbox transaction pattern used for the reference event itself. Treat the reference message's Kafka retention and the blob's S3 lifecycle as two separate, explicitly configured clocks rather than assuming one implies the other.
+A common threshold is somewhere between 100KB and 1MB, past which the inline payload meaningfully degrades broker throughput and consumer memory. Below roughly 100KB, most teams keep the payload inline, since the extra network round trip to fetch from S3 costs more in latency than it saves in broker load; above roughly 1MB, the inline cost in replication overhead and consumer heap pressure usually outweighs the extra hop. The orphaned-blob risk is real: if the producer uploads to S3 successfully but crashes before publishing the reference message, that blob is never referenced by anyone. So upload each object with the tag `state=pending`, let an S3 lifecycle rule expire objects with this tag after a few days, and remove the tag when the message is processed. Treat the reference message's Kafka retention and the blob's S3 lifecycle as two separate, explicitly configured clocks rather than assuming one implies the other.
 
 **Q: How long should you retain rows in the inbox_idempotency table, and what happens if you never clean it up?**
 **Short:** Retain inbox idempotency rows for a few days, matching the realistic redelivery window, then purge them on a schedule.
@@ -778,7 +787,7 @@ Retain inbox rows only as long as redelivery is plausible for that message, typi
 **Q: How do you preserve per-entity ordering with a partition key while avoiding a hot partition for a high-volume aggregate?**
 **Short:** Split a hot aggregate's events across a bounded set of sub-keys, guaranteeing order only within each sub-key.
 
-Split the high-volume aggregate's events across a bounded set of sub-keys, and only guarantee ordering within each sub-key rather than across the whole aggregate. Using the raw aggregate ID as the partition key, as recommended above for the general case, breaks down when one aggregate generates disproportionate volume, such as one enterprise customer whose order events dwarf every other customer combined, creating a hot partition that one consumer thread cannot keep up with while other partitions sit idle. A common mitigation is a composite key like the order ID combined with an event sequence number modulo 4, spreading that aggregate's events across 4 partitions instead of 1 and restoring parallelism at the cost of only guaranteeing order within each sub-stream, acceptable when the consumer's logic does not require strict cross-sub-key ordering. The key discipline is deciding up front which ordering guarantee is actually needed, since retrofitting a sub-key scheme after consumers assume total order is a breaking change requiring a coordinated migration.
+Split the high-volume aggregate's events across a bounded set of sub-keys, and only guarantee ordering within each sub-key rather than across the whole aggregate. Using the raw aggregate ID as the partition key, as recommended above for the general case, breaks down when one aggregate generates disproportionate volume, such as one enterprise customer whose order events dwarf every other customer combined, creating a hot partition that one consumer thread cannot keep up with while other partitions sit idle. A common mitigation is a composite key such as the customer ID and the hash of the order ID modulo 4, which spreads that customer over up to 4 partitions and keeps the events of one order in order, but not the orders of the customer among each other, acceptable when the consumer's logic does not require strict cross-sub-key ordering. The key discipline is deciding up front which ordering guarantee is actually needed, since retrofitting a sub-key scheme after consumers assume total order is a breaking change requiring a coordinated migration.
 
 **Q: Why can you not reuse your Kafka consumer's retry policy for delivering webhooks to customers?**
 **Short:** A broker retry assumes a transient local fault, but an external endpoint's outage lasts hours, so a webhook ladder must decelerate and end on a wall-clock deadline.

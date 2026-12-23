@@ -155,10 +155,10 @@ for peak permanently (see §10).
 ```
 Concurrent in-flight SSE connections at peak:      ~21,400   (= L above)
 
-A single async gateway node (Netty/reactor-style event loop) comfortably holds
-tens of thousands of idle-mostly, trickle-writing SSE connections — the ceiling here
-is file descriptors and per-connection buffer memory, not CPU. Budgeting 8,000
-sustained connections/node with headroom:
+A single async gateway node (no thread is held per open stream, §7) holds thousands
+of idle-mostly, trickle-writing SSE connections. The ceiling here is file descriptors
+and per-connection buffer memory, not CPU. Budgeting 8,000 sustained connections/node,
+just below the Tomcat default of 8,192 (server.tomcat.max-connections):
   gateway nodes needed = 21,400 / 8,000                      ≈  3   ->  6 for HA/rolling deploy
 
 Per-token SSE frame overhead (small JSON delta + "data: " prefix + blank line):
@@ -315,8 +315,9 @@ than surveying the space.
 ### 4.1 The SSE Streaming Handler
 
 Three things a naive SSE handler gets wrong: it never sends a heartbeat (so an idle proxy
-times the connection out mid-generation), it has no `Last-Event-ID` resume story (so a client
-that reconnects after a network blip restarts the whole generation), and it has no in-band
+times the connection out mid-generation), it does not tell a reconnecting client that a new
+generation starts (so the client adds the new answer to the first half of the old one), and it
+has no in-band
 error event (so a mid-stream failure just... stops, and the client cannot tell "done" from
 "broke").
 
@@ -333,8 +334,7 @@ public class CompletionStreamController {
     @PostMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(
             @RequestHeader("Authorization") String apiKey,
-            @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId,
-            @RequestBody CompletionRequest request) {
+            @RequestBody CompletionRequest request) throws IOException {
 
         Tenant tenant = admission.authenticate(apiKey);
         AdmissionTicket ticket = admission.admit(tenant, request);   // throws 429 if refused
@@ -343,8 +343,7 @@ public class CompletionStreamController {
         // intermediate proxies (ALBs, nginx) from closing an "idle-looking" connection
         // that is actually still generating.
         SseEmitter emitter = new SseEmitter(0L);
-        AtomicLong seq = new AtomicLong(
-            lastEventId != null ? Long.parseLong(lastEventId) : 0L);
+        AtomicLong seq = new AtomicLong();
         AtomicBoolean clientGone = new AtomicBoolean(false);
 
         emitter.onTimeout(() -> ticket.release());
@@ -371,6 +370,10 @@ public class CompletionStreamController {
             heartbeat.cancel(false);
             ticket.release();
         });
+
+        // A new generation always starts at "start": the client drops any older text here.
+        emitter.send(SseEmitter.event().name("start")
+            .data(Map.of("requestId", ticket.requestId())));
 
         router.streamTo(ticket, token -> {
             if (clientGone.get()) return;   // stop pushing into a dead connection
@@ -405,9 +408,9 @@ public class CompletionStreamController {
 }
 ```
 
-`Last-Event-ID` is read but this handler does **not** implement true mid-stream resume — a
-reconnect after `lastEventId` starts a *new* generation. True resume (replaying tokens 1..N
-from a server-side buffer, then continuing live) needs a per-request token buffer keyed by
+This handler does **not** implement mid-stream resume. A reconnect starts a *new* generation,
+and the `start` event tells the client to drop the old text. True resume (replaying tokens 1..N
+from a server-side buffer after the client's `Last-Event-ID`, then continuing live) needs a per-request token buffer keyed by
 request id with a short TTL; it is worth building only if clients reconnect often enough to
 matter (mobile networks, long generations) — most deployments skip it and instead make
 generations short enough, or idempotent enough via §4.5, that a client simply retries clean.
@@ -562,9 +565,9 @@ public class InferenceRouter {
             }
         }
 
-        // Least-in-flight, not round-robin: route by CURRENT LOAD, which already
-        // reflects however expensive each worker's existing requests are, rather
-        // than by how many requests have been sent historically.
+        // Least-in-flight, not round-robin: a worker with expensive requests keeps them
+        // longer, so its count stays high. The count is still a rough measure, because one
+        // request can cost 50x another. Compare open tokens when the workers report them.
         WorkerHandle chosen = pool.stream()
             .min(Comparator.comparingInt(WorkerHandle::inFlightRequests))
             .orElseThrow();
@@ -607,7 +610,9 @@ public class TokenBudgetStore {
 
         local used = tonumber(redis.call('GET', key) or '0')
         if used + reserve_amount > limit then
-            return {0, limit - used}
+            local ttl = redis.call('TTL', key)
+            -- Seconds until the budget resets. TTL rounds to 0 in the last half second.
+            return {0, ttl < 0 and window_seconds or math.max(ttl, 1)}
         end
         redis.call('INCRBY', key, reserve_amount)
         -- NX (Redis 7.0+): set the TTL only on the first reserve of the window.
@@ -630,7 +635,7 @@ public class TokenBudgetStore {
 
         boolean granted = result.get(0) == 1;
         return new BudgetReservation(tenant, estimatedTokens, granted,
-            granted ? Duration.ZERO : Duration.ofSeconds(30));
+            granted ? Duration.ZERO : Duration.ofSeconds(result.get(1)));   // Retry-After
     }
 
     /** Called once generation finishes -- refunds the gap between the conservative
@@ -665,19 +670,29 @@ record must distinguish "in flight" from "done."
 ```java
 public record RequestState(String requestId, Status status, Instant startedAt,
                             String bufferedResponse, UsageRecord usage) {
-    public enum Status { IN_FLIGHT, COMPLETED, FAILED }
+    public enum Status { IN_FLIGHT, COMPLETED }
 }
 
 @Service
 @RequiredArgsConstructor
 public class IdempotentCompletionService {
 
+    private static final Duration STATE_TTL = Duration.ofMinutes(15);
+
     private final RedisTemplate<String, RequestState> stateStore;
 
     public RequestOutcome resolve(String idempotencyKey, CompletionRequest request) {
-        RequestState existing = stateStore.opsForValue().get("req:" + idempotencyKey);
-        if (existing == null) {
+        String key = "req:" + idempotencyKey;
+        RequestState mine = new RequestState(
+            request.id(), RequestState.Status.IN_FLIGHT, Instant.now(), null, null);
+        // One atomic write picks the winner. A GET and a later SET would let two calls
+        // at the same moment both read nothing and both start.
+        if (Boolean.TRUE.equals(stateStore.opsForValue().setIfAbsent(key, mine, STATE_TTL))) {
             return RequestOutcome.startNew();   // first attempt -- caller proceeds normally
+        }
+        RequestState existing = stateStore.opsForValue().get(key);
+        if (existing == null) {
+            return resolve(idempotencyKey, request);   // expired or failed in between: try again
         }
         return switch (existing.status()) {
             // A concurrent duplicate of a request that is STILL running must not be
@@ -688,10 +703,13 @@ public class IdempotentCompletionService {
             // A finished request replays its buffered result byte-for-byte and its
             // recorded usage -- the client gets the SAME answer and is NOT billed again.
             case COMPLETED -> RequestOutcome.replay(existing.bufferedResponse(), existing.usage());
-            // A request that failed cleanly (not "unknown", genuinely failed) is safe
-            // to retry as new -- nothing to double-bill because nothing was billed.
-            case FAILED -> RequestOutcome.startNew();
         };
+    }
+
+    // A request that failed cleanly (not "unknown", genuinely failed) is safe to retry
+    // as new -- nothing was billed. Without the key, the retry wins setIfAbsent.
+    public void failed(String idempotencyKey) {
+        stateStore.delete("req:" + idempotencyKey);
     }
 }
 ```
@@ -810,7 +828,7 @@ since the right value is a function of model size, GPU memory, and target latenc
 | Layer | Technology | Why this, not the alternative |
 |---|---|---|
 | Streaming transport | SSE over HTTP/2 | Works through existing proxy infrastructure unmodified; matches the client ecosystem built around OpenAI/Anthropic-shaped APIs, unlike WebSocket |
-| Gateway runtime | Spring WebFlux (Netty) | Non-blocking event loop holds tens of thousands of slow-trickle connections on a handful of threads — a thread-per-connection servlet model would exhaust its pool at the concurrency levels in §2 |
+| Gateway runtime | Spring MVC on Tomcat with `SseEmitter` | The controller returns the emitter and the request thread goes back to the pool, so an open stream holds a socket and not a thread. A blocking servlet that writes the whole answer on its request thread would exhaust the pool at the concurrency levels in §2. Spring WebFlux on Netty, which returns a `Flux<ServerSentEvent>`, is the other good choice |
 | Admission / budget store | Redis (Lua scripts for atomic reserve) | Sub-millisecond round trip, and a Lua script gives atomicity a read-then-write from application code cannot, without taking a distributed lock |
 | Worker orchestration | Kubernetes + Gateway API Inference Extension `InferencePool` | Purpose-built for exactly this routing problem (KV-cache- and queue-aware LB), rather than hand-rolling the Endpoint Picker logic |
 | Inference engine | vLLM (continuous batching, chunked prefill) | Reference-grade continuous batching and PagedAttention; broad model support; the ecosystem the Inference Extension itself targets |
@@ -880,9 +898,11 @@ tokens into a socket write that would eventually fail — for the full `max_toke
 the worst case. Instrumentation after the fact showed **~40% of total GPU-seconds were spent
 on generations whose client had already disconnected**, discovered only because someone
 correlated "tokens billed" against "bytes actually delivered" and found a systematic gap.
-Fix: propagate `onError`/`onCompletion` from the SSE emitter into an explicit cancel call to
+Fix: propagate `onError` from the SSE emitter into an explicit cancel call to
 the worker (shown in §4.1), and alert on the cancellation-to-free latency metric so a
 regression here is caught in minutes, not months.
+
+<!-- clip reader-leaves-worker-keeps-writing -->
 
 **A buffering CDN broke streaming for a subset of users.** Requests routed through a CDN edge
 that had response buffering enabled by default arrived at the client all at once, after the
@@ -894,17 +914,17 @@ streaming-passthrough setting, verified with an end-to-end synthetic check that 
 *inter-chunk* arrival time, not just total response time — a check that only measures total
 latency cannot distinguish "streamed" from "buffered then delivered at once."
 
-**A 60-second load-balancer idle timeout killed long generations.** An LB default idle
-timeout (no data seen on the connection for 60s) closed connections that were, from the
-application's perspective, healthy — just generating a token every 30-80ms, which should have
-kept the connection well under any reasonable idle window, except the LB's idle-timeout clock
-in this case measured time since the *last full HTTP response*, not time since the last
-byte on a still-open chunked response, on that particular LB configuration. Symptom: a
-cluster of failures concentrated at generations running past ~55-65 seconds, invisible in
+**A 60-second response timeout in a proxy killed long generations.** The proxy had a limit of
+60 seconds on the *total* time of one response. It closed connections that were healthy and
+got a token every 30-80ms. Envoy has such a limit: its route timeout covers the whole
+response and is 15 seconds by default ([Envoy timeouts](https://www.envoyproxy.io/docs/envoy/latest/faq/configuration/timeouts)).
+Symptom: a cluster of failures at generations running past 60 seconds, invisible in
 aggregate p95 latency (most generations finish faster) and only found by segmenting failure
-rate by generation length. Fix: explicit heartbeats (§4.1) plus raising the LB's idle timeout
-to exceed the longest supported generation, with the heartbeat as the primary defense since
-LB configuration is not always in this team's control.
+rate by generation length. A heartbeat cannot help here, because it does not stop a clock on
+the total time. Fix: turn this limit off for the streaming route, or raise it above the
+longest supported generation. An *idle* timeout is the other case: it fires when no byte
+comes, for example while a request waits for its first token, and there the heartbeat
+(§4.1) is the defense.
 
 **A retry storm during a brief GPU-pool brownout amplified the outage.** A rolling deploy
 briefly dropped healthy-worker count by more than the autoscaler's cool-down could absorb;
@@ -1025,7 +1045,7 @@ its soft capacity threshold.
 
 **Q: A client disconnects mid-generation. What is supposed to happen, and what happens if it doesn't?**
 **Short:** The SSE emitter's onError should propagate a cancel to the worker, freeing the GPU slot within one scheduling tick.
-`onError`/`onCompletion` on the server-side SSE emitter must call an explicit
+`onError` on the server-side SSE emitter must call an explicit
 `router.cancel(requestId)` so the worker stops generating and the slot frees immediately. If
 that propagation is missing, the worker keeps generating into a dead socket for up to the
 full `max_tokens` budget — measured in this design's own history at roughly 40% of total

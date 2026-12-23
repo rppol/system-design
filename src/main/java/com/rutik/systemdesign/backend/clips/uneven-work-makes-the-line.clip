@@ -1,0 +1,203 @@
+# Same load, longer wait: why does one long job slow all the short ones?
+writer backend-06
+page backend/queueing_theory_for_capacity/queueing_theory_for_capacity.md
+stage 36 28.6 10
+example 3 140 20 lengths in ms that give the mean of 10 ms and the Cs2 of 9 of the page with 1 long job in 20
+math 0.95 * 3 + 0.05 * 141 = 10
+math 20 - 1 = 19
+lA text 0.8,2.6 left "server A, busy 80% of the time"
+lB text 0.8,10.2 left "server B, busy 80% of the time"
+gA cells 10.95,5.6 grey "_" side=209 tall=2
+gB cells 10.95,13.2 grey "_" side=209 tall=2
+B1 bar 21,21.8 green hidden w=130 35/210 "A: average time" "35 ms"
+B2 bar 21,23.8 red hidden w=130 210/210 "B: average time" "210 ms"
+lg text 0.8,26 left "the longer the block, the more work it is"
+lh text 0.8,27.9 left "blue: a job, purple: a long one, orange: a job that waits"
+dn text 35.4,10.4 right hidden "right of B: done"
+rt text 0.8,19.3 left hidden "20 jobs of B: 19 short, 1 long"
+rs cells 7.6,17.5 blue hidden side=3 tall=16 "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _"
+rl cells 21.4,17.5 purple hidden "_" side=126 tall=16
+SA cells 24.50,5.6 green "_" side=36 tall=46
+SB cells 24.50,13.2 green "_" side=36 tall=46
+tA text 24.50,2.4 "A"
+tB text 24.50,10.0 "B"
+a0 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a1 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a2 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a3 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a4 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a5 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a6 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a7 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a8 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a9 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a10 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a11 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a12 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a13 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a14 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a15 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+a16 cells 1.70,5.6 blue hidden "_" side=9 tall=24
+b0 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b1 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b2 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b3 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b4 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b5 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b6 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b7 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b8 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b9 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b10 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b11 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b12 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b13 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b14 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b15 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+b16 cells 1.70,13.2 blue hidden "_" side=3 tall=24
+BL cells 7.60,13.2 purple hidden "_" side=126 tall=24
+
+> Two servers get jobs at the same rate. The jobs of A are all about equally long.
+quote Same lambda. Same S. Same rho. Same hardware.
+quote Both run at `ρ = 0.8` with `S = 10ms`
+quote deterministic work (fixed-size hash + fixed-size write)
+then show a0+b0
+then move a0 24.50,5.6
+move b0 24.50,13.2
+then show a1+b1
+hide a0+b0
+then move a1 24.50,5.6
+move b1 24.50,13.2
+then show a2+b2
+hide a1+b1
+then move a2 24.50,5.6
+move b2 24.50,13.2
+
+> Most jobs of B are shorter, but 1 in 20 is very long. The load is the same: 80%.
+quote bimodal cache path, Ca^2 = 1, Cs^2 = 9
+quote Nothing on a utilization dashboard distinguishes these two systems. Both read 80% CPU.
+show rt+rs+rl
+then hide b2
+show BL from rl
+then move BL 16.40,13.2
+
+> The long job holds server B. Each new short one has to stand behind it.
+quote the variability term supplied the rest
+quote Reducing the *worst* path is worth more than improving the *average* path
+then show a3+b3
+hide a2
+show dn
+then move a3 24.50,5.6
+move BL 17.52,13.2
+move b3 10.72,13.2
+paint b3[0] orange
+then show a4+b4
+hide a3
+then move a4 24.50,5.6
+move BL 18.65,13.2
+move b3 11.85,13.2
+move b4 11.25,13.2
+paint b4[0] orange
+then show a5+b5
+hide a4
+then move a5 24.50,5.6
+move BL 19.77,13.2
+move b3 12.97,13.2
+move b4 12.38,13.2
+move b5 11.78,13.2
+paint b5[0] orange
+then show a6+b6
+hide a5
+then move a6 24.50,5.6
+move BL 20.90,13.2
+move b3 14.10,13.2
+move b4 13.50,13.2
+move b5 12.90,13.2
+move b6 12.30,13.2
+paint b6[0] orange
+then show a7+b7
+hide a6
+then move a7 24.50,5.6
+move BL 22.02,13.2
+move b3 15.22,13.2
+move b4 14.62,13.2
+move b5 14.03,13.2
+move b6 13.43,13.2
+move b7 12.82,13.2
+paint b7[0] orange
+
+> Server A has no line, and 10 short jobs wait at B. Yet both are busy 80%.
+quote Both read 80% CPU.
+example 10 the short jobs that come in 125 ms, one each 12.5 ms
+then show a8+b8
+hide a7
+then move a8 24.50,5.6
+move BL 23.15,13.2
+move b3 16.35,13.2
+move b4 15.75,13.2
+move b5 15.15,13.2
+move b6 14.55,13.2
+move b7 13.95,13.2
+move b8 13.35,13.2
+paint b8[0] orange
+then show a9+b9
+hide a8
+then move a9 24.50,5.6
+move BL 24.27,13.2
+move b3 17.48,13.2
+move b4 16.88,13.2
+move b5 16.27,13.2
+move b6 15.68,13.2
+move b7 15.07,13.2
+move b8 14.47,13.2
+move b9 13.88,13.2
+paint b9[0] orange
+then show a10+b10
+hide a9
+then move a10 24.50,5.6
+move BL 25.40,13.2
+move b3 18.60,13.2
+move b4 18.00,13.2
+move b5 17.40,13.2
+move b6 16.80,13.2
+move b7 16.20,13.2
+move b8 15.60,13.2
+move b9 15.00,13.2
+move b10 14.40,13.2
+paint b10[0] orange
+then show a11+b11
+hide a10
+then move a11 24.50,5.6
+move BL 26.52,13.2
+move b3 19.73,13.2
+move b4 19.12,13.2
+move b5 18.52,13.2
+move b6 17.93,13.2
+move b7 17.32,13.2
+move b8 16.73,13.2
+move b9 16.12,13.2
+move b10 15.53,13.2
+move b11 14.93,13.2
+paint b11[0] orange
+then show a12+b12
+hide a11
+then move a12 24.50,5.6
+move BL 27.65,13.2
+move b3 20.85,13.2
+move b4 20.25,13.2
+move b5 19.65,13.2
+move b6 19.05,13.2
+move b7 18.45,13.2
+move b8 17.85,13.2
+move b9 17.25,13.2
+move b10 16.65,13.2
+move b11 16.05,13.2
+move b12 15.45,13.2
+paint b12[0] orange
+expect 10 b3+b4+b5+b6+b7+b8+b9+b10+b11+b12 orange
+
+> So with the same load, a job takes 35 ms at A and 210 ms at B on average.
+quote Wq = (0.8/0.2) * ((1 + 0.25)/2) * 10 = 4 * 0.625 * 10 = 25 ms R = 35 ms
+quote Wq = (0.8/0.2) * ((1 + 9)/2) * 10 = 4 * 5.0 * 10 = 200 ms R = 210 ms
+show B1
+then show B2

@@ -525,9 +525,8 @@ class Saga:
     compensations: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
 
     async def step(self, action, undo) -> Any:
-        result = await action()
-        self.compensations.append(undo)      # register only AFTER the action succeeded
-        return result
+        self.compensations.append(undo)      # register BEFORE: a call can time out after it worked
+        return await action()
 
     async def unwind(self) -> list[str]:
         errors = []
@@ -539,23 +538,24 @@ class Saga:
         return errors                               # non-empty -> human handoff
 
 # Every write tool declares its inverse, or declares that it has none.
+# key = the idempotency key that the agent sent with the write. No write found: do nothing.
 TOOL_INVERSES = {
-    "create_ticket": lambda out: delete_ticket(out["ticket_id"]),
-    "charge_card":   lambda out: refund_charge(out["charge_id"]),
+    "create_ticket": lambda key: delete_ticket_if_present(key),
+    "charge_card":   lambda key: refund_charge_if_present(key),
     "send_email":    None,   # no inverse exists — gate it, you cannot roll it back
 }
 ```
 
-Three rules the code encodes. **Register after, not before**: appending the compensation
-before the action means unwinding a write that never happened, which for a delete-style
-inverse is itself a destructive bug. **Unwind LIFO**: step 3 may depend on step 2's
-output, so reverting in creation order can hit a foreign-key or not-found error halfway
-through. **Compensations are ordinary tool calls** — they time out, they rate-limit, they
-need their own backoff, and a compensation that ultimately fails leaves a partially
-undone task, which is a human handoff (Section 6, "Human-in-Loop Handoff Trigger"), not a
-retry. Temporal's Python SDK is explicit about this shape: the workflow keeps its own list
-of compensating callables and runs them in reverse on failure — the platform gives you
-durable replay for free, but the inverse of each activity is yours to write.
+Three rules the code encodes. **Register before, not after**: a call can time out after the write
+happened, and a compensation that waits for a success is then missing. So the inverse finds the
+write by its idempotency key and does nothing when there is none. **Unwind LIFO**: step 3 may depend
+on step 2's output, so reverting in creation order can hit a foreign-key or not-found error halfway
+through. **Compensations are ordinary tool calls** — they time out, they rate-limit, they need their
+own backoff, and a compensation that ultimately fails leaves a partially undone task, which is a
+human handoff (Section 6, "Human-in-Loop Handoff Trigger"), not a retry. Temporal's Python SDK is
+explicit about this shape: the workflow keeps its own list of compensating callables and runs them
+in reverse on failure — the platform gives you durable replay for free, but the inverse of each
+activity is yours to write.
 
 The `None` row is the important one. Sending an email, posting to a channel, or wiring
 money has no inverse at any price, so rollback is not the control — an approval gate is.
@@ -790,8 +790,8 @@ Four testing strategies: (1) fault injection testing — mock tool layer to inje
 When an agent checkpoints after a successful API mutation (e.g., sent an email, created a ticket), a crash-and-resume scenario will NOT re-execute that step (the state records it as done). But if the agent crashes DURING the API call (after the call succeeds but before the checkpoint is written), it will re-execute on resume — potentially sending two emails. Solutions: (1) idempotency keys — include a `step_uuid` in API calls; the downstream service deduplicates; (2) transactional checkpointing — write checkpoint atomically with the API call in a two-phase commit pattern; (3) at-most-once semantics — mark the action as "in-flight" before calling, checkpoint, call the API, mark "completed"; on resume, skip if marked "completed"; (4) use LangGraph's `interrupt_before` for irreversible actions — always require human confirmation before the API call, so the state is clean before the risky step.
 
 **Q: Why can't a checkpoint roll back an agent's tool call, and what do you use instead?**
-**Short:** A checkpoint restores only agent state, so external writes need a LIFO compensating action registered after the write succeeds.
-A checkpoint restores the agent's own state — messages, step counter, scratchpad — but never the external record the tool created, so external writes need a compensating action. A compensating action is a second explicit tool call that semantically undoes the first (`delete_ticket` for `create_ticket`, `refund_charge` for `charge_card`), which is the saga pattern applied to an agent loop. Three implementation rules: register the compensation only after the action succeeds (registering first means you can unwind a write that never happened, and for a delete-style inverse that is itself destructive); unwind LIFO, because step 3 often depends on step 2's output and reverting in creation order hits not-found errors halfway; and treat compensations as ordinary tool calls that need their own timeout and backoff, with a failed compensation escalating to human handoff rather than retrying forever. The decisive design question is which tools have no inverse at all — email, a channel post, a wire transfer — because those cannot be rolled back at any price and must sit behind an approval gate instead.
+**Short:** A checkpoint restores only agent state, so external writes need a LIFO compensating action registered before the write runs.
+A checkpoint restores the agent's own state — messages, step counter, scratchpad — but never the external record the tool created, so external writes need a compensating action. A compensating action is a second explicit tool call that semantically undoes the first (`delete_ticket` for `create_ticket`, `refund_charge` for `charge_card`), which is the saga pattern applied to an agent loop. Three implementation rules: register the compensation before the action runs (a call can time out after the write happened), with an inverse that finds the write by its idempotency key and does nothing when there is none; unwind LIFO, because step 3 often depends on step 2's output and reverting in creation order hits not-found errors halfway; and treat compensations as ordinary tool calls that need their own timeout and backoff, with a failed compensation escalating to human handoff rather than retrying forever. The decisive design question is which tools have no inverse at all — email, a channel post, a wire transfer — because those cannot be rolled back at any price and must sit behind an approval gate instead.
 
 ---
 

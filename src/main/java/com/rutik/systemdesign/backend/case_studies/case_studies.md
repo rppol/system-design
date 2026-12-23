@@ -72,7 +72,7 @@ Grouped by primary engineering concern, not product category:
 
 | Case Study | Primary Concern | What It Teaches |
 |------------|----------------|----------------|
-| [Design an LLM Serving API](design_llm_serving_api/design_llm_serving_api.md) | Admission control and streaming under GPU scarcity | The HTTP boundary in front of a GPU fleet: a bounded admission queue that sheds with 429 rather than queueing unboundedly, SSE streaming with heartbeats and resume, cancellation propagated to the model backend, and per-tenant token budgets reserved on admission. |
+| [Design an LLM Serving API](design_llm_serving_api/design_llm_serving_api.md) | Admission control and streaming under GPU scarcity | The HTTP boundary in front of a GPU fleet: a bounded admission queue that sheds with 429 rather than queueing unboundedly, SSE streaming with heartbeats and a start event for reconnects, cancellation propagated to the model backend, and per-tenant token budgets reserved on admission. |
 
 ### Outbound Integration
 

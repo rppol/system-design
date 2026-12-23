@@ -307,7 +307,9 @@ public class UrlFetchService {
 }
 ```
 
-Three things make this a real fix rather than a decorative one. **Validate the scheme first** — an allowlist that only inspects the host lets `file:///etc/passwd` through. **Resolve once and check every returned address**, because `getByName` hands back only the first record. **Connect to the validated IP, not the hostname**: DNS rebinding works by having a name resolve to a public IP during the allowlist check and to an internal IP when the socket is actually opened, so any code path that re-resolves at connect time has already lost. Follow redirects manually and re-run all three gates on each hop, or turn redirects off. Where an egress proxy with an enforced allowlist is available, prefer it — it moves the control out of application code, where one missed call site cannot undo it.
+<!-- clip name-moves-after-the-check -->
+
+Three things make this a real fix rather than a decorative one. **Validate the scheme first** — an allowlist that only inspects the host lets `file:///etc/passwd` through. **Resolve once and check every returned address**, because `getByName` hands back only the first record. **Connect to the validated IP, not the hostname**: DNS rebinding works by having a name resolve to a public IP during the address check and to an internal IP when the socket is actually opened, so any code path that re-resolves at connect time has already lost. Follow redirects manually and re-run all three gates on each hop, or turn redirects off. Where an egress proxy with an enforced allowlist is available, prefer it — it moves the control out of application code, where one missed call site cannot undo it.
 
 ### CSRF Protection with SameSite Cookies
 
@@ -345,12 +347,14 @@ server:
 ```
 
 SameSite=Strict: the cookie is sent only for requests originating from the same **site**, so a POST from `evil.com` carries no session cookie. Breaks OAuth2 redirect flows, because the return leg from the identity provider is also cross-site.
-SameSite=Lax: the cookie is sent for same-site requests, plus cross-site requests that are *both* a top-level navigation *and* a safe method (GET/HEAD/OPTIONS/TRACE). This is the modern browser default when the attribute is omitted.
+SameSite=Lax: the cookie is sent for same-site requests, plus cross-site requests that are *both* a top-level navigation *and* a safe method (GET/HEAD/OPTIONS/TRACE). Chrome and Edge use it as the default when the attribute is omitted. Firefox and Safari do not, so set the attribute yourself.
 
 Two limits worth stating precisely, because both are routinely misremembered:
 
 - **SameSite is site-scoped, not origin-scoped.** "Site" means the registrable domain, so `evil.example.com` is *same-site* with `app.example.com` — a cookie set with `SameSite=Strict` is still sent on requests that a hostile sibling subdomain originates. Conversely `app.example.com` -> `api.example.com` is cross-origin but same-site, which is why SameSite does not break that call.
 - **SameSite is defense in depth, not a CSRF defense on its own.** OWASP's CSRF cheat sheet is explicit: "SameSite is useful as a defense-in-depth control but it does not replace a proper CSRF defense in most deployments." Lax blocks nothing if a state-changing operation is reachable by GET, and older or embedded browsers may not enforce the attribute at all. Keep the synchronizer token (or a signed double-submit token) as the primary control and treat SameSite as the second layer.
+
+<!-- clip foreign-page-uses-your-cookie -->
 
 ### Password Hashing with BCrypt
 
@@ -481,7 +485,7 @@ public class DatabaseConfig {
 Rules for secrets:
 - Never commit secrets to source control. Add `.env` and `*.key` files to `.gitignore`.
 - Never log secrets. Use `@JsonIgnore` on password fields. Mask values in configuration logging.
-- Never pass secrets as CLI arguments (visible in `ps aux`). Use environment variables or file mounts.
+- Never pass secrets as CLI arguments (visible in `ps aux`). Mount them as files; environment variables can end up in logs and crash dumps, so use them only when a file mount is not possible.
 - Rotate secrets regularly. Vault dynamic secrets do this automatically.
 
 ### Dependency Scanning
@@ -585,7 +589,7 @@ Positions come directly from the Security Gain and Cost / Friction columns above
 
 **Pitfall 3 — Verbose error messages expose internals (A10):** An API returned `org.postgresql.util.PSQLException: ERROR: relation "users" does not exist` in a JSON error response. This confirms the database type, table name, and ORM. Fix: catch all exceptions at a global handler, log internally, return only generic error codes to the client.
 
-**Pitfall 4 — alg:none JWT attack (A07 Authentication Failures):** A team implemented their own JWT parser. The attacker removed the signature, changed the header to `{"alg":"none"}`, and modified the payload to gain admin role. The custom parser accepted it because it only checked the algorithm after validating the signature was "present." Fix: always use a maintained JWT library. Specify the exact allowed algorithms; never accept `none` or `HS256` when the system is configured for `RS256`.
+**Pitfall 4 — alg:none JWT attack (A07 Authentication Failures):** A team implemented their own JWT parser. The attacker removed the signature, changed the header to `{"alg":"none"}`, and modified the payload to gain admin role. The custom parser accepted it because it read `alg` from the token first and skipped the signature check for `none`. Fix: always use a maintained JWT library. Specify the exact allowed algorithms; never accept `none` or `HS256` when the system is configured for `RS256`.
 
 ```mermaid
 flowchart LR
@@ -620,9 +624,9 @@ flowchart LR
 
 The broken parser reads `alg` from the untrusted header and treats `none` as already verified; the fixed path checks the algorithm against an explicit allow-list before attempting verification at all, so a stripped signature is rejected outright rather than silently accepted.
 
-**Pitfall 5 — SSRF via DNS rebinding:** An application validated the hostname against an allowlist before resolving DNS, but performed the actual HTTP request after a separate DNS resolution. An attacker set up a domain with a 0-second TTL: the first lookup returned a valid public IP (passed the allowlist check), and the second lookup returned an internal IP (used for the actual connection). Fix: resolve DNS once, validate the IP, then use the IP directly for the connection.
+**Pitfall 5 — SSRF via DNS rebinding:** An application resolved the hostname and checked that the address was public, but performed the actual HTTP request after a separate DNS resolution. An attacker set up a domain with a 0-second TTL: the first lookup returned a public IP (passed the check), and the second lookup returned an internal IP (used for the actual connection). Fix: resolve DNS once, validate the IP, then use the IP directly for the connection.
 
-**Pitfall 6 — Log injection:** A logging statement `log.info("User logged in: " + username)` was exploited by an attacker who set their username to `admin\nINFO: User logged in: admin`. This injected a fake log entry. In more severe cases, if the logging system supports JNDI lookups (Log4Shell), this becomes RCE. Fix: structured logging with parameterized log statements (`log.info("User logged in: {}", username)`), never string concatenation.
+**Pitfall 6 — Log injection:** A logging statement `log.info("User logged in: " + username)` was exploited by an attacker who set their username to `admin\nINFO: User logged in: admin`. This injected a fake log entry. In more severe cases, if the logging system supports JNDI lookups (Log4Shell), this becomes RCE. Fix: replace `\r` and `\n` in user input before you log it, or write JSON logs, which escape line breaks. A `{}` placeholder alone is not enough, because it inserts the text with its line breaks.
 
 ---
 
@@ -704,9 +708,9 @@ CSP is an HTTP response header that specifies which sources the browser is allow
 Least privilege means every entity operates with only the minimum permissions required for its function. Examples: (1) Database account for the user-service has SELECT/INSERT/UPDATE on the `users` table only — not DROP, not access to other schemas; (2) IAM role for an EC2 instance running the payments service has GetSecret on the specific Secrets Manager ARN, not `secretsmanager:*`; (3) Kubernetes service account has get/list on its own ConfigMap only, not cluster-wide access. When a component is compromised, least privilege limits the blast radius to what that component actually needed.
 
 **Q: How do you prevent log injection attacks?**
-**Short:** Untrusted input with newline characters can forge fake log lines, so pass it as a log parameter or a JSON field and never concatenate it into the message.
+**Short:** Untrusted input with newline characters can forge fake log lines, so replace CR and LF before logging, or write JSON logs that escape them.
 
-Log injection occurs when unsanitized user input is logged and the logging system reads special characters as log delimiters, letting the attacker forge entries. In Log4j's case the injected text was instead read as a JNDI lookup expression, which escalated the same bug to remote code execution. Prevention: (1) use parameterized logging — `log.info("User: {}", username)` instead of `log.info("User: " + username)`; (2) sanitize newline characters from input before logging (`\n`, `\r`, `%0a`, `%0d`); (3) use a JSON-structured logging format so there is no line-delimiter concept; (4) run a current Log4j 2.x release (2.26.x) — message lookups are gone from the layout and JNDI is disabled unless explicitly enabled, both since 2.16.0, which is the release that fixed CVE-2021-45046 after 2.15.0's fix proved incomplete.
+Log injection occurs when unsanitized user input is logged and the logging system reads special characters as log delimiters, letting the attacker forge entries. In Log4j's case the injected text was instead read as a JNDI lookup expression, which escalated the same bug to remote code execution. Prevention: (1) replace newline characters in input before logging (`\n`, `\r`); (2) use a JSON-structured logging format, which escapes line breaks inside a field; (3) do not rely on a placeholder such as `log.info("User: {}", username)`, because it inserts the line breaks unchanged; (4) run a current Log4j 2.x release (2.26.x) — message lookups are gone from the layout and JNDI is disabled unless explicitly enabled, both since 2.16.0, which is the release that fixed CVE-2021-45046 after 2.15.0's fix proved incomplete.
 
 **Q: What are the risks of verbose error messages and how do you handle errors securely?**
 **Short:** Stack traces and SQL text tell an attacker your stack and schema, so the client gets a generic code and a trace ID while the details stay in server logs.

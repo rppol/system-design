@@ -1,0 +1,86 @@
+# Outbox relay: how two workers can swap two events
+writer backend-02
+page backend/case_studies/design_event_driven_order_system/design_event_driven_order_system.md
+stage 3 5.3 74
+a cells 2,1.05 grey "1 2 3 4 5 6 7 8 9 10" side=30 tall=32 "outbox table: events in order"
+K cells 2,4.6 grey "_ _" side=110 tall=40 below "topic: readers start on the left"
+A gear 0.88,3.05 blue h=38 "worker A" ""
+B gear 3.12,3.05 orange h=38 "worker B" ""
+c value 1.29,1.8 gold hidden "created"
+s value 2.71,1.8 purple hidden "shipped"
+o text 2,2.35 ""
+t text 2,3.9 ""
+c2 value 1.29,1.8 gold hidden "created"
+s2 value 2.71,1.8 purple hidden "shipped"
+L lock 0.88,2.2 green hidden beside h=26 ""
+example 7 8 the number of the order, and the row of its second event
+example 1 2 3 4 5 6 9 10 five rows for each worker instead of the 1,000 of the page
+
+> Order 7 writes two events to the outbox: created in row 3, shipped in row 8.
+quote insertion order; UUIDs do not sort
+quote insert commit in one local database transaction
+show c from a[2]
+paint a[2] gold
+then show s from a[7]
+paint a[7] purple
+set o "both belong to order 7"
+expect 1 a gold "3"
+
+> Worker A locks rows 1 to 5 and takes them. "Created" is one of them.
+quote Two relays with SKIP LOCKED can send the events of one order
+set o ""
+send A a[0] "lock"
+then paint a[0..4] blue
+move c 1.45,2.85
+set A "rows 1 to 5"
+expect 5 a blue
+
+> Worker B skips the locked rows. It takes rows 6 to 10, with "shipped".
+quote Two relays with SKIP LOCKED can send the events of one order
+send B a[9] "lock"
+then paint a[5..9] orange
+move s 2.55,2.85
+set B "rows 6 to 10"
+expect 5 a orange
+
+> A waits for a slow network. B is faster, so "shipped" is first in the topic.
+quote it can send `OrderShipped` before `OrderCreated`
+set A "waits"
+then move s K[0]
+then set B "done"
+
+> Then A sends "created". Readers see order 7 shipped before it was created.
+quote in the wrong order
+move c K[1]
+then paint c+s red
+set A "done"
+set t "wrong order"
+expect 2 c+s red
+
+> Start again. One fix: only the worker with the lock may send. B waits.
+quote one is active and two wait for the lock
+hide c+s
+set t ""
+set A ""
+set B "waits"
+paint a[0..9] grey
+paint a[2] gold
+paint a[7] purple
+dim B
+show c2 from a[2]
+show s2 from a[7]
+then show L from A
+expect 1 A blue
+
+> A sends the rows one after the other: first "created", then "shipped".
+quote All events of one order then stay with one worker.
+set A "rows 1 to 10"
+paint a[0..9] blue
+move c2 1.45,2.85
+then move c2 K[0]
+then move s2 1.45,2.85
+then move s2 K[1]
+then paint c2+s2 green
+set t "right order"
+set A "done"
+expect 2 c2+s2 green

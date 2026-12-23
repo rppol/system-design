@@ -253,6 +253,9 @@ tracepoint:sched:sched_switch
 Three facts fall out of this that explain every quirk of the real tool:
 
 - **The stack is captured on switch-out, the duration on switch-in.** So a thread that blocks and never wakes contributes nothing — an off-CPU profile of a deadlocked thread is empty, which is exactly backwards from what you want. Use a thread dump for deadlock, not `offcputime`.
+
+<!-- clip camera-misses-the-waiting -->
+
 - **`prev_state` is the filter that separates blocking from preemption.** State 0 (`TASK_RUNNING`) on switch-out means the task was preempted or throttled, and its stack is not an explanation.
 - **Everything is keyed by the stack, aggregated in-kernel.** Ten million switches over the same twelve stacks produce twelve map entries.
 
@@ -631,9 +634,9 @@ com/zaxxer/hikari/util/ConcurrentBag.borrow
 com/zaxxer/hikari/pool/HikariPool.getConnection
 ```
 
-The HikariCP pool was at its default `maximumPoolSize=10` against a Tomcat thread pool of 200. At the offered load, 190 request threads were queueing on a 10-permit semaphore. Every request paid an average 640ms waiting for a connection, and the database itself was answering in 4ms. **`db_query_duration` was green on every dashboard**, because that metric was instrumented around the query — inside the connection, after the wait.
+The HikariCP pool was at its default `maximumPoolSize=10` against a Tomcat thread pool of 200. Each transaction also called an audit service, so it held its connection for about 130ms. At 70 rps per pod that is `70 x 0.13 = 9.1` busy connections, 91% of the pool, and each burst queued on the 10-permit semaphore. A request at p99 waited 640ms for a connection, and the database itself was answering in 4ms. **`db_query_duration` was green on every dashboard**, because that metric was instrumented around the query — inside the connection, after the wait.
 
-*Fix*: the pool sized from Little's Law rather than from a default or an upward guess. At 4,200 rps across the fleet and a 4ms query, `L = 4200 x 0.004 = 17` connections are needed *fleet-wide*, so **4 per pod** — 240 across 60 pods — is already more than an order of magnitude of headroom, with `connection-timeout` set so a burst sheds load instead of queueing. The `connections = cores x 2 + effective_spindles` heuristic that gets reached for here sizes the **database's** total connection budget, not one app pod's slice of it; applying it per pod is how 60 pods end up demanding 2,400 connections from a database that needs 17. The wait itself was also instrumented (`hikaricp_connections_acquire_seconds`, which Micrometer exposes and nobody had scraped). **p99 fell from 820ms to 71ms.** The two weeks of serialization work were not wrong, they were 0.5% of the problem, and the CPU profiler could never have said so.
+*Fix*: the audit call moved out of the request to a queue, so that a transaction holds its connection only for the 4ms query, and the pool sized from Little's Law rather than from a default or an upward guess. At 4,200 rps across the fleet and a 4ms query, `L = 4200 x 0.004 = 17` connections are needed *fleet-wide*, so **4 per pod** — 240 across 60 pods — is already more than an order of magnitude of headroom, with `connection-timeout` set so a burst sheds load instead of queueing. The `connections = cores x 2 + effective_spindles` heuristic that gets reached for here sizes the **database's** total connection budget, not one app pod's slice of it; applying it per pod is how 60 pods end up demanding 2,400 connections from a database that needs 17. The wait itself was also instrumented (`hikaricp_connections_acquire_seconds`, which Micrometer exposes and nobody had scraped). **p99 fell from 820ms to 71ms.** The two weeks of serialization work were not wrong, they were 0.5% of the problem, and the CPU profiler could never have said so.
 
 **What it means.** "A CPU profiler reporting nothing hot is evidence about on-CPU time and evidence about nothing else — treating it as evidence that the service is fine inverts its meaning."
 
@@ -651,7 +654,7 @@ The HikariCP pool was at its default `maximumPoolSize=10` against a Tomcat threa
   request thread timeline (measured, one p99 request):
     [ 640 ms ] waiting for a pool permit   <- NOT instrumented, invisible
     [   4 ms ] the query itself            <- db_query_duration = 4ms, GREEN
-    [ 176 ms ] the rest (other calls, work)
+    [ 176 ms ] the rest (126 ms audit call, other calls, work)
     ------------
       820 ms total
 
@@ -660,11 +663,11 @@ The HikariCP pool was at its default `maximumPoolSize=10` against a Tomcat threa
 
 **War Story 2 — The Off-CPU Profile That Was 99% Correct Behaviour**
 
-The same team, on the next incident, ran `offcputime -p <pid> 30` with no filters on a service with a 400-thread Netty event loop group plus a 512-thread blocking executor. The resulting flame graph was 11 MB of SVG in which **`epoll_wait` occupied 94% of the width** and the entire real finding — a 40ms `fsync` in an audit-log writer — was 0.4% and one pixel wide. The initial reading was "our event loop is the bottleneck," which produced a proposal to re-architect the transport layer.
+The same team, on the next incident, ran `offcputime -p <pid> 30` with no filters on a service with a 400-thread Netty event loop group plus a 512-thread blocking executor. The resulting flame graph was 11 MB of SVG in which **idle `epoll_wait` and `futex_wait` stacks occupied 94% of the width** and the entire real finding — a 40ms `fsync` in an audit-log writer — was 0.05% and less than one pixel wide. The initial reading was "our event loop is the bottleneck," which produced a proposal to re-architect the transport layer.
 
 Nothing was wrong with the measurement. 912 threads over a 30-second window can accumulate up to 27,360 thread-seconds of blocked time, and threads that are correctly idle are blocked essentially all of it. The 12 seconds of real, request-blocking `fsync` time was competing for width against 25,000 seconds of "doing nothing, as designed."
 
-*Fix*: re-run with `-m 1000 -M 5000000` (both flags are in microseconds, so block between 1ms and 5s — idle parks are 30 seconds and got excluded by the max, sub-millisecond blips by the min) and `--state 1`, then filter the folded stacks for the request-serving thread name prefix before rendering. The `fsync` moved to 61% of the filtered graph and the transport re-architecture was cancelled.
+*Fix*: re-run with `-m 1000 -M 5000000` (both flags are in microseconds, so block between 1ms and 5s — idle parks are 30 seconds and got excluded by the max, sub-millisecond blips by the min) and `--state 2`, uninterruptible sleep, where disk waits are, then filter the folded stacks for the request-serving thread name prefix before rendering. The `fsync` moved to 61% of the filtered graph and the transport re-architecture was cancelled.
 
 **The generalizable rule**: in an off-CPU flame graph, **percentages are shares of total blocked time, not of wall clock**, and total blocked time on a many-threaded process is an enormous number dominated by correct idleness. Filter first, render second, and never read a share without knowing the denominator.
 
@@ -710,12 +713,12 @@ The right instrument for a 640k/sec function is a **sampling** profiler (it is o
 **Q: A service is at 3% CPU and its p99 is 800ms. Every CPU profile you take is flat. What is happening and what do you run next?**
 **Short:** The request is almost entirely off-CPU, so a CPU profiler is reporting accurately on 3% of it; run an off-CPU profile against the scheduler.
 
-A: Wall-clock time decomposes exactly into on-CPU plus off-CPU time, and a sampling CPU profiler measures only the first term. At 3% CPU essentially the whole request is in the second term — blocked on a lock, a connection pool, disk, a downstream call, or frozen by a cgroup throttle — and no amount of CPU profiling will ever show it, because there is nothing running to sample. The next command is `offcputime -p <pid> --state 1 -m 1000 -M 10000000 30`, rendered as an off-CPU flame graph whose width is blocked microseconds rather than CPU microseconds. In practice the top stack is a `futex_wait` under a connection-pool `borrow`, an `io_schedule` under an `fsync`, or an `sk_wait_data` under a downstream client. Run `runqlat` alongside it: if the blocked time is actually run-queue latency, the problem is that the container was not given a CPU, and no application change will fix it.
+A: Wall-clock time decomposes exactly into on-CPU plus off-CPU time, and a sampling CPU profiler measures only the first term. At 3% CPU essentially the whole request is in the second term — blocked on a lock, a connection pool, disk, a downstream call, or frozen by a cgroup throttle — and no amount of CPU profiling will ever show it, because there is nothing running to sample. The next command is `offcputime -p <pid> --state 1 -m 1000 -M 10000000 30` for locks, pools and network, and the same with `--state 2` for disk waits, each rendered as an off-CPU flame graph whose width is blocked microseconds rather than CPU microseconds. In practice the top stack is a `futex_wait` under a connection-pool `borrow`, an `io_schedule` under an `fsync`, or an `sk_wait_data` under a downstream client. Run `runqlat` alongside it: if the blocked time is actually run-queue latency, the problem is that the container was not given a CPU, and no application change will fix it.
 
 **Q: Why does an unfiltered off-CPU flame graph on a 400-thread service tell you almost nothing?**
 **Short:** Idle threads parked in epoll_wait or futex_wait are off-CPU nearly 100% of the time, so correct idleness dominates the width.
 
-A: Off-CPU time accumulates on every thread simultaneously, so a 30-second window on a 900-thread process has up to 27,000 thread-seconds of blocked time available — and threads sitting correctly idle in an event loop or a thread pool contribute almost all of it. The real finding, say 12 seconds of request-blocking `fsync`, competes for width against 25,000 seconds of doing nothing as designed, and renders as a sliver. The fix is filtering, not a different tool: set a minimum block duration (`-m 1000`) to drop sub-millisecond blips, set a maximum (`-M 5000000`, 5 seconds, since both flags take microseconds) so a thread parked for the whole window is excluded, restrict to one blocking state (`--state 1`), scope to one PID, and filter the folded stacks by request-serving thread name before rendering. The general trap is reading a percentage without knowing its denominator: in an off-CPU graph the denominator is total blocked time, which is not wall-clock time and is usually far larger.
+A: Off-CPU time accumulates on every thread simultaneously, so a 30-second window on a 900-thread process has up to 27,000 thread-seconds of blocked time available — and threads sitting correctly idle in an event loop or a thread pool contribute almost all of it. The real finding, say 12 seconds of request-blocking `fsync`, competes for width against 25,000 seconds of doing nothing as designed, and renders as a sliver. The fix is filtering, not a different tool: set a minimum block duration (`-m 1000`) to drop sub-millisecond blips, set a maximum (`-M 5000000`, 5 seconds, since both flags take microseconds) so a thread parked for the whole window is excluded, restrict to one blocking state (`--state 2` for a disk wait such as this `fsync`, `--state 1` for locks and network), scope to one PID, and filter the folded stacks by request-serving thread name before rendering. The general trap is reading a percentage without knowing its denominator: in an off-CPU graph the denominator is total blocked time, which is not wall-clock time and is usually far larger.
 
 **Q: What is run-queue latency, and why is load average a bad substitute for it?**
 **Short:** Run-queue latency is the delay between becoming runnable and actually running; load average conflates that with disk-blocked tasks and averages over minutes.
@@ -823,7 +826,7 @@ A: The decomposition is exact and has no third term, so a reconciliation failure
 
 ### The Order-Ingest Service That Was "Not CPU Bound, So Not Optimizable"
 
-**Context.** An order-ingest service, 48 pods on EKS, each `resources.limits.cpu: "4"` and `limits.memory: 4Gi`, running a Java 25 Spring Boot 4.1 application behind a Tomcat pool of 200 threads. Traffic 3,200 requests/sec. SLO: p99 under 250ms. Actual p99: 1,140ms, with a fat, unexplained tail that appeared roughly every 8-12 seconds and lasted about 100ms.
+**Context.** An order-ingest service, 48 pods on EKS, each `resources.limits.cpu: "4"` and `limits.memory: 4Gi`, running a Java 25 Spring Boot 4.1 application behind a Tomcat pool of 200 threads. Traffic 3,200 requests/sec. SLO: p99 under 250ms. Actual p99: 1,140ms, with a fat, unexplained tail that appeared about twice a second and lasted about 100ms.
 
 **Where six weeks went.** The team's dashboards said the service was healthy: average CPU 41% of limit, heap steady at 55%, GC pause p99 at 18ms with ZGC, `db_query_duration` p99 at 6ms, and every downstream client's own latency metric green. A 60-second async-profiler CPU flame graph showed the widest frame at 3.1% (protobuf decoding) and nothing above it. Three optimization passes against that profile — a decoder swap, an object-pool for the request DTO, and a caching layer — moved p99 by 40ms combined.
 
@@ -839,7 +842,7 @@ A: The decomposition is exact and has no third term, so a reconciliation failure
                 Cost went up 50%. The tail did not move.
 ```
 
-The scale-out is the tell. Adding capacity to a service that is 3% CPU-utilized and 97% *waiting* buys you almost nothing, because the constraint was never throughput.
+The scale-out is the tell. Adding pods to a service whose slow requests spend 3% of their time on a CPU and 97% *waiting* buys you almost nothing, because the constraint was not in the pods.
 
 **The off-CPU pass, in four commands.**
 
@@ -860,32 +863,33 @@ cat /sys/fs/cgroup/cpu.stat
 sudo biolatency-bpfcc -D 10 1
 ```
 
-**What came back.** The filtered off-CPU flame graph split cleanly in two:
+**What came back.** The filtered off-CPU flame graph had one dominant stack. A second run with `--state 0`, which keeps only the threads that were taken off a core they still wanted, and `cpu.stat` showed the other defect:
 
 ```
   61%  LockSupport.park <- ConcurrentBag.borrow <- HikariPool.getConnection
-        -> 690 ms/request average waiting for a DB connection.
+        -> 690 ms waiting for a DB connection in a request at p99.
            maximumPoolSize = 10 (the HikariCP default), Tomcat threads = 200.
 
-  27%  <no useful stack, state R at switch-out>
+  --state 0:  <many stacks, none of them a cause>
         -> not blocking. preemption or throttle. runqlat confirmed:
-           50% of wakeups waited > 2ms while "CPU utilization" read 41%.
+           13% of wakeups waited > 2ms while "CPU utilization" read 41%.
 
   cpu.stat:
      nr_periods    128,400
      nr_throttled   24,120     (18.8% of periods)
-     throttled_usec 1,182,000,000   (1,182 s of forced stall)
+     throttled_usec 1,712,000,000   (1,712 s of forced stall, 71 ms each)
 ```
 
 Two independent defects, each invisible to every dashboard the team had.
 
-**Defect 1 — the pool.** `maximumPoolSize` was never set, so it was the HikariCP default of 10, against 200 request threads. 190 threads queued on a 10-permit semaphore while the database answered in 6ms. `db_query_duration` was accurate and green because it was instrumented *inside* the connection, after the wait — a textbook case of the war story in §10.
+**Defect 1 — the pool.** `maximumPoolSize` was never set, so it was the HikariCP default of 10, against 200 request threads. Each transaction also called an audit service and held its connection for about 140ms: `67 rps x 0.14 s = 9.3` busy connections per pod, 93% of the pool. The scale-out to 72 pods did not help, because the audit service was shared and at its limit: with more calls at the same time each took about 210ms, and `44 rps x 0.21 s = 9.2` connections per pod were busy again. Each burst queued on the 10-permit semaphore while the database answered in 6ms. `db_query_duration` was accurate and green because it was instrumented *inside* the connection, after the wait — a textbook case of the war story in §10.
 
-**Defect 2 — the throttle.** The pod was limited to 4 CPUs (`cpu.max = 400000 100000`). The JVM, however, sized its pools from the *node's* 16 cores in several places the container limit did not reach, so a periodic batch flush put 14 threads on-CPU simultaneously. Fourteen threads burn the 400ms period quota in roughly 29ms of wall time, and the cgroup is then frozen for the remaining 71ms of the period. That is the 8-12 second tail: it was the flush interval, and every request unlucky enough to land in a frozen period paid up to 71ms of pure stall on top of everything else. Average utilization stayed at 41% of the limit precisely because the pod spent most periods idle — the arithmetic is worked in full in [OS and I/O Performance §6.7](../os_and_io_performance/os_and_io_performance.md).
+**Defect 2 — the throttle.** The pod was limited to 4 CPUs (`cpu.max = 400000 100000`). The JVM, however, sized its pools from the *node's* 16 cores in several places the container limit did not reach, so a periodic batch flush put 14 threads on-CPU simultaneously. Fourteen threads burn the 400ms period quota in roughly 29ms of wall time, and the cgroup is then frozen for the remaining 71ms of the period. That is the tail: the flush ran about every 500ms, and every request unlucky enough to land in a frozen period paid up to 71ms of pure stall on top of everything else. Average utilization stayed at 41% of the limit precisely because the pod spent most periods idle — the arithmetic is worked in full in [OS and I/O Performance §6.7](../os_and_io_performance/os_and_io_performance.md).
 
 **FIXED**
 
-The sizing is Little's Law, not a guess and not a heuristic borrowed from the
+The audit call moved to a queue, so a transaction holds its connection only for the
+6ms query. The sizing is Little's Law, not a guess and not a heuristic borrowed from the
 database's own tuning guide:
 
 ```
@@ -942,11 +946,11 @@ management.metrics.enable.hikaricp=true
 | p99 latency | 1,140 ms | 96 ms |
 | p99 connection-acquire wait | 690 ms (unmeasured) | 3 ms |
 | Throttled period share | 18.8% | 0.4% |
-| Run-queue latency p99 | 14 ms | 0.3 ms |
+| Run-queue latency p99 | 66 ms | 0.3 ms |
 | Pods required | 72 (after the failed scale-out) | 40 |
-| On-CPU time per request | 34 ms | 33 ms — **unchanged** |
+| On-CPU time in the p99 request | 34 ms | 33 ms — **unchanged** |
 
-The last row is the point of the whole exercise. Six weeks of CPU profiling correctly measured 34ms and correctly left it at 34ms. The other 1,106ms was in a term nobody had instrumented, and two off-CPU commands found both halves of it in under an hour.
+The last row is the point of the whole exercise. Six weeks of CPU profiling correctly measured 34ms and correctly left it at 34ms. The other 1,106ms was in a term nobody had instrumented, and the off-CPU pass found the pool wait and the throttle in it in under an hour.
 
 **Verification.** Run the same four commands after the change and confirm the numbers moved, rather than trusting the dashboard that was green throughout the incident:
 
@@ -954,5 +958,5 @@ The last row is the point of the whole exercise. Six weeks of CPU profiling corr
 sudo offcputime-bpfcc -df -p $(pgrep -n java) --state 1 -m 1000 -M 5000000 30 \
   | grep -c 'HikariPool.getConnection'     # was the dominant stack; expect near zero
 cat /sys/fs/cgroup/cpu.stat                 # nr_throttled / nr_periods must be < 1%
-sudo runqlat-bpfcc -m 10 1                  # the 2-16ms mode must be gone
+sudo runqlat-bpfcc -m 10 1                  # the 2-127ms mode must be gone
 ```

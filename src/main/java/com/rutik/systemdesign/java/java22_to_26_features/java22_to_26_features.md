@@ -350,7 +350,7 @@ List<Response> responses =
         .toList();
 ```
 
-Because the work runs on virtual threads, this is excellent for I/O-bound mapping and actively harmful for CPU-bound mapping — virtual threads multiplex onto a small pool of carrier threads sized to `availableProcessors()`, so CPU-bound tasks gain nothing and pay the scheduling overhead. Use `mapConcurrent` for network and file I/O; use `parallel()` for CPU work.
+Because the work runs on virtual threads, this is excellent for I/O-bound mapping and actively harmful for CPU-bound mapping — virtual threads multiplex onto a small pool of carrier threads sized to `availableProcessors()`, so CPU-bound tasks gain nothing and pay the scheduling overhead. Use `mapConcurrent` for network I/O; a file read or write keeps its carrier until it returns, so it gains little. Use `parallel()` for CPU work.
 
 ### The Class-File API (JEP 484, final in 24)
 
@@ -574,7 +574,7 @@ Three, all in Java 25: Module Import Declarations (JEP 511), Compact Source File
 **Q: When should you use `Gatherers.mapConcurrent` instead of `parallel()`?**
 **Short:** For I/O-bound mapping only — it runs each element on a virtual thread, which gains nothing for CPU-bound work and adds overhead.
 
-`mapConcurrent(n, fn)` maps each element on its own virtual thread with a concurrency limit of `n`, preserving encounter order. That makes it ideal for I/O-bound mapping — HTTP calls, file reads, database queries — where the win comes from having many requests in flight while threads are parked. It is actively harmful for CPU-bound work, because virtual threads multiplex onto carrier threads sized to `availableProcessors()`, so you get exactly the same parallelism you had while paying continuation-mounting and scheduling overhead on top. The rule is simple: `mapConcurrent` for I/O, `parallel()` for CPU, and never swap one for the other on the theory that virtual threads are generally better.
+`mapConcurrent(n, fn)` maps each element on its own virtual thread with a concurrency limit of `n`, preserving encounter order. That makes it ideal for I/O-bound mapping — HTTP calls, database queries — where the win comes from having many requests in flight while threads are parked. It is actively harmful for CPU-bound work, because virtual threads multiplex onto carrier threads sized to `availableProcessors()`, so you get exactly the same parallelism you had while paying continuation-mounting and scheduling overhead on top. The rule is simple: `mapConcurrent` for I/O, `parallel()` for CPU, and never swap one for the other on the theory that virtual threads are generally better.
 
 **Q: What exactly may a constructor do before calling `super()` in Java 25?**
 **Short:** Validate arguments, compute locals, and assign this class's own fields — but never call an instance method, read an instance field, or leak `this`.

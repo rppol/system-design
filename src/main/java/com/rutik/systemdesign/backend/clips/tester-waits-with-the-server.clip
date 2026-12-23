@@ -1,0 +1,123 @@
+# Load test: why does a slow server make the test look good?
+writer backend-05
+page backend/load_and_performance_testing/load_and_performance_testing.md
+stage 3.6 3.6 100
+ta text 0.58,0.64 left "50 users, each waits for its answer"
+U users 0.78,1.26 blue h=32
+S server 3.76,1.26 blue h=32 "server"
+ra text 0.58,1.84 left "report: 0 dots"
+tb text 0.58,2.32 left "a clock: 50 requests every 50 ms"
+C clock 0.78,2.94 blue h=32
+T server 3.76,2.94 blue h=32 "server"
+rb text 0.58,3.52 left "report: 0 dots"
+lg text 0.58,3.9 left "1 dot: 50 requests. green: 50 ms. red: slower"
+a0 dot 3.46,1.1 purple hidden
+a1 dot 3.46,1.1 purple hidden
+a2 dot 3.46,1.1 purple hidden
+a3 dot 3.46,1.1 purple hidden
+a4 dot 3.46,1.1 purple hidden
+a5 dot 3.46,1.1 purple hidden
+a6 dot 3.46,1.1 purple hidden
+b0 dot 3.46,2.78 purple hidden
+b1 dot 3.46,2.78 purple hidden
+b2 dot 3.46,2.78 purple hidden
+b3 dot 3.46,2.78 purple hidden
+b4 dot 3.26,2.78 purple hidden
+b5 dot 3.06,2.78 purple hidden
+b6 dot 2.86,2.78 purple hidden
+b7 dot 2.66,2.78 purple hidden
+b8 dot 2.46,2.78 purple hidden
+b9 dot 2.26,2.78 purple hidden
+b10 dot 2.06,2.78 purple hidden
+b11 dot 1.86,2.78 purple hidden
+b12 dot 3.46,2.78 purple hidden
+b13 dot 3.46,2.78 purple hidden
+b14 dot 3.46,2.78 purple hidden
+example 0 1 3 4 7 8 9 12 15 the dots of this drawing, 50 requests in each
+math 50 / 0.050 = 1000
+
+> Two tests want 1,000 requests a second. The server answers each in 50 ms.
+quote healthy server      50       50 ms           50 / 0.050 = 1000            met
+show a0 from U
+show b0 from C
+then move a0 0.68,1.58
+move b0 0.68,3.26
+then paint a0+b0 green
+then show a1 from U
+show b1 from C
+then move a1 0.9,1.58
+move b1 0.9,3.26
+then paint a1+b1 green
+then show a2 from U
+show b2 from C
+then move a2 1.12,1.58
+move b2 1.12,3.26
+then paint a2+b2 green
+set ra "report: 3 dots"
+set rb "report: 3 dots"
+expect 3 a0+a1+a2 green
+expect 3 b0+b1+b2 green
+
+> Now the server stops for 450 ms. All 50 users wait, so nobody sends more.
+quote Each one holds a single in-flight request and blocks until it returns
+quote degraded server     50      450 ms
+name S+T "stopped"
+paint S+T orange
+then show a3 from U
+expect 1 a3 purple
+
+> In the same 450 ms the clock goes on. 9 dots come, and they wait in a line.
+quote an arrival-rate executor keeps firing at 1000 RPS and lets the queue build
+math 450 / 50 = 9
+then show b3 from C
+then show b4 from C
+then show b5 from C
+then show b6 from C
+then show b7 from C
+then show b8 from C
+then show b9 from C
+then show b10 from C
+then show b11 from C
+expect 9 b3+b4+b5+b6+b7+b8+b9+b10+b11 purple
+
+> The server is back. The first dot in the line waited 450 ms, the last one 50.
+quote missing the queued-up requests
+name S+T "server"
+paint S+T blue
+then move a3 1.34,1.58
+move b3 1.34,3.26
+move b4 1.56,3.26
+move b5 1.78,3.26
+move b6 2,3.26
+move b7 2.22,3.26
+move b8 2.44,3.26
+move b9 2.66,3.26
+move b10 2.88,3.26
+move b11 3.1,3.26
+then paint a3+b3+b4+b5+b6+b7+b8+b9+b10 red
+paint b11 green
+set ra "report: 4 dots"
+set rb "report: 12 dots"
+expect 8 b3+b4+b5+b6+b7+b8+b9+b10+b11 red
+
+> Both go on. The users report 1 slow dot of 7, the clock 8 of 15: the truth.
+quote The tail you most need to measure is the exact tail you stopped recording.
+show a4 from U
+show b12 from C
+then move a4 1.56,1.58
+move b12 3.32,3.26
+then paint a4+b12 green
+then show a5 from U
+show b13 from C
+then move a5 1.78,1.58
+move b13 3.54,3.26
+then paint a5+b13 green
+then show a6 from U
+show b14 from C
+then move a6 2,1.58
+move b14 3.76,3.26
+then paint a6+b14 green
+set ra "report: 1 slow of 7"
+set rb "report: 8 slow of 15"
+expect 1 a0+a1+a2+a3+a4+a5+a6 red
+expect 8 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+b10+b11+b12+b13+b14 red

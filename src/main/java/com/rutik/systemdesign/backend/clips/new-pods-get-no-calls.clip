@@ -1,0 +1,169 @@
+# gRPC behind a Service: why new pods get no calls
+writer backend-04
+page backend/grpc_and_protobuf/grpc_and_protobuf.md
+stage 3 31 10
+t text 2,1.7 "5 clients"
+C0 desktop 0.8667,6.9 blue h=30
+C1 desktop 1.4333,6.9 blue h=30
+C2 desktop 2,6.9 blue h=30
+C3 desktop 2.5667,6.9 blue h=30
+C4 desktop 3.1333,6.9 blue h=30
+A cells 1.0083,23.7 blue "_ _ _" side=30 tall=66 below "old pods"
+B cells 2.425,23.7 blue hidden "_ _ _ _ _ _ _" side=30 tall=66 below "7 new pods"
+X gateway 2,15.7 purple hidden h=34
+xt text 2.2,13.5 left ""
+k0 dot 0.8667,5.3 orange hidden
+k1 dot 1.4333,5.3 orange hidden
+k2 dot 2,5.3 orange hidden
+k3 dot 2.5667,5.3 orange hidden
+k4 dot 3.1333,5.3 orange hidden
+k5 dot 0.8667,5.3 orange hidden
+k6 dot 1.4333,5.3 orange hidden
+k7 dot 2,5.3 orange hidden
+k8 dot 2.5667,5.3 orange hidden
+k9 dot 3.1333,5.3 orange hidden
+n text 2,30.5 "orange dot: one call"
+p0 text 0.725,20.9 ""
+p1 text 1.0083,20.9 ""
+p2 text 1.2917,20.9 ""
+p3 text 1.575,20.9 ""
+p4 text 1.8583,20.9 ""
+p5 text 2.1417,20.9 ""
+p6 text 2.425,20.9 ""
+p7 text 2.7083,20.9 ""
+p8 text 2.9917,20.9 ""
+p9 text 3.275,20.9 ""
+link C0 p0 plain
+link C1 p1 plain
+link C2 p2 plain
+link C3 p0 plain
+link C4 p1 plain
+example 5 10 five clients with two calls each, chosen for this drawing
+
+> Each client opened one line to a pod. All its calls run on this line.
+quote each client had already opened its one long-lived HTTP/2 connection to an old pod and multiplexed every RPC over it
+
+show k0+k1+k2+k3+k4
+then
+move k0 0.725,26
+move k1 1.0083,26
+move k2 1.2917,26
+move k3 0.725,24.5
+move k4 1.0083,24.5
+expect 5 k0+k1+k2+k3+k4 orange
+
+> More calls come, too many for two pods. So the team starts 7 new pods.
+quote scaled a backend from 3 to 10 pods during a traffic spike
+show k5+k6+k7+k8+k9
+then
+move k5 0.725,23
+move k6 1.0083,23
+move k7 1.2917,24.5
+move k8 0.725,21.5
+move k9 1.0083,21.5
+then paint A[0..1] red
+set n "orange dot: one call, red: too much work"
+then show B
+expect 2 A red
+expect 7 B blue
+
+> The next 10 calls come, and all take the old lines. The new pods get none.
+quote The 7 new pods got almost no traffic
+hide k0+k1+k2+k3+k4+k5+k6+k7+k8+k9
+move k0 0.8667,5.3
+move k1 1.4333,5.3
+move k2 2,5.3
+move k3 2.5667,5.3
+move k4 3.1333,5.3
+move k5 0.8667,5.3
+move k6 1.4333,5.3
+move k7 2,5.3
+move k8 2.5667,5.3
+move k9 3.1333,5.3
+then show k0+k1+k2+k3+k4
+then
+move k0 0.725,26
+move k1 1.0083,26
+move k2 1.2917,26
+move k3 0.725,24.5
+move k4 1.0083,24.5
+then show k5+k6+k7+k8+k9
+then
+move k5 0.725,23
+move k6 1.0083,23
+move k7 1.2917,24.5
+move k8 0.725,21.5
+move k9 1.0083,21.5
+expect 2 A red
+expect 10 k0+k1+k2+k3+k4+k5+k6+k7+k8+k9 orange
+expect 7 B blue
+
+> One fix: a proxy in the middle. Each client now has its one line to the proxy.
+quote put an L7 proxy such as Envoy in the path
+hide k0+k1+k2+k3+k4+k5+k6+k7+k8+k9
+unlink C0 p0
+unlink C1 p1
+unlink C2 p2
+unlink C3 p0
+unlink C4 p1
+paint A[0..1] blue
+set n "orange dot: one call"
+then show X
+set xt "proxy"
+then
+link C0 X plain
+link C1 X plain
+link C2 X plain
+link C3 X plain
+link C4 X plain
+expect 1 X purple
+
+> The proxy gives each call to the next pod. 10 calls: one for each pod.
+quote L7 load balancers can distribute individual RPCs
+move k0 0.8667,5.3
+move k1 1.4333,5.3
+move k2 2,5.3
+move k3 2.5667,5.3
+move k4 3.1333,5.3
+move k5 0.8667,5.3
+move k6 1.4333,5.3
+move k7 2,5.3
+move k8 2.5667,5.3
+move k9 3.1333,5.3
+link X p0 plain
+link X p1 plain
+link X p2 plain
+link X p3 plain
+link X p4 plain
+link X p5 plain
+link X p6 plain
+link X p7 plain
+link X p8 plain
+link X p9 plain
+then show k0+k1+k2+k3+k4
+then
+move k0 2,14.1
+move k1 2,14.1
+move k2 2,14.1
+move k3 2,14.1
+move k4 2,14.1
+then
+move k0 0.725,26
+move k1 1.0083,26
+move k2 1.2917,26
+move k3 1.575,26
+move k4 1.8583,26
+then show k5+k6+k7+k8+k9
+then
+move k5 2,14.1
+move k6 2,14.1
+move k7 2,14.1
+move k8 2,14.1
+move k9 2,14.1
+then
+move k5 2.1417,26
+move k6 2.425,26
+move k7 2.7083,26
+move k8 2.9917,26
+move k9 3.275,26
+expect 10 k0+k1+k2+k3+k4+k5+k6+k7+k8+k9 orange

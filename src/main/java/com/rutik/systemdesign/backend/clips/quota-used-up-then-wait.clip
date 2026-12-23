@@ -1,0 +1,115 @@
+# CPU limit: how a pod stands still while the machine has free cores
+writer backend-03
+page backend/container_and_deployment_patterns/container_and_deployment_patterns.md
+stage 3 30.5 10
+C cpu 3.1,4.7 grey h=26 "free cores"
+Q cells 1.55,4.9 gold "_ _ _ _ _ _ _ _ _ _" side=16 tall=20 hidden "CPU time that is left: 50 ms"
+qt text 1.55,3.4 ""
+P cells 1.9833,15.5 grey "_" side=220 tall=130
+R cells 3.1292,15.5 grey "_" side=55 tall=130 hidden
+p1 text 1.9833,8 "0 to 100 ms"
+p3 text 3.1292,8 hidden "200 to 225"
+l1 text 1.0167,10.9 right "thread 1"
+l2 text 1.0167,13.1 right "thread 2"
+l3 text 1.0167,15.3 right "thread 3"
+l4 text 1.0167,17.5 right "thread 4"
+l5 text 1.0167,20.3 right hidden "request"
+A bar 1.3417,10.9 teal hidden w=66 0 "" ""
+b1 bar 1.1813,10.9 teal hidden w=27 0 "" ""
+b2 bar 1.1813,13.1 teal hidden w=27 0 "" ""
+b3 bar 1.1813,15.3 teal hidden w=27 0 "" ""
+b4 bar 1.1813,17.5 teal hidden w=27 0 "" ""
+c1 bar 2.9917,10.9 teal hidden w=22 0 "" ""
+c2 bar 2.9917,13.1 teal hidden w=22 0 "" ""
+c3 bar 2.9917,15.3 teal hidden w=22 0 "" ""
+c4 bar 2.9917,17.5 teal hidden w=22 0 "" ""
+w bar 2.0979,20.3 red hidden w=192 0 "" ""
+g bar 2.9917,20.3 green hidden w=22 0 "" ""
+m mark 1.0667,20.9 gold "0 ms"
+n mark 1.0667,20.9 gold hidden "100 ms"
+x text 2,27.7 ""
+k text 2,29.7 "teal: thread runs, red: request waits, green: it runs"
+example 0 200 225 the edges of the periods of 100 ms
+example 1 2 3 4 threads of this example
+
+> A pod has a CPU limit of 500m: it gets 50 ms of CPU time in each 100 ms.
+quote A 500m limit grants 50ms of CPU time per period
+quote tied to the 100ms CFS period
+show Q from C
+
+> One thread works for 30 ms. That leaves 20 ms, so nothing has to wait.
+quote A 500m limit grants 50ms of CPU time per period
+example 30 the work of a quiet moment
+math 50 - 30 = 20
+show A
+fill A 1
+move m 1.6167,20.9
+hide Q[4..9]
+set Q "CPU time that is left: 20 ms"
+set m "30 ms"
+expect 4 Q gold
+
+> The next 100 ms start with 50 ms again. Now 4 threads clean up memory at once.
+quote The JVM's GC, JIT compilation, and request handling would occasionally need more than 500m CPU
+move m 2.9,20.9
+set m "100 ms"
+then hide A+m
+set p1 "100 to 200 ms"
+show R+p3
+show n
+then show Q[4..9]
+set Q "CPU time that is left: 50 ms"
+then show b1+b2+b3+b4
+fill b1+b2+b3+b4 1
+move n 1.2958,20.9
+hide Q[0..9]
+set Q "CPU time that is left: 0 ms"
+set n "112.5 ms"
+math 50 / 4 = 12.5
+math 100 + 12.5 = 112.5
+expect 4 b1+b2+b3+b4 teal
+
+> 4 x 12.5 = 50: all used up. The pod stands still, and a request waits 87.5 ms.
+quote once the threads use that quota, they wait for the next period
+math 4 * 12.5 = 50
+math 100 - 12.5 = 87.5
+show l5
+show w
+then fill w 1
+move n 2.9,20.9
+set n "200 ms"
+set x "free cores do not help"
+
+> At 200 ms the next 50 ms come. The threads finish, and the request runs at last.
+quote they wait for the next period
+show Q[0..9]
+set Q "CPU time that is left: 50 ms"
+then show c1+c2+c3+c4+g
+fill c1+c2+c3+c4+g 1
+move n 3.0833,20.9
+set n "210 ms"
+set x ""
+hide Q[0..9]
+set Q "CPU time that is left: 0 ms"
+math 4 * 10 + 10 = 50
+example 210 10 the rest of the work is 40 ms, the request needs 10 ms
+
+> Go back to 112.5 ms, now with no limit. The rest and the request run at once.
+quote Fix: remove CPU limits entirely; use CPU requests only.
+hide w+Q
+set qt "no limit on CPU time"
+move n 1.2958,20.9
+set n "112.5 ms"
+then move c1 1.3875,10.9
+move c2 1.3875,13.1
+move c3 1.3875,15.3
+move c4 1.3875,17.5
+move g 1.3875,20.3
+move n 1.4792,20.9
+set n "122.5 ms"
+math 100 + 12.5 = 112.5
+math 112.5 + 10 = 122.5
+math 100 - 12.5 = 87.5
+set x "the request waits 0 ms, not 87.5 ms"
+expect 4 b1+b2+b3+b4 teal
+expect 4 c1+c2+c3+c4 teal

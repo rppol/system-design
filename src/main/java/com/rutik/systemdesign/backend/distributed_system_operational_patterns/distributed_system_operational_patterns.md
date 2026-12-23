@@ -225,12 +225,20 @@ public class LegacyOrderAdapter {
     }
 }
 
+@RestController
+public class LegacyOrderController {
+    private final LegacyOrderAdapter adapter;
+    private final OrderService orderService;
+
+    @PostMapping("/legacy/orders")
+    public Order create(@RequestBody LegacyOrderDTO legacyDto) {
+        return orderService.createOrder(adapter.toDomain(legacyDto)); // legacy type stops here
+    }
+}
+
 @Service
 public class OrderService {
-    private final LegacyOrderAdapter adapter;
-
-    public Order createOrder(LegacyOrderDTO legacyDto) {
-        Order order = adapter.toDomain(legacyDto); // ACL at boundary
+    public Order createOrder(Order order) {
         return orderRepository.save(order);
     }
 }
@@ -345,12 +353,13 @@ spring:
 # Client application.yaml
 spring:
   config:
-    import: optional:configserver:http://config-server:8888
+    import: configserver:http://config-server:8888
   cloud:
     config:
       label: main
       fail-fast: true
       retry:
+        enabled: true
         max-attempts: 6
         initial-interval: 1000
 
@@ -461,8 +470,7 @@ public class GracefulShutdownHandler {
     @PreDestroy
     public void shutdown() {
         log.info("Graceful shutdown initiated");
-        // Flush all pending Kafka messages (wait up to 5s)
-        kafkaProducer.flush();
+        // Sends the pending records first and waits up to 5s. flush() has no time limit.
         kafkaProducer.close(Duration.ofSeconds(5));
         log.info("Kafka producer closed");
         // Spring Boot handles HTTP: stops accepting new requests,
@@ -498,7 +506,7 @@ less than the total with margin left over.
 | `terminationGracePeriodSeconds` | Total budget from the pod deletion to SIGKILL, preStop included. `60` s here |
 | preStop sleep | Dead time bought so iptables endpoint removal propagates. `5` s |
 | `timeout-per-shutdown-phase` | Spring's cap on draining in-flight HTTP. `30` s (§6 comment) |
-| `@PreDestroy` work | Kafka `flush()` and friends, run *after* the HTTP drain |
+| `@PreDestroy` work | Kafka `close(Duration)` and friends, run *after* the HTTP drain |
 | margin | What is left. If this goes negative, SIGKILL lands mid-flush |
 
 **Walk one example.** Spending the 60-second budget in order:
@@ -507,7 +515,7 @@ less than the total with margin left over.
   budget                                              60 s
     - preStop sleep (iptables propagation)          -  5 s   ->  55 s left
     - Spring HTTP drain, worst case                 - 30 s   ->  25 s left
-    - Kafka producer flush(), bounded at 5 s        -  5 s   ->  20 s margin
+    - Kafka producer close(), bounded at 5 s        -  5 s   ->  20 s margin
 
   Healthy: 20 s of slack absorbs a slow request or an extra @PreDestroy hook.
 
@@ -526,6 +534,7 @@ already-closing producer, throwing `IllegalStateException` instead of publishing
 
 Pod shutdown and endpoint removal start at the same time, and SIGTERM waits for the preStop hook, which is exactly why the preStop sleep is needed:
 
+<!-- clip keep-serving-until-the-news-arrives instead -->
 ```mermaid
 stateDiagram-v2
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -595,7 +604,7 @@ Do NOT use too many feature flags simultaneously — each flag doubles the code 
 
 **Kill switch read before the flag provider is ready**: A service registered its flag provider with the non-blocking `setProvider` and passed its readiness probe as soon as the HTTP server started. For the first 4-8 seconds of every pod start, each evaluation returned the call-site default with `PROVIDER_NOT_READY`, and the code used `true` as the default for a kill switch that on-call had turned off during an incident. A rolling deploy brought the broken feature back on every new pod until its provider synced. Fix: register with `setProviderAndWait` (or tie the readiness probe to the `PROVIDER_READY` event), use the safe value as every call-site default, and alert on evaluations whose `errorCode` is set.
 
-**Config server as SPOF**: The config server went down during a deployment. All services that tried to start could not fetch their configuration. The outage cascaded into all services failing to start. Fix: (1) enable `spring.cloud.config.fail-fast=false` for non-critical config, (2) enable config caching on the client (if server unreachable, use last-known-good config), (3) run config server in HA mode with multiple replicas.
+**Config server as SPOF**: The config server went down during a deployment. All services that tried to start could not fetch their configuration. The outage cascaded into all services failing to start. Fix: (1) use the `optional:` prefix in `spring.config.import` for non-critical config, (2) enable config caching on the client (if server unreachable, use last-known-good config), (3) run config server in HA mode with multiple replicas.
 
 ---
 
@@ -670,9 +679,9 @@ OpenFeature (CNCF Incubating since November 21, 2023) is a specification plus SD
 The OpenFeature Remote Evaluation Protocol defines two HTTP endpoints. `POST /ofrep/v1/evaluate/flags/{key}` evaluates one flag against a `context` object in the body, which suits a server that sends the context on every call. `POST /ofrep/v1/evaluate/flags` evaluates every flag for one static context, which suits a browser or mobile client that fetches its flags once and evaluates locally; the response carries an `ETag`, and a later request with a matching `If-None-Match` gets `304 Not Modified` with no body. Any backend that speaks OFREP can sit behind a generic OFREP provider, so a language with no vendor SDK, or a front end that must not ship a server-side SDK key, still gets flags through the OpenFeature API. The cost is a network round trip per evaluation in the per-flag form, versus microseconds for an in-process provider evaluating rules it has already downloaded, so hot paths in a backend service should keep an in-process provider.
 
 **Q: Why can correlation IDs leak between messages inside a Kafka consumer's poll loop?**
-**Short:** MDC is a reused ThreadLocal, so clearing it only around the whole batch lets an exception mid-batch leak one record's ID into the rest.
+**Short:** MDC is a reused ThreadLocal, so a record without an ID header keeps the ID of the record before it when nobody clears it.
 
-MDC is a ThreadLocal, and Kafka consumer threads are reused across every polled record, so a stale correlation ID persists into the next message unless explicitly cleared. The listener container thread pulls a batch and processes records sequentially on the same thread; if the consumer sets `MDC.put("requestId", id)` at the start of processing but only calls `MDC.clear()` in a try/finally around the whole poll loop rather than around each record, an exception thrown mid-batch skips the clear and the remaining records inherit the wrong correlation ID. A realistic incident pattern: a batch of 500 records where record 12 throws, the per-record finally block never runs, and the remaining 488 records log under record 12's correlation ID, making the trace graph show one giant fan-out instead of 488 independent traces. Fix: wrap `MDC.put`/`MDC.clear()` around each individual record inside the `@KafkaListener` method, not around the whole batch, and always clear in a finally block — treat MDC hygiene per-message the same way the `CorrelationIdFilter` in §6 treats it per-HTTP-request.
+MDC is a ThreadLocal, and Kafka consumer threads are reused across every polled record, so a stale correlation ID persists into the next message unless explicitly cleared. The listener container thread pulls a batch and processes records sequentially on the same thread; if the consumer calls `MDC.put("requestId", id)` only when the record has the header, and clears the MDC only after the whole batch, a record without the header logs under the ID of the record before it. A realistic incident pattern: a batch of 500 records where record 12 has the header and the other 488 after it have none, so these 488 records log under record 12's correlation ID, making the trace graph show one giant fan-out instead of 488 independent traces. Fix: wrap `MDC.put`/`MDC.clear()` around each individual record inside the `@KafkaListener` method, not around the whole batch, and always clear in a finally block — treat MDC hygiene per-message the same way the `CorrelationIdFilter` in §6 treats it per-HTTP-request.
 
 **Q: How does Spring Cloud Config's @RefreshScope actually refresh a running bean without a restart?**
 **Short:** @RefreshScope proxies a bean and discards it on a refresh event, so Spring lazily rebuilds it from the environment on next access.
@@ -695,9 +704,9 @@ A kill switch is a feature flag whose sole purpose is fast, one-way disablement 
 Treat every flag as a ticket with a mandatory expiry date, and fail the audit if a flag survives past that date without an explicit decision to keep or remove it. At creation time, require an owner, a removal date typically 30-60 days after 100% rollout, and a linked ticket; a nightly job can query the flag service's API and open a ticket automatically for any flag that has sat at 100% or 0% for more than 30 days. The testing-matrix explosion the pitfall describes — 200 flags, some controlling other flags — is best prevented structurally: forbid flags that gate other flags, and cap the number of simultaneously active non-kill-switch flags at roughly 20-30 per service so the combinatorial test surface stays tractable. Automating removal, a bot that deletes the flag and its dead code path once telemetry shows zero reads at the old value, is more reliable than relying on engineers to remember cleanup.
 
 **Q: What is the precise sequence of events when Kubernetes and Spring Boot coordinate a graceful shutdown?**
-**Short:** Readiness failure and traffic removal must happen first, then HTTP drain, then background resources like Kafka flush shut down last.
+**Short:** Traffic removal must happen first, then HTTP drain, then background resources such as the Kafka producer close last.
 
-Kubernetes and Spring Boot run six ordered steps: pod deletion with endpoint removal in parallel, preStop sleep, SIGTERM with connection-accept stop, in-flight drain, Kafka flush, then JVM exit. The subtlety is that step order matters more than any individual timeout: if the Kafka producer's `flush()` call (bounded to 5 seconds in the `@PreDestroy` handler in §6) ran before Tomcat finished draining in-flight HTTP requests, a request that itself publishes to Kafka could be cut off mid-handler by a producer that is already closing, throwing an IllegalStateException instead of publishing the event. The correct order — readiness fails first to stop new traffic, then HTTP drain, then background resource shutdown last — is why `spring.lifecycle.timeout-per-shutdown-phase` must be shorter than `terminationGracePeriodSeconds` minus the preStop sleep: 60s total minus 5s preStop leaves 55s, so a 30s Spring timeout leaves 25s of margin for the Kafka flush and any custom `@PreDestroy` hooks. Getting this budget wrong is the difference between a clean shutdown and a burst of errors on every deploy.
+Kubernetes and Spring Boot run six ordered steps: pod deletion with endpoint removal in parallel, preStop sleep, SIGTERM with connection-accept stop, in-flight drain, Kafka flush, then JVM exit. The subtlety is that step order matters more than any individual timeout: if the Kafka producer's `close(Duration)` call (bounded to 5 seconds in the `@PreDestroy` handler in §6) ran before Tomcat finished draining in-flight HTTP requests, a request that itself publishes to Kafka could be cut off mid-handler by a producer that is already closing, throwing an IllegalStateException instead of publishing the event. The correct order - endpoint removal and preStop first to stop new traffic, then HTTP drain, then background resource shutdown last - is why `spring.lifecycle.timeout-per-shutdown-phase` must be shorter than `terminationGracePeriodSeconds` minus the preStop sleep: 60s total minus 5s preStop leaves 55s, so a 30s Spring timeout leaves 25s of margin for the Kafka flush and any custom `@PreDestroy` hooks. Getting this budget wrong is the difference between a clean shutdown and a burst of errors on every deploy.
 
 **Q: When should cross-cutting infrastructure logic live in a sidecar instead of a shared library?**
 **Short:** Use a sidecar for logic that must deploy independently or span languages, and a library for sub-millisecond in-process access.

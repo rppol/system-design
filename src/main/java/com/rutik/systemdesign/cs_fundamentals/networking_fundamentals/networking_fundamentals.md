@@ -159,6 +159,8 @@ Engineers conflate all three constantly, and the conflation is expensive: it pro
 
 **Why bandwidth alone never predicts throughput.** The sender transmits one window, then *stops* and waits a full RTT for the ACK before it may send more. Bandwidth sets how fast that window drains onto the wire; RTT sets how long the sender idles afterwards. On a short link the wait is negligible and throughput approaches bandwidth; on a long link the wait dominates and throughput is pinned to `rwnd / RTT` no matter how wide the pipe is. This is the "long fat network" problem, and it is why RFC 7323 window scaling exists, why bulk transfers use many parallel streams, and why moving the data closer (CDN, regional replica) beats buying more bandwidth almost every time. Note the asymmetry in the numbers above: doubling bandwidth changed nothing, while cutting RTT by 10x gave a clean 10x.
 
+<!-- clip window-used-up-sender-waits -->
+
 **Congestion control**:
 - Slow start: begin with cwnd=10 MSS on Linux (RFC 6928; MSS is the max segment size, typically 1460 B), double per RTT
 - Congestion avoidance (AIMD): once cwnd exceeds ssthresh, increase by 1 MSS per RTT; on packet loss, Reno cuts to half of the data in flight and CUBIC to 0.7 of cwnd

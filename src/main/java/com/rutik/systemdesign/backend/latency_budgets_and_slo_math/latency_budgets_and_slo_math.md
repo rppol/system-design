@@ -278,11 +278,11 @@ Client SLO                                            200 ms
       Auth call:      attempt 8ms,  0 retries    =      8 ms
       Redis:          attempt 5ms,  1 retry, 2ms bo =  12 ms
       Postgres:       attempt 35ms, 0 retries    =     35 ms
-      Pricing gRPC:   attempt 20ms, 1 retry, 5ms bo =  45 ms   (parallel with above)
+      Pricing gRPC:   attempt 20ms, 1 retry, 5ms bo =  45 ms   (parallel with Redis + Postgres)
       ------------------------------------------------------
-      worst-case serial path = 8 + 12 + max(35, 45)  =  65 ms
-      + local CPU 14ms + serialization 6ms           =  85 ms
-      leaves 90 ms of slack inside the 175 ms deadline
+      worst-case path = 8 + max(12 + 35, 45)         =  55 ms
+      + local CPU 14ms + serialization 6ms           =  75 ms
+      leaves 100 ms of slack inside the 175 ms deadline
 ```
 
 Two arithmetic facts hide in that ladder:
@@ -310,19 +310,19 @@ Levers 1-3 are almost always available and almost always skipped, because they a
 
 ### 6.6 SLI Selection — Why an Average Is Never an SLI
 
-Consider 10,000 requests: 9,900 at 10ms and 100 at 10,000ms.
+Consider 10,000 requests: 9,890 at 10ms and 110 at 10,000ms.
 
 ```
-mean          = (9900 x 10 + 100 x 10000) / 10000 = 109.9 ms   <- dashboard looks fine
+mean          = (9890 x 10 + 110 x 10000) / 10000 = 119.9 ms   <- dashboard looks fine
 p99           = 10,000 ms                                       <- one in a hundred users waits 10s
-threshold SLI = 9900 / 10000 = 99.0% under 200 ms               <- exactly the truth
+threshold SLI = 9890 / 10000 = 98.9% under 200 ms               <- exactly the truth
 ```
 
 The mean is a weighted description of the requests you do not care about. Three further problems:
 
 1. **No user experiences the mean.** SLOs are promises to users, and users experience individual requests.
-2. **It is insensitive in the wrong direction.** Making the worst 1% twice as slow moves the mean by 100ms and the p99 by 10 seconds.
-3. **It cannot express a promise.** "Mean under 110ms" is satisfied by the distribution above, which is a service nobody would ship.
+2. **It is insensitive in the wrong direction.** Making those 110 requests twice as slow moves the mean by 110ms and the p99 by 10 seconds.
+3. **It cannot express a promise.** "Mean under 120ms" is satisfied by the distribution above, which is a service nobody would ship.
 
 **And percentiles do not aggregate.** `avg(p99_per_instance)` is not the fleet p99 — it is a number with no interpretation. If instance A serves 10 rps at p99 = 1s and instance B serves 1,000 rps at p99 = 20ms, their average p99 of 510ms describes neither. Two correct approaches:
 
@@ -434,20 +434,21 @@ resilience4j:
 spring:
   datasource:
     hikari:
-      connection-timeout: 2000      # acquire budget: 2ms of the 35ms DB line,
-      validation-timeout: 1000      # 2000ms is the CEILING before we shed load
+      connection-timeout: 250       # the lowest value HikariCP takes, so the 35ms
+      validation-timeout: 250       # limit of the DB line is in the timelimiter below
       maximum-pool-size: 27         # Little's Law: 112 rps x 0.012s = 1.4 busy, x20 burst margin
   cloud:
     openfeign:
       client:
         config:
-          auth:      { connectTimeout: 1000, readTimeout: 8 }
-          pricing:   { connectTimeout: 1000, readTimeout: 20 }   # 20 + 5 backoff + 20 = 45
+          auth:      { connectTimeout: 8, readTimeout: 8 }
+          pricing:   { connectTimeout: 20, readTimeout: 20 }   # 20 + 5 backoff + 20 = 45
 resilience4j:
   timelimiter:
     instances:
       pricing: { timeoutDuration: 45ms }   # the whole hop, retries included
       auth:    { timeoutDuration: 8ms }
+      checkoutDb: { timeoutDuration: 35ms }  # pool wait and query together
   retry:
     instances:
       pricing:
@@ -460,7 +461,11 @@ resilience4j:
 
 **A 95% cache hit rate did nothing for p99.** A catalog service added Redis, hit rate reached 95%, mean latency fell from 180ms to 22ms, and the team declared victory. p99 was unchanged at 840ms, because p99 *is* the miss path — at a 95% hit rate the 99th percentile request is a miss by definition. Worse, the miss path got slower: the cache had absorbed enough load that the origin's connection pool had been downsized, so misses now queued. **A cache improves the mean; only a cache with a hit rate above the SLO percentile improves that percentile.** To move p99 you need 99%+ hits, or you need to fix the miss path.
 
+<!-- clip rare-miss-decides-the-p99 -->
+
 **Averaged the p99s across 80 instances.** A media-metadata service's dashboard computed `avg(p99)` over 80 pods. One pod wedged on a degraded EBS volume was serving essentially every request in 11 seconds — 1.25% of fleet traffic; the averaged panel showed 290ms, comfortably inside a 350ms line. Customers whose sticky sessions landed on that pod complained for **five weeks**. Recomputing from summed histogram buckets showed the true fleet p99 at 10.9 seconds, because once more than 1% of traffic is slow the 99th percentile sits inside the bad pod by construction. The averaged-percentile panel is the single most common broken dashboard in production, because Grafana makes it trivially easy to build.
+
+<!-- clip one-bad-pod-lost-in-the-average -->
 
 **Budgeted the fan-out on the leaf's p99.** A search service fanned out to 60 shards and budgeted 40ms because each shard's p99 was 40ms. Measured end-to-end p99 was 310ms. With 60 leaves, only `0.99^60 = 55%` of requests have every shard inside its own p99, so 45% hit at least one slow shard and the fan-out's p99 tracked the leaf's p99.983 (`0.99^(1/60) = 0.99983`), not its p99. The fix was hedging — reissue to a replica at the 40ms mark — which brought p99 to 62ms for a 4% increase in leaf load. See [`tail_latency_and_fan_out`](../tail_latency_and_fan_out/tail_latency_and_fan_out.md).
 
@@ -523,7 +528,7 @@ Setting a 45ms timeout at hop three is meaningless if 190ms of a 200ms budget is
 **Q: Why is an average never a valid SLI?**
 **Short:** An average is dominated by the requests you do not care about and can look healthy while one in a hundred users waits ten seconds.
 
-Take 9,900 requests at 10ms and 100 at 10 seconds. The mean is 110ms, which passes almost any latency dashboard, while the p99 is 10 seconds and one user in a hundred is having an unusable experience. Three problems compound: no user experiences the mean, so it is not a promise about anyone; it is insensitive in the wrong direction, since doubling the worst 1% moves it by 100ms; and it cannot express a threshold, which is what an SLO is. The right SLI shape is a ratio of countable events — the proportion of requests both successful and faster than the threshold — because it aggregates by simple addition across instances and windows and plugs straight into an error budget. Percentiles from summed histogram buckets are fine for dashboards, but the ratio is the SLI.
+Take 9,890 requests at 10ms and 110 at 10 seconds. The mean is 120ms, which passes almost any latency dashboard, while the p99 is 10 seconds and one user in a hundred is having an unusable experience. Three problems compound: no user experiences the mean, so it is not a promise about anyone; it is insensitive in the wrong direction, since doubling those 110 slow requests moves it by only 110ms; and it cannot express a threshold, which is what an SLO is. The right SLI shape is a ratio of countable events — the proportion of requests both successful and faster than the threshold — because it aggregates by simple addition across instances and windows and plugs straight into an error budget. Percentiles from summed histogram buckets are fine for dashboards, but the ratio is the SLI.
 
 **Q: Why can you not average p99s across instances or time windows?**
 **Short:** A percentile is a property of a distribution, so averaging per-instance percentiles produces a number that describes no distribution at all.
@@ -558,7 +563,7 @@ The percentile you improve is bounded by the hit rate: a 95% hit rate can move p
 **Q: Where does time spent waiting for a pooled connection go in a latency budget?**
 **Short:** Pool wait is inside your handler but outside the database span, so give it its own budget line and measure it, or a full pool looks like a slow database.
 
-A request that needs a database connection when all of them are in use waits in the pool queue, and HikariCP will hold it for up to `connectionTimeout` (30 s by default) before it fails. That wait happens inside your handler span, so it counts against the hop's budget, but it is not inside the database query span, so a trace shows a gap or, worse, books it to the query. Budget it as its own line next to the query time, and measure it with the pool's acquire-time metric (`hikaricp_connections_acquire` in Micrometer). The wait grows with utilization, not with query cost: a pool that is 90% busy on average queues often at peak. When the line is overspent, the fix is shorter connection hold time (no remote calls while holding a connection) or more connections if the database has headroom, not a faster query. Set `connectionTimeout` to fit the hop budget too, so a request fails fast instead of waiting long past its deadline.
+A request that needs a database connection when all of them are in use waits in the pool queue, and HikariCP will hold it for up to `connectionTimeout` (30 s by default) before it fails. That wait happens inside your handler span, so it counts against the hop's budget, but it is not inside the database query span, so a trace shows a gap or, worse, books it to the query. Budget it as its own line next to the query time, and measure it with the pool's acquire-time metric (`hikaricp_connections_acquire` in Micrometer). The wait grows with utilization, not with query cost: a pool that is 90% busy on average queues often at peak. When the line is overspent, the fix is shorter connection hold time (no remote calls while holding a connection) or more connections if the database has headroom, not a faster query. Set `connectionTimeout` as near to the hop budget as HikariCP allows (250 ms is the lowest value) and put a shorter time limit around the whole database call, so a request fails fast instead of waiting long past its deadline.
 
 **Q: Should you budget on p50, p99 or p99.9?**
 **Short:** Budget on the percentile your SLO promises, usually p99, and set the internal per-hop allocations at that same percentile rather than at the mean.
@@ -621,7 +626,7 @@ Server-side, measured at the gateway or load balancer, excludes client network, 
 
 ### A 200ms search API that shipped at 640ms, and the arithmetic that was never done
 
-**Context.** A B2B product search API. Contractual SLO in the enterprise tier: **p99 under 200ms, 99.5% of requests over 30 days**. At launch, measured p99 was 640ms and the 30-day SLI was 91.2% — burning the entire error budget in the first four days of every window.
+**Context.** A B2B product search API. Contractual SLO in the enterprise tier: **p99 under 200ms, 99.5% of requests over 30 days**. At launch, measured p99 was 640ms and the 30-day SLI was 91.2% — burning the error budget 17.6 times too fast, so it was gone in the first two days of every window.
 
 **Step 1 — Write down the budget that was never written.** Reconstructing from traces, the actual path was fully serial:
 
@@ -645,12 +650,12 @@ The design review had approved this. Nobody summed the column. 497 was never goi
 
 *Lever 1, delete work.* Tenant config was the same row per tenant and changed a few times a year. A 60-second caffeine cache removed 22ms and 900 rps of pointless database load.
 
-*Lever 1 again, auth.* Token introspection was a remote call on every request. Switching to local JWT verification with a cached JWKS took auth from 84ms to 1.4ms. This is the single largest saving in the entire case study and cost about forty lines of code.
+*Lever 1 again, auth.* Token introspection was a remote call on every request. Switching to local JWT verification with a cached JWKS took auth from 84ms to 1.4ms. It saved 82.6ms and cost about forty lines of code.
 
-*Lever 2, parallelize.* Elasticsearch, pricing and inventory had no data dependency on each other, yet ran sequentially — the classic accident of writing the code in the order you thought of it.
+*Lever 2, parallelize.* Pricing and inventory had no data dependency on each other, yet ran sequentially — the classic accident of writing the code in the order you thought of it.
 
 ```java
-// BROKEN: three independent calls, executed serially. 96 + 148 + 61 = 305 ms.
+// BROKEN: three calls, executed serially. 96 + 148 + 61 = 305 ms.
 public SearchResponse search(Query q, Tenant t) {
     List<Hit> hits   = elastic.search(q, t);                 //  96 ms p99
     Map<String, Price> prices = pricing.quote(ids(hits));    // 148 ms p99  (EU, 67ms is physics)
@@ -706,6 +711,6 @@ private Duration budget(Instant deadline, long allocationMs) {
 
 **Step 5 — Enforcement, so it stays fixed.** Deadlines propagated from the gateway; per-hop timeouts derived from the table above; the k6 suite given per-hop thresholds that fail the build; the SLI redefined as a threshold ratio (`status < 500 AND duration < 0.2` over valid requests) with `0.2` added as an explicit histogram bucket boundary; and an alert on any hop exceeding its allocation, not only on the end-to-end SLO.
 
-**Result.** p99 640ms → **151ms**. 30-day SLI 91.2% → **99.71%**, above the 99.5% target with budget left to spend. Error-budget burn moved from 4 days per window to about 40% of the window's allowance, which is a healthy number — a service that never burns budget is over-provisioned.
+**Result.** p99 640ms → **151ms**. 30-day SLI 91.2% → **99.71%**, above the 99.5% target with budget left to spend. Error-budget burn moved from an empty budget after two days to 58% of the window's allowance, which is a healthy number — a service that never burns budget is over-provisioned.
 
 **What the arithmetic actually bought.** Not one of these fixes required new infrastructure, a rewrite, or a bigger instance. Two of the three largest wins — local JWT verification and running two independent calls concurrently — are things any reviewer would have flagged, if anyone had put the column of numbers next to the 200ms promise and added them up. The budget's value was never in the optimizations; it was in making the gap between 497 and 200 impossible to look away from.

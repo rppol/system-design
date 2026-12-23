@@ -1,0 +1,110 @@
+# Encrypted Client Hello: who can still read the site name?
+writer backend-05
+page backend/http_protocols/transport_security_frontier.md
+stage 3.6 3.98 100
+B browser 0.86,2.26 blue h=40 "browser"
+D address-book 3.75,1.16 blue h=40 "DNS"
+S server 3.75,3.06 blue h=40 "server"
+W detective 2,2.22 grey h=38
+wt text 2.88,1.84 "the watcher reads:"
+link B D plain
+link B S plain
+n0 value 2.15,3 orange hidden "clinic.example"
+n value 1.28,3.22 orange hidden "clinic.example"
+E cells 1.28,3.22 purple hidden "cloudflare-ech.com" side=146 tall=36
+O cells 2.5,3.3 grey hidden "cloudflare-ech.com" side=146 tall=36
+q value 2,1.12 orange hidden "clinic.example"
+q2 value 1.28,1.12 orange hidden "clinic.example"
+Q cells 1.28,1.12 purple hidden "_" side=146 tall=36
+K key 0.86,2.26 gold hidden h=22
+c0 value 2.88,2.1 red hidden "clinic.example"
+c1 text 2.88,2.1 hidden "cloudflare-ech.com"
+a1 text 2.88,2.3 hidden "a server address"
+lg text 0.58,4.12 left "orange: the real name. red: read by the watcher"
+lh text 0.58,4.34 left "purple: a closed envelope. grey: an open one"
+
+> A browser asks for a site by name. The name is open, so a watcher can read it.
+quote hides the one plaintext field TLS 1.3 still leaked
+quote the hostname
+show n0 from B
+then show c0 from n0
+then move n0 2.79,3.3
+expect 1 c0 red "clinic.example"
+
+> With ECH, the browser puts the name in an envelope and locks it with a key.
+quote an encrypted extension inside it carrying the real `ClientHelloInner`
+hide n0+c0
+show E
+show n from B
+show K
+then move n 1.28,3.2
+move K 1.28,2.88
+then hide n
+expect 1 E purple
+
+> A harmless name stands on the envelope. The watcher can read only that name.
+quote a passive on-path observer sees only the outer placeholder
+hide K
+move E 2.15,3
+then show c1 from E
+expect 1 c1 "cloudflare-ech.com"
+
+> The server has the matching key. It opens the envelope and finds the real name.
+quote The server decrypts the inner ClientHello using a key it published in DNS
+move E 2.5,3.3
+move n 2.5,3.3
+move K 3.75,3.66
+then show K
+then move K 3.3,3.42
+then show O
+hide E
+then show n
+then move n 2.5,3.72
+expect 1 O grey
+expect 1 n orange "clinic.example"
+
+> But go back: the browser got its key from DNS, and it asked for it by name.
+quote it has to fetch the server's ECH configuration from a DNS HTTPS/SVCB record
+quote that DNS lookup is for the real hostname
+hide n+O+K+c1
+then show q from B
+then show c0 from q
+then move q 2.79,0.86
+expect 1 c0 red "clinic.example"
+
+> DNS sends the key. But the watcher has the name already, so ECH hid nothing.
+quote ECH without encrypted DNS still leaks the hostname through the DNS query that fetches the ECH config in the first place
+move K 3.75,1
+then show K
+hide q
+then move K 0.86,2.88
+expect 1 c0 red "clinic.example"
+
+> So close the question too: encrypted DNS. The watcher finds no name in it.
+quote Without encrypted DNS, the query fetching the ECH config leaks the same hostname ECH is trying to hide.
+hide c0+K
+move n 1.28,3.3
+move E 1.28,3.3
+show Q
+set Q[0] "DNS question"
+show q2 from B
+then move q2 1.28,1.14
+then hide q2
+then move Q 2,1.12
+then move Q 2.62,0.86
+expect 1 Q purple
+
+> Now both are closed. The watcher gets one harmless name and an address.
+quote ECH does not hide the destination IP address
+move K 3.75,1
+then show K
+then move K 0.86,2.88
+then show E
+show n from B
+then move n 1.28,3.28
+then hide n
+then move E 2.15,3
+then show c1 from E
+then show a1 from S
+expect 2 Q+E purple
+expect 1 c1 "cloudflare-ech.com"

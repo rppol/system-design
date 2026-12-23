@@ -79,7 +79,7 @@ every PR survives team turnover; a rule that lives in a senior engineer's head d
   in a service's own repo, uploaded nowhere, read by nobody but the team that wrote it, is
   not governance — it is homework. Publish it to a registry (Buf Schema Registry, Confluent
   Schema Registry, an internal Backstage/Redocly catalog) as a build artifact of every
-  green pipeline run, not a manual step someone remembers after the fact.
+  green pipeline run on main, not a manual step someone remembers after the fact.
 
 ---
 
@@ -218,6 +218,8 @@ already tolerate data still written under the old schema. FORWARD is the mirror 
 deploy new *producers* first, and old consumers must still tolerate what they emit. Picking
 the wrong mode for your rollout order is a common source of the "safe" deploy that wasn't.
 
+<!-- clip readers-first-or-writers-first -->
+
 ### Registry topology
 
 ```mermaid
@@ -228,8 +230,8 @@ flowchart LR
     classDef warn  fill:#5c4a35,stroke:#e5c07b,color:#dcdfe4
     classDef bad   fill:#5c3a3a,stroke:#e06c75,color:#dcdfe4
 
-    orders["Orders service<br/>CI pipeline"] -->|"push on green build"| registry[("Schema / Contract<br/>Registry")]
-    payments["Payments service<br/>CI pipeline"] -->|"push on green build"| registry
+    orders["Orders service<br/>CI pipeline"] -->|"push on green build<br/>of main"| registry[("Schema / Contract<br/>Registry")]
+    payments["Payments service<br/>CI pipeline"] -->|"push on green build<br/>of main"| registry
 
     registry -->|"pull latest"| gen1(["SDK generator"])
     registry -->|"pull latest"| gen2(["Mock server"])
@@ -243,7 +245,7 @@ flowchart LR
     class reject bad
 ```
 
-Every service pushes its own contract to one shared registry on every green build; the
+Every service pushes its own contract to one shared registry on every green build of main; the
 registry itself is what rejects an incompatible registration, which is what makes the
 registry — not the individual service's CI — the actual enforcement point once more than
 one team is publishing against it.
@@ -262,15 +264,16 @@ sequenceDiagram
     alt breaking change found
         CI-->>Dev: Fail check, merge blocked
     else no breaking change
+        CI-->>Dev: Check passes, merge allowed
+        Dev->>CI: Merge to main
         CI->>Reg: Publish new version
         Reg-->>CI: Version accepted
-        CI-->>Dev: Check passes, merge allowed
     end
 ```
 
 The `alt` branch is the whole point of this diagram: lint and diff both run unconditionally
-on every PR, but only a clean diff reaches the publish step — a linted-but-breaking contract
-never makes it to the registry.
+on every PR, but only a clean diff can merge, and the publish step runs after the merge. A
+linted-but-breaking contract never makes it to the registry.
 
 ### Deprecation lifecycle
 
@@ -828,7 +831,7 @@ A non-transitive check only compares version N to version N-1, so three consecut
 - **Lint every contract in CI**, with `--fail-severity` (or the equivalent) set high enough to actually block a merge — an advisory-only linter degrades into noise within a quarter.
 - **Diff against the mainline contract on every PR**, using `oasdiff breaking --fail-on ERR` for OpenAPI and `buf breaking` for Protobuf, both wired to fail the build on a nonzero exit code.
 - **Never hand-edit a generated spec.** If it's code-first, regenerate it as a CI step and diff the regenerated output — editing the YAML directly guarantees the next regeneration silently reverts your fix.
-- **Publish the contract as a build artifact of every green pipeline run**, not a manual step — a registry or artifact store that only gets updated "when someone remembers" is not governance, it's a stale cache with extra steps.
+- **Publish the contract as a build artifact of every green pipeline run on main**, not a manual step — a registry or artifact store that only gets updated "when someone remembers" is not governance, it's a stale cache with extra steps.
 - **Make the registry, not the repository, the deploy gate** once more than one team consumes the contract — a compatibility check that runs locally in one team's CI cannot protect a consumer in a different repository that never ran it.
 - **Treat a Schema Registry compatibility-mode change as a reviewed, audited action**, never a routine unblock — a subject left on `NONE` after an incident is a silent policy regression waiting for the next breaking change to sail through unchecked.
 - **Cover every contract a domain emits**, not just the REST-facing one — an event payload governed less strictly than its sibling REST API is exactly how the 14-month drift and the ungoverned-Kafka-topic pitfalls above happen.
@@ -846,9 +849,9 @@ were relaxed to optional, and one endpoint's error response shape changed from a
 object to RFC 9457 Problem Details. None of it touched the published spec.
 
 **How it was found.** A new partner integration, built entirely against the stale
-document, began silently dropping the two newly-optional-but-documented-as-required
-fields it had never learned to omit gracefully, and separately failed to parse the new
-Problem Details error shape because its generated client expected the old flat structure.
+document, silently dropped the six added response fields, because its generated client had
+no model for them, and separately failed to parse the new Problem Details error shape,
+because the client expected the old flat structure.
 Neither failure raised an alert on the provider's side — the provider's own tests exercised
 its own code, which was correct; nothing exercised the document. The partner's integration
 team spent three weeks assuming their own client had a bug before a support escalation
@@ -861,10 +864,10 @@ partner's leadership asked, reasonably, what else in the documented contract cou
 trusted.
 
 **The pipeline that fixed it.** The team moved to code-first generation via
-`springdoc-openapi`, added a CI step that regenerated the spec on every merge to main and
-diffed it against the previously published version with `oasdiff breaking`, and — critically
-— made a breaking diff fail the build rather than only warn. They published the regenerated
-spec to an internal registry as a build artifact of every green pipeline run, and pointed
+`springdoc-openapi`, added a CI step that regenerated the spec on every PR and diffed it
+against the previously published version with `oasdiff breaking`, and made a breaking diff
+fail the build rather than only warn. On every merge to main they published the regenerated
+spec to an internal registry as a build artifact, and pointed
 the partner's SDK generation at that registry URL instead of a manually-shared file. Six
 months later, a genuinely breaking change (removing a field the partner's client depended
 on) was caught by the same gate before merge, on the PR that introduced it — the exact

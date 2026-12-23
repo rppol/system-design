@@ -738,6 +738,8 @@ A Kubernetes `ClusterIP` Service load-balances at L4 — it picks a pod when the
 is established, and every subsequent RPC on that connection rides the same choice. Ten
 clients, ten connections, twenty pods: ten pods idle.
 
+<!-- clip new-pods-get-no-calls -->
+
 ```go
 // BROKEN: one TCP connection to a virtual IP. L4 stickiness, no client-side balancing.
 cc, _ := grpc.NewClient("users:50051", grpc.WithTransportCredentials(creds))

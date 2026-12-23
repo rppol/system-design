@@ -163,8 +163,8 @@ sequenceDiagram
     Scheduler->>Carrier1: re-mount VT-101 when a carrier frees up
 ```
 
-Carrier threads (one per CPU core) never block: the scheduler unmounts a
-virtual thread the instant it hits blocking I/O and mounts a ready one in its
+Carrier threads (one per CPU core) do not wait for the network: the scheduler unmounts a
+virtual thread the instant it blocks on a socket and mounts a ready one in its
 place, only re-mounting the original once its data has arrived.
 
 ### Structured Task Scope Lifecycle
@@ -270,6 +270,8 @@ String query(MemorySegment sql) throws Exception {
     }).get();   // virtual thread unmounts here — carriers stay free
 }
 ```
+
+<!-- clip waiting-thread-leaves-its-carrier -->
 
 **Diagnosis:** the `jdk.VirtualThreadPinned` JFR event is enabled by default with a 20 ms
 threshold, and carries the blocking operation, the pinning reason, and the carrier thread —
@@ -581,7 +583,7 @@ Error propagation is automatic; no manual exception chaining; no risk of danglin
 ## 9. When to Use / When NOT to Use
 
 ### Use virtual threads when:
-- The workload is I/O-bound (HTTP calls, DB queries, file I/O, message queues)
+- The workload is I/O-bound (HTTP calls, DB queries, message queues)
 - You want blocking-style code but need high concurrency (thousands of simultaneous requests)
 - Migrating a traditional thread-per-request service to higher concurrency without reactive rewrite
 - Java 21+ is available
@@ -698,8 +700,8 @@ No. Virtual threads are cheap to create (~few KB, microseconds to start), so the
 `ThreadLocal` is mutable — any code can `set()` and `remove()` the value; in a pooled environment, a stale value from the previous task may be visible to the next. `ScopedValue`, final since Java 25 (JEP 506), is immutable within its scope: once bound via `ScopedValue.where(KEY, value).run(...)`, the value is fixed and automatically visible to all child scopes and `StructuredTaskScope` forks — no manual inheritance, no `InheritableThreadLocal` boilerplate. Bindings chain, so `where(X, v).where(Y, w).run(...)` binds both in one call. After the `run()` block exits, the binding disappears automatically. Use `ScopedValue` for request-scoped context (security principal, transaction, trace ID) in virtual-thread services. Keep `ThreadLocal` only where a callee genuinely has to write state back to a faraway caller, which is the one shape `ScopedValue` deliberately does not support.
 
 **Q6: What happens to a virtual thread when it calls a blocking I/O operation?**
-**Short:** A blocking virtual thread has its stack saved as a heap Continuation and unmounted, leaving its carrier free for other virtual threads.
-The JVM's I/O infrastructure intercepts blocking calls (socket reads, file reads, database JDBC) at the NIO layer. Instead of blocking the OS thread, the JVM: (1) saves the virtual thread's current call stack as a heap-allocated `Continuation` object; (2) removes (unmounts) the virtual thread from its carrier platform thread; (3) submits an async I/O request to the OS; (4) when the I/O completes, the scheduler enqueues the `Continuation` for re-mounting; (5) a carrier picks it up, restores the stack state, and resumes execution from exactly where it left off. The OS thread was free for other virtual threads throughout steps 2–4 — this is the core efficiency gain.
+**Short:** A virtual thread that waits on a socket has its stack saved as a heap Continuation and unmounts, leaving its carrier free for other virtual threads.
+The JVM's I/O infrastructure intercepts blocking socket calls (HTTP, database JDBC) at the NIO layer. Instead of blocking the OS thread, the JVM: (1) saves the virtual thread's current call stack as a heap-allocated `Continuation` object; (2) removes (unmounts) the virtual thread from its carrier platform thread; (3) submits an async I/O request to the OS; (4) when the I/O completes, the scheduler enqueues the `Continuation` for re-mounting; (5) a carrier picks it up, restores the stack state, and resumes execution from exactly where it left off. The OS thread was free for other virtual threads throughout steps 2–4 — this is the core efficiency gain. A file read or write is a native call and does not unmount.
 
 **Q7: What are the risks of using `ThreadLocal` at scale with virtual threads?**
 **Short:** Unbounded virtual threads each holding a ThreadLocal can multiply memory use far beyond a bounded platform-thread pool's total.

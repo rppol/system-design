@@ -1,0 +1,106 @@
+# Mutation testing: do your tests notice a planted bug?
+writer backend-02
+page backend/backend_testing_strategies/backend_testing_strategies.md
+stage 3 5.9 72
+T magnifying-glass 2,0.95 blue h=36 beside "the test" "asks: any price?"
+a cells 2,2.75 grey "8 9 10 11 12" side=52 tall=36
+M mark a[2] gold "10 or more"
+l text 0.98,2.15 "items in an order"
+l2 text 3.03,2.15 "gold: discount"
+o1 value 2,2 blue hidden "10 items"
+o2 value 2,2 blue hidden "10 items"
+o3 value 2,2 blue hidden "10 items"
+o4 value 2,2 blue hidden "10 items"
+r1 value 2,2 gold hidden "discount"
+r2 value 2,2 grey hidden "full price"
+r3 value 2,2 gold hidden "discount"
+r4 value 2,2 grey hidden "full price"
+B robot 0.75,4.45 purple h=36 beside "the tool" "plants bugs"
+g bug 0.75,3.5 red hidden h=26 beside
+p text 2,1.45 ""
+b0 text 2,4.98 ""
+b1 bar 2,5.35 blue hidden w=130 0 "lines run" ""
+b2 bar 2,5.7 orange hidden w=130 0 "bugs found" ""
+paint a[2..4] gold
+example 8 9 10 11 12 the border of 10 items is an example
+
+> The code: 10 items or more get a discount. A test sends an order of 10.
+quote Change > to >= in conditionals
+show o1 from p
+then hide o1
+show r1 from a[2]
+then paint T green
+set T "a price: green"
+expect 3 a gold
+
+> A tool plants a small bug: 10 is no longer enough, the discount starts at 11.
+quote Mutation testing automatically introduces bugs (mutations) into the source code
+quote changing `>` to `>=`
+hide r1
+paint T blue
+set T "asks: any price?"
+then show g from B
+then move g 2,3.45
+move M a[3]
+set M ""
+paint a[2] grey
+then set M "11 or more"
+expect 2 a gold
+
+> The test only asks for any price. It gets the wrong one and stays green.
+quote A test that only checks return value = non-null will not catch these mutations
+show o2 from p
+then hide o2
+show r2 from a[2]
+then paint T green
+set T "a price: green"
+expect 1 g red
+
+> Start again, without the bug. A better test asks for the discount.
+quote A test that checks boundary values and specific return values WILL kill mutations
+hide r2+g
+paint T blue
+set T "asks: discount?"
+move M a[2]
+set M ""
+then paint a[2] gold
+set M "10 or more"
+show o3 from p
+then hide o3
+show r3 from a[2]
+then paint T green
+set T "discount: green"
+expect 3 a gold
+
+> The tool plants the same bug.
+quote then runs the test suite
+hide r3
+move g 0.75,3.5
+paint T blue
+set T "asks: discount?"
+then show g from B
+then move g 2,3.45
+move M a[3]
+set M ""
+paint a[2] grey
+then set M "11 or more"
+
+> 10 items now cost the full price. The test turns red, so the bug is found.
+quote If the suite catches the bug (a test fails), the mutant is "killed."
+show o4 from p
+then hide o4
+show r4 from a[2]
+then paint T red
+set T "no discount: red"
+then fail g
+expect 2 a gold
+
+> The score counts found bugs. One service ran 95% of its lines, but found 38%.
+quote A payment service had 95% line coverage
+quote Mutation score was 38%.
+set b0 "one payment service"
+show b1+b2
+then fill b1 0.95
+then set b1 "95%"
+then fill b2 0.38
+then set b2 "38%"

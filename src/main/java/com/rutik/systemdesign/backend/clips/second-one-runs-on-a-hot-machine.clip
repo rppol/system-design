@@ -1,0 +1,169 @@
+# Benchmarks: the version that runs second looks slower
+writer backend-02
+page backend/benchmarking_methodology/benchmarking_methodology.md
+stage 3 6.1 60
+M server 0.7,1.1 purple beside h=34 "machine" "cold"
+H bar 2.7,1 orange w=110 0 "heat" ""
+P plot 2,3.75 w=336 h=170 x=0.3..20.7 y=90..122 "order of the runs" "time of one run"
+la text 0.6,5.85 left "blue: version A"
+lb text 2,5.85 left "orange: version B"
+ma curve P blue hidden "1,104.05 10,104.05"
+mb curve P orange hidden "11,113.05 20,113.05"
+mc curve P green hidden "1,108.55 20,108.55"
+t text 1.3,2.65 ""
+w text P:15.5,95.9 ""
+xa text P:3.4,106.6 ""
+xb text P:13,115.7 ""
+xc text P:4.6,111.1 ""
+a1 dot P:1,92.5 blue hidden
+a2 dot P:2,92.5 blue hidden
+a3 dot P:3,92.5 blue hidden
+a4 dot P:4,92.5 blue hidden
+a5 dot P:5,92.5 blue hidden
+a6 dot P:6,92.5 blue hidden
+a7 dot P:7,92.5 blue hidden
+a8 dot P:8,92.5 blue hidden
+a9 dot P:9,92.5 blue hidden
+a10 dot P:10,92.5 blue hidden
+b1 dot P:11,92.5 orange hidden
+b2 dot P:12,92.5 orange hidden
+b3 dot P:13,92.5 orange hidden
+b4 dot P:14,92.5 orange hidden
+b5 dot P:15,92.5 orange hidden
+b6 dot P:16,92.5 orange hidden
+b7 dot P:17,92.5 orange hidden
+b8 dot P:18,92.5 orange hidden
+b9 dot P:19,92.5 orange hidden
+b10 dot P:20,92.5 orange hidden
+example 0 the difference when both have the same mean
+example 10 the page draws ten runs for each version
+
+> A and B are the same code. A is to run 10 times, and after it B.
+quote Running all of A then all of B
+show a1+a2+a3+a4+a5+a6+a7+a8+a9+a10 from M
+then show b1+b2+b3+b4+b5+b6+b7+b8+b9+b10 from M
+then set w "not run yet"
+expect 10 a1+a2+a3+a4+a5+a6+a7+a8+a9+a10 blue
+expect 10 b1+b2+b3+b4+b5+b6+b7+b8+b9+b10 orange
+
+> A runs first, on a cold and fast machine. Each run heats it up.
+quote cold, turbo boosting
+then move a1 P:1,100.0
+move a2 P:2,100.9
+fill H 0.1
+then move a3 P:3,101.8
+move a4 P:4,102.7
+fill H 0.2
+then move a5 P:5,103.6
+move a6 P:6,104.5
+fill H 0.3
+then move a7 P:7,105.4
+move a8 P:8,106.3
+fill H 0.4
+then move a9 P:9,107.2
+move a10 P:10,108.1
+fill H 0.5
+then set M "warm"
+
+> B runs on the hot machine. It slows down, so each run of B takes longer.
+quote the new build almost entirely throttled
+set w ""
+then move b1 P:11,109.0
+move b2 P:12,109.9
+fill H 0.6
+then move b3 P:13,110.8
+move b4 P:14,111.7
+fill H 0.7
+then move b5 P:15,112.6
+move b6 P:16,113.5
+fill H 0.8
+then move b7 P:17,114.4
+move b8 P:18,115.3
+fill H 0.9
+then move b9 P:19,116.2
+move b10 P:20,117.1
+fill H 1.0
+then set M "hot, slow"
+paint H red
+
+> On average, B looks 9% slower. But it is the same code as A.
+quote Result: "B is 9% slower". B is identical to A.
+trace ma
+set xa "mean of A"
+then trace mb
+set xb "mean of B"
+expect 1 b10 orange
+set t "B looks 9% slower"
+
+> Start again with a cold machine. Now A and B take turns in a mixed order.
+quote Alternate the two sides, randomise the alternation
+hide ma+mb
+set xa ""
+set xb ""
+set t ""
+fill H 0
+paint H orange
+set M "cold"
+move a1 P:1,92.5
+move b1 P:2,92.5
+move b2 P:3,92.5
+move a2 P:4,92.5
+move b3 P:5,92.5
+move a3 P:6,92.5
+move a4 P:7,92.5
+move b4 P:8,92.5
+move a5 P:9,92.5
+move b5 P:10,92.5
+move a6 P:11,92.5
+move b6 P:12,92.5
+move b7 P:13,92.5
+move a7 P:14,92.5
+move a8 P:15,92.5
+move b8 P:16,92.5
+move b9 P:17,92.5
+move a9 P:18,92.5
+move b10 P:19,92.5
+move a10 P:20,92.5
+then set w "not run yet"
+
+> The machine gets hot as before. This time the heat hits both versions.
+quote Drift now hits both sides equally
+set w ""
+then move a1 P:1,100.0
+move b1 P:2,100.9
+fill H 0.1
+then move b2 P:3,101.8
+move a2 P:4,102.7
+fill H 0.2
+then move b3 P:5,103.6
+move a3 P:6,104.5
+fill H 0.3
+then move a4 P:7,105.4
+move b4 P:8,106.3
+fill H 0.4
+then move a5 P:9,107.2
+move b5 P:10,108.1
+fill H 0.5
+then move a6 P:11,109.0
+move b6 P:12,109.9
+fill H 0.6
+then move b7 P:13,110.8
+move a7 P:14,111.7
+fill H 0.7
+then move a8 P:15,112.6
+move b8 P:16,113.5
+fill H 0.8
+then move b9 P:17,114.4
+move a9 P:18,115.3
+fill H 0.9
+then move b10 P:19,116.2
+move a10 P:20,117.1
+fill H 1.0
+then set M "hot, slow"
+paint H red
+
+> The mean of A and the mean of B are the same. The difference is 0%.
+quote Drift now hits both sides equally and cancels
+trace mc
+set xc "mean of A and of B"
+set t "A and B: 0% apart"

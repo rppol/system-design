@@ -1,0 +1,136 @@
+# Many gateways, one limit: how a pod counts alone and stays close to it
+writer backend-03
+page backend/case_studies/design_rate_limiter_service/design_rate_limiter_service.md
+stage 3 37.5 10
+U users 2,4.1 blue h=36 "" ""
+P server 1.1667,12.7 teal h=34 "pod 1" "1,000 pass"
+Q server 2.1667,12.7 teal h=34 "pod 2" "1,000 pass"
+R server 3.1333,12.7 teal h=34 "pod 3" "1,000 pass"
+b bar 2.0833,22 red w=200 0 "passed" "0"
+m mark 1.8058,21.5 gold "limit 1,000"
+L database 2,28.3 gold hidden h=38 "global ledger"
+lt text 2,31.3 hidden "limit 1,000 a minute"
+set P ""
+set Q ""
+set R ""
+a0 dot 2,26.7 gold hidden
+a1 dot 2,26.7 gold hidden
+a2 dot 2,26.7 gold hidden
+a3 dot 2,26.7 gold hidden
+a4 dot 2,26.7 gold hidden
+a5 dot 2,26.7 gold hidden
+a6 dot 2,26.7 gold hidden
+a7 dot 2,26.7 gold hidden
+b0 dot 2,26.7 gold hidden
+b1 dot 2,26.7 gold hidden
+b2 dot 2,26.7 gold hidden
+b3 dot 2,26.7 gold hidden
+c0 dot 2,26.7 gold hidden
+c1 dot 2,26.7 gold hidden
+x text 2,33.7 ""
+y text 2,35.9 ""
+q1 dot 0.9,9.5 blue hidden
+q2 dot 0.75,9.5 blue hidden
+q3 dot 0.6,9.5 blue hidden
+example 0 an empty bar
+example 1 2 3 the pods of this example, the page has 200
+
+> A user may send 1,000 requests a minute. 3 pods that count alone pass 3,000.
+quote N pods each independently enforcing `limit` gives an effective cap of `N x limit`
+math 3 * 1000 = 3000
+send U P+Q+R
+then set P+Q+R "1,000 pass"
+fill b 1
+set b "3,000"
+expect 3 P+Q+R "1,000 pass"
+
+> Start again. A pod asks one ledger for each request. Exact, but slow.
+quote it puts a network hop with its own tail latency
+hide b+m
+set P+Q+R ""
+then show L+lt
+then show q1+q2+q3 from U
+set x "3 requests in a line, each asks the ledger first"
+then move q1 1.45,12.7
+then move q1 2,26.3
+then paint q1 green
+then move q1 1.45,12.7
+then move q1 1.86,7.5
+then move q2 1.45,12.7
+then move q2 2,26.3
+then paint q2 green
+then move q2 1.45,12.7
+then move q2 2,7.5
+then move q3 1.45,12.7
+then move q3 2,26.3
+then paint q3 green
+then move q3 1.45,12.7
+then move q3 2.14,7.5
+expect 3 q1+q2+q3 green
+example 3 the requests of this example
+
+> Start again. The ledger lends each pod a part of the limit: 40, 20 and 10.
+quote each pod enforces a **local GCRA bucket against a leased share of the global budget**
+quote local lease: 40 req
+example 20 10 the first leases of this example
+hide q1+q2+q3
+set x "a dot is 5 requests"
+show a0+a1+a2+a3+a4+a5+a6+a7+b0+b1+b2+b3+c0+c1
+then
+move a0 0.6167,9.5
+move a1 0.75,9.5
+move a2 0.8833,9.5
+move a3 0.6167,11.1
+move a4 0.75,11.1
+move a5 0.8833,11.1
+move a6 0.6167,12.7
+move a7 0.75,12.7
+move b0 1.6167,9.5
+move b1 1.75,9.5
+move b2 1.8833,9.5
+move b3 1.6167,11.1
+move c0 2.6167,9.5
+move c1 2.75,9.5
+then set P "lease 40"
+set Q "lease 20"
+set R "lease 10"
+expect 8 a0+a1+a2+a3+a4+a5+a6+a7 gold
+expect 4 b0+b1+b2+b3 gold
+expect 2 c0+c1 gold
+
+> Requests come. Each pod takes them out of its own lease and asks nobody.
+quote each pod enforces a **local GCRA bucket against a leased share of the global budget**
+send U P "10"
+send U Q "5"
+then move a6+a7 1.1667,11.1
+move b3 2.1667,11.1
+then hide a6+a7+b3
+set P "lease 30"
+set Q "lease 15"
+math 40 - 10 = 30
+math 20 - 5 = 15
+
+> Once a second each pod reports. Pod 3 is idle, so it gives its lease back.
+quote reconcile 1x/sec
+quote idle, returns lease
+send P L "used 10"
+send Q L "used 5"
+send R L "used 0"
+example 0 nothing came to the third pod
+then move c0+c1 2,26.7
+then hide c0+c1
+set R "lease 0"
+math 10 - 10 = 0
+
+> The ledger lends these 10 to pod 1, the busy one. An idle share moves on.
+quote can be re-granted to a busier pod
+math 30 + 10 = 40
+quote reconcile 1x/sec
+show c0+c1
+then move c0 0.6167,12.7
+move c1 0.75,12.7
+then set P "lease 40"
+set x "a dot is 5 requests, one report a second"
+set y "each pod counts alone, the shares come from one limit"
+expect 8 a0+a1+a2+a3+a4+a5+c0+c1 gold
+expect 3 b0+b1+b2 gold

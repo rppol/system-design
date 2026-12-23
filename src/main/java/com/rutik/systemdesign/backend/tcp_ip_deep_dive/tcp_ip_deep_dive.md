@@ -12,7 +12,7 @@ This module covers TCP deeply: the complete state machine, flow and congestion c
 
 > **One-line analogy**: TCP is a reliable pipe built on top of an unreliable postal service (IP). It guarantees that all letters arrive, in order, exactly once — by numbering every letter, requiring acknowledgment, and retransmitting if none arrives.
 
-**Mental model**: TCP is a sliding window protocol. The sender maintains a window of bytes that can be "in flight" (sent but not acknowledged). The receiver's window (rwnd) limits how fast the sender can push data. The congestion window (cwnd) limits how fast the network can absorb data. The actual send rate is min(rwnd, cwnd).
+**Mental model**: TCP is a sliding window protocol. The sender maintains a window of bytes that can be "in flight" (sent but not acknowledged). The receiver's window (rwnd) limits how fast the sender can push data. The congestion window (cwnd) limits how fast the network can absorb data. At most min(rwnd, cwnd) bytes may be in flight at one time.
 
 **Why it matters**: TIME_WAIT sockets accumulate on busy servers and can exhaust ephemeral ports. Nagle's algorithm batches small writes, and when the peer also uses delayed ACK this pairing adds ~40ms of latency to request-response protocols unless Nagle is disabled. Congestion control algorithms determine throughput over long-distance or lossy links. Getting these wrong causes production latency spikes and connection failures.
 
@@ -148,9 +148,9 @@ The active closer (here, the client) pays the 2×MSL TIME_WAIT cost (a fixed 60s
 ```
 Sender Buffer
 [SENT+ACK'd] [SENT, not ACK'd] [Can send now] [Cannot send yet]
-             |<---  cwnd  --->|<--- rwnd --->|
+             |<---------- window ----------->|
 
-Effective window = min(cwnd, rwnd)
+window = min(cwnd, rwnd), counted from the oldest byte that is not ACK'd
 
 If rwnd=0: sender stops, sends 1-byte "window probe" periodically
 Window scale option (WSopt): allows rwnd up to 1GB (beyond 64KB default)
@@ -189,6 +189,8 @@ to keep a 1 Gbps link busy at 80 ms RTT you need `1 Gbps / 8 x 0.080 s = 10,000,
 — about 9.5 MB — in flight at once, which is 150x the unscaled 64 KB ceiling. That is
 exactly why the tuning table in Section 8 raises `SO_RCVBUF`/`SO_SNDBUF` to 4–16 MB on
 high-BDP links: the buffer *is* the window, and the window *is* the throughput.
+
+<!-- clip window-used-up-sender-waits -->
 
 ### Slow Start & Congestion Avoidance
 
@@ -351,6 +353,8 @@ echo 6  > /proc/sys/net/ipv4/tcp_keepalive_probes
 ### 6.3 Nagle's Algorithm
 
 Nagle's algorithm (RFC 896, 1984) batches small TCP writes: it holds outgoing data until either a full MSS can be sent or all outstanding unacknowledged data is ACKed. On its own that only reduces packet count on congested networks. The latency damage comes from the **interaction** with the receiver's delayed ACK (RFC 813, 1982): Nagle waits for an ACK that delayed ACK is deliberately withholding. The stall therefore lasts one delayed-ACK timeout. On Linux that timer starts at 40ms (`TCP_DELACK_MIN`) and can grow to 200ms (`TCP_DELACK_MAX`); these are Linux implementation constants, not values in either RFC.
+
+<!-- clip two-waits-make-forty-ms -->
 
 ```mermaid
 flowchart LR

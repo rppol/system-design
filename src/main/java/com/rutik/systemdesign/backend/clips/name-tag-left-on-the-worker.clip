@@ -1,0 +1,85 @@
+# ThreadLocal: why does company A get the report of company X?
+writer backend-05
+page backend/multi_tenancy_and_isolation/multi_tenancy_and_isolation.md
+stage 3.6 4.06 100
+A user 0.94,1.16 blue h=34 "company A"
+Y user 3.66,1.16 orange h=34 "company X"
+R cells 2.1,0.96 blue hidden "request" side=70 tall=30
+W cells 2.3,2.62 grey "1 2 3 4 5 6 7 8" side=34 tall=30
+wt text 3.92,2.36 right "8 workers"
+FA file-text 0.94,3.86 blue h=34 "report of A"
+FX file-text 2.86,3.86 orange h=34 "report of X"
+jx cells 1.73,2.3 orange hidden "job" side=36 tall=22
+ja cells 1.73,2.3 blue hidden "job" side=36 tall=22
+jb cells 2.1,1.32 blue hidden "job" side=36 tall=22
+tx cells 1.73,2.92 orange hidden "X" side=26 tall=22
+ta cells 2.6,0.96 blue hidden "A" side=26 tall=22
+rx file-text 0.94,1.9 orange hidden h=28 "report of X"
+ra file-text 0.94,1.9 blue hidden h=28 "report of A"
+ok value 1.7,1.74 green hidden "200 OK"
+tb cells 1.73,2.92 blue hidden "A" side=26 tall=22
+nt text 1.73,2.92 hidden "no tag left"
+example 1..8 the numbers of the workers in this drawing
+example 200 the HTTP code of an answer without an error
+lg text 0.58,4.44 left "blue: company A. orange: company X"
+
+> Eight workers serve all companies. Worker 3 gets a job for X and puts on tag X.
+quote a small, reused pool — say 8 threads serving every tenant's async report requests
+quote called TenantContext.set("tenant-x") on worker thread #3
+show jx from Y
+then paint W[2] orange
+show tx from jx
+expect 1 tx "X"
+
+> The job breaks. Nobody takes the tag off, and worker 3 is free again.
+quote then either threw before reaching a
+fail jx
+then
+then hide jx
+paint W[2] grey
+expect 1 tx "X"
+
+> Company A sends a request. Its own thread has the right tag: A.
+quote tenant A's request sets TenantContext on the request thread
+show R from A
+then show ta from R
+expect 1 ta "A"
+
+> That thread gives the job to worker 3. The tag A does not go with it.
+quote happens to land on worker thread #3
+show ja from R
+then paint W[2] blue
+expect 1 ta "A"
+expect 1 tx "X"
+
+> Worker 3 looks at its own tag. It says X, so it asks for the report of X.
+quote returns "tenant-x", not tenant A's ID
+send tx FX "X?" orange
+
+> Company A sees the data of X. The answer says 200, so no alarm rings.
+quote returns tenant X's report data in a response tenant A's browser renders. No exception, no log line, no monitoring signal
+show rx from FX
+then show ok
+expect 1 rx orange
+
+> Start again. Now tag A goes with the job. So worker 3 gets the report of A.
+quote captures the binding on the SUBMITTING thread, re-establishes it on the
+hide rx+ok+ja+tx
+paint W[2] grey
+then show ja from R
+show tb from ta
+then paint W[2] blue
+then send tb FA blue
+then show ra from FA
+then show ok
+expect 1 ra blue
+
+> When the job ends, the tag falls off, also after an error. No tag is left.
+quote is torn down automatically, including on an exception, when that block returns
+move tb 1.73,3.5
+move ja 1.73,1.9
+then hide tb+ja
+paint W[2] grey
+then show nt
+expect 1 ra blue
+expect 8 W grey

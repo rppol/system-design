@@ -28,7 +28,7 @@ For gRPC in Rust with tonic, see [gRPC with tonic](../../rust/grpc_with_tonic/gr
 - **Binary serialization**: Protobuf encodes fields by number, not name — more efficient and forward/backward compatible.
 - **HTTP/2 transport**: Streams, multiplexing, header compression, flow control all from HTTP/2.
 - **Deadline propagation**: Deadlines cascade across service calls; if the client cancels, downstream services should stop work.
-- **Interceptors**: Cross-cutting concerns (logging, auth, tracing, retry) are added via interceptors, not business logic.
+- **Interceptors**: Cross-cutting concerns (logging, auth, tracing, metrics) are added via interceptors, not business logic.
 - **Health checking**: Standardized health checking protocol (grpc.health.v1.Health) for load balancers and orchestrators.
 
 ---
@@ -172,6 +172,8 @@ The tag is where the size win comes from. JSON spends the field name on every me
 
 **Why 3 bits, and what breaks without them.** The parser must know how many bytes to consume *before* it knows what the field means — otherwise an unknown field would be unparseable and the whole message unreadable. The wire type tells it "read a varint" or "read a length then that many bytes," so a receiver can skip fields it has never heard of and keep going. That single property is what makes protobuf forward-compatible: old code reading new messages just steps over the additions. Take the wire type away and every schema change becomes a breaking change.
 
+<!-- clip old-reader-steps-over-the-new-field -->
+
 **Where the byte savings actually come from.** Compare the two encodings field by field:
 
 ```
@@ -187,7 +189,7 @@ The tag is where the size win comes from. JSON spends the field name on every me
   protobuf is 9/25 = 36% the size  ->  64% smaller
 ```
 
-Note where the win is concentrated: `age` costs 2 bytes instead of 8, a 4x reduction, because a small integer is one varint byte rather than two ASCII digits plus the 5 bytes of `"age"` and its colon. Strings barely improve — `"Alice"` still costs 5 bytes of UTF-8 either way. This is the rule of thumb worth carrying into an interview: **protobuf's advantage scales with how numeric and how deeply-nested your messages are**, and nearly vanishes for messages that are mostly long free-text strings.
+Note where the win is concentrated: `age` costs 2 bytes instead of 8, a 4x reduction, because a small integer is one varint byte rather than two ASCII digits plus the 5 bytes of `"age"` and its colon. Strings barely improve — `"Alice"` still costs 5 bytes of UTF-8 either way. This is the rule of thumb worth carrying into an interview: **protobuf's advantage scales with how many small integers, long field names and nested levels your messages have**, and nearly vanishes for messages that are mostly long free-text strings.
 
 ### Protobuf Schema Evolution: Safe vs. Breaking Changes
 
@@ -238,10 +240,10 @@ sequenceDiagram
     Note over B: detects timeout, cancels own work
     A-->>Client: DEADLINE_EXCEEDED
     Note over A: cancels own work, propagates up
-    Note over Client: does not wait for the full 1000ms
+    Note over Client,DB: all stop at the same moment, 1000ms after the start
 ```
 
-The 700ms database query blows the 600ms budget it was handed, so DEADLINE_EXCEEDED unwinds Service B, then Service A, then the client immediately — without propagation, only the client would time out while Service A, Service B, and the database keep working for nothing.
+The 700ms database query does not fit in the 600ms that are left, so at the 1000ms mark the client, Service A, Service B and the query all stop. Without propagation, only the client would time out while Service A, Service B, and the database keep working for nothing.
 
 ---
 
@@ -332,17 +334,18 @@ public class UserGrpcService extends UserServiceGrpc.UserServiceImplBase {
     @Override
     public void listUsers(ListUsersRequest request,
                           StreamObserver<User> responseObserver) {
-        // Server streaming: send users one by one
-        userRepository.findAll(request.getFilter()).forEach(user -> {
-            // Check if client cancelled
-            if (!Context.current().isCancelled()) {
-                responseObserver.onNext(userMapper.toProto(user));
-            }
-        });
-        responseObserver.onCompleted();
+        // Server streaming: send users one by one, and stop when the client cancels
+        ServerCallStreamObserver<User> out = (ServerCallStreamObserver<User>) responseObserver;
+        for (var user : userRepository.findAll(request.getFilter())) {
+            if (out.isCancelled()) return;
+            out.onNext(userMapper.toProto(user));
+        }
+        out.onCompleted();
     }
 }
 ```
+
+A large list must also wait for `out.isReady()` before each `onNext`, or the messages pile up in server memory when the client reads slowly.
 
 Spring Boot 4.1 (Spring gRPC 1.1; Boot 4.1.1 manages gRPC Java 1.83.1) exposes every `BindableService` bean, so `@GrpcService` on the generated `ImplBase` subclass is the whole server wiring. With `spring-boot-starter-grpc-server` the server runs on Netty at port 9090 (`spring.grpc.server.port`, ignored when gRPC runs inside a servlet container over HTTP/2). The client side imports generated stubs as beans:
 
@@ -355,7 +358,7 @@ class GrpcClientConfig {}
 
 In tests, `@AutoConfigureTestGrpcTransport` swaps both server and channels for in-process transport with no port or channel config; use `spring.grpc.server.port=0` with `@LocalGrpcServerPort` only when the test needs a real socket.
 
-### 6.3 Interceptors
+### 6.3 Interceptors and Retry Policy
 
 ```java
 // Server-side authentication interceptor
@@ -383,21 +386,21 @@ public class AuthInterceptor implements ServerInterceptor {
     }
 }
 
-// Client-side retry interceptor
-public class RetryInterceptor implements ClientInterceptor {
+// Client-side: retries need no interceptor, the channel runs the retry policy of its service config
+Map<String, Object> retryPolicy = Map.of(
+    "maxAttempts", 4.0,              // the original call plus 3 retries; numbers must be Double
+    "initialBackoff", "0.1s",
+    "maxBackoff", "1s",
+    "backoffMultiplier", 2.0,
+    "retryableStatusCodes", List.of("UNAVAILABLE"));
+Map<String, Object> serviceConfig = Map.of("methodConfig", List.of(Map.of(
+    "name", List.of(Map.of("service", "users.UserService")),
+    "retryPolicy", retryPolicy)));
 
-    // ClientInterceptor declares exactly one method, and it takes the next
-    // Channel as its third argument — you must delegate to that, not to a
-    // field of your own.
-    @Override
-    public <Req, Resp> ClientCall<Req, Resp> interceptCall(
-            MethodDescriptor<Req, Resp> method,
-            CallOptions callOptions,
-            Channel next) {
-        // Delegate downstream; retry policy itself lives in the service config
-        return next.newCall(method, callOptions);
-    }
-}
+ManagedChannel channel = ManagedChannelBuilder.forTarget(target)
+    .defaultServiceConfig(serviceConfig)
+    .enableRetry()
+    .build();
 ```
 
 ### 6.4 Error Handling — gRPC Status Codes
@@ -460,11 +463,13 @@ public class RetryInterceptor implements ClientInterceptor {
 
 **Not setting deadlines on the client**: Without a deadline, a gRPC call can hang indefinitely if the server is slow or the network drops the FIN. Every production gRPC call must have a deadline. Use `stub.withDeadlineAfter(5, TimeUnit.SECONDS)` or configure a default deadline via the stub factory.
 
-**Forgetting to check context cancellation in server streaming**: In a server-streaming RPC, if the client cancels, `Context.current().isCancelled()` becomes true. If your streaming loop does not check this, it continues computing and sending results to a cancelled context — wasting server resources. Check cancellation in the streaming loop.
+**Forgetting to check context cancellation in server streaming**: In a server-streaming RPC, if the client cancels, `Context.current().isCancelled()` becomes true. If your streaming loop does not check this, it continues computing and sending results to a cancelled context — wasting server resources. Check cancellation in the streaming loop and leave the loop when it is true.
 
 **gRPC default max message size**: gRPC defaults to 4 MB max inbound message size. Services that stream large messages (bulk exports, media metadata) will receive RESOURCE_EXHAUSTED errors. Configure `maxInboundMessageSize` on the channel/server. Better: redesign to stream smaller messages.
 
 **L4 load balancer pins every RPC to one pod**: A team ran gRPC clients behind a Kubernetes ClusterIP Service (kube-proxy is L4) and scaled a backend from 3 to 10 pods during a traffic spike. The 7 new pods got almost no traffic, because each client had already opened its one long-lived HTTP/2 connection to an old pod and multiplexed every RPC over it; kube-proxy balances connections, not requests. The old pods stayed near 100% CPU while the new ones sat idle. Fix: use client-side load balancing (`round_robin` over a headless Service, so DNS returns every pod IP), or put an L7 proxy such as Envoy in the path, and set a server-side `maxConnectionAge` (for example 5 minutes, with a grace period) so clients reconnect and spread out after a scale-out.
+
+<!-- clip new-pods-get-no-calls -->
 
 **gRPC-Web vs gRPC**: Browsers cannot use HTTP/2 Trailers (gRPC uses HTTP/2 trailing HEADERS for the grpc-status). gRPC-Web is a proxy protocol (Envoy or grpc-web proxy) that translates browser HTTP requests to gRPC. It only supports unary and server-streaming (no client or bidirectional streaming). Plan the proxy layer if browser clients are needed.
 
@@ -513,7 +518,7 @@ The client sets a deadline (absolute timestamp). gRPC encodes the remaining dead
 **Q: What is a gRPC interceptor?**
 **Short:** A gRPC interceptor is middleware wrapping RPC calls for concerns like auth, tracing, logging, and metrics.
 
-An interceptor is middleware that runs before/after RPC handling. Server interceptors wrap service method invocations; client interceptors wrap outbound calls. Common uses: authentication (extract and validate JWT from metadata), distributed tracing (inject/extract trace context), logging (log request/response), metrics (record call latency and error rates), retry with backoff. Interceptors chain and each calls next.interceptCall() to pass control.
+An interceptor is middleware that runs before/after RPC handling. Server interceptors wrap service method invocations; client interceptors wrap outbound calls. Common uses: authentication (extract and validate JWT from metadata), distributed tracing (inject/extract trace context), logging (log request/response), metrics (record call latency and error rates). Retries belong in the channel's service config. Interceptors chain and each calls next.interceptCall() to pass control.
 
 **Q: How do you handle errors in gRPC?**
 **Short:** gRPC errors use Status codes returned as StatusRuntimeException, sent to the client as trailing grpc-status metadata.
@@ -563,7 +568,7 @@ gRPC reflection allows clients to query the server for service definitions at ru
 **Q: How do you implement retries in gRPC?**
 **Short:** gRPC retries are configured via a service config's retry policy and are only safe for idempotent RPCs.
 
-gRPC supports a service config JSON with retry policy: `maxAttempts` (max total attempts), `initialBackoff`, `maxBackoff`, `backoffMultiplier`, and `retryableStatusCodes` (e.g., UNAVAILABLE, DEADLINE_EXCEEDED). This is specified in the service config loaded by the name resolver. For Java, configure via ManagedChannelBuilder with a default service config. Retries are transparent to the application code — the channel handles them. Only retry idempotent RPCs or explicitly idempotent operations.
+gRPC supports a service config JSON with retry policy: `maxAttempts` (max total attempts), `initialBackoff`, `maxBackoff`, `backoffMultiplier`, and `retryableStatusCodes` (for example UNAVAILABLE). The deadline covers all attempts, so there is no retry after it. This is specified in the service config loaded by the name resolver. For Java, configure via ManagedChannelBuilder with a default service config. Retries are transparent to the application code — the channel handles them. Only retry idempotent RPCs or explicitly idempotent operations.
 
 ---
 
@@ -609,10 +614,10 @@ service MarketDataService {
 ```
 
 **Results after migration**:
-- Protobuf serialization: 200 KB JSON → 34 KB protobuf (83% reduction)
+- Protobuf serialization: 200 KB JSON -> about 100 KB protobuf (about 50% less, because each double takes 9 bytes)
 - Parsing CPU: a large reduction, but no figure is offered here — the direction is safe (protobuf decodes fixed-width fields by tag with no text scanning, no string-to-number conversion and no key interning), while the magnitude swings wildly with message shape, language and library. Nobody publishes a number that transfers, so measure your own rather than inheriting one
 - Latency: each update delivered within 50ms vs 10s batch polling
 - Connection overhead: 500 persistent HTTP/2 streams vs 500 * 6 polling connections/minute
-- Total bandwidth: 10 MB/s → 1.7 MB/s (the same 83%, since the payload shrank and the fan-out did not change)
+- Total bandwidth: 10 MB/s -> about 5 MB/s (the same 50%, since the payload shrank and the fan-out did not change)
 
-**Lessons**: gRPC streaming is particularly valuable for high-frequency, structured data. Binary serialization pays off most when messages have many numeric fields. The migration required updating 500 subscriber services to use generated stubs — feasible because all were internal Java services with access to the proto repository.
+**Lessons**: gRPC streaming is particularly valuable for high-frequency, structured data. Binary serialization pays off most when messages have many small integers and long field names. The migration required updating 500 subscriber services to use generated stubs — feasible because all were internal Java services with access to the proto repository.

@@ -1,0 +1,108 @@
+# Bisect with noisy tests: how does one lucky run blame the wrong commit?
+writer backend-06
+page backend/performance_regression_detection/performance_regression_detection.md
+stage 36 25.6 10
+example 1..8 the commits of this drawing, number 3 is the guilty one
+example 0 1 5 7 the results of the tests in this drawing, in percent
+lb text 0.8,1.6 left "8 commits in a row"
+lo text 35.4,1.6 right "orange: a test result"
+a cells 10.1,4.6 blue "1 2 3 4" side=38 tall=34
+b cells 26.9,4.6 purple "5 6 7 8" side=38 tall=34
+M mark a[3] gold hidden "test"
+P plot 18.5,15.2 w=300 h=50 x=-2..10
+z0 text P:0,-0.2 "0%"
+z6 text P:6,-0.2 "6%"
+xt text 18.5,20.7 "how much slower than a known good build"
+L cells P:3,0.55 grey "_" side=2 tall=58
+lt text P:3,-0.2 "line: 3%"
+gl text P:-0.3,1.35 "good"
+bl text P:7.5,1.35 "bad"
+d1 dot P:1,0.4 orange hidden
+d2 dot P:7,0.4 orange hidden
+d3 dot P:5.4,0.4 orange hidden
+rw cells P:4.5,0.4 orange hidden "_" side=106 tall=14
+rs cells P:5.5,0.4 orange hidden "_" side=75 tall=14
+rg cells P:0.3,0.4 orange hidden "_" side=106 tall=14
+rb cells P:6,0.4 orange hidden "_" side=106 tall=14
+k text 18.5,23 ""
+lg text 18.5,25 "blue: fast, red: guilty, purple: slow because of it"
+paint a[2] red
+paint a[3] purple
+
+> One of 8 commits made the code 6% slower. Every commit after it is slow too.
+quote EFFECT_PCT    = 6.0     # the regression size the change-point detector reported
+hide a[2..3]+b[0..3]
+then show a[2]
+then show a[3]
+then show b[0]
+then show b[1]
+then show b[2]
+then show b[3]
+expect 5 a+b purple
+
+> Test the middle one with a single run. It is slow, but by luck it looks good.
+quote a single wrong answer sends the search into the half that does not contain the culprit
+quote The decision line sits at half the known effect size
+show M
+then show d1 from a[3]
+then set k "one run: 1% slower, so the answer is good"
+
+> Good means: look only behind it. So 1 to 4 are thrown away, with the guilty 3.
+quote commits to the wrong half irrevocably
+hide M
+hide d1
+set k ""
+dim a
+move a 10.1,6.4
+expect 4 a+b purple
+
+> The next answers are right: 6 is bad, 5 is bad. So the search blames commit 5.
+quote every remaining step is wasted and the final answer is confidently wrong
+move M b[1]
+then show M
+then show d2 from b[1]
+then dim b[2..3]
+hide d2
+move M b[0]
+then show d3 from b[0]
+then dim b[1]
+set k "commit 5 changed only a text, and it gets the blame"
+expect 1 a+b purple "5"
+
+> Start again. Now 8 pairs of runs give a range. It crosses the line: not sure.
+quote base, cand = run_reps(8)
+quote CI straddles the decision line: double k, keeping the reps already paid for
+hide d3
+set k ""
+show b[1..3]
+show a
+move a 10.1,4.6
+then move M a[3]
+then show rw from a[3]
+then set k "8 pairs of runs: not sure"
+
+> Not sure is an answer too: run 8 more pairs. The range shrinks: 4 is bad.
+quote CI straddles the decision line: double k, keeping the reps already paid for
+quote INCONCLUSIVE double k, re-run
+math 8 + 8 = 16
+set k ""
+then hide rw
+show rs from a[3]
+then set k "16 pairs of runs: bad, so keep 1 to 4"
+dim b
+move b 26.9,6.4
+expect 1 a red "3"
+
+> The right half stays. 2 is good, 3 is bad: the search ends at the guilty one.
+quote eps = 0.02 (k reps + CI predicate on a quiet box)
+set k ""
+hide rs
+move M a[1]
+then show rg from a[1]
+then dim a[0..1]
+hide rg
+move M a[2]
+then show rb from a[2]
+then dim a[3]
+set k "a third answer, not sure, saved the search"
+expect 1 a red "3"

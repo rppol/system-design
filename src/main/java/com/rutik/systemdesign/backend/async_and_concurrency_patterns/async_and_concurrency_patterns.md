@@ -315,7 +315,9 @@ flowchart LR
     class F4 train
 ```
 
-A virtual thread cannot unmount while a native frame sits on its stack, so a JNI call or a Foreign Function and Memory (FFM) downcall holds the carrier platform thread for the whole duration of the call. Ordinary blocking — sockets, files, `synchronized`, locks, `Thread.sleep` — unmounts cleanly; native code is the case the runtime cannot rewrite. The fix is not to remove the native call but to move it off the virtual-thread path: submit it to a small, explicitly sized platform-thread executor and let the virtual thread park on the resulting `Future`, which unmounts normally.
+A virtual thread cannot unmount while a native frame sits on its stack, so a JNI call or a Foreign Function and Memory (FFM) downcall holds the carrier platform thread for the whole duration of the call. Ordinary blocking (sockets, `synchronized`, locks, `Thread.sleep`) unmounts cleanly; native code is the case the runtime cannot rewrite. A file read or write is also a native call in the JDK, so it keeps the carrier until it returns. The fix is not to remove the native call but to move it off the virtual-thread path: submit it to a small, explicitly sized platform-thread executor and let the virtual thread park on the resulting `Future`, which unmounts normally.
+
+<!-- clip waiting-thread-leaves-its-carrier -->
 
 ```java
 // Virtual threads on Java 25. Enable in Spring Boot: spring.threads.virtual.enabled=true
@@ -465,6 +467,8 @@ The ratio `waitTime / cpuTime` is the whole formula. It is a *blocking coefficie
     1 + 0/5 = 1  ->  8 x 1 = 8, plus the spare = 9 threads
 ```
 
+<!-- clip one-core-serves-eleven-waiters -->
+
 Those two answers -- 88 and 9 -- come from identical hardware. That gap is why a single shared pool is always wrong for a service doing both kinds of work: size it for I/O and CPU tasks thrash on context switches; size it for CPU and I/O tasks starve.
 
 **The idea behind it.** "A pool's maximum throughput is fixed at threads divided by service time — so the bounded queue does not add capacity, it only decides how long doomed requests wait before you admit you are overloaded."
@@ -494,6 +498,8 @@ This is Little's Law, `L = λ x W`: concurrency equals arrival rate times latenc
   compare a 50-slot queue:
     wait = 50 / 1600                                   = 0.031s
 ```
+
+<!-- clip longer-queue-only-later-answers -->
 
 The lesson is counterintuitive: the *smaller* queue is the better one. Both queues serve exactly 1600 req/s -- throughput is set by threads and service time, and no queue length changes it. All the 1000-slot queue buys is 680ms of latency on requests whose callers have usually timed out already, so the pool burns capacity computing responses nobody will read. This is precisely the "unbounded queue" failure in Section 10, just with a bound: the fix is a queue short enough that rejection arrives faster than the client's timeout.
 
@@ -529,7 +535,7 @@ The lesson is counterintuitive: the *smaller* queue is the better one. Both queu
 
 ## 9. When to Use / When NOT to Use
 
-**Virtual threads**: Use for IO-bound work (database calls, HTTP calls, file IO) where you previously used a large platform thread pool. Do not use virtual threads for CPU-intensive computation — you still need a bounded CPU-bound thread pool to avoid CPU contention.
+**Virtual threads**: Use for IO-bound work (database calls, HTTP calls) where you previously used a large platform thread pool. File IO gains little, because a file read or write keeps the carrier until it returns. Do not use virtual threads for CPU-intensive computation — you still need a bounded CPU-bound thread pool to avoid CPU contention.
 
 **Reactive (Project Reactor / WebFlux)**: Use when you need very high concurrency with low memory overhead, or when you are composing complex async pipelines with backpressure. Avoid for simple CRUD services — the complexity cost is not worth it.
 
@@ -585,7 +591,7 @@ thenApply transforms a CompletableFuture's result with a synchronous function: C
 **Q: What is virtual thread pinning and how do you detect it?**
 **Short:** Pinning happens when native code blocks a carrier thread, preventing the virtual thread from unmounting from it.
 
-Pinning is when a virtual thread cannot unmount from its carrier during a blocking operation, so the carrier platform thread stays blocked and the scheduler loses a worker. With many pinned virtual threads all carriers block and throughput falls back to platform-thread levels. What pins is native code: a JNI method or a Foreign Function and Memory (FFM) downcall puts a native frame on the stack, and the runtime cannot unmount across it. The detail interviewers probe is what does *not* pin — sockets, files, `Thread.sleep`, locks, and `synchronized` all unmount cleanly, since JEP 491 moved monitor ownership from the carrier to the virtual thread itself, so the old "replace `synchronized` with `ReentrantLock`" advice buys nothing today. Detection is the JFR `jdk.VirtualThreadPinned` event, enabled by default with a 20 ms threshold. The fix for a genuinely pinning native call is to run it on a small, bounded platform-thread executor and let the virtual thread park on the `Future`.
+Pinning is when a virtual thread cannot unmount from its carrier during a blocking operation, so the carrier platform thread stays blocked and the scheduler loses a worker. With many pinned virtual threads all carriers block and throughput falls back to platform-thread levels. What pins is native code: a JNI method or a Foreign Function and Memory (FFM) downcall puts a native frame on the stack, and the runtime cannot unmount across it. The detail interviewers probe is what does *not* pin — sockets, `Thread.sleep`, locks, and `synchronized` all unmount cleanly, since JEP 491 moved monitor ownership from the carrier to the virtual thread itself, so the old "replace `synchronized` with `ReentrantLock`" advice buys nothing today. Detection is the JFR `jdk.VirtualThreadPinned` event, enabled by default with a 20 ms threshold. The fix for a genuinely pinning native call is to run it on a small, bounded platform-thread executor and let the virtual thread park on the `Future`.
 
 **Q: What is the bulkhead pattern and how does it prevent cascade failures?**
 **Short:** A bulkhead gives each dependency its own thread pool or semaphore limit, so one slow dependency cannot take the threads that the others need.

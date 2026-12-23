@@ -1,0 +1,97 @@
+# Durable workflow: what happens when new code meets an old log
+writer backend-03
+page backend/durable_execution_and_workflows/durable_execution_and_workflows.md
+stage 3 29.5 10
+ct text 1,4.7 "the code"
+nt text 3,4.7 hidden "new way"
+cA cells 1,7.3 blue "_" side=80 tall=28
+cB cells 1,10.5 purple "_" side=80 tall=28
+nB cells 3,7.3 purple "_" side=80 tall=28 hidden
+nA cells 3,10.5 blue "_" side=80 tall=28 hidden
+L cells 2,10.5 grey "_|_|_" side=80 tall=28 "log of run 1"
+L2 cells 2,10.5 grey "_|_|_" side=80 tall=28 hidden "log of run 2"
+d1 dot 0.5833,7.3 gold
+d2 dot 1.5833,21.5 gold hidden
+R cells 2,19.5 gold "_ _ _ _ _ _ _ _" side=18 tall=18 hidden below "40,000 runs, a block is 5,000"
+G signpost 2,23.1 green hidden h=34 "gate"
+x text 2,26.7 ""
+k text 2,28.9 "yellow dot: where the run is"
+set cA[0] "step A"
+set cB[0] "step B"
+set nA[0] "step A"
+set nB[0] "step B"
+example 1 2 the first and the second run of this example
+
+> A run does step A and writes it in its log. Then it waits before step B.
+quote Every execution that had already completed the first step but not yet the second
+send cA L[0]
+then set L[0] "A done"
+paint L[0] blue
+then move d1 0.5833,10.5
+
+> A new release swaps the two lines. The log of the run stays as it was.
+quote A refactor reorders two steps inside a long-lived workflow function
+move cA 1,10.5
+move cB 1,7.3
+expect 1 L blue "A done"
+
+> The run starts from the top again. The code says B, the log says A: an error.
+quote replays against a history whose event order no longer matches the code's command order
+move d1 0.5833,7.3
+then send cB L[0] red
+then paint L[0] red
+set x "first line B, first entry A"
+
+> It tries again and fails again. So do all 40,000 runs that stand at this place.
+quote Each of those roughly 40,000 in-flight executions fails its next decision simultaneously
+quote the same executions fail, retry, and fail again in a loop
+math 40000 / 8 = 5000
+move d1 0.5833,3.9
+then move d1 0.5833,7.3
+then send cB L[0] red
+show R
+then paint R[0..7] red
+expect 8 R red
+
+> Start again. The release keeps both orders, and a gate asks the log for a mark.
+quote The universal fix is a **version gate**
+hide R
+set x ""
+paint L[0] blue
+set ct "old way"
+move cA 1,7.3
+move cB 1,10.5
+move d1 1.5833,21.5
+then show nB+nA+nt
+show G
+then send G L "mark?"
+then send L G "none"
+
+> Run 1 was here before the release and has no mark: so the old way, A then B.
+quote Executions that passed this point before the deploy have no marker and take the old branch.
+move d1 0.5833,18.5
+then move d1 0.5833,7.3
+then send cA L[0] green
+then move d1 0.5833,10.5
+then send cB L[1] green
+then set L[1] "B done"
+paint L[1] purple
+
+> A new run gets a mark in its log and goes the new way: B, then A.
+quote Every other execution records a marker and takes the new one.
+hide L+d1
+then show L2
+show d2
+then send G L2 "mark"
+then set L2[0] "mark"
+paint L2[0] green
+then move d2 3.4167,18.5
+then move d2 3.4167,7.3
+then send nB L2[1]
+then set L2[1] "B done"
+paint L2[1] purple
+then move d2 3.4167,10.5
+then send nA L2[2]
+then set L2[2] "A done"
+paint L2[2] blue
+set x "keep the old way until the last old run ends"

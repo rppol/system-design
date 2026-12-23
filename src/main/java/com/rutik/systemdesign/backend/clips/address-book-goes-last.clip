@@ -1,0 +1,99 @@
+# Erase a person: why the accounts row goes last
+writer backend-02
+page backend/case_studies/design_gdpr_erasure_pipeline/design_gdpr_erasure_pipeline.md
+stage 3 6.2 72
+A database 2,4 blue h=44 "accounts" "row of Ana"
+S magnifying-glass 0.93,1.6 gold h=36 "search" "user id"
+M envelope 3.07,1.6 gold h=36 "mail vendor" "email"
+P credit-card 0.93,5.3 gold h=36 "payments" "customer id"
+W lifebuoy 3.07,5.3 gold h=36 "help desk" "old email"
+J gear 2,2.3 purple hidden h=34 "erase job" ""
+N note 2,0.85 purple hidden h=34 beside "locked note" "all her names"
+t text 2,6.4 "yellow: still has data of Ana"
+
+> Four stores know Ana by four names. Only the accounts row links these names.
+quote Every downstream store indexes the person by a different key.
+quote Those mappings mostly live in store 1, the accounts database.
+link A S
+link A M
+link A P
+link A W
+expect 4 S+M+P+W gold
+
+> Wrong order: her row goes first. The links go with it: nobody can find the rest.
+quote the pipeline can no longer find the person anywhere else
+fail A
+set A "row is gone"
+then unlink A S
+unlink A M
+unlink A P
+unlink A W
+then paint S+M+P+W red
+set t "red: her data stays for ever"
+expect 4 S+M+P+W red
+
+> Start again. First a job copies all her names from the row to a locked note.
+quote The resolver freezes this set at the start
+heal A blue
+set A "row of Ana"
+paint S+M+P+W gold
+set t "yellow: still has data of Ana"
+link A S
+link A M
+link A P
+link A W
+show J
+then send A J
+then show N from J
+
+> The job reads the names and tells each store to delete the rows of Ana.
+quote Phase 1: everything except the identity store, in parallel.
+unlink A S
+unlink A M
+unlink A P
+unlink A W
+send N J
+then link J S plain
+link J M plain
+link J P plain
+link J W plain
+then send J S
+send J M
+send J P
+send J W
+then paint S+M+P+W green
+set S "deleted"
+set M "deleted"
+set P "deleted"
+set W "deleted"
+set t "green: her data is gone"
+expect 4 S+M+P+W green
+
+> Each store sends a receipt. With all four in, the job deletes her accounts row.
+quote only after every other store has a receipt
+send S J "done" green
+send M J "done" green
+send P J "done" green
+send W J "done" green
+then send J A "delete"
+then set A "row is gone"
+paint A green
+expect 1 A green
+
+> The job looks for her names in each store once more. Nothing is left.
+quote whether anything matching the frozen identifiers is still readable
+send J S
+send J M
+send J P
+send J W
+then send S J "none" green
+send M J "none" green
+send P J "none" green
+send W J "none" green
+expect 4 S+M+P+W green
+
+> Now nobody needs her names any more, so the note is destroyed too.
+quote When the workflow completes, the per-request key is destroyed
+hide N
+then set t "copy her names first, delete the accounts row last"
+expect 5 A+S+M+P+W green

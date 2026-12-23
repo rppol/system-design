@@ -1,0 +1,92 @@
+# Nagle and delayed ACK: each side waits for the other
+writer backend-07
+page backend/tcp_ip_deep_dive/tcp_ip_deep_dive.md
+stage 36 24.4 10
+S server 3,7 blue h=32 beside
+R server 33,7 blue h=32 beside
+st text 1,2.2 left "client"
+rt text 35,2.2 right "server"
+G cells 16.5,9.4 grey hidden "_" side=9 tall=40 "gate"
+h cells 8,4.6 gold hidden "head" side=52 tall=26
+b cells 8,9.4 gold hidden "body" side=52 tall=26
+A cells 31,13.8 grey hidden "answer" side=66 tall=28
+k dot 25.6,13.8 green hidden
+w1 text 1,16.4 left ""
+w2 text 35,16.4 right ""
+T bar 11.5,19 purple w=110 0 "wait" "0 ms"
+lg text 18,21.4 "gold box: data. green dot: data has arrived"
+l2 text 18,23.1 "gold computer: this side waits. grey answer: empty"
+example 0 1 10 20 30 the clock of the drawing, and well under a millisecond in the last step
+
+> The client writes one request in two small parts. The head goes out at once.
+quote sending the HTTP request headers and body as two separate write() calls
+show h+b from S
+then move h 26.5,4.6
+expect 1 h "head"
+expect 1 b "body"
+
+> The body stops at a gate: first the server must confirm the head.
+quote Nagle's algorithm held the second write until the first was ACKed
+show G
+then move b 13.1,9.4
+then paint S gold
+set w1 "waits for the green dot"
+expect 1 b "body"
+
+> The server holds the green dot back: it wants to send it with its answer.
+quote Nagle waits for an ACK that delayed ACK is deliberately withholding
+show A from R
+then show k from R
+then paint R gold
+set w2 "waits for the body"
+expect 1 k green
+
+> But without the body there is no answer. Nothing moves for 40 ms.
+quote On Linux that timer starts at 40ms
+fill T 1/4
+set T "10 ms"
+then fill T 2/4
+set T "20 ms"
+then fill T 3/4
+set T "30 ms"
+then fill T 1
+set T "40 ms"
+expect 1 b "body"
+expect 1 k green
+
+> The server's timer ends: the green dot goes alone, and the gate opens.
+quote backend delays ACK 40ms
+move k 18.2,9.4
+then hide k+G
+paint S blue
+set w1 ""
+then move b 26.5,9.4
+then paint R blue
+set w2 ""
+paint A[0] gold
+then move A 9.5,13.8
+expect 1 b "body"
+expect 1 A gold
+
+> Start again with TCP_NODELAY: there is no gate, and the body leaves at once.
+quote TCP_NODELAY bypasses the check entirely
+quote On Linux that timer starts at 40ms
+hide h+b+A
+move h 8,4.6
+move b 8,9.4
+move A 31,13.8
+move k 25.6,13.8
+fill T 0
+set T "0 ms"
+then set w1 "TCP_NODELAY: no gate"
+show h+b from S
+then move h 26.5,4.6
+then move b 26.5,9.4
+fill T 1/40
+set T "none, before: 40 ms"
+then show A+k
+then move A 11.4,13.8
+move k 6,13.8
+expect 1 h "head"
+expect 1 b "body"
+expect 1 k green

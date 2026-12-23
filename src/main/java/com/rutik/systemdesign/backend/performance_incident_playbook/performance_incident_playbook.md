@@ -64,7 +64,7 @@ This is the core of the file. Every latency incident is one of these six, or a c
 | Signature | Symptom | Discriminating metric | Confirm with | Correct mitigation |
 |-----------|---------|----------------------|--------------|--------------------|
 | **Saturation** | latency rises with load, resource utilization high | **utilization of the constrained resource** — run queue, pool `active/total`, disk `%util`, queue depth | USE on the named tier: utilization, saturation, errors | scale out, shed load |
-| **Contention** | latency high while utilization is **low**; throughput flat or *falling* as concurrency rises | **throughput as a function of concurrency** — it decreases | thread dump `BLOCKED` count, `pg_stat_activity.wait_event_type = 'Lock'` | reduce concurrency, revert whatever lengthened the critical section — **never scale out** |
+| **Contention** | latency high while utilization is **low**; throughput flat or *falling* as concurrency rises | **throughput as a function of concurrency** — flat or lower at low utilization | thread dump `BLOCKED` count, `pg_stat_activity.wait_event_type = 'Lock'` | reduce concurrency, revert whatever lengthened the critical section — **never scale out** |
 | **Dependency** | your self-time is flat, a downstream span's p99 is up | **client-observed p99 minus the dependency's server-reported p99** | trace waterfall on a slow exemplar | circuit-break, degrade, tighten the timeout |
 | **Data-shape change** | step change on one endpoint, no infra or deploy change | **rows examined or bytes scanned per request** | `pg_stat_statements` rows/call delta, plan diff | kill the query, add the index in daylight |
 | **Bad deploy** | step change coincident with a rollout; canary and baseline diverge | **latency series split by `version` label** | compare the two series directly | roll back |
@@ -101,7 +101,7 @@ Ordered by time-to-effect for the cases where each applies. Read the whole table
 | **Spike and recover** | burst, thundering herd, retry storm | what is synchronized |
 | **Bimodal** — two latency populations | subset of instances, cache hit vs miss, one tenant, one shard | what splits the population |
 
-Onset shape is free — it is on the graph you are already looking at — and it eliminates more than most engineers give it credit for. A step change is never a memory leak, and a ramp is never a deploy.
+Onset shape is free — it is on the graph you are already looking at — and it eliminates more than most engineers give it credit for. A step change is never a memory leak, and a ramp is seldom the direct effect of a deploy: look for a change at its foot, such as a deploy that brought a leak.
 
 ---
 
@@ -133,7 +133,7 @@ flowchart TD
     util -->|"high"| sat(Saturation) --> mit5([Scale out<br/>or shed])
     util -->|"low"| conc{Throughput vs<br/>concurrency?}
 
-    conc -->|"falls as concurrency rises"| lock(Contention) --> mit6([Cut concurrency<br/>never scale out])
+    conc -->|"flat or falling, lock waits"| lock(Contention) --> mit6([Cut concurrency<br/>never scale out])
     conc -->|"flat, rows per call up"| data(Data shape<br/>or plan flip) --> mit7([Kill query<br/>index later])
 
     class start io
@@ -170,8 +170,9 @@ p99 (ms)     STEP                      RAMP                     SAWTOOTH
        burst / herd / retry storm      subset: host, tenant, shard
 ```
 
-A step is never a leak. A ramp is never a deploy. A bimodal spread across instances is
-never a fleet-wide cause. Reading the shape costs three seconds and deletes whole branches
+A step is never a leak. A ramp is seldom the direct effect of a deploy, but a deploy at its
+foot can have brought the leak. A bimodal spread across instances is never a fleet-wide
+cause. Reading the shape costs three seconds and deletes whole branches
 of §5.1.
 
 ### 5.3 The two clocks
@@ -283,7 +284,7 @@ wait
 echo "captured to $OUT - now mitigate"
 ```
 
-Everything in that script is **perishable**. A rollback restarts the JVM and the thread dump is gone. Killing the blocking session empties `pg_stat_activity`. Scaling out changes the pool statistics. Post-incident, the difference between "root cause: lock contention on `inventory`, confirmed by 214 sessions on `wait_event = transactionid`" and "root cause: unknown, rolled back the flag" is usually these twelve seconds.
+Everything in that script is **perishable**. A rollback restarts the JVM and the thread dump is gone. Killing the blocking session empties `pg_stat_activity`. Scaling out changes the pool statistics. Post-incident, the difference between "root cause: lock contention on `inventory`, confirmed by 214 sessions on `wait_event_type = Lock`" and "root cause: unknown, rolled back the flag" is usually these twelve seconds.
 
 ### 6.3 Walking the triage tree
 
@@ -339,11 +340,13 @@ psql -qAt -c "SELECT count(*) FILTER (WHERE state='active')  AS active,
 **Rung 5 — the contention discriminator.** Utilization is low, latency is high. The distinguishing measurement is throughput as a function of concurrency:
 
 ```promql
-# If this RATIO falls while concurrency rises, it is contention, not saturation.
-sum(rate(http_server_requests_total[1m])) / sum(hikaricp_connections_active)
+# Plot both. Concurrency rises and throughput falls: contention.
+# Throughput is flat: high utilization is saturation, low utilization is contention.
+sum(rate(http_server_requests_total[1m]))
+sum(hikaricp_connections_active)
 ```
 
-Under saturation, throughput plateaus as concurrency rises. Under contention it **decreases**, because every additional concurrent request adds queueing on the serialized section without adding service capacity. That inversion is the cleanest signal in the whole playbook, and it is the one that tells you scaling out will make things worse.
+Under saturation, throughput plateaus as concurrency rises, and the resource is busy. Under contention it is flat or **decreases** while the resource is nearly idle, because every additional concurrent request adds queueing on the serialized section without adding service capacity. A fall is the cleanest signal in the whole playbook, and it is the one that tells you scaling out will make things worse.
 
 On the JVM the same finding comes from the thread dump you already captured:
 
@@ -408,7 +411,7 @@ HYPOTHESES:
   [KILLED] dependency      - recommendations p99 12ms server-side, flat all night
   [KILLED] noisy neighbour - all 40 pods across 3 AZs degraded identically
   [KILLED] traffic spike   - RPS 2,900 flat, actually 4% DOWN during the incident
-  [OPEN]   lock contention - 214 sessions on wait_event=transactionid at 02:20 (captured)
+  [OPEN]   lock contention - 214 sessions on wait_event_type=Lock at 02:20 (captured)
 
 ARTIFACTS: /tmp/INC-4471/{threads.txt,pg_activity.txt,slow_traces.json,pool.json}
   Grafana: https://grafana/d/checkout?from=1787881440000&to=1787887800000
@@ -426,7 +429,7 @@ The general blameless-postmortem template — impact, timeline, five whys, actio
 
 **1. The budget that was violated.** Not "latency was high" but which SLO, by how much, for how long, and how much error budget it consumed. If the service has a per-hop latency budget from [`latency_budgets_and_slo_math`](../latency_budgets_and_slo_math/latency_budgets_and_slo_math.md), name the hop that overspent and by what multiple. "The inventory hop's allocation is 40ms; it spent 4,769ms, 119x its budget" is a sentence a general postmortem never produces.
 
-**2. The signal that should have caught it, and why it did not.** Every performance incident is a detection failure as well as a reliability one. Was there no metric? A metric with no alert? An alert with a threshold above the failure point? An alert on a *mean* that a p99 failure never moved? In the §14 incident the answer was: the p99 alert existed and fired correctly at 02:17, and the flag ramp had no automated canary analysis at all, so a change that a 5-minute automated comparison would have caught went to 25% of traffic unwatched.
+**2. The signal that should have caught it, and why it did not.** Every performance incident is a detection failure as well as a reliability one. Was there no metric? A metric with no alert? An alert with a threshold above the failure point? An alert on a *mean* that a p99 failure never moved? In the §14 incident the answer was: the p99 alert existed and fired correctly at 02:17, and the flag ramp had no automated canary analysis at all, so a change that a 5-minute automated comparison would have caught went to 25% of the SKUs unwatched.
 
 **3. Whether the load model could ever have produced this.** Ask whether the workload shape that triggered it was in any test. Usually it was not — a hot key, a tenant skew, a specific concurrency level. That gap is an action item against the load model, not against the code: see [`workload_characterization_and_load_modelling`](../workload_characterization_and_load_modelling/workload_characterization_and_load_modelling.md).
 
@@ -527,7 +530,9 @@ psql -qAt -c "SELECT pid,state,wait_event_type,left(query,120) FROM pg_stat_acti
 kubectl delete pod -l app=payments
 ```
 
-**Pitfall 2 — Scaling out into a lock.** A checkout service at 4.8s p99 with 31% database CPU was scaled from 40 to 72 pods. p99 went to 7.1 seconds and throughput fell 9%, because the bottleneck was a row lock whose service rate is fixed and the extra pods only deepened the queue. Four minutes of the incident were spent at 72 pods, plus five more recovering after scaling back down. The discriminator — throughput per unit of concurrency, which was *falling* — was on an existing dashboard the whole time.
+**Pitfall 2 — Scaling out into a lock.** A checkout service at 4.8s p99 with 31% database CPU was scaled from 40 to 72 pods. p99 went to 7.1 seconds and throughput fell 9%, because the bottleneck was a row lock whose service rate is fixed and the extra pods only deepened the queue. Four minutes of the incident were spent at 72 pods, plus five more recovering after scaling back down. The discriminator (throughput, which *fell* while concurrency rose) was on an existing dashboard the whole time.
+
+<!-- clip holder-on-the-phone-more-people-in-line -->
 
 **Pitfall 3 — "No changes" because only deploys were checked.** The same incident: `kubectl rollout history` showed the last deploy 14 hours earlier, so the responder ruled out change and started looking for a mechanism. The actual trigger was a feature flag ramping to 25% at 02:00, fourteen minutes before onset. Ten minutes lost. **A change window must cover deploys, flags, config, migrations, dependency deploys and vendor status.**
 
@@ -583,9 +588,9 @@ Correlation with a change is both the most common situation and the cheapest thi
 Mitigation ends user impact and investigation does not, so the two should never compete for the same minutes. The reason people hesitate is real — a rollback destroys the thread dump, empties the wait-event view and resets the pool statistics, and without those you may never explain what happened. The resolution is not to choose but to sequence: a pre-written capture script that grabs a thread dump, a `pg_stat_activity` snapshot, pool depths and one slow trace exemplar costs about twelve seconds and does not measurably move MTTR. Then roll back. Composing that script during the incident is what does not work, so it lives in the runbook.
 
 **Q: CPU is at 30%, disk is nearly idle, and p99 is twenty times normal. What signature is that?**
-**Short:** Contention — high latency with low utilization is the signature no other failure mode produces.
+**Short:** Contention: high latency with low utilization, confirmed by throughput that is flat or falls as concurrency rises.
 
-Saturation raises latency by raising utilization, so low utilization eliminates it. A dependency would show its time inside a child span rather than in your own resource picture. The confirming measurement is throughput as a function of concurrency: under saturation throughput plateaus as concurrency rises, but under contention it actually *decreases*, because each additional concurrent request adds queueing on a serialized section without adding any service capacity. Confirm with `pg_stat_activity.wait_event_type = 'Lock'` or a thread dump's `BLOCKED` count, and mitigate by reducing concurrency or reverting whatever lengthened the critical section.
+Saturation raises latency by raising utilization, so low utilization eliminates it. A dependency would show its time inside a child span rather than in your own resource picture. The confirming measurement is throughput as a function of concurrency: under saturation throughput plateaus as concurrency rises and utilization is high, but under contention it is flat or *decreases* at low utilization, because each additional concurrent request adds queueing on a serialized section without adding any service capacity. Confirm with `pg_stat_activity.wait_event_type = 'Lock'` or a thread dump's `BLOCKED` count, and mitigate by reducing concurrency or reverting whatever lengthened the critical section.
 
 **Q: Why can scaling out make a latency incident worse?**
 **Short:** Because it adds concurrency to a serialized bottleneck whose service rate is fixed, which deepens the queue without raising throughput.
@@ -705,7 +710,7 @@ xychart-beta
     line [210, 215, 4800, 4850, 7100, 7050, 4700, 260, 215]
 ```
 
-**02:00** — Feature flag `checkout.addon_recs` begins a scheduled ramp from 0% to 25%. No deploy. No entry in any deployment history.
+**02:00** — Feature flag `checkout.addon_recs` begins a scheduled ramp from 0% to 25% of the SKUs. No deploy. No entry in any deployment history.
 
 **02:17** — Alert `CheckoutLatencyBudgetBurn` fires: p99 over 400ms for 3 consecutive minutes — 02:14, 02:15 and 02:16 — burn rate 14x. On-call acknowledges at 02:18.
 
@@ -749,16 +754,16 @@ Named subsystem in one minute. `recommendations` at 12ms **eliminates the depend
 **02:27 — the captured evidence gets read.** From `/tmp/INC-4471/pg_activity.txt`:
 
 ```
- pid  | state  | wait_event_type | wait_event    | xact_age | query
- 8841 | active | Lock            | transactionid | 00:00:04 | SELECT..inventory..FOR UPDATE
- 8842 | active | Lock            | transactionid | 00:00:04 | SELECT..inventory..FOR UPDATE
- ... 214 rows, all wait_event = transactionid, all the same statement ...
- 9107 | active | ClientRead      |               | 00:00:00 | SELECT..inventory..FOR UPDATE
+ pid  | state               | wait_event_type | wait_event    | xact_age | query
+ 8841 | active              | Lock            | transactionid | 00:00:04 | SELECT..inventory..FOR UPDATE
+ 8842 | active              | Lock            | tuple         | 00:00:04 | SELECT..inventory..FOR UPDATE
+ ... 214 rows, 1 on transactionid and 213 on tuple, all the same statement ...
+ 9107 | idle in transaction | Client          | ClientRead    | 00:00:00 | SELECT..inventory..FOR UPDATE
 ```
 
-**214 sessions waiting on one transaction id**, and the *holder* is in `ClientRead` — waiting on the network, inside its transaction, while holding the lock. That single row is the entire root cause visible in advance of understanding it: the lock holder is doing network I/O.
+**214 sessions wait for one row.** The first one waits for the holder's transaction, and the others wait behind it for the tuple lock. The *holder* is in `ClientRead` — waiting on the network, inside its transaction, while holding the lock. That single row is the entire root cause visible in advance of understanding it: the lock holder is doing network I/O.
 
-**02:29 — the change is found.** Searching for anything that could put a network call inside that transaction, the responder checks the flag audit log and finds `checkout.addon_recs` ramped at 02:00. Fourteen minutes before onset, and the step at 02:14 is the point where the ramp reached enough traffic to matter.
+**02:29 — the change is found.** Searching for anything that could put a network call inside that transaction, the responder checks the flag audit log and finds `checkout.addon_recs` ramped at 02:00. Fourteen minutes before onset, and the step at 02:14 is the point where the ramp reached the promoted SKU.
 
 **02:31 — mitigate.** Flag to 0%. p99 begins falling within 20 seconds.
 
@@ -794,7 +799,9 @@ public Reservation reserve(String sku, int qty, String cartId) {
 | Demand on the top SKU (a promoted item) | 180/s | 180/s |
 | Utilization `ρ` of that row | 0.56 | **2.77** |
 
-At `ρ = 2.77` the queue is unstable — it grows without bound until requests time out. That is why the incident was a step and not a ramp: the flag reaching ~25% of traffic pushed demand on the hot row past a hard ceiling, and past a ceiling there is no graceful region. It also explains every confusing observation: CPU was low because the transactions were *waiting*, not working; scaling out hurt because it added arrivals to a queue with a fixed service rate; only checkout was affected because only checkout takes that lock.
+At `ρ = 2.77` the queue is unstable — it grows without bound until requests time out. That is why the incident was a step and not a ramp: the flag selects by SKU, so at 02:14 every reservation of the promoted SKU got the extra call at once, and past a hard ceiling there is no graceful region. It also explains every confusing observation: CPU was low because the transactions were *waiting*, not working; scaling out hurt because it added arrivals to a queue with a fixed service rate; only checkout was affected because only checkout takes that lock.
+
+<!-- clip holder-on-the-phone-more-people-in-line -->
 
 **FIXED — move the RPC outside the transaction:**
 
@@ -818,7 +825,7 @@ Measured after the fix: lock hold time 3.2ms, hot-row ceiling 312/s against 180/
 
 **Budget violated.** The inventory hop's allocation is 40ms of a 400ms p99 SLO. It spent 4,769ms — **119x its allocation**. Duration 20 minutes at 14x burn, consuming 0.65% of the monthly error budget in a single incident (`14 x 20 / 43,200`).
 
-**The signal that should have caught it.** The p99 alert worked correctly and fired at 02:17, 3 minutes after onset — that part was fine. The gap was upstream: the flag ramp had **no automated canary analysis**, so a change reached 25% of production traffic with nothing comparing flag-on to flag-off latency. A 5-minute automated comparison at 5% would have caught it before the top SKU crossed its ceiling.
+**The signal that should have caught it.** The p99 alert worked correctly and fired at 02:17, 3 minutes after onset — that part was fine. The gap was upstream: the flag ramp had **no automated canary analysis**, so a change reached 25% of the SKUs with nothing comparing flag-on to flag-off latency. A 5-minute automated comparison at 5% would have caught the longer lock hold time before the ramp reached the top SKU.
 
 **Could the load model have produced it?** No, and this was the second action item. The load test used uniform random SKUs over a 50,000-SKU catalogue, so no single row ever saw more than 0.06 reservations/s and a lock ceiling of 65/s was unreachable by construction. The production trigger was a promoted SKU taking 180/s. Fix: model SKU access as the fitted Zipf distribution measured from production, per [`workload_characterization_and_load_modelling`](../workload_characterization_and_load_modelling/workload_characterization_and_load_modelling.md). The re-modelled test reproduces the failure in 90 seconds.
 
@@ -835,7 +842,7 @@ void lockHoldTimeStaysUnderBudget() {
 
 Wired into the change-point detection pipeline in [`performance_regression_detection`](../performance_regression_detection/performance_regression_detection.md), so lock hold time is a tracked time series rather than a remembered lesson. A static assertion additionally forbids any network call inside a `@Transactional` method holding a `FOR UPDATE`, enforced by an ArchUnit rule.
 
-**The wrong mitigation, recorded.** Scaling 40 to 72 pods at 02:22 raised p99 from 4.8s to 7.1s and cost nine minutes — four at 72 pods, five recovering after the scale-back. Runbook now states: *low utilization with high latency is contention; the discriminator is throughput per unit concurrency, which falls; do not scale out.* The three panels needed to make that call in 30 seconds were added to the checkout dashboard.
+**The wrong mitigation, recorded.** Scaling 40 to 72 pods at 02:22 raised p99 from 4.8s to 7.1s and cost nine minutes — four at 72 pods, five recovering after the scale-back. Runbook now states: *low utilization with high latency is contention; the discriminator is throughput, which falls while concurrency rises; do not scale out.* The three panels needed to make that call in 30 seconds were added to the checkout dashboard.
 
 **Mitigation half-life.** The flag was locked at 0% with the incident id annotated, owner assigned, and removal criteria "fix merged and the lock-hold regression test green." Re-ramped 5 days later at 5%, then to 100% over 48 hours with automated canary analysis watching. No recurrence.
 
