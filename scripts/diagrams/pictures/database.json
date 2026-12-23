@@ -52,7 +52,7 @@
 "1mom2wr2epu-r2": {"Script":"file-code","Threads":"scene:threads","Clients":"users","Server":"database","Collector":"gauge","Report":"clipboard-text|1"},
 "1mzkw0unovf-r2": {"HS":"fire","F1":"dice-five|1","F2":"database","F3":"scene:split","F1a":"scene:shards","F1b":"scene:star|1","F2a":"signpost","F3a":"arrows-merge|1","F3b":"arrows-split|1"},
 "1n96hq0fobr-r2": {"cur":"hash|9","z":"math-operations","baseline":"scene:bell","dec":"scales","normal":"check-circle","alert":"bell"},
-"hg6wh4edjr-r2": {"SG":"binoculars|1","PR":"scene:leader-db|1","R1":"scene:replica-db","R2":"scene:replica-db","FO":"crown","UC":"sliders","OR":"arrow-counter-clockwise"},
+"1osqi551iwo-r2": {"SG":"binoculars|1","PR":"scene:leader-db|1","R1":"scene:replica-db","R2":"scene:replica-db","FO":"crown","UC":"sliders","OR":"arrow-counter-clockwise"},
 "1ou6zy6s1n6-r2": {"A":"speedometer","B":"memory|1","C":"scene:response","D":"scene:cache|1","E":"database|1"},
 "1pwewi0og6c-r2": {"R":"magnifying-glass","MT2":"memory","L0c":"scene:bits","L1c":"scene:lsm","Lnc":"scene:lsm","Merge":"arrows-merge"},
 "1q2fiwdqaly-r2": {"Q":"tree-structure","A1":"eye","REF":"scene:pointer|1","EMB":"brackets-curly|1"},
