@@ -93,7 +93,7 @@
       dot(o, w) {
         o.half = [8, 8];
         o.svg = () => inked(o, `<circle cx="${num(o.x)}" cy="${num(o.y)}" r="7" fill="currentColor" stroke="#000" stroke-width="2"/>`);
-        const [dx, dy] = o.out ? [o.out[0] * -20, o.out[1] * -17] : [0, -17];
+        const [dx, dy] = o.out ? [o.out[0] * -Math.max(20, measure(w.texts[0] ?? "", SMALL, 500) / 2 + 10), o.out[1] * -17] : [0, -17];
         s.slot(o, "tag", dx, dy, { room: 150, fill: "#fff", weight: 500 });
         if (o.out) { o.words = s.id(); o.swing = s.track(o.words, "transform", to(0, 0)); }
         s.say(o, "tag", w.texts[0] ?? "");

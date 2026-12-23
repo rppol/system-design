@@ -75,9 +75,10 @@
       s.heads.add(name);
       s.wires.push(`<g id="${el}"><path data-e="" d="${split ? `M${at(from)}L${at(mid - gap / 2)}M${at(mid + gap / 2)}L${at(end)}` : `M${at(from)}L${at(end)}`}" stroke="${tint}" stroke-width="2" stroke-linecap="round" fill="none"${head && !lost ? ` marker-end="url(#h-${name})"` : ""}/>${lost ? cross() : ""}</g>`);
       if (words) {   // the black plate hides the dot while it passes behind the text
+        const rise = (half, along, across) => Math.min(half / Math.abs(along), (end - from) / 2) * Math.abs(across);   // how far a sloping line comes towards its text
         const plate = s.id(), say = (x, y, anchor) => text([words], x, y, SMALL, INK.edgeLabel, { anchor });
         tracks.push(s.track(plate, "opacity", s.step ? 0 : 1));
-        s.labels.push(`<g id="${plate}">${split ? `<rect x="${num(x - wide / 2 - 4)}" y="${num(y - 9)}" width="${num(wide + 8)}" height="18" fill="#000"/>${say(x, y, "middle")}` : Math.abs(u) > Math.abs(v) ? say(x, y - 12, "middle") : say(x + 9, y, "start")}</g>`);
+        s.labels.push(`<g id="${plate}">${split ? `<rect x="${num(x - wide / 2 - 4)}" y="${num(y - 9)}" width="${num(wide + 8)}" height="18" fill="#000"/>${say(x, y, "middle")}` : Math.abs(u) > Math.abs(v) ? say(x, y - Math.max(12, 9 + rise(wide / 2, u, v)), "middle") : say(x + Math.max(9, 4 + rise(8, v, u)), y, "start")}</g>`);
       }
       swap(tracks, 1, MS.enter);
       const early = Math.min(from + (end - from) * 0.3, split ? mid - gap / 2 - 9 : Infinity);   // where a late dot waits: before the text
