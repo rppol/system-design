@@ -1,0 +1,212 @@
+# The index is there. Why does the database read the whole table?
+writer cs_fundamentals-08
+page cs_fundamentals/database_and_storage_fundamentals/database_and_storage_fundamentals.md
+stage 36 33.4 10
+example 0 0.3 0.6 3 the scale of the drawing and the thresholds rounded to one decimal
+example 40000 80000 120000 160000 the cost after each fifth of the full read
+example 10025 20050 30075 2500 the cost after each quarter of the 10,000 jumps, 2,500 rows for one drawn jump
+example 200500 401000 601500 802000 1002500 1203000 1403500 1604000 1804500 50000 the cost after each tenth of the 500,000 jumps, 50,000 rows for one drawn jump
+math 100000 / 10000 = 10
+math 200000 / 4.01 / 10000000 * 100 = 0.5
+math 5000000 / 10000000 * 100 = 50
+math 10000000 * 0.018 = 180000
+math 200000 / 1.11 / 10000000 * 100 = 1.8
+q text 1,1.6 left "a query wants some rows"
+I value 4.4,4.7 orange "index"
+T cells 18.5,9.2 grey "_ _ _ _ _ _ _ _ _ _" side=28 tall=28 below "10 million rows, 100 in a page. One box: 10,000 pages"
+S dot 1.4,9.2 blue
+J dot 8.6,4.7 orange hidden
+ba bar 14.7,17 orange w=140 "jump" "0"
+bb bar 14.7,20.6 blue w=140 "read all" "0"
+C value 32,17 gold hidden "cheaper"
+n text 1,24.4 left "a simple model: each row is one jump. A page in"
+m text 1,26.4 left "order costs 1, a jump 4, and each row 0.01"
+z text 8.6,4.7 left hidden "few rows: index, many: read all"
+P plot 18.5,23.2 hidden w=300 h=130 x=0..3 y=0..600 "rows wanted: 0% to 3% of the table" "cost in the simple model"
+cb curve P blue hidden "0,200 3,200"
+ca curve P orange hidden "0,0 1.496,600"
+cs curve P teal hidden "0,0 3,333"
+K dot P:0,0 orange hidden
+L dot P:0,0 teal hidden
+X dot P:0.499,200 gold hidden
+Y dot P:1.8,200 gold hidden
+t1 text P:0.5,268 hidden right "0.5%"
+t2 text P:1.75,268 hidden right "1.8%"
+l1 text P:1.6,560 left hidden "jump, hard disk"
+l2 text P:3,372 right hidden "jump, SSD"
+l3 text P:3,150 right hidden "read all"
+
+> One way: read all pages in order. That costs 200,000 for any question.
+quote 10 M-row table, 100 rows per 8 KB page = 100,000 heap pages
+quote 100,000 pages x 1.0 (seq_page_cost)     = 100,000
+quote 10,000,000 rows x 0.01 (cpu_tuple_cost) = 100,000
+quote total  = 200,000
+quote PostgreSQL default 1.0. Cost of reading the next page in order
+quote Default 4.0 (HDD-era)
+move S T[1]
+then paint T[0..1] blue
+fill bb 0.02
+set bb "40,000"
+move S T[3]
+then paint T[2..3] blue
+fill bb 0.04
+set bb "80,000"
+move S T[5]
+then paint T[4..5] blue
+fill bb 0.06
+set bb "120,000"
+move S T[7]
+then paint T[6..7] blue
+fill bb 0.08
+set bb "160,000"
+move S T[9]
+then paint T[8..9] blue
+fill bb 0.09975
+set bb "200,000"
+expect 10 T blue
+
+> The index knows the page of each row. For one row: one jump, cost 4.
+quote email = '..'            1e-7            1          ~4        index
+hide S
+paint T[0..9] grey
+set q "email = '..' : 1 row"
+show J from I
+then move J T[6]
+then paint T[6] orange
+set ba "4"
+then show C
+expect 1 T orange
+
+> For 10,000 rows it jumps 10,000 times. That is still cheaper than 200,000.
+quote customer_id = 42        0.001      10,000      40,100        index   (5x cheaper)
+paint T[6] grey
+hide C
+set q "customer_id = 42 : 10,000 rows"
+set n "one jump in this picture is 2,500 jumps"
+set m ""
+set ba "0"
+hide J
+then move J 8.6,4.7
+then show J
+then move J T[2]
+then paint T[2] orange
+fill ba 0.005
+set ba "10,025"
+then move J T[7]
+then paint T[7] orange
+fill ba 0.01
+set ba "20,050"
+then move J T[4]
+then paint T[4] orange
+fill ba 0.015
+set ba "30,075"
+then move J T[9]
+then paint T[9] orange
+fill ba 0.02
+set ba "40,100"
+then show C
+expect 4 T orange
+
+> For 500,000 rows it jumps back and forth. The cost runs far past 200,000.
+quote status = 'shipped'      0.050     500,000   2,005,000        full read (index 10x worse)
+paint T[0..9] grey
+fill ba 0
+set ba "0"
+hide C
+set q "status = 'shipped' : 500,000 rows"
+set n "one jump in this picture is 50,000 jumps"
+hide J
+then move J 8.6,4.7
+then show J
+then move J T[3]
+then paint T[3] orange
+fill ba 0.1
+set ba "200,500"
+then move J T[8]
+then paint T[8] orange
+fill ba 0.2
+set ba "401,000"
+then move J T[1]
+then paint T[1] orange
+fill ba 0.3
+set ba "601,500"
+then move J T[6]
+then paint T[6] orange
+fill ba 0.4
+set ba "802,000"
+then move J T[0]
+then paint T[0] orange
+fill ba 0.5
+set ba "1,002,500"
+then move J T[5]
+then paint T[5] orange
+fill ba 0.6
+set ba "1,203,000"
+then move J T[9]
+then paint T[9] orange
+fill ba 0.7
+set ba "1,403,500"
+then move J T[2]
+then paint T[2] orange
+fill ba 0.8
+set ba "1,604,000"
+then move J T[7]
+then paint T[7] orange
+fill ba 0.9
+set ba "1,804,500"
+then move J T[4]
+then paint T[4] orange
+fill ba 1
+set ba "2,005,000"
+then move C 32,20.6
+then show C
+expect 10 T orange
+
+> More rows, more jumps: that line climbs. The other is flat. They meet at 0.5%.
+quote random_page_cost 4.0 (HDD)  -> sel = 0.50%   (~49,900 rows)
+hide ba+bb+C+J
+hide n
+paint T[0..9] grey
+set q "how many rows are too many for the index?"
+then show P
+then trace cb
+show l3
+then show K
+then follow K ca
+then show l1
+then show X
+show t1
+set q "they meet at about 50,000 rows"
+hide K
+expect 1 X gold
+
+> On an SSD a jump costs about 1.1. In this model the index now wins up to 1.8%.
+quote random_page_cost 1.1 (SSD)  -> sel = 1.80%   (~180,200 rows)
+show L
+then follow L cs
+then show l2
+then show Y
+show t2
+set q "they meet at about 180,000 rows"
+hide L
+expect 2 X+Y gold
+
+> A yes or no column often keeps half the rows. Each page has some, so read all.
+quote is_active = true        0.500   5,000,000  20,050,000        full read (index 100x worse)
+quote Every page holds matching rows, so all 100,000 pages are read either way.
+set q "is_active = true : 50% of the rows"
+dim I
+move S 1.4,9.2
+then show S
+then move S T[1]
+then paint T[0..1] blue
+then move S T[3]
+then paint T[2..3] blue
+then move S T[5]
+then paint T[4..5] blue
+then move S T[7]
+then paint T[6..7] blue
+then move S T[9]
+then paint T[8..9] blue
+then show z
+expect 10 T blue

@@ -110,7 +110,9 @@ xychart-beta
     bar [0, 1, 2, 0, 4]
 ```
 
-Capacity doubles at append 2 (1→2, copying the 1 existing element) and again at append 5 (4→8, copying 4 elements); appends 1, 3, and 4 land inside existing capacity and cost 0 copies (capacity sequence 1→2→4→4→8, size sequence 1→2→3→4→5). Total copies after 5 appends = 0+1+2+0+4 = 7, under the 2n = 10 bound that guarantees amortized O(1) append.
+Capacity doubles at append 2 (1→2, copying 1 element), at append 3 (2→4, copying 2 elements), and at append 5 (4→8, copying 4 elements); appends 1 and 4 land inside existing capacity and cost 0 copies (capacity sequence 1→2→4→4→8, size sequence 1→2→3→4→5). Total copies after 5 appends = 0+1+2+0+4 = 7, under the 2n = 10 bound that guarantees amortized O(1) append.
+
+<!-- clip full-array-doubles -->
 
 ### Two Sum — Hash Table Solution
 
@@ -154,6 +156,8 @@ flowchart LR
 ```
 
 This traces `_probe()` from the `HashMap` implementation in §6.2: starting at `hash(key) mod cap`, it walks forward one slot at a time until it lands on the matching key or on a genuinely empty slot. `put()`, `get()`, and `delete()` all reuse this same walk. Two rules fall out of it, and both are easy to get wrong. Deletion must write a **tombstone** rather than `None`, because nulling the slot would truncate the probe chain and hide every key that hashed earlier and landed past the deleted one. And the walk must **not stop at a tombstone** either — a tombstone means "something was here, keep going"; stopping there loses exactly the keys the tombstone was invented to protect. It is only remembered, as the slot a subsequent insert of a missing key should reuse.
+
+<!-- clip deleted-slot-keeps-the-way -->
 
 ---
 
@@ -228,7 +232,7 @@ Amortized is not the same as average-case. Average-case is a statement about ran
   per append   = 1023 / 1024 = 0.999 copies on average  ->  O(1) amortized
 ```
 
-Only 10 of the 1024 appends resize at all. The doubling sequence is a geometric series, and a geometric series summing to just under its own last term is exactly why the total stays linear: `1+2+...+512 = 1023`, which is one less than `1024`. Drop the growth factor from 2 to 1.1 and the resizes get *far* more frequent (though the total is still linear — any constant factor above 1 works); drop to a fixed `+1` growth and every append after the first resizes, so the total becomes `1+2+...+(n-1) = n(n-1)/2`, which is O(n^2).
+Only 10 of the 1024 appends resize at all. The doubling sequence is a geometric series, and such a series sums to just under twice its last term, which is why the total stays linear: `1+2+...+512 = 1023`, one less than `2 × 512 = 1024`. Drop the growth factor from 2 to 1.1 and the resizes get *far* more frequent (though the total is still linear — any constant factor above 1 works); drop to a fixed `+1` growth and every append after the first resizes, so the total becomes `1+2+...+(n-1) = n(n-1)/2`, which is O(n^2).
 
 | n | O(log n) | O(n) | O(n log n) | O(n^2) |
 |---|---------|------|-----------|--------|
@@ -330,15 +334,15 @@ The whole O(1) claim rests on one assumption: that the hash function scatters ke
 | `O(n)` worst | Every key landed in one bucket; lookup degenerates to a scan |
 | "probe" | One slot inspected during `_probe()`'s walk |
 
-**Walk one example.** Linear probing, `m = 16` slots, filling the table one key at a time. Expected probes come from Knuth's linear-probing formulas — successful `0.5 × (1 + 1/(1-α))`, unsuccessful `0.5 × (1 + 1/(1-α)^2)`:
+**Walk one example.** Linear probing in a very large table, at five fill levels. Expected probes come from Knuth's linear-probing formulas, which hold for a large `m`: successful `0.5 × (1 + 1/(1-α))`, unsuccessful `0.5 × (1 + 1/(1-α)^2)`. A small table costs less, because a walk never looks at more than `m` slots: with 15 keys in 16 slots, a miss takes 8.5 probes on average.
 
 ```
-   n     m     alpha = n/m    probes (hit)   probes (miss)   state
-   4    16        0.25            1.17            1.39       roomy
-   8    16        0.50            1.50            2.50       comfortable
-  12    16        0.75            2.50            8.50       <- resize fires here
-  14    16        0.875           4.50           32.50       (only if resize disabled)
-  15    16        0.9375          8.50          128.50       clustering runaway
+   alpha = n/m    probes (hit)   probes (miss)   state
+      0.25            1.17            1.39       roomy
+      0.50            1.50            2.50       comfortable
+      0.75            2.50            8.50       <- resize fires here
+      0.875           4.50           32.50       (only if resize disabled)
+      0.9375          8.50          128.50       clustering runaway
 ```
 
 Read the miss column, not the hit column — that is the one that explodes. Between α = 0.5 and α = 0.75 a failed lookup goes from 2.5 probes to 8.5; push to α = 0.9375 and it is 128.5. This is why `put()` resizes at `>= 0.75` rather than waiting until the table is actually full: the cost curve is a `1/(1-α)^2` wall, and the last few percent of capacity cost more than all the preceding capacity combined.
@@ -460,6 +464,8 @@ def longest_consecutive(nums: list[int]) -> int:
 # Total iterations: O(2n) = O(n).
 ```
 
+<!-- clip only-a-run-start-counts -->
+
 ### 6.6 SwissTable Group Probing and the 2025 Open-Addressing Bounds
 
 The linear-probing table in §6.2 compares a full key at every probe. A SwissTable splits each hash
@@ -474,14 +480,16 @@ slot in a separate array:
 
  one 8-slot group (Go 1.24): 64-bit control word, byte i describes slot i
  slot:     0     1     2     3     4     5     6     7
- ctrl:   0x15  0x80  0x3A  0x15  0xFE  0x7F  0x80  0x02
+ ctrl:   0x15  0x80  0x3A  0x15  0x51  0x7F  0x80  0x02
  lookup key with h2 = 0x15  ->  candidate slots {0, 3}; compare full keys there only
  group has EMPTY bytes {1, 6} ->  a miss stops here, no next group needed
 ```
 
-A lookup for `h2 = 0x15` reads one 8-byte word and inspects two keys instead of eight. Because
+A lookup for `h2 = 0x15` reads one 8-byte word and inspects two keys instead of all six. Because
 the group contains an EMPTY byte, the key cannot be further along its probe sequence, so a miss
 also ends after one group.
+
+<!-- clip eight-tags-one-look -->
 
 ```python
 from __future__ import annotations
@@ -489,7 +497,6 @@ from __future__ import annotations
 LSB = 0x0101010101010101
 MSB = 0x8080808080808080
 EMPTY = 0x80
-DELETED = 0xFE
 
 
 def match_h2(ctrl: int, h2: int) -> list[int]:
@@ -503,7 +510,7 @@ def match_empty(ctrl: int) -> list[int]:
     return [i for i in range(8) if (ctrl >> (8 * i)) & 0xFF == EMPTY]
 
 
-ctrl = sum(b << (8 * i) for i, b in enumerate([0x15, EMPTY, 0x3A, 0x15, DELETED, 0x7F, EMPTY, 0x02]))
+ctrl = sum(b << (8 * i) for i, b in enumerate([0x15, EMPTY, 0x3A, 0x15, 0x51, 0x7F, EMPTY, 0x02]))
 print(match_h2(ctrl, 0x15))    # [0, 3]
 print(match_empty(ctrl))       # [1, 6]
 ```
@@ -560,7 +567,7 @@ change what a nearly-full table can do, not the default settings of production m
 
 **DNS resolution caching** — a local DNS resolver caches name→IP mappings in a hash table keyed by the domain name. Cache hit: O(1) hash lookup, no network round-trip (~0 ms). Cache miss: recursive resolution ~50–200 ms. The TTL field in DNS records determines how long an entry stays in the cache.
 
-**Rate limiting with sliding window counter** — a rate limiter tracks request counts per (user, time-bucket) pair using a hash map. Key = `user_id:minute_bucket`, value = request count. Each request increments the count and checks it against the limit. O(1) per request with constant memory per user.
+**Rate limiting with a fixed window counter** — a rate limiter tracks request counts per (user, time-bucket) pair using a hash map. Key = `user_id:minute_bucket`, value = request count. Each request increments the count and checks it against the limit. O(1) per request, and constant memory per user when old buckets expire. A sliding window counter also adds a weighted share of the previous minute's count.
 
 ---
 

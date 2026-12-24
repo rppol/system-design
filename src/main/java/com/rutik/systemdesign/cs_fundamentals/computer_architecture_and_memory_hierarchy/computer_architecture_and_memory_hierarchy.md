@@ -159,7 +159,7 @@ flowchart TD
     class HDD base
 ```
 
-Each hop down trades latency for capacity: registers answer in under a cycle, but a full miss cascading to DRAM costs ~300 cycles on a 3 GHz core, and a miss all the way to disk is roughly five orders of magnitude slower than an L1 hit.
+Each hop down trades latency for capacity: registers answer in under a cycle, but a full miss cascading to DRAM costs ~300 cycles on a 3 GHz core, a read from an NVMe SSD is five orders of magnitude slower than an L1 hit, and a read from a hard disk is seven.
 
 **The idea behind it.** "Every step down the ladder is not a little slower — it is a different unit of time entirely, and your intuition for 'a bit slower' is wrong by a factor of ten million."
 
@@ -237,6 +237,8 @@ Solution — pad to 64 bytes per counter:
    Now writes to counter_a never touch counter_b's cache line.
 ```
 
+<!-- clip two-counters-on-one-line -->
+
 ### Two-Socket NUMA Topology
 
 ```mermaid
@@ -254,8 +256,9 @@ flowchart LR
         c0(["Core 0"]) --> l1a["L1"]
         c1(["Core 1"]) --> l1b["L1"]
         l1a --> l2a["L2"]
-        l1b --> l2a
-        l2a --> l3a["L3 Cache"]
+        l1b --> l2c["L2"]
+        l2a --> l3a["L3 Cache<br/>shared"]
+        l2c --> l3a
         l3a --> mc0["Memory<br/>Controller"]
         mc0 --> dram0(["DRAM<br/>~100 ns"])
     end
@@ -265,8 +268,9 @@ flowchart LR
         c4(["Core 4"]) --> l1c["L1"]
         c5(["Core 5"]) --> l1d["L1"]
         l1c --> l2b["L2"]
-        l1d --> l2b
-        l2b --> l3b["L3 Cache"]
+        l1d --> l2d["L2"]
+        l2b --> l3b["L3 Cache<br/>shared"]
+        l2d --> l3b
         l3b --> mc1["Memory<br/>Controller"]
         mc1 --> dram1(["DRAM<br/>~100 ns"])
     end
@@ -274,7 +278,7 @@ flowchart LR
     S0 <-.->|"QPI/UPI<br/>200-300 ns"| S1
 
     class c0,c1,c4,c5 io
-    class l1a,l1b,l2a,l3a,l1c,l1d,l2b,l3b base
+    class l1a,l1b,l2a,l2c,l3a,l1c,l1d,l2b,l2d,l3b base
     class mc0,mc1 mathOp
     class dram0,dram1 frozen
 ```
@@ -339,6 +343,8 @@ if __name__ == "__main__":
     print(f"Slowdown ratio: {col_time / row_time:.1f}x")
 ```
 
+A Python list of lists holds pointers to integer objects, so this benchmark mixes the cache effect with interpreter work. The numbers below are for a plain `int64` array, such as the NumPy array in Pitfall 2.
+
 Row-major access: each successive read hits a value in the same 64-byte cache line — 8 consecutive `int64` values fit in one cache line, so every 8th access is a cache miss. Column-major: each successive read jumps 4096 columns × 8 bytes = 32 KB forward in memory, almost certainly a cache miss each time. On a modern laptop with a 12–24 MB L3 cache and a 4096×4096 int64 matrix (128 MB), column-major is typically 5–10× slower.
 
 **Stated plainly.** "You never pay for one byte — you pay for 64. Spatial locality is just the question of how many of those 64 bytes you actually use before the line is thrown away."
@@ -376,6 +382,8 @@ The two traversals execute the *identical* 16.7 million reads, in the identical 
 
   Modelled slowdown = 101.0 / 13.5     =  7.5x   <- matches the 5-10x measured
 ```
+
+<!-- clip one-fetch-brings-eight -->
 
 **Why 8, and why it is the ceiling.** The `1/8` sequential miss rate is not tunable — it falls straight out of `64 / 8`. Switch to `int32` and 16 elements ride per line, dropping the floor to a 0.0625 miss rate; switch to a 64-byte struct and you are back to one element per line, which is column-major performance with row-major code. That is the whole argument for struct-of-arrays over array-of-structs in Section 9: SoA shrinks the effective element size so more useful values fit in the line you are already paying for. The prefetcher then compounds the win, because a constant small stride is a pattern it can predict and a 32 KB jump is not.
 
@@ -429,6 +437,8 @@ if __name__ == "__main__":
 ```
 
 With sorted data the branch predictor sees a long run of "not taken" (values < 128) followed by a long run of "taken" (values >= 128). It learns the pattern, achieving near-zero mispredictions. With random data it mispredicts ~50% of branches. Each misprediction flushes the pipeline and wastes ~15 cycles. At 1 million branches, 500 K × 15 cycles at 3 GHz = 2.5 ms of pure penalty. In Python the GIL and interpreter overhead swamp this; in compiled C/C++ the difference can be 3–6×.
+
+<!-- clip wrong-guess-empties-the-belt -->
 
 ### Cache Line False Sharing (Python simulation)
 
@@ -529,6 +539,8 @@ stateDiagram-v2
 ```
 
 Every cache line moves between these four states on local or remote reads/writes; a core wanting to write a Shared line must broadcast an invalidation, forcing every peer copy to Invalid before the write can proceed. The Python walkthrough below implements the remote-triggered edges (`on_remote_read`, `on_remote_write`) and traces a full two-core scenario across the local-read/write edges.
+
+<!-- clip one-writes-all-other-copies-die -->
 
 ```python
 from __future__ import annotations
@@ -653,7 +665,7 @@ PostgreSQL and MySQL store rows contiguously on a heap page (row-oriented). An a
 
 ### Linux Kernel — Cache-Line Padding with `____cacheline_aligned_in_smp`
 
-The Linux kernel's `spinlock_t` and per-CPU variables are explicitly padded to 64 bytes using `____cacheline_aligned_in_smp`. Without this, hot lock structures shared between interrupt handlers and process context would cause cache-line ping-pong across cores. The `struct task_struct` (PCB) has cache-line-aligned sections for scheduler fields, separating read-mostly metadata from frequently-written scheduling state.
+A Linux `spinlock_t` has no padding of its own. The structure around a hot lock or counter puts it on its own line with `____cacheline_aligned_in_smp`: `_xmit_lock` in `struct netdev_queue` and `mm_count` in `struct mm_struct` are two examples. Without this, a write to the lock or the counter would take the line with the neighbouring fields away from the other cores. In `struct task_struct`, the load average `struct sched_avg` starts on its own cache line, so its frequent writes do not disturb the read-mostly scheduler fields above it.
 
 ### Java — `@Contended` in `LongAdder`
 
@@ -670,6 +682,8 @@ In 2012, a Stack Overflow answer by Mysticial became one of the most-viewed prog
 ### Hardware Prefetcher
 
 Modern CPUs include a **hardware prefetcher** that monitors access patterns and issues prefetch requests to L3/DRAM before the CPU explicitly requests the data. The prefetcher works best with sequential (strided) access patterns. It fails on pointer-chasing patterns (linked lists, tree traversals) where the next address is not known until the current load completes. This is why array-based data structures (arrays, vectors, flat hash maps) consistently outperform pointer-based structures (linked lists, trees with pointer children) even when asymptotic complexity is equal.
+
+<!-- clip next-address-is-inside-the-box -->
 
 ---
 
@@ -708,10 +722,12 @@ Modern CPUs include a **hardware prefetcher** that monitors access patterns and 
 
 | Access Pattern | L1 hit rate | Cache misses per 1M ops | Throughput |
 |---------------|-------------|------------------------|-----------|
-| Sequential (row-major) | ~99% | ~1,000 | ~10 GB/s effective |
-| Strided (stride = cache line) | ~99% | ~1,000 | ~10 GB/s effective |
+| Sequential (row-major), with the prefetcher | ~99% | ~10,000 | ~10 GB/s effective |
+| Strided (stride = cache line), with the prefetcher | ~99% | ~10,000 | ~1.3 GB/s effective (8 of each 64 bytes are used) |
 | Strided (stride = page = 4 KB) | ~60% | ~400,000 | ~500 MB/s effective |
 | Random (linked list traversal) | ~5% | ~950,000 | ~100–200 MB/s effective |
+
+The first two rows count on the hardware prefetcher, which brings each line before the read asks for it. Without it, the row-major walk misses on 12.5% of the reads (13.5 ns each, Section 6), and a stride of one cache line misses on every read.
 
 ### Decoding the Hit Rates — Average Memory Access Time (AMAT)
 
@@ -764,7 +780,7 @@ Real hardware has three cache levels, and the formula simply nests — each leve
   = 2% of ALL accesses. Local vs global miss rate is the classic exam trap.
 ```
 
-**Why the miss penalty dominates.** Because `miss_penalty` is roughly 100x `hit_time`, the surcharge term outruns the toll as soon as the miss rate clears about 1%. Chasing hit time is therefore almost never the lever — hardware already picked it — while miss rate is entirely under your control through data layout. Concretely: at a 0.99 hit rate the miss term contributes 1.00 of the 2.00 ns, already half the total; at 0.95 it contributes 5.00 of 6.00 ns, five-sixths. This is also why the two "~99%" rows in the table above have identical throughput despite very different-looking access patterns — once you are hitting, the pattern stops mattering.
+**Why the miss penalty dominates.** Because `miss_penalty` is roughly 100x `hit_time`, the surcharge term outruns the toll as soon as the miss rate clears about 1%. Chasing hit time is therefore almost never the lever — hardware already picked it — while miss rate is entirely under your control through data layout. Concretely: at a 0.99 hit rate the miss term contributes 1.00 of the 2.00 ns, already half the total; at 0.95 it contributes 5.00 of 6.00 ns, five-sixths. This is also why the two "~99%" rows in the table above cost the same time for each read: the prefetcher sees both patterns coming. The row with the cache-line stride still moves 64 bytes for each 8 that it uses, so it delivers an eighth of the useful data.
 
 ---
 
@@ -1048,12 +1064,12 @@ The BTB is a CPU cache that stores recent branch instruction addresses mapped to
 NumPy defaults to C-order (row-major) storage: elements of a row are contiguous in memory. Iterating row-by-row achieves sequential memory access (spatial locality). Column-by-column iteration jumps by `ncols * 8` bytes between accesses — almost certainly a cache miss for large arrays. For column-heavy workloads, use Fortran-order: `np.array(data, order='F')` or `np.asfortranarray(arr)`. For mixed-access patterns, explicit transposition `arr.T` returns a Fortran-order view with zero data copy. NumPy's vectorized operations (`.sum()`, `.mean()`) internally stride optimally and use SIMD regardless of order for simple reductions.
 
 **Q: What are the concrete latency numbers for each level of the memory hierarchy?**
-**Short:** Roughly registers under 1 ns, L1 ~1-4 ns, L2 ~10 ns, L3 ~40 ns, DRAM ~100 ns, NVMe SSD ~100 us, and HDD ~10 ms — each level about an order of magnitude apart.
-Registers: < 1 ns (0–1 cycle). L1 cache: 1–4 ns (4–12 cycles), 32–64 KB per core. L2 cache: ~10 ns (30–40 cycles), 256 KB–3 MB per core. L3 cache: ~40 ns (100–130 cycles), 4–128 MB shared on client parts and several hundred MB on server parts (AMD EPYC Turin reaches 384–512 MB, Intel Xeon 6 up to 504 MB). DRAM: ~100 ns (~300 cycles at 3 GHz). NVMe SSD: ~100 µs (100,000 ns). SATA SSD: ~500 µs. HDD: ~10 ms (10,000,000 ns). These numbers vary slightly by microarchitecture (Intel Lion Cove, AMD Zen 5, Apple M5) but the ratios are stable: L1 is ~100× faster than DRAM; DRAM is ~1000× faster than HDD.
+**Short:** Roughly registers under 1 ns, L1 ~1-4 ns, L2 ~10 ns, L3 ~40 ns, DRAM ~100 ns, NVMe SSD ~100 us, and HDD ~10 ms. The largest step is DRAM to SSD: 1,000 times.
+Registers: < 1 ns (0–1 cycle). L1 cache: 1–4 ns (4–12 cycles), 32–64 KB per core. L2 cache: ~10 ns (30–40 cycles), 256 KB–3 MB per core. L3 cache: ~40 ns (100–130 cycles), 4–128 MB shared on client parts and several hundred MB on server parts (AMD EPYC Turin reaches 384–512 MB, Intel Xeon 6 up to 504 MB). DRAM: ~100 ns (~300 cycles at 3 GHz). NVMe SSD: ~100 µs (100,000 ns). SATA SSD: ~500 µs. HDD: ~10 ms (10,000,000 ns). These numbers vary slightly by microarchitecture (Intel Lion Cove, AMD Zen 5, Apple M5) but the ratios are stable: L1 is ~100× faster than DRAM; DRAM is ~1,000× faster than an NVMe SSD and ~100,000× faster than an HDD.
 
 **Q: What is out-of-order execution, and how does it relate to the memory hierarchy?**
-**Short:** Out-of-order execution issues ready instructions regardless of program order, hiding a ~130-cycle L3-miss stall by keeping execution units busy on independent work.
-Out-of-order (OoO) execution: the CPU does not execute instructions in strict program order. Instead, a scheduler (reservation station) tracks which instructions have all their operands ready and issues them to execution units as soon as they are ready, regardless of program order. The reorder buffer (ROB) holds results until they can be committed in program order (ensuring precise exceptions). OoO execution hides memory latency: while an L3-miss load is pending (~130 cycles), the CPU finds other independent instructions to execute, keeping execution units busy. Without OoO, a single L3 miss would stall the pipeline for 130 cycles.
+**Short:** Out-of-order execution issues ready instructions regardless of program order, hiding a ~300-cycle L3-miss stall by keeping execution units busy on independent work.
+Out-of-order (OoO) execution: the CPU does not execute instructions in strict program order. Instead, a scheduler (reservation station) tracks which instructions have all their operands ready and issues them to execution units as soon as they are ready, regardless of program order. The reorder buffer (ROB) holds results until they can be committed in program order (ensuring precise exceptions). OoO execution hides memory latency: while an L3-miss load is pending (~300 cycles, the trip to DRAM), the CPU finds other independent instructions to execute, keeping execution units busy. Without OoO, a single L3 miss would stall the pipeline for the whole ~300 cycles.
 
 ---
 
@@ -1063,7 +1079,7 @@ Out-of-order (OoO) execution: the CPU does not execute instructions in strict pr
 
 **Align independently-written fields to cache-line boundaries.** Any variable written by one thread while other threads may read or write nearby variables should be aligned to a cache line — 64 bytes on x86-64, 128 bytes on Apple Silicon, so pad to 128 if the code must be portable. In Python/C: `ctypes.Structure` with explicit padding. In Java: `@Contended` (which already pads 128). In Rust: `#[repr(align(64))]`. In C: `alignas(64)`, or C++17 `std::hardware_destructive_interference_size`.
 
-**Prefer sequential memory access over random access.** Hash tables, linked lists, and trees have poor spatial locality. When performance is critical and the working set fits in cache, consider sorted arrays with binary search (excellent spatial locality, log n lookups) or flat hash maps (Robin Hood, open addressing) that avoid pointer chasing.
+**Prefer sequential memory access over random access.** Hash tables, linked lists, and trees have poor spatial locality. When performance is critical and the working set fits in cache, consider sorted arrays with binary search (log n lookups; the first jumps go far, only the last few stay inside one cache line) or flat hash maps (Robin Hood, open addressing) that avoid pointer chasing.
 
 **Minimize working-set size.** A smaller working set fits in a faster cache level. Compress data structures (use `int32` instead of `int64` where range permits; use bitfields). Process data in cache-sized chunks (cache-oblivious algorithms, tiling/blocking for matrix operations).
 
@@ -1073,7 +1089,7 @@ Out-of-order (OoO) execution: the CPU does not execute instructions in strict pr
 
 **Avoid branch-heavy inner loops on unpredictable data.** Restructure loops to use branchless equivalents where possible. Example: instead of `if x > 0: total += x`, use `total += x * (x > 0)` (branchless; the condition evaluates to 0 or 1). Or sort the data first if multiple passes will be made. Profile with `perf stat -e branch-misses` to quantify misprediction cost before restructuring.
 
-**Profile before optimizing.** Use `perf stat`, `perf record`/`perf report`, Intel VTune, or `cachegrind` to identify actual hotspots. A 10× cache miss reduction on a function that accounts for 1% of runtime yields a 0.1% total speedup — not worth the code complexity.
+**Profile before optimizing.** Use `perf stat`, `perf record`/`perf report`, Intel VTune, or `cachegrind` to identify actual hotspots. A 10× cache miss reduction on a function that accounts for 1% of runtime yields at most a 0.9% total speedup — not worth the code complexity.
 
 **Understand your CPU's cache topology before micro-optimizing.** L1/L2 sizes, associativity, and replacement policy vary by CPU. `lstopo`, `lscpu`, or `cpuid` reveal these. What fits in L2 on one machine may spill to L3 on another.
 
@@ -1212,7 +1228,9 @@ if __name__ == "__main__":
 
 #### BROKEN → FIX: Route Counter Service
 
-**BROKEN** — route hit counters in a shared list, packed together:
+Each thread has its own counter for each route, so no two threads write the same number and no count is lost.
+
+**BROKEN** — the counters of all threads are packed together:
 
 ```python
 from __future__ import annotations
@@ -1220,15 +1238,16 @@ from __future__ import annotations
 import threading
 
 class RouteCounter:
-    def __init__(self, num_routes: int) -> None:
-        self._counts = [0] * num_routes  # all counts packed in adjacent memory
+    def __init__(self, num_threads: int, num_routes: int) -> None:
+        # the slots of all threads for one route lie next to each other
+        self._counts = [[0] * num_threads for _ in range(num_routes)]
 
-    def increment(self, route_id: int) -> None:
-        self._counts[route_id] += 1  # concurrent writes from different threads
-                                      # share cache lines → false sharing
+    def increment(self, thread_id: int, route_id: int) -> None:
+        self._counts[route_id][thread_id] += 1  # writes from different threads
+                                                # share cache lines → false sharing
 
     def get(self, route_id: int) -> int:
-        return self._counts[route_id]
+        return sum(self._counts[route_id])
 ```
 
 **FIX** — pad each counter to its own cache line using ctypes:
@@ -1248,14 +1267,14 @@ class _PaddedInt(ctypes.Structure):
     ]
 
 class RouteCounter:
-    def __init__(self, num_routes: int) -> None:
-        self._counts = (_PaddedInt * num_routes)()
+    def __init__(self, num_threads: int, num_routes: int) -> None:
+        self._counts = ((_PaddedInt * num_threads) * num_routes)()
 
-    def increment(self, route_id: int) -> None:
-        self._counts[route_id].count += 1  # writes to isolated cache lines
+    def increment(self, thread_id: int, route_id: int) -> None:
+        self._counts[route_id][thread_id].count += 1  # writes to isolated cache lines
 
     def get(self, route_id: int) -> int:
-        return self._counts[route_id].count
+        return sum(slot.count for slot in self._counts[route_id])
 ```
 
 #### Metrics
@@ -1281,7 +1300,7 @@ Representative figures for an 8-core Intel server CPU; the Java row is the shape
 
 3. **Can you apply the same false-sharing principle to a lock-based counter implementation? Where does the cache-line effect appear in the lock itself?**
 
-   Yes. A `threading.Lock()` (which wraps a `pthread_mutex_t`) is a small struct that itself occupies a few bytes. If two locks protecting different data items sit in the same cache line, locking/unlocking one lock invalidates the cache line holding the other lock — even though they protect unrelated state. This is false sharing on the lock objects themselves. Fix: allocate lock objects with 64-byte alignment. In Java, `ReentrantLock` instances can also false-share; the `@Contended` annotation on AQS internals in JDK 9+ addresses this. The `AbstractQueuedSynchronizer` state field is explicitly isolated. See `../../java/concurrency/` for the full treatment of `@Contended` and AQS layout.
+   Yes. A lock is a small struct: `pthread_mutex_t` has 40 bytes on x86-64 Linux and 48 on arm64, and the `PyMutex` inside a `threading.Lock()` has one byte (CPython 3.13 and later). If two locks protecting different data items sit in the same cache line, locking/unlocking one lock invalidates the cache line holding the other lock — even though they protect unrelated state. This is false sharing on the lock objects themselves. Fix: allocate lock objects with 64-byte alignment. In Java, two `ReentrantLock` instances can also false-share: the `state` field of `AbstractQueuedSynchronizer` carries no `@Contended` annotation, so hot locks need padding around them in your own class. See `../../java/concurrency/` for the full treatment of `@Contended` and AQS layout.
 
 ---
 

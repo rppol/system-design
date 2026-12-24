@@ -1,0 +1,147 @@
+# How can a copy of 6 letters come from only 2 letters?
+writer cs_fundamentals-09
+page cs_fundamentals/information_theory_and_compression/information_theory_and_compression.md
+stage 36 34.8 10
+example 0 1 2 3 4 5 8 the counts while the picture runs
+it text 18,1.6 "the text: 8 letters"
+I cells 18,4.6 grey "a b a b a b a b" side=36 tall=34
+L mark I[0] blue hidden "2 back"
+Q mark I[2] orange hidden "now"
+x1 value 4,4.6 blue hidden "a"
+x2 value 8,4.6 blue hidden "b"
+n3 value 22,13.4 gold hidden "back 2, copy 6"
+ct text 35.3,16.8 right "notes: 0"
+O cells 18,24.4 grey "_ _ _ _ _ _ _ _" side=36 tall=34
+A mark O[0] blue hidden "reads"
+B mark O[2] orange hidden "writes"
+y1 value 4,13.4 blue hidden "a"
+y2 value 9,13.4 blue hidden "b"
+z0 value 4,24.4 gold hidden "a"
+z1 value 8,24.4 gold hidden "b"
+z2 value 12,24.4 gold hidden "a"
+z3 value 16,24.4 gold hidden "b"
+z4 value 20,24.4 gold hidden "a"
+z5 value 24,24.4 gold hidden "b"
+lg text 1.1,32.8 left ""
+
+> The first a and the first b are new. The packer notes each one as a letter.
+quote literal `'a'`, literal `'b'`
+quote pointing back at the longest match already seen
+show x1
+then move x1 4,13.4
+paint I[0] blue
+set ct "notes: 1"
+then show x2
+then move x2 9,13.4
+paint I[1] blue
+set ct "notes: 2"
+set lg "blue: a letter of its own"
+expect 2 x1+x2 blue
+
+> From here on, each letter equals the one 2 places back, up to the end.
+quote copy 6 characters starting 2 positions back
+show L+Q
+then paint I[2] gold
+set lg "blue: a letter of its own, gold: the same as 2 back"
+then move L I[1]
+move Q I[3]
+then paint I[3] gold
+then move L I[2]
+move Q I[4]
+then paint I[4] gold
+then move L I[3]
+move Q I[5]
+then paint I[5] gold
+then move L I[4]
+move Q I[6]
+then paint I[6] gold
+then move L I[5]
+move Q I[7]
+then paint I[7] gold
+expect 6 I gold
+
+> So one note is enough for all 6: go back 2, copy 6. That makes 3 notes.
+quote `(offset=2, length=6)`
+quote compresses to three tokens
+hide L+Q
+show n3 from I[4]
+then set ct "notes: 3, for 8 letters"
+expect 1 n3 gold
+
+> Now unpack. The first two notes are letters: write a, write b.
+quote literal `'a'`, literal `'b'`
+dim I+it
+show y1
+then move y1 O[0]
+then hide y1
+set O[0] "a"
+paint O[0] blue
+show y2
+then move y2 O[1]
+then hide y2
+set O[1] "b"
+paint O[1] blue
+expect 2 O blue
+
+> Back 2: read a, write a. Read b, write b. No more letters were there at first.
+quote copy 6 characters starting 2 positions back
+show A+B
+set lg "blue: a letter of its own, gold: a copy"
+then show z0
+then move z0 8,20.4
+then move z0 O[2]
+then hide z0
+set O[2] "a"
+paint O[2] gold
+then move A O[1]
+move B O[3]
+then show z1
+then move z1 12,20.4
+then move z1 O[3]
+then hide z1
+set O[3] "b"
+paint O[3] gold
+expect 2 O gold
+
+> The copy goes on. Now it reads letters that it wrote itself a moment ago.
+quote correctly re-reads the alternating pattern past the point where it was written
+then move A O[2]
+move B O[4]
+then show z2
+then move z2 16,20.4
+then move z2 O[4]
+then hide z2
+set O[4] "a"
+paint O[4] gold
+then move A O[3]
+move B O[5]
+then show z3
+then move z3 20,20.4
+then move z3 O[5]
+then hide z3
+set O[5] "b"
+paint O[5] gold
+then move A O[4]
+move B O[6]
+then show z4
+then move z4 24,20.4
+then move z4 O[6]
+then hide z4
+set O[6] "a"
+paint O[6] gold
+then move A O[5]
+move B O[7]
+then show z5
+then move z5 28,20.4
+then move z5 O[7]
+then hide z5
+set O[7] "b"
+paint O[7] gold
+expect 6 O gold
+
+> All 8 letters are back, from 3 notes: 2 letters and one copy note.
+quote Both were decoded back to the exact original string
+hide A+B
+show I+it
+set lg "the note may copy more letters than there are behind it"
+expect 6 O gold

@@ -1,0 +1,217 @@
+# Why can an interpreter be faster when each command has its own jump?
+writer cs_fundamentals-09
+page cs_fundamentals/how_code_runs_compilers_and_interpreters/wasm_and_portable_bytecode.md
+stage 36 38.8 10
+example 1 2 4 5 6 the counts of guesses while the picture runs
+example 3 commands in the loop of this drawing
+example 48 97 how many were right after 51 and after 100 of the 149 guesses
+example 0 146 149 150 the result of a run in Python: 50 laps of 3 commands, one note for each jump
+J cells 18,4.8 grey "_" side=90 tall=32
+jt text 18,2 "one jump for all"
+L cells 6,15 grey "LOAD" side=80 tall=34
+A cells 18,15 grey "ADD" side=80 tall=34
+S cells 30,15 grey "STORE" side=80 tall=34
+j1 cells 6,24.2 grey hidden "?" side=80 tall=32 below "after LOAD"
+j2 cells 18,24.2 grey hidden "?" side=80 tall=32 below "after ADD"
+j3 cells 30,24.2 grey hidden "?" side=80 tall=32 below "after STORE"
+r dot 3.5,12.2 orange
+g1 dot 20.5,7.6 purple hidden
+g2 dot 20.5,7.6 purple hidden
+g3 dot 20.5,7.6 purple hidden
+nA value 18,15 grey hidden "ADD"
+nS value 30,15 grey hidden "STORE"
+nL value 6,15 grey hidden "LOAD"
+h1 dot 8.5,21.4 purple hidden
+h2 dot 20.5,21.4 purple hidden
+h3 dot 32.5,21.4 purple hidden
+wt text 14.4,7.6 right hidden "wait: work lost"
+w1 text 5,21 left hidden "wait"
+t1 text 1.1,30.4 left "one jump"
+t2 text 1.1,33.4 left hidden "own jumps"
+P cells 16.5,30.4 grey "_ _ _ _ _ _" side=22 tall=18
+Q cells 16.5,33.4 grey hidden "_ _ _ _ _ _" side=22 tall=18
+B bar 17.5,30.4 red hidden w=140 0 "" "0 of 149 right"
+D bar 17.5,33.4 green hidden w=140 0 "" "0 of 149 right"
+c1 text 25.4,30.4 left ""
+c2 text 25.4,33.4 left ""
+lg text 1.1,37 left "orange: the program"
+
+> A loop of three commands. After each one, a shared jump leads to the next.
+quote A `switch` loop has a single indirect branch shared by every opcode
+move r 15.5,7.6
+then move r 15.5,12.2
+then move r 15.5,7.6
+then move r 27.5,12.2
+then move r 15.5,7.6
+then move r 3.5,12.2
+then show nL
+then move nL J
+then hide nL
+set J[0] "LOAD"
+set jt "one jump for all, it went last to"
+expect 1 r orange
+
+> The core guesses that the jump goes where it went last time. A miss costs time.
+quote a branch predictor that keeps one target per jump
+quote On a wrong guess the core throws away the work it began on that path and waits for the right one.
+move r 15.5,7.6
+then show g1
+set lg "orange: the program, purple: a guess"
+then move g1 8.5,12.2
+move nL 6,15
+then paint g1 red
+show wt
+paint P[0] red
+set c1 "0 of 1 right"
+set lg "orange: the program, red: a wrong guess"
+then
+then
+then hide wt
+move r 15.5,12.2
+expect 1 g1 red
+
+> The jump notes ADD and guesses ADD, but STORE comes. Each next guess fails too.
+quote sees one site with N targets and mispredicts constantly
+hide g1
+show nA
+then move nA J
+then hide nA
+set J[0] "ADD"
+move r 15.5,7.6
+then show g2
+set lg "orange: the program, purple: a guess, red: a wrong one"
+then move g2 20.5,12.2
+then paint g2 red
+show wt
+paint P[1] red
+set c1 "0 of 2 right"
+then
+then
+then hide wt
+move r 27.5,12.2
+then hide g2
+show nS
+then move nS J
+then hide nS
+set J[0] "STORE"
+move r 15.5,7.6
+then show g3
+then move g3 32.5,12.2
+then paint g3 red
+show wt
+paint P[2] red
+set c1 "0 of 3 right"
+set lg "orange: the program, red: a wrong guess"
+then
+then
+then hide wt
+move r 3.5,12.2
+then show nL
+then move nL J
+then hide nL
+set J[0] "LOAD"
+expect 3 P red
+
+> Now each command ends with its own jump, and each jump keeps its own note.
+quote gives each opcode *its own* indirect jump
+hide g3
+move nA 18,15
+move nS 30,15
+move nL 6,15
+dim J+jt
+set lg "orange: the program, red: a wrong guess"
+then show j1+j2+j3
+show t2+Q
+move r 3.5,18
+expect 3 j1+j2+j3 grey "?"
+
+> First lap: no note yet, so the core waits. But each jump notes what came.
+quote the predictor gets one site per opcode and can learn the common successor pairs
+move r 3.5,21.4
+then show w1
+paint Q[0] red
+set c2 "0 of 1 right"
+set lg "orange: the program, red: a wrong guess or none"
+then
+then hide w1
+move r 15.5,18
+then show nA
+move w1 17,21
+then move nA j1
+then hide nA
+set j1[0] "ADD"
+move r 15.5,21.4
+then show w1
+paint Q[1] red
+set c2 "0 of 2 right"
+then
+then hide w1
+move r 27.5,18
+then show nS
+move w1 29,21
+then move nS j2
+then hide nS
+set j2[0] "STORE"
+move r 27.5,21.4
+then show w1
+paint Q[2] red
+set c2 "0 of 3 right"
+then
+then hide w1
+move r 3.5,18
+then show nL
+then move nL j3
+then hide nL
+set j3[0] "LOAD"
+expect 3 Q red
+
+> Second lap: after LOAD comes ADD again. Now all three guesses are right.
+quote can learn the common successor pairs
+move r 3.5,21.4
+then show h1
+set lg "orange: program, purple: guess, red: wrong or none"
+then move h1 20.5,18
+then move r 15.5,18
+then paint h1 green
+set lg "orange: program, purple: guess, green: right, red: miss"
+paint Q[3] green
+set c2 "1 of 4 right"
+then hide h1
+move r 15.5,21.4
+show h2
+then move h2 32.5,18
+then move r 27.5,18
+then paint h2 green
+paint Q[4] green
+set c2 "2 of 5 right"
+then hide h2
+move r 27.5,21.4
+show h3
+then move h3 8.5,18
+then move r 3.5,18
+then paint h3 green
+paint Q[5] green
+set c2 "3 of 6 right"
+set lg "orange: the program, green: right, red: wrong or none"
+expect 3 Q green
+
+> After 50 laps: the one jump was never right, the own jumps missed 3 times.
+quote learn the common successor pairs
+math 50 * 3 - 1 = 149
+math 149 - 3 = 146
+hide P+Q+h3+c1+c2
+then show B+D
+set lg "green: right, on a core with one note for each jump"
+move r 3.5,21.4
+then move r 15.5,18
+fill D 48/149
+set D "48 of 149 right"
+then move r 15.5,21.4
+then move r 27.5,18
+fill D 97/149
+set D "97 of 149 right"
+then move r 27.5,21.4
+then move r 3.5,18
+fill D 146/149
+set D "146 of 149 right"
+expect 1 D green

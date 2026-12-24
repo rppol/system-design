@@ -1,0 +1,151 @@
+# How does the JVM make a loop faster while the loop runs?
+writer cs_fundamentals-09
+page cs_fundamentals/how_code_runs_compilers_and_interpreters/how_code_runs_compilers_and_interpreters.md
+stage 36 40.9 10
+example 20 4 1 ns for one turn in this drawing (a loop in JDK 17 measured near 20, 3 and 2)
+example 20,000 40,000 60,000 80,000 100,000 400,000 700,000 1,000,000 the turn that the mark shows
+math 60000 * 20 = 1200000
+math 40000 * 4 = 160000
+math 900000 * 1 = 900000
+math 1200000 + 160000 + 900000 = 2260000
+math 60000 / 1000000 = 0.06
+example 53 7 40 the shares of 1200000, 160000 and 900000 in 2260000, rounded
+example 5 one of 20 boxes is 5%
+example 0 6 the start of a count, and the share of the first 60,000 turns
+T bar 17,1.7 orange w=110 0 "turns counted" "0 of 60,000"
+A cells 15.6,6.3 orange "load add next jump" side=42 tall=28
+B cells 15.6,15.3 purple hidden "_ _" side=88 tall=28
+D cells 15.6,24.3 green hidden "_" side=180 tall=28
+R book 28.8,6.3 orange h=30 beside "reader"
+E gear 28.8,15.3 grey h=30 beside "C1"
+F gear 28.8,24.3 grey h=30 beside "C2"
+ta text 0.7,6.3 left "20 ns"
+tb text 0.7,15.3 left hidden "4 ns"
+td text 0.7,24.3 left hidden "1 ns"
+m mark A[0] orange "turn 1"
+n mark A[0] purple hidden "turn 60,000"
+o mark B[0] green hidden "turn 100,000"
+N value 28.8,20 purple hidden "types"
+wt text 0.7,31 left "turns"
+wz text 0.7,34 left "time"
+P cells 20.6,31 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=11 tall=17
+Q cells 20.6,34 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=11 tall=17
+lg text 18,37 "orange: reader"
+l2 text 18,39.4 "one box: 5% of all turns, or of all the time"
+
+> A loop of 1,000,000 turns. The interpreter reads its instructions one by one.
+quote The interpreter. Walks bytecode one op at a time, counting as it goes
+move m A[1]
+then move m A[2]
+then move m A[3]
+then move m A[0]
+set m "turn 20,000"
+fill T 1/3
+set T "20,000 of 60,000"
+paint Q[0..3] orange
+expect 4 Q orange
+
+> At 60,000 turns the loop is hot: a quick compiler, C1, writes faster code.
+quote the interpreter tracks loop back-edge counts directly
+quote once a loop is hot enough (60,000 turns for C1, then 40,000 more for C2)
+move m A[1]
+then move m A[2]
+then move m A[3]
+then move m A[0]
+set m "turn 40,000"
+fill T 2/3
+set T "40,000 of 60,000"
+paint Q[4..7] orange
+then move m A[1]
+then move m A[2]
+then move m A[3]
+then move m A[0]
+set m "turn 60,000"
+fill T 1
+set T "60,000 of 60,000"
+paint Q[8..10] orange
+paint P[0] orange
+then send R E "hot" orange
+then paint E purple
+show B
+then set B[0] "load+add"
+then set B[1] "next+jump"
+set lg "orange: reader, purple: C1 code"
+expect 11 Q orange
+
+> The loop does not start again. It goes on in the new code at the same turn.
+quote swaps the currently executing interpreted frame for an equivalent compiled frame in the middle of execution
+hide m
+show n
+then move n B[0]
+dim A+R
+show tb
+expect 2 B purple
+
+> C1 code is 5 times faster here. It also notes which types the loop sees.
+quote produces a first native version, optionally instrumented to gather type feedback
+paint T purple
+fill T 0
+set T "0 of 40,000"
+then move n B[1]
+then move n B[0]
+set n "turn 80,000"
+fill T 1/2
+set T "20,000 of 40,000"
+show N from B[1]
+then move n B[1]
+then move n B[0]
+set n "turn 100,000"
+fill T 1
+set T "40,000 of 40,000"
+paint P[1] purple
+paint Q[11] purple
+expect 1 N purple
+
+> 40,000 turns later C2, a slow compiler, takes the notes and writes better code.
+quote compiler recompiles the method using that collected profile
+quote once a loop is hot enough (60,000 turns for C1, then 40,000 more for C2)
+move N F
+then hide N
+paint F green
+show D
+then set D[0] "whole-turn"
+set lg "orange: reader, purple: C1 code, green: C2 code"
+then hide n
+show o
+then move o D[0]
+dim B+E
+show td
+expect 1 D green
+
+> The rest flies. The first 6% of the turns took half of the time.
+quote the slow 0.5% sits at the FRONT
+hide T
+move o 20,24.3
+then move o 11,24.3
+set o "turn 400,000"
+paint P[2..7] green
+paint Q[12..14] green
+then move o 20,24.3
+then move o 11,24.3
+set o "turn 700,000"
+paint P[8..13] green
+paint Q[15..17] green
+then move o 20,24.3
+then move o 15.6,24.3
+set o "turn 1,000,000"
+paint P[14..19] green
+paint Q[18..19] green
+expect 18 P green
+expect 8 Q green
+
+> The program ends, and its fast code is gone. The next start is slow again.
+quote lost again on exit
+hide o+B+D+tb+td
+then paint E+F grey
+show E+F
+show A+R
+then show m
+set m "turn 1"
+set l2 "run 1: the reader did 6% of the turns in 53% of the time"
+expect 11 Q orange

@@ -208,6 +208,8 @@ When a new value arrives:
 
 The heap root always answers "what is the k-th largest?" in O(1). Each insertion is O(log k).
 
+<!-- clip the-weakest-of-the-best-waits-at-the-root -->
+
 ```mermaid
 flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -276,10 +278,12 @@ Rebalancing rule:
   if len(upper) > len(lower):      move min(upper) to lower
 ```
 
+<!-- clip two-halves-meet-at-the-middle -->
+
 **Insertion algorithm:**
 1. Add to lower half (max-heap) by default.
 2. If new value > min(upper), move it to upper instead (maintain partition invariant).
-3. Rebalance if sizes differ by more than 1.
+3. Rebalance: move one root across if the lower half has 2 more, or if the upper half has more.
 
 Each insertion is O(log n) — one or two heap operations.
 
@@ -309,7 +313,7 @@ flowchart LR
     class C,D,E,F,G mathOp
 ```
 
-Every insertion follows the same three-step shape: push to lower by default, migrate across the partition if the invariant breaks, then rebalance if the halves drift apart by more than one element — each branch costs at most O(log n), matching the insertion algorithm above.
+Every insertion follows the same three-step shape: push to lower by default, migrate across the partition if the invariant breaks, then rebalance if the lower half is 2 ahead or the upper half is ahead at all — each branch costs at most O(log n), matching the insertion algorithm above.
 
 ---
 

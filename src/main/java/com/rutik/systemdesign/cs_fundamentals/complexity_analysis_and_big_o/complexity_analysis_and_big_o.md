@@ -110,7 +110,7 @@ xychart-beta
 | O(n log n) | Linearithmic | ~2.1× | Merge sort, quicksort (avg), heap sort |
 | O(n²) | Quadratic | 4× | Bubble/insertion/selection sort, naive substring match |
 | O(n³) | Cubic | 8× | Naive matrix multiplication |
-| O(2^n) | Exponential | 2ⁿ | Recursive Fibonacci (naive), power set enumeration |
+| O(2^n) | Exponential | 2ⁿ | Towers of Hanoi, power set enumeration |
 | O(n!) | Factorial | (2n)!/n! — astronomical | Brute-force TSP, permutation generation |
 
 **Stated plainly.** *"The class name is not a speed — it is a rule for what happens to your cost when the input doubles."* That is the only column that carries engineering information. `O(n²)` does not mean "slow"; it means "every time your data doubles, your bill goes up 4×", which is what turns a fine prototype into a 3 a.m. incident when the customer grows.
@@ -177,7 +177,7 @@ Now the payoff — grow the input a thousandfold and count again:
   n went up 125,000x         ->  the work went up from 3 steps to 20.
 ```
 
-That is why §7's claim about Redis holds: a leaderboard of 10 million users costs ~23 skip-list steps, and a leaderboard of 20 million costs ~24. **Doubling the data adds one step.** Also note the base almost never matters — `log₂ n` and `log₁₀ n` differ by the constant factor `log₂ 10 ≈ 3.32`, and constants are dropped, which is why nobody writes the base inside a Big-O.
+That is why §7's claim about Redis holds: in a leaderboard of 10 million users a search costs ~23 comparisons, and in one of 20 million ~24. **Doubling the data adds one comparison.** Also note the base almost never matters — `log₂ n` and `log₁₀ n` differ by the constant factor `log₂ 10 ≈ 3.32`, and constants are dropped, which is why nobody writes the base inside a Big-O.
 
 ### 4.2 Amortized Analysis Methods
 
@@ -231,6 +231,8 @@ Every row costs 1 except four spikes, and the spikes get rarer at exactly the ra
 ```
 
 Grow-by-one gives `n(n-1)/2` copies — for n = 1,000 that is 499,500 copies instead of 1,023. This is not a theoretical distinction: it is why every real dynamic array (Python `list`, Java `ArrayList`, C++ `vector`, Go slices) multiplies its capacity by a factor rather than adding a fixed amount.
+
+<!-- clip full-array-doubles -->
 
 **Why "amortized" is not "average".** Average-case is a statement about *input distribution* — it can be defeated by an unlucky or adversarial input. Amortized is a statement about *the sequence of operations* and holds for every possible input, adversarial included: no attacker can make n appends cost more than 3n, because the resize schedule is determined by the structure, not the data. What amortized still does **not** promise is any single operation's latency — the append that triggers a copy of a 1-million-element array really does take O(n), which is the tail-latency trap in Pitfall 1 and Q2.
 
@@ -374,6 +376,8 @@ Examples:
 ```
 
 Nothing about the *algorithm* changed between those two runs — only the input did. That is what the case axis is measuring, and why "quicksort is O(n log n)" is an incomplete sentence.
+
+<!-- clip sorted-input-gives-the-worst-cut -->
 
 **Why the distinction is not academic.** Sorted input is not an exotic adversarial construction — it is the single most likely shape of real production data (records that came out of a database with an ORDER BY, timestamps, already-deduplicated IDs). The naive-pivot worst case triggers on exactly the input you are most likely to receive, which is why the fixes in Q4 (randomized pivot, median-of-three, introsort) exist at all. State the case, every time.
 
@@ -536,7 +540,7 @@ def factorial_iter(n: int) -> int:
 | Call-stack space | One frame per live recursive call. Invisible in the code, real in the RAM |
 | `O(h)` | Stack cost of a recursion `h` frames deep — `h`, not the node count `n` |
 
-**Walk one example — the invisible memory.** `factorial(5)` above allocates nothing, yet peaks at 5 live stack frames:
+**Walk one example — the invisible memory.** `factorial(5)` above allocates nothing, yet peaks at 6 live stack frames:
 
 ```
   call                     frames live      note
@@ -553,6 +557,8 @@ def factorial_iter(n: int) -> int:
 
   factorial_iter(5): one `result` variable, reused  ->  O(1) space
 ```
+
+<!-- clip open-calls-fill-the-stack -->
 
 Both functions are `O(n)` time. They differ by a factor of n in space, and the difference is entirely in machinery the source code never mentions. This is the trap in Pitfall 3 and Q7 — a recursive DFS claiming "O(1) space" is wrong twice over: `O(n)` for the visited set plus `O(h)` for the stack.
 
@@ -571,7 +577,7 @@ Both functions are `O(n)` time. They differ by a factor of n in space, and the d
 
 **HashMap O(1) vs TreeMap O(log n)** — Python `dict` and Java `HashMap` give O(1) average lookup; Java `TreeMap` (red-black tree) gives O(log n) but supports ordered iteration and range queries. Use a hash map when you only need point lookups; use a balanced BST (TreeMap/`SortedDict`) when you need `floor(x)`, `ceiling(x)`, or iteration in sorted order.
 
-**Redis sorted sets** — implemented as a **skip list + hash map**. The skip list gives O(log n) insert/delete/rank operations. When you use `ZADD` / `ZRANK` / `ZRANGE` on a leaderboard of 10 million users, Redis's O(log n) cost is ~23 operations — fast regardless of scale.
+**Redis sorted sets** — a large set has an **ordered index + hash index**: a B+ tree since Redis 8.12, a skip list up to 8.10. The ordered index gives O(log n) insert/delete/rank operations. When you use `ZADD` / `ZRANK` / `ZRANGE` on a leaderboard of 10 million users, Redis's O(log n) cost is ~23 operations — fast regardless of scale.
 
 **Merge sort for external sort** — when sorting a file larger than RAM, merge sort's O(n log n) with a sequential access pattern is ideal: it divides the file into sorted runs (using available RAM), then k-way merges them with O(n log k) total I/O, which is far more cache/disk-friendly than quicksort's random pivoting.
 
@@ -682,7 +688,7 @@ def dfs(node, visited):
 
 ### Pitfall 4: Forgetting That Hash Table Has O(n) Worst Case
 
-In adversarial inputs (hash collision attacks), a naive hash function can cause all keys to land in the same bucket → O(n) per lookup. Python and Java randomise hash seeds per process to mitigate this. In interviews, note that O(1) average assumes a good hash function and bounded load factor.
+In adversarial inputs (hash collision attacks), a naive hash function can cause all keys to land in the same bucket → O(n) per lookup. Python randomises the hash seed of `str` and `bytes` per process to mitigate this. Java's `String.hashCode()` is fixed by its specification, so `HashMap` instead turns a crowded bucket into a red-black tree, which caps the lookup at O(log n) for keys that can be ordered. In interviews, note that O(1) average assumes a good hash function and bounded load factor.
 
 ---
 
@@ -712,6 +718,8 @@ O(1) amortized, O(n) worst case. A single append may trigger a resize that copie
 **Q3: What is the time complexity of building a heap from an unsorted array?**
 **Short:** Heapify is O(n), not O(n log n), because most nodes sit near the leaves and only need a short sift-down.
 O(n), not O(n log n). The naive explanation "insert n elements, each O(log n)" gives O(n log n), but `heapify` (sift-down from the middle) is O(n). The key insight: most nodes are near the leaves and sift-down distance is small; only about n/4 nodes are height-1, n/8 are height-2, etc. Summing sift-down work over all heights gives ∑_{h≥0} h · n/2^(h+1) = n, since ∑_{h≥0} h/2^h = 2.
+
+<!-- clip half-the-tree-costs-nothing -->
 
 **Q4: Quicksort is O(n log n) average and O(n²) worst case. When does the worst case occur?**
 **Short:** The O(n^2) worst case hits when the pivot is always the min or max, which happens on sorted input with a naive first-element pivot.
@@ -766,8 +774,8 @@ No — merge sort is stable and O(n log n) worst case, but requires O(n) auxilia
 BST: O(log n) lookup, O(log n) insert, always ordered. Hash table: O(1) average lookup and insert, no ordering. Prefer BST (TreeMap, `SortedDict`) when you need: range queries (all keys between A and B), floor/ceiling (nearest key ≤ / ≥ x), sorted iteration, or deterministic O(log n) without hash collision risk. Prefer hash table for pure point-lookups where order does not matter.
 
 **Q17: A function calls itself twice with input n-1. What is its time complexity?**
-**Short:** The recurrence T(n) = 2T(n-1) + O(1) gives O(2^n), as in naive recursive Fibonacci, which memoization fixes to O(n).
-The recurrence is T(n) = 2T(n-1) + O(1). This is O(2^n). The call tree has 2^n leaf nodes. Classic example: naive recursive Fibonacci. Fix: memoise (O(n) time and space) or use bottom-up DP (O(n) time, O(1) space with rolling variables).
+**Short:** The recurrence T(n) = 2T(n-1) + O(1) gives O(2^n), as in the Towers of Hanoi: each step down doubles the number of calls.
+The recurrence is T(n) = 2T(n-1) + O(1). This is O(2^n): each level of the call tree has twice as many calls as the one above it. Classic example: the Towers of Hanoi, with 2^n - 1 moves. When both calls get the same input and only return a value, one call and a saved result make it O(n). Naive recursive Fibonacci is close but not the same: it calls n-1 and n-2, so it grows with about 1.618^n, and O(2^n) is only an upper bound for it. Memoisation takes Fibonacci to O(n) time and space, and bottom-up DP needs O(1) space.
 
 **Q18: What is the time complexity of matrix multiplication, and is there a better algorithm?**
 **Short:** Naive multiplication is O(n^3), Strassen's algorithm improves it to O(n^2.807), and the best known theoretical bound is around O(n^2.371).
@@ -800,7 +808,7 @@ The Ω(n log n) lower bound applies to *comparison-based* sorting — any algori
 ```mermaid
 sequenceDiagram
     participant GS as Game Service
-    participant LB as Leaderboard Store<br/>(Redis ZSET: skip list + hash map)
+    participant LB as Leaderboard Store<br/>(Redis ZSET: ordered index + hash index)
 
     GS->>LB: updateScore(player, score)
     Note over GS,LB: O(log n) per op
@@ -814,7 +822,7 @@ sequenceDiagram
     Note over GS,LB: O(log n)
 ```
 
-*All three Game Service operations route to the Redis-backed skip list, so update/top-K/rank all stay logarithmic — contrast with the BROKEN block below, which sorts on every request instead.*
+*All three Game Service operations route to the ordered index of the Redis sorted set, so update/top-K/rank all stay logarithmic — contrast with the BROKEN block below, which sorts on every request instead.*
 
 **Option A: Sorted array**
 - Update: O(n) (find position + shift). At 10,000/s with n = 100,000 → 10⁹ ops/s — infeasible.
@@ -825,7 +833,7 @@ sequenceDiagram
 - Update: O(log k) if the new score enters the top-K. But getting rank for arbitrary players is O(n).
 - Suitable only if you only need top-K, not arbitrary rank.
 
-**Option C: Balanced BST / Skip List (Redis Sorted Set)**
+**Option C: Balanced tree or skip list (Redis Sorted Set)**
 - Update: O(log n). At n = 100,000 and 10,000/s → 10,000 × 17 = 170,000 ops/s — trivial for Redis.
 - Top-K: O(k + log n).
 - Rank: O(log n).
@@ -864,7 +872,7 @@ def get_top_k(k: int) -> list[tuple[bytes, float]]:
 
 **Complexity comparison**:
 
-| Operation | Sorted array | Heap (top-K) | Redis ZSET (skip list) |
+| Operation | Sorted array | Heap (top-K) | Redis ZSET (ordered index) |
 |-----------|-------------|--------------|------------------------|
 | Update | O(n) | O(log k) | O(log n) |
 | Top-K | O(k) | O(k) | O(k + log n) |
@@ -877,7 +885,7 @@ def get_top_k(k: int) -> list[tuple[bytes, float]]:
 Heapify uses sift-down from the bottom up; nodes near leaves (the majority) do very little work. Inserting n elements uses sift-up from the leaves; every insert could traverse the full height. The aggregate work in heapify sums to O(n); n insertions each costing O(log n) sums to O(n log n).
 
 **Could you use a hash map for the leaderboard?**
-A hash map gives O(1) update and O(1) score lookup by player, but O(n) to get sorted ranks or top-K. Redis ZSET solves this with O(log n) for all three operations because the skip list maintains sorted order alongside the hash map.
+A hash map gives O(1) update and O(1) score lookup by player, but O(n) to get sorted ranks or top-K. Redis ZSET solves this with O(log n) for all three operations because the ordered index keeps the sorted order alongside the hash index.
 
 ---
 

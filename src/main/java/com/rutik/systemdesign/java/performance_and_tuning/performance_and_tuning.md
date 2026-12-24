@@ -215,18 +215,18 @@ class Counters {
 // Both threads compete to "own" the cache line -> MESI protocol bouncing
 // Performance: 10-100x slower than no sharing
 
-// FIX 1: @Contended annotation (JDK internal, or public in Java 9+)
-@jdk.internal.vm.annotation.Contended
+// FIX 1: @Contended on each field (JDK internal: compile with
+// --add-exports java.base/jdk.internal.vm.annotation=ALL-UNNAMED, run with -XX:-RestrictContended)
 class Counters {
-    volatile long counterA;
-    volatile long counterB;  // padded to separate cache lines automatically
+    @jdk.internal.vm.annotation.Contended volatile long counterA;
+    @jdk.internal.vm.annotation.Contended volatile long counterB;  // 128 bytes of padding around each field
 }
 
-// FIX 2: Manual padding (128 bytes = 2 cache lines = safe on most architectures)
+// FIX 2: Manual padding, one object for each counter
+// (64 bytes of fields, enough for a 64-byte line; Apple Silicon has 128)
 class PaddedCounter {
     volatile long value;
-    long p1, p2, p3, p4, p5, p6, p7;  // 7 × 8B + 8B value = 64B line 1
-    // class header + padding = one cache line
+    long p1, p2, p3, p4, p5, p6, p7;  // 8 B value + 7 x 8 B = 64 B
 }
 ```
 
@@ -613,7 +613,7 @@ CPU-bound: `# CPU cores + 1` — one extra thread covers rare scheduling gaps; m
 **Q2: What is false sharing and how do you detect and fix it?**
 **Short:** False sharing happens when two threads write independent variables on the same 64-byte cache line.
 
-False sharing: two independently-written variables share a 64-byte CPU cache line. When Thread 1 writes variable A and Thread 2 writes variable B simultaneously, they both invalidate the entire shared cache line — each write forces the other core to reload 64 bytes from L3/memory. Effect: 10-100× slower than non-shared counters. Detect: async-profiler hardware counter mode shows high cache-miss rate on specific fields; or JMH with `@Contended` on/off. Fix: `@jdk.internal.vm.annotation.Contended` (enables padding to separate cache lines) or manual padding with unused `long` fields.
+False sharing: two independently-written variables share a 64-byte CPU cache line. When Thread 1 writes variable A and Thread 2 writes variable B simultaneously, they both invalidate the entire shared cache line — each write forces the other core to reload 64 bytes from L3/memory. Effect: 10-100× slower than non-shared counters. Detect: async-profiler hardware counter mode shows high cache-miss rate on specific fields; or JMH with `@Contended` on/off. Fix: `@jdk.internal.vm.annotation.Contended` on each field, with `-XX:-RestrictContended` (enables padding to separate cache lines), or manual padding with unused `long` fields.
 
 **Q3: How would you diagnose a memory leak in production?**
 **Short:** Diagnose a leak by capturing a heap dump on OOM and tracing the suspect object's path to GC roots.

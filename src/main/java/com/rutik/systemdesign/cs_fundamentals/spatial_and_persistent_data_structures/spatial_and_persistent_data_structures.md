@@ -15,14 +15,14 @@ This module covers three families of data structures that sit just beyond the cl
    - **space-filling curves** (Z-order/Morton, Hilbert) and the cell systems built on them: **geohash**, Google's **S2** and Uber's **H3**, which turn 2-D locations into 1-D keys an ordinary B-tree or sorted set can index
 2. **Persistent (immutable, versioned) structures** keep every past version available after an update, sharing unchanged parts between versions:
    - **path copying** (Driscoll, Sarnak, Sleator and Tarjan, JCSS 1989)
-   - **hash array mapped tries** (HAMT, from Phil Bagwell's EPFL report "Ideal Hash Trees") and **bit-partitioned vector tries** (Clojure's and Scala's vectors)
+   - **hash array mapped tries** (HAMT, from Phil Bagwell's EPFL report "Ideal Hash Trees") and **bit-partitioned vector tries** (Clojure's vectors; Scala's `Vector` is a relative, a radix-balanced finger tree of width 32)
    - **finger trees** (Hinze and Paterson, JFP 2006)
    - **ropes** (Boehm, Atkinson and Plass, Software: Practice and Experience 1995) for large mutable-looking strings
 3. **I/O-aware structures** designed around the memory hierarchy:
    - **cache-oblivious** layouts (Frigo, Leiserson, Prokop and Ramachandran, FOCS 1999), such as the van Emde Boas layout
    - **B^epsilon-trees** (write-optimized B-trees with buffers in internal nodes), the structure behind TokuDB and BetrFS
 
-All code is Python, type-hinted and executable. Applied usage of geospatial indexes in services (proximity search, ride matching, map tiles) lives in [Geospatial Indexing](../../hld/geospatial_indexing/geospatial_indexing.md) and the [proximity service](../../hld/case_studies/design_proximity_service.md) and [Uber](../../hld/case_studies/design_uber.md) case studies. The B-tree and LSM-tree background for Section 6's B^epsilon discussion is in [Trees and Binary Search Trees](../trees_and_binary_search_trees/trees_and_binary_search_trees.md) and [Storage Engines Internals](../../database/storage_engines_internals/storage_engines_internals.md).
+All code is Python, type-hinted and executable. Run the blocks in page order, because later ones use `geohash_encode` and `geohash_bbox` from Section 6. Pitfall 1 also needs `haversine_m` from Section 14. Applied usage of geospatial indexes in services (proximity search, ride matching, map tiles) lives in [Geospatial Indexing](../../hld/geospatial_indexing/geospatial_indexing.md) and the [proximity service](../../hld/case_studies/design_proximity_service.md) and [Uber](../../hld/case_studies/design_uber.md) case studies. The B-tree and LSM-tree background for Section 6's B^epsilon discussion is in [Trees and Binary Search Trees](../trees_and_binary_search_trees/trees_and_binary_search_trees.md) and [Storage Engines Internals](../../database/storage_engines_internals/storage_engines_internals.md).
 
 ---
 
@@ -89,9 +89,10 @@ All code is Python, type-hinted and executable. Applied usage of geospatial inde
 | Structure | Operations | Cost per update | Used in |
 |-----------|-----------|----------------|---------|
 | Path-copied balanced BST | Ordered map, set | O(log n) time and space | Functional maps (Haskell `Data.Map`, OCaml `Map`) |
-| Bit-partitioned vector trie | Indexed vector, append, update | O(log_32 n) nodes copied | Clojure `PersistentVector`, Scala `Vector` |
+| Bit-partitioned vector trie | Indexed vector, append, update | O(log_32 n) nodes copied | Clojure `PersistentVector` |
 | HAMT | Hash map / set | O(log_32 n) | Clojure and Scala maps, Python's `contextvars` (an internal HAMT) |
 | Finger tree | Deque, concat, split, indexed sequence | Amortised O(1) at the ends, O(log n) split and concat | Haskell `Data.Sequence` |
+| Radix-balanced finger tree, width 32 | Indexed vector, append, prepend, update | Amortised O(1) at the ends, O(log n) update, concat linear in the shorter vector | Scala `Vector` |
 | Rope | Large string: concat, split, insert, index | O(log n) for balanced ropes | Text editors, SGI STL `rope` |
 | Persistent (immutable) B-tree / LSM | Versioned key-value storage | Path copy per write, or append-only runs | CouchDB's append-only B-tree, LMDB's copy-on-write B+tree, git trees |
 
@@ -128,6 +129,8 @@ All code is Python, type-hinted and executable. Applied usage of geospatial inde
   Visit the far side of x = 5 only if |q.x - 5| = 2.5 < best distance so far.
 ```
 *Each internal node is a splitting line; each leaf region is a rectangle. Nearest-neighbour search descends to q's region first, then backtracks into a sibling only when the splitting line is closer than the best match found. On 100,000 uniform random points the search in Section 6 visits 62 nodes.*
+
+<!-- clip far-side-needs-no-visit -->
 
 ### Z-order vs Hilbert on a 4 x 4 grid
 
@@ -176,7 +179,7 @@ flowchart TD
     class r2,n30b,n40b,n45 train
     class n70,n20,n60,n80 base
 ```
-*Only the search path 50 -> 30 -> 40 is copied (green), plus the new leaf 45. The old path (purple) belongs to version 1 only. Version 2 shares the untouched nodes 20, 70, 60 and 80 (gold) with version 1, and v1 still reads exactly as before. The Section 6 code counts 4 shared and 4 new nodes for this insert.*
+*Only the search path 50 -> 30 -> 40 is copied (green), plus the new leaf 45. The old path (purple) belongs to version 1 only. Version 2 shares the untouched nodes 20, 70, 60 and 80 (gold) with version 1, and v1 still reads exactly as before. This insert makes 4 new nodes and shares 4.*
 
 ### Bit-partitioned vector trie (32-way)
 
@@ -616,6 +619,8 @@ assert index(r, 7) == "p" and rlen(r) == 23
 
 Inserting text in the middle of a 100 MB document is split, concatenate, concatenate: O(log n) node work and no copying of the 100 MB. Real ropes keep leaves at a few hundred bytes to a few KB and rebalance when depth grows, since naive concatenation can produce a degenerate, list-like tree.
 
+<!-- clip new-line-goes-in-no-text-moves -->
+
 ### Cache-oblivious layout
 
 A binary search tree stored in breadth-first (heap) order puts the root's children next to it but places deep levels far apart, so a search touches a new cache line or page at almost every level once the tree outgrows the cache. The **van Emde Boas layout** cuts the tree at half its height: the top subtree (about sqrt(n) nodes) is laid out recursively, followed by each of the about sqrt(n) bottom subtrees, each laid out recursively. Any root-to-leaf path then crosses O(log_B n) blocks **for every block size B simultaneously**, without the code knowing B. Frigo et al. (FOCS 1999) defined the cache-oblivious model in which such layouts are optimal.
@@ -623,6 +628,8 @@ A binary search tree stored in breadth-first (heap) order puts the root's childr
 ### B^epsilon-trees: buffering inserts
 
 A B^epsilon-tree node of size B spends about B^epsilon of its space on pivots (fanout B^epsilon) and the rest on a **buffer** of pending messages (inserts, deletes, "upserts"). An insert is appended to the root's buffer. When a buffer fills, the node flushes the messages destined for the child that would receive the most, moving at least about B^(1 - epsilon) messages per I/O. Each message eventually travels log_(B^epsilon) N = (1/epsilon) log_B N levels, but in batches, so the amortised insert cost is O(log_B N / (epsilon B^(1 - epsilon))). Queries walk root to leaf like a B-tree, checking buffers on the way, at O(log_B N / epsilon).
+
+<!-- clip orders-wait-until-the-box-is-full -->
 
 ```python
 from __future__ import annotations
@@ -755,7 +762,7 @@ In the Section 14 simulation (20,000 drivers in San Francisco, 500 m radius, pre
 
 ### Pitfall 2: Euclidean distance on latitude and longitude
 
-Treating degrees as planar coordinates makes one degree of longitude "as long as" one degree of latitude. At 60 degrees north a degree of longitude is half the length of a degree of latitude, so a `sqrt(dlat^2 + dlon^2)` radius query returns an ellipse twice as wide as it should be. Use haversine (or a proper geodesic library) for the refine step, or project to a local metric coordinate system first.
+Treating degrees as planar coordinates makes one degree of longitude "as long as" one degree of latitude. At 60 degrees north a degree of longitude is half the length of a degree of latitude, so a `sqrt(dlat^2 + dlon^2)` radius query covers an ellipse only half as wide as it should be (one degree is 111.2 km north but 55.6 km east), and it misses points to the east and west. Use haversine (or a proper geodesic library) for the refine step, or project to a local metric coordinate system first.
 
 ### Pitfall 3: the antimeridian and the poles
 
@@ -763,7 +770,7 @@ A bounding-box query from longitude 179 to -179 "wraps"; naive code computes a b
 
 ### Pitfall 4: quadtree without a depth limit
 
-A ride-hailing simulator crashes with `RecursionError` when 50 test drivers are placed at exactly the same coordinate. Each split puts all five points into the same child, which splits again, forever. Cap the depth (or allow oversized leaves) as the quadtree in Section 6 does.
+A ride-hailing simulator crashes with `RecursionError` when 50 test drivers are placed at exactly the same coordinate. Each split puts all the points into the same child, which splits again, forever. Cap the depth (or allow oversized leaves) as the quadtree in Section 6 does.
 
 ### Pitfall 5: mutating a "persistent" structure
 

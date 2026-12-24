@@ -51,7 +51,7 @@ It deliberately stops at the boundary of the database. How a database builds a w
 
 **`fsync` is the durability contract.** The Linux `fsync(2)` man page says it flushes the file's modified data and metadata, "includ[ing] writing through or flushing a disk cache if present", and blocks until the device reports completion. It also says `fsync` on a file does **not** guarantee that the directory entry reached disk: a newly created or renamed file also needs an `fsync` on its parent directory.
 
-**A failed `fsync` is not retryable.** Linux marks dirty pages clean after a writeback error. The PostgreSQL wiki's "Fsync Errors" page records that on Linux "retrying fsync() can falsely report success and the modified buffer can be thrown away at any time due to memory pressure". The only safe response to an `fsync` error on data you cannot reconstruct is to crash and recover from your own log.
+**A failed `fsync` is not retryable.** Linux marks dirty pages clean after a writeback error. The PostgreSQL wiki's "Fsync Errors" page records that on Linux "retrying fsync() can falsely report success and the modified buffer can be thrown away at any time due to memory pressure". FreeBSD differs: it keeps the pages dirty, so the next `fsync` tries again. The only safe response in portable code to an `fsync` error on data you cannot reconstruct is to crash and recover from your own log.
 
 **Flash cannot overwrite in place.** NAND flash is programmed in pages (a few KB, e.g. 4 KB) but erased only in whole blocks (typically 128 KB or 256 KB, per OSTEP). An SSD therefore never overwrites: its FTL writes new data to an erased page, remaps the logical block, and later garbage-collects blocks full of stale pages. The extra internal copying is **write amplification**.
 
@@ -107,7 +107,7 @@ It deliberately stops at the boundary of the database. How a database builds a w
 |-------------|------|-------------|-----------|----------|
 | Block device | Fixed-size block | Overwrite any block | None (LBA numbers) | NVMe namespace, EBS volume |
 | POSIX file system | Byte-addressable file | Overwrite, append, truncate, rename | Hierarchical, atomic rename | ext4, XFS, NFS |
-| Object store | Immutable object | Whole-object PUT, no partial overwrite | Flat keys with prefix listing | S3, GCS, Azure Blob, Ceph RGW |
+| Object store (general purpose bucket) | Immutable object | Whole-object PUT, no partial overwrite | Flat keys with prefix listing | S3, GCS, Azure Blob, Ceph RGW |
 
 ---
 
@@ -139,6 +139,8 @@ flowchart LR
     class media train
 ```
 *The page cache and the device write cache lose their contents on power failure. A buffered `write()` stops at the page cache; only `fsync()` (or `O_DIRECT` plus a flush) drives data through both volatile layers to stable media.*
+
+<!-- clip saved-says-the-call-but-not-the-disk -->
 
 **Stated plainly.** "There are two volatile caches between your program and the platter, and `fsync` is the call that empties both." `O_DIRECT` removes the first cache, not the second: a direct write can still sit in the drive's DRAM cache until a FLUSH or a Force Unit Access (FUA) write.
 
@@ -183,6 +185,10 @@ sequenceDiagram
     Note over J,H: crash before TxE means discard, after TxE means replay
 ```
 *The single-sector commit block is the atomic switch. Every crash point maps to "transaction absent" (no valid TxE) or "transaction present" (replay), never to half.*
+
+The diagram logs the data too (`data=journal`). ext4's default mode writes the data to its place before the commit and logs only the metadata.
+
+<!-- clip three-writes-all-or-none -->
 
 ### Copy-on-write: updating one leaf
 
@@ -242,6 +248,8 @@ flowchart LR
     class erase,done train
 ```
 *Every page copied during garbage collection is a flash write the host never asked for. Write amplification is (host writes + GC copies) / host writes.*
+
+<!-- clip to-wipe-one-page-move-all-others -->
 
 ### Write amplification vs over-provisioning
 
@@ -324,7 +332,7 @@ Four rules are encoded here. The temp file must be in the **same directory** (re
 | Call / flag | Flushes data | Flushes metadata | Bypasses page cache | Typical use |
 |-------------|-------------|------------------|---------------------|-------------|
 | `fsync(fd)` | Yes | All (size, mtime, block map) | No | Commit point for any file |
-| `fdatasync(fd)` | Yes | Only what a later read needs (size, block map), not mtime/atime | No | WAL append into a preallocated file: avoids a journal commit per call |
+| `fdatasync(fd)` | Yes | Only what a later read needs (size, block map), not mtime/atime | No | WAL write into blocks that were written before: avoids a journal commit per call |
 | `O_SYNC` | Every `write` | Every `write` | No | Simple but slow: one flush per write |
 | `O_DSYNC` | Every `write` | Data-retrieval metadata only | No | Per-write `fdatasync` semantics |
 | `O_DIRECT` | DMA from the user buffer | No | Yes | Databases with their own buffer pool (InnoDB with `innodb_flush_method=O_DIRECT`) |
@@ -433,7 +441,7 @@ def ftl_write_amplification(blocks: int, pages_per_block: int, op: float,
                             host_writes: int, seed: int = 1) -> float:
     """Greedy-GC FTL under uniform random overwrites. Returns flash writes / host writes."""
     rnd = random.Random(seed)
-    logical = int(blocks * pages_per_block * (1 - op))   # op = over-provisioned fraction
+    logical = int(blocks * pages_per_block * (1 - op))   # op = spare share of all flash
     valid = [set() for _ in range(blocks)]
     written = [0] * blocks
     where: dict[int, int] = {}
@@ -481,6 +489,8 @@ for op in (0.07, 0.12, 0.28):
 # over-provisioning 28%: write amplification 1.97
 ```
 
+`op` is the spare part divided by all flash. Drive makers divide the spare part by the usable part, so 7% here is 7.5% on a data sheet, and 28% is 39%.
+
 Three levers reduce write amplification in practice: more spare area (over-provisioning), **TRIM/discard** (telling the FTL which LBAs are free so GC stops copying deleted data), and writing sequentially or in large aligned chunks so whole erase blocks go stale together. Log-structured software on top of an SSD (LSM-trees, log-structured file systems) can compound the effect, since both layers garbage-collect: "log-on-log" amplification.
 
 Flash wear turns amplification into a lifetime problem, not only a speed problem. OSTEP quotes manufacturer ratings of roughly 10,000 program/erase cycles for MLC blocks and 100,000 for SLC, and raw latencies of about 25-75 microseconds to read a page, 200-1,350 microseconds to program one, and 1.5-4.5 ms to erase a block across SLC, MLC and TLC. A write amplification of 4 uses up the rated cycles four times faster.
@@ -508,6 +518,8 @@ assert xor_blocks(d0, d2, p) == d1         # disk 1 lost, rebuilt from the rest
 
 A small write to `d1` cannot just write `d1`: it must read old `d1` and old `p`, compute `p' = p xor d1 xor d1'`, then write `d1'` and `p'`. That is the **4-I/O small-write penalty**. If power fails between the two writes, parity and data disagree, and a later rebuild silently produces garbage: the RAID 5 **write hole**. Fixes: a battery- or flash-backed controller cache, a write journal on a separate device (Linux md's raid5-cache write-through mode exists for exactly this), or never doing partial-stripe overwrites (ZFS RAID-Z). The btrfs status page still lists its own RAID56 profile as **unstable**.
 
+<!-- clip lost-disk-comes-back-from-the-rest -->
+
 **Rebuild arithmetic.** Rebuilding one failed disk means reading every surviving disk end to end. Take an 8-disk RAID 5 of 12 TB drives and suppose the spec sheet quotes one unrecoverable read error (URE) per 10^14 bits read:
 
 ```
@@ -534,7 +546,7 @@ Reed-Solomon RS(k, m) splits data into `k` fragments and computes `m` parity fra
 
 **ZFS end-to-end checksums.** Because checksums live in parent block pointers, ZFS detects silent corruption (misdirected writes, lost writes, firmware bugs) that parity RAID cannot, since parity RAID cannot tell which copy is wrong when a drive returns bad data without an error. With a mirror or RAID-Z, a scrub repairs the bad copy.
 
-**S3 and object storage.** AWS documents S3 as designed for 99.999999999% (eleven nines) durability and as providing strong read-after-write consistency for PUT and DELETE. It gets there with redundancy across devices and facilities, not with POSIX semantics: an object is written whole, never partially overwritten, and there is no atomic rename of a "directory". See the [Object Storage (S3) case study](../../hld/case_studies/design_object_storage_s3.md).
+**S3 and object storage.** AWS documents S3 as designed for 99.999999999% (eleven nines) durability and as providing strong read-after-write consistency for PUT and DELETE. It gets there with redundancy across devices and facilities, not with POSIX semantics: in a general purpose bucket an object is written whole, never partially overwritten, and there is no rename. Directory buckets (S3 Express One Zone) also have appends and an atomic `RenameObject` for one object, but no rename of a whole "directory". See the [Object Storage (S3) case study](../../hld/case_studies/design_object_storage_s3.md).
 
 **HDFS erasure coding.** Hadoop 3 added striped erasure coding (policies such as `RS-6-3-1024k`) for warm and cold data, halving the raw footprint compared with 3x replication at the cost of network-heavy reconstruction.
 
@@ -580,7 +592,7 @@ Reed-Solomon RS(k, m) splits data into `k` fragments and computes `m` parity fra
 
 ### File system vs object store
 
-| Need | File system | Object store |
+| Need | File system | Object store (general purpose bucket) |
 |------|------------|--------------|
 | Partial in-place update | Yes | No: rewrite the object (or compose parts) |
 | Atomic rename of a tree | Yes (one directory) | No: copy + delete per key |
@@ -614,7 +626,7 @@ Reed-Solomon RS(k, m) splits data into `k` fragments and computes `m` parity fra
 
 **Avoid CoW for:** heavily overwritten large files (VM disk images, database files) unless you tune record size or disable CoW for those files.
 
-**Use an object store instead of a file system when:** objects are written once and read many times, the dataset outgrows one host, and you do not need rename, append or partial overwrite.
+**Use an object store instead of a file system when:** objects are written once and read many times, the dataset outgrows one host, and you do not need partial overwrite or the rename of a directory. For append and the rename of one object, S3 needs a directory bucket.
 
 ---
 
@@ -755,9 +767,9 @@ The `fsync(2)` man page states that `fsync` does not necessarily ensure the dire
 Write to a temporary file in the same directory (rename is atomic only within one file system), flush user-space buffers, `fsync` the temp file, `rename` (or `os.replace`) it over the target, then `fsync` the directory. Skipping the first `fsync` lets the rename become durable before the data, producing a zero-length or garbage file after a crash. Skipping the last one can lose the rename itself.
 
 **Q: What is the difference between `fsync` and `fdatasync`?**
-**Short:** fdatasync skips metadata not needed to read the data back, such as mtime, so it avoids a journal commit when the file size does not change.
+**Short:** fdatasync skips metadata not needed to read the data back, such as mtime, so it avoids a journal commit when the size and the block map stay the same.
 
-`fsync` flushes data plus all inode metadata. `fdatasync` flushes data plus only the metadata a later read needs: a size change or new block mapping is flushed, an mtime update is not. For a WAL written into a preallocated file, the size and block map never change, so `fdatasync` avoids a metadata journal commit on every call. That is why databases preallocate log segments.
+`fsync` flushes data plus all inode metadata. `fdatasync` flushes data plus only the metadata a later read needs: a size change or new block mapping is flushed, an mtime update is not. For a WAL written into blocks that already hold data (a segment filled with zeros once, or an old segment that is used again), the size and block map never change, so `fdatasync` avoids a metadata journal commit on every call. `posix_fallocate` alone is not enough: it leaves the blocks marked "unwritten", and the first write into each one changes that mark, which is metadata. An old segment still holds old valid records, so it needs a sequence number in each record, or recovery reads them as new ones.
 
 **Q: Does `O_DIRECT` make writes durable?**
 **Short:** No: O_DIRECT bypasses the page cache, but data can still sit in the device's volatile cache until a flush or FUA write.
@@ -810,9 +822,9 @@ Parity RAID can rebuild a block it knows is missing, but it cannot tell which co
 Linux caches file data in page-cache pages and uses spare RAM for it. Clean pages can be dropped instantly when an application needs memory; dirty pages must be written back first. So a host showing 1 GB "free" and 40 GB "available" is healthy. The page cache also explains why re-reading a just-written file is fast and why buffered writes return in microseconds.
 
 **Q: When is an object store a better choice than a file system, and what do you give up?**
-**Short:** For write-once, read-many data at large scale; you give up partial overwrite, append, atomic directory rename and microsecond latency.
+**Short:** For write-once, read-many data at large scale; you give up partial overwrite, atomic directory rename and microsecond latency, and in most buckets also append.
 
-Object stores such as S3 scale to effectively unbounded size with very high designed durability (S3: eleven nines) and strong read-after-write consistency for PUT and DELETE. Objects are written whole; there is no in-place update, no POSIX locking, and a "directory rename" is a copy and delete per key. Data lakes on object stores use table formats (Iceberg, Delta Lake) that commit by atomically swapping a metadata pointer to get transactional semantics back.
+Object stores such as S3 scale to effectively unbounded size with very high designed durability (S3: eleven nines) and strong read-after-write consistency for PUT and DELETE. In a general purpose bucket objects are written whole; there is no in-place update, no POSIX locking, and a "directory rename" is a copy and delete per key. S3 directory buckets add append and an atomic rename of one object. Data lakes on object stores use table formats (Iceberg, Delta Lake) that commit by atomically swapping a metadata pointer to get transactional semantics back.
 
 **Q: What does `rename()` guarantee, and what does it not?**
 **Short:** POSIX rename atomically replaces the target name within one file system, but it neither flushes the data nor makes the rename itself durable.
@@ -831,7 +843,7 @@ Tools such as `dm-log-writes` record the block I/O stream with flush markers; a 
 1. **Name your commit point.** For every acknowledged write, be able to say which `fsync` made it durable. If you cannot, it is not durable.
 2. **Fsync the directory** after creating, renaming or deleting any file whose presence is part of your state.
 3. **Treat `fsync` failure as fatal** for data you cannot reconstruct: crash and recover from your log.
-4. **Preallocate log files** and use `fdatasync`, so appends do not need a metadata commit.
+4. **Fill log files with zeros once, or reuse old ones with a sequence number in each record**, and use `fdatasync`, so later writes do not need a metadata commit.
 5. **Batch flushes with group commit** instead of weakening durability to gain throughput.
 6. **Know your device cache.** Prefer drives with power-loss protection for databases; never disable barriers on volatile caches; check hypervisor cache modes.
 7. **Leave SSD headroom** and run `fstrim` regularly; watch wear indicators.
@@ -848,7 +860,7 @@ Tools such as `dm-log-writes` record the block I/O stream with flush markers; a 
 
 **Requirements.** A single-node broker partition accepts producer messages (average 1 KiB), must not lose any acknowledged message on power loss, and should sustain 50,000 messages per second on one NVMe drive whose flush completes in about 0.5 ms. Recovery after a crash must finish in seconds.
 
-**Layout.** The partition is a directory of segment files, each preallocated to 1 GiB, plus a small `checkpoint` file recording the last durable offset. Each record is `length | crc32 | payload`.
+**Layout.** The partition is a directory of segment files, each filled with zeros to 1 GiB, plus a small `checkpoint` file recording the last durable offset. Each record is `length | crc32 | payload`.
 
 **First attempt.**
 
@@ -871,7 +883,7 @@ class Log:
 
 Three problems. Throughput: one flush per message caps the partition at `1 / 0.5 ms = 2,000` messages per second, 25x short of the target. Durability: a new segment file is created but its parent directory is never fsynced, so after power loss the segment can vanish along with every message acknowledged into it. Cost: `fsync` on a growing file commits a size change through the journal on every call.
 
-**Fix: group commit, preallocation, directory fsync.**
+**Fix: group commit, zero-filled segments, directory fsync, and a recovery that cuts the log.**
 
 ```python
 from __future__ import annotations
@@ -885,28 +897,47 @@ import zlib
 class Log:
     SEGMENT_BYTES = 1 << 30
 
-    def __init__(self, directory: str, name: str) -> None:
+    def __init__(self, directory: str, name: str, checkpoint: int = 0) -> None:
         path = os.path.join(directory, name)
         self.fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
-        if hasattr(os, "posix_fallocate"):
-            os.posix_fallocate(self.fd, 0, self.SEGMENT_BYTES)   # size fixed up front
-        os.fsync(self.fd)
+        self.pos = self.recover(checkpoint)
         if os.name == "posix":
             dfd = os.open(directory, os.O_RDONLY)
             try:
                 os.fsync(dfd)                                     # segment name is durable
             finally:
                 os.close(dfd)
-        self.pos = 0
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
-        self.written = 0          # bytes written to the page cache
-        self.durable = 0          # bytes covered by a completed flush
+        self.written = self.pos   # bytes written to the page cache
+        self.durable = self.pos   # bytes covered by a completed flush
         self.flushing = False
 
+    def recover(self, end: int) -> int:
+        while True:
+            head = os.pread(self.fd, 8, end)
+            length, crc = struct.unpack("<II", head) if len(head) == 8 else (0, 0)
+            if length == 0 or length > self.SEGMENT_BYTES - end - 8:
+                break
+            payload = os.pread(self.fd, length, end + 8)
+            if len(payload) < length or zlib.crc32(payload) != crc:
+                break
+            end += 8 + length
+        os.ftruncate(self.fd, end)       # drops whole records that stand behind a torn one
+        os.fsync(self.fd)
+        zeros = bytes(1 << 20)
+        for offset in range(end, self.SEGMENT_BYTES, len(zeros)):
+            os.pwrite(self.fd, zeros[:self.SEGMENT_BYTES - offset], offset)
+        os.fsync(self.fd)                # size and block map are final
+        return end
+
     def append(self, payload: bytes) -> None:
+        if not payload:
+            raise ValueError("length 0 marks the end of the log")
         rec = struct.pack("<II", len(payload), zlib.crc32(payload)) + payload
         with self.lock:
+            if self.pos + len(rec) > self.SEGMENT_BYTES:
+                raise OSError("segment full: open the next one")
             os.pwrite(self.fd, rec, self.pos)
             self.pos += len(rec)
             my_end = self.written = self.pos
@@ -928,9 +959,9 @@ class Log:
                     self.cond.wait()                  # a flush is in flight; join the next one
 ```
 
-**Why it works.** While one leader thread waits 0.5 ms in `fdatasync`, other producers keep writing into the page cache. When the flush returns, every record written before it started is durable; a waiter whose record arrived later becomes the leader for everything that arrived meanwhile. At 50,000 messages per second and 0.5 ms per flush, each batch carries about 25 messages, and the drive still performs only 2,000 flushes per second, the same flush count as the broken version, while carrying 25x the traffic. In a 16-thread test of this class (with `pwrite` simulated and a 0.5 ms sleep inside each flush), 6,400 appends needed 804 flushes and every record's CRC verified on read-back. Preallocation means the file size never changes, so `fdatasync` commits no metadata. The directory fsync makes the segment's existence durable before any message is acknowledged into it.
+**Why it works.** While one leader thread waits 0.5 ms in `fdatasync`, other producers keep writing into the page cache. When the flush returns, every record written before it started is durable; a waiter whose record arrived later becomes the leader for everything that arrived meanwhile. At 50,000 messages per second and 0.5 ms per flush, each batch carries about 25 messages, and the drive still performs only 2,000 flushes per second, the same flush count as the broken version, while carrying 25x the traffic. In a 16-thread test of this class (with `pwrite` simulated and a 0.5 ms sleep inside each flush), 6,400 appends needed 804 flushes and every record's CRC verified on read-back. The zeros are written and flushed once before the first append, so later writes change neither the size nor the block map, and `fdatasync` commits no metadata. `posix_fallocate` would only mark the blocks as "unwritten", and each first write would then change metadata. Linux 6.17 can write the zeros for you on ext4 with `FALLOC_FL_WRITE_ZEROES`. On btrfs and ZFS zeros do not help, because each write goes to a new block. The directory fsync makes the segment's existence durable before any message is acknowledged into it.
 
-**Recovery.** On restart, read from the last checkpoint offset, validate each record's length and CRC, and truncate at the first invalid record. A torn tail (power lost mid-batch) is by construction a suffix of unacknowledged records, because nothing past `durable` was ever acknowledged. With a checkpoint every few seconds, recovery scans at most a few hundred megabytes.
+**Recovery.** On restart, read from the last checkpoint offset, validate each record's length and CRC, and stop at the first invalid record or at length 0. Then cut the file there and flush, before the first new append. Without the cut, a whole record of the lost batch can stand behind the torn one, and after the next crash recovery would read it as valid. The length check matters: the unused rest of the segment is zeros, and eight zero bytes read as length 0 with CRC 0, which is the correct CRC of an empty payload. A torn tail (power lost mid-batch) is by construction a suffix of unacknowledged records, because nothing past `durable` was ever acknowledged. With a checkpoint every few seconds, recovery scans at most a few hundred megabytes.
 
 **What the numbers say.**
 

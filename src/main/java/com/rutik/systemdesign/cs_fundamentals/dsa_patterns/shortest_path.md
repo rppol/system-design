@@ -130,6 +130,8 @@ weights are non-negative**, so any path through an unpopped node would already
 be at least as long. **This invariant is exactly what breaks with negative
 edges** — see §8.
 
+<!-- clip nearest-open-place-is-final -->
+
 ---
 
 ## 3. The Template
@@ -334,9 +336,11 @@ infinity (`inf`) except `dist[A] = 0`.
 ```
 
 Final distances from `A`: `B=3`, `C=1`, `D=4`, `E=7`. Note step 2: `B` was
-already at 4 but the route through `C` costs 3, so the entry is *lowered* and
-re-pushed rather than edited in place — that lazy-deletion trick is why the
+already at 4 but the route through `C` costs 3, so a new entry with 3 is pushed
+and the old one with 4 stays in the heap: that lazy-deletion trick is why the
 heap can hold more than `V` entries and why steps 4 and 6 exist.
+
+<!-- clip old-tickets-stay-in-the-heap -->
 
 **Why this complexity.** Each vertex is finalized (popped and processed) once,
 giving `V` pops at `log V` each. Each edge can trigger at most one successful
@@ -351,13 +355,15 @@ plus an `O(1)` comparison to discard.
 only get *worse* as you extend it. The moment an edge can subtract, popping the
 cheapest frontier node stops being proof that you have found its final answer."
 
-Dijkstra marks a vertex done the instant it is popped and never reconsiders it.
+The form of Dijkstra with a done set (§8) marks a vertex done the instant it is popped and never reconsiders it.
 That commitment is only safe if every remaining path to that vertex is at least
 as long as the one just found — which requires all weights to be `>= 0`.
 
 **Walk one example.** Three nodes, source `A`: `A->B(1)`, `A->C(2)`,
 `C->B(-2)`. The true shortest path to `B` is `A -> C -> B` costing
-`2 + (-2) = 0`. Dijkstra reports `1`.
+`2 + (-2) = 0`. The form with a done set reports `1`. Template 1 has no done
+set: it pushes `B` again with 0 and gets this graph right, but negative edges
+can make it repeat work many times, and with a negative cycle it never stops.
 
 ```
   step  popped   action                            dist[A]  dist[B]  dist[C]  done set
@@ -412,6 +418,8 @@ most `k` edges, so after `V - 1` passes every shortest path is settled.
 
   a 5th pass that still lowers a distance  =>  a negative cycle exists
 ```
+
+<!-- clip circle-that-always-gets-cheaper -->
 
 **Why this complexity.** `V - 1` passes multiplied by `E` relaxations per pass
 gives `(V - 1) × E`, which is `O(V × E)`. Compare against Dijkstra on the same
@@ -657,7 +665,8 @@ tentative distance, and **happily overwrote it** — there's no notion of
 - Applied: [`../../backend/osi_model_and_networking/`](../../backend/osi_model_and_networking/osi_model_and_networking.md) —
   link-state routing protocols (OSPF) run Dijkstra on a graph of routers;
   distance-vector protocols (RIP) run a distributed form of Bellman-Ford —
-  the "negative cycle = arbitrage" intuition maps to "routing loop" detection
+  RIP has no negative weights, and its routing loops come from old distances
+  that neighbours pass on to each other ("counting to infinity")
 
 ---
 

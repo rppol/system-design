@@ -148,6 +148,8 @@ procedure with no meaning attached. The meaning is odometer arithmetic: an 8-bit
 `0..255` and then wraps back to `0`. So `-5` is defined to be `256 - 5 = 251`, because `5 + 251 = 256`,
 and 256 does not fit in 8 bits — it falls off the top and leaves `0`.
 
+<!-- clip counter-turns-back-to-zero -->
+
 | Symbol | What it is |
 |--------|------------|
 | `n` | The register width in bits. 8 for a byte, 32 for a Java `int` |
@@ -253,13 +255,15 @@ many leading 1s, so the test is meaningless there too.
 #### Decoding `n & (-n)` — "isolate the lowest set bit"
 
 **What this actually says.** "Negation flips everything *above* the lowest 1 and leaves the lowest 1
-itself standing, so the only column where `n` and `-n` still agree is that single bit."
+itself standing, so the only column where both `n` and `-n` have a 1 is that single bit."
 
 | Symbol | What it is |
 |--------|------------|
 | `-n` | `~n + 1` — the two's complement from §4.2 |
 | `n & (-n)` | The *value* of the rightmost set bit (4, 8, 16 …), not its index |
 | `i += i & (-i)` | The Fenwick-tree step to the next responsible node |
+
+<!-- clip carry-stops-at-the-lowest-one -->
 
 **Walk one example.** `n = 40`, isolating its lowest set bit:
 
@@ -283,6 +287,8 @@ need the index, take `(n & -n).bit_length() - 1`.
 
 **In plain terms.** "XOR is a light switch: applying the same value twice returns you exactly
 where you started, so anything that appears an even number of times vanishes from the running total."
+
+<!-- clip same-switch-twice-does-nothing -->
 
 | Symbol | What it is |
 |--------|------------|
@@ -367,6 +373,8 @@ it, and you have only removed the reader's ability to see the intent.
 **What it means.** "A float is scientific notation in binary: a sign, an exponent that says
 where to put the binary point, and a mantissa that holds the significant digits — so precision is measured
 in *significant bits*, never in decimal places."
+
+<!-- clip point-moves-to-the-first-one -->
 
 That framing explains the whole reputation of floats. A `float32` has 24 significant bits (23 stored plus
 one free), which is roughly 7 decimal digits, and it has that same relative precision whether the number is
@@ -551,6 +559,8 @@ Signed:    0    1    2    3    4    5    6    7   -8   -7   -6   -5   -4   -3   
 ```
 
 ### Bit Counting via Kernighan's Method
+
+<!-- clip borrow-clears-the-lowest-one -->
 
 ```
 n = 0b10110  (= 22, three bits set)
@@ -781,9 +791,9 @@ long y = 1L << 32; // 4294967296
 
 ```python
 # GOTCHA: Python integers are signed arbitrary-precision.
-# ~n == -(n+1), not what you might expect from a 32-bit mental model.
+# ~n == -(n+1), and there is no fixed width that would cut it to 32 bits.
 n = 5        # 0b101
-print(~n)    # -6  (not 0b11111010 as you'd get in a 32-bit model)
+print(~n)    # -6, as with a signed int; an unsigned 32-bit int gives 0xFFFFFFFA = 4294967290
 # FIX: mask to the desired bit width
 mask_32 = 0xFFFFFFFF
 print((~n) & mask_32)  # 4294967290 = 0xFFFFFFFA ✓
@@ -850,7 +860,7 @@ Endianness is the byte order for multi-byte values in memory. Little-endian (x86
 
 **Q7: How does Python handle integer overflow compared to Java/C?**
 **Short:** Python ints are arbitrary-precision and never overflow; Java's 32-bit `int` wraps silently; C signed-integer overflow is undefined behavior.
-Python integers are arbitrary-precision (backed by a C long array that grows as needed) — they never overflow. Java `int` is 32-bit two's complement and wraps silently on overflow (e.g., `Integer.MAX_VALUE + 1 == Integer.MIN_VALUE`). C integer overflow is *undefined behaviour* for signed types. This matters in interview problems: a Python solution `a + b` never overflows; the same Java solution might.
+Python integers are arbitrary-precision (CPython stores them as an array of 30-bit digits in 4-byte unsigned integers, and the array grows as needed) — they never overflow. Java `int` is 32-bit two's complement and wraps silently on overflow (e.g., `Integer.MAX_VALUE + 1 == Integer.MIN_VALUE`). C integer overflow is *undefined behaviour* for signed types. This matters in interview problems: a Python solution `a + b` never overflows; the same Java solution might.
 
 **Q8: What is 0.1 + 0.2 in floating-point arithmetic?**
 **Short:** It equals 0.30000000000000004, because neither 0.1 nor 0.2 has an exact binary float representation, so their rounding errors compound on addition.

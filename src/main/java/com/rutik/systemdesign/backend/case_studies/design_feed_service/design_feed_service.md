@@ -144,7 +144,7 @@ hybrid is not an optimisation; without it requirement N2 is unsatisfiable.
 
 ```
 Feed ZSet entry: 8-byte score + ~18-byte postId member
-  Redis skiplist + hashtable overhead per entry   ~     60 bytes (measured, not theoretical)
+  Redis skiplist + hashtable overhead per entry   ~     60 bytes (measured for Redis up to 8.10)
 Entries capped per user                                    1,000
 Bytes per full feed                              60 x 1,000 = 60 KB
 

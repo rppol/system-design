@@ -1,0 +1,133 @@
+# How do you turn a linked list round and lose no node?
+writer cs_fundamentals-13
+page cs_fundamentals/dsa_patterns/in_place_linked_list_reversal.md
+stage 36 35.6 10
+example 1..3 the names of the three nodes in the trace
+N0 cells 3,5.6 grey "None" side=38 tall=26
+n1 cells 10.5,5.6 grey "1" side=30 tall=30
+n2 cells 18,5.6 grey "2" side=30 tall=30
+n3 cells 25.5,5.6 grey "3" side=30 tall=30
+N1 cells 33,5.6 grey "None" side=38 tall=26
+T cells 10.5,2 orange hidden "next_temp" side=72 tall=20
+C cells 10.5,9.1 blue hidden "curr" side=44 tall=20
+P cells 3,11.8 purple hidden "prev" side=44 tall=20
+F dot 2.2,15.4 gold hidden
+c1 text 4,15.4 left "next_temp = curr.next"
+c2 text 4,17.7 left "curr.next = prev"
+c3 text 4,20 left "prev = curr"
+c4 text 4,22.3 left "curr = next_temp"
+r1 text 1.2,25.8 left hidden "hold first:"
+A cells 14.4,25.8 green hidden "3 2 1" side=28 tall=22
+r2 text 1.2,28.4 left hidden "turn first:"
+B cells 14.4,28.4 red hidden "1 2 3" side=28 tall=22
+l1 text 1.2,31.2 left ""
+l2 text 1.2,33.6 left ""
+
+> Each node knows only the way to the next one. Now all arrows must turn round.
+quote Reversing 1 -> 2 -> 3 -> None
+then link n1 n2
+then link n2 n3
+then link n3 N1
+expect 3 n1+n2+n3 grey
+
+> curr is the node in work. First, next_temp asks it for the way and holds 2.
+quote `next_temp` is your grip on the rest of the list
+quote next_temp = curr.next  (= 2)
+show C+P
+then show F
+then show T
+then move T 18,2
+expect 1 T orange
+
+> Now the arrow of 1 can let go of 2 and turn to prev. 2 is still held.
+quote you cannot let go of `curr.next` until `next_temp` is holding it
+quote curr.next = prev        (1 -> None)
+move F 2.2,17.7
+then unlink n1 n2
+then link n1 N0 green
+then paint n1[0] green
+set l1 "green: its arrow is turned"
+expect 1 n1 green
+
+> Then the marks step on: prev goes to 1, and curr goes to the held node 2.
+quote prev = curr             (prev = 1)
+quote curr = next_temp        (curr = 2)
+move F 2.2,20
+then move P 10.5,11.8
+then move F 2.2,22.3
+then move C 18,9.1
+expect 1 n1 green
+
+> The same four lines for 2: hold 3, turn the arrow to 1, step on.
+quote next_temp = curr.next  (= 3)
+quote curr.next = prev        (2 -> 1 -> None)
+move F 2.2,15.4
+then move T 25.5,2
+then move F 2.2,17.7
+then unlink n2 n3
+then link n2 n1 green
+then paint n2[0] green
+then move F 2.2,20
+then move P 18,11.8
+then move F 2.2,22.3
+then move C 25.5,9.1
+expect 2 n1+n2 green
+
+> The same for 3. Then curr is None, so stop. prev marks the new first node, 3.
+quote prev = curr             (prev = 3)
+quote loop ends (curr is None); return prev = node 3, the new head
+move F 2.2,15.4
+then move T 31.9,2
+then move F 2.2,17.7
+then unlink n3 N1
+then link n3 n2 green
+then paint n3[0] green
+then move F 2.2,20
+then move P 25.5,11.8
+then move F 2.2,22.3
+then move C 33,9.1
+then hide F
+show r1+A
+expect 3 n1+n2+n3 green
+
+> Start again, and turn the arrow first. Now no arrow leads to 2 any more.
+quote node 1 now points to `None` (we just lost the link to node 2!)
+hide T+C+P+c1+c2+c3+c4
+unlink n1 N0
+unlink n2 n1
+unlink n3 n2
+paint n1[0]+n2[0]+n3[0] grey
+set l1 ""
+then link n1 n2
+link n2 n3
+link n3 N1
+move C 10.5,9.1
+move P 3,11.8
+move F 2.2,15.4
+set c1 "curr.next = prev"
+set c2 "prev = curr"
+set c3 "curr = curr.next"
+then show C+P+c1+c2+c3
+then show F
+then
+then unlink n1 n2
+then link n1 N0 green
+then paint n1[0] green
+set l1 "green: its arrow is turned, red: lost"
+then paint n2[0]+n3[0] red
+expect 2 n2+n3 red
+
+> prev goes to 1. curr asks 1 for the way: None. The loop stops with 1 alone.
+quote which we *just set to `None`*
+quote Loop ends immediately
+quote the entire rest of the list (`2 -> 3`) is lost, never visited
+move F 2.2,17.7
+then move P 10.5,11.8
+then move F 2.2,20
+then move C 3,9.1
+then hide F
+paint B[0] green
+show r2+B
+set l2 "so hold the rest first, then turn the arrow"
+expect 1 n1 green
+expect 2 n2+n3 red

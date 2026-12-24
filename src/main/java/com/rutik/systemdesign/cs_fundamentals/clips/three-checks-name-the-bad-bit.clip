@@ -1,0 +1,219 @@
+# Seven bits cross a noisy line and one flips. How does the reader know which?
+writer cs_fundamentals-10
+page cs_fundamentals/information_theory_and_compression/information_theory_and_compression.md
+stage 36 31.4 10
+example 0 1 2 3 4 5 6 7 the bits, their places in the row, and the ones in each group
+D cells 18,3 grey "_ _ _ _" side=30 tall=28
+dt text 0.8,3 left "data"
+N cells 18,6.7 grey "1 2 3 4 5 6 7" side=30 tall=17
+nt text 0.8,6.7 left "place"
+tt text 0.8,9.5 left "sent"
+T cells 18,9.5 grey "_ _ _ _ _ _ _" side=30 tall=30
+C1 cells 18,14 grey hidden "_ _ _ _ _ _ _" side=30 tall=26
+C2 cells 18,17.2 grey hidden "_ _ _ _ _ _ _" side=30 tall=26
+C4 cells 18,20.4 grey hidden "_ _ _ _ _ _ _" side=30 tall=26
+t1 text 0.8,14 left ""
+t2 text 0.8,17.2 left ""
+t4 text 0.8,20.4 left ""
+r1 cells 33.2,14 grey hidden "_" side=50 tall=26
+r2 cells 33.2,17.2 grey hidden "_" side=50 tall=26
+r4 cells 33.2,20.4 grey hidden "_" side=50 tall=26
+a dot 18,3 blue hidden
+b dot 18,3 blue hidden
+c dot 18,3 blue hidden
+d dot 18,3 blue hidden
+Z value 18,24.4 orange hidden "noise"
+F value 18,24.4 orange hidden "flip"
+s1 value 15.6,24.4 red hidden "1"
+s4 value 20.1,24.4 red hidden "4"
+pl text 18,24.4 hidden "+"
+eq text 23.4,24.4 hidden "= 5"
+l1 text 18,27.6 "blue: a one, grey: a zero"
+l2 text 18,29.8 ""
+hide C1[1]
+hide C1[3]
+hide C1[5]
+hide C2[0]
+hide C2[3]
+hide C2[4]
+hide C4[0]
+hide C4[1]
+hide C4[2]
+set C1[2] "1"
+paint C1[2] blue
+set C1[4] "0"
+set C1[6] "1"
+paint C1[6] blue
+set C2[2] "1"
+paint C2[2] blue
+set C2[5] "1"
+paint C2[5] blue
+set C2[6] "1"
+paint C2[6] blue
+set C4[4] "0"
+set C4[5] "1"
+paint C4[5] blue
+set C4[6] "1"
+paint C4[6] blue
+set D[0] "1"
+paint D[0] blue
+set D[1] "0"
+set D[2] "1"
+paint D[2] blue
+set D[3] "1"
+paint D[3] blue
+
+> Four data bits get three partners. The data takes places 3, 5, 6 and 7.
+quote 4 data bits plus 3 parity bits
+math 4 + 3 = 7
+paint a blue
+move a T[2]
+paint b grey
+move b T[4]
+paint c blue
+move c T[5]
+paint d blue
+move d T[6]
+then show a from D[0]
+show b from D[1]
+show c from D[2]
+show d from D[3]
+then hide a+b+c+d
+set T[2] "1"
+paint T[2] blue
+set T[4] "0"
+paint T[4] grey
+set T[5] "1"
+paint T[5] blue
+set T[6] "1"
+paint T[6] blue
+expect 3 T blue "1"
+
+> Check 1 sees places 1, 3, 5 and 7. Place 1 makes its ones an even number.
+quote p1 = d1 ^ d2 ^ d4
+quote each an XOR over an overlapping subset of the data bits
+set t1 "check 1"
+show C1 from T
+then show r1
+then set r1[0] "2 even"
+paint r1[0] green
+set l2 "green: an even number of ones"
+then set T[0] "0"
+set C1[0] "0"
+expect 2 C1 blue "1"
+
+> Check 2 has three ones, so place 2 becomes 1. Check 4 is even, so place 4 is 0.
+quote p2 = d1 ^ d3 ^ d4
+quote p3 = d2 ^ d3 ^ d4
+set t2 "check 2"
+set l2 "red: an odd number of ones, green: even"
+show C2 from T
+then show r2
+then set r2[0] "3 odd"
+paint r2[0] red
+then
+then set T[1] "1"
+paint T[1] blue
+set C2[1] "1"
+paint C2[1] blue
+then set r2[0] "4 even"
+paint r2[0] green
+then set t4 "check 4"
+
+show C4 from T
+then show r4
+then set r4[0] "2 even"
+paint r4[0] green
+then set T[3] "0"
+set C4[3] "0"
+expect 3 r1+r2+r4 green
+
+> Noise on the line flips place 5. The reader gets a 1 there, and it was a 0.
+quote inject a single-bit error at position 4 (0-indexed)
+hide C1+C2+C4+r1+r2+r4+D
+set t1 ""
+set t2 ""
+set t4 ""
+set dt ""
+set l2 ""
+set r1[0] ""
+paint r1[0] grey
+set C1[4] "1"
+paint C1[4] orange
+set r2[0] ""
+paint r2[0] grey
+set r4[0] ""
+paint r4[0] grey
+set C4[4] "1"
+paint C4[4] orange
+show Z
+then move Z T[4]
+then hide Z
+set T[4] "1"
+paint T[4] orange
+set l1 "blue: a one, grey: a zero, orange: a flipped bit"
+set tt "got"
+expect 1 T orange "1"
+
+> The reader does the checks again. Check 1 counts 3 ones: odd, so it fails.
+quote (p1 ^ d1 ^ d2 ^ d4) * 1
+set t1 "check 1"
+
+show C1 from T
+then show r1
+then set r1[0] "3 odd"
+paint r1[0] red
+set l2 "red: an odd number of ones"
+expect 1 r1 red "3 odd"
+
+> Check 2 does not see place 5: 4 ones, even. Check 4 sees it: 3 ones, it fails.
+quote (p2 ^ d1 ^ d3 ^ d4) * 2
+quote (p3 ^ d2 ^ d3 ^ d4) * 4
+set t2 "check 2"
+
+show C2 from T
+then show r2
+then set r2[0] "4 even"
+paint r2[0] green
+set l2 "red: an odd number of ones, green: even"
+then set t4 "check 4"
+
+show C4 from T
+then show r4
+then set r4[0] "3 odd"
+paint r4[0] red
+expect 2 r1+r2+r4 red "3 odd"
+
+> Add the names of the failed checks: 1 + 4 = 5. So the bad bit is in place 5.
+quote the pattern of which parity checks fail (the syndrome) is a unique 3-bit number pointing directly at the flawed position
+math 1 + 4 = 5
+show s1 from t1
+show s4 from t4
+then show pl+eq
+then paint N[4] orange
+expect 1 N orange "5"
+
+> The reader flips place 5 back, and the four data bits are right again.
+quote fixed[syndrome - 1] ^= 1
+quote decoding recovers `[1,0,1,1]`
+hide s1+s4+pl+eq
+show F
+then move F T[4]
+then hide F
+set l1 "blue: a one, grey: a zero"
+set T[4] "0"
+paint T[4] grey
+paint N[4] grey
+then set C1[4] "0"
+paint C1[4] grey
+set C4[4] "0"
+paint C4[4] grey
+set r1[0] "2 even"
+paint r1[0] green
+set r4[0] "2 even"
+paint r4[0] green
+set l2 "green: even. Checks 1 and 4 failed, and 1 + 4 = 5"
+then show D from T
+then set dt "data"
+expect 3 D blue "1"
+expect 3 r1+r2+r4 green

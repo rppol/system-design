@@ -78,7 +78,7 @@ and the two projects have genuinely **diverged**:
 | Database-level ACLs | No | Yes `[Valkey 9.1]` |
 | Hash-field TTL | Yes `[7.4]` (`HEXPIRE`) | Yes `[Valkey 9.0]` |
 | Set-member TTL | Yes `[8.12]` (`SEXPIRE`) | No |
-| Large sorted set encoding | B+ tree `[8.12]` | B+ tree, `OBJECT ENCODING` reports `btree` `[Valkey 9.2]` |
+| Large sorted set encoding | B+ tree, `OBJECT ENCODING` reports `btree` `[8.12]` | B+ tree, `OBJECT ENCODING` reports `btree` `[Valkey 9.2]` |
 | Snapshot without `fork()` | No | Opt-in forkless saves `[Valkey 9.2]` |
 | Newest types | Vector set `[8.0]`, array `[8.8]`, compact hashes `[8.10]`, compressed bitmaps `[8.12]` | Not present |
 | I/O threading | Reimplemented `[8.0]` | Lock-free queues `[Valkey 9.1]` |
@@ -161,10 +161,12 @@ Every value in the keyspace is a `redisObject` (`robj`), 16 bytes on a 64-bit bu
   ------------------------------------------------------------------
   type      :  4 bits    OBJ_STRING OBJ_LIST OBJ_SET OBJ_ZSET OBJ_HASH
                          OBJ_MODULE OBJ_STREAM
-  encoding  :  4 bits    int embstr raw listpack quicklist intset
-                         hashtable skiplist listpackex stream
+  encoding  :  5 bits    int embstr raw listpack quicklist intset
+                         hashtable skiplist btree listpackex stream
+                         (4 bits up to Redis 8.10)
   lru       : 24 bits    LRU clock OR (16-bit decay minute + 8-bit LFU counter)
-  refcount  : 32 bits    shared-integer / COW refcounting
+  refcount  : 22 bits    shared-integer / COW refcounting
+  key flags :  9 bits    iskvobj 1 + metabits 8 (which metadata, such as a TTL, the key has)
   ptr       : 64 bits    pointer to the actual encoding structure
 ```
 
@@ -366,8 +368,9 @@ ability to keep working across a rehash.
 
 ### 4.7 skiplist — and where the derivation lives
 
-`[8.12]` `[Valkey 9.2]` Both engines now have a **B+ tree** encoding for large sorted sets; Valkey
-9.2 uses it instead of the skiplist, and `OBJECT ENCODING` there reports `btree`. The skiplist
+`[8.12]` `[Valkey 9.2]` Both engines store large sorted sets in a **B+ tree** instead of the
+skiplist, and `OBJECT ENCODING` reports `btree` on both. Its inner pages count the elements below
+each child, so `ZRANK` stays `O(log n)`, and a hash index keeps `ZSCORE` at `O(1)`. The skiplist
 below is the encoding of Redis 8.10, Valkey 9.1 and earlier, so check `OBJECT ENCODING` on your own
 server before you reason about a large sorted set's memory.
 
@@ -388,7 +391,7 @@ skiplist can answer "find score 1500" but not "find the 4,312th member", because
 count from the head without walking. Summing the spans of the pointers you follow *is* the rank, so
 `ZRANK` costs the same `O(log n)` descent as a score lookup rather than an `O(n)` walk. Redis
 maintains `span` on every insert and delete, which is part of why a `ZADD` costs more than an `HSET`
-at the same size.
+at the same size. The clip shows this encoding, the skiplist of Redis up to 8.10 and Valkey up to 9.1.
 
 <!-- clip rank-by-adding-the-jumps -->
 
@@ -423,8 +426,8 @@ transition is **one-way**.
   -------- --------------------------------------------- ------------ -------- ------
   zset     members <= zset-max-listpack-entries  (128)    listpack      O(n)    lowest
            AND every member <= 64 bytes
-  zset     either threshold crossed                       skiplist      O(log n) 5x
-           (B+ tree on Redis 8.12 and Valkey 9.2, see 4.7)
+  zset     either threshold crossed                       btree         O(log n) see 4.7
+           (skiplist, 5x, up to Redis 8.10 and Valkey 9.1)
   -------- --------------------------------------------- ------------ -------- ------
   stream   always                                         stream        O(log n) n/a
 ```
@@ -1914,7 +1917,7 @@ every 100 ms surrendered to reclamation, for eleven minutes. p99 tripled on a sc
 - **HyperLogLog** — the fixed-size probabilistic cardinality estimator stored as a Redis string, in a
   sparse run-length form while small and a dense 12,288-byte register array once it grows.
 
-SDS, intset and the skiplist are internal structures rather than things you choose, and `WAIT` and
+SDS, intset, the skiplist and the B+ tree are internal structures rather than things you choose, and `WAIT` and
 `WAITAOF` are commands rather than tools; they are covered in §4 and §6.8.
 
 ### 11.6 Clients, proxies and measurement

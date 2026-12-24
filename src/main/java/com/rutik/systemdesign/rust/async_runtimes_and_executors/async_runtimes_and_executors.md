@@ -294,6 +294,8 @@ A common thread-per-core pattern on tokio is one `current_thread` runtime per co
 
 monoio and glommio run one executor per core and never move a task. Tasks need not be `Send`, and per-core state needs no locks.
 
+<!-- clip ring-me-or-bring-it -->
+
 Their I/O API differs from tokio's because of io_uring. With epoll, a read happens inside `poll`: the kernel says "readable", then the future calls `read(fd, &mut buf)`. If the future is dropped, nothing is in flight. With io_uring, the future submits "read into this buffer" and the kernel may write into the buffer later. If the future is dropped while the operation is in flight and the buffer was a borrowed `&mut [u8]`, the kernel would write into memory that the program has already freed or reused. So these runtimes take the buffer by value and give it back with the result:
 
 ```rust

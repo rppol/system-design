@@ -111,7 +111,7 @@ class LRUCacheBrute:
 | Operation | Time    | Space |
 |-----------|---------|-------|
 | `get`     | O(n)    | O(n)  |
-| `put`     | O(n)    | O(n)  |
+| `put`     | O(n), O(n log n) when it sorts to evict | O(n)  |
 
 At 100K entries and 10K QPS, this becomes untenable (see §9 for a production war story).
 
@@ -185,7 +185,7 @@ flowchart LR
     class C base
 ```
 
-*Green sits next to head (most recently used); red sits next to tail (least recently used) — the next eviction target.*
+*Green sits next to head (most recently used). The node next to tail is the least recently used one, the next eviction target.*
 
 After `get(B)` — B becomes MRU:
 ```mermaid
@@ -225,6 +225,8 @@ flowchart LR
     class A base
 ```
 
+<!-- clip use-moves-to-the-front -->
+
 ### ASCII Diagram: HashMap + Doubly-Linked List
 
 ```mermaid
@@ -258,7 +260,7 @@ flowchart LR
     class NA mathOp
 ```
 
-`head.next` is the MRU node (green); `tail.prev` is the LRU node (red) — the next eviction target. Each HashMap entry (orange) holds a pointer straight to its list node, the O(1) jump on the dotted line, so both `get` and `put` never scan.
+`head.next` is the MRU node (green); `tail.prev` is the LRU node, the next eviction target. Each HashMap entry (orange) holds a pointer straight to its list node, the O(1) jump on the dotted line, so both `get` and `put` never scan.
 
 ### Algorithm
 
@@ -306,7 +308,7 @@ flowchart LR
     class G3,P2,P5 train
 ```
 
-`get` is a hit-or-miss branch that promotes the node on success; `put` branches on whether the key already exists, then on whether the cache is full, before it ever touches the list — eviction (red) fires only on the insert path once the cache is at capacity.
+`get` is a hit-or-miss branch that promotes the node on success; `put` branches on whether the key already exists, then on whether the cache is full, before it ever touches the list — eviction fires only on the insert path once the cache is at capacity.
 
 ---
 
@@ -581,7 +583,7 @@ test_lru_cache()
 | `get`          | O(n)               | O(1)                    | O(1)        |
 | `put` (update) | O(n)               | O(1)                    | O(1)        |
 | `put` (insert) | O(n)               | O(1)                    | O(1)        |
-| `put` (evict)  | O(n)               | O(1)                    | O(1)        |
+| `put` (evict)  | O(n) to O(n log n) | O(1)                    | O(1)        |
 
 All O(1) operations are amortized average-case for the hash map (hash collisions can degrade to O(n) worst case, but with a good hash function this is practically O(1)).
 
@@ -630,11 +632,11 @@ Each entry expires after a fixed duration. On `get`, check if the entry is expir
 ### Variation 3: Distributed LRU Cache
 
 A single-node LRU cache does not scale to millions of keys or multiple application servers. Distribute using:
-- **Consistent hashing**: route `get(key)` and `put(key)` to a specific shard
+- **A routing rule**: `get(key)` and `put(key)` go to one shard, by `hash(key) mod N`, by consistent hashing, or by fixed hash slots
 - **Each shard**: independent LRU cache with its own capacity
 - **Cross-shard eviction**: not needed — each shard manages its own capacity
 
-Redis implements this model with the `maxmemory-policy allkeys-lru` setting.
+Redis Cluster follows this model: `CRC16(key) mod 16384` gives one of 16,384 hash slots, each node owns some of the slots, and each node evicts on its own with `maxmemory-policy allkeys-lru`.
 
 ```mermaid
 flowchart LR
@@ -656,7 +658,7 @@ flowchart LR
     class S0,S1,SN base
 ```
 
-Consistent hashing routes each key to exactly one shard; every shard is a self-contained LRU with its own capacity, so eviction never crosses shard boundaries — this is the model behind Redis Cluster's `maxmemory-policy allkeys-lru`.
+The diagram shows the simplest rule. `hash(key) mod N` moves nearly every key when N changes, so a cache that grows uses consistent hashing or fixed hash slots. Each rule sends a key to exactly one shard. Every shard is a self-contained LRU with its own capacity, so eviction never crosses shard boundaries.
 
 ### Variation 4: Thread-Safe LRU with Read/Write Lock
 
@@ -718,9 +720,9 @@ Modern CPUs implement LRU (or a pseudo-LRU approximation for multi-way set-assoc
 
 ### Redis LRU Eviction
 
-Redis supports `maxmemory-policy` settings including `allkeys-lru` and `volatile-lru`. Redis does NOT implement exact LRU — it uses an approximation: on each eviction, Redis samples a configurable number of random keys (default 5, tunable with `maxmemory-samples`) and evicts the least recently used among the sample. This is O(1) and empirically close to exact LRU for most workloads. Redis 4.0+ added `allkeys-lfu` for frequency-based eviction.
+Redis supports `maxmemory-policy` settings including `allkeys-lru` and `volatile-lru`. Redis does NOT implement exact LRU — it uses an approximation: on each eviction, Redis samples a configurable number of random keys (default 5, tunable with `maxmemory-samples`), keeps a small pool of the best candidates it has seen, and evicts the one that was idle longest. This is O(1) and empirically close to exact LRU for most workloads. Redis 4.0+ added `allkeys-lfu` for frequency-based eviction.
 
-**Connection**: Redis's approximation trades accuracy for implementation simplicity and avoids maintaining a global LRU list (which would require locking on every read command).
+**Connection**: Redis's approximation trades a little accuracy for memory: an exact LRU list needs two more pointers for each key.
 
 ### CDN Cache Eviction
 
@@ -728,7 +730,7 @@ CDN edge nodes (Cloudflare, Fastly, Akamai) cache HTTP responses at edge PoPs. E
 
 ### Browser Cache
 
-Chrome and Firefox maintain an LRU disk cache for HTTP responses. The cache is sharded by content type (images, scripts, documents) with per-shard LRU eviction. The cache index is a hash map of URL hash → cache entry metadata; the LRU order is maintained in a separate doubly-linked list on disk, serialized periodically.
+Chrome and Firefox keep an index from a hash of the cache key to entry metadata, but plain LRU is only one of their rules. Chrome's older blockfile backend is a pure LRU: a linked list on disk, with each used entry moved to the front. Its simple backend has no list. When the cache is too full, it sorts the entries by time since last use multiplied by size, so big old entries go first. Firefox gives each entry a frecency score, which mixes how often and how recently it was used.
 
 ### OS Page Replacement (Linux)
 
@@ -749,7 +751,7 @@ PostgreSQL's buffer pool (`shared_buffers`, default 128MB) uses a clock sweep al
 | Intel CPU L1/L2 | Tree-PLRU (pseudo) | Hardware |
 | Redis | Sampled approximation (5 random keys) | C, server-side |
 | Cloudflare/Fastly CDN | Clock + LRU hybrid | C/C++, edge |
-| Chrome/Firefox | Sharded LRU on disk | C++, browser |
+| Chrome/Firefox | LRU list or age times size / frecency score | C++, browser |
 | Linux kernel | Two-list (active/inactive) | C, kernel |
 | PostgreSQL | Clock sweep (usage count 0–5) | C, database |
 | systemd-resolved | TTL-bounded LRU | C, OS |
@@ -966,7 +968,7 @@ To eliminate boundary conditions. Without sentinels, inserting the first node an
 Write operation. `get` moves the accessed node to the MRU position, performing six pointer writes: `node.prev.next` and `node.next.prev` to unlink it, then `node.prev`, `node.next`, `head.next.prev` and `head.next` to relink it at the front. In a multi-threaded context, `get` must acquire a write lock. Treating it as a pure read and using a reader lock leads to data structure corruption under concurrent access.
 
 **Q: How does Redis implement LRU and why is it approximate?**
-Redis uses sampled LRU: on each eviction, Redis picks `maxmemory-samples` (default 5) random keys and evicts the least recently used among them. Exact LRU would require maintaining a global LRU list, which means every read command must acquire a lock to update the list — too expensive at Redis's throughput. The sampled approximation is O(1), empirically close to exact LRU, and avoids serializing all reads.
+Redis uses sampled LRU: on each eviction, Redis picks `maxmemory-samples` (default 5) random keys, adds the good candidates to a small pool, and evicts the one that was idle longest. Exact LRU would need a list through all keys, and the Redis documentation names memory as the reason against it. Such a list needs two more pointers for each key. The sampled approximation is O(1) and empirically close to exact LRU.
 
 **Q: What is the space complexity of your implementation?**
 O(capacity). The hash map holds at most `capacity` entries, and the doubly-linked list holds at most `capacity` nodes plus two constant-size sentinel nodes. Total space is proportional to the cache size, not the number of operations.
@@ -984,7 +986,7 @@ Yes. Python's `collections.OrderedDict` maintains insertion order internally usi
 In the standard doubly-linked-list implementation, ties are impossible because every operation moves a node to the strict front of the list. There is always a total order. Timestamp-based implementations (the brute-force approach) can have ties if the system clock resolution is coarser than the operation rate; in that case, arbitrary tiebreaking (e.g., FIFO among ties) is acceptable.
 
 **Q: How would you design a distributed LRU cache for 1 million keys across 10 machines?**
-Use consistent hashing to map each key to one of 10 shards. Each shard runs an independent LRU cache with capacity = 100,000 keys. `get(key)` and `put(key, value)` are routed to `hash(key) % 10`. For fault tolerance, replicate each shard to one secondary (primary-replica). For eviction consistency, only the primary evicts; replicas track the same order via replication log. This is essentially how Redis Cluster works with `maxmemory-policy allkeys-lru`.
+Map each key to one of 10 shards with consistent hashing or with fixed hash slots, so that a new machine moves only a part of the keys (`hash(key) % 10` would move nearly all of them). Each shard runs an independent LRU cache with capacity = 100,000 keys. For fault tolerance, replicate each shard to one secondary (primary-replica). For eviction consistency, only the primary evicts, and it sends a delete for each evicted key to its replica. The replica does not need the recency order. Redis Cluster works this way with `maxmemory-policy allkeys-lru`: it has 16,384 hash slots, and a replica ignores `maxmemory` by default and waits for the deletes of its primary.
 
 **Q: What is a cache stampede (thundering herd), and how does it relate to LRU?**
 A cache stampede occurs when a popular cached item expires (or is evicted by LRU) and many concurrent requests simultaneously find a cache miss, all racing to recompute and repopulate the entry. This floods the backing store. Mitigations: (1) mutex/lock: first caller computes and populates, others wait; (2) probabilistic early expiration: refresh the entry slightly before it would be evicted; (3) read-through cache: the cache layer is responsible for fetching from the store, serializing the fetch. LRU amplifies stampede risk because popular items can be evicted if a burst of other items displaces them.

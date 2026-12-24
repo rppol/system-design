@@ -1,0 +1,99 @@
+# A reader takes no lock while someone writes. How does it know its copy is good?
+writer cs_fundamentals-06
+page cs_fundamentals/memory_models_and_concurrency_theory/memory_models_and_concurrency_theory.md
+stage 36 32 10
+example 1..8 the values of the counter and of x that we chose for this run
+math 10 * 1 = 10
+math 10 * 2 = 20
+math 10 * 3 = 30
+W cpu 3.6,5 orange h=34 beside
+wt text 3.6,8 "writer"
+C cells 18.5,5 grey "4" side=60 tall=36 "counter"
+X cells 14.5,12.4 grey "1" side=60 tall=36 below "x"
+Y cells 22.5,12.4 grey "10" side=60 tall=36 below "y"
+R cpu 33.4,5 blue h=34 beside
+rt text 33.4,8 "reader"
+H cells 18.5,20 grey "before x y after" side=66 tall=19 "notes of the reader"
+N cells 18.5,23.4 grey "_ _ _ _" side=66 tall=40
+c4 value 18.5,5 blue hidden "4"
+x1 value 14.5,12.4 blue hidden "1"
+yy value 22.5,12.4 blue hidden "20"
+c6 value 18.5,5 blue hidden "6"
+d6 value 18.5,5 blue hidden "6"
+x2 value 14.5,12.4 blue hidden "2"
+w2 value 8.4,12.4 orange hidden "2"
+w20 value 10,8.7 orange hidden "20"
+t1 text 18.5,28.1 "rule: y is 10 times x. Counter even: nobody writes"
+t2 text 18.5,30.1 ""
+
+> The reader first notes the counter, 4. Then it reads x and gets 1.
+quote A reader snapshots the counter, reads the data, then re-reads the counter
+quote checking the invariant `y == 10*x`
+show c4
+then move c4 8,8.6
+then move c4 N[0]
+then show x1
+then move x1 N[1]
+expect 2 c4+x1 blue
+
+> A writer comes. It makes the counter odd: "I am writing". Then it writes x = 2.
+quote the writer bumps a sequence counter to odd before mutating in place
+send W C "+1"
+then set C[0] "5"
+paint C[0] orange
+then show w2 from W
+then move w2 X[0]
+then set X[0] "2"
+hide w2
+expect 1 C orange "5"
+
+> It writes y = 20 and makes the counter even again. It never asked the reader.
+quote does the writes, then bumps it to even again
+quote the writer never waits on a reader at all
+show w20 from W
+then move w20 22.5,8.7
+then move w20 Y[0]
+then set Y[0] "20"
+hide w20
+then send W C "+1"
+then set C[0] "6"
+paint C[0] grey
+expect 1 C grey "6"
+
+> The reader goes on and reads y: 20. But 1 and 20 never belonged together.
+quote writer-in-progress or torn snapshots caught
+show yy
+then move yy N[2]
+then paint x1+yy red
+expect 2 x1+yy red
+
+> It looks at the counter again: 6, not 4. So it throws its notes away.
+quote if it changed, or was caught mid-odd, the reader retries rather than blocking
+show c6
+then move c6 29,8.6
+then move c6 N[3]
+then paint c4+c6 red
+then
+then hide c4+x1+yy+c6
+expect 0 c4+x1+yy+c6
+
+> It starts again: 6, then 2 and 20, and the counter is still 6. A good copy.
+quote no writer ran during our read -> consistent snapshot
+move yy Y[0]
+move c6 C[0]
+paint yy+c6 blue
+then show d6
+then move d6 8,8.6
+then move d6 N[0]
+then show x2
+then move x2 N[1]
+then show yy
+then move yy N[2]
+then show c6
+then move c6 29,8.6
+then move c6 N[3]
+then paint d6+c6+x2+yy green
+set t1 "same even counter before and after: a good copy"
+set t2 "a test: 4,000 reads needed 4,315 retries"
+quote 4,315 retries were needed to guarantee 4,000 clean reads
+expect 4 d6+x2+yy+c6 green

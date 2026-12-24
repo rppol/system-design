@@ -112,9 +112,13 @@ flowchart TD
 ```
 
 Leaves left to right — `[1,2]`, `[1]`, `[2]`, `[]` — are all `2^2 = 4`
-subsets, one per leaf. The "undo" (`path.pop()`) is what turns `path` from
+subsets, one per leaf. Template 1 (§3) walks a smaller tree over the same
+subsets: it only ever adds an element, so each of its `2^n` nodes is one
+subset and is recorded on arrival. The "undo" (`path.pop()`) is what turns `path` from
 `[1,2]` back into `[1]`, and from `[1]` back into `[]`, so the *same* list
 object can represent every node in the tree as the DFS moves through it.
+
+<!-- clip one-list-walks-the-tree -->
 
 Every template's CHOOSE / EXPLORE / UN-CHOOSE comments (§3) are one generic
 four-step cycle, with a constraint check added before committing to a choice:
@@ -157,7 +161,7 @@ board it would only reject later.
 from __future__ import annotations
 
 # ---------------------------------------------------------------------------
-# Template 1: Subsets (include/exclude recursion)
+# Template 1: Subsets (loop from `start`: each call adds one more element)
 # ---------------------------------------------------------------------------
 def subsets(nums: list[int]) -> list[list[int]]:
     result: list[list[int]] = []
@@ -227,8 +231,8 @@ def combination_sum(candidates: list[int], target: int) -> list[list[int]]:
 def solve_n_queens(n: int) -> list[list[str]]:
     result: list[list[str]] = []
     cols: set[int] = set()
-    diag1: set[int] = set()  # r - c is constant along a "/" diagonal
-    diag2: set[int] = set()  # r + c is constant along a "\" diagonal
+    diag1: set[int] = set()  # r - c is constant along a "\" diagonal
+    diag2: set[int] = set()  # r + c is constant along a "/" diagonal
     placement: list[int] = []  # placement[r] = column of queen in row r
 
     def backtrack(row: int) -> None:
@@ -259,6 +263,8 @@ def solve_n_queens(n: int) -> list[list[str]]:
 
 **Problem**: [N-Queens (LC 51)](https://leetcode.com/problems/n-queens/),
 `n = 4` — place 4 queens on a 4x4 board so none attack each other.
+
+<!-- clip queen-steps-back -->
 
 **Trace** (using Template 4's column/diagonal sets):
 
@@ -370,6 +376,8 @@ binary — include this element or skip it — so `b = 2` and `d = n = 3`:
   total nodes = 1 + 2 + 4 + 8 = 15 = 2^(n+1) - 1
 ```
 
+Template 1 has no exclude edges: it visits 8 nodes here, one for each subset.
+
 The leaf count `2^n` is not an inefficiency — it is the size of the *output*.
 No algorithm can enumerate 8 subsets in fewer than 8 steps. The `* n` in the
 `O(2^n * n)` row above is the cost of copying each subset out.
@@ -447,6 +455,8 @@ directions; "undo" is restoring the cell's character after marking it
 visited — see [`graph_traversal.md`](graph_traversal.md)'s BROKEN->FIX, which
 covers the *same* mark/unmark discipline in a DFS-without-enumeration
 context.
+
+<!-- clip dead-end-gives-the-cell-back -->
 
 ---
 
@@ -657,7 +667,7 @@ which multiplies the whole search by a factor of `n` (`O(n * n!)` rather than
 `O(1)` (set membership), AND — more importantly — **invalid branches are
 pruned immediately** rather than being fully built and then rejected. The
 `row - col` and `row + col` invariants are the standard trick for identifying
-"/" and "\" diagonals in O(1).
+"\" and "/" diagonals in O(1).
 
 **Q: When should you reach for DP instead of backtracking — what's the concrete
 signal?**
@@ -666,9 +676,10 @@ If the problem asks to **count** or find an **optimal value** (not enumerate
 all solutions), AND the recursive calls are made with the *same arguments*
 multiple times via different choice orderings (overlapping subproblems) —
 e.g., Combination Sum's "count the number of ways to reach `target`" would
-recompute `backtrack(target=5)` regardless of which earlier choices got you
-to `remaining=5`. Memoizing on `(start_index_irrelevant, remaining)` turns
-exponential backtracking into `O(target * len(candidates))` DP. If the
+recompute `backtrack(start=1, remaining=5)` for every set of earlier choices
+that leads there. Memoizing on `(start, remaining)` turns
+exponential backtracking into `O(target * len(candidates))` states. Keep
+`start` in the key: without it, `2+3` and `3+2` count as two ways. If the
 problem needs the *actual combinations themselves*, you still need
 backtracking (possibly DP-assisted for pruning).
 

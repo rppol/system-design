@@ -45,7 +45,7 @@ API BREAK                              ABI BREAK
 2. **The calling convention belongs to the platform, not to the language.** The same C source compiled for Linux x86-64 and Windows x86-64 produces different register usage, different callee-saved sets, and a 32-byte shadow space on one and a 128-byte red zone on the other. A language can only choose which platform convention to speak.
 3. **The linker resolves names; the loader resolves addresses.** Static linking collapses both into build time. Dynamic linking keeps them separate, which is exactly why a shared object's `.text` can be mapped read-only and shared by every process.
 4. **Sharing costs indirection.** Position-independent code cannot hard-code addresses, so every cross-module data reference goes through the GOT and every cross-module call goes through the PLT. That indirection is the entire price of one physical copy of `libc` serving every process on the machine.
-5. **Archives are processed in order; shared objects are not.** `libfoo.a` contributes only the members that satisfy symbols *currently* undefined when the linker reaches it. That makes link order semantically significant for static libraries, and it is the single most common "but the function is right there" build failure.
+5. **Libraries are processed in order.** `libfoo.a` contributes only the members that satisfy symbols *currently* undefined when the linker reaches it, and with `--as-needed` a shared object is kept by the same test. That makes link order semantically significant, and it is the single most common "but the function is right there" build failure.
 6. **A stable ABI is bought by hiding layout.** Opaque handles plus accessor functions, `Py_LIMITED_API`, PIMPL, Swift's resilient layout — all the same move. If callers never learn a struct's size or field offsets, you can change them.
 7. **Wasm moves the whole argument up a level.** With no registers to allocate and no cross-module addresses, the low-level questions evaporate and the hard ones become "what is a string across a module boundary" — which is an *interface* question, and the component model answers it with types instead of with convention.
 
@@ -179,7 +179,9 @@ sequenceDiagram
     P->>G: jump via GOT slot n
     G-->>L: straight into printf, one extra indirect jump
 ```
-*The resolver runs once per symbol, so the cost amortises to a single extra indirect jump. Hardened distribution defaults (`-Wl,-z,relro,-z,now`) turn this off — everything is resolved eagerly at load and the GOT is then `mprotect`ed read-only, which trades a slower `exec` for closing the most convenient GOT-overwrite exploit primitive.*
+*The resolver runs once per symbol, so the cost amortises to a single extra indirect jump. Hardened builds (`-Wl,-z,relro,-z,now`) turn this off — everything is resolved eagerly at load and the GOT is then `mprotect`ed read-only, which trades a slower `exec` for closing the most convenient GOT-overwrite exploit primitive.*
+
+<!-- clip first-call-asks-for-the-way -->
 
 ### Three models, one question
 
@@ -254,11 +256,13 @@ The consequence is the nastiest bug in this whole page:
 /* v1.0 header, shipped, compiled into 40 downstream binaries */
 struct conn { int fd; int timeout_ms; };
 
-/* v1.1: "just adding a field, it's the last one, that's safe" */
+/* v1.1: "it is only one more field" */
 struct conn { int fd; int flags; int timeout_ms; };   /* NOT safe */
 ```
 
 Every consumer built against v1.0 writes `timeout_ms` at offset 4. v1.1 reads offset 4 as `flags`. Nothing fails to link, nothing warns, and the library silently reads a timeout as a flag bitmask. Even *appending* is unsafe if callers allocate the struct themselves, because they allocate the old, smaller size and the library writes past it.
+
+<!-- clip timeout-lands-in-the-flags -->
 
 The fix is to stop exposing the layout at all:
 
@@ -328,7 +332,7 @@ For genuinely circular static dependencies (`liba.a` needs `libb.a` needs `liba.
 ```
 $ gcc main.c -Wl,--start-group -la -lb -Wl,--end-group -o prog
 ```
-which re-scans the group until no new members are pulled in. Note that **shared objects do not behave this way** — a `.so` on the link line contributes its entire symbol table regardless of position, which is exactly why the same command line often works with `libfoo.so` and fails with `libfoo.a`, and why "it built on my machine" tracks which package flavour was installed.
+which re-scans the group until no new members are pulled in. **For a shared object the rule depends on a flag.** By default the linker records every `.so` on the link line, whatever its position. With `--as-needed`, which many distributions turn on, it keeps a `.so` only if the library satisfies an undefined symbol at that point in the link. So `gcc -lm main.c` can also fail with the shared `libm`, and "it built on my machine" tracks the distribution and the package flavour.
 
 ### 6.5 Dynamic linking: three names for one library
 
@@ -357,7 +361,7 @@ Search order at load time, in the order `ld.so` actually tries them:
 
 The RPATH/RUNPATH split is a real trap. Modern binutils defaults to `--enable-new-dtags`, so `-Wl,-rpath,...` emits **`DT_RUNPATH`**, which is searched *after* `LD_LIBRARY_PATH` — meaning a user's environment variable now overrides the path you baked in, where the legacy `DT_RPATH` would have won. If you are shipping a self-contained application directory, use `$ORIGIN`-relative RUNPATH and understand that it is overridable, or reach for `DT_RPATH` explicitly with `-Wl,--disable-new-dtags` and accept that it cannot be overridden even when someone needs to.
 
-Two more facts worth carrying: glibc **2.34 (2021)** merged `libpthread`, `libdl`, `libutil` and `libanl` into `libc.so.6`, so `-lpthread` is a no-op stub on any modern system and a missing `pthread_create` on a new distro means something else is wrong. And `--as-needed` is the default on most distributions, so a `-l` flag whose library provides no needed symbol produces no `DT_NEEDED` at all — which is why `ldd` sometimes disagrees with the link line.
+Two more facts worth carrying: glibc **2.34 (2021)** merged `libpthread`, `libdl`, `libutil` and `libanl` into `libc.so.6`, so `-lpthread` is a no-op stub on any modern system and a missing `pthread_create` on a new distro means something else is wrong. And many distributions turn on `--as-needed`, so a `-l` flag whose library provides no needed symbol produces no `DT_NEEDED` at all — which is why `ldd` sometimes disagrees with the link line.
 
 ### 6.6 PIC, PIE, the GOT and the PLT
 
@@ -374,7 +378,7 @@ $ objdump -d -j .plt app
     103b:  e9 e0 ff ff ff        jmp    1020 <.plt>              # -> _dl_runtime_resolve
 ```
 
-Under lazy binding the GOT slot initially points at `1036` — the instruction right after the jump — so the first call falls through into the resolver, which overwrites the slot and never runs again. Under `-z now` (the hardened default on Debian, Ubuntu and Fedora) `ld.so` resolves everything at load and full RELRO `mprotect`s the GOT read-only, removing the most convenient GOT-overwrite exploit primitive at the cost of a slower `exec`.
+Under lazy binding the GOT slot initially points at `1036` — the instruction right after the jump — so the first call falls through into the resolver, which overwrites the slot and never runs again. Under `-z now` (the default for Fedora packages, an option called `bindnow` for Debian packages) `ld.so` resolves everything at load and full RELRO `mprotect`s the GOT read-only, removing the most convenient GOT-overwrite exploit primitive at the cost of a slower `exec`.
 
 Forgetting `-fPIC` when building a shared object is its own distinct failure:
 
@@ -433,12 +437,17 @@ $ objdump -T /lib/x86_64-linux-gnu/libc.so.6 | grep -w realpath
 0000000000156a20 g DF .text  GLIBC_2.2.5 realpath@GLIBC_2.2.5
 ```
 
-Two implementations coexist. A binary from 2003 recorded `realpath@GLIBC_2.2.5` in its `.gnu.version_r` and keeps getting the old semantics forever; anything built since gets the default. Your own library does the same with a version script:
+Two implementations coexist. A binary from 2003 recorded `realpath@GLIBC_2.2.5` in its `.gnu.version_r` and keeps getting the old semantics forever; anything built since gets the default. Your own library does the same with a version script, and with one `.symver` line in the source for each version:
 
 ```
 # libfoo.map
 LIBFOO_1.0 { global: foo_open; foo_close; local: *; };
 LIBFOO_2.0 { global: foo_open; } LIBFOO_1.0;
+```
+```c
+/* foo.c: two functions, one public name. @@ marks the default for new builds. */
+__asm__(".symver foo_open_v1, foo_open@LIBFOO_1.0");
+__asm__(".symver foo_open_v2, foo_open@@LIBFOO_2.0");
 ```
 ```
 $ gcc -shared -Wl,--version-script=libfoo.map -o libfoo.so.1 foo.o
@@ -519,7 +528,7 @@ That last row is the honest trade: `extern "C"` is free and unchecked, the canon
 - **Rust has no stable ABI** for its own types and does not pretend otherwise: crates are statically linked, and any cross-language boundary uses `extern "C"` with `#[repr(C)]` to opt into the platform ABI explicitly. This is a deliberate refusal to make the C++ promise.
 - **Swift did make the promise**, and shipped a stable ABI in Swift 5 (2019) with *resilient* layout: unless a type is marked `@frozen`, callers go through accessors and the library may add or reorder stored properties across versions. It is §6.2's opaque-handle discipline enforced by the language.
 - **Python's `abi3`** (`Py_LIMITED_API`) freezes a subset of the C API and an opaque `PyObject`, so one compiled wheel serves many interpreter versions. It is the same trade as always: give up direct field access, gain the freedom to change layout. CPython 3.15 (2026-10-09) adds `abi3t` (PEP 803), the stable ABI for free-threaded builds, selected with `Py_TARGET_ABI3T`.
-- **Android's NDK** made every app bundle `libc++_shared.so` after the platform's own STL turned out to be a lasting ABI hazard — the mobile restatement of "never put a standard-library type in a public signature."
+- **Android's NDK** gives apps no system `libc++`. An app with C++ code brings its own, as `libc++_shared.so` or linked in statically, which is the mobile restatement of "never put a standard-library type in a public signature."
 - **WASI Preview 1 to 0.2** is a live, ongoing ABI migration: `wasi_snapshot_preview1` is legacy and still overwhelmingly what toolchains emit, while 0.2 and 0.3 are WIT-defined on the component model. Rust's target triple churn tracks it — `wasm32-wasi` became `wasm32-wasip1` in 1.78 and the old name was removed in 1.84.
 
 ---
@@ -531,7 +540,7 @@ That last row is the honest trade: `extern "C"` is free and unchecked, the canon
 | Dimension | Static | Dynamic | Wasm module |
 |---|---|---|---|
 | Artifact size (hello world) | ~760 KB glibc, ~15 KB musl | ~16 KB plus a shared `libc` | a few KB, plus whatever the host provides |
-| Cross-process memory | one copy per process | one physical `.text` for all processes | one instance per module, no sharing |
+| Cross-process memory | one copy per binary, shared by its own processes | one physical `.text` for all processes | one instance per module, no sharing |
 | Startup cost | none — no runtime resolution | linear in relocations and DSO count | validation + baseline compile, both linear |
 | Security patch rollout | rebuild and redeploy every consumer | replace one file | rebuild the module, or swap the host import |
 | Failure timing | link time | load time, or the first lazily-bound call | instantiation, as a named missing import |
@@ -551,7 +560,7 @@ That last row is the honest trade: `extern "C"` is free and unchecked, the canon
 | C++ inline function body changed in a header | yes | no | yes — the old body is already inlined into callers |
 | `std::string` implementation changed | yes | no | no — the mangled name changes, so it fails at link |
 | Return type changed (C++) | yes | no | **yes** — the Itanium scheme does not mangle return types |
-| Symbol removed | no | **yes** | no |
+| Symbol removed | yes, after the caller stops using it | no | no, the loader names the missing symbol |
 
 The two "yes, silent" rows containing C++ are the argument for `abidiff` in CI. The last one deserves its own note: because the Itanium ABI encodes parameter types but not the return type, changing `int f(int)` to `long f(int)` produces the *same* mangled name and links cleanly, then reads 64 bits where the caller expects 32.
 
@@ -597,7 +606,7 @@ void *h = dlopen("./plugin_a.so", RTLD_NOW | RTLD_LOCAL);
 void *core = dlopen("libcommon.so.1", RTLD_NOW | RTLD_GLOBAL);
 void *h    = dlopen("./plugin_a.so", RTLD_NOW | RTLD_LOCAL);
 ```
-Also note that `RTLD_LAZY` defers symbol resolution to first call, so a plugin missing a symbol loads successfully and crashes with `SIGSEGV` in the middle of a request. In a plugin host, use **`RTLD_NOW`** so a broken plugin fails at `dlopen`, where you can report it and refuse to enable it.
+Also note that `RTLD_LAZY` defers symbol resolution to first call, so a plugin missing a symbol loads successfully, and the first call of that function ends the whole process with `symbol lookup error: undefined symbol`, in the middle of a request. In a plugin host, use **`RTLD_NOW`** so a broken plugin fails at `dlopen`, where you can report it and refuse to enable it.
 
 **Pitfall 5 — `LD_LIBRARY_PATH` beating your RUNPATH.** You ship an application directory with `-Wl,-rpath,'$ORIGIN/../lib'`, and on one user's machine it picks up the system library instead. Modern binutils emits `DT_RUNPATH`, which is searched *after* `LD_LIBRARY_PATH` — the user's environment wins. Diagnose with `LD_DEBUG=libs ./app 2>&1 | grep 'trying file'`, which prints every path tried in order. Fix by clearing the variable in a launcher script, or by accepting overridability as the correct default, or by explicitly requesting `DT_RPATH` with `--disable-new-dtags` if the bundled library genuinely must win.
 
@@ -639,9 +648,9 @@ Also note that `RTLD_LAZY` defers symbol resolution to first call, so a plugin m
 An API break changes something the compiler checks — a signature, a name, a type — so every caller fails to build and the compiler tells you exactly where. An ABI break changes something no tool in the normal build path checks: a struct's field offsets, its size, a calling convention, an enum's numeric values. The header still declares the same function, the linker still resolves the same symbol, and the process reads field B where the caller wrote field A. The failure surfaces as corrupted data or a crash in unrelated code, often hours later and on a machine you do not own. That is why ABI stability has to be an explicit discipline — sonames, symbol versioning, opaque handles, `abidiff` in CI — rather than something you notice.
 
 **Q: Why does `gcc -lm main.c` fail while `gcc main.c -lm` succeeds?**
-**Short:** The linker pulls archive members only for symbols undefined at the moment it reaches the archive, and it never revisits.
+**Short:** The linker takes from a library only what is undefined at the moment it reaches it, and it never looks back.
 
-The linker processes its inputs strictly left to right. When it reaches `libm.a`, nothing is undefined yet — `main.o` has not been read — so it takes no members and moves on. `main.o` then makes `sqrt` undefined, but the archive is behind it and is never rescanned, so the link fails with `undefined reference to 'sqrt'`. The rule is that libraries go to the right of the objects that use them, and for genuinely circular static dependencies use `-Wl,--start-group ... -Wl,--end-group`, which rescans until nothing new is pulled in. Shared objects behave differently — a `.so` contributes its whole symbol table regardless of position — which is exactly why the same command line often works with `libfoo.so` and fails with `libfoo.a`.
+The linker processes its inputs strictly left to right. When it reaches `libm.a`, nothing is undefined yet — `main.o` has not been read — so it takes no members and moves on. `main.o` then makes `sqrt` undefined, but the archive is behind it and is never rescanned, so the link fails with `undefined reference to 'sqrt'`. The rule is that libraries go to the right of the objects that use them, and for genuinely circular static dependencies use `-Wl,--start-group ... -Wl,--end-group`, which rescans until nothing new is pulled in. A shared `libm.so` can fail in the same way: with `--as-needed`, which many distributions turn on, the linker keeps a `.so` only if it satisfies an undefined symbol at that point.
 
 **Q: You get `undefined reference to foo(std::__cxx11::basic_string...)` but `nm` shows the library exports `foo`. What happened?**
 **Short:** The library was built against the pre-GCC-5 copy-on-write `std::string` and your code against the C++11 one, so the two mangled names differ.
@@ -651,7 +660,7 @@ GCC 5 introduced a new, standard-conforming `std::string` (small-string optimise
 **Q: What are the PLT and the GOT, and why does a shared library need them?**
 **Short:** They are the indirection that lets one copy of a library's code be mapped at a different address in every process without patching it.
 
-A shared object is loaded at a different base address in every process, so its `.text` cannot contain absolute addresses — patching them per process would defeat the point of sharing one read-only physical copy. Position-independent code therefore routes every absolute reference through a writable table: data goes through the **GOT**, a table of addresses the dynamic linker fills in, and cross-module calls go through the **PLT**, a 16-byte stub per function that jumps via a `.got.plt` slot. Under lazy binding the slot initially points back into the stub so the first call falls into `_dl_runtime_resolve`, which writes the real address and never runs again. Hardened distribution defaults (`-z now` plus full RELRO) resolve everything at load and then make the GOT read-only, trading a slower `exec` for removing a favourite exploit primitive.
+A shared object is loaded at a different base address in every process, so its `.text` cannot contain absolute addresses — patching them per process would defeat the point of sharing one read-only physical copy. Position-independent code therefore routes every absolute reference through a writable table: data goes through the **GOT**, a table of addresses the dynamic linker fills in, and cross-module calls go through the **PLT**, a 16-byte stub per function that jumps via a `.got.plt` slot. Under lazy binding the slot initially points back into the stub so the first call falls into `_dl_runtime_resolve`, which writes the real address and never runs again. Hardened builds (`-z now` plus full RELRO) resolve everything at load and then make the GOT read-only, trading a slower `exec` for removing a favourite exploit primitive.
 
 **Q: What is a soname, and how does it differ from the filename and from the linker name?**
 **Short:** The soname is the compatibility identity recorded in `DT_NEEDED`, and bumping it is a formal declaration that the ABI broke.
@@ -716,7 +725,7 @@ The case for static is reproducibility and self-containment. One file behaves id
 **Q: What is `RTLD_NOW` versus `RTLD_LAZY`, and which should a plugin host use?**
 **Short:** `RTLD_NOW` resolves every symbol at `dlopen`, `RTLD_LAZY` defers to first call — a plugin host should always use `RTLD_NOW`.
 
-With `RTLD_LAZY` a plugin missing a symbol loads successfully and the failure surfaces the first time that particular code path runs, which in a server is somewhere inside a request, as a `SIGSEGV`, minutes or days later. `RTLD_NOW` moves the failure to the `dlopen` call, where you have a plugin name, an error string from `dlerror()`, and the option to log it and refuse to enable that plugin. The related flag matters just as much: `RTLD_LOCAL` (the default) keeps the plugin's symbols out of the global scope, so two plugins that each statically link the same helper library get two independent copies of its state — two registries, two singletons, one mutex protecting two different things. If plugins must share state, load the shared code once with `RTLD_GLOBAL` as a real shared object and let both bind to it.
+With `RTLD_LAZY` a plugin missing a symbol loads successfully and the failure surfaces the first time that particular code path runs, which in a server is somewhere inside a request, minutes or days later. The loader then prints `symbol lookup error: undefined symbol` and ends the whole process. `RTLD_NOW` moves the failure to the `dlopen` call, where you have a plugin name, an error string from `dlerror()`, and the option to log it and refuse to enable that plugin. The related flag matters just as much: `RTLD_LOCAL` (the default) keeps the plugin's symbols out of the global scope, so two plugins that each statically link the same helper library get two independent copies of its state — two registries, two singletons, one mutex protecting two different things. If plugins must share state, load the shared code once with `RTLD_GLOBAL` as a real shared object and let both bind to it.
 
 **Q: A C++ library changes a public function's return type from `int` to `long`. What happens?**
 **Short:** It links cleanly and misreads the value, because the Itanium C++ ABI mangles parameter types but not return types.
@@ -747,21 +756,23 @@ A team ships a compiled Python extension — a Rust-backed tokenizer — as a bi
 
 **Both failures are ABI failures, at two different layers.**
 
-**Layer one: the CPython ABI.** The extension was built against CPython 3.12's full C API, which means it compiled against the real `PyObject` layout — field offsets, the size of `PyTypeObject`, the reference-count field's position. Those are private implementation details that change between minor versions. A wheel tagged `cp312` genuinely only works on 3.12; loaded into 3.13 it reads the reference count from the wrong offset and crashes on the first `Py_INCREF`. So the team was publishing one wheel per interpreter version per platform, and any user on a version they had not built for got the source fallback.
+**Layer one: the CPython ABI.** The extension was built against CPython 3.13's full C API, which means it compiled against the real `PyObject` layout: field offsets, the size of `PyTypeObject`, the position of the type pointer. These differ between builds. In the normal 3.13 build the type pointer `ob_type` is at byte 8 of an object. In the free-threaded build it is at byte 24, after a thread ID, a lock, and two reference counts. The team left the ABI field of the wheel tag at `none` (`cp313-none-...`) and named the file plain `tokenizer_ext.so`, so `pip` and `import` accept it in the free-threaded build too. There the extension reads a type pointer from the wrong place and crashes. The team also had to publish one wheel per interpreter version per platform, and any user on a version they had not built for got the source fallback.
 
-**Layer two: the glibc ABI.** The wheel linked against the build machine's system libraries, so its `.so` recorded `DT_NEEDED` on `libssl.so.3` and versioned symbol requirements up to `GLIBC_2.35`. On any distribution with an older glibc, `ld.so` refuses to load it — `version 'GLIBC_2.35' not found` — which is symbol versioning working exactly as designed, catching at load time a mismatch that would otherwise be a silent misread.
+**Layer two: the glibc ABI.** The wheel linked against the build machine's system libraries, so its `.so` recorded `DT_NEEDED` on `libssl.so.3` and versioned symbol requirements up to `GLIBC_2.35`. On any distribution with an older glibc, `pip` skips the wheel because of its `manylinux_2_35` tag. A copy that gets there in another way is refused by `ld.so`: `version 'GLIBC_2.35' not found`, an `ImportError` in Python. This is symbol versioning working exactly as designed, catching at load time a mismatch that would otherwise be a silent misread.
 
 **BROKEN** — the build as it shipped:
 
 ```
-$ python -c "import tokenizer_ext"
+# in the free-threaded build of 3.13
+$ python3.13t -c "import tokenizer_ext"
 Segmentation fault (core dumped)
 
-$ readelf -V build/tokenizer_ext.cpython-312-x86_64-linux-gnu.so | grep -A2 GLIBC
+# what the file needs from the machine: without it, import raises ImportError
+$ readelf -V build/tokenizer_ext.so | grep -A2 GLIBC
   0x0020: Name: GLIBC_2.35  Flags: none  Version: 4
   0x0030: Name: GLIBC_2.32  Flags: none  Version: 3
 
-$ ldd build/tokenizer_ext.cpython-312-x86_64-linux-gnu.so
+$ ldd build/tokenizer_ext.so
         libssl.so.3 => not found          # not on the user's machine at all
 ```
 
@@ -779,7 +790,7 @@ $ ldd build/tokenizer_ext.cpython-312-x86_64-linux-gnu.so
 [tool.maturin]
 features = ["pyo3/abi3-py310"]
 ```
-The wheel's tag changes from `cp312-cp312` to `cp310-abi3`, and one file now serves 3.10 through 3.15. The cost is real and worth stating: the limited API omits some fast paths, and `abi3` does **not** cover the free-threaded builds, because `Py_GIL_DISABLED` changes object layout in ways `abi3` does not model. CPython 3.15 (released 2026-10-09) adds PEP 803's `abi3t`, a stable ABI for free-threaded builds; meson-python, scikit-build-core, and Maturin can target it. Porting to it needs PEP 697 type data (negative `basicsize`, `PyObject_GetTypeData()`) and the `PyModExport_*` hook in place of `PyInit_*`. An extension that cannot port ships two artifacts: `abi3` for GIL builds plus a version-specific `cp315t` wheel for free-threaded 3.15.
+The wheel's tag changes from `cp313-none` to `cp310-abi3`, and one file now serves the normal builds of 3.10 through 3.15. `pip` does not offer it to a free-threaded build. The cost is real and worth stating: the limited API omits some fast paths, and `abi3` does **not** cover the free-threaded builds, because `Py_GIL_DISABLED` changes object layout in ways `abi3` does not model. CPython 3.15 (released 2026-10-09) adds PEP 803's `abi3t`, a stable ABI for free-threaded builds; meson-python, scikit-build-core, and Maturin can target it. Porting to it needs PEP 697 type data (negative `basicsize`, `PyObject_GetTypeData()`) and the `PyModExport_*` hook in place of `PyInit_*`. An extension that cannot port ships two artifacts: `abi3` for GIL builds plus a version-specific `cp315t` wheel for free-threaded 3.15.
 
 **FIX, part two — bound the glibc floor and bundle the rest.** Build inside a `manylinux_2_28` image so the highest symbol version required is `GLIBC_2.28`, then let `auditwheel` find every external `.so`, copy it into the wheel, and rewrite the extension's RUNPATH to `$ORIGIN/.libs` so `ld.so` finds the bundled copy:
 

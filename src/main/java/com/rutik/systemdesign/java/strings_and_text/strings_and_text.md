@@ -355,6 +355,8 @@ Code points fix surrogate pairs, but a user-perceived character can still span s
 
 Each row is one character on screen. `length()` counts UTF-16 code units and `codePointCount` counts code points; neither is the number a user sees, and for the family emoji they are 8 and 5. A "max 280 characters" rule enforced with either count rejects text the user sees as short, and a truncation at either boundary can cut a flag into one regional-indicator letter or leave a dangling ZWJ.
 
+<!-- clip turned-round-and-torn-apart -->
+
 Java has two grapheme-aware APIs:
 
 ```java

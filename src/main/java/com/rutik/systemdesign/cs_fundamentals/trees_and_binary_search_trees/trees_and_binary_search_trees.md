@@ -56,7 +56,7 @@ Without balancing, a BST degenerates to a linked list on sorted input (O(n) oper
 | Red-black tree | ≤ 2 log n | O(log n) | Used in Java TreeMap, Linux scheduler |
 | B-tree (order t) | O(log_t n) | O(log n) | Disk-optimised; t node keys per page |
 | B+tree | O(log_t n) | O(log n) | All data in leaves; linked leaves for range scan |
-| Skip list | O(log n) expected | O(log n) | Redis sorted sets; easier than BST to implement |
+| Skip list | O(log n) expected | O(log n) | Java `ConcurrentSkipListMap`, RocksDB memtable; easier than BST to implement |
 
 ```
 cost = O(h)
@@ -90,7 +90,9 @@ That reframing matters because it collapses six structures into one question. Yo
 
 **What degeneration actually costs.** Insert already-sorted keys into a plain BST and every new key is larger than everything before it, so it hangs off the right spine forever. You have not built a tree — you have built a singly linked list with a wasted `left` pointer per node. At 1,000,000 sorted inserts a lookup walks 1,000,000 nodes instead of 20: **50,000x slower**, verified as `1,000,000 / 20`.
 
-**The failure mode has a name.** This is the auto-increment-ID trap. A service keys an in-memory index by database primary key, backfills it by replaying rows in `ORDER BY id`, and every insert lands on the right spine. It passes every test — a unit test with 20 shuffled keys builds a fine tree. It passes staging. Then production backfills 1M ordered rows and the p99 latency goes off a cliff while p50 barely moves, because p50 queries hit recently-inserted keys near the bottom of the spine and p99 queries hit old keys at the top. The fix is not a bigger box; it is a self-balancing family from rows 2-6 of the table above, or shuffling the insert order.
+<!-- clip sorted-input-makes-a-stick -->
+
+**The failure mode has a name.** This is the auto-increment-ID trap. A service keys an in-memory index by database primary key, backfills it by replaying rows in `ORDER BY id`, and every insert lands on the right spine. It passes every test — a unit test with 20 shuffled keys builds a fine tree. It passes staging. Then production backfills 1M ordered rows. The oldest keys sit near the root and stay fast, but each new key lands one step deeper than the last one, so a lookup of a recent row walks almost the whole spine. When most queries ask for recent rows, the median gets slow and not only the tail. The fix is not a bigger box; it is a self-balancing family from rows 2-6 of the table above, or shuffling the insert order.
 
 ### 4.3 AVL Rotation (Conceptual)
 
@@ -223,7 +225,9 @@ That last clause is the whole reason rotations are legal. A rotation is not a re
 
 Step 2 is the step people forget, and it is the only one that can go wrong. `T3` (the node `25`) sits *between* `y` and `z` in sorted order — greater than 20, less than 30 — so it is the one subtree that must change parents. Drop it and you leak the subtree; attach it to the wrong side and you corrupt the ordering. Every other pointer move is bookkeeping.
 
-**Why the height must drop by exactly 1.** The rotation is triggered at `BF = +2`, meaning the left side is two levels taller. Making `y` the root lifts the tall left side up one level and pushes `z` and its short right side down one, splitting the difference. That is why a single rotation fixes a left-left case but not a left-right case: in left-right the tall path bends, so lifting `y` moves the wrong subtree up and the height does not drop — hence the double rotation in the second diagram. Fail to detect the bent case and you rotate forever without converging, which shows up in production as an insert that never returns.
+<!-- clip rotation-keeps-the-order -->
+
+**Why the height must drop by exactly 1.** The rotation is triggered at `BF = +2`, meaning the left side is two levels taller. Making `y` the root lifts the tall left side up one level and pushes `z` and its short right side down one, splitting the difference. That is why a single rotation fixes a left-left case but not a left-right case: in left-right the tall path bends, so lifting `y` moves the wrong subtree up and the height does not drop — hence the double rotation in the second diagram. Miss the bent case and use a single rotation, and the subtree is as unbalanced as before, now on the other side.
 
 ---
 
@@ -262,7 +266,7 @@ flowchart TD
     class N4,N2,N6,N14,N1,N3,N5,N7,N9,N13,N15 base
 ```
 
-Red traces the decision path; green marks the target found. Search for 11 follows 8 -> right -> 12 -> left -> 10 -> right -> 11: 4 comparisons, matching log2(15) ≈ 4.
+Orange traces the decision path; green marks the target found. Search for 11 follows 8 -> right -> 12 -> left -> 10 -> right -> 11: 4 comparisons, matching log2(15) ≈ 4.
 
 **What the formula is telling you.** "Each level of a balanced tree holds twice as many nodes as the level above it, so the levels needed to hold `n` keys is the number of doublings that reach `n` — and that number is `log2(n)`."
 
@@ -374,6 +378,8 @@ flowchart TD
 
 `rangeSum(1, 3)` decomposes into the three green nodes: `tree[1,1] + tree[2,2] + tree[3,3] = 3 + 5 + 7 = 15`. Build is O(n); query and update are each O(log n).
 
+<!-- clip segment-tree-adds-few-boxes -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics
@@ -477,9 +483,13 @@ def level_order(root: Optional[TreeNode]) -> list[list[int]]:
     return result
 ```
 
+<!-- clip the-queue-is-cut-at-each-level -->
+
 ### 6.3 Tree DP — Diameter and Max Path Sum
 
 Both functions below share one recursive pattern: at every node, combine the two children's results into a local answer, but propagate only a single best arm upward. This is the return-value design decision called out in §2 and §3 — get it right and both problems fall out of the same template.
+
+<!-- clip height-goes-up-the-answer-stays-aside -->
 
 ```mermaid
 flowchart TD
@@ -589,7 +599,7 @@ def is_valid_bst(root: Optional[TreeNode]) -> bool:
 
 **PostgreSQL B+Tree index** — a B+Tree with page size 8 KB and branching factor ~200 (for integer keys). A table of 1 billion rows has a B+Tree of height ~ceil(log₂₀₀(10⁹)) ≈ 4. Any row lookup costs 4 page reads regardless of table size. Leaf pages are linked in sorted order, enabling range scans in O(k + log n) for k matching rows.
 
-**Linux fair-class run queue** — each CPU's runnable tasks live in a red-black tree keyed by virtual runtime. The pick is EEVDF (Earliest Eligible Virtual Deadline First): the scheduler takes the task with the earliest virtual deadline among those that are *eligible* (lag ≥ 0, meaning they have not run past their fair share), so a short interactive task is not made to wait behind a long-running one with the same fairness standing. The tree is augmented with subtree minimums so that pick stays O(log n) rather than a scan, and both insertion and removal of an arbitrary task are O(log n). The red-black 2 log n height bound is what keeps scheduling decisions bounded at ~hundreds of nanoseconds.
+**Linux fair-class run queue** — each CPU's runnable tasks live in a red-black tree sorted by virtual deadline. The pick is EEVDF (Earliest Eligible Virtual Deadline First): the scheduler takes the task with the earliest virtual deadline among those that are *eligible* (lag ≥ 0, meaning they have not run past their fair share), so a short interactive task is not made to wait behind a long-running one with the same fairness standing. Each node also stores the smallest virtual runtime of its subtree, so the search can skip subtrees with no eligible task: the pick stays O(log n) rather than a scan, and both insertion and removal of an arbitrary task are O(log n). The red-black 2 log n height bound is what keeps scheduling decisions bounded at ~hundreds of nanoseconds.
 
 **React's Fiber tree** — React's virtual DOM is a tree of Fiber nodes (one per component). Reconciliation is a tree DFS (depth-first). Each Fiber has pointers to child, sibling, and return (parent) — a linked structure enabling interruptible traversal (suspend and resume), which is the key to React Concurrent Mode.
 
@@ -652,7 +662,7 @@ The hash table has no choice but to scan: its keys are scattered by the hash fun
 
 **Read it like this.** "Self-balancing is a trade you make on every write: you pay a small, bounded rebalancing cost per insert so that every read is guaranteed `O(log n)` instead of merely hoping for it."
 
-The word doing the work is *guaranteed*. A plain BST on random input is already about `log n` tall on average. Balancing does not buy you the average case — you had that already. It buys you the worst case, which is the only case that shows up in a p99 chart.
+The word doing the work is *guaranteed*. A plain BST on random input is already about `log n` tall on average. Balancing does not buy you the average case — you had that already. It buys you the worst case, which sorted input turns into the normal case.
 
 | Symbol | What it is |
 |--------|------------|
@@ -711,7 +721,7 @@ This is worth stating as its own rule because it is a constraint on your *data*,
 |--------|------------|
 | degenerate tree | A BST where every node has one child. Height `n - 1` |
 | `h = n - 1` | The worst case. 1,000,000 keys become 999,999 edges deep |
-| p50 / p99 | Median and 99th-percentile latency. Degeneration moves them apart |
+| p50 / p99 | Median and 99th-percentile latency. Degeneration raises both: with evenly spread lookups, half of them walk more than `n/2` nodes |
 | 50,000x | `1,000,000 / 20` — degenerate lookup vs balanced lookup |
 
 **Walk one example.** Insert `1, 2, 3, ..., 1000000` in order into a plain BST:
@@ -730,7 +740,7 @@ This is worth stating as its own rule because it is a constraint on your *data*,
   slowdown            1,000,000 / 20  =  50,000x
 ```
 
-**Why this specific failure is so hard to catch.** It has no error path. The tree returns correct answers at every size, so correctness tests pass; a unit test seeds 20 shuffled keys and builds a perfectly reasonable tree. It only manifests at production scale *and* production insert order — and even then it hits p99 long before p50, because recently-inserted keys sit at the shallow end of the spine while the oldest keys sit `n` hops away. You see a latency graph where the median is fine and the tail has fallen off a cliff, which reads like a GC pause or a noisy neighbour, not a data structure choice. Auto-increment IDs, monotonic timestamps, and `ORDER BY` backfills are the three usual sources.
+**Why this specific failure is so hard to catch.** It has no error path. The tree returns correct answers at every size, so correctness tests pass; a unit test seeds 20 shuffled keys and builds a perfectly reasonable tree. It only manifests at production scale *and* production insert order. The oldest keys sit near the root and stay fast, while the newest key sits `n - 1` hops away, so lookups of recent rows are the slowest. The latency climbs with the row count, which reads like normal load growth, not a data structure choice. Auto-increment IDs, monotonic timestamps, and `ORDER BY` backfills are the three usual sources.
 
 **Putting it together:**
 
@@ -889,8 +899,8 @@ In a B-tree, every node (internal and leaf) stores key-value pairs. In a B+tree,
 Post-order traversal with early termination. Base case: if the current node is null, p, or q, return it. Recurse on both children. If both return non-null, the current node is the LCA. If only one returns non-null, propagate that upward. O(n) time, O(h) space. For a BST, the LCA is the first node where p and q diverge: traverse from root; if both p and q are less than the current node, go left; if both are greater, go right; otherwise the current node is the LCA. O(h) time.
 
 **Q6: What is a segment tree and when do you need it?**
-**Short:** A segment tree stores range aggregates in a complete binary tree, giving O(log n) point updates and O(log n) range queries, unlike a sorted array's O(n) update.
-A complete binary tree where each node stores an aggregate (sum, min, max) of a range of array elements. Build: O(n). Point update: O(log n). Range query: O(log n). Use when you need both range queries and point updates on an array — a sorted array gives O(log n) query but O(n) update. A segment tree is the right tool for: range sum, range minimum/maximum, and problems combining queries and updates. Space: O(4n) for the tree array.
+**Short:** A segment tree stores range aggregates in a complete binary tree, giving O(log n) point updates and O(log n) range queries, where a prefix-sum array needs O(n) for each update.
+A complete binary tree where each node stores an aggregate (sum, min, max) of a range of array elements. Build: O(n). Point update: O(log n). Range query: O(log n). Use when you need both range queries and point updates on an array — a prefix-sum array answers a range sum in O(1) but needs O(n) for each update. A segment tree is the right tool for: range sum, range minimum/maximum, and problems combining queries and updates. Space: O(4n) for the tree array.
 
 **Q7: How does Java's `TreeMap.floorKey(k)` work?**
 **Short:** It walks the red-black tree keeping a running candidate for the largest key <= k, going right when a node qualifies and left otherwise, in O(log n).
@@ -913,8 +923,8 @@ Height = floor(log₂ n). Number of nodes in a perfect binary tree of height h =
 In-order traversal counting up to k. O(h + k) time — traverse down to the leftmost node, then visit k nodes in order. With an augmented BST (each node stores the size of its subtree), you can do it in O(h) = O(log n): if k ≤ left-subtree-size, recurse left; if k == left-subtree-size + 1, the root is the k-th element; otherwise recurse right with k - left-subtree-size - 1.
 
 **Q12: What is a self-balancing BST used for in the Linux kernel?**
-**Short:** Linux's EEVDF scheduler keys a per-CPU red-black tree by virtual runtime, giving O(log n) insertion, removal, and arbitrary-position deletion that a heap can't match.
-The fair scheduling class uses a red-black tree (`rb_tree`) as the per-CPU run queue, with each runnable task a node keyed by virtual runtime (vruntime). Under EEVDF the pick is not simply the leftmost node: the scheduler selects the task with the earliest virtual *deadline* among those that are eligible (lag ≥ 0), which the tree supports in O(log n) by augmenting each node with its subtree's minimum vruntime. Insertion when a task wakes and removal when it blocks are both O(log n). The red-black tree is preferred over a binary heap because a task can be deleted from an arbitrary position in O(log n) without maintaining a side index of node positions, and because the tree keeps tasks in a total order the scheduler can walk — a heap only ever exposes its root.
+**Short:** Linux's EEVDF scheduler sorts a per-CPU red-black tree by virtual deadline, giving O(log n) insertion, removal, and arbitrary-position deletion that a heap can't match.
+The fair scheduling class uses a red-black tree (`rb_tree`) as the per-CPU run queue, with each runnable task a node sorted by virtual deadline. Under EEVDF the pick is not simply the leftmost node: the scheduler selects the task with the earliest virtual *deadline* among those that are eligible (lag ≥ 0), which the tree supports in O(log n) by augmenting each node with its subtree's minimum vruntime. Insertion when a task wakes and removal when it blocks are both O(log n). The red-black tree is preferred over a binary heap because a task can be deleted from an arbitrary position in O(log n) without maintaining a side index of node positions, and because the tree keeps tasks in a total order the scheduler can walk — a heap only ever exposes its root.
 
 **Q13: What is the difference between a tree's depth and its height?**
 **Short:** Depth counts edges from the root down to a node, while height counts edges from a node down to its deepest leaf; a tree's height is its root's height.
@@ -925,8 +935,8 @@ The **depth** of a node is the number of edges from the root to that node (root 
 An order-statistic tree is a BST where each node also stores the size of its subtree. Operations: select (find k-th smallest), rank (find the rank of a key). Select: O(log n) by comparing k to the left-subtree size. Rank: O(log n) by accumulating left-subtree sizes along the path. Implemented by augmenting a red-black tree (Java has no built-in; Python's `sortedcontainers.SortedList` provides similar functionality).
 
 **Q15: When would you choose a skip list over a balanced BST?**
-**Short:** A skip list gives expected O(log n) operations without rotations, simpler and lock-free, which is why Redis sorted sets use one instead of a BST.
-A skip list is a probabilistic data structure with O(log n) expected operations and O(n) space. Advantages over BST: simpler to implement correctly (no rotations), easy to make lock-free for concurrent access, supports efficient range scans. Redis sorted sets use a skip list for exactly this: simpler concurrent implementation with O(log n) ZADD/ZRANK/ZRANGE. Disadvantages: probabilistic worst case; more memory per element (multiple forward pointers).
+**Short:** Choose it for simple code with no rotations, fast range walks, or lock-free concurrent access. `ConcurrentSkipListMap` in Java is one. Operations are expected O(log n).
+A skip list is a probabilistic data structure with O(log n) expected operations and O(n) space. Advantages over BST: simpler to implement correctly (no rotations), easy to make lock-free for concurrent access, supports efficient range scans. Java's `ConcurrentSkipListMap` and the default memtable of RocksDB use one, so many threads can insert at the same time. When memory matters more than concurrent writes, a B+ tree is the better choice: Redis 8.12 runs commands in one thread and stores large sorted sets in a B+ tree. Disadvantages: probabilistic worst case; more memory per element (multiple forward pointers).
 
 **Q16: What is the complexity of finding all nodes in a BST within a range [lo, hi]?**
 **Short:** It costs O(log n + k): navigate to the leftmost node >= lo in O(log n), then in-order traverse collecting the k matching nodes.
@@ -951,7 +961,7 @@ After an insertion, an ancestor node may become unbalanced (|left_height - right
 5. **For LCA, use the post-order pattern**: process children before the current node.
 6. **Always check empty/single-node trees** as base cases in recursive solutions.
 7. **Use a deque for level-order BFS** — Python `collections.deque`, Java `ArrayDeque`.
-8. **For range queries with updates, reach for a segment tree** — not a sorted array.
+8. **For range queries with updates, reach for a segment tree**: a prefix-sum array has fast queries but O(n) updates.
 
 ---
 

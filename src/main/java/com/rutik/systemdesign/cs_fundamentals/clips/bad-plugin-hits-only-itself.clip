@@ -1,0 +1,122 @@
+# What can a plugin with a bad pointer break, native and in WebAssembly?
+writer cs_fundamentals-09
+page cs_fundamentals/how_code_runs_compilers_and_interpreters/wasm_and_portable_bytecode.md
+stage 36 37.8 10
+example 0 10 20 30 40 the minutes on the clock, the page says forty
+math 64 * 1024 = 65536
+math 65536 - 1 = 65535
+example 200 70,000 a place inside and a place past the end of the array
+PL gear 2.6,3 orange h=32 beside "plugin of A"
+p1 value 24,3 grey hidden "old pointer"
+p2 value 17,3 grey hidden "place 200"
+p3 value 17.6,3 grey hidden "place 70,000"
+E shield 19.6,9.6 grey hidden h=30 beside
+et text 21.7,9.6 left hidden "engine: below 65,536?"
+ht text 0.9,13.4 left "process memory"
+HA cells 7.6,16.2 blue "A A A A" side=22 tall=30
+HP cells 18,16.2 orange "_ _ _ _" side=22 tall=30
+HB cells 28.4,16.2 purple "B _ B B" side=22 tall=30
+a1 text 20.2,19.2 hidden "the plugin's array:"
+a2 text 20.2,21.4 hidden "places 0 to 65,535"
+x1 value 24,3 orange hidden "write"
+x2 value 17,3 orange hidden "write"
+x3 value 17.6,3 orange hidden "write"
+i1 value 28.5,16.2 red hidden "image"
+i2 value 29.8,16.2 green hidden "image"
+i3 value 13.2,16.2 red hidden "image"
+UA user 5,28 grey h=30 beside "user A"
+UB user 28.5,28 grey h=30 beside "user B"
+T bar 17.5,31.4 grey w=150 0 "time" "0 min"
+l1 text 0.7,34 left "blue: job A, purple: job B, orange: the plugin"
+l2 text 0.7,36.2 left ""
+paint HB[1] orange
+
+> A plugin gives a place back, and job B gets it. But the old pointer stays.
+quote running untrusted C in-process
+quote pointer = an address in the process
+show p1
+then link p1 HB[1]
+then
+then paint HB[1] purple
+set HB[1] "B"
+expect 4 HB purple
+
+> The plugin writes through the old pointer into job B, and nothing stops it.
+quote a customer plugin with a use-after-free corrupted the worker's heap
+show x1
+then move x1 HB[1]
+then hide x1
+paint HB[1] red
+set l2 "red: broken"
+expect 1 HB red
+
+> Nobody sees it. 40 minutes later user B gets a broken image.
+quote the corruption surfaced in a different customer's job forty minutes later as garbled output
+fill T 1/4
+set T "10 min"
+then
+then fill T 2/4
+set T "20 min"
+then
+then fill T 3/4
+set T "30 min"
+then
+then fill T 1
+set T "40 min"
+then show i1
+then move i1 28.5,24.4
+expect 1 i1 red
+
+> Start again in WebAssembly. A pointer is only a place in the plugin's own array.
+quote pointer = an offset into ITS array
+quote `(memory 1)` is 64 KiB
+unlink p1 HB[1]
+hide i1+p1+T
+paint HB[1] purple
+set l2 ""
+then move HA 6.2,16.2
+move HB 29.8,16.2
+then show a1+a2
+then show p2
+then link p2 HP[0]
+then show E+et
+expect 4 HP orange
+
+> The engine checks: 200 is inside. The write breaks the plugin's own data.
+quote every load/store bounds-checked
+quote corrupts that module's own linear memory
+show x2
+then move x2 19.6,6.5
+then paint E green
+set l2 "green: inside the array"
+then move x2 HP[0]
+then hide x2
+paint HP[0] red
+set l2 "green: inside the array, red: broken"
+expect 1 HP red
+
+> Job B is whole. The image of A is still wrong: the plugin still has its fault.
+quote it cannot reach the host's heap
+quote the plugin was not fixed and the customer's images were still wrong
+paint E grey
+show i2
+set l2 "red: broken, green: whole"
+then move i2 28.5,24.4
+then show i3
+then move i3 5,24.4
+expect 1 i2 green
+
+> A place past the end does not exist. The engine stops the plugin: a trap.
+quote an offset past the end traps
+unlink p2 HP[0]
+hide p2
+then show p3
+then show x3
+then move x3 19.6,6.5
+then paint E red
+set l2 "red: refused or broken, green: whole"
+send E PL "stop" red
+then fail PL
+hide x3
+set l2 "red: refused, stopped or broken, green: whole"
+expect 4 HB purple

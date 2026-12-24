@@ -1,0 +1,131 @@
+# A shorter way to B is found. What happens to the old entry in the heap?
+writer cs_fundamentals-13
+page cs_fundamentals/dsa_patterns/shortest_path.md
+stage 36 29 10
+example 0..7 the roads, the totals and the tickets of the trace
+math 1 + 2 = 3
+math 1 + 5 = 6
+math 3 + 1 = 4
+math 4 + 3 = 7
+A cells 3.4,4 green "A:0" side=44 tall=28
+B cells 13.2,4 grey "B:?" side=44 tall=28
+C cells 3.4,12.5 grey "C:?" side=44 tall=28
+D cells 22.2,12.5 grey "D:?" side=44 tall=28
+E cells 32.2,12.5 grey "E:?" side=44 tall=28
+wab text 8.3,2.9 "4"
+wac text 4.8,8.3 "1"
+wcb text 7.3,7.2 "2"
+wcd text 17.8,11.4 "5"
+wbd text 18.8,7.6 "1"
+wde text 27.2,11.4 "3"
+Q cells 11.6,19.2 grey below "_ _ _" side=60 tall=32 "the heap: smallest ticket at the left"
+old text 32.6,1.6 hidden "old"
+c1 cells 5.2,19.2 orange hidden "C:1" side=48 tall=24
+b4 cells 11.6,19.2 orange hidden "B:4" side=48 tall=24
+b3 cells 5.2,19.2 orange hidden "B:3" side=48 tall=24
+d6 cells 18,19.2 orange hidden "D:6" side=48 tall=24
+d4 cells 11.6,19.2 orange hidden "D:4" side=48 tall=24
+e7 cells 11.6,19.2 orange hidden "E:7" side=48 tall=24
+q text 1.2,24.4 left ""
+l1 text 1.2,26.7 left "the number at a road: its length"
+
+> How far is each place from A? A heap keeps tickets: a place and a way length.
+quote Directed weighted graph, source `A`
+quote `A->B(4)  A->C(1)  C->B(2)  C->D(5)  B->D(1)  D->E(3)`
+then link A B
+link A C
+then link C B
+link C D
+then link B D
+then link D E
+expect 1 A green "A:0"
+
+> From A, C is 1 away and B is 4. Each gets a ticket. The smallest comes first.
+quote [(1,C),(4,B)]
+then send A C
+then set C[0] "C:1"
+paint C[0] orange
+then show c1 from C
+then send A B
+then set B[0] "B:4"
+paint B[0] orange
+then show b4 from B
+set l1 "green: shortest way is known, orange: not sure yet"
+expect 2 c1+b4 orange
+
+> Take C:1. By way of C, B is only 3 away: a new ticket. The old B:4 stays in.
+quote C->B = 1+2 = 3 < 4 accept
+quote a new entry with 3 is pushed and the old one with 4 stays in the heap
+move c1 3.4,12.5
+then hide c1
+paint C[0] green
+then send C B
+then set B[0] "B:3"
+set q "1 + 2 = 3, less than 4"
+then show b3 from B
+then send C D
+then set D[0] "D:6"
+paint D[0] orange
+then show d6 from D
+expect 3 b3+b4+d6 orange
+
+> Take B:3, the smallest. By way of B, D is only 4 away: again a new ticket.
+quote B->D = 3+1 = 4 < 6 accept
+set q ""
+move b3 13.2,4
+then hide b3
+paint B[0] green
+move b4 5.2,19.2
+then send B D
+then set D[0] "D:4"
+set q "3 + 1 = 4, less than 6"
+then show d4 from D
+expect 3 b4+d4+d6 orange
+expect 3 A+B+C green
+
+> Now the old B:4 comes out. B has 3 already, and 4 is more: throw it away.
+quote stale: 4 > dist[B]=3, skip
+set q ""
+move b4 18.6,3.6
+then set q "ticket 4 is more than B:3, so it is old"
+paint b4[0] red
+move d4 5.2,19.2
+move d6 11.6,19.2
+then show old
+move b4 32.6,4.2
+set l1 "green: known, orange: not sure yet, red: old ticket"
+expect 1 b4 red "B:4"
+expect 2 d4+d6 orange
+
+> Take D:4: E is 7 away. Then the old D:6 comes out. It is more than 4: away.
+quote D->E = 4+3 = 7  accept
+quote stale: 6 > dist[D]=4, skip
+set q ""
+move d4 22.2,12.5
+then hide d4
+paint D[0] green
+move d6 5.2,19.2
+then send D E
+then set E[0] "E:7"
+paint E[0] orange
+then show e7 from E
+then move d6 22.6,9.4
+then set q "ticket 6 is more than D:4, so it is old"
+paint d6[0] red
+move e7 5.2,19.2
+then move d6 32.6,7
+expect 2 b4+d6 red
+expect 1 e7 orange
+
+> E:7 is the last ticket. All ways are known, and nobody had to search the heap.
+quote Final distances from `A`: `B=3`, `C=1`, `D=4`, `E=7`
+quote that lazy-deletion trick
+set q ""
+move e7 32.2,19.2
+then move e7 32.2,12.5
+then hide e7
+paint E[0] green
+set q "a better way adds a ticket, it does not change one"
+set l1 "green: known, red: an old ticket, thrown away"
+expect 5 A+B+C+D+E green
+expect 2 b4+d6 red

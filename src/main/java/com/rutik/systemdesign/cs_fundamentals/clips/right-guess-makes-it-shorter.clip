@@ -1,0 +1,221 @@
+# How can a packed and encrypted reply give a secret away?
+writer cs_fundamentals-09
+page cs_fundamentals/information_theory_and_compression/information_theory_and_compression.md
+stage 36 40.4 10
+example 43 44 55 bytes, measured with zlib level 9 in Python on "token=k7qz4m; you searched for: token=" and one more letter; 55 with the two parts packed apart
+example 6 7 4 the letters of the repeat, and digits of the invented secret
+example 35 the other letters and digits, 36 in all without the right one
+F0 cells 18,6.75 grey "_" side=346 tall=117
+F1 cells 18,3.6 grey hidden "_" side=346 tall=54
+F2 cells 18,9.7 grey hidden "_" side=346 tall=58
+S cells 18,4.6 purple "t o k e n = k 7 q z 4 m" side=22 tall=26 "the secret in the page"
+G cells 18,10.3 orange hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=22 tall=26
+gt text 1.6,7.8 left "what the visitor typed, in the same page"
+pt text 35.3,15.6 right "packed as one, then encrypted"
+K lock 33.8,18.6 grey h=28 beside
+U detective 2.6,20.6 orange h=34 beside "attacker"
+c0 value 4.4,16.2 orange hidden "token="
+ca value 3,16.2 orange hidden "a"
+nt text 1.1,31 left "try"
+bt text 1.1,28.2 left "bytes"
+T cells 20,29.6 grey "_ _ _ _|a b others k" side=62 tall=24
+ft text 1.1,34.6 left "found"
+H value 12.6,34.6 red hidden "k 7 q z 4 m"
+r1 value 28,18.6 grey hidden "44 bytes"
+r3 value 28,18.6 gold hidden "43 bytes"
+r6 value 28,18.6 grey hidden "55 bytes"
+lg text 1.1,38.6 left ""
+
+> A page holds a secret, and it shows what a visitor types. It is packed as one.
+quote inject chosen content into the same compression context as a secret
+show c0
+then move c0 11.5,10.3
+then hide c0
+show G
+set G[0] "t"
+set G[1] "o"
+set G[2] "k"
+set G[3] "e"
+set G[4] "n"
+set G[5] "="
+then paint S[0..5]+G[0..5] gold
+set lg "gold: a repeat, it takes little room when packed"
+expect 6 G gold
+
+> The visitor, an attacker, tries a. The repeat stays 6 letters long: 44 bytes.
+quote try every possible next byte
+show ca
+then move ca G[6]
+then hide ca
+set G[6] "a"
+then show r1
+move ca 3,16.2
+set ca "b"
+then move r1 T[0,0]
+then hide r1
+set T[0,0] "44"
+expect 1 T "44"
+
+> The reply is locked, but its length can be seen. All other wrong tries give 44.
+quote ciphertext length — which TLS does not hide by default
+move r1 28,18.6
+show ca
+then move ca G[6]
+then hide ca
+set G[6] "b"
+then show r1
+move ca 3,16.2
+set ca "k"
+then move r1 T[0,1]
+then hide r1
+set T[0,1] "44"
+then set T[0,2] "44"
+expect 3 T "44"
+
+> Now k. The repeat is one letter longer, so the reply is one byte shorter: 43.
+quote length shrinks slightly whenever a guessed byte matches the secret
+show ca
+then move ca G[6]
+then hide ca
+set G[6] "k"
+then paint S[6]+G[6] gold
+move ca 3,16.2
+set ca "a"
+then show r3
+then move r3 T[0,3]
+set H "k"
+then show H
+set lg "gold: a repeat, or a shorter reply, red: the secret is out"
+expect 1 H red
+
+> The k stays, and the next place is tried in the same way. Only 7 gives 43.
+quote recovering the secret one byte at a time
+move r1 28,18.6
+hide r3
+set T[0,0] ""
+set T[0,1] ""
+set T[0,2] ""
+set T[1,3] ""
+then show ca
+then move ca G[7]
+move r3 28,18.6
+then hide ca
+set G[7] "a"
+then show r1
+move ca 3,16.2
+set ca "7"
+then move r1 T[0,0]
+then hide r1
+set T[0,0] "44"
+then set T[0,1] "44"
+set T[0,2] "44"
+then show ca
+set T[1,3] "7"
+then move ca G[7]
+then hide ca
+set G[7] "7"
+then paint S[7]+G[7] gold
+move ca 3,16.2
+set ca "q"
+then show r3
+then move r3 T[0,3]
+then set H "k 7"
+expect 1 H red
+
+> Letter by letter the whole secret comes out. Nobody had to open the lock.
+quote without breaking the cipher itself
+show ca
+hide r3
+set T[1,3] "q"
+then move ca G[8]
+move r3 28,18.6
+then hide ca
+set G[8] "q"
+paint S[8]+G[8] gold
+then show r3
+move ca 3,16.2
+set ca "z"
+then move r3 T[0,3]
+then set H "k 7 q"
+then show ca
+hide r3
+set T[1,3] "z"
+then move ca G[9]
+move r3 28,18.6
+then hide ca
+set G[9] "z"
+paint S[9]+G[9] gold
+then show r3
+move ca 3,16.2
+set ca "4"
+then move r3 T[0,3]
+then set H "k 7 q z"
+then show ca
+hide r3
+set T[1,3] "4"
+then move ca G[10]
+move r3 28,18.6
+then hide ca
+set G[10] "4"
+paint S[10]+G[10] gold
+then show r3
+move ca 3,16.2
+set ca "m"
+then move r3 T[0,3]
+then set H "k 7 q z 4"
+then show ca
+hide r3
+set T[1,3] "m"
+then move ca G[11]
+move r3 28,18.6
+then hide ca
+set G[11] "m"
+paint S[11]+G[11] gold
+then show r3
+move ca 3,16.2
+set ca "a"
+then move r3 T[0,3]
+then set H "k 7 q z 4 m"
+expect 1 H red
+
+> One fix: pack the two parts apart. Then a right try is as long as a wrong one.
+quote separate compression contexts
+paint S[0..11] purple
+paint G[0..11] orange
+set G[6] ""
+set G[7] ""
+set G[8] ""
+set G[9] ""
+set G[10] ""
+set G[11] ""
+set T[1,3] "k"
+set T[0,0] ""
+set T[0,1] ""
+set T[0,2] ""
+hide F0+H+r3
+show F1+F2
+set pt "packed apart, then encrypted"
+set lg ""
+then show ca
+then move ca G[6]
+then hide ca
+set G[6] "a"
+then show r6
+move ca 3,16.2
+set ca "k"
+then move r6 T[0,0]
+then hide r6
+set T[0,0] "55"
+then move r6 28,18.6
+then set T[0,1] "55"
+set T[0,2] "55"
+then show ca
+then move ca G[6]
+then hide ca
+set G[6] "k"
+then show r6
+then move r6 T[0,3]
+then hide r6
+set T[0,3] "55"
+set lg "apart: 55 for each try, as one: 44, and 43 for the k"
+expect 4 T "55"

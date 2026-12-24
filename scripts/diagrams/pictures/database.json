@@ -169,7 +169,7 @@
 "st3jpvezo9-r2": {"Primary":"scene:leader-db|1","Replica":"scene:replica-db|1","S3":"scene:bucket|1"},
 "svcai0syu2-r2": {"placed":"shopping-cart|1","paid":"credit-card|1","packed":"package|1","shipped":"truck","delivered":"house|1","cancelled":"x-circle|1"},
 "t2kf4jv6xv-r2": {"Start":"calendar","Pull":"download-simple","Replay3":"play-circle","Checksum":"hash","Smoke":"test-tube","Check":"scales","Alert":"bell","Decom":"trash"},
-"t7utviz8t1-r2": {"Clients":"users","NetIO":"network","CmdQueue":"scene:queue","CmdThread":"cpu","Store":"scene:buckets","RDB":"camera","AOF":"scene:timeline","Replica1":"scene:replica-db","Replica2":"scene:replica-db"},
+"w8p3icthae-r2": {"Clients":"users","NetIO":"network","CmdQueue":"scene:queue","CmdThread":"cpu","Store":"scene:buckets","RDB":"camera","AOF":"scene:timeline","Replica1":"scene:replica-db","Replica2":"scene:replica-db"},
 "tde1f8e2al-r2": {"Q1":"gauge","SHARD":"scene:shards","Q2":"ruler","Q3":"globe","Q4":"scissors","PART":"rows|1","SINGLE":"scene:leader"},
 "ulbu4k992a-r2": {"C":"browser","U":"arrow-counter-clockwise","R":"scene:timeline","D":"memory","COM":"seal-check","FR":"floppy-disk","FB":"floppy-disk","ACK":"check-circle","BG":"hard-drive"},
 "unvxfbin8b-r2": {"sdk":"device-mobile","api":"scene:api","kafka":"scene:broker","ckhkafka":"tray-arrow-down","rediscounters":"scene:cache","s3raw":"scene:bucket","mvs":"sigma"},

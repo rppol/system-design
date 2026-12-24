@@ -1,0 +1,135 @@
+# How does a program find printf when its address changes at each start?
+writer cs_fundamentals-09
+page cs_fundamentals/how_code_runs_compilers_and_interpreters/abis_linking_and_wasm.md
+stage 36 36.4 10
+example 0 1 2 the counts of calls and searches in this drawing
+example 7 the first digit of 7f2a1c40, the address of the page without its 0x
+example 0 5 40 91 addresses of printf in the start before and in the start after
+A cells 6,5.2 grey "printf()" side=84 tall=30 "the program"
+P cells 6,14.8 grey "stub" side=84 tall=30 "stub (PLT)"
+G cells 9.6,24.6 grey "printf ask-helper" side=84 tall=30 below "the board (GOT)"
+M cells 16.6,6.6 grey "sqrt|cos" side=62 tall=26 "libm"
+C cells 28.4,6.6 grey "printf 7f0d5c40" side=66 tall=26 "libc"
+H gear 29,24.6 grey h=34 beside
+ht text 29,28 "helper (ld.so)"
+o1 value 31.9,6.6 grey hidden "7f0d5c40"
+ot text 32.3,15.6 hidden "last start"
+ad value 31.9,6.6 gold hidden "7f2a1c40"
+a2 value 31.9,6.6 gold hidden "7f91dc40"
+K lock 20.8,24.6 grey hidden h=26 beside
+n text 1.1,31.6 left "calls: 0, searches by name: 0"
+lg text 1.1,34.6 left ""
+
+> The library lies at a new address in each start. So the program calls a stub.
+quote A shared library is mapped at a different base address in every process
+then show o1
+set C[1] ""
+then move o1 31.4,12.4
+then set C[1] "7f2a1c40"
+show ot
+then
+then send A P "call" blue
+then paint P[0] blue
+set n "calls: 1, searches by name: 0"
+set lg "blue: the call"
+expect 1 P[0] blue
+
+> The stub reads the board. It has no address yet, only: ask the helper.
+quote slot still points back into the PLT
+quote enter _dl_runtime_resolve
+hide o1+ot
+send P G blue
+then paint G[1] blue
+then send G H "call" blue
+then paint H blue
+paint P[0]+G[1] grey
+expect 1 H blue
+
+> The helper asks each library for the name printf. libc has it, and the address.
+quote look up symbol printf
+quote address 0x7f2a1c40
+send H M "printf?"
+then send M H "no" grey
+then send H C[0] "printf?"
+then show ad
+set lg "blue: the call, gold: the address of printf"
+then move ad 22.8,24.6
+move o1 31.9,6.6
+set o1 "7f2a1c40"
+set n "calls: 1, searches by name: 1"
+expect 1 ad gold
+
+> It writes the address on the board. Then it sends the call on to printf.
+quote write the real address into GOT slot n
+quote tail-jump into printf
+move ad G[1]
+then hide ad
+set G[1] "7f2a1c40"
+paint G[1] gold
+then send H C[0] "call" blue
+then paint C[0] green
+paint H grey
+set lg "blue: the call, gold: the address, green: printf runs"
+expect 1 C green "printf"
+
+> The second call: stub, board, printf. The helper is not asked again.
+quote straight into printf, one extra indirect jump
+quote The resolver runs once per symbol
+dim H+ht
+paint C[0] grey
+set lg "blue: the call, gold: the address"
+then send A P "call" blue
+set n "calls: 2, searches by name: 1"
+then paint P[0] blue
+then send P G blue
+then paint P[0] grey
+then send G C[0] "call" blue
+then paint C[0] green
+set lg "blue: the call, gold: the address, green: printf runs"
+expect 1 C green "printf"
+
+> One safer way: the helper fills the board at the start and locks it.
+quote everything is resolved eagerly at load and the GOT is then `mprotect`ed read-only
+paint C[0]+G[1] grey
+set G[1] ""
+set n "start again: calls: 0, searches by name: 0"
+set lg ""
+show H+ht
+then show o1
+set C[1] ""
+then move o1 31.4,12.4
+then set C[1] "7f91dc40"
+show ot
+then paint H orange
+set lg "orange: the helper works"
+send H C[0] "printf?"
+then show a2
+set lg "orange: the helper works, gold: the address of printf"
+then move a2 22.8,24.6
+set n "calls: 0, searches by name: 1"
+then move a2 G[1]
+then hide a2
+set G[1] "7f91dc40"
+paint G[1] gold
+show K
+then send H K "lock" gold
+then paint K gold
+paint H grey
+set lg "gold: the address of printf, and the lock"
+expect 1 K gold
+
+> Now the first call goes straight through. The board can only be read.
+quote closing the most convenient GOT-overwrite exploit primitive
+quote the GOT is then `mprotect`ed read-only
+dim H+ht
+hide o1+ot
+set lg "blue: the call, gold: the address and the lock"
+send A P "call" blue
+set n "one search for a name: at the first call, or at the start"
+then paint P[0] blue
+then send P G blue
+then paint P[0] grey
+then send G C[0] "call" blue
+then paint C[0] green
+set lg "blue: the call, gold: address and lock, green: printf runs"
+expect 1 C green "printf"

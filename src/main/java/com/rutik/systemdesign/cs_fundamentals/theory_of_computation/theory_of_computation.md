@@ -67,22 +67,36 @@ The practical payoff is recognition, not derivation. You will not re-derive the 
 
 ```mermaid
 xychart-beta
-    title "Chomsky Hierarchy -- relative size of each language class"
+    title "Chomsky Hierarchy -- each class contains the one before it"
     x-axis ["Type-3 Regular", "Type-2 Context-Free", "Type-1 Context-Sensitive", "Type-0 Rec. Enumerable"]
-    y-axis "Relative size (illustrative)" 0 --> 50
-    bar [20, 28, 36, 44]
+    y-axis "Rank in the hierarchy" 0 --> 4
+    bar [1, 2, 3, 4]
 ```
 
-Each bar's length is the *relative size* of that language class — every regular language is context-free, every context-free language is context-sensitive, every context-sensitive language is decidable, and every decidable language is recursively enumerable. The containments are all strict: the witness-language table above gives one string set that lives on each rung and no lower one.
+The bars show only the order of the classes, not a size, because each class is infinite. Every regular language is context-free, every context-free language is context-sensitive, every context-sensitive language is decidable, and every decidable language is recursively enumerable. The containments are all strict: the witness-language table above gives one string set that lives on each rung and no lower one.
 
 ### The P / NP / NP-hard Landscape
 
 ```mermaid
-xychart-beta
-    title "P / NP / NP-hard -- relative breadth of each class"
-    x-axis ["P", "NP", "NP-hard"]
-    y-axis "Relative breadth (illustrative)" 0 --> 50
-    bar [24, 36, 44]
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    P("P<br/>for example sorting") -->|"part of"| NP("NP")
+    NPC("NP-complete<br/>for example SAT") -->|"part of"| NP
+    NPC -->|"part of"| NPH("NP-hard")
+    HALT("Halting Problem") -->|"part of, outside NP"| NPH
+
+    class P train
+    class NP io
+    class NPC mathOp
+    class NPH frozen
+    class HALT lossN
 ```
 
 ```mermaid
@@ -108,7 +122,7 @@ flowchart TD
     class IS,CQ frozen
 ```
 
-NP-hard is drawn as the outermost band because it is **not** a subset of NP in general — the Halting Problem is NP-hard (any 3-SAT instance reduces to it: build a program that brute-forces all assignments and halts iff one satisfies the formula) yet it is not even decidable, let alone verifiable in polynomial time. NP-complete is the thin band where NP-hard and NP overlap: SAT, 3-SAT, Vertex Cover, Hamiltonian Path, and TSP-decision all live there. The reduction tree below the bars shows the standard chain every textbook proof follows — everything traces back to Cook-Levin, because that is the one proof that had to start from nothing.
+NP-hard is drawn beside NP, not inside it, because it is **not** a subset of NP in general — the Halting Problem is NP-hard (any 3-SAT instance reduces to it: build a program that brute-forces all assignments and halts iff one satisfies the formula) yet it is not even decidable, let alone verifiable in polynomial time. NP-complete is where NP-hard and NP overlap: SAT, 3-SAT, Vertex Cover, Hamiltonian Path, and TSP-decision all live there. The second diagram shows the standard chain every textbook proof follows — everything traces back to Cook-Levin, because that is the one proof that had to start from nothing.
 
 ---
 
@@ -289,6 +303,8 @@ len(accepting)   # 4   -- half the subsets contain q3
   H = {q0,q1,q2,q3}            G       H       yes
 ```
 
+<!-- clip each-set-becomes-one-state -->
+
 A 4-state NFA became an **8 = 2³**-state DFA. In general, the "nth-from-last symbol is 1" language needs an (n+1)-state NFA but a minimal 2ⁿ-state DFA — this exact family is the standard proof that subset construction's exponential worst case is tight, not just a loose upper bound.
 
 #### Decoding the 2ⁿ Blowup
@@ -398,6 +414,8 @@ The statement reads as quantifier soup because four quantifiers alternate: *ther
   while b's stay pinned at 4 -- and 4-k can never equal 4 because k >= 1.
 ```
 
+<!-- clip a-long-word-must-walk-a-loop -->
+
 The argument never used `p = 4` except to make the list finite. For any p, `y = a^k` with `k ≥ 1`, deleting it yields `a^(p−k) b^p` with strictly fewer a's than b's. The lemma promised *some* split would survive if L were regular; none does; therefore L is not regular.
 
 **Why `|xy| ≤ p` is the clause that does all the work, and `i = 0` the move that ends it.** Without `|xy| ≤ p`, the adversary could set `y = "ab"` straddling the boundary — pumping that preserves the count balance, and the proof collapses. The clause forces `y` into the opening block, which is exactly why you choose a `w` whose first p characters are all one symbol: it strips the adversary of every interesting split before the game starts. Choose `w = (ab)^p` instead and you hand back the straddling split and lose. Then `i = 0` finishes it, because deletion changes the counts in one direction only, needing no case analysis about whether repeating could somehow re-balance. A "proof" that tests a single convenient split rather than all of them proves nothing — that omission, not the algebra, is where these arguments actually fail.
@@ -435,7 +453,7 @@ A **pushdown automaton** recognizes the same language operationally: push a mark
 ```mermaid
 xychart-beta
     title "PDA stack depth while tracing (()())"
-    x-axis ["( push", "( push", ") pop", "( push", ") pop", ") pop"]
+    x-axis ["1: (", "2: (", "3: )", "4: (", "5: )", "6: )"]
     y-axis "Stack depth" 0 --> 2
     line [1, 2, 1, 2, 1, 0]
 ```
@@ -486,6 +504,8 @@ Now ask whether `D(D)` halts. If `H(D, D)` says "yes, halts", then `D` runs `loo
   MUST appear somewhere in the enumeration.  Contradiction => no such table exists.
 ```
 
+<!-- clip the-new-row-differs-from-every-row -->
+
 This is the same self-reference trick Cantor used to prove the reals are uncountable. Note the asymmetry: the halting problem is **Turing-recognizable** (a simulator that runs P on x and says "halts" the moment it observes a halt is a valid semi-decider — it just never says "no"), but not decidable, because there is no way to distinguish "still running" from "will run forever" without an oracle.
 
 #### Decoding Decidability — Stated Without a Single Symbol
@@ -522,7 +542,7 @@ The three words are routinely used as synonyms in engineering conversation and t
 
 Adding a timeout does not fix this — it changes the question. "Does P halt within 10 million steps?" is perfectly decidable (run it 10 million steps and look), but it is a *different* question from "does P halt", and a program that answers the first while claiming to answer the second is simply wrong on every input that needed 10 million and one steps.
 
-**Why this lands on real tools rather than staying in the textbook.** Any request of the form "flag every program in this repo that has an infinite loop", "prove this build script always terminates", or "detect all malware by deciding whether it ever executes the payload" is the halting problem in a costume, and the correct engineering response is not a better algorithm — it is to change the question. The three standard changes are: bound it (model checkers explore up to N steps — see TLA+ in §11), accept one-sided error (static analyzers report *possible* infinite loops and tolerate false positives), or restrict the language until termination becomes provable (total-functional languages, Rust's borrow checker on a restricted grammar, SQL without recursive CTEs). Rice's theorem sharpens the warning: **every** non-trivial semantic property of a program's behavior — not just halting — is undecidable, so "does this code ever leak a secret" is in the same boat as "does this code ever stop."
+**Why this lands on real tools rather than staying in the textbook.** Any request of the form "flag every program in this repo that has an infinite loop", "prove this build script always terminates", or "detect all malware by deciding whether it ever executes the payload" is the halting problem in a costume, and the correct engineering response is not a better algorithm — it is to change the question. The three standard changes are: bound it (model checkers explore up to N steps — see TLA+ in §11), accept one-sided error (static analyzers report *possible* infinite loops and tolerate false positives), or restrict the language until termination becomes provable (total functional languages, SQL without recursive CTEs). Rice's theorem sharpens the warning: **every** non-trivial semantic property of a program's behavior — not just halting — is undecidable, so "does this code ever leak a secret" is in the same boat as "does this code ever stop."
 
 **The busy beaver: undecidability with a concrete number.** Among all Turing machines with n states
 and a two-symbol tape that eventually halt when started on a blank tape, `BB(n)` is the largest number
@@ -1008,7 +1028,7 @@ flowchart LR
 
 **The k=2 case is a trap — it's actually easy.** Checking whether 2 slots suffice is exactly checking whether the conflict graph is **bipartite**, solvable in O(V+E) with a single BFS/DFS 2-coloring pass (color each vertex the opposite of its parent; a same-colored edge means "no"). See [Graphs, Tries, and Advanced Structures](../graphs_tries_and_advanced_structures/graphs_tries_and_advanced_structures.md) for the traversal mechanics this reuses.
 
-**The moment k ≥ 3, the decision problem is NP-complete** (Karp, 1972). The reduction sketch follows the same shape as §6.9's vertex-cover construction: a small gadget forces each variable's two literal-vertices to take exactly one "true" color and one "false" color, and a per-clause gadget can only be legally colored if at least one of its three literal-vertices was colored "true" — so a valid 3-coloring of the whole graph exists exactly when the originating 3-SAT formula is satisfiable. No amount of cleverness turns this into a polynomial exact algorithm for general graphs; that is precisely what NP-completeness rules out (absent a proof that P = NP).
+**The moment k ≥ 3, the decision problem is NP-complete** (Karp, 1972, with k as a part of the input; Garey, Johnson, and Stockmeyer, 1974, for k = 3). The reduction sketch follows the same shape as §6.9's vertex-cover construction: a small gadget forces each variable's two literal-vertices to take exactly one "true" color and one "false" color, and a per-clause gadget can only be legally colored if at least one of its three literal-vertices was colored "true" — so a valid 3-coloring of the whole graph exists exactly when the originating 3-SAT formula is satisfiable. No amount of cleverness turns this into a polynomial exact algorithm for general graphs; that is precisely what NP-completeness rules out (absent a proof that P = NP).
 
 **BROKEN belief**: "a greedy coloring in a reasonable vertex order gets close to the true minimum number of slots." This is false in a way that is easy to demonstrate on a *2-colorable* graph:
 
@@ -1039,6 +1059,8 @@ bad_order  = ["a1", "b1", "a2", "b2", "a3", "b3"]   # interleaved -- adversarial
 max(greedy_coloring(graph, good_order).values()) + 1   # 2 -- optimal
 max(greedy_coloring(graph, bad_order).values()) + 1     # 3 -- 50% worse, same graph
 ```
+
+<!-- clip order-alone-costs-a-third-colour -->
 
 Both runs were verified against the graph above: the natural order finds the optimal 2 colors, while the interleaved order forces a 3rd color on a graph that never needed one. Vertex order alone — nothing about the graph's true structure — caused the difference. **FIX**: for practical scheduling, use a smarter heuristic (DSATUR — always color the vertex with the most differently-colored neighbors next) to shrink this gap, or drop to exact search when n is small enough to afford it:
 

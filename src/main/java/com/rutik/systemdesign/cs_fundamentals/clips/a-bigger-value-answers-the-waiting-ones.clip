@@ -1,0 +1,108 @@
+# 2 1 2 4 3: which bigger number comes next after each one?
+writer cs_fundamentals-13
+page cs_fundamentals/dsa_patterns/monotonic_stack.md
+stage 36 22.4 10
+example 1..5 the numbers of the row and the count of numbers that went on the stack
+N cells 12,4 grey "_ _ _ _ _" side=36 tall=30 "the row"
+A cells 12,8.8 grey below "_ _ _ _ _" side=36 tall=30 "next bigger number"
+S cells 31.6,9.6 grey below "_|_|_" side=40 tall=30 "waiting: a stack"
+c0 cells 4,4 blue "2" side=30 tall=24
+c1 cells 8,4 blue "1" side=30 tall=24
+c2 cells 12,4 blue "2" side=30 tall=24
+c3 cells 16,4 blue "4" side=30 tall=24
+c4 cells 20,4 blue "3" side=30 tall=24
+r1 cells 26.4,9.6 gold hidden "2" side=26 tall=20
+r2 cells 26.4,9.6 gold hidden "4" side=26 tall=20
+r0 cells 26.4,13 gold hidden "4" side=26 tall=20
+q text 1.2,18 left ""
+l1 text 1.2,20.3 left "blue: new"
+
+> For each number, find the next bigger one to its right. 2 has none yet, so wait.
+quote stack=[] -> push 0.            stack=[0] (vals: [2])
+move c0 26.4,13
+then move c0 31.6,13
+then paint c0[0] orange
+set l1 "blue: new, orange: waits for a bigger one"
+expect 1 c0 orange "2"
+
+> 1 is not bigger than 2. So it answers nothing, and waits on top of the stack.
+quote 1 > nums[0]=2? no  -> push 1.
+move c1 26.4,13
+then set q "is 1 bigger than 2? no"
+then
+then move c1 26.4,9.6
+then move c1 31.6,9.6
+then paint c1[0] orange
+expect 2 c0+c1 orange
+
+> The next 2 is bigger than 1: that is the answer for 1. The equal 2 must wait on.
+quote 2 > nums[1]=1? yes -> POP 1: result[1] = 2
+quote 2 > nums[0]=2? no  -> push 2.
+set q ""
+move c2 26.4,9.6
+then set q "is 2 bigger than 1? yes"
+then show r1
+then move r1 A[1]
+then set A[1] "2"
+paint A[1] gold
+hide r1
+move c1 8,4
+then paint c1[0] green
+set l1 "blue: new, orange: waits, green: has its answer"
+then move c2 26.4,13
+then set q "is 2 bigger than 2? no"
+then
+then move c2 26.4,9.6
+then move c2 31.6,9.6
+then paint c2[0] orange
+expect 2 c0+c2 orange "2"
+expect 1 c1 green "1"
+
+> 4 is bigger than both 2s on the stack. One number answers two that waited.
+quote 4 > nums[2]=2? yes -> POP 2: result[2] = 4
+quote 4 > nums[0]=2? yes -> POP 0: result[0] = 4
+set q ""
+move c3 26.4,9.6
+then set q "is 4 bigger than 2? yes"
+then show r2
+then move r2 A[2]
+then set A[2] "4"
+paint A[2] gold
+hide r2
+move c2 12,4
+then paint c2[0] green
+set q ""
+move c3 26.4,13
+then set q "is 4 bigger than 2? yes"
+then show r0
+then move r0 A[0]
+then set A[0] "4"
+paint A[0] gold
+hide r0
+move c0 4,4
+then paint c0[0] green
+then move c3 31.6,13
+set q ""
+then paint c3[0] orange
+expect 3 c0+c1+c2 green
+expect 1 c3 orange "4"
+
+> 3 is not bigger than 4, so it waits. The row ends: no answer for these two, -1.
+quote 3 > nums[3]=4? no  -> push 4.
+quote have no next greater -> their result stays -1
+quote result = [4, 2, 4, -1, -1]
+set q ""
+move c4 26.4,13
+then set q "is 3 bigger than 4? no"
+then
+then move c4 26.4,9.6
+then move c4 31.6,9.6
+then paint c4[0] orange
+then set q "the row ends: no bigger number comes for 3 and 4"
+then set A[4] "-1"
+set A[3] "-1"
+then
+then set q "each number went on once, and left at most once"
+set l1 "green: has its answer, orange: still waits, so -1"
+expect 3 c0+c1+c2+c3+c4 green
+expect 2 c3+c4 orange

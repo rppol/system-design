@@ -10,7 +10,7 @@
 
 **Deadlock** is the state where a set of threads are each waiting for a resource held by another thread in the set — a circular wait with no exit. The system makes no progress. Deadlock is distinct from starvation (a thread is indefinitely delayed but could theoretically proceed) and livelock (threads are running but making no progress because they keep reacting to each other).
 
-This module covers: mutex/semaphore/monitor as OS-level concepts; the four Coffman conditions for deadlock; deadlock prevention, avoidance (Banker's algorithm), and detection/recovery; classic synchronization problems (dining philosophers, readers-writers, producer-consumer); and the classic synchronization problems (dining philosophers, readers-writers, producer-consumer). It stops at the boundary where the topic becomes *theory about ordering*: happens-before, DRF-SC, the SC/TSO/weak hardware hierarchy, acquire/release/seq_cst, linearizability vs. sequential consistency vs. serializability, and the wait-free/lock-free/obstruction-free progress hierarchy all live in [memory_models_and_concurrency_theory](../memory_models_and_concurrency_theory/memory_models_and_concurrency_theory.md), which this module leans on throughout. For the applied Java spelling of that model (`volatile`, `ReentrantLock`, AQS, virtual threads), see [`java/concurrency`](../../java/concurrency/concurrency.md).
+This module covers: mutex/semaphore/monitor as OS-level concepts; the four Coffman conditions for deadlock; deadlock prevention, avoidance (Banker's algorithm), and detection/recovery; and the classic synchronization problems (dining philosophers, readers-writers, producer-consumer). It stops at the boundary where the topic becomes *theory about ordering*: happens-before, DRF-SC, the SC/TSO/weak hardware hierarchy, acquire/release/seq_cst, linearizability vs. sequential consistency vs. serializability, and the wait-free/lock-free/obstruction-free progress hierarchy all live in [memory_models_and_concurrency_theory](../memory_models_and_concurrency_theory/memory_models_and_concurrency_theory.md), which this module leans on throughout. For the applied Java spelling of that model (`volatile`, `ReentrantLock`, AQS, virtual threads), see [`java/concurrency`](../../java/concurrency/concurrency.md).
 
 ---
 
@@ -38,12 +38,14 @@ All four must hold simultaneously:
 4. **Circular wait**: A set of threads T₁, T₂, ..., Tₙ exists such that T₁ waits for a resource held by T₂, T₂ waits for a resource held by T₃, ..., Tₙ waits for a resource held by T₁.
 
 ```
-deadlock possible <=> ME AND HW AND NP AND CW
+deadlock => ME AND HW AND NP AND CW
 ```
 
 **The idea behind it.** "Deadlock is an AND, not an OR — all four conditions must be true at the same instant, so falsifying any single one of them makes deadlock structurally impossible, forever."
 
 This is why the list has exactly four entries and why the prevention table below has exactly four rows. The four conditions are not four warning signs to watch for; they are four independent switches, and deadlock needs every one of them flipped on.
+
+The arrow goes one way. All four are necessary, but they are not always sufficient: when a resource has several instances, a thread outside the cycle can release one and end the wait. With one instance of each resource, a cycle is a deadlock.
 
 | Symbol | What it actually is |
 |--------|---------------------|
@@ -56,7 +58,7 @@ This is why the list has exactly four entries and why the prevention table below
 **Walk one example with real numbers.** Enumerating the switch settings:
 
 ```
-  deadlock possible  <=>  ME AND HW AND NP AND CW
+  deadlock  =>  ME AND HW AND NP AND CW
 
   4 independent booleans -> 2^4 = 16 possible states of the system
   exactly  1  of those 16 permits deadlock  (all four true)  = 6.25%
@@ -110,7 +112,7 @@ everyone, which is precisely why deadlock is a mutex problem and not a CAS probl
 |----------|----------|------|---------|
 | Prevention | Break one Coffman condition structurally | May restrict concurrency or require extra resources | OS design, lock ordering |
 | Avoidance | Banker's algorithm: only grant if safe state remains | Runtime overhead; requires future knowledge | Real-time systems (limited use) |
-| Detection + Recovery | Allow deadlock; periodically detect; recover | Overhead of detection; recovery may lose work | Database systems (timeout + retry) |
+| Detection + Recovery | Allow deadlock; search the wait-for graph for a cycle; recover | Overhead of detection; recovery may lose work | Database systems (roll back a victim, the application retries) |
 | Ignore (Ostrich algorithm) | Pretend deadlock won't happen | No overhead; unreliable | Unix/Linux historically |
 
 ### Prevention Techniques
@@ -174,19 +176,21 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Ph0(["Ph0"]) --> F0(["fork0"]) --> Ph1(["Ph1"]) --> F1(["fork1"]) --> Ph2(["Ph2"])
-    Ph2 --> F2(["fork2"]) --> Ph3(["Ph3"]) --> F3(["fork3"]) --> Ph4(["Ph4"]) --> F4(["fork4"])
-    F4 --> Ph0
+    Ph0(["Ph0"]) --> F1(["fork1"]) --> Ph1(["Ph1"]) --> F2(["fork2"]) --> Ph2(["Ph2"])
+    Ph2 --> F3(["fork3"]) --> Ph3(["Ph3"]) --> F4(["fork4"]) --> Ph4(["Ph4"]) --> F0(["fork0"])
+    F0 --> Ph0
 
     class Ph0,Ph1,Ph2,Ph3,Ph4 req
     class F0,F1,F2,F3,F4 base
 ```
 Five philosophers alternate with five forks around the ring, and each philosopher needs both neighboring forks to eat. In the naive protocol — pick up left, then right — all five grab their left fork at the same instant, so every philosopher ends up holding exactly one fork while waiting on a neighbor for the other: a five-way circular wait, i.e., deadlock.
 
+<!-- clip five-forks-nobody-eats -->
+
 ### Banker's Algorithm — Safe State
 
 ```
-4 processes, 3 resource types (A=10, B=5, C=7 total instances)
+5 processes, 3 resource types (A=10, B=5, C=7 total instances)
 
 State:
   Process  | Allocation | Max Need | Available: A=3, B=3, C=2
@@ -211,7 +215,9 @@ Safe sequence: <P1, P3, P4, P2, P0>
 
 **The idea behind it.** "A state is safe if you can name an order in which every process finishes — pay one process its full remaining need, collect back everything it held, and use that bigger pot to fund the next one."
 
-The banker metaphor is exact: the bank never lends so much that no customer can be paid out in full. It does not matter that no single process can be funded from the initial pot alone — what matters is that *some* process can, because finishing it refills the pot.
+The banker metaphor is exact: the bank never lends so much that no customer can be paid out in full. It does not matter that the initial pot cannot fund every process. What matters is that it can fund *some* process, because finishing it refills the pot.
+
+<!-- clip each-one-paid-fills-the-pot -->
 
 | Symbol | What it actually is |
 |--------|---------------------|
@@ -273,6 +279,8 @@ flowchart LR
     class Rollback,Wait lossN
 ```
 The Banker's algorithm never grants a request outright: it tentatively applies the request, then re-runs the same safety check traced numerically above; only a request that still leaves a safe sequence (like `<P1, P3, P4, P2, P0>`) is committed, otherwise the tentative grant is rolled back and the process blocks.
+
+<!-- clip enough-in-the-pot-and-still-no -->
 
 ### Memory Ordering Diagrams
 
@@ -454,7 +462,7 @@ def dining_philosophers_ordered(n: int = 5) -> None:
 ### Deadlock Detection (Cycle in Resource Graph)
 
 ```python
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 
 
 def detect_deadlock(
@@ -462,28 +470,18 @@ def detect_deadlock(
 ) -> Optional[List[int]]:
     """
     Detect cycle in wait-for graph. Returns cycle path if found, else None.
-    O(V) where V = number of processes.
+    O(V) where V = number of processes: each one is walked once.
     """
-    def find_cycle_from(start: int, visited: set[int], path: List[int]) -> Optional[List[int]]:
-        if start in visited:
-            idx = path.index(start)
-            return path[idx:]   # cycle starts at this node
-        visited.add(start)
-        path.append(start)
-        next_pid = waiting_for.get(start)
-        if next_pid is not None:
-            result = find_cycle_from(next_pid, visited, path)
-            if result:
-                return result
-        path.pop()
-        visited.discard(start)
-        return None
-
-    for pid in waiting_for:
-        if waiting_for[pid] is not None:
-            result = find_cycle_from(pid, set(), [])
-            if result:
-                return result
+    finished: Set[int] = set()          # walked before, leads to no cycle
+    for start in waiting_for:
+        position: Dict[int, int] = {}   # place of each process on this walk
+        pid: Optional[int] = start
+        while pid is not None and pid not in finished:
+            if pid in position:
+                return list(position)[position[pid]:]   # cycle starts at this node
+            position[pid] = len(position)
+            pid = waiting_for.get(pid)
+        finished.update(position)
     return None
 ```
 
@@ -494,6 +492,8 @@ def detect_deadlock(
 **Deadlock in database transactions**: Two transactions T1 and T2 each lock rows in different tables and wait for the other's lock. Most databases (PostgreSQL, MySQL InnoDB) detect this with a wait-for graph, but they check at different moments: PostgreSQL runs the cycle search only in a backend that has already been blocked on a lock for `deadlock_timeout` (default 1 s), so detection is lazy and costs nothing on an uncontended system; InnoDB runs it on every lock wait, which detects faster and costs more (and can be traded away with `innodb_deadlock_detect=OFF` in favour of plain `innodb_lock_wait_timeout`). The database then picks a victim transaction to abort and rolls it back. The aborted transaction receives an error and can be retried by the application.
 
 **Priority inversion at Mars Pathfinder**: A VxWorks real-time system (1997) suffered repeated system resets. Root cause: a low-priority task held a mutex needed by a high-priority task; a medium-priority task preempted the low-priority task, preventing it from releasing the mutex — the high-priority task was indefinitely blocked. Fix: enable priority inheritance in the mutex configuration. This is now standard guidance for real-time systems.
+
+<!-- clip middle-one-holds-up-the-top-one -->
 
 **Readers-writers in database concurrency control**: MVCC (Multi-Version Concurrency Control) in PostgreSQL and MySQL InnoDB implements readers-writers at the row level: multiple readers (SELECTs) never block each other; writers (UPDATE/DELETE) create new row versions without blocking readers. This is a non-locking variant of the readers-writers pattern. See [`database/concurrency_control_and_locking`](../../database/concurrency_control_and_locking/concurrency_control_and_locking.md).
 
@@ -523,7 +523,7 @@ def detect_deadlock(
 |----------|----------|-----------|---------------|
 | Prevention (lock ordering) | Very low | Limited (needs global ordering) | None needed |
 | Avoidance (Banker's) | High (safe-state check per request) | Requires max need declaration | None needed |
-| Detection + recovery | Low (periodic scan) | General | Transaction rollback / process kill |
+| Detection + recovery | Low (one search per wait, or after a delay) | General | Transaction rollback / process kill |
 | Ignore (Ostrich) | Zero | Universal | Manual intervention |
 
 ---
@@ -536,7 +536,7 @@ def detect_deadlock(
 
 **Use semaphores for resource pools**: A connection pool of size n is naturally modelled as a semaphore(n). `acquire` blocks when all connections are in use; `release` when one is returned.
 
-**Use ReadWriteLock for read-heavy shared data**: When reads >> writes (>80% reads), `ReadWriteLock` allows parallel reads with no contention, significantly reducing lock overhead vs a plain mutex.
+**Use ReadWriteLock for read-heavy shared data**: When reads >> writes (>80% reads), `ReadWriteLock` lets readers work at the same time. This pays off when each read holds the lock for long. Each reader still changes the shared reader count (the code in section 6 takes `_lock` twice for one read), so for very short reads a plain mutex can be faster.
 
 **Do NOT use spinlocks in user-space** for anything beyond trivially short critical sections (< 100 ns). A spinlock thread holds the CPU even while waiting — it burns CPU and prevents the OS from scheduling the lock holder. Use `threading.Lock()` (blocking mutex) instead.
 
@@ -601,6 +601,10 @@ an object is freed, so for locks with real lifecycles assign an explicit rank (a
 or a `level` attribute on the lock) instead of relying on the address.
 
 ### Pitfall 2 — Checking condition with `if` instead of `while` (spurious wakeup)
+
+A woken thread must take the lock again before it goes on. In that gap another consumer can get the lock first and take the item, so the condition that caused the `notify()` can be false again. A spurious wakeup has the same result with no `notify()` at all.
+
+<!-- clip woken-but-the-box-is-empty -->
 
 ```python
 import threading
@@ -685,8 +689,8 @@ def fixed_cache_get(key):
 
 A CAS-based lock-free stack looks correct because `compare_and_swap` really is atomic — the
 bug is that CAS only compares *identity*, and identity can repeat when an allocator hands
-back a freed address. The worked, measured broken-and-fixed pair (a forced interleaving that
-makes a stale CAS succeed and silently drop a pushed value, plus the version-tag fix that
+back a freed address. The worked broken-and-fixed pair (a forced interleaving that makes a
+stale CAS succeed and puts a freed node back on the stack, plus the version-tag fix that
 rejects it) is in
 [memory_models_and_concurrency_theory](../memory_models_and_concurrency_theory/memory_models_and_concurrency_theory.md)
 §10, which owns lock-free correctness. Q13 below has the short form.
@@ -723,7 +727,7 @@ Define a total order over all lock objects (by ID, type, or a programmer-assigne
 
 **Q3: What is the difference between deadlock prevention, avoidance, and detection/recovery?**
 **Short:** Prevention structurally rules out a Coffman condition, avoidance checks safety before granting a resource, and detection/recovery lets deadlock happen and then aborts a process in the cycle.
-Prevention: structurally ensure at least one Coffman condition cannot hold (e.g., lock ordering eliminates circular wait). No runtime overhead; may be overly restrictive. Avoidance: before granting a resource, check if the resulting state is "safe" (Banker's algorithm). Prevents deadlock dynamically but requires knowing maximum resource needs upfront — impractical for general-purpose systems. Detection + recovery: allow deadlock to occur; periodically run a cycle-detection algorithm on the wait-for graph; recover by aborting one or more processes (database: rollback transaction). Used by DBMS (PostgreSQL, MySQL) which periodically scan for lock cycles.
+Prevention: structurally ensure at least one Coffman condition cannot hold (e.g., lock ordering eliminates circular wait). No runtime overhead; may be overly restrictive. Avoidance: before granting a resource, check if the resulting state is "safe" (Banker's algorithm). Prevents deadlock dynamically but requires knowing maximum resource needs upfront — impractical for general-purpose systems. Detection + recovery: allow deadlock to occur; run a cycle-detection algorithm on the wait-for graph; recover by aborting one or more processes (database: rollback transaction). Used by DBMS: PostgreSQL searches for a cycle after a backend has waited 1 second for a lock (the default `deadlock_timeout`), MySQL InnoDB at each lock wait.
 
 **Q4: Explain the Banker's algorithm.**
 **Short:** It grants a resource request only if the resulting state is "safe" — meaning some order still lets every process finish — but it requires processes to declare max needs upfront.
@@ -731,7 +735,7 @@ The Banker's algorithm determines if a resource allocation request can be safely
 
 **Q5: What are spurious wakeups and why must condition variable waits be inside a while loop?**
 **Short:** POSIX allows a thread to wake from `cond.wait()` with no real signal, so the condition must be rechecked in a `while` loop instead of an `if` to avoid proceeding on a false wakeup.
-A spurious wakeup is when a thread blocked in `cond.wait()` is woken without a corresponding `cond.signal()` or `cond.broadcast()`. POSIX explicitly allows them (to simplify implementation on some architectures). If the check is an `if`, the thread proceeds even though the condition may not be true, leading to bugs (consuming from an empty buffer, incorrect shared state). The pattern `while (!condition) { cond.wait(); }` re-checks after every wakeup (spurious or legitimate) — the thread only proceeds when the condition is actually true.
+A spurious wakeup is when a thread blocked in `cond.wait()` is woken without a corresponding `cond.signal()` or `cond.broadcast()`. POSIX explicitly allows them (to simplify implementation on some architectures). A real signal does not help either: before the woken thread has the mutex again, another thread can take the item. If the check is an `if`, the thread proceeds even though the condition may not be true, leading to bugs (consuming from an empty buffer, incorrect shared state). The pattern `while (!condition) { cond.wait(); }` re-checks after every wakeup (spurious or legitimate) — the thread only proceeds when the condition is actually true.
 
 **Q6: Explain the dining philosophers problem and two deadlock-free solutions.**
 **Short:** Deadlock from everyone grabbing their left fork first is fixed either by having one philosopher pick up forks in reverse order, or by capping concurrent diners at four with a semaphore.
@@ -763,7 +767,7 @@ Deadlock: threads are permanently blocked, making no progress. Livelock: threads
 
 **Q13: How does the ABA problem affect lock-free CAS-based algorithms?**
 **Short:** A value changing A to B and back to A between a CAS read and write can make CAS wrongly succeed; version-tagged CAS or hazard pointers fix it.
-Compare-And-Swap (CAS) checks if a value equals "expected" before swapping. ABA problem: a value changes A→B→A between a CAS read and write. The CAS sees A (same as expected) and succeeds, but the underlying state has changed and been changed back — the algorithm may be incorrect. Example: a lock-free stack pop: read head→A, CPU is preempted; another thread pops A, pushes B, pops B, pushes A back; current thread's CAS(A, new) succeeds incorrectly. Solutions: ABA counter (tag with version number; CAS(A:version, new:version+1)); hazard pointers (defer reclamation until no thread holds a pointer to the node); epoch-based reclamation. The forced-interleaving demonstration and the measured version-tag fix are worked out in [memory_models_and_concurrency_theory](../memory_models_and_concurrency_theory/memory_models_and_concurrency_theory.md).
+Compare-And-Swap (CAS) checks if a value equals "expected" before swapping. ABA problem: a value changes A→B→A between a CAS read and write. The CAS sees A (same as expected) and succeeds, but the underlying state has changed and been changed back — the algorithm may be incorrect. Example: a lock-free stack pop: read head→A and A.next→B, CPU is preempted; another thread pops A, pops B, and pushes A back; current thread's CAS(A, B) succeeds incorrectly and puts B, which was already popped, on top. Solutions: ABA counter (tag with version number; CAS(A:version, new:version+1)); hazard pointers (defer reclamation until no thread holds a pointer to the node); epoch-based reclamation. The forced-interleaving demonstration and the measured version-tag fix are worked out in [memory_models_and_concurrency_theory](../memory_models_and_concurrency_theory/memory_models_and_concurrency_theory.md).
 
 **Q14: What is the difference between optimistic and pessimistic locking?**
 **Short:** Pessimistic locking blocks other threads by holding a lock up front, while optimistic locking reads freely and only checks for conflicts, retrying, at write time.
@@ -873,9 +877,9 @@ sequenceDiagram
     R-->>A: fail, held by B
     B->>R: SET lock:SKU-123 NX EX
     R-->>B: fail, held by A
-    Note over A,B: Each now waits on the other's lock, a circular wait that only breaks when the 30s TTL expires
+    Note over A,B: Each now waits for the other's lock, a circular wait. After 10s acquire() returns False, and the broken code goes on without the lock
 ```
-Service A grabs SKU-123 first and Service B grabs SKU-456 first, so both initial acquires succeed; the deadlock forms one round-trip later, when each service's second request blocks on the lock the other already holds. This is the exact race the lexicographic-order fix below eliminates.
+Service A grabs SKU-123 first and Service B grabs SKU-456 first, so both initial acquires succeed; the deadlock forms one round-trip later, when each service's second request fails and is repeated while the other holds the lock. `acquire()` gives up after `timeout_seconds` (10 s), before the 30 s TTL ends. `process_order_broken` does not check the result, so both services then change the stock without the second lock. That is worse than the wait: the lock no longer protects anything. This is the exact race the lexicographic-order fix below eliminates.
 
 ```python
 # BROKEN: service A and B acquire SKU locks in different orders -> circular wait
@@ -883,8 +887,9 @@ def process_order_broken(sku_a: str, sku_b: str):
     lock_a = DistributedLock(redis, sku_a)
     lock_b = DistributedLock(redis, sku_b)
     lock_a.acquire()   # Service A gets SKU-123
-    lock_b.acquire()   # Service A waits for SKU-456 (held by B)
-    # Meanwhile Service B: acquired SKU-456, waiting for SKU-123 -> DEADLOCK
+    lock_b.acquire()   # Service A waits for SKU-456 (held by B), returns False after 10 s
+    # Meanwhile Service B: acquired SKU-456, waiting for SKU-123 -> DEADLOCK for 10 s
+    # BUG: the result is not checked, so both go on without the second lock
     ...
 ```
 

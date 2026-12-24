@@ -1,0 +1,104 @@
+# LRU cache: how does it know, without a search, what to throw out?
+writer cs_fundamentals-11
+page cs_fundamentals/case_studies/design_lru_cache.md
+stage 36 33 10
+example 3 1 the capacity of the cache in the three pictures of the page
+kA cells 12,9.8 purple "A" side=30 tall=24
+kB cells 19,9.8 purple "B" side=30 tall=24
+kC cells 26,9.8 purple "C" side=30 tall=24
+kD cells 6.9,9.8 purple hidden "D" side=30 tall=24
+mt text 1.5,9.8 left "map"
+H cells 3.6,18.6 grey "head" side=44 tall=28
+Z cells 33.4,18.6 grey "tail" side=44 tall=28
+A cells 12,18.6 green "A" side=36 tall=28
+B cells 19,18.6 blue "B" side=36 tall=28
+C cells 26,18.6 red "C" side=36 tall=28
+D cells 6.7,25.2 green hidden "D" side=36 tall=28
+g value 19,2.8 gold hidden "get B"
+p value 19,2.8 gold hidden "put D"
+W dot 33.4,16 gold hidden
+T trash 30.6,26.8 grey hidden h=28
+link H A plain
+link A B plain
+link B C plain
+link C Z plain
+link kA A purple
+link kB B purple
+link kC C purple
+r text 1.5,29.4 left ""
+L text 1.5,31.6 left "green: the newest use, red: the oldest use"
+
+> The map knows where each node is. The list keeps the order, newest use first.
+quote A hash map tracks where each node lives; a doubly-linked list maintains access order.
+quote head ↔ most recently used; tail ↔ least recently used
+expect 3 A+B+C
+
+> get(B): the map leads straight to the node of B. No walk through the list.
+quote O(1) lookup: "Is key K in the cache? What is its value?"
+then show g
+then send g kB
+then send kB B
+then paint B[0] gold
+expect 1 B gold
+
+> Take B out of the list. Its neighbors A and C join, and nothing else moves.
+quote `node.prev.next` and `node.next.prev` to unlink
+hide g
+then unlink A B
+unlink B C
+unlink kB B
+then move B 19,25.2
+then link A C plain
+link kB B purple
+expect 1 B gold
+
+> Put B between head and A. Now B has the newest use.
+quote Every access promotes the node to the head.
+unlink kB B
+then move B 14.1,25.2
+then unlink H A
+then link H B plain
+link B A plain
+link kB B purple
+paint B[0] green
+paint A[0] blue
+expect 1 B green
+
+> put(D): there is room for 3 only. The node before tail is C, so C has to go.
+quote If len == capacity
+quote remove `tail.prev` from list
+then show p
+then set r "3 of 3 places are taken"
+then show W
+then move W 27.4,16
+expect 1 C red
+
+> C leaves the list, and its key leaves the map. A and tail join.
+quote remove its key from map
+hide p+W
+set r ""
+show T
+then unlink A C
+unlink C Z
+unlink kC C
+then move C 30.6,25.2
+then hide C
+then hide kC
+then link A Z plain
+paint A[0] red
+expect 2 kA+kB
+
+> D goes in between head and B, and its key into the map. The order: D, B, A.
+quote Create new node, insert at head, add to map
+quote relinking four pointers is O(1) regardless of list size
+hide T
+then unlink H B
+then show D
+then link H D plain
+link D B plain
+paint B[0] blue
+then show kD
+then link kD D purple
+then set r "only a few links change, also with a million nodes"
+expect 1 D green
+expect 1 A red

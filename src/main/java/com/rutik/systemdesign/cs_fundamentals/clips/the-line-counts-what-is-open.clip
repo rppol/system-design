@@ -1,0 +1,124 @@
+# Three meetings: how many are open at the same time?
+writer cs_fundamentals-14
+page cs_fundamentals/dsa_patterns/sweep_line.md
+stage 36 27.2 10
+example 1..3 the counts of open meetings and of the meetings
+t0 text 6.5,1.5 "0"
+t5 text 11,1.5 "5"
+t10 text 15.5,1.5 "10"
+t15 text 20,1.5 "15"
+t20 text 24.5,1.5 "20"
+t30 text 33.5,1.5 "30"
+tm text 1.2,1.5 left "time"
+nA text 1.2,3.8 left "A"
+nB text 1.2,6 left "B"
+nC text 1.2,8.2 left "C"
+A cells 20,3.8 blue "_" side=270 tall=16
+B cells 13.25,6 blue "_" side=45 tall=16
+C cells 22.25,8.2 blue "_" side=45 tall=16
+S cells 4.2,6 orange hidden "_" side=4 tall=70
+a1 cells 6.5,3.8 green hidden "0:+1" side=42 tall=20
+a2 cells 33.5,3.8 purple hidden "30:-1" side=42 tall=20
+b1 cells 11,6 green hidden "5:+1" side=42 tall=20
+b2 cells 15.5,6 purple hidden "10:-1" side=42 tall=20
+c1 cells 20,8.2 green hidden "15:+1" side=42 tall=20
+c2 cells 24.5,8.2 purple hidden "20:-1" side=42 tall=20
+to text 1.2,19.8 left "open"
+R cells 10.6,19.8 grey "_ _ _" side=32 tall=28
+p dot 6.5,16.9 blue hidden
+q dot 11,16.9 blue hidden
+r dot 20,16.9 blue hidden
+n text 18.4,19.8 left "0 now"
+h text 25,19.8 left ""
+l1 text 1.2,23.6 left "blue: a meeting"
+l2 text 1.2,25.8 left ""
+
+> Each meeting needs a room. How many rooms are enough for these three?
+quote intervals = [(0, 30), (5, 10), (15, 20)]
+quote minimum number of conference rooms required
+expect 3 A+B+C blue
+
+> Cut each meeting into two notes, time first: +1 at its start, -1 at its end.
+quote Each interval `[start, end)` becomes two events — `+1` at `start` and `-1` at `end`
+show a1+a2
+then move a1 8.5,11.6
+move a2 13.1,11.6
+then show b1+b2
+then move b2 22.3,11.6
+then move b1 17.7,6
+then move b1 17.7,11.6
+then show c1+c2
+then move c1 26.9,8.2
+move c2 31.5,8.2
+then move c1 26.9,11.6
+move c2 31.5,11.6
+set l2 "green: a start, purple: an end"
+expect 3 a1+b1+c1 green
+expect 3 a2+b2+c2 purple
+
+> Sort the six notes by time. Whose start or end it was does not matter any more.
+quote Shred into events, then sort:
+quote you stop asking "which intervals overlap which" (a quadratic-looking question) and start asking "how many are open right now"
+move a1 6.5,15
+then move a2 13.1,15
+then move a2 33.5,15
+then move b1 11,15
+then move b2 15.5,15
+then move c1 20,15
+then move c2 24.5,15
+expect 3 a1+b1+c1 green
+
+> A line walks over the times. At 0 and at 5 a meeting starts: now 2 are open.
+quote A vertical line starts at `-infinity` and slides right.
+quote B opens while A runs; second room
+show S
+set l1 "blue: a meeting, orange: the line"
+then move S 6.5,6
+then show p
+then move p R[0]
+dim a1
+then set n "1 now"
+set h "highest: 1"
+then move S 11,6
+then show q
+then move q R[1]
+dim b1
+then set n "2 now"
+set h "highest: 2"
+expect 2 p+q blue
+
+> At 10 one ends. So only 1 is open, and a room is free.
+quote B ends; its room is now free
+move S 15.5,6
+then move q 15.5,16.9
+then hide q
+dim b2
+set n "1 now"
+expect 1 p+q+r blue
+
+> At 15 the next one starts: 2 again. It can use the free room.
+quote C opens; REUSES the room B freed
+move S 20,6
+then show r
+then move r R[1]
+dim c1
+then set n "2 now"
+expect 2 p+r blue
+
+> At 20 and 30 the last two end. The highest count was 2, so 2 rooms are enough.
+quote Answer: **2**. Note step 4
+quote the sweep never tracks *which* room, only *how many*.
+quote A ends; building empty
+move S 24.5,6
+then move r 24.5,16.9
+then hide r
+dim c2
+set n "1 now"
+then move S 33.5,6
+then move p 33.5,16.9
+then hide p
+dim a2
+set n "0 now"
+set h "highest: 2 rooms"
+set l2 "one counter is enough: +1 at a start, -1 at an end"
+expect 0 p+q+r blue

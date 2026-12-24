@@ -80,7 +80,9 @@ right=5: window=[2,4,3]        sum=9  >= 7 -> record len=3, shrink
 answer = 2  (subarray [4,3])
 ```
 
-Each element is added to the window exactly once (when `right` passes it) and removed exactly once (when `left` passes it) — that's the **amortized O(n)** argument: total pointer movements across the whole run are bounded by `2n`, even though it *looks* like a nested loop.
+<!-- clip both-edges-only-move-right -->
+
+Each element is added to the window exactly once (when `right` passes it) and removed at most once (when `left` passes it) — that's the **amortized O(n)** argument: total pointer movements across the whole run are bounded by `2n`, even though it *looks* like a nested loop.
 
 ```
 Fixed-size window — "max sum of subarray of size k"
@@ -214,6 +216,8 @@ right=12 'C': need[C]=0, missing=0          window="ODEBANC"     VALID!
 -- end of string. best = 4, the window "BANC" recorded on the last shrink burst.
 ```
 
+<!-- clip spare-letters-fall-off-the-left -->
+
 The answer surfaces only on the **last** of three separate validity episodes (`right=5`, `right=10`, `right=12`), and it depends entirely on the `while missing == 0` loop running to **exhaustion** each time. At `right=10` that means walking `left` from 1 to 6 — past four surplus characters — before the window finally breaks on `C`; a shrink that stopped at the first dropped character would leave `left=2` and never expose `"BANC"` at `right=12`. Note too that dropping a character with a *negative* `need` count (a surplus, like the `D` at index 1) does not invalidate the window: only a drop that pushes `need` back above zero does. Confusing "this character is in the window" with "this character is still needed" is the classic way this template stalls at the first valid window and reports 6 instead of 4.
 
 ---
@@ -255,11 +259,11 @@ That framing matters because the code *looks* quadratic. The quantity that decid
     3     2     B       1     [0,2]     0   expand: B is not needed
     4     3     C       0     [0,3]     0   window valid -> try to shrink
     5     3     -       0     [1,3]     1   drop the surplus A, still valid
-    6     3     -       1     [1,3]     1   dropping A at idx 1 breaks it -> stop
+    6     3     -       1     [2,3]     2   drop the A at idx 1: broken -> stop
 
   answer = s[1..3] = "ABC"
-  right advanced 4 times ; left advanced 1 time ; 5 pointer moves in total
-  the ceiling is 2n = 8, and 5 <= 8
+  right advanced 4 times ; left advanced 2 times ; 6 pointer moves in total
+  the ceiling is 2n = 8, and 6 <= 8
 ```
 
 **Why this is O(n) and not O(n^2).** A nested loop is only quadratic if the inner loop *restarts* for every outer step. It does not here: `left` is declared once, outside the `for`, and only ever increments. So the inner `while`'s iterations are not "up to `n` per outer step" but "`n` across the whole run, shared between all outer steps." Said as a budget: every element enters the window exactly once and leaves at most once, so **at most 2n pointer moves total**. At LC 76's limit of `n = 100,000` that is 200,000 moves; a genuinely quadratic scan would be `100,000^2 = 10^10` — 50,000 times more work.
@@ -269,8 +273,8 @@ That framing matters because the code *looks* quadratic. The quantity that decid
 ## 6. Variations & Sub-patterns
 
 - **Fixed-size window** — window size `k` is given; slide by adding `nums[right]` and removing `nums[right-k]` simultaneously, no inner while loop ([Maximum Average Subarray I (LC 643)](https://leetcode.com/problems/maximum-average-subarray-i/))
-- **Variable-size, shrink-while-valid** — the base template above; used for "longest subarray with sum ≤ k", "smallest subarray with sum ≥ target"
-- **Variable-size, shrink-while-invalid** — the inverse: expand, and shrink only when the constraint is *violated* (e.g., "longest substring without repeating characters" — shrink while there's a duplicate)
+- **Variable-size, shrink-while-valid** — the base template above; used for "smallest subarray with sum ≥ target", "minimum window substring"
+- **Variable-size, shrink-while-invalid** — the inverse: expand, and shrink only when the constraint is *violated* (e.g., "longest subarray with sum ≤ k", or "longest substring without repeating characters" — shrink while there's a duplicate)
 - **`atMost(k) - atMost(k-1)` trick** — for "exactly k" constraints that aren't directly shrinkable: `exactly(k) = atMost(k) - atMost(k-1)`, where `atMost` is a standard shrinkable sliding window ([Subarrays with K Different Integers (LC 992)](https://leetcode.com/problems/subarrays-with-k-different-integers/))
 - **Frequency-map window** — for anagram/permutation matching, compare two `Counter`s (or fixed-size arrays of 26) instead of a single sum ([Find All Anagrams in a String (LC 438)](https://leetcode.com/problems/find-all-anagrams-in-a-string/))
 - **Monotonic deque window** — when you need the *min/max within the window* at every step rather than a sum/count — see [monotonic_stack.md](monotonic_stack.md) §6 for "Sliding Window Maximum"
@@ -415,7 +419,7 @@ Some constraints (like "exactly k distinct elements") aren't directly shrinkable
 
 **Q: Why does "Longest Repeating Character Replacement" use `windowLen - maxFreq <= k` as the validity check?**
 **Short:** Keeping the most frequent character and replacing the rest costs `windowLen - maxFreq` replacements, so the window is valid when that's `<= k`.
-The window is valid if you can convert it to all-the-same-character using at most `k` replacements. The cheapest strategy is to keep the most frequent character (`maxFreq` occurrences) and replace everything else — that costs `windowLen - maxFreq` replacements. If that's `<= k`, the window is achievable. Note `maxFreq` is allowed to be "stale" (computed from a larger window that's since shrunk) — this doesn't break correctness because we're looking for the *maximum* valid window length, and a stale (too-large) `maxFreq` can only make the validity check *stricter*, never falsely permissive in a way that inflates the final answer.
+The window is valid if you can convert it to all-the-same-character using at most `k` replacements. The cheapest strategy is to keep the most frequent character (`maxFreq` occurrences) and replace everything else — that costs `windowLen - maxFreq` replacements. If that's `<= k`, the window is achievable. Note `maxFreq` is allowed to be "stale" (computed from a larger window that's since shrunk) — a stale (too-large) `maxFreq` makes the check *looser*, so a window that is not valid can pass. The answer is still right: `maxFreq` goes stale only after the window had the full valid length `maxFreq + k`, and it can get longer than that only when a letter reaches a new highest count.
 
 **Q: Can sliding window be used on a 2D grid?**
 **Short:** Not directly — reduce one dimension via prefix sums (e.g., column sums for a row band), then slide a 1D window across the other dimension.

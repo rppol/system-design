@@ -1,0 +1,181 @@
+# Four queens on a 4 x 4 board: how do you find a place for each of them?
+writer cs_fundamentals-12
+page cs_fundamentals/dsa_patterns/backtracking.md
+stage 36 27.8 10
+example 1..8 the tries (queens set) up to a frame, counted in the run of the code of the page
+B cells 14.2,11.7 grey "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=42 tall=42
+k0 text 7.3,1.5 "0"
+k1 text 11.9,1.5 "1"
+k2 text 16.5,1.5 "2"
+k3 text 21.1,1.5 "3"
+w0 text 1.1,4.8 left "row 0"
+w1 text 1.1,9.4 left "row 1"
+w2 text 1.1,14.0 left "row 2"
+w3 text 1.1,18.6 left "row 3"
+q0 cells 28.2,4.8 gold "Q" side=28 tall=28
+q1 cells 28.2,9.4 gold "Q" side=28 tall=28
+q2 cells 28.2,14.0 gold "Q" side=28 tall=28
+q3 cells 28.2,18.6 gold "Q" side=28 tall=28
+l1 text 1.1,22.6 left ""
+l2 text 1.1,24.6 left ""
+l3 text 1.1,26.6 left "gold: a queen"
+h0 dot 28.2,18.6 red hidden
+h1 dot 28.2,18.6 red hidden
+h2 dot 28.2,18.6 red hidden
+h3 dot 28.2,18.6 red hidden
+
+> Each row gets one queen. No two may share a column or a diagonal.
+quote place 4 queens on a 4x4 board so none attack each other
+then move q0 B[0,0]
+then set l1 "tries so far: 1"
+expect 4 q0+q1+q2+q3 gold
+
+> This queen attacks squares 0 and 1 of row 1. The next free square is 2.
+quote col=2: cols={0,2}, diag1={0,-1}
+then move h0 B[0,0]
+move h1 B[0,0]
+then show h0+h1
+set l3 "gold: a queen, red: attacked"
+then move h0 B[1,0]
+move h1 B[1,1]
+then paint B[1,0] red
+paint B[1,1] red
+hide h0+h1
+then move q1 B[1,2]
+then set l1 "tries so far: 2"
+expect 2 B red
+
+> Row 2: all 4 squares are attacked. So there is no need to try row 3.
+quote all 4 columns pruned, backtrack(row=2) returns with NO solution
+quote pruning happens BEFORE recursing
+then move h0 B[0,0]
+move h1 B[1,2]
+move h2 B[1,2]
+move h3 B[1,2]
+then show h0+h1+h2+h3
+then move h0 B[2,0]
+move h1 B[2,1]
+move h2 B[2,2]
+move h3 B[2,3]
+then paint B[2,0] red
+paint B[2,1] red
+paint B[2,2] red
+paint B[2,3] red
+hide h0+h1+h2+h3
+expect 6 B red
+
+> Row 1 moves to its next square, 3. Now row 2 has a free one: square 1.
+quote col=3: cols={0,3}, diag1={0,-2}
+paint B[2,0] grey
+paint B[2,1] grey
+paint B[2,2] grey
+paint B[2,3] grey
+then move q1 B[1,3]
+set B[1,2] "x"
+then set l1 "tries so far: 3"
+set l3 "gold: a queen, red: attacked, x: did not work"
+then move h0 B[0,0]
+move h2 B[1,3]
+move h3 B[1,3]
+then show h0+h2+h3
+then move h0 B[2,0]
+move h2 B[2,2]
+move h3 B[2,3]
+then paint B[2,0] red
+paint B[2,2] red
+paint B[2,3] red
+hide h0+h2+h3
+then move q2 B[2,1]
+then set l1 "tries so far: 4"
+expect 5 B red
+
+> Row 3: all 4 squares are attacked again. The last queen has no place.
+quote -- all pruned, returns with NO solution
+then move h0 B[2,1]
+move h1 B[2,1]
+move h2 B[2,1]
+move h3 B[1,3]
+then show h0+h1+h2+h3
+then move h0 B[3,0]
+move h1 B[3,1]
+move h2 B[3,2]
+move h3 B[3,3]
+then paint B[3,0] red
+paint B[3,1] red
+paint B[3,2] red
+paint B[3,3] red
+hide h0+h1+h2+h3
+expect 9 B red
+
+> Rows 2 and 1 have no other free square either. Take both queens back.
+quote row=1 loop exhausted
+then move q2 28.2,14.0
+set B[2,1] "x"
+paint B[3,0] grey
+paint B[3,1] grey
+paint B[3,2] grey
+paint B[3,3] grey
+then
+then move q1 28.2,9.4
+set B[1,3] "x"
+set B[2,1] ""
+paint B[2,0] grey
+paint B[2,2] grey
+paint B[2,3] grey
+expect 2 B red
+
+> Row 0 moves to square 1. Now 3, 0 and 2 are free below: all four are safe.
+quote placement = [1, 3, 0, 2]  -> ONE SOLUTION FOUND
+quote 2,056 | What Template 4 actually visits
+quote | No pruning (`b = 8`, `d = 8`) | 19,173,960
+paint B[1,0] grey
+paint B[1,1] grey
+set B[1,2] ""
+set B[1,3] ""
+then move q0 B[0,1]
+set B[0,0] "x"
+then set l1 "tries so far: 5"
+then move h0 B[0,1]
+move h1 B[0,1]
+move h2 B[0,1]
+then show h0+h1+h2
+then move h0 B[1,0]
+move h1 B[1,1]
+move h2 B[1,2]
+then paint B[1,0] red
+paint B[1,1] red
+paint B[1,2] red
+hide h0+h1+h2
+then move q1 B[1,3]
+then set l1 "tries so far: 6"
+then move h1 B[0,1]
+move h2 B[1,3]
+move h3 B[1,3]
+then show h1+h2+h3
+then move h1 B[2,1]
+move h2 B[2,2]
+move h3 B[2,3]
+then paint B[2,1] red
+paint B[2,2] red
+paint B[2,3] red
+hide h1+h2+h3
+then move q2 B[2,0]
+then set l1 "tries so far: 7"
+then move h0 B[2,0]
+move h1 B[2,0]
+move h3 B[1,3]
+then show h0+h1+h3
+then move h0 B[3,0]
+move h1 B[3,1]
+move h3 B[3,3]
+then paint B[3,0] red
+paint B[3,1] red
+paint B[3,3] red
+hide h0+h1+h3
+then move q3 B[3,2]
+then set l1 "tries so far: 8"
+then paint q0[0]+q1[0]+q2[0]+q3[0] green
+set l1 "green: the answer, found after 8 tries"
+set l2 "8 x 8 board, all answers: 2,056 tries"
+set l3 "8 x 8 board without the check: 19,173,960 tries"
+expect 4 q0+q1+q2+q3 green

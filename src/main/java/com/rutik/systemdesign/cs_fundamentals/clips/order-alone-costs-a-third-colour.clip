@@ -1,0 +1,112 @@
+# Graph colouring: how can the order alone cost one more colour?
+writer cs_fundamentals-15
+page cs_fundamentals/theory_of_computation/theory_of_computation.md
+stage 36 32.4 10
+example 1 2 3 the names of the six courses of the page and the colours that its greedy_coloring gives, colour 0 of the code is colour 1 here
+a1 cells 6,4 grey "a1" side=48 tall=30
+a2 cells 18.5,4 grey "a2" side=48 tall=30
+a3 cells 31,4 grey "a3" side=48 tall=30
+b1 cells 6,13.4 grey "b1" below side=48 tall=30
+b2 cells 18.5,13.4 grey "b2" below side=48 tall=30
+b3 cells 31,13.4 grey "b3" below side=48 tall=30
+link a1 b2 plain
+link a1 b3 plain
+link a2 b1 plain
+link a2 b3 plain
+link a3 b1 plain
+link a3 b2 plain
+r1 dot 9.1,11 blue hidden ""
+r2 dot 21.6,11 orange hidden ""
+r3 dot 9.2,12.2 blue hidden ""
+q text 1.1,20 left "order"
+Q cells 21,20 grey "a1 a2 a3 b1 b2 b3" side=40 tall=28
+M mark Q[0] gold hidden ""
+l1 text 1.1,25 left "a box: an exam, a colour: its time slot"
+l2 text 1.1,27 left "a line: one student takes both exams"
+l3 text 1.1,29 left ""
+l4 text 1.1,31 left ""
+
+> Two exams with a line between them need two colours. How few are enough?
+quote draw an edge between any two courses that share a student
+quote assigning a time slot is exactly assigning a **color**
+show M
+expect 6 a1+a2+a3+b1+b2+b3 grey
+
+> Go in the order below. Each exam gets the lowest colour that no neighbour has.
+quote Assigns each vertex the smallest color unused by an already-colored neighbor.
+quote good_order = ["a1", "a2", "a3", "b1", "b2", "b3"]
+paint a1[0] blue
+set a1 "colour 1"
+then move M Q[1]
+then paint a2[0] blue
+set a2 "colour 1"
+then move M Q[2]
+then paint a3[0] blue
+set a3 "colour 1"
+expect 3 a1+a2+a3 blue
+
+> b1, b2 and b3 each see colour 1, so they get colour 2. That is 2 colours.
+quote the natural order finds the optimal 2 colors
+move M Q[3]
+then send a2+a3 b1 blue
+then paint b1[0] orange
+set b1 "colour 2"
+then move M Q[4]
+then send a1+a3 b2 blue
+then paint b2[0] orange
+set b2 "colour 2"
+then move M Q[5]
+then send a1+a2 b3 blue
+then paint b3[0] orange
+set b3 "colour 2"
+set l3 "a1 a2 a3 b1 b2 b3: 2 colours"
+expect 3 b1+b2+b3 orange
+
+> Start again in another order. a1 and b1 have no line, so both get colour 1.
+quote bad_order  = ["a1", "b1", "a2", "b2", "a3", "b3"]
+paint a1[0]+a2[0]+a3[0]+b1[0]+b2[0]+b3[0] grey
+set a1+a2+a3+b1+b2+b3 ""
+hide M
+set Q[1] "b1"
+set Q[2] "a2"
+set Q[3] "b2"
+set Q[4] "a3"
+then move M Q[0]
+then show M
+then paint a1[0] blue
+set a1 "colour 1"
+then move M Q[1]
+then paint b1[0] blue
+set b1 "colour 1"
+expect 2 a1+b1 blue
+
+> a2 sees colour 1 at b1, and b2 sees it at a1. So both get colour 2.
+quote interleaved -- adversarial
+move M Q[2]
+show r1
+then move r1 15.3,6.4
+then hide r1
+paint a2[0] orange
+set a2 "colour 2"
+then move M Q[3]
+then send a1 b2 blue
+then paint b2[0] orange
+set b2 "colour 2"
+expect 2 a2+b2 orange
+
+> a3 and b3 see colours 1 and 2, so they need a 3rd. Only the order changed.
+quote the interleaved order forces a 3rd color on a graph that never needed one
+move M Q[4]
+show r3+r2
+then move r3 27.8,5.2
+move r2 27.8,6.4
+then hide r3+r2
+paint a3[0] purple
+set a3 "colour 3"
+then move M Q[5]
+then send a1 b3 blue
+send a2 b3 orange
+then paint b3[0] purple
+set b3 "colour 3"
+set l4 "a1 b1 a2 b2 a3 b3: 3 colours"
+expect 2 a3+b3 purple

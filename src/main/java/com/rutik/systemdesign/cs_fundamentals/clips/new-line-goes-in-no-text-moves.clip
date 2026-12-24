@@ -1,0 +1,116 @@
+# Rope: how can an editor put a word into a long text and move no letter?
+writer cs_fundamentals-11
+page cs_fundamentals/spatial_and_persistent_data_structures/spatial_and_persistent_data_structures.md
+stage 36 33.2 10
+example 10 5 50 a text of 100 MB drawn as 10 boxes, and a new word in the middle
+math 100 / 10 = 10
+math 5 * 10 = 50
+math 7 + 11 = 18
+math 18 + 4 = 22
+math 7 - 7 = 0
+example 0 4 5 11 2 1 the lengths of the pieces "big ", "world" and "persistent ", and the count of new parts
+FL cells 8.7,8.4 blue "_ _ _ _ _" side=26 tall=30
+FR cells 23.7,8.4 blue "_ _ _ _ _" side=26 tall=30
+fw value 16.2,3.6 green hidden "big"
+ft text 1.5,12 left "100 MB in one row, 10 MB in each box"
+T1 value 20,4.4 blue hidden "18"
+L value 10.7,13 blue hidden "7"
+a value 6,21.4 blue hidden "Hello, "
+b value 16,21.4 blue hidden "persistent "
+c value 32,21.4 blue hidden "world"
+a2 text 6,24 hidden "7 letters"
+b2 text 16,24 hidden "11 letters"
+c2 text 32,24 hidden "5 letters"
+d value 24,21.4 green hidden "big "
+d2 text 24,24 hidden "4 letters"
+N value 18.5,11.4 green hidden "18"
+T2 value 31,4.4 green hidden "22"
+t1 text 20,1.6 hidden "top"
+t2 text 31,1.6 hidden "new top"
+W dot 20,4.4 gold hidden
+r text 1.5,27.6 left ""
+r2 text 1.5,30 left ""
+r3 text 1.5,32.2 left ""
+
+> A text in one long row. A word in the middle pushes all behind it: 50 MB move.
+quote Inserting into the middle of a flat string copies everything after the cursor
+quote no copying of the 100 MB
+then move FR 27.3,8.4
+then show fw
+then move fw 18,8.4
+then set ft "50 MB behind the new word had to move"
+expect 5 FR blue
+
+> A rope keeps pieces under a tree. Each node counts the letters on its left.
+quote A rope is a binary tree whose leaves are string chunks and whose nodes store the left subtree's length
+hide FL+FR+fw
+set ft ""
+then show a+b+c
+show a2+b2+c2
+then show L
+then link L a
+link L b
+then show T1+t1
+then link T1 L
+link T1 c
+then set r "spaces count as letters too"
+expect 5 a+b+c+L+T1 blue
+
+> Where is letter 7, counted from 0? 7 is less than 18: left. Then right, at p.
+quote assert index(r, 7) == "p"
+set r ""
+then show W
+then set r "18 on the left: 7 is among them, go left"
+then move W L
+then set r "7 on the left: 7 is past them, go right with 0"
+then move W 16,19.4
+then set r "letter 0 of this piece: p"
+
+> Now put "big " before "world". A new node joins the left part and the new piece.
+quote Inserting text in the middle of a 100 MB document is split, concatenate, concatenate
+hide W
+set r ""
+then show d+d2
+then show N
+then link N L green
+link N d green
+then set r "left of the new node: 7 + 11 = 18 letters"
+expect 2 d+N green
+
+> A new top joins that and "world". On its left are 18 + 4 = 22 letters now.
+quote return Rope(a, b, rlen(a))
+set r ""
+then show T2+t2
+then link T2 N green
+link T2 c green
+set r "left of the new top: 18 + 4 = 22 letters"
+expect 3 d+N+T2 green
+
+> Read from each top. No old letter moved, and the old text is still there: undo.
+quote Old versions can be kept for undo by path copying
+set r ""
+set t1 "old top"
+move W T2
+then show W
+then move W N
+then move W L
+then move W 6,19.4
+then set r "new top: Hello,"
+then move W 16,19.4
+then set r "new top: Hello, persistent"
+then move W 24,19.4
+then set r "new top: Hello, persistent big"
+then move W 32,19.4
+then set r "new top: Hello, persistent big world"
+then hide W
+then move W T1
+then show W
+then move W L
+then move W 6,19.4
+then move W 16,19.4
+then move W 32,19.4
+then set r2 "old top: Hello, persistent world"
+then hide W
+set r3 "new: 2 nodes and 1 piece, no old text was copied"
+expect 3 d+N+T2 green
+expect 5 a+b+c+L+T1 blue

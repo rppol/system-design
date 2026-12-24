@@ -40,7 +40,7 @@ not RAM.** The 8 MiB is a reservation inside the process's ~128 TiB of 64-bit us
 pages inside it are demand-paged and become resident only when actually touched. An idle thread
 blocked in `read()` a few stack frames deep touches perhaps 16-64 KiB of that reservation. What
 *is* unconditionally resident is the kernel-side stack every thread owns for the duration it
-exists — fixed at 16 KiB on x86-64 since 2014 (`THREAD_SIZE_ORDER = 2`, two page frames) — plus a
+exists — fixed at 16 KiB on x86-64 since 2014 (`THREAD_SIZE_ORDER = 2`, four 4 KiB page frames) — plus a
 few KiB of `task_struct`/TCB bookkeeping. So 10,000 idle threads cost on the order of a few hundred
 MiB resident, not 80 GiB. (A JVM platform thread reserves roughly 1 MiB by default, `-Xss`, for
 the same reason virtual threads exist — see the cross-links below.)
@@ -69,6 +69,8 @@ per-loop cost, no per-connection thread to schedule.
 something else. Everything else in this file — ring buffers, futexes, the vDSO, `posix_spawn` — is
 a variation on "how do we cross the user/kernel boundary as rarely as possible while still finding
 out what happened."
+
+<!-- clip ring-me-or-bring-it -->
 
 **Why it matters**: this is the single design decision that separates a server that falls over at
 5,000 connections from one that holds 500,000. It is also why "async" is not one thing — an
@@ -100,7 +102,7 @@ mode (`EPOLLET`) reports readiness exactly once, on the *transition* from not-re
 mode is faster (fewer wakeups, no re-scanning of quiet fds) but comes with a hard obligation: you
 must read (or write) until the kernel returns `EAGAIN`, because no second event is coming just
 because bytes are still sitting there. Handle a partial read as "done" under `EPOLLET` and the rest
-of that message is invisible until *new* data arrives — see the measured demonstration in ⌈6⌋.
+of that message is invisible until *new* data arrives — see the measured demonstration in section 6.
 
 **The C10K problem.** `select()` and `poll()` require the caller to pass the *entire* set of
 watched descriptors on every call, and the kernel walks the *entire* set to find the ready ones —
@@ -109,6 +111,8 @@ at `FD_SETSIZE` (historically 1024). At 10,000 connections you re-transmit and r
 10,000-entry array on every iteration of the loop, most of which are idle — this is the C10K
 problem Dan Kegel named in 1999, and it is exactly what `epoll`/`kqueue` fix by moving the
 interest set into the kernel and only returning what changed.
+
+<!-- clip ask-everyone-or-read-the-short-list -->
 
 **Thundering herd.** When multiple threads or processes share one listening socket and all block
 in `accept()` (or all register the same fd with their own `epoll` instance), a single incoming
@@ -139,9 +143,9 @@ this file's runnable demos in §6 use exactly that dispatch.
 **`io_uring` (Linux, 5.1+)** — the completion model, and the newest major addition to this
 catalogue. The application and kernel share two ring buffers in `mmap`'d memory: a Submission
 Queue (SQ) the app writes SQEs (submission queue entries — "read 4KiB from fd 7 into buffer X")
-into, and a Completion Queue (CQ) the kernel writes CQEs into when the operation finishes. Two
-syscalls bound the whole interface: `io_uring_setup()` once, and `io_uring_enter()` to submit new
-SQEs and/or reap CQEs. With `IORING_SETUP_SQPOLL`, the kernel spins up a dedicated polling thread
+into, and a Completion Queue (CQ) the kernel writes CQEs into when the operation finishes. Three
+syscalls make up the whole interface: `io_uring_setup()` once, `io_uring_enter()` to submit new
+SQEs and/or wait for CQEs, and `io_uring_register()` to register buffers and files. With `IORING_SETUP_SQPOLL`, the kernel spins up a dedicated polling thread
 that consumes the submission ring itself — a correctly-tuned application can submit and reap I/O
 without a single `io_uring_enter()` call in steady state (confirmed against the current
 `io_uring_setup(2)` and `io_uring_sqpoll(7)` man pages). Registered buffers and files
@@ -163,7 +167,7 @@ and actively hardened, not yet as universally deployable as `epoll`.
 **Windows IOCP** — the completion model's original production implementation: you associate a
 handle with an I/O Completion Port, issue overlapped (asynchronous) reads/writes against it, and a
 pool of worker threads dequeues completion packets as they finish. `io_uring` is frequently
-described as "IOCP for Linux," a decade and a half later.
+described as "IOCP for Linux."
 
 **POSIX AIO (`aio_read`/`aio_write`)** — the portable completion API predating `io_uring`, widely
 considered a cautionary tale: most implementations (including Linux's glibc one) fake asynchrony
@@ -216,23 +220,25 @@ has an much harder time reasoning about what an `io_uring` submission queue will
 ```
 READINESS MODEL (epoll)                    COMPLETION MODEL (io_uring)
 ------------------------                   ---------------------------
-1. epoll_ctl(ADD, fd)     [syscall #1]     1. write SQE to submission ring   [no syscall]
-2. epoll_wait() -- blocks [syscall #2]     2. io_uring_enter(submit)         [syscall #1]
-   kernel: "fd is readable, go read it"       kernel: performs the read itself
-3. read(fd, buf, n)       [syscall #3]     3. reap CQE from completion ring  [no syscall*]
-   kernel: copies bytes into buf              kernel: "here are n bytes, already in buf"
+0. epoll_ctl(ADD, fd)     [once per fd]    0. io_uring_setup()               [once]
+1. epoll_wait() -- blocks [syscall #1]     1. write SQE to submission ring   [no syscall]
+   kernel: "fd is readable, go read it"    2. io_uring_enter(submit)         [syscall #1]
+2. read(fd, buf, n)       [syscall #2]        kernel: performs the read itself
+   kernel: copies bytes into buf           3. reap CQE from completion ring  [no syscall*]
+                                              kernel: "here are n bytes, already in buf"
 
-Per operation you issued: 3 syscalls,      Per operation: as few as 1 syscall to submit,
-2 full user<->kernel round trips           0 with IORING_SETUP_SQPOLL in steady state
+Per operation: 2 syscalls, one to wait     Per operation: as few as 1 syscall to submit,
+and one to read                            0 with IORING_SETUP_SQPOLL in steady state
 ```
 *with `SQPOLL`, a kernel thread polls the submission ring itself, so the app never calls
 `io_uring_enter()` to submit; the app still needs to notice a completion landed, which can be a
 poll of shared memory rather than a syscall.
 
-*The readiness model pays a syscall to ask "can I act?" on every single operation; the completion
-model pays (at most) a syscall to say "do this," batched across many operations if several SQEs
+*The readiness model pays a syscall to read or write on every single operation, plus an `epoll_wait()`
+that one batch of ready descriptors shares; the completion model pays (at most) a syscall to say "do this," batched across many operations if several SQEs
 are written before one `io_uring_enter()` call.*
 
+<!-- clip two-rings-both-sides-can-see instead -->
 ```
 SUBMISSION QUEUE (SQ) -- app writes, kernel consumes         head/tail deltas after one
                                                                io_uring_enter(submit) call
@@ -332,6 +338,8 @@ server saw 3 messages: [b'hello-0', b'hello-1', b'hello-2']
 
 ### 6.2 The edge-triggered "stranded data" bug
 
+<!-- clip bell-rings-only-once -->
+
 On Linux this is written against `select.epoll(...)` with `select.EPOLLIN | select.EPOLLET`. That
 exact code is not runnable on this authoring machine (Darwin has no `epoll`), so it is shown here
 as illustrative, unrun logic, not a measured result:
@@ -429,9 +437,9 @@ on platform) for all command execution, which is why single-key operations need 
 recent Redis versions add background I/O threads specifically for the socket read/write syscalls
 (not command execution) to reduce single-thread network overhead at very high throughput.
 
-**Node.js / libuv** is the textbook example of the readiness-model's blind spot: `epoll` and
-`kqueue` do not support regular files (`epoll_ctl` on a file fd returns `EPERM`), so libuv
-dispatches all file-system I/O to a worker **thread pool** while all network I/O stays on the
+**Node.js / libuv** is the textbook example of the readiness-model's blind spot: regular files.
+`epoll_ctl` on a file fd returns `EPERM`, and `kqueue` reports a file as readable whenever the file
+pointer is not at the end, which does not say whether the disk read will block. So libuv dispatches all file-system I/O to a worker **thread pool** while all network I/O stays on the
 single event-loop thread polled with `epoll`/`kqueue`/IOCP. This is a well-known interview trap:
 Node.js "is single-threaded" is true for network I/O and callback execution and false for file
 I/O, which quietly uses OS threads underneath. (Recent libuv releases experimented with routing
@@ -447,7 +455,7 @@ same readiness mechanism as everything above, hidden entirely behind synchronous
 memory, and NIC queue with zero cross-core locking, driven by a completion-oriented (`io_uring`
 where available) event loop per shard.
 
-**PostgreSQL 18** (released 2026) added an `io_method` setting with three options for read
+**PostgreSQL 18** (released September 25, 2025) added an `io_method` setting with three options for read
 operations: `sync` (the pre-18 behavior), `worker` (dedicated background I/O worker processes —
 the new default), and `io_uring` (direct kernel ring submission). Testing showed `io_uring` is not
 automatically the fastest option for every workload — the `worker` method can outperform it on
@@ -577,8 +585,8 @@ mandatory: loop `recv()`/`send()` until you get `EAGAIN`/`EWOULDBLOCK`, on every
 event, with no exceptions.
 
 **Q: Why does Node.js need a thread pool for file I/O when it's supposedly single-threaded?**
-**Short:** epoll and kqueue cannot report readiness for regular files, only sockets and pipes.
-`epoll_ctl()` on a regular file's fd returns `EPERM` — the readiness model was built for sockets
+**Short:** Readiness calls cannot say whether a disk read will block, so libuv runs file calls on a thread pool.
+`epoll_ctl()` on a regular file's fd returns `EPERM`, and `kqueue` calls a file readable until its end. The readiness model was built for sockets
 and pipes, where "not ready yet" is a real state; a local disk read either completes or the syscall
 blocks, there's no analogous wait-then-poll state for `epoll` to watch. libuv works around this by
 running file-system calls on a background thread pool and delivering the result back to the event
@@ -592,8 +600,8 @@ Readiness (`select`/`poll`/`epoll`/`kqueue`) is a two-step contract: the kernel 
 descriptor won't block, then you issue the actual read or write yourself in a second syscall.
 Completion (`io_uring`, IOCP, POSIX AIO) is one step from the caller's view: you submit the
 operation, the kernel performs it, and you're notified with the result already available — no
-follow-up syscall needed. Measured in §5/§6: one readiness round trip costs 3 syscalls (register,
-wait, act); one completion round trip can cost 1, or 0 in `io_uring`'s `SQPOLL` mode.
+follow-up syscall needed. One readiness operation costs 2 syscalls (wait, act) after a single
+registration per descriptor; one completion operation can cost 1, or 0 in `io_uring`'s `SQPOLL` mode.
 
 **Q: Why doesn't `select()` scale past a few thousand connections — what is the C10K problem?**
 **Short:** select/poll rescan the entire watched set every call, an O(n) cost regardless of readiness.

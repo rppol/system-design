@@ -657,6 +657,8 @@ The coherence story — MESI, line ownership, the cost of a remote invalidation 
 What matters here is that `-benchmem` shows **zero** allocation change while wall time doubles, so
 false sharing is invisible to every tool in this module except the benchmark itself.
 
+<!-- clip two-counters-on-one-line -->
+
 ### SIMD without assembly `[1.27]`, experimental
 
 Before Go 1.26 the only way to use vector instructions from Go was a hand-written `.s` file,

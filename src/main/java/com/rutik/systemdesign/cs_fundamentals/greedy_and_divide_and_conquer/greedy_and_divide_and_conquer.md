@@ -275,6 +275,7 @@ answer is `Theta(n log^2 n)`), which is Pitfall 5.
 
 Intervals sorted by finish time: A [1,3], B [2,4], C [3,5], D [4,6], E [6,8].
 
+<!-- clip first-to-end-leaves-most-room instead -->
 ```mermaid
 flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -303,6 +304,7 @@ If we took B instead (finishes later at 4), C [3,5] would conflict.
 
 Characters and frequencies: a:5, b:9, c:12, d:13, e:16, f:45. Five greedy merges — n−1 for n = 6 symbols, always combining the two lowest-frequency nodes — build the tree bottom-up; edge labels below are the resulting 0/1 code bits.
 
+<!-- clip two-rarest-join-first instead -->
 ```mermaid
 flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -427,6 +429,8 @@ def min_meeting_rooms(intervals: List[Tuple[int, int]]) -> int:
     return len(heap)
 ```
 
+<!-- clip first-room-to-free-takes-the-next -->
+
 ### Fractional Knapsack
 
 ```python
@@ -504,8 +508,8 @@ Huffman is the one greedy algorithm in this module whose optimality is not just 
 *quantifiable*. Shannon's source coding theorem makes the source entropy
 `H(X) = -sum p(x) log2 p(x)` a hard floor on the average bits per symbol of any lossless
 code, and Huffman always lands in `[H, H+1)` — optimal among prefix codes, with the slack
-coming from its inability to spend a fractional number of bits per symbol. On the six-symbol
-source coded above (p = 0.40, 0.25, 0.15, 0.10, 0.06, 0.04), `H(X) = 2.2008` bits/symbol
+coming from its inability to spend a fractional number of bits per symbol. On a
+six-symbol source (p = 0.40, 0.25, 0.15, 0.10, 0.06, 0.04), `H(X) = 2.2008` bits/symbol
 against Huffman's weighted average of `2.2500` — a gap of **0.049 bits**, comfortably inside
 the guaranteed `+1`. Over a 1,000-symbol message: 2,201 bits is the floor, Huffman spends
 2,250, and a fixed 3-bit code spends 3,000.
@@ -541,7 +545,11 @@ def _merge_dc(left: List[int], right: List[int]) -> List[int]:
     return result
 ```
 
+<!-- clip merge-takes-the-smaller-head -->
+
 ### Counting Inversions (D&C application)
+
+<!-- clip each-early-one-jumps-over-the-rest -->
 
 ```python
 def count_inversions(arr: List[int]) -> Tuple[List[int], int]:
@@ -575,6 +583,8 @@ def _merge_count(left: List[int], right: List[int]) -> Tuple[List[int], int]:
 ```
 
 ### Closest Pair of Points
+
+<!-- clip only-the-narrow-strip-is-left -->
 
 ```python
 import math
@@ -631,20 +641,20 @@ def closest_pair(points: List[Point]) -> float:
 
 **Kruskal's MST in networking**: Network topology optimisation (finding the minimum-cost spanning tree for a backbone network), cluster analysis (single-linkage hierarchical clustering), and approximating TSP solutions use Kruskal's greedy MST algorithm. See [`graphs_tries_and_advanced_structures`](../graphs_tries_and_advanced_structures/graphs_tries_and_advanced_structures.md) for Kruskal implementation.
 
-**Merge sort in external databases**: PostgreSQL and MySQL use external merge sort for queries that exceed memory — see [`sorting_and_searching`](../sorting_and_searching/sorting_and_searching.md) case study. The merge phase is D&C: recursively merge pairs of sorted runs.
+**Merge sort in external databases**: PostgreSQL and MySQL use external merge sort for queries that exceed memory — see [`sorting_and_searching`](../sorting_and_searching/sorting_and_searching.md) case study. PostgreSQL merges many sorted runs at once with a heap of the first row of each run (a balanced k-way merge) instead of two at a time.
 
-**Karatsuba multiplication in cryptography**: RSA key generation and elliptic curve operations require multiplying 2048–4096-bit integers. The naive O(n²) algorithm is too slow. Karatsuba's O(n^1.585) D&C algorithm is what GMP (GNU Multiple Precision Arithmetic Library) switches to above a small limb-count threshold, and OpenSSL's self-contained BIGNUM library does the same in `bn_mul_recursive`.
+**Karatsuba multiplication in cryptography**: RSA multiplies integers of 1024 to 4096 bits. Libraries store them as 64-bit words, so 4096 bits are 64 words and the naive O(n²) method needs 4,096 word products. Karatsuba's O(n^1.585) D&C algorithm is what GMP (GNU Multiple Precision Arithmetic Library) switches to above a small limb-count threshold, and OpenSSL's self-contained BIGNUM library does the same in `bn_mul_recursive` from 16 words (1024 bits) up. Elliptic curve numbers have 256 to 521 bits, 4 to 9 words, so they stay below that size.
 
 ```mermaid
 xychart-beta
-    title "Integer multiplication ops at RSA-scale bit-lengths"
+    title "64-bit word products for one multiplication"
     x-axis "bit-length n" [512, 1024, 2048, 4096]
-    y-axis "operations (millions)" 0 --> 17
-    bar "naive O(n^2)" [0.26, 1.05, 4.19, 16.78]
-    bar "Karatsuba O(n^1.585)" [0.02, 0.06, 0.18, 0.53]
+    y-axis "word products" 0 --> 4500
+    bar "naive O(n^2)" [64, 256, 1024, 4096]
+    bar "Karatsuba, 8-word base" [64, 192, 576, 1728]
 ```
 
-At the 2048–4096-bit RSA key sizes named above, naive O(n²) multiplication needs roughly 4.2M–16.8M digit operations while Karatsuba needs only about 0.18M–0.53M — a ~24x to ~32x reduction that grows with n, which is why GMP switches to Karatsuba past a small digit-count threshold.
+Each split replaces four half-size products with three, and OpenSSL stops splitting at 8 words. So 2048 bits need 576 word products instead of 1,024, and 4096 bits need 1,728 instead of 4,096, about 2.4 times fewer. Karatsuba also adds and subtracts more, so the gain in time is smaller, and below the threshold the naive method wins.
 
 **Divide and Conquer in parallel computing**: MapReduce is a D&C framework: map splits data into independent chunks (divide), each worker processes its chunk (conquer), and reduce combines results (combine). The independence of the map step is the key property that enables massive parallelism.
 
@@ -696,10 +706,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    q1{"sub-problems<br/>overlap?"} -->|"yes"| dp(["Dynamic Programming<br/>memoise, O(n²) typical"])
-    q1 -->|"no: independent"| q2{"exchange argument<br/>proves local = global?"}
+    q1{"sub-problems<br/>overlap?"} -->|"yes"| q2{"exchange argument<br/>proves local = global?"}
     q2 -->|"yes"| greedy(["Greedy<br/>one pass, O(n log n) typical"])
-    q2 -->|"no: counterexample found"| q3{"combine step cheap<br/>and n not tiny?"}
+    q2 -->|"no: counterexample found"| dp(["Dynamic Programming<br/>memoise, O(n²) typical"])
+    q1 -->|"no: independent"| q3{"combine step cheap<br/>and n not tiny?"}
     q3 -->|"yes"| dc(["Divide and Conquer<br/>recurse + combine"])
     q3 -->|"no: n below 10 or<br/>combine O(n^2) or worse"| brute(["Brute force<br/>or iterative"])
 
@@ -707,7 +717,7 @@ flowchart LR
     class dp,greedy,dc,brute io
 ```
 
-Sub-problem overlap is the first fork — overlapping sub-problems need DP's memoisation. Among independent sub-problems, a provable exchange argument means greedy's single pass suffices; otherwise D&C's recurse-and-combine applies, provided the combine step stays cheap and n is not tiny (recursion overhead dominates below n = 10, per the D&C guidance above).
+Sub-problem overlap is the first fork. When sub-problems overlap, a provable exchange argument means greedy's single pass suffices, and without one DP's memoisation is needed. Independent sub-problems go to D&C's recurse-and-combine, provided the combine step stays cheap and n is not tiny (recursion overhead dominates below n = 10, per the D&C guidance above).
 
 ---
 
@@ -886,7 +896,7 @@ Fractional knapsack allows taking fractions of items, solved greedily by value/w
 
 **Q12: What is the Master theorem's Case 3 (leaves dominate) and give an example?**
 **Short:** When d < log_b(a), leaf-level work dominates — Strassen's a=7,b=2,d=2 has log_2(7)>2, landing it in Case 3 at O(n^2.807).
-Case 3: d < log_b(a) → T(n) = O(n^log_b(a)). The number of leaves dominates — the recursion tree fans out so fast that the work at the leaf level overwhelms all other levels. Example: Strassen's matrix multiplication: a=7, b=2, d=2. log_2(7) ≈ 2.807 > 2 → Case 3 → O(n^2.807). The 7 recursive calls on n/2 sub-matrices (instead of 8 in naive) produce a sub-quadratic algorithm.
+Case 3: d < log_b(a) → T(n) = O(n^log_b(a)). The number of leaves dominates — the recursion tree fans out so fast that the work at the leaf level overwhelms all other levels. Example: Strassen's matrix multiplication: a=7, b=2, d=2. log_2(7) ≈ 2.807 > 2 → Case 3 → O(n^2.807). The 7 recursive calls on n/2 sub-matrices (instead of 8 in naive) produce a sub-cubic algorithm.
 
 **Q13: How does greedy apply to Dijkstra's shortest path algorithm?**
 **Short:** Extracting the minimum-distance unvisited vertex is safe because, with non-negative weights, no later path to it can be shorter.

@@ -1,0 +1,89 @@
+# Grover's quantum search: why can one more round spoil the answer?
+writer cs_fundamentals-15
+page cs_fundamentals/theory_of_computation/quantum_and_randomized_complexity.md
+stage 36 33.6 10
+example 0 1 2 3 4 5 6 13 15 16 29 47 58 91 96 for N = 16 of the page: each round turns by 2 asin(1/4) = 29 degrees, the chance is sin squared of (2k+1) asin(1/4)
+B cells 18.5,3.2 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=17 tall=17 "16 items, the gold one is marked"
+R ring 18.5,15.6 r=78 "top: the marked item"
+a1 arc R:284.5..313.4 blue hidden
+a2 arc R:313.4..342.4 blue hidden
+a3 arc R:342.4..371.3 blue hidden
+a4 arc R:371.3..400.3 red hidden
+a5 arc R:400.3..429.3 red hidden
+s0 dot R:284.5 grey hidden "0"
+s1 dot R:313.4 grey hidden "1"
+s2 dot R:342.4 grey hidden "2"
+s3 dot R:371.3 grey hidden "3"
+s4 dot R:400.3 grey hidden "4"
+s5 dot R:429.3 grey hidden "5"
+D dot R:284.5 blue hidden ""
+c text 18.5,15.6 ""
+b bar 17.5,25.4 w=190 0 "chance" ""
+l1 text 1.1,27.6 left ""
+l2 text 1.1,29.6 left ""
+l3 text 1.1,31.6 left ""
+
+> One of 16 items is marked. The search holds all 16 at once, as one state.
+quote N = 16 basis states, one marked (*)
+then paint B[6] gold
+then show D
+set l1 "blue dot: the state of the search"
+expect 1 B gold
+
+> The nearer the blue dot is to the top, the better the chance to find it: now 6%.
+quote rotates the state vector by a fixed angle toward the marked state
+show s0
+fill b 0.062
+set b "6%"
+set c "0 rounds"
+expect 1 s0 grey
+
+> Each round turns the dot by the same step. After round 1 the chance is 47%.
+quote Each iteration rotates the state vector by a fixed angle toward the marked state.
+move D R:313.4
+trace a1
+fill b 0.473
+set b "47%"
+set c "1 round"
+then show s1
+
+> Round 2 brings it to 91% and round 3 to 96%. This is the time to stop.
+quote after 3 iterations:  ~ (pi/4)*sqrt(16) = 3, near-certain
+move D R:342.4
+trace a2
+fill b 0.908
+set b "91%"
+set c "2 rounds"
+then show s2
+then move D R:371.3
+trace a3
+fill b 0.961
+set b "96%"
+set c "3 rounds"
+then show s3
+then paint s3 green
+paint b green
+set l2 "green: the best place to stop, 3 rounds: 96%"
+expect 1 s3 green
+
+> Go on, and round 4 turns the dot away from the top. The chance falls to 58%.
+quote Run too many and you rotate past it and the success probability *falls*.
+paint b red
+move D R:400.3
+trace a4
+fill b 0.582
+set b "58%"
+set c "4 rounds"
+then show s4
+set l3 "red: too many rounds"
+
+> Round 5 is one more equal step. Only 13% is left: more work, a worse answer.
+quote PAST the target and shrinks again.
+move D R:429.3
+trace a5
+fill b 0.125
+set b "13%"
+set c "5 rounds"
+then show s5
+set l3 "red: too many rounds, 5 rounds: 13%"
+expect 1 s3 green

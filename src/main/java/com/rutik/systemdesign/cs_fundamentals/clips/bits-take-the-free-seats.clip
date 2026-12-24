@@ -1,0 +1,122 @@
+# UTF-8: how do the bits of one letter get into three bytes?
+writer cs_fundamentals-07
+page cs_fundamentals/character_encoding_deep_dive/character_encoding_deep_dive.md
+stage 36 24.9 10
+example 0 1 8 10 110 1110 the bits, the boxes of a byte, and the fixed marks from the table of the page
+example 100111000101101 the 15 bits of 4E2D, printed in Python
+math 5 + 6 = 11
+math 15 - 7 = 8
+math 15 - 11 = 4
+math 15 + 1 = 16
+math 4 + 6 + 6 = 16
+Z value 3.1,2.3 teal "中"
+zt text 5.7,2.3 left "its number: 4E2D"
+bt text 35.3,2.3 right ""
+B cells 18.5,6.5 grey hidden "_ 1 0 0 1 1 1 0 0 0 1 0 1 1 0 1" side=17 tall=26
+R1 cells 26.9,11.1 grey hidden "0 _ _ _ _ _ _ _" side=17 tall=26
+R2 cells 26.9,14.5 grey hidden "1 0 _ _ _ _ _ _" side=17 tall=26
+R3 cells 26.9,17.9 grey hidden "1 0 _ _ _ _ _ _" side=17 tall=26
+f1 text 17.7,11.1 right ""
+f2 text 17.7,14.5 right ""
+f3 text 17.7,17.9 right ""
+P1 cells 5.9,6.5 orange hidden "0 1 0 0" side=17 tall=26
+P2 cells 16.4,6.5 blue hidden "1 1 1 0 0 0" side=17 tall=26
+P3 cells 29,6.5 purple hidden "1 0 1 1 0 1" side=17 tall=26
+h1 value 4,11.1 teal hidden "E4"
+h2 value 4,14.5 teal hidden "B8"
+h3 value 4,17.9 teal hidden "AD"
+su text 1.7,21.1 left ""
+lg text 1.7,23.6 left ""
+paint R1[0] gold
+paint R2[0]+R2[1]+R3[0]+R3[1] gold
+
+> Every letter has a number. That of 中 needs 15 bits. A byte has only 8 places.
+quote U+4E2D = 20013 decimal = 100 111000 101101 binary  (15 significant bits)
+quote 1 byte = 7      2 bytes = 5 + 6      = 11
+then show B
+then set bt "15 bits"
+expect 16 B
+
+> A letter of one byte starts with a fixed 0. 7 places are free: 8 bits stay out.
+quote 1-byte lead. Leading `0` means "plain ASCII, done" — 7 payload bits
+show R1
+then set f1 "7 free"
+set lg "gold: fixed, grey: free, green: fits, red: has no place"
+then paint B[9..15] green
+then paint B[1..8] red
+set su "7 free places, 15 bits: too small"
+expect 7 B green
+expect 8 B red
+
+> Two bytes: 110 in front, then 10. Now 11 places are free: 4 bits stay out.
+quote 2-byte lead. Two leading 1s = "two bytes total" — 5 payload bits
+quote Continuation byte. Never a lead byte — 6 payload bits each
+set su ""
+set R1[0] "1"
+set R1[1] "1"
+paint R1[1] gold
+set R1[2] "0"
+paint R1[2] gold
+set f1 "5 free"
+then show R2
+then set f2 "6 free"
+then paint B[5..8] green
+set su "11 free places, 15 bits: too small"
+expect 11 B green
+expect 4 B red
+
+> Three bytes: 1110 in front. Now 16 places are free, and all 15 bits fit.
+quote 3-byte lead. Three 1s = "three bytes total" — 4 payload bits
+quote 15 > 7, 15 > 11, 15 <= 16  ->  the 3-byte row is the smallest that fits
+set su ""
+set R1[2] "1"
+set R1[3] "0"
+paint R1[3] gold
+set f1 "4 free"
+then show R3
+then set f3 "6 free"
+then paint B[1..4] green
+set su "16 free places, 15 bits: they fit"
+expect 15 B green
+
+> One 0 in front makes 16 bits. Then cut them as the places are: 4, 6 and 6.
+quote zero-pad 15 bits to 16, then slice 4 + 6 + 6 from the most significant end:
+set B[0] "0"
+paint B[0] green
+set bt "16 bits"
+then set lg "gold: fixed. orange, blue, purple: the three pieces"
+paint B[0..3] orange
+paint B[4..9] blue
+paint B[10..15] purple
+then show P1+P2+P3
+hide B
+set su ""
+set f1 "takes 4"
+set f2 "takes 6"
+set f3 "takes 6"
+expect 16 P1+P2+P3
+
+> Each piece goes into the free places of its byte, in order.
+quote slice its bits into the lead byte's remaining slots and each continuation byte's 6 bits, most-significant bits first
+move P1 31.1,11.1
+then set f1 "full"
+move P2 29,14.5
+then set f2 "full"
+move P3 29,17.9
+then set f3 "full"
+expect 10 P2+P1
+
+> The bytes are E4 B8 AD. Count the 1s in front: three 1s mean three bytes.
+quote full byte        11100100   10111000   10101101
+quote hex              0xE4       0xB8       0xAD
+set f1 ""
+set f2 ""
+set f3 ""
+then show h1 from P1
+then set f1 "1110: 3 bytes"
+show h2 from P2
+then set f2 "10: goes on"
+show h3 from P3
+then set f3 "10: goes on"
+then set su "one letter, one number, three bytes: E4 B8 AD"
+expect 3 h1+h2+h3

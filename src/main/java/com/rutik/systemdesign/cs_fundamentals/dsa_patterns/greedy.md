@@ -81,7 +81,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Start(["nums = [2, 3, 1, 1, 4]"]) --> L0("Level 0: 0 jumps<br/>reach = 0+2 = 2<br/>current_end=0, farthest=2")
-    L0 -->|"scan i=1..2<br/>rest of level 0"| L1("Level 1: 1 jump<br/>farthest = max(4,3) = 4<br/>current_end becomes 4")
+    L0 -->|"scan i=1..2<br/>the indices of level 1"| L1("Level 1: 1 jump<br/>farthest = max(4,3) = 4<br/>current_end becomes 4")
     L1 -->|"index 4 already<br/>reachable"| L2(["Level 2: STOP<br/>answer = 2 jumps"])
 
     class Start io
@@ -101,6 +101,8 @@ without making the solution worse. For "maximum non-overlapping intervals,"
 the greedy choice is **the interval that ends earliest** — it leaves the most
 room for everything that comes after.
 
+<!-- clip first-to-end-leaves-most-room -->
+
 ```mermaid
 flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -112,9 +114,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     A1("[1,2]") --> A2("[2,3]") --> A3("[4,5]") --> A4("[6,7]") --> Out1(["sort by END:<br/>1 removal"])
-    Bad("[1,100]<br/>overlaps all four") -.->|"REMOVE"| Out1
+    Bad("[0,100]<br/>overlaps all four") -.->|"REMOVE"| Out1
 
-    S1("[1,100]<br/>picked first") -->|"locks in a long<br/>interval early"| Out2(["sort by START:<br/>3 removals"])
+    S1("[0,100]<br/>picked first") -->|"locks in a long<br/>interval early"| Out2(["sort by START:<br/>4 removals"])
 
     class A1,A2,A3,A4 train
     class Bad,S1 lossN
@@ -122,7 +124,7 @@ flowchart LR
     class Out2 lossN
 ```
 
-Sorting by start time locks in `[1,100]` first, forcing 3 removals instead
+Sorting by start time locks in `[0,100]` first, forcing 4 removals instead
 of 1 — end time is the correct sort key because it frees up the timeline
 soonest.
 
@@ -277,6 +279,8 @@ loop ends (range(4) exhausted)
 return jumps = 2
 ```
 
+<!-- clip one-jump-for-each-level -->
+
 **Why it's correct:** `current_end` marks "the farthest you can be standing
 after `jumps` jumps." The instant the scan index `i` reaches `current_end`,
 every index up to `farthest` is reachable with one more jump — so we commit
@@ -357,21 +361,22 @@ exchange for the second pick, the third, and so on, and `OPT` is transformed
 into greedy's answer one swap at a time without ever losing an interval.
 Therefore greedy is optimal.
 
-**Walk one example.** Four intervals, greedy sorted by end time:
+**Walk one example.** Four intervals, and an optimal solution whose first pick
+is not the greedy one:
 
 ```
-  intervals: [1,2]  [2,3]  [4,5]  [1,100]
+  intervals: [1,2]  [1,3]  [4,5]  [6,7]
 
-  OPT starts with [1,100]  ->  nothing else fits (it spans everything)
-                               OPT so far = 1 interval
+  OPT = [1,3]  [4,5]  [6,7]     3 intervals, the most that fit
 
-  EXCHANGE [1,100] for greedy's [1,2]:
-      end([1,2]) = 2  <=  end([1,100]) = 100
-      the timeline is free from t=2 instead of t=100
-      [2,3] now fits.  [4,5] now fits.
-                               after swap = 3 intervals
+  EXCHANGE [1,3] for greedy's [1,2]:
+      end([1,2]) = 2  <=  end([1,3]) = 3
+      the timeline is free from t=2 instead of t=3
+      [4,5] still fits.  [6,7] still fits.
 
-  the swap did not lose anything -- it strictly gained
+  after the swap = [1,2]  [4,5]  [6,7]     still 3 intervals
+
+  the swap lost nothing, so starting with the greedy pick was safe
 ```
 
 ### When greedy is NOT legal

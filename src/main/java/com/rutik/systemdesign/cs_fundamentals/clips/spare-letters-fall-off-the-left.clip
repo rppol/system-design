@@ -1,0 +1,137 @@
+# ADOBECODEBANC: what is the shortest piece with an A, a B and a C?
+writer cs_fundamentals-14
+page cs_fundamentals/dsa_patterns/sliding_window.md
+stage 36 26.8 10
+example 0..2 the copies of a letter in the window, counted in the trace
+tt text 1.2,1.9 left "text"
+tw text 1.2,5.4 left "window"
+td text 1.2,8.9 left hidden "dropped"
+W cells 21.6,5.4 grey "_" side=288 tall=28
+a0 cells 8.4,1.9 gold "A" side=18 tall=20
+a1 cells 10.6,1.9 blue "D" side=18 tall=20
+a2 cells 12.8,1.9 blue "O" side=18 tall=20
+a3 cells 15.0,1.9 gold "B" side=18 tall=20
+a4 cells 17.2,1.9 blue "E" side=18 tall=20
+a5 cells 19.4,1.9 gold "C" side=18 tall=20
+a6 cells 21.6,1.9 blue "O" side=18 tall=20
+a7 cells 23.8,1.9 blue "D" side=18 tall=20
+a8 cells 26.0,1.9 blue "E" side=18 tall=20
+a9 cells 28.2,1.9 gold "B" side=18 tall=20
+a10 cells 30.4,1.9 gold "A" side=18 tall=20
+a11 cells 32.6,1.9 blue "N" side=18 tall=20
+a12 cells 34.8,1.9 gold "C" side=18 tall=20
+K cells 8.9,14.2 red "A:0 B:0 C:0" side=44 tall=24 "copies in the window"
+q text 17.4,14.2 left ""
+ts text 1.2,18.8 left hidden "shortest"
+z1 cells 14.3,18.8 green hidden "A D O B E C" side=18 tall=20
+z2 cells 12.1,18.8 green hidden "B A N C" side=18 tall=20
+zn text 21.6,18.8 left ""
+l1 text 1.2,23 left "gold: one of the three letters"
+l2 text 1.2,25.2 left ""
+
+> Find the shortest piece of the text that holds an A, a B and a C.
+quote find the smallest substring of `s` that contains every character of `t`
+quote need = {A:1, B:1, C:1}, missing = 3
+expect 3 K red
+
+> The window takes letters until all three are in: ADOBEC, 6 letters.
+quote right=5 'C': need[C]=0, missing=0 window="ADOBEC" VALID!
+quote record len=6 -> best=6
+then move a0 8.4,5.4
+then set K[0] "A:1"
+paint K[0] green
+then move a1 10.6,5.4
+move a2 12.8,5.4
+then move a3 15.0,5.4
+then set K[1] "B:1"
+paint K[1] green
+then move a4 17.2,5.4
+then move a5 19.4,5.4
+then set K[2] "C:1"
+paint K[2] green
+set q "all three are in"
+then show ts
+show z1
+set zn "6 letters"
+expect 3 K green
+
+> Drop letters from the left. The first is the only A: now A is missing.
+quote drop 'A' (left 0->1): need[A]=1 > 0 -> missing=1, stop window="DOBEC"
+show td
+then move a0 8.4,8.9
+then paint a0[0] grey
+set K[0] "A:0"
+paint K[0] red
+set q "A is missing"
+expect 1 K red "A:0"
+
+> So take letters again, until an A comes. On the way comes a second B.
+quote right=10 'A': need[A]=0, missing=0 window="DOBECODEBA" VALID!
+then move a6 21.6,5.4
+move a7 23.8,5.4
+move a8 26.0,5.4
+then move a9 28.2,5.4
+then set K[1] "B:2"
+then move a10 30.4,5.4
+then set K[0] "A:1"
+paint K[0] green
+set q "all three are in"
+expect 1 K green "B:2"
+
+> D, O, the first B and E are spare: drop them, and all three are still in.
+quote walking `left` from 1 to 6 — past four surplus characters — before the window finally breaks on `C`
+then move a1 10.6,8.9
+then paint a1[0] grey
+then move a2 12.8,8.9
+then paint a2[0] grey
+then move a3 15.0,8.9
+then paint a3[0] grey
+set K[1] "B:1"
+then move a4 17.2,8.9
+then paint a4[0] grey
+expect 3 K green
+
+> The C is the only one. Drop it: missing. So take N and the next C.
+quote record len=6; drop 'C' (left 5->6): need[C]=1 > 0 -> stop window="ODEBA"
+quote right=12 'C': need[C]=0, missing=0 window="ODEBANC" VALID!
+then move a5 19.4,8.9
+then paint a5[0] grey
+set K[2] "C:0"
+paint K[2] red
+set q "C is missing"
+then
+then move a11 32.6,5.4
+then move a12 34.8,5.4
+then set K[2] "C:1"
+paint K[2] green
+set q "all three are in"
+expect 3 K green
+
+> O, D and E are spare. Drop them: BANC is left, with 4 letters.
+quote drop 'E' (left 8->9): need[E]=0, still valid window="BANC"
+quote record len=4 -> best=4
+then move a6 21.6,8.9
+then paint a6[0] grey
+then move a7 23.8,8.9
+then paint a7[0] grey
+then move a8 26.0,8.9
+then paint a8[0] grey
+hide z1
+set zn ""
+then show z2
+set zn "4 letters, before: 6"
+expect 4 z2 green
+
+> The B is the only one now, and the text has ended. So BANC is the answer.
+quote drop 'B' (left 9->10): need[B]=1 > 0 -> missing=1, stop window="ANC"
+quote end of string. best = 4, the window "BANC"
+set tt "text: no letter is left"
+then
+then move a9 28.2,8.9
+then paint a9[0] grey
+set K[1] "B:0"
+paint K[1] red
+set q "B is missing"
+set l2 "a spare letter can go, the only one of its kind stops it"
+expect 1 K red "B:0"
+expect 4 z2 green

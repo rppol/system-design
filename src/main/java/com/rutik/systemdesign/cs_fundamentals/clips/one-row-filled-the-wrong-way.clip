@@ -1,0 +1,157 @@
+# One row for the bag: why must you fill it from the right?
+writer cs_fundamentals-03
+page cs_fundamentals/dynamic_programming/dynamic_programming.md
+stage 36 31.4 10
+example 0..5 the bag sizes in kg, one cell for each
+I value 18.5,2.5 blue hidden "one item: 2 kg, worth 3"
+A cells 18.5,11.1 grey "0 0 0 0 0 0" side=42 tall=26
+tA text 4.9,5.4 left "filled from the left"
+A0 text 7,13.5 "0 kg"
+A1 text 11.6,13.5 "1 kg"
+A2 text 16.2,13.5 "2 kg"
+A3 text 20.8,13.5 "3 kg"
+A4 text 25.4,13.5 "4 kg"
+A5 text 30,13.5 "5 kg"
+MA cells 7,11.1 grey hidden "0" side=42 tall=26
+B cells 18.5,22.7 grey hidden "0 0 0 0 0 0" side=42 tall=26
+tB text 4.9,17 left hidden "filled from the right"
+B0 text 7,25.1 hidden "0 kg"
+B1 text 11.6,25.1 hidden "1 kg"
+B2 text 16.2,25.1 hidden "2 kg"
+B3 text 20.8,25.1 hidden "3 kg"
+B4 text 25.4,25.1 hidden "4 kg"
+B5 text 30,25.1 hidden "5 kg"
+MB cells 7,22.7 grey hidden "0" side=42 tall=26
+g text 32.1,5.4 right ""
+l1 text 4.9,28.7 left ""
+l2 text 4.9,30.7 left ""
+> One row for all bags: the most each one can be worth. An item comes, only once.
+quote Each item is used at most once.
+quote (item1: w=2,v=3; take if w>=2)
+show I
+expect 6 A "0"
+
+> From the left: the 2 kg bag asks the 0 kg bag, 0 + 3 = 3. 3 kg asks 1 kg.
+quote left-to-right = unbounded knapsack!
+set g "blue: item in once"
+math 0 + 3 = 3
+then paint A[2] gold
+move MA 7,11.1
+set MA[0] "0"
+paint MA[0] grey
+then show MA
+then move MA 16.2,8.3
+then set MA[0] "0+3"
+then
+then move MA A[2]
+then set A[2] "3"
+paint A[2] blue
+hide MA
+then paint A[3] gold
+move MA 11.6,11.1
+set MA[0] "0"
+paint MA[0] grey
+then show MA
+then move MA 20.8,8.3
+then set MA[0] "0+3"
+then
+then move MA A[3]
+then set A[3] "3"
+paint A[3] blue
+hide MA
+expect 2 A blue "3"
+
+> 4 kg asks 2 kg. But that 3 has the item in it already: 3 + 3 = 6, item twice.
+quote allows using item multiple times
+math 3 + 3 = 6
+then paint A[4] gold
+move MA 16.2,11.1
+set MA[0] "3"
+paint MA[0] blue
+then show MA
+then move MA 25.4,8.3
+then set MA[0] "3+3"
+then
+then move MA A[4]
+then set A[4] "6"
+paint A[4] red
+hide MA
+set g "blue: once, red: twice"
+expect 1 A red "6"
+
+> 5 kg asks 3 kg: 6 again. There is only one item, so both answers are wrong.
+quote Read from row i instead and item i can be taken twice
+example 2 2 wrong cells in this row
+then paint A[5] gold
+move MA 20.8,11.1
+set MA[0] "3"
+paint MA[0] blue
+then show MA
+then move MA 30,8.3
+then set MA[0] "3+3"
+then
+then move MA A[5]
+then set A[5] "6"
+paint A[5] red
+hide MA
+expect 2 A red "6"
+
+> Start again, now from the right. 5 kg asks 3 kg: still 0, so 0 + 3 = 3.
+quote in-place, reversed
+quote so a cell reads the OLD value
+show B+tB+B0+B1+B2+B3+B4+B5
+then paint B[5] gold
+move MB 20.8,22.7
+set MB[0] "0"
+paint MB[0] grey
+then show MB
+then move MB 30,19.9
+then set MB[0] "0+3"
+then
+then move MB B[5]
+then set B[5] "3"
+paint B[5] blue
+hide MB
+expect 1 B blue "3"
+
+> 4, 3 and 2 kg ask the same way. Each one reads a 0 from before the item.
+quote right-to-left ensures each item is used at most once
+then paint B[4] gold
+move MB 16.2,22.7
+set MB[0] "0"
+paint MB[0] grey
+then show MB
+then move MB 25.4,19.9
+then set MB[0] "0+3"
+then
+then move MB B[4]
+then set B[4] "3"
+paint B[4] blue
+hide MB
+then paint B[3] gold
+move MB 11.6,22.7
+set MB[0] "0"
+paint MB[0] grey
+then show MB
+then move MB 20.8,19.9
+then set MB[0] "0+3"
+then
+then move MB B[3]
+then set B[3] "3"
+paint B[3] blue
+hide MB
+then paint B[2] gold
+move MB 7,22.7
+set MB[0] "0"
+paint MB[0] grey
+then show MB
+then move MB 16.2,19.9
+then set MB[0] "0+3"
+then
+then move MB B[2]
+then set B[2] "3"
+paint B[2] blue
+hide MB
+then set l1 "item only once: fill from the right"
+then set l2 "coins, used again and again: from the left"
+expect 4 B blue "3"

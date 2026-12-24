@@ -1,0 +1,178 @@
+# How do you know the middle of all numbers after each new one?
+writer cs_fundamentals-14
+page cs_fundamentals/dsa_patterns/two_heaps.md
+stage 36 26.4 10
+example 0..4 how many numbers each half holds
+ts text 1.2,2.4 left "stream"
+L cells 10.1,9.6 grey "_ _ _ _" side=36 tall=30
+R cells 26.9,9.6 grey "_ _ _ _" side=36 tall=30
+G cells 18.5,9.6 gold "_" side=3 tall=42
+nl text 2.2,12.6 left "blue, small half: 0"
+nr text 34.8,12.6 right "purple, large half: 0"
+q text 18.5,14.8 ""
+m text 18.5,17.2 "middle: none"
+l1 text 1.2,20.6 left "gold: the cut between the two halves"
+l2 text 1.2,22.8 left ""
+l3 text 1.2,25 left ""
+n5 cells 9.5,2.4 grey "5" side=32 tall=22
+n15 cells 13.5,2.4 grey "15" side=32 tall=22
+n1 cells 17.5,2.4 grey "1" side=32 tall=22
+n3 cells 21.5,2.4 grey "3" side=32 tall=22
+n8 cells 25.5,2.4 grey "8" side=32 tall=22
+n7 cells 29.5,2.4 grey "7" side=32 tall=22
+n9 cells 33.5,2.4 grey "9" side=32 tall=22
+
+> Numbers come one by one. After each one we want the middle value, the median.
+quote Stream `5, 15, 1, 3, 8, 7, 9`.
+expect 7 n5+n15+n1+n3+n8+n7+n9 grey
+
+> 5 goes left: the middle is 5. 15 is larger, so right: now it is (5 + 15) / 2.
+quote median: equal sizes -> (5 + 15) / 2 = 10.0
+quote INSERT 5 left empty -> push -5 to left.
+move n5 18.5,5.9
+then set q "the first one goes left"
+then
+then move n5 16.1,9.6
+then paint n5[0] blue
+set q ""
+set nl "blue, small half: 1"
+set nr "purple, large half: 0"
+then set m "middle: 5"
+set q ""
+then move n15 18.5,5.9
+set m "middle before: 5"
+then set q "15 > 5, so to the right"
+then
+then move n15 20.9,9.6
+then paint n15[0] purple
+set q ""
+set nl "blue, small half: 1"
+set nr "purple, large half: 1"
+then set m "middle: (5 + 15) / 2 = 10"
+set q ""
+set l2 "at the cut: largest of the left, smallest of the right"
+expect 1 n5 blue
+expect 1 n15 purple
+
+> 1 is smaller, so left. The left may have one more: then the middle is its 5.
+quote median: len(left) > len(right) -> top of left = 5
+quote left >= right
+move n1 18.5,5.9
+set m "middle before: 10"
+then set q "1 < 5, so to the left"
+then
+then move n1 12.1,5.9
+then move n1 12.1,9.6
+then paint n1[0] blue
+set q ""
+set nl "blue, small half: 2"
+then set m "middle: 5"
+set l3 "a heap does not fully sort the rest of a half"
+expect 2 n5+n1 blue
+expect 1 n15 purple
+
+> 3 goes left too. 3 against 1 is too many, so the 5 at the cut crosses over.
+quote REBALANCE: pop left's root (5), push it to right
+quote (3 + 5) / 2 = 4.0
+move n3 18.5,5.9
+set m "middle before: 5"
+then set q "3 < 5, so to the left"
+then
+then move n3 8.1,5.9
+then move n3 8.1,9.6
+then paint n3[0] blue
+set nl "blue, small half: 3"
+set q "3 against 1: the 5 crosses over"
+then
+then move n15 24.9,9.6
+then move n5 20.9,9.6
+then paint n5[0] purple
+set nl "blue, small half: 2"
+set nr "purple, large half: 2"
+set q "3 is the largest on the left: to the cut"
+then
+then move n3 8.1,5.9
+then move n3 16.1,5.9
+then move n3 16.1,9.6
+then set m "middle: (3 + 5) / 2 = 4"
+set q ""
+expect 2 n3+n1 blue
+expect 2 n5+n15 purple
+
+> 8 goes right. The right may not have more, so its smallest, 5, crosses back.
+quote REBALANCE: pop right's root (5), push it to left
+move n8 18.5,5.9
+set m "middle before: 4"
+then set q "8 > 3, so to the right"
+then
+then move n8 28.9,5.9
+then move n8 28.9,9.6
+then paint n8[0] purple
+set nr "purple, large half: 3"
+set q "2 against 3: the 5 crosses back"
+then
+then move n1 8.1,9.6
+move n3 12.1,9.6
+then move n5 16.1,9.6
+then paint n5[0] blue
+set nl "blue, small half: 3"
+set nr "purple, large half: 2"
+set q "8 is the smallest on the right: to the cut"
+then
+then move n8 28.9,5.9
+then move n8 20.9,5.9
+then move n8 20.9,9.6
+then set m "middle: 5"
+set q ""
+expect 3 n5+n3+n1 blue
+expect 2 n8+n15 purple
+
+> 7 goes right. It is smaller than the 8, so the 8 gives it the place at the cut.
+quote 7 5 3 1 | 7 8 15 3,3 6.0 [1,3,5,7,8,15]
+move n7 18.5,5.9
+set m "middle before: 5"
+then set q "7 > 5, so to the right"
+then
+then set q "7 < 8, so the 7 gets the cut"
+then move n8 22.1,5.9
+then move n8 28.9,5.9
+then move n8 28.9,9.6
+then move n7 20.9,9.6
+then paint n7[0] purple
+set nr "purple, large half: 3"
+then set m "middle: (5 + 7) / 2 = 6"
+set q ""
+expect 3 n5+n3+n1 blue
+expect 3 n7+n8+n15 purple
+
+> 9 goes right, and the 7 crosses over. The middle was always at the cut.
+quote 9 7 5 3 1 | 8 9 15 4,3 7.0 [1,3,5,7,8,9,15]
+move n9 18.5,5.9
+set ts "stream: empty"
+set m "middle before: 6"
+then set q "9 > 5, so to the right"
+then
+then move n9 32.9,5.9
+then move n9 32.9,9.6
+then paint n9[0] purple
+set nr "purple, large half: 4"
+set q "3 against 4: the 7 crosses over"
+then
+then move n1 4.1,9.6
+move n3 8.1,9.6
+move n5 12.1,9.6
+then move n7 16.1,9.6
+then paint n7[0] blue
+set nl "blue, small half: 4"
+set nr "purple, large half: 3"
+set q "8 is the smallest on the right: to the cut"
+then
+then move n8 28.9,5.9
+then move n8 20.9,5.9
+then move n8 20.9,9.6
+move n9 28.9,9.6
+then set m "middle: 7"
+set q ""
+set l3 "the rest is not fully sorted, the middle is at the cut"
+expect 4 n7+n5+n3+n1 blue
+expect 3 n8+n9+n15 purple

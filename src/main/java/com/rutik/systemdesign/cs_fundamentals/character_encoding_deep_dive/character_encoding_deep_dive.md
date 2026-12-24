@@ -28,7 +28,7 @@ The stakes are concrete: a single wrong assumption about encoding can corrupt da
 
 - **Bytes are storage; characters are meaning.** A `byte` is a fixed 8-bit unit (0–255). A character is a linguistic/semantic unit with no fixed size — the translation between the two is the encoding, and it is never automatic or free.
 - **A code point is a number, not a byte count.** Unicode assigns every character a unique integer in `[0, 0x10FFFF]`, written `U+XXXX` (4–6 hex digits). The number is fixed regardless of encoding; only its *serialized byte length* varies by encoding.
-- **`char` is a historical accident, not a code point.** In C, `char` is one byte. In pre-Unicode-aware Java/JavaScript, `char` is one 16-bit UTF-16 *code unit* — for the 68% of assigned characters above `U+FFFF` (117,126 of 172,808 in Unicode 18.0) that is *half* of a character, not a whole one. Only Python 3's `str` iterates by true code points, a direct consequence of its PEP 393 internal design.
+- **`char` is a historical accident, not a code point.** In C, `char` is one byte. In pre-Unicode-aware Java/JavaScript, `char` is one 16-bit UTF-16 *code unit* — for the 68% of assigned characters above `U+FFFF` (117,126 of 172,808 in Unicode 18.0) that is *half* of a character, not a whole one. Python 3's `str`, Rust's `chars()` and Go's `range` over a string iterate by true code points.
 - **Unicode is a charset; UTF-8/16/32 are encodings of it.** "Unicode" names the registry of code points and their properties. UTF-8, UTF-16, and UTF-32 are three interchangeable *transformation formats* for serializing that same registry — they contain identical information, just packed differently into bytes.
 - **A grapheme cluster is what a user perceives as "one character."** It may be built from several code points: a base letter plus combining marks, a flag built from two regional-indicator code points, or an emoji sequence joined with ZERO WIDTH JOINER (U+200D). Unicode Standard Annex #29 (UAX #29) formally defines the segmentation rule.
 - **Canonical equivalence is not byte equivalence.** Two code point sequences can be defined as "the same character" (canonically equivalent) yet be completely different arrays of integers and completely different byte strings. Normalization is the process of picking one canonical representative so equality, sorting, and hashing behave correctly.
@@ -104,6 +104,8 @@ The `x` slots are the only bits that carry the code point; the prefix bits are p
     hex              0xE4       0xB8       0xAD      <- matches Section 6.1
 ```
 
+<!-- clip bits-take-the-free-seats -->
+
 **Why the prefixes buy self-synchronization.** Because a continuation byte always starts `10` and no lead byte ever does, any byte in a UTF-8 stream self-identifies as "start" or "middle" with zero context. Drop a reader at a random offset and it walks backward at most 3 bytes to find the lead byte — the property Shift-JIS lacks, where the same byte value can be a first half or a second half depending on how many characters preceded it.
 
 Three properties explain why UTF-8 has become the dominant encoding (W3Techs surveys have shown it used by roughly 98% of all web pages for years):
@@ -145,7 +147,7 @@ Unicode allows many characters to be written two different, canonically equivale
 
 Both render identically and are defined by the Unicode Standard as canonically equivalent, but they are different code point sequences and therefore different byte strings once encoded — the precomposed spelling (`caf` + `U+00E9`) and the decomposed spelling (`caf` + `U+0065` + `U+0301`) both display as "café", yet encoding each to UTF-8 produces byte strings of different lengths (2 bytes for the final character alone vs. 1 byte + 2 bytes) for what looks on screen like the exact same word. **Normalization Form Canonical Composition (NFC)** picks the maximally-composed representative (prefer `U+00E9` over `e` + combining accent); **NFD** does the opposite, fully decomposing into base characters plus combining marks sorted by combining class. NFC is the form recommended by the W3C for all web content and is by far the most common storage form.
 
-**NFKC** and **NFKD** add *compatibility* folding on top of canonical folding: they additionally collapse "the same character in a different presentation" — the ligature `ﬁ` becomes `f` + `i`, full-width `Ａ` becomes ASCII `A`, superscript `²` becomes plain `2`. This is **lossy** — it destroys a real typographic distinction the author may have intended — so NFKC/NFKD are appropriate for search, matching, and security screening (Section 9), never for stored or displayed content.
+**NFKC** and **NFKD** add *compatibility* folding on top of canonical folding: they additionally collapse "the same character in a different presentation" — the ligature `ﬁ` becomes `f` + `i`, full-width `Ａ` becomes ASCII `A`, superscript `²` becomes plain `2`. This is **lossy** — it destroys a real typographic distinction the author may have intended — so NFKC/NFKD are appropriate for search and matching (Section 9), never for stored or displayed content.
 
 A 2x2 grid makes the relationship among the four forms explicit — canonical vs. compatibility folding on one axis, composed vs. decomposed on the other:
 
@@ -155,7 +157,7 @@ quadrantChart
     x-axis Decomposed --> Composed
     y-axis Lossy --> Lossless
     quadrant-1 NFC - storage default
-    quadrant-2 NFD - macOS filenames
+    quadrant-2 NFD - older macOS filenames
     quadrant-3 NFKD - decomposed search
     quadrant-4 NFKC - composed search
     NFC: [0.8, 0.8]
@@ -187,7 +189,7 @@ Plane 15-16      U+F0000 - U+10FFFF  Private Use Areas (application-defined)
 Everything at or below U+FFFF fits in ONE UTF-16 code unit ("BMP character").
 Everything above U+FFFF needs a surrogate PAIR in UTF-16 ("astral character").
 ```
-Sixteen of the seventeen planes are almost entirely unassigned reserve space; nearly
+Ten of the seventeen planes (4 to 13) are empty, and planes 15 and 16 are for private use. Nearly
 all everyday text lives in Plane 0, and nearly all emoji live in Plane 1 — which is
 exactly why "my code worked until someone typed an emoji" is such a common bug report.
 
@@ -294,7 +296,7 @@ The four numbers are not four measurements of one thing — they are four differ
   graphemes    = 1                         =  1   <- the ZWJs collapse all 7 into one
 ```
 
-**Why the ZWJ is the one that flips the ratio.** A ZWJ is 1 UTF-16 unit but 3 UTF-8 bytes, while a person emoji is 2 UTF-16 units but 4 UTF-8 bytes — so UTF-8 is *worse* than UTF-16 here (25 bytes vs 22), the reverse of the ASCII case where UTF-8 wins 1 byte to 2. Emoji-heavy text is the one workload where UTF-8's compactness argument inverts. It is also why a DB column sized in "characters" and a wire budget sized in bytes disagree by a factor of 25 on a single visible glyph.
+**Why the ZWJ is the one that flips the ratio.** A ZWJ is 1 UTF-16 unit but 3 UTF-8 bytes, while a person emoji is 2 UTF-16 units but 4 UTF-8 bytes — so UTF-8 is *worse* than UTF-16 here (25 bytes vs 22), the reverse of the ASCII case where UTF-8 wins 1 byte to 2. UTF-8 also loses for Chinese, Japanese and Korean text, where most characters take 3 bytes in UTF-8 and 2 in UTF-16. The different counts are also why a DB column sized in "characters" and a wire budget sized in bytes disagree by a factor of 25 on a single visible glyph.
 
 ---
 
@@ -455,6 +457,8 @@ flowchart LR
 
 The same five bytes fork into two different outcomes depending on which decoder reads them — the UTF-8 path matches how the bytes were actually produced, while the Latin-1 path never raises an error, which is exactly why mojibake propagates silently instead of crashing.
 
+<!-- clip same-bytes-two-readers -->
+
 ```python
 text = "café"
 utf8_bytes = text.encode("utf-8")           # b'caf\xc3\xa9' -- 'e' with acute = 2 bytes (C3 A9)
@@ -480,7 +484,7 @@ encoding of every byte boundary explicit and matching on both ends (Section 13).
 bytes. Using the GSM-7 alphabet (7-bit packed septets, Latin-only, no emoji) that is
 160 characters per segment. The instant a message contains one character outside
 GSM-7 — one emoji, one non-Latin letter, one curly quote from a word processor — the
-entire message switches to UCS-2 (2 bytes/char), dropping the limit to 70 characters
+entire message switches to 16-bit units (UCS-2 in the standard, UTF-16 on phones that send emoji; most single emoji take 2 units), dropping the limit to 70 units
 per segment (67 for a multi-part concatenated message, since 6 bytes are reserved per
 segment for the concatenation header). One emoji can more than double the number of
 billed segments for an otherwise-plain-English text message.
@@ -493,21 +497,21 @@ The famous "160-character SMS limit" is a derived number, not a defined one. Cha
 |--------|---------------------|
 | 140 bytes | The real, fixed payload size of one SMS segment |
 | GSM-7 | 7-bit alphabet, packed — 8 characters squeeze into 7 bytes |
-| UCS-2 | Fixed 2 bytes per character. The fallback the instant one character is outside GSM-7 |
+| UCS-2 / UTF-16 | 2 bytes per unit, and 2 units for most single emoji. The fallback the instant one character is outside GSM-7 |
 | UDH | 6 bytes stolen from the payload to number the parts of a multi-part message |
 
 **Walk one example with real numbers.** A 150-character plain-English message, then the same message with one emoji appended:
 
 ```
   segment capacity, GSM-7:  140 bytes x 8 bits = 1120 bits;  1120 / 7 = 160 chars
-  segment capacity, UCS-2:  140 bytes / 2 bytes per char     =          70 chars
+  segment capacity, UCS-2:  140 bytes / 2 bytes per unit     =          70 units
 
   concatenated (6-byte UDH steals payload):
-    GSM-7:  (140 - 6) x 8 / 7 = 153 chars      UCS-2:  (140 - 6) / 2 = 67 chars
+    GSM-7:  (140 - 6) x 8 / 7 = 153 chars      UCS-2:  (140 - 6) / 2 = 67 units
 
   150-char message, plain ASCII    ->  fits in 1 segment (150 <= 160)   = 1 billed
-  150 chars + one emoji            ->  UCS-2, 67 chars per part
-                                       ceil(151 / 67) = 3 parts         = 3 billed
+  150 chars + one emoji            ->  150 + 2 = 152 units, 67 per part
+                                       ceil(152 / 67) = 3 parts         = 3 billed
 ```
 
 **Why one character can triple the bill.** The alphabet switch is all-or-nothing across the *entire* message — there is no "mostly GSM-7 with one wide character." A single curly apostrophe pasted from a word processor (`U+2019`, not in GSM-7) does the same damage as an emoji: capacity drops from 160 to 70 (a factor of `160 / 70 = 2.29`), and at that point a message that was one segment becomes three. Sanitizing smart quotes back to ASCII before sending is the cheapest cost optimization in bulk SMS.
@@ -521,10 +525,10 @@ MySQL 5.5.3, 2010; the server default since MySQL 8.0, 2018) uses the true UTF-8
 algorithm up to 4 bytes and is the only MySQL charset that can round-trip arbitrary
 Unicode, including emoji, correctly.
 
-**macOS filename normalization** — HFS+ and APFS store filenames normalized to NFD,
-while nearly every other system (Linux filesystems, Git, the web) treats NFC as
-canonical. A file named `café.txt` created on macOS and copied to a Linux server or
-committed to Git can appear to rename itself, fail a byte-for-byte filename lookup, or
+**macOS filename normalization** — HFS+ stores filenames normalized to NFD. APFS keeps
+the name as it was typed and finds it under either form. Linux filesystems and Git
+compare plain bytes. A file named `café.txt` on an HFS+ disk that is copied to a Linux
+server or committed to Git can appear to rename itself, fail a byte-for-byte filename lookup, or
 show as a spurious "added + deleted" pair in a diff — the visible name is identical,
 but the underlying code point sequence, and therefore every byte-level comparison, is
 not.
@@ -544,12 +548,12 @@ character, silently.
 
 **IDN homograph attacks** — internationalized domain names are stored in DNS as ASCII
 via Punycode (RFC 3492, `xn--` prefix), which allows a label to contain any Unicode
-script. In 2017, a widely-reported proof-of-concept registered a domain using Cyrillic
-`а` (U+0430) in place of Latin `a` (U+0061) — visually indistinguishable in most fonts,
-displayed as plain `apple.com` by browsers that had not yet restricted mixed-script
-rendering. Modern browsers mitigate this with whole-script-confusable detection (per
-Unicode Technical Standard #39) and fall back to displaying the raw `xn--` form
-whenever a label mixes scripts in a way that matches a known confusable pattern.
+script. Browsers already showed the raw `xn--` form for a label that mixes Latin and
+Cyrillic letters. In April 2017 a proof-of-concept got past that check with a label in
+which every letter is Cyrillic: `аррӏе.com`, registered as `xn--80ak6aa92e.com`, looked
+like `apple.com` in Chrome and Firefox. Chrome 58 closed the gap with a check for
+whole-script confusables, labels in one script that look like Latin words (Unicode
+Technical Standard #39).
 
 ---
 
@@ -561,17 +565,17 @@ whenever a label mixes scripts in a way that matches a known confusable pattern.
 |----------|-------|-------------|---------------|------------|-----------|------------------------|
 | ASCII | Fixed 7-bit | 1 byte | N/A (undefined) | No | N/A | Yes |
 | Latin-1 | Fixed 8-bit | 1 byte | N/A (undefined) | No | N/A | Yes |
-| UTF-8 | Variable 1-4 bytes | 1 byte | 4 bytes | No (optional, discouraged) | Yes | No |
-| UTF-16 | Variable 2 or 4 bytes | 2 bytes | 4 bytes (surrogate pair) | Yes (or explicit LE/BE) | No | No |
-| UTF-32 | Fixed 4 bytes | 4 bytes | 4 bytes | Yes (or explicit LE/BE) | Yes | Yes |
+| UTF-8 | Variable 1-4 bytes | 1 byte | 4 bytes | No (optional, discouraged) | Yes, from any byte | No |
+| UTF-16 | Variable 2 or 4 bytes | 2 bytes | 4 bytes (surrogate pair) | Yes (or explicit LE/BE) | By 16-bit unit, not by byte | No |
+| UTF-32 | Fixed 4 bytes | 4 bytes | 4 bytes | Yes (or explicit LE/BE) | By 32-bit unit, not by byte | Yes |
 
 ### Normalization Form Comparison
 
 | Form | Operation | Lossy? | Typical use |
 |------|-----------|--------|-------------|
 | NFC | Decompose, then canonically recompose | No | Storage, transmission, display (W3C-recommended default) |
-| NFD | Canonically decompose only | No | macOS/HFS+ filenames, some diffing/collation algorithms |
-| NFKC | Compatibility-decompose, then canonically recompose | Yes | Search indexing, deduplication, security screening |
+| NFD | Canonically decompose only | No | HFS+ filenames, some diffing/collation algorithms |
+| NFKC | Compatibility-decompose, then canonically recompose | Yes | Search indexing, deduplication |
 | NFKD | Compatibility-decompose only | Yes | Same as NFKC when composition is not needed |
 
 ### "Length" Measure Comparison
@@ -601,7 +605,7 @@ whenever a label mixes scripts in a way that matches a known confusable pattern.
 - Storing user-supplied text that will later be compared, searched, sorted, deduplicated, or used as a map/database key.
 
 **Normalize (NFKC/NFKD) when:**
-- Building a search index, a duplicate-detection pipeline, or a security screen (homoglyph/confusable detection) — never for content that will be redisplayed, since compatibility folding is lossy.
+- Building a search index, or a duplicate-detection pipeline — never for content that will be redisplayed, since compatibility folding is lossy. It does not catch look-alike letters: NFKC leaves Cyrillic `а` (U+0430) as it is. That needs the confusables data of UTS #39.
 
 **Do NOT:**
 - Treat Latin-1 as a "safe" universal decoder — it never raises, which means it silently corrupts anything that was not actually Latin-1 (Section 6.6, Section 10).
@@ -645,8 +649,9 @@ reverse_codepoint_broken(thumb)
 ```
 
 **FIX** — reverse by extended grapheme cluster (UAX #29), never by byte or code
-point. The standard library `re` module has no grapheme-cluster support; the
-third-party `regex` package adds `\X` for exactly this:
+point. Python 3.15 has `unicodedata.iter_graphemes()` for this (its items are `Segment` objects, so take
+`str()` of each before you join them). On older versions the
+third-party `regex` package has `\X`:
 
 ```python
 import regex
@@ -658,6 +663,8 @@ def reverse_graphemes(s: str) -> str:
 assert reverse_graphemes(word) == "éfac"   # the whole "e + accent" grapheme moves as one
 assert reverse_graphemes(thumb) == thumb        # single grapheme, correctly unchanged
 ```
+
+<!-- clip turned-round-and-torn-apart -->
 
 ### Pitfall 2: Comparing Unnormalized Unicode Strings
 
@@ -730,6 +737,7 @@ print(quote(name))    # "caf%C3%A9" -- what any modern server/browser expects
 |------------|---------------------|---------|
 | `str.encode()` / `bytes.decode()` | Python | Explicit encode/decode at every boundary |
 | `unicodedata.normalize()` | Python (stdlib) | NFC/NFD/NFKC/NFKD normalization |
+| `unicodedata.iter_graphemes()` | Python 3.15 (stdlib) | Extended grapheme cluster segmentation (UAX #29) |
 | `regex` (`\X`) | Python (third-party, `pip install regex`) | Extended grapheme cluster segmentation (UAX #29) |
 | `codecs` module | Python (stdlib) | Streaming encode/decode, custom error handlers |
 | `java.text.Normalizer` | Java | NFC/NFD/NFKC/NFKD normalization |
@@ -764,7 +772,7 @@ Mojibake is the garbled text produced when bytes encoded in one encoding are dec
 
 **Q5: What is a surrogate pair, and why does it exist?**
 **Short:** A surrogate pair is two 16-bit UTF-16 code units from reserved ranges that together encode one code point above U+FFFF, a retrofit for Unicode outgrowing 16 bits.
-A surrogate pair is two 16-bit UTF-16 code units, drawn from the reserved ranges 0xD800-0xDBFF and 0xDC00-0xDFFF, that together represent one code point above U+FFFF. It exists because UTF-16 was originally designed as a fixed 16-bit encoding before Unicode grew past 65,536 characters, and surrogate pairs were retrofitted as an escape mechanism rather than redesigning every UTF-16-based system. Code that iterates a UTF-16 string one code unit at a time (older Java `char` loops, naive JavaScript string indexing) sees each half of a surrogate pair as a separate, meaningless character. The practical fix is to use a code-point-aware API (`codePoints()` in Java, `for...of` in JavaScript) whenever the input may contain characters above the Basic Multilingual Plane.
+A surrogate pair is two 16-bit UTF-16 code units, drawn from the reserved ranges 0xD800-0xDBFF and 0xDC00-0xDFFF, that together represent one code point above U+FFFF. It exists because Unicode started with a fixed 16-bit encoding, UCS-2, and then grew past 65,536 characters. UTF-16 is UCS-2 plus surrogate pairs, so systems built on 16-bit units could stay as they were. Code that iterates a UTF-16 string one code unit at a time (older Java `char` loops, naive JavaScript string indexing) sees each half of a surrogate pair as a separate, meaningless character. The practical fix is to use a code-point-aware API (`codePoints()` in Java, `for...of` in JavaScript) whenever the input may contain characters above the Basic Multilingual Plane.
 
 **Q6: Why is decoding untrusted bytes with Latin-1 as a "safe fallback" actually dangerous?**
 **Short:** Latin-1 never raises a decode error because it maps every byte 0-255 to a code point, so non-Latin-1 input silently decodes into the wrong characters instead of failing.
@@ -792,7 +800,7 @@ A plane is a block of 65,536 contiguous code points; Unicode has 17 planes, for 
 
 **Q12: What is the difference between NFC, NFD, NFKC, and NFKD normalization?**
 **Short:** NFC/NFD are lossless canonical forms (composed vs. decomposed), while NFKC/NFKD additionally apply lossy compatibility folding of presentational variants.
-NFC and NFD both perform canonical normalization and never change a character's visual or semantic meaning. NFC recomposes to the most-composed form; NFD fully decomposes into base characters plus combining marks. NFKC and NFKD additionally apply compatibility folding, collapsing presentational variants such as ligatures, full-width forms, and superscript digits into their plain equivalents, which is lossy because it can discard a typographic distinction the author intended. NFC is the safe default for storing and displaying text; NFKC/NFKD are appropriate only for search indexing, deduplication, or security screening, never for content that will be redisplayed.
+NFC and NFD both perform canonical normalization and never change a character's visual or semantic meaning. NFC recomposes to the most-composed form; NFD fully decomposes into base characters plus combining marks. NFKC and NFKD additionally apply compatibility folding, collapsing presentational variants such as ligatures, full-width forms, and superscript digits into their plain equivalents, which is lossy because it can discard a typographic distinction the author intended. NFC is the safe default for storing and displaying text; NFKC/NFKD are appropriate only for search indexing or deduplication, never for content that will be redisplayed.
 
 **Q13: Why is UTF-8 described as "self-synchronizing," and why does that matter?**
 **Short:** Continuation bytes always match `10xxxxxx` while lead bytes never do, so scanning back at most 3 bytes always finds a character boundary, unlike parity-dependent Shift-JIS.
@@ -808,15 +816,15 @@ Endianness is the byte order used to lay out a multi-byte value in memory or on 
 
 **Q16: How would you correctly reverse a Unicode string that may contain combining marks or multi-code-point emoji?**
 **Short:** Reverse by extended grapheme cluster, never by raw byte or code point, since either of those splits a multi-code-point character into pieces that no longer render correctly.
-Reverse it by extended grapheme cluster (per Unicode Standard Annex #29), never by raw byte or by code point. Reversing bytes can produce invalid UTF-8 continuation sequences for any multi-byte character, and reversing by code point splits any character built from more than one code point — a base letter plus combining accent, or an emoji with a skin-tone modifier — leaving the pieces in an order that no longer renders as the original character. In Python, the third-party `regex` package's `\X` pattern matches one grapheme cluster at a time and can be used to segment, then reverse, the cluster list.
+Reverse it by extended grapheme cluster (per Unicode Standard Annex #29), never by raw byte or by code point. Reversing bytes can produce invalid UTF-8 continuation sequences for any multi-byte character, and reversing by code point splits any character built from more than one code point — a base letter plus combining accent, or an emoji with a skin-tone modifier — leaving the pieces in an order that no longer renders as the original character. In Python, split with `[str(g) for g in unicodedata.iter_graphemes(s)]` (3.15) or with the `\X` pattern of the third-party `regex` package, then reverse the list of clusters.
 
 **Q17: What is a homoglyph or confusable-character attack, and how does normalization relate to it?**
-**Short:** A homoglyph attack swaps in a visually near-identical character from another script, and Unicode's compatibility folding and confusables data (UTS #39) are used to detect it.
-A homoglyph attack substitutes a visually near-identical character from a different script for the expected one, most often a Cyrillic letter standing in for a Latin one. This constructs a deceptive string — commonly a phishing domain name — that displays as a trusted brand while being built from entirely different code points. It relates to normalization because Unicode's own compatibility folding (NFKC/NFKD) and the separate "confusables" data published under Unicode Technical Standard #39 are the standard mechanisms used to detect when two strings that look alike are actually built from different code points. Browsers mitigate the domain-name variant specifically by rendering a mixed-script label in its raw Punycode (`xn--`) form instead of the deceptive Unicode rendering whenever the mixture matches a known confusable pattern.
+**Short:** A homoglyph attack swaps in a look-alike letter from another script. Normalization does not remove it; detection needs the Unicode confusables data (UTS #39).
+A homoglyph attack substitutes a visually near-identical character from a different script for the expected one, most often a Cyrillic letter standing in for a Latin one. This constructs a deceptive string — commonly a phishing domain name — that displays as a trusted brand while being built from entirely different code points. Normalization does not help: all four forms, NFKC included, leave Cyrillic `а` (U+0430) as it is, because it is a different letter and not a variant of Latin `a`. The "confusables" data of Unicode Technical Standard #39 is the standard tool: it maps each look-alike to one prototype, so two strings that look alike get the same skeleton. Browsers show a domain label in its raw Punycode (`xn--`) form when it mixes scripts, or when all its letters come from one script and look like a Latin word.
 
 **Q18: Why does a file created on macOS sometimes appear to have a different name on Linux or in Git, even though it looks identical?**
-**Short:** macOS filesystems normalize filenames to NFD while Linux and Git treat NFC as canonical, so identical-looking names differ byte-for-byte across systems.
-HFS+ and APFS, macOS's filesystems, normalize filenames to NFD (fully decomposed) before storing them, while Linux filesystems and Git treat NFC (composed) as the canonical form. A filename containing an accented character is therefore stored as a different code point sequence, and therefore a different byte sequence, depending on which system created it, even though both render identically. This surfaces as a byte-for-byte filename lookup failing, or Git showing a spurious rename or add-plus-delete pair for a file whose visible name never actually changed. The practical mitigation is to normalize filenames to a single form at the application or sync-tool boundary rather than comparing raw bytes across platforms.
+**Short:** HFS+ rewrites filenames to NFD and APFS keeps the form that was typed, while Linux and Git compare plain bytes, so names that look the same can differ.
+HFS+, the older macOS filesystem, rewrites filenames to NFD (fully decomposed) before it stores them. APFS keeps the name as it was typed, but finds the file under either form. Linux filesystems and Git compare bytes and know no canonical form. A filename with an accented character can therefore arrive as NFD from one source and as NFC from another, two different byte sequences that render identically. This surfaces as a byte-for-byte filename lookup failing, or Git showing a spurious rename or add-plus-delete pair for a file whose visible name never actually changed. The practical mitigation is to normalize filenames to a single form at the application or sync-tool boundary rather than comparing raw bytes across platforms.
 
 **Q19: Is it accurate to say ASCII is a "subset" of UTF-8, and what guarantee does that give you?**
 **Short:** Yes — every ASCII byte 0x00-0x7F is identical in UTF-8, so any pure-ASCII data is already valid UTF-8 with zero conversion, unlike in UTF-16 or UTF-32.
@@ -833,7 +841,7 @@ A URL can only contain a restricted ASCII character set, so any other character 
 1. **Decode and encode explicitly at every boundary.** Never rely on a platform or locale default for file I/O, sockets, or subprocess pipes — state `utf-8` (or whatever the protocol mandates) every time.
 2. **Default to UTF-8 for every new file format, API, and database column.** Reach for UTF-16 or UTF-32 only when interoperating with a platform whose native string type already uses them.
 3. **Normalize to NFC before comparing, hashing, sorting, or storing user-supplied text as a key.** Do it once, at the ingestion boundary, not ad hoc at every comparison site.
-4. **Never normalize with NFKC/NFKD before displaying content back to a user.** Reserve compatibility folding for search indexes, deduplication, and security screening, where losing typographic distinctions is acceptable.
+4. **Never normalize with NFKC/NFKD before displaying content back to a user.** Reserve compatibility folding for search indexes and deduplication, where losing typographic distinctions is acceptable.
 5. **Use grapheme-cluster segmentation for anything user-facing** — truncation, cursor movement, "characters remaining" counters, and string reversal. Never use raw byte or code-point slicing for these.
 6. **Treat Latin-1 as a decoder of last resort, not a safe default.** It cannot fail, which is precisely why it is dangerous — prefer a decoder that raises or explicitly replaces on invalid input.
 7. **Use `utf8mb4`, never `utf8`/`utf8mb3`, for any MySQL text column that might ever hold emoji or supplementary-plane characters.**
@@ -883,6 +891,7 @@ import unicodedata
 import regex
 
 MAX_VISIBLE_CHARS = 32
+MAX_CODE_POINTS = 255
 
 def truncate_by_grapheme(name: str, max_chars: int) -> str:
     clusters = regex.findall(r"\X", name)     # segment into grapheme clusters, UAX #29
@@ -898,20 +907,22 @@ def set_display_name(conn: sqlite3.Connection, user_id: int, raw_name: str) -> N
     #    skin-tone modifier or ZWJ sequence across the boundary.
     display_name = truncate_by_grapheme(normalized, MAX_VISIBLE_CHARS)
 
-    # 3. Enforce uniqueness against the SAME normalized form.
-    existing = conn.execute(
-        "SELECT 1 FROM display_names WHERE name = ?", (display_name,)
-    ).fetchone()
-    if existing:
-        raise ValueError(f"display name {display_name!r} is already taken")
+    # 3. A grapheme cluster has no size limit, so cap the code points too.
+    if len(display_name) > MAX_CODE_POINTS:
+        raise ValueError("display name is too long")
 
-    conn.execute(
-        "INSERT INTO display_names (user_id, name) VALUES (?, ?)",
-        (user_id, display_name),
-    )
-    # underlying column: name VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
-    # (128, not 32, because utf8mb4 reserves up to 4 bytes per visible grapheme cluster,
-    # and a single grapheme cluster can itself be several code points wide)
+    # 4. Let a UNIQUE index decide. A SELECT before the INSERT lets two requests
+    #    at the same time both find nothing.
+    try:
+        conn.execute(
+            "INSERT INTO display_names (user_id, name) VALUES (?, ?)",
+            (user_id, display_name),
+        )
+    except sqlite3.IntegrityError as exc:
+        raise ValueError(f"display name {display_name!r} is already taken") from exc
+    # underlying column: name VARCHAR(255) CHARACTER SET utf8mb4
+    #                    COLLATE utf8mb4_0900_as_ci, with a UNIQUE index
+    # (not utf8mb4_unicode_ci: it gives all characters above U+FFFF one weight, so they collide)
 ```
 
 ### Comparison
@@ -919,7 +930,7 @@ def set_display_name(conn: sqlite3.Connection, user_id: int, raw_name: str) -> N
 | Concern | Broken | Fixed |
 |---------|--------|-------|
 | Truncation unit | Code point (`name[:32]`) | Grapheme cluster (`regex \X`, UAX #29) |
-| Uniqueness check | Raw, unnormalized bytes | NFC-normalized before comparison and storage |
+| Uniqueness check | Raw, unnormalized bytes | NFC-normalized, then a UNIQUE index |
 | Storage charset | `utf8` (`utf8mb3`, 3-byte max) | `utf8mb4` (4-byte max, true UTF-8) |
 | Emoji / astral characters | Rejected or silently truncated | Stored and truncated correctly |
 | Combining-mark impersonation | Two visually identical names both allowed | Normalized to one canonical form, correctly rejected |
@@ -929,8 +940,8 @@ def set_display_name(conn: sqlite3.Connection, user_id: int, raw_name: str) -> N
 **Why normalize before the uniqueness check instead of after?**
 Normalizing after storage would compare a newly-submitted name against whatever form was already stored, which may itself be unnormalized from before the fix shipped — normalizing at write time guarantees every stored row is already in one canonical form, so every future comparison is correct without a backfill dependency.
 
-**Why is the fixed column 128 bytes instead of the original 32?**
-The limit is 32 *grapheme clusters*, not 32 bytes — a single grapheme cluster (an emoji with a skin-tone modifier and ZWJ family sequences are the extreme case) can be several code points and up to a dozen-plus UTF-8 bytes wide, so the byte budget must be sized for the worst case, not the visible-character count.
+**Why is the fixed column `VARCHAR(255)` instead of the original 32?**
+MySQL counts `VARCHAR` in code points, and the limit here is 32 *grapheme clusters*. A family emoji has 7 code points, so 32 of them need 224. A cluster has no maximum size, so the code also rejects a name with more than 255 code points.
 
 ---
 

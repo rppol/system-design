@@ -1,0 +1,128 @@
+# How does a compiler turn x = 2 + 3 * 4 into one number?
+writer cs_fundamentals-09
+page cs_fundamentals/how_code_runs_compilers_and_interpreters/how_code_runs_compilers_and_interpreters.md
+stage 36 41.4 10
+example 1 7 the words of the line and the instruction, counted in the picture
+S text 18,2.2 "x = 2 + 3 * 4"
+kx value 13.6,2.2 grey hidden "x"
+ke value 15.2,2.2 grey hidden "="
+k2 value 16.6,2.2 blue hidden "2"
+kp value 18,2.2 purple hidden "+"
+k3 value 19.4,2.2 blue hidden "3"
+km value 20.8,2.2 purple hidden "*"
+k4 value 22.2,2.2 blue hidden "4"
+r1 text 4,29.4 left hidden "t1 ="
+r2 text 4,33 left hidden "t2 ="
+r3 text 4,36.6 left hidden "x ="
+a3 value 11.5,25 blue hidden "3"
+am value 15.5,18.6 purple hidden "*"
+a4 value 19.5,25 blue hidden "4"
+b2 value 7.5,18.6 blue hidden "2"
+bp value 11.5,12.2 purple hidden "+"
+bt value 10,29.4 grey hidden "t1"
+ct value 10,33 grey hidden "t2"
+g1 value 14,29.4 gold hidden "12"
+g2 value 14,33 gold hidden "14"
+bin trash 30,31.2 grey hidden h=34
+cpu cpu 30,9.4 blue hidden h=40 beside
+cp text 30,6.2 hidden "the program"
+X cells 30,24.6 grey hidden "_" side=60 tall=34 below "x in memory"
+lf text 4,33 left hidden "all that the compiler leaves:"
+lg text 18,40.1 ""
+
+> The compiler cuts the line of letters into seven words.
+quote it turns characters into tokens (lexing)
+quote [NAME x] [OP =] [NUM 2] [OP +] [NUM 3] [OP *] [NUM 4]
+show kx+ke+k2+kp+k3+km+k4
+then move kx 4.5,5.8
+move ke 9,5.8
+move k2 13.5,5.8
+move kp 18,5.8
+move k3 22.5,5.8
+move km 27,5.8
+move k4 31.5,5.8
+expect 7 kx+ke+k2+kp+k3+km+k4
+
+> The words move into a tree. The * hangs below the +, so it will go first.
+quote '*' binds tighter than '+'
+quote the multiplication is nested one level deeper than the addition
+move kp 11.5,12.2
+then move kx 3.5,12.2
+move ke 7.5,5.8
+then link ke kx plain
+link ke kp plain
+then move k2 7.5,18.6
+move km 15.5,18.6
+then link kp k2 plain
+link kp km plain
+then move k3 11.5,25
+move k4 19.5,25
+then link km k3 plain
+link km k4 plain
+expect 7 kx+ke+k2+kp+k3+km+k4
+
+> It reads the tree from below. Each sign becomes one small step with a name.
+quote IR, three-address code (one operation per line)
+quote t1 = 3 * 4 t2 = 2 + t1 x = t2
+show r1
+show a3+am+a4
+then move a3 10,29.4
+move am 14,29.4
+move a4 18,29.4
+dim k3+km+k4
+then show r2
+show b2+bp+bt
+then move b2 10,33
+move bp 14,33
+move bt 18,33
+dim k2+kp
+then show r3
+show ct
+then move ct 10,36.6
+dim kx+ke
+expect 3 a3+am+a4
+
+> 3 and 4 are known already. So the compiler multiplies now: 12 goes in for t1.
+quote both operands of each op are known at compile time
+quote so the multiply instruction itself disappears from the generated code
+move a3 14,29.4
+move a4 14,29.4
+then hide a3+am+a4
+show g1
+set lg "gold: worked out by the compiler, not by the program"
+then
+move g1 18,33
+then hide bt
+expect 1 g1 gold "12"
+
+> 2 and 12 are known too. It adds them now: 14 goes in for t2.
+quote both operands of each op are known at compile time
+math 2 + 12 = 14
+move b2 14,33
+move g1 14,33
+then hide b2+bp+g1
+show g2
+then
+move g2 10,36.6
+then hide ct
+expect 1 g2 gold "14"
+
+> Nobody reads t1 and t2 any more. So their two steps go away.
+quote removes a computation whose result is never used by anything that follows it
+show bin
+then move r1 28,31.2
+then hide r1
+move r2 28,31.2
+then hide r2
+expect 1 g2 gold "14"
+
+> One instruction is left: put 14 in x. The program never adds or multiplies.
+quote x = 14 -- computed once, at compile time, never at run time
+hide bin
+show lf
+then show cpu+cp+X
+then send cpu X "x = 14" gold
+then set X[0] "14"
+paint X[0] gold
+set lg "7 words went in, 1 instruction came out"
+expect 1 X gold "14"

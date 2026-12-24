@@ -149,6 +149,8 @@ flowchart LR
 
 The NAT gateway rewrites each internal source IP:port to a shared public IP with a unique external port and remembers the mapping in its translation table, so return traffic addressed to port 8000 is looked up and forwarded back to 10.0.0.5:49152.
 
+<!-- clip router-swaps-the-sender -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics

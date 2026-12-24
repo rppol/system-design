@@ -1,0 +1,158 @@
+# Float: how does -6.25 fit into 32 places, and why not 0.1?
+writer cs_fundamentals-04
+page cs_fundamentals/number_systems_and_bit_manipulation/number_systems_and_bit_manipulation.md
+stage 36 31.2 10
+math 4 + 2 = 6
+math -4 + 127 = 123
+example 1 2 4 0 6.25 the values of the binary places, 1/2 and 1/4 too
+example 111 1011 101 100 1100 the bits of 0.1 as a 32-bit float, printed with struct in Python
+example 0.100000001 the value of 0.1 as a 32-bit float, printed in Python
+tn text 1.7,1.9 left "-6.25"
+mi cells 8.9,6.7 orange "-" side=26 tall=28
+D cells 18.5,6.7 blue "1 1 0 0 1" side=26 tall=28
+q0 text 12.5,4.1 "4"
+q1 text 15.5,4.1 "2"
+q2 text 18.5,4.1 "1"
+q3 text 21.5,4.1 "1/2"
+q4 text 24.5,4.1 "1/4"
+V cells 17.1,6.7 blue hidden "0 0 0 0 1 1 0 0 1 1 0 0" side=22 tall=28
+vt text 33.3,6.7 hidden "..."
+S cells 3.1,14.5 orange "_" side=28 tall=26 "sign"
+E cells 14.3,14.5 purple "_ _" side=42 tall=26 "places moved, plus 127"
+M cells 16.5,20.3 blue "_ _ _ _ _ _" side=40 tall=26 "the digits after the first 1: 23 places"
+s cells mi[0] orange hidden "-" side=26 tall=26
+m cells 14,10.1 purple hidden "2" side=60 tall=22
+m2 cells 14.5,10.1 purple hidden "-4" side=60 tall=22
+G cells 20,6.7 blue hidden "1001" side=40 tall=26
+H cells 19.7,6.7 blue hidden "1001" side=40 tall=26
+I cells 30.1,6.7 blue hidden "1001" side=40 tall=26
+J cells 27.3,9.8 blue hidden "1001 1001 1001 100" side=40 tall=26
+R cells 33.1,6.7 red hidden "1100" side=38 tall=26
+p dot 20,8.5 gold
+p2 dot 4.1,8.5 gold hidden
+l1 text 1.7,24.3 left ""
+l2 text 1.7,26.3 left ""
+l3 text 1.7,28.3 left ""
+l4 text 1.7,30.2 left "gold: the point"
+
+> 6.25 is 4 + 2 + 1/4. In binary that is 110.01, with a point as in any number.
+quote step 1  write the magnitude in binary   6.25  = 110.01
+quote power of two
+paint D[2]+D[3] grey
+then dim q2+q3
+
+> Move the point until only one 1 stands before it: 2 places. Now it is 1.1001.
+quote step 2  normalize to 1.xxx form         110.01 = 1.1001 x 2^2
+hide q0+q1+q2+q3+q4
+paint D[2]+D[3] blue
+then move p 17,8.5
+set l1 "moved 1 place"
+then move p 14,8.5
+set l1 "moved 2 places: 6.25 = 1.1001 x 4"
+
+> The first of 32 places is the sign: 1 is minus. The next 8 keep 2 moves + 127.
+quote sign      s = 1                  because the value is negative
+quote exponent  e = 2 + 127 = 129   -> 1000 0001
+show s
+then move s S[0]
+then set S[0] "1"
+hide s
+show m
+then set m[0] "2+127"
+then move m 14.3,14.5
+then set E[0] "1000"
+set E[1] "0001"
+hide m
+set l2 "2 + 127 = 129, that is 1000 0001"
+
+> The first digit is always 1, so it is not stored. The others take the last 23.
+quote The implicit leading 1 — never stored, since normalized values always start with 1
+quote mantissa  the bits after "1." -> 1001 000 0000 0000 0000 0000   (23 bits)
+dim D[0]
+then show G
+then move G M[0]
+then set M[0] "1001"
+hide G
+then set M[1] "0000"
+set M[2] "0000"
+set M[3] "0000"
+set M[4] "0000"
+set M[5] "000"
+set l1 "1 + 8 + 23 = 32 places"
+set l2 ""
+math 1 + 8 + 23 = 32
+
+> Read it back: put the 1 in front, and move the point 2 places back. Exact.
+quote -1      x  1.5625   x  4
+quote -6.25                          <- round-trips exactly
+show D[0]
+then move p 17,8.5
+then move p 20,8.5
+then set l1 "1.1001 is 1.5625, and 1.5625 x 4 = 6.25"
+set l2 "-6.25: stored exactly"
+math 1.5625 * 4 = 6.25
+
+> Now 0.1. Its binary digits never end. The point moves 4 places the other way.
+quote 0.1 in binary = 0.0001100110011001100110011001100...   (0011 repeats forever)
+set l1 "-6.25: stored exactly"
+set l2 ""
+hide mi+D+p
+set tn "0.1"
+set S[0] ""
+set E[0] ""
+set E[1] ""
+set M[0] ""
+set M[1] ""
+set M[2] ""
+set M[3] ""
+set M[4] ""
+set M[5] ""
+then show V+vt+p2
+set S[0] "0"
+set l2 "the sign is 0: plus"
+then move p2 6.7,8.5
+then move p2 9.3,8.5
+then move p2 11.9,8.5
+then move p2 14.5,8.5
+then show m2
+then set m2[0] "-4+127"
+then move m2 14.3,14.5
+then set E[0] "0111"
+set E[1] "1011"
+hide m2
+set l2 "-4 + 127 = 123, that is 0111 1011"
+
+> Only 23 digits have room. The rest is cut off, and the last digit is rounded.
+set l2 ""
+then show H
+then move H M[0]
+then set M[0] "1001"
+hide H
+then show I
+then move I M[1]
+then set M[1] "1001"
+hide I
+then show J
+then move J 20.9,20.3
+then set M[2] "1001"
+set M[3] "1001"
+set M[4] "1001"
+set M[5] "100"
+hide J
+then show R
+set l4 "red: cut off or rounded, gold: the point"
+then move R 33.7,20.3
+then move R 33.7,23.5
+dim R
+set l2 "the cut part is more than half a place: round up"
+then
+then set M[5] "101"
+paint M[5] red
+then
+then
+set l2 "0.1: stored as 0.100000001..., not exactly 0.1"
+set l3 "in float64: 0.1 + 0.2 = 0.30000000000000004"
+quote 0.1 + 0.2  ->  0.30000000000000004
+quote 0.1 + 0.2 = 0.30000000000000004 in float64
+quote float64 keeps 53 significant bits, then rounds
+expect 1 M red "101"

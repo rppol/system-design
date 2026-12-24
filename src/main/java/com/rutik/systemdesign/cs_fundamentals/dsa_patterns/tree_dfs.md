@@ -85,6 +85,8 @@ dfs(1) -> combines dfs(2)=2 and dfs(3)=1
 global diameter = max(2, 3) = 3   (path 4 -> 2 -> 1 -> 3, three edges)
 ```
 
+<!-- clip height-goes-up-the-answer-stays-aside -->
+
 Two things are happening at every node: (1) a value **returned to the
 parent** (here, height — what the parent needs to compute *its* combination),
 and (2) a **side effect on a global/nonlocal answer** (here, diameter — the
@@ -353,9 +355,10 @@ CPython's default recursion limit is **1,000** frames, so a degenerate
 `1,000 / 1,000,000 = 0.1%` of the tree. The balanced case needs 20 frames, 2% of
 the limit, and is never at risk.
 
-The fix is not a bigger limit (`sys.setrecursionlimit` trades a clean
-`RecursionError` for a hard interpreter segfault when the C stack runs out). The
-fix is the iterative DFS with an explicit `list` as the stack: same `O(n)` time,
+A bigger limit is a workaround. Since CPython 3.12, `sys.setrecursionlimit` works
+for a pure Python recursion, because such calls do not use the C stack, but you
+have to know the depth in advance, and every level still costs a full frame. The
+better fix is the iterative DFS with an explicit `list` as the stack: same `O(n)` time,
 same `O(h)` asymptotic space, but the stack now lives on the heap where a
 million entries is roughly 8 MB of pointers rather than a million interpreter
 frames.
@@ -504,7 +507,8 @@ dfs(-10): left=dfs(9)=9, right=dfs(20)=35 -> return -10 + max(9,35) = 25
 result = dfs(-10) = 25
 ```
 
-**Result: `25`. Correct answer: `42`.** Two bugs compound:
+**Result: `25`. Correct answer: `42`.** The code has two bugs. The first one causes
+the wrong result here, and the second one shows only on a tree with a negative branch:
 
 1. **No global tracker for "path through this node using BOTH children."**
    At node `20`, the best path is `15 -> 20 -> 7 = 42` — but the function can

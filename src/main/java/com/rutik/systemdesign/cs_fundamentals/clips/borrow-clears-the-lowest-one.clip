@@ -1,0 +1,257 @@
+# n & (n - 1): how does it switch off the lowest 1?
+writer cs_fundamentals-04
+page cs_fundamentals/number_systems_and_bit_manipulation/number_systems_and_bit_manipulation.md
+stage 36 28.4 10
+math 16 + 4 + 2 = 22
+math 22 - 1 = 21
+math 2 - 1 = 1
+math 8 - 1 = 7
+math 16 + 4 = 20
+math 20 - 1 = 19
+math 16 - 1 = 15
+N cells 21.3,5.5 grey "_ _ _ _ _" side=40 tall=28
+M cells 21.3,5.5 grey hidden "_ _ _ _ _" side=40 tall=28
+A cells 21.3,19.7 grey hidden "0 0 0 0 0" side=40 tall=28
+tn text 8.9,5.5 right ""
+tm text 8.9,12.7 right hidden ""
+ta text 8.9,19.7 right hidden "in both"
+T cells 34.3,9.1 orange hidden "1" side=30 tall=20
+w0 text 12.5,2.3 "16"
+w1 text 16.9,2.3 "8"
+w2 text 21.3,2.3 "4"
+w3 text 25.7,2.3 "2"
+w4 text 30.1,2.3 "1"
+f0 cells 12.5,5.5 gold hidden "1" side=40 tall=28
+f2 cells 21.3,5.5 gold hidden "1" side=40 tall=28
+l1 text 1.7,23.3 left ""
+l2 text 1.7,25.3 left ""
+l3 text 1.7,27.5 left "gold: a 1, grey: a 0, orange: take 1 away"
+set N[0] "0"
+paint N[0] grey
+set N[1] "0"
+paint N[1] grey
+set N[2] "0"
+paint N[2] grey
+set N[3] "0"
+paint N[3] grey
+set N[4] "0"
+paint N[4] grey
+
+> 22 is 16 + 4 + 2: three lamps are on. Can we skip the lamps that are off?
+quote n = 0b10110  (= 22, three bits set)
+
+then set N[0] "1"
+paint N[0] gold
+set tn "16"
+then set N[2] "1"
+paint N[2] gold
+set tn "16+4"
+then set N[3] "1"
+paint N[3] gold
+set tn "n = 22"
+expect 3 N gold
+
+> Take 1 away. The last lamp is off, so the 1 is borrowed from the one next to it.
+quote Borrow propagation: lowest 1 becomes 0, all zeros below it become 1
+set M[0] "1"
+paint M[0] gold
+set M[1] "0"
+paint M[1] grey
+set M[2] "1"
+paint M[2] gold
+set M[3] "1"
+paint M[3] gold
+set M[4] "0"
+paint M[4] grey
+set tm ""
+then show M
+then move M 21.3,12.7
+then show T
+show tm
+then move T 30.1,9.1
+then set l1 "lamp 1 is off and has nothing to give: go on"
+then
+then move T 25.7,9.1
+then set M[3] "0"
+paint M[3] grey
+set l1 "lamp 2 goes out: 2 - 1 = 1, so lamp 1 goes on"
+then
+then set M[4] "1"
+paint M[4] gold
+set tm "n-1 = 21"
+hide T
+set l2 "above the lowest 1, nothing has changed"
+expect 3 M gold
+
+> Keep only the lamps that are on in both rows. One is gone: the lowest 1.
+quote Bit survives only if it is 1 in *both* operands
+quote Step 1: n & (n-1) = 0b10110 & 0b10101 = 0b10100  (cleared rightmost set bit)
+then show A+ta
+then show f0
+then move f0 12.5,12.7
+then move f0 12.5,19.7
+then set A[0] "1"
+paint A[0] gold
+hide f0
+then show f2
+then move f2 21.3,12.7
+then move f2 21.3,19.7
+then set A[2] "1"
+paint A[2] gold
+hide f2
+then set ta "in both: 20"
+move T 34.3,9.1
+then set l2 "rounds: 1, lamps switched off: 1"
+expect 2 A gold
+
+> The result is the next number. Take 1 away, keep both: the next lamp goes out.
+quote Step 2: n & (n-1) = 0b10100 & 0b10011 = 0b10000
+set l1 ""
+move f0 12.5,5.5
+move f2 21.3,5.5
+hide M+tm+ta
+then hide N
+move M 21.3,5.5
+move A 21.3,5.5
+set tn "n = 20"
+then
+set N[3] "0"
+paint N[3] grey
+then show N
+then hide A
+set M[4] "0"
+paint M[4] grey
+set tm ""
+then show M
+then move M 21.3,12.7
+move A 21.3,19.7
+set ta "in both"
+set A[0] "0"
+paint A[0] grey
+set A[2] "0"
+paint A[2] grey
+then show T
+show tm
+then move T 30.1,9.1
+then move T 25.7,9.1
+then move T 21.3,9.1
+then set M[2] "0"
+paint M[2] grey
+then
+then set M[3] "1"
+paint M[3] gold
+set M[4] "1"
+paint M[4] gold
+set tm "n-1 = 19"
+hide T
+then show A+ta
+then show f0
+then move f0 12.5,12.7
+then move f0 12.5,19.7
+then set A[0] "1"
+paint A[0] gold
+hide f0
+then set ta "in both: 16"
+move T 34.3,9.1
+then set l2 "rounds: 2, lamps switched off: 2"
+expect 1 A gold
+
+> And once more: all lamps are off. 3 rounds for 3 lamps, not one for each place.
+quote Step 3: n & (n-1) = 0b10000 & 0b01111 = 0b00000
+quote Count = 3 iterations = 3 set bits
+move f0 12.5,5.5
+move f2 21.3,5.5
+hide M+tm+ta
+then hide N
+move M 21.3,5.5
+move A 21.3,5.5
+set tn "n = 16"
+then
+set N[2] "0"
+paint N[2] grey
+then show N
+then hide A
+set M[3] "0"
+paint M[3] grey
+set M[4] "0"
+paint M[4] grey
+set tm ""
+then show M
+then move M 21.3,12.7
+move A 21.3,19.7
+set ta "in both"
+set A[0] "0"
+paint A[0] grey
+then show T
+show tm
+then move T 30.1,9.1
+then move T 25.7,9.1
+then move T 21.3,9.1
+then move T 16.9,9.1
+then move T 12.5,9.1
+then set M[0] "0"
+paint M[0] grey
+then
+then set M[1] "1"
+paint M[1] gold
+set M[2] "1"
+paint M[2] gold
+set M[3] "1"
+paint M[3] gold
+set M[4] "1"
+paint M[4] gold
+set tm "n-1 = 15"
+hide T
+then show A+ta
+then set ta "in both: 0"
+move T 34.3,9.1
+then set l1 "no lamp is on in both rows"
+set l2 "22: 0 after 3 rounds, so 3 lamps are on"
+expect 0 A gold
+
+> Now 8. It has only one lamp, so it is 0 after one round: a power of two.
+quote so 8 has exactly one set bit
+set l1 ""
+move f0 12.5,5.5
+move f2 21.3,5.5
+hide M+tm+ta+A
+set tn ""
+then move M 21.3,5.5
+set N[0] "0"
+paint N[0] grey
+set N[1] "1"
+paint N[1] gold
+set tn "n = 8"
+set ta "in both"
+set M[2] "0"
+paint M[2] grey
+set M[3] "0"
+paint M[3] grey
+set M[4] "0"
+paint M[4] grey
+set tm ""
+then show M
+then move M 21.3,12.7
+then show T
+show tm
+then move T 30.1,9.1
+then move T 25.7,9.1
+then move T 21.3,9.1
+then move T 16.9,9.1
+then set M[1] "0"
+paint M[1] grey
+then
+then set M[2] "1"
+paint M[2] gold
+set M[3] "1"
+paint M[3] gold
+set M[4] "1"
+paint M[4] gold
+set tm "n-1 = 7"
+hide T
+then show A+ta
+then set ta "in both: 0"
+move T 34.3,9.1
+then set l1 "22: 0 after 3 rounds, so 3 lamps are on"
+set l2 "8: 0 after 1 round, so it is a power of two"
+expect 0 A gold

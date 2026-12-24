@@ -1,0 +1,149 @@
+# The memory is full. Which page goes out, when no list of the last use is kept?
+writer cs_fundamentals-10
+page cs_fundamentals/memory_management_and_virtual_memory/memory_management_and_virtual_memory.md
+stage 36 34.4 10
+example 0 1 8 the use-bits and the eight frames of the page. X, Y, Z and W are new pages
+R ring 18.5,13 grey r=98
+J ring 18.5,13 grey hidden r=60
+c0 cells R:0 blue "_" side=46 tall=24
+set c0[0] "A: 1"
+c1 cells R:45 blue "_" side=46 tall=24
+set c1[0] "B: 1"
+c2 cells R:90 grey "_" side=46 tall=24
+set c2[0] "C: 0"
+c3 cells R:135 blue "_" side=46 tall=24
+set c3[0] "D: 1"
+c4 cells R:180 grey "_" side=46 tall=24
+set c4[0] "E: 0"
+c5 cells R:225 blue "_" side=46 tall=24
+set c5[0] "F: 1"
+c6 cells R:270 blue "_" side=46 tall=24
+set c6[0] "G: 1"
+c7 cells R:315 grey "_" side=46 tall=24
+set c7[0] "H: 0"
+set c0[0] "A: 0"
+paint c0[0] grey
+H dot J:90 gold
+m text 18.5,15.6 "program"
+V value 18.5,12 green hidden "X"
+r dot 18.5,13 blue hidden
+d dot 18.5,13 red hidden
+O cells 20.4,26.4 grey "_ _ _ _" side=40 tall=22
+ot text 9.6,26.4 right "out:"
+l1 text 18.5,29.2 "blue, 1: used since the hand came by, grey, 0: not used"
+l2 text 18.5,31 "gold: the hand, it goes round the frames"
+l3 text 18.5,32.9 ""
+
+> The memory is full: 8 pages. A page gets a 1 when the program uses it.
+quote (1 = recently used, 0 = not recently used)
+quote 8 frames; use-bit per frame
+expect 8 c0+c1+c2+c3+c4+c5+c6+c7
+move r c0[0]
+then show r from m
+then hide r
+set c0[0] "A: 1"
+paint c0[0] blue
+
+> Page X needs a place. C has a 0, so C goes out and X comes in.
+quote if a frame's use-bit is 0, evict it
+quote Clock hand points at C (use-bit=0).
+move V 18.5,12
+set V "X"
+then show V
+then move d O[0]
+then show d from c2[0]
+set c2[0] ""
+then hide d
+set O[0] "C"
+then move V c2[0]
+then hide V
+set c2[0] "X: 1"
+paint c2[0] blue
+then move H J:135
+expect 1 O "C"
+
+> Page Y: D has a 1. D loses the 1 and stays. E has a 0, so E goes out.
+quote if the use-bit is 1, clear it (second chance) and advance
+move V 18.5,12
+set V "Y"
+then show V
+then set c3[0] "D: 0"
+paint c3[0] grey
+then move H J:180
+then move d O[1]
+then show d from c4[0]
+set c4[0] ""
+then hide d
+set O[1] "E"
+then move V c4[0]
+then hide V
+set c4[0] "Y: 1"
+paint c4[0] blue
+then move H J:225
+expect 1 O "E"
+
+> The program reads D again. So D gets its 1 back.
+quote When a page is accessed, its use-bit is set.
+move r c3[0]
+then show r from m
+then hide r
+set c3[0] "D: 1"
+paint c3[0] blue
+expect 1 c3 blue "D: 1"
+
+> Page Z: F and G lose their 1 and stay. H has a 0, so H goes out.
+quote if the use-bit is 1, clear it (second chance) and advance
+move V 18.5,12
+set V "Z"
+then show V
+then set c5[0] "F: 0"
+paint c5[0] grey
+then move H J:270
+then set c6[0] "G: 0"
+paint c6[0] grey
+then move H J:315
+then move d O[2]
+then show d from c7[0]
+set c7[0] ""
+then hide d
+set O[2] "H"
+then move V c7[0]
+then hide V
+set c7[0] "Z: 1"
+paint c7[0] blue
+then move H J:0
+expect 1 O "H"
+
+> Page W: the hand goes round. Nobody read F again, so its 0 is still there: out.
+quote pages not accessed in a full revolution are evicted
+move V 18.5,12
+set V "W"
+then show V
+then set c0[0] "A: 0"
+paint c0[0] grey
+then move H J:45
+then set c1[0] "B: 0"
+paint c1[0] grey
+then move H J:90
+then set c2[0] "X: 0"
+paint c2[0] grey
+then move H J:135
+then set c3[0] "D: 0"
+paint c3[0] grey
+then move H J:180
+then set c4[0] "Y: 0"
+paint c4[0] grey
+then move H J:225
+then move d O[3]
+then show d from c5[0]
+set c5[0] ""
+then hide d
+set O[3] "F"
+then move V c5[0]
+then hide V
+set c5[0] "W: 1"
+paint c5[0] blue
+then move H J:270
+set l3 "D was read again and stays, F was not and is gone"
+expect 1 O "F"
+expect 1 c3 grey "D: 0"

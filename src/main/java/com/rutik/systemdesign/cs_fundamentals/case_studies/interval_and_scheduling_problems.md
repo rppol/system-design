@@ -153,7 +153,9 @@ Generate all permutations of task orderings (O(n!)) and test each for cooldown v
 
 ### Merge Intervals — Sort + Linear Scan
 
-**Key insight**: once intervals are sorted by start time, an interval can only overlap with the immediately preceding merged interval — no earlier interval can reach it because its start is already behind.
+**Key insight**: once intervals are sorted by start time, an interval can only overlap with the immediately preceding merged interval — each earlier merged interval ends before the last one starts, so it cannot reach the new one.
+
+<!-- clip block-grows-until-a-gap -->
 
 Algorithm:
 1. Sort by start time: O(n log n).
@@ -171,11 +173,13 @@ Time: O(n log n). Space: O(n) output.
 
 Algorithm:
 1. Sort meetings by start time.
-2. Maintain a min-heap of end times (one entry per active room).
+2. Maintain a min-heap of end times: one entry for each room opened so far, holding the end of its last meeting.
 3. For each meeting `m`:
    - If heap is non-empty and `heap[0] <= m.start`: pop (room is freed) and push `m.end`.
    - Otherwise: push `m.end` (new room needed).
 4. Answer is heap size at the end.
+
+<!-- clip first-room-to-free-takes-the-next -->
 
 ```mermaid
 flowchart LR
@@ -362,7 +366,7 @@ def min_meeting_rooms(intervals: List[List[int]]) -> int:
     Minimum number of conference rooms needed.
 
     Uses a min-heap keyed on end times.  The heap size at any point equals
-    the number of rooms in use.
+    the number of rooms opened so far.
 
     Args:
         intervals: List of [start, end] meeting times.
@@ -379,7 +383,7 @@ def min_meeting_rooms(intervals: List[List[int]]) -> int:
     # Sort by start time
     intervals_sorted = sorted(intervals, key=lambda x: x[0])
 
-    # Min-heap of end times — each element = end time of a room currently in use
+    # Min-heap: for each room opened so far, the end time of its last meeting
     heap: List[int] = []
 
     for start, end in intervals_sorted:
@@ -650,12 +654,12 @@ Input: `[[0,30],[5,10],[15,20]]` sorted by start = same order.
 Meetings on timeline (1 column = 1 minute, so gaps are to scale):
           0    5    10   15   20   25   30
           |    |    |    |    |    |    |
-Room A    [=============================]       [0,30]
-Room B         [====]                           [5,10]
-Room C                   [====]                 [15,20]
+Meeting 1 [=============================]       [0,30]
+Meeting 2      [====]                           [5,10]
+Meeting 3                [====]                 [15,20]
 
-Room B frees at 10 and Room C only needs a room at 15 — a real 5-minute
-gap, which is why C reuses B's room instead of taking a third one.
+Meeting 2 ends at 10 and meeting 3 starts at 15, 5 minutes later, so
+meeting 3 reuses the room of meeting 2 and no third room is needed.
 
 Heap trace (min-heap of end times, showing heap after each meeting):
   Process [0,30]:  heap empty           -> push 30   -> heap=[30]          rooms=1
@@ -741,11 +745,11 @@ A managed Kubernetes control plane has to reconcile two sets of time intervals b
 
 ### Database Maintenance Windows — Vacuum / ANALYZE Scheduling
 
-PostgreSQL autovacuum and Oracle's automatic maintenance tasks are scheduled within maintenance windows (e.g., "any time in [2:00–4:00 AM] or [14:00–16:00 PM]"). When multiple databases share a host, DBAs configure per-database windows that may overlap. The operations team merges these to find total maintenance load periods and avoid scheduling heavy backups during overlapping windows. This is merge-intervals applied to maintenance schedules.
+Oracle's automated maintenance tasks run inside maintenance windows. PostgreSQL's autovacuum has no window: it starts when a table passes its threshold, so teams that want a fixed time run `VACUUM` from a scheduler, for example between 02:00 and 04:00. When multiple databases share a host, DBAs configure per-database windows that may overlap. The operations team merges these to find total maintenance load periods and avoid scheduling heavy backups during overlapping windows. This is merge-intervals applied to maintenance schedules.
 
 ### CI/CD Pipeline — Job Scheduling with Dependencies
 
-GitHub Actions and Jenkins pipelines define jobs with `needs` dependencies. The scheduler tracks which jobs are running (intervals of execution time on agents). To maximize parallelism, it finds the maximum concurrent job count (meeting rooms II) to determine minimum agent pool size. Cooldown-aware retries (task scheduler concept) appear in GitHub Actions' `wait-timer` on environments, where deployments must cool down between re-runs to prevent cascading failures.
+GitHub Actions and GitLab CI pipelines define jobs with `needs` dependencies. The scheduler tracks which jobs are running (intervals of execution time on agents). To maximize parallelism, it finds the maximum concurrent job count (meeting rooms II) to determine minimum agent pool size. The wait timer of a GitHub Actions environment is not a cooldown in this sense: it delays each job by a fixed 1 to 43,200 minutes after the job is triggered, and does not look at when the last deployment ran.
 
 ### CPU Task Scheduling — Linux `SCHED_NORMAL`
 
@@ -867,9 +871,9 @@ Writing `heapq.heappush(heap, end)` unconditionally every iteration allocates a 
 
 ### Mistake 4 — Calendar merge: O(n^2) pairwise at scale
 
-A production incident at a mid-size SaaS company (2019, ~200K users): their "find a time" feature used an O(n^2) pairwise overlap check to compute available windows across attendees' calendars. With n=10,000 events per user and 10 attendees per meeting invitation, the computation was 10^9 operations per request. At 100 requests/second peak, this saturated 4 CPU cores continuously. The fix — switch to sorted merge for each user's calendar (O(n log n)) then merge across users (O(k * log n) with k attendees) — reduced this to 10,000 × 13 × 10 = 1,300,000 operations per request (a factor of 769 reduction), bringing latency from ~8 seconds to under 11 milliseconds.
+A "find a time" feature that compares every pair of events in each attendee's calendar does not survive large calendars. With n = 10,000 events per user and 10 attendees, one request costs 10 × 10^8 = 10^9 comparisons. Python runs about 10^7 of them a second, so one request takes about 100 seconds. The fix is to sort and merge each calendar (O(n log n)): 10,000 × 13 × 10 = 1,300,000 operations, about 0.13 seconds, which is 769 times less. The merged lists of the k attendees then go through a k-way merge, O(N log k) for N busy intervals in total.
 
-Quantified: O(n^2) on 10,000 events = 10^8 comparisons. At 10^7 operations/sec in Python = 10 seconds.
+For one calendar: O(n^2) on 10,000 events = 10^8 comparisons. At 10^7 operations/sec in Python = 10 seconds.
 O(n log n) on 10,000 events = 10,000 × 13 ≈ 130,000 operations = 0.013 seconds.
 Speedup: approximately 770x.
 
@@ -910,7 +914,7 @@ Calling `intervals.sort(...)` mutates the caller's list. In production code (and
 Merge intervals combines all overlapping intervals into one — you want to process intervals left to right on the time axis, extending the current merged span. Sorting by start ensures you always encounter the interval that starts earliest next, so the check `curr.start <= last.end` is correct. Activity selection maximizes the number of non-overlapping intervals you can keep — the greedy choice is to keep the interval that ends earliest, leaving the most room for future intervals. Sorting by end enables this greedy selection. The two sorts serve opposite goals: one enables extension, the other enables early release.
 
 **Q: What is the heap invariant in meeting rooms II, and why does a min-heap on end times suffice?**
-The heap invariant is: every element is the end time of a currently occupied room. The minimum element is the room that will become free soonest. When a new meeting arrives, we only need to check whether the soonest-freeing room is free by the new meeting's start time. We do not need to check all rooms — any room with end time > new meeting's start is still busy, and they will remain busier than the minimum. If the minimum is still busy, all rooms are busy (new room needed). If the minimum is free, reuse it (and now its new end time may or may not be the new minimum — heappush handles that). This is an O(log n) decision per meeting because it exploits the heap's total order on end times.
+Every element belongs to one room opened so far and is the end time of its last meeting. The minimum element is the room that becomes free first. When a new meeting arrives, we only need to check whether the soonest-freeing room is free by the new meeting's start time. We do not need to check all rooms — any room with end time > new meeting's start is still busy, and they will remain busier than the minimum. If the minimum is still busy, all rooms are busy (new room needed). If the minimum is free, reuse it (and now its new end time may or may not be the new minimum — heappush handles that). This is an O(log n) decision per meeting because it exploits the heap's total order on end times.
 
 **Q: Is there an analogy between meeting rooms II and Dijkstra's algorithm?**
 Both use a min-heap to greedily process the "cheapest" or "earliest available" element next. In Dijkstra, the heap holds (distance, node) pairs and we always extend from the nearest unvisited node. In meeting rooms, the heap holds end times and we always check the earliest-freeing room. Both algorithms rely on the same property: once an element is popped from the heap, processing it greedily is globally optimal (no future information can make a different choice better at that moment). The formal similarity is that both operate on a sorted frontier where the minimum-cost item is processed first.

@@ -1,0 +1,166 @@
+# Many open connections: how does a server find the few with data?
+writer cs_fundamentals-05
+page cs_fundamentals/processes_threads_and_context_switching/async_io_and_event_loops.md
+stage 3.6 4.6 100
+example 0..40 a small server with 40 connections, three with data in the first round and one in the second
+math 2 * 40 = 80
+math 40 + 10 = 50
+math 50 + 10 = 60
+math 60 + 10 = 70
+math 3 + 1 = 4
+math 2 * 10000 = 20000
+KB cells 2.3,2.36 grey "_" side=350 tall=240
+P gear 0.94,0.8 blue h=32 beside "program"
+N globe 2.66,0.8 grey h=28 beside "network"
+kt text 0.96,3.34 "kernel"
+G cells 2.66,2 grey "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=22 tall=22 "40 connections"
+SH cells 2,2.98 grey hidden below "_ _ _" side=46 tall=30 "ready list"
+L value 0.96,2 purple hidden "list: 40"
+W dot 1.32,1.61 gold hidden
+A value 0.96,2 green hidden "3 ready"
+A2 value 0.96,2 green hidden "1 ready"
+d7 dot 3.05,1.61 green hidden
+d18 dot 3.31,1.87 green hidden
+d33 dot 2.01,2.39 green hidden
+d25 dot 2.53,2.13 green hidden
+q7 cells 3.05,1.61 green hidden "7" side=22 tall=22
+q18 cells 3.31,1.87 green hidden "18" side=22 tall=22
+q33 cells 2.01,2.39 green hidden "33" side=22 tall=22
+q25 cells 2.53,2.13 green hidden "25" side=22 tall=22
+n text 0.68,3.76 left "looked at: 0"
+r1 text 0.68,4.02 left ""
+r2 text 0.68,4.22 left ""
+r3 text 0.68,4.42 left ""
+lg text 0.68,4.7 left "green: has data, gold: looked at, purple: the list"
+
+> 40 connections are open. Three of them get data. Which ones?
+quote At 10,000 connections you re-transmit and re-scan a 10,000-entry array
+show d7+d18+d33 from N
+then hide d7+d18+d33
+paint G[6] green
+set G[6] "7"
+paint G[17] green
+set G[17] "18"
+paint G[32] green
+set G[32] "33"
+expect 3 G green
+
+> select: the program hands over the whole list, and the kernel looks at all 40.
+quote `select()` passes the full fd set to the kernel on every call and the kernel walks all of it
+show L from P
+then show W
+then move W 3.83,1.61
+then paint G[0..5]+G[7..9] gold
+set n "looked at: 10"
+then move W 1.32,1.87
+then move W 3.83,1.87
+then paint G[10..16]+G[18..19] gold
+set n "looked at: 20"
+then move W 1.32,2.13
+then move W 3.83,2.13
+then paint G[20..29] gold
+set n "looked at: 30"
+then move W 1.32,2.39
+then move W 3.83,2.39
+then paint G[30..31]+G[33..39] gold
+set n "looked at: 40"
+hide W
+expect 37 G gold
+
+> The answer: three are ready. The kernel had to look at 40 to find them.
+quote the kernel walks the *entire* set to find the ready ones
+hide L
+show A
+then move A P
+then hide A
+expect 3 G green
+
+> Next round, one has data. The same list goes over, and the same walk runs.
+quote which is what makes them unusable much past a few thousand connections
+move W 1.32,1.61
+paint G[0..39] grey
+set G[6]+G[17]+G[32] ""
+then show d25 from N
+then hide d25
+paint G[24] green
+set G[24] "25"
+then show L from P
+then show W
+then move W 3.83,1.61
+then paint G[0..9] gold
+set n "looked at: 50"
+then move W 1.32,1.87
+then move W 3.83,1.87
+then paint G[10..19] gold
+set n "looked at: 60"
+then move W 1.32,2.13
+then move W 3.83,2.13
+then paint G[20..23]+G[25..29] gold
+set n "looked at: 70"
+then move W 1.32,2.39
+then move W 3.83,2.39
+then paint G[30..39] gold
+set n "looked at: 80"
+hide W
+hide L
+show A2
+then move A2 P
+then hide A2
+set r1 "select, 2 rounds: 80 looked at"
+expect 39 G gold
+
+> Start again with epoll. The kernel gets the list once, and keeps it.
+quote keeping the interest set inside the kernel
+paint G[0..39] grey
+set G[24] ""
+set n "given to the program: 0"
+set lg "green: has data, purple: the list"
+then show L from P
+then move L 0.96,2.98
+then move L 3.42,2.98
+then show SH
+
+> Data comes in. A connection that gets data goes on the ready list by itself.
+quote appends to a ready-list only when a watched fd's state actually changes
+show d7+d18+d33 from N
+then hide d7+d18+d33
+paint G[6] green
+set G[6] "7"
+paint G[17] green
+set G[17] "18"
+paint G[32] green
+set G[32] "33"
+then show q7+q18+q33
+then move q7 1.5,2.98
+then move q18 2,2.98
+then move q33 2.5,2.98
+expect 3 q7+q18+q33 green
+
+> The program gets only the ready list: three entries. Nobody walks.
+quote `epoll_wait()` then just drains the ready list
+move q7 0.74,2.56
+move q18 0.99,2.56
+move q33 1.24,2.56
+then move q7 P
+move q18 P
+move q33 P
+then hide q7+q18+q33
+set n "given to the program: 3"
+
+> Next round, one has data. The answer has one entry, however long the list is.
+quote whose size is bounded by how many fds actually became ready, not by how many you're watching
+paint G[6]+G[17]+G[32] grey
+set G[6]+G[17]+G[32] ""
+then show d25 from N
+then hide d25
+paint G[24] green
+set G[24] "25"
+then show q25
+then move q25 1.5,2.98
+then move q25 0.96,2.56
+then move q25 P
+then hide q25
+set n "given to the program: 4"
+set r2 "epoll, 2 rounds: 4 given to the program"
+then set r3 "with 10,000: poll looks at 20,000, epoll gives 4"
+expect 1 G green

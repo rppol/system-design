@@ -1,0 +1,151 @@
+# A program reads one byte. Why can that take five reads of the memory?
+writer cs_fundamentals-10
+page cs_fundamentals/memory_management_and_virtual_memory/memory_management_and_virtual_memory.md
+stage 36 32.8 10
+example 254 233 90 454 3454 256 7 the five numbers in 0x7f3a4b5c6d7e, the offset of 0x7f3a4b5c6100, and a frame number
+example 0 1 2 3 4 5 the names of the tables and the counts of reads
+example 200 300 400 500 four or five reads of 100 ns, one after the other
+H cells 18,2 grey "0x7f3a4b5c6d7e" side=150 tall=24
+A cells 18,6 grey hidden "254 233 90 454 3454" side=60 tall=22
+T1 cells 5.2,14 grey below "_|_|_|_|_" side=50 tall=20 "table 1"
+T2 cells 11.6,14 grey below "_|_|_|_|_" side=50 tall=20 "table 2"
+T3 cells 18,14 grey below "_|_|_|_|_" side=50 tall=20 "table 3"
+T4 cells 24.4,14 grey below "_|_|_|_|_" side=50 tall=20 "table 4"
+P cells 30.8,14 grey below "_|_|_|_|_" side=50 tall=20 "frame 7"
+nt text 0.8,23.7 left ""
+N cells 20.5,23.7 grey hidden "_" side=230 tall=24
+d dot 18,6 orange hidden
+q dot 18,6 blue hidden
+b1 bar 20.5,26.7 blue w=130 0 "first byte" "0 ns"
+b2 bar 20.5,28.8 blue hidden w=130 0 "next byte" "0 ns"
+l1 text 18,31.1 ""
+dim T1+T2+T3+T4+P
+
+> A program wants the byte at this address. The CPU cuts it into five numbers.
+quote it is five numbers glued together: four table indices
+show A from H
+expect 5 A
+
+> The first number picks a row in table 1. That row says where table 2 is.
+quote four table indices that say which shelf to look on at each of four levels
+quote 4 levels x ~100 ns, one DRAM read per level
+show T1
+move d T1[2]
+then show d from A[0]
+then hide d
+set T1[2] "254"
+paint T1[2] orange
+fill b1 1/5
+set b1 "100 ns"
+set l1 "orange: the row that the number picks"
+then move q T2[2]
+then show q from T1[2]
+then hide q
+show T2
+expect 1 T1 orange "254"
+
+> The same in tables 2 and 3. The row in table 4 says: frame 7 of the memory.
+quote PTE | One 8-byte row: a physical frame number plus flag bits
+then
+move d T2[2]
+then show d from A[1]
+then hide d
+set T2[2] "233"
+paint T2[2] orange
+fill b1 2/5
+set b1 "200 ns"
+then move q T3[2]
+then show q from T2[2]
+then hide q
+show T3
+then
+move d T3[0]
+then show d from A[2]
+then hide d
+set T3[0] "90"
+paint T3[0] orange
+fill b1 3/5
+set b1 "300 ns"
+then move q T4[2]
+then show q from T3[0]
+then hide q
+show T4
+then
+move d T4[4]
+then show d from A[3]
+then hide d
+set T4[4] "454"
+paint T4[4] orange
+fill b1 4/5
+set b1 "400 ns"
+then move q P[2]
+then show q from T4[4]
+then hide q
+show P
+expect 4 T1+T2+T3+T4 orange
+
+> Four reads, no data yet. The last number finds the byte in frame 7: read five.
+quote one offset that says how far into the final 4 KB page to land
+quote does one memory access per load or five
+move d P[4]
+then show d from A[4]
+then hide d
+set P[4] "3454"
+paint P[4] green
+fill b1 5/5
+set b1 "500 ns"
+set l1 "orange: the row that the number picks, green: the byte"
+expect 1 P green "3454"
+
+> The TLB, a small store in the CPU, keeps the answer: these numbers are frame 7.
+quote A tiny cache of virtual-page -> physical-frame answers
+set nt "TLB"
+show N
+move d N[0]
+move q N[0]
+then show d from A[1]
+show q from P[2]
+then hide d+q
+set N[0] "254, 233, 90, 454: frame 7"
+paint N[0] blue
+expect 1 N blue
+
+> Next, another byte of the same page. Only the last number is new.
+quote one offset that says how far into the final 4 KB page to land
+hide A
+set l1 ""
+paint T1[2] grey
+paint T2[2] grey
+paint T3[0] grey
+paint T4[4] grey
+paint P[4] grey
+set P[4] ""
+set T1[2] ""
+set T2[2] ""
+set T3[0] ""
+set T4[4] ""
+dim T1+T2+T3+T4+P
+then set H[0] "0x7f3a4b5c6100"
+set A[4] "256"
+then show A from H
+then show b2
+expect 1 A grey "256"
+
+> The four numbers are in the TLB, so no table is read. One read gets the byte.
+quote the CPU caches translations; the TLB hit rate decides whether your program does one memory access per load or five
+move d N[0]
+move q P[2]
+then show d from A[1]
+then hide d
+then show q from N[0]
+then hide q
+show P
+then move d P[0]
+then show d from A[4]
+then hide d
+set P[0] "256"
+paint P[0] green
+fill b2 1/5
+set b2 "100 ns"
+set l1 "green: the byte. Found in the TLB: 1 read, not 5"
+expect 1 P green "256"

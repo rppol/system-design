@@ -1,0 +1,114 @@
+# Two cores each write a 1 and then look. Why do both of them see a 0?
+writer cs_fundamentals-06
+page cs_fundamentals/memory_models_and_concurrency_theory/memory_models_and_concurrency_theory.md
+stage 36 30.8 10
+example 1 2 the numbers of the two cores and of their trays
+A cpu 7,5.2 blue h=34 beside
+B cpu 30,5.2 orange h=34 beside
+n1 text 7,2 "core 1"
+n2 text 30,2 "core 2"
+S cells 5.2,12.6 grey "_" side=76 tall=40
+T cells 31.8,12.6 grey "_" side=76 tall=40
+X cells 13.2,23.4 grey "0" side=60 tall=36 below "x in memory"
+Y cells 23.8,23.4 grey "0" side=60 tall=36 below "y in memory"
+k1 text 1.4,15.9 left "tray 1"
+k2 text 35.6,15.9 right "tray 2"
+x value 7,8.8 blue hidden "x = 1"
+y value 30,8.8 orange hidden "y = 1"
+f cells 11.6,9.6 gold hidden "_" side=34 tall=7
+g cells 25.4,9.6 gold hidden "_" side=34 tall=7
+ft text 18.5,9.6 hidden "fence"
+p dot 9.1,6 blue hidden "y?"
+q dot 27.9,6 orange hidden "x?"
+r text 13.6,4.4 "reads y: "
+s text 23.4,4.4 "reads x: "
+t1 text 18.5,28.4 "each core writes one number and reads the other"
+t2 text 18.5,30.2 ""
+
+> Core 1 writes x = 1. For now the new value waits in its tray, the store buffer.
+quote each core buffers its own store before it drains to memory
+quote x=1  -> sits in core 1's store buffer, not yet visible
+show x from A
+then move x 6.6,12.6
+expect 1 x blue
+
+> Core 2 writes y = 1. That waits in its own tray. The memory still has 0 and 0.
+quote y=1  -> sits in core 2's store buffer, not yet visible
+show y from B
+then move y 30.4,12.6
+expect 2 X+Y "0"
+
+> Core 1 does not wait for its tray. It reads y from the memory: still 0.
+quote r1 = y   reads shared memory directly -> still 0 (y not drained)
+send A Y "y?"
+then send Y A "0"
+then set r "reads y: 0"
+
+> Core 2 reads x from the memory. The 1 is still in tray 1, so it gets 0 too.
+quote r2 = x   reads shared memory directly -> still 0 (x not drained)
+send B X "x?"
+then send X B "0"
+then set s "reads x: 0"
+
+> Now both trays empty into the memory. Too late: both cores have seen a 0.
+quote result: r1 == 0 AND r2 == 0
+quote legal on real x86-64, unreachable under SC
+move x X[0]
+then set X[0] "1"
+paint X[0] blue
+hide x
+then move y Y[0]
+then set Y[0] "1"
+paint Y[0] orange
+hide y
+then paint A+B red
+set t1 "no fence: both can see 0"
+expect 2 A+B red
+
+> Start again with a fence. It holds a read back until the tray is empty.
+quote needs an explicit fence
+paint A blue
+paint B orange
+paint X[0]+Y[0] grey
+set X[0] "0"
+set Y[0] "0"
+set r "reads y: "
+set s "reads x: "
+move x 7,8.8
+move y 30,8.8
+then show f+g+ft
+then show x+y
+then move x 6.6,12.6
+move y 30.4,12.6
+then show p+q
+then move p 10.4,8
+move q 26.6,8
+expect 2 f+g gold
+
+> Tray 1 empties first, so core 1 may read. It sees 0: y = 1 is still in tray 2.
+quote A racy `x=1`/`r1=y` pair needs an explicit fence
+move x X[0]
+then set X[0] "1"
+paint X[0] blue
+hide x
+then hide f
+then move p Y[0]
+then hide p
+then send Y A "0"
+then set r "reads y: 0"
+expect 1 X blue "1"
+
+> Then tray 2 empties and core 2 reads x: it sees the 1. Both 0 cannot happen now.
+quote appears in ZERO of the 6 rows
+move y Y[0]
+then set Y[0] "1"
+paint Y[0] orange
+hide y
+then hide g+ft
+then move q X[0]
+then hide q
+then send X B "1"
+then set s "reads x: 1"
+then paint A+B green
+set t2 "with fences: at least one of them sees 1"
+expect 2 A+B green

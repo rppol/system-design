@@ -1,0 +1,189 @@
+# Counting sort: how do you sort numbers and never compare two of them?
+writer cs_fundamentals-03
+page cs_fundamentals/sorting_and_searching/sorting_and_searching.md
+stage 36 28.2 10
+I cells 18.5,3.7 grey "4 2 2 8 3 3 1" side=36 tall=24 "7 numbers"
+C cells 18.5,11.9 grey "0 0 0 0 0 0 0 0 0" side=34 tall=24 below "9 counters, one for each number"
+k0 text 3.3,9.9 "0"
+k1 text 7.1,9.9 "1"
+k2 text 10.9,9.9 "2"
+k3 text 14.7,9.9 "3"
+k4 text 18.5,9.9 "4"
+k5 text 22.3,9.9 "5"
+k6 text 26.1,9.9 "6"
+k7 text 29.9,9.9 "7"
+k8 text 33.7,9.9 "8"
+O cells 18.5,21.7 grey "_ _ _ _ _ _ _" side=36 tall=24 "sorted"
+p0 text 6.5,23.9 "1"
+p1 text 10.5,23.9 "2"
+p2 text 14.5,23.9 "3"
+p3 text 18.5,23.9 "4"
+p4 text 22.5,23.9 "5"
+p5 text 26.5,23.9 "6"
+p6 text 30.5,23.9 "7"
+R cells 3.3,16.6 green hidden "0" side=34 tall=24
+rt text 5.7,16.6 left hidden "the sum so far"
+t0 cells I[0] blue hidden "4" side=36 tall=24
+t1 cells I[1] blue hidden "2" side=36 tall=24
+t2 cells I[2] blue hidden "2" side=36 tall=24
+t3 cells I[3] blue hidden "8" side=36 tall=24
+t4 cells I[4] purple hidden "3" side=36 tall=24
+t5 cells I[5] orange hidden "3" side=36 tall=24
+t6 cells I[6] blue hidden "1" side=36 tall=24
+w text 18.5,27.1 ""
+> 7 numbers from 0 to 8, so there are 9 counters: one for each number.
+quote Input: [4, 2, 2, 8, 3, 3, 1], k=9
+example 5 6 7 the places of a sorted row of seven
+then paint C[0..8] blue
+then
+then paint C[0..8] grey
+expect 9 C grey "0"
+
+> First count. Each number goes to its own counter and adds 1.
+quote count = [0, 1, 2, 2, 1, 0, 0, 0, 1]
+quote It uses the key itself as an array index, so the value tells it the position directly.
+show t0
+then move t0 18.5,7.5
+then set C[4] "1"
+hide t0
+show t1
+then move t1 10.9,7.5
+then set C[2] "1"
+hide t1
+show t2
+then move t2 10.9,7.5
+then set C[2] "2"
+hide t2
+show t3
+then move t3 33.7,7.5
+then set C[8] "1"
+hide t3
+show t4
+then move t4 14.7,7.5
+then set C[3] "1"
+hide t4
+show t5
+then move t5 14.7,7.5
+then set C[3] "2"
+hide t5
+show t6
+then move t6 7.1,7.5
+then set C[1] "1"
+hide t6
+then
+move t0 I[0]
+move t1 I[1]
+move t2 I[2]
+move t3 I[3]
+move t4 I[4]
+move t5 I[5]
+move t6 I[6]
+expect 4 C "0"
+
+> Add up from left to right. Counter 3 says 5: five numbers are 3 or smaller.
+quote count = [0, 1, 3, 5, 6, 6, 6, 6, 7]
+quote count[i] = number of elements <= i
+show R+rt
+then move R 7.1,16.6
+hide rt
+then set R[0] "1"
+paint C[1] green
+then move R 10.9,16.6
+then set R[0] "3"
+set C[2] "3"
+paint C[2] green
+then move R 14.7,16.6
+then set R[0] "5"
+set C[3] "5"
+paint C[3] green
+then move R 18.5,16.6
+then set R[0] "6"
+set C[4] "6"
+paint C[4] green
+then move R 22.3,16.6
+then set R[0] "6"
+set C[5] "6"
+paint C[5] green
+then move R 26.1,16.6
+then set R[0] "6"
+set C[6] "6"
+paint C[6] green
+then move R 29.9,16.6
+then set R[0] "6"
+set C[7] "6"
+paint C[7] green
+then move R 33.7,16.6
+then set R[0] "7"
+set C[8] "7"
+paint C[8] green
+then hide R
+then paint C[0..8] grey
+paint C[3] green
+then paint I[1]+I[2]+I[4]+I[5]+I[6] green
+expect 1 C green "5"
+expect 5 I green
+> Now place, from the right. 1 asks its counter: place 1. The counter drops to 0.
+quote Input[6]=1 -> output[count[1]-1=0]=1, count[1]=0
+paint C[3] grey
+paint I[1]+I[2]+I[4]+I[5]+I[6] grey
+then show t6
+dim I[6]
+then move t6 7.1,7.5
+then paint C[1] green
+then move t6 O[0]
+then set C[1] "0"
+then paint C[1] grey
+expect 1 t6 blue "1"
+> The second 3, orange, asks counter 3: place 5. The counter drops to 4.
+quote Input[5]=3 -> output[count[3]-1=4]=3, count[3]=4
+then show t5
+dim I[5]
+then move t5 14.7,7.5
+then paint C[3] green
+then move t5 O[4]
+then set C[3] "4"
+then paint C[3] grey
+expect 1 C "4"
+> The first 3, purple, gets place 4, left of the orange one. The order stays.
+quote right-to-left preserves stability
+then show t4
+dim I[4]
+then move t4 14.7,7.5
+then paint C[3] green
+then move t4 O[3]
+then set C[3] "3"
+then paint C[3] grey
+expect 1 C[3] "3"
+> The others ask too. All 7 are in order, and no two numbers were compared.
+quote Output: [1, 2, 2, 3, 3, 4, 8]
+quote Counting sort never asks.
+then show t3
+dim I[3]
+then move t3 33.7,7.5
+then paint C[8] green
+then move t3 O[6]
+then set C[8] "6"
+then paint C[8] grey
+then show t2
+dim I[2]
+then move t2 10.9,7.5
+then paint C[2] green
+then move t2 O[2]
+then set C[2] "2"
+then paint C[2] grey
+then show t1
+dim I[1]
+then move t1 10.9,7.5
+then paint C[2] green
+then move t1 O[1]
+then set C[2] "1"
+then paint C[2] grey
+then show t0
+dim I[0]
+then move t0 18.5,7.5
+then paint C[4] green
+then move t0 O[5]
+then set C[4] "5"
+then paint C[4] grey
+then set w "each number told us its own place"
+expect 7 t0+t1+t2+t3+t4+t5+t6

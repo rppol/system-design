@@ -87,6 +87,8 @@ This is the single most useful piece of arithmetic in indexing, because it is wh
     height 5  ->  10,000,000,000 rows
 ```
 
+<!-- clip each-level-reaches-a-hundred-times-more -->
+
 Read the last two blocks together: anywhere between 64 million and 25.6 *billion* rows, the tree
 is 4 levels deep. Going from 64M rows to 25.6B rows -- 400x more data -- costs you exactly one
 extra page read. That is the whole reason indexes scale, and it is why "how big is the table"
@@ -689,8 +691,8 @@ A `status` column with values ('active', 'inactive') — 90% active. Query: `WHE
 **Put simply.** The planner is not "refusing to use your index" — it is comparing two costs and
 picking the smaller: `seq_cost = table_pages x seq_page_cost` against
 `index_cost ~ matched_rows x random_page_cost`. One term is bounded by the table's *pages*, the
-other grows with *rows returned*, and rows always outnumber pages. That asymmetry is the whole
-story of index selectivity, and it produces a hard crossover percentage you can compute.
+other grows with *rows returned*, and rows always outnumber pages. That asymmetry is the core
+of index selectivity. The simple model below charges one page read for each row.
 
 | Symbol | What it is |
 |--------|------------|
@@ -715,10 +717,13 @@ story of index selectivity, and it produces a hard crossover percentage you can 
   crossover = 250,000 / (10,000,000 x 4.0) = 0.00625 = 0.625%
 ```
 
-Below ~0.6% of the table the index wins; above it, the sequential scan wins — and at 90%
-selectivity it is not close, it is 144x. A two-value `status` column can *at best* return 10% of
-this table, which is still 16x worse than just reading the whole thing. The index is not
-underperforming; it is being asked to do something a random-access structure cannot do.
+In this model the index wins below ~0.6% of the table and the sequential scan wins above it.
+PostgreSQL switches later: it counts a page that it reads twice only once, and for middle amounts
+its bitmap scan reads the pages in order (`costsize.c`). For this table with its rows in random
+order and no parallel workers, the switch comes at about 3% with the default `work_mem` of 4 MB,
+because the bitmap does not fit, and at about 40% with 16 MB. With `random_page_cost` 1.1 it comes
+near 50%. Other tables give other numbers, so check with `EXPLAIN`. The 90% case stays a sequential scan: nearly every page holds matching rows, so the index
+saves no page.
 
 **What `random_page_cost` actually moves.** Re-run the crossover with the SSD-tuned value from
 Best Practice 5: `250,000 / (10,000,000 x 1.1) = 0.0227 = 2.27%`. Dropping the constant from 4.0
@@ -808,7 +813,7 @@ The database heap (data file) stores full rows. An index stores only the indexed
 **Q: How does the query planner decide between a sequential scan and an index scan?**
 **Short:** The planner picks a sequential scan over an index scan when index selectivity is low, since sequential I/O beats the random I/O of many heap fetches.
 
-The cost-based optimizer (CBO) estimates: (1) Index scan cost = index traversal cost + heap fetch cost (random_page_cost × estimated rows). (2) Sequential scan cost = seq_page_cost × total pages. If index selectivity is low (the query returns more than a few percent of rows), sequential scan is often cheaper because sequential I/O is faster than random I/O. On a raw HDD a random read costs far more than 4x a sequential one; the default `random_page_cost` of 4.0 is lower because it assumes most random reads hit cache. For SSD, set it to 1.1-1.5. `effective_cache_size` tells the planner how much data fits in OS cache — affects whether "random" I/Os are truly random or cached.
+The cost-based optimizer (CBO) estimates: (1) Index scan cost = index traversal cost + heap fetch cost (random_page_cost × estimated heap pages, each page counted once). (2) Sequential scan cost = seq_page_cost × total pages. If index selectivity is low (the query returns a large share of the rows), sequential scan is often cheaper because sequential I/O is faster than random I/O. On a raw HDD a random read costs far more than 4x a sequential one; the default `random_page_cost` of 4.0 is lower because it assumes most random reads hit cache. For SSD, set it to 1.1-1.5. `effective_cache_size` tells the planner how much data fits in OS cache — affects whether "random" I/Os are truly random or cached.
 
 **Q: What are GIN indexes and when do you choose them over B+tree?**
 **Short:** GIN indexes invert value-to-row mappings for containment queries like JSONB or arrays, while B+tree suits scalar equality and range lookups.

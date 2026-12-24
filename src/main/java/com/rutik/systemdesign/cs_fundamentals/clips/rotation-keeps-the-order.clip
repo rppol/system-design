@@ -1,0 +1,99 @@
+# A tree leans to one side. How can it turn and keep its keys in order?
+writer cs_fundamentals-01
+page cs_fundamentals/trees_and_binary_search_trees/trees_and_binary_search_trees.md
+stage 3.6 32.4 10
+example 0..3 steps down that are counted in the picture
+Z plot 0.51,32.6 w=1 h=1 x=0..1 y=0..1 grey hidden
+L cells 2.3,23.3 grey "5 10 15 20 25 30 40" side=44 tall=22 below "the keys in order, from left to right"
+b30_20 curve Z grey hidden "275.5,271.5 179.5,225.5"
+b30_40 curve Z grey hidden "275.5,271.5 323.5,225.5"
+b20_10 curve Z grey hidden "179.5,225.5 83.5,179.5"
+b20_25 curve Z grey hidden "179.5,225.5 227.5,179.5"
+b10_5 curve Z grey hidden "83.5,179.5 35.5,133.5"
+b10_15 curve Z grey hidden "83.5,179.5 131.5,133.5"
+m30_25 curve Z gold hidden "275.5,271.5 227.5,179.5"
+a20_10 curve Z grey hidden "179.5,271.5 83.5,225.5"
+a20_30 curve Z gold hidden "179.5,271.5 275.5,225.5"
+a10_5 curve Z grey hidden "83.5,225.5 35.5,179.5"
+a10_15 curve Z grey hidden "83.5,225.5 131.5,179.5"
+a30_25 curve Z gold hidden "275.5,225.5 227.5,179.5"
+a30_40 curve Z grey hidden "275.5,225.5 323.5,179.5"
+N5 cells 0.86,23.3 blue hidden "5" side=30 tall=24
+N10 cells 1.34,23.3 blue hidden "10" side=30 tall=24
+N15 cells 1.82,23.3 blue hidden "15" side=30 tall=24
+N20 cells 2.3,23.3 blue hidden "20" side=30 tall=24
+N25 cells 2.78,23.3 blue hidden "25" side=30 tall=24
+N30 cells 3.26,23.3 blue hidden "30" side=30 tall=24
+N40 cells 3.74,23.3 blue hidden "40" side=30 tall=24
+u dot 2.3,7.7 orange hidden
+w dot 3.74,7.7 orange hidden
+s text 0.58,2.1 left ""
+r text 0.58,27.9 left ""
+z text 0.58,29.7 left "one key alone has height 0"
+l text 0.58,31.5 left "red: too uneven, gold: new link, green: even"
+
+> Each key has a fixed place from left to right. Only the levels make the tree.
+quote before: 5, 10, 15, 20, 25, 30, 40
+show N5+N10+N15+N20+N25+N30+N40
+then move N5 0.86,19.3
+move N10 1.34,14.7
+move N15 1.82,19.3
+move N20 2.3,10.1
+move N25 2.78,14.7
+move N30 3.26,5.5
+move N40 3.74,10.1
+then trace b30_20 b30_40 b20_10 b20_25 b10_5 b10_15
+set r "height of the tree: 3"
+expect 7 N5+N10+N15+N20+N25+N30+N40 blue
+
+> Measure 30: left is 2 high, right is 0. A difference of 2 is not allowed.
+quote h(left) - h(right) = 2 - 0 = +2, illegal
+show u+w
+set s "left side of 30: 0, right side: 0"
+then move u 1.1,13.9
+then set s "left side of 30: 1, right side: 0"
+then move u 0.86,16.9
+then set s "left side of 30: 2, right side: 0"
+then paint N30[0] red
+expect 1 N30 red
+
+> 20 must go up, so 30 lets go of it. 25 fits between 20 and 30: 30 takes it.
+quote hand T3 back to z
+quote greater than 20, less than 30
+hide u+w+b30_20
+paint N25[0] gold
+then hide b20_25
+then trace m30_25
+set s "20 < 25 < 30"
+expect 1 N25 gold
+
+> Now 30 goes under 20, as its right child. 20 goes up a level, 30 goes down.
+quote z becomes y's right child
+set s ""
+hide m30_25+b30_40+b20_10+b10_5+b10_15
+move N5 0.86,14.7
+move N10 1.34,10.1
+move N15 1.82,14.7
+move N20 2.3,5.5
+move N25 2.78,14.7
+move N30 3.26,10.1
+move N40 3.74,14.7
+trace a20_10 a20_30 a10_5 a10_15 a30_25 a30_40
+then paint N30[0] blue
+paint N25[0] blue
+set r "height of the tree: 2, before: 3"
+expect 7 N5+N10+N15+N20+N25+N30+N40 blue
+
+> Both sides are 1 high now. The tree is one level lower, the order is the same.
+quote BF(20) = 1 - 1 = 0, legal
+quote before: 3      after: 2
+move u 1.34,7.7
+move w 3.26,7.7
+then show u+w
+set s "left side of 20: 0, right side: 0"
+then move u 0.86,12.3
+move w 3.74,12.3
+then set s "left side of 20: 1, right side: 1"
+paint N20[0] green
+then paint L[0..6] green
+expect 7 L green

@@ -34,6 +34,8 @@ These structures appear constantly in interview problems (reverse a list, detect
 - **Monotonic stack/deque**: a stack (or deque) that maintains a monotonically increasing or decreasing sequence of values. When a new element violates the monotonic property, pop until it doesn't. Enables O(n) solutions for "next greater element" and "sliding window maximum" problems.
 - **Circular buffer (ring buffer)**: a fixed-size array with head and tail pointers that wrap around modulo capacity. O(1) enqueue and dequeue, and no per-element pointer overhead. Used in OS kernel buffers, network I/O, audio pipelines, and Java's `ArrayDeque`. Note that CPython's `collections.deque` is *not* a ring buffer — it is a doubly-linked list of 64-element blocks, which is how it grows without a fixed capacity.
 
+<!-- clip ring-buffer-goes-round -->
+
 ---
 
 ## 4. Types / Strategies
@@ -62,7 +64,7 @@ These structures appear constantly in interview problems (reverse a list, detect
 | `collections.deque` | O(1) | O(1) | Preferred in Python |
 | Two stacks | Amortized O(1) | Amortized O(1) | Common interview pattern |
 | Circular array | O(1) | O(1) | Fixed capacity |
-| Linked list | O(1) | O(1) with tail pointer | Natural FIFO |
+| Linked list | O(1) with tail pointer | O(1) at the head | Natural FIFO |
 
 ### 4.4 Canonical Problem Patterns
 
@@ -112,6 +114,8 @@ flowchart LR
 
 Reversal flips every arrow: the list that read 1→2→3→4→null now reads 4→3→2→1→null, and head becomes the old tail. The three-pointer walk (`prev` / `curr` / `next`) performs this in a single O(n) pass, redirecting one link at a time — never advance a pointer before saving the reference it currently holds.
 
+<!-- clip three-hands-turn-the-arrows -->
+
 ### Monotonic Stack: Next Greater Element
 
 ```mermaid
@@ -137,6 +141,8 @@ flowchart LR
 ```
 
 Each element is pushed and popped at most once — the stack only pops when a smaller top meets a bigger newcomer, so the total work across all five elements is O(n), not O(n²).
+
+<!-- clip a-bigger-value-answers-the-waiting-ones -->
 
 ### Queue with Two Stacks
 
@@ -192,6 +198,8 @@ That framing matters because "amortized O(1)" is not a probabilistic claim or an
 ```
 
 The fourth row looks like a disaster: one dequeue cost 7 operations. But the two dequeues that follow cost 1 each, because the transfer already staged them. Charge each element its own 4 touches up front and the expensive dequeue is fully prepaid — no element is ever transferred twice, because once it is in `out` it never goes back.
+
+<!-- clip two-stacks-make-a-queue -->
 
 **Why the amortized bound and not the worst case is what matters.** Sum the costs and `n` dequeues total at most `4n`, so at n = 1,000,000 the whole run is bounded by 4,000,000 operations — linear, not quadratic. The failure mode of getting this wrong is choosing the naive alternative: rebuilding FIFO order on *every* dequeue instead of only when `out` is empty. That turns each dequeue into its own O(n) transfer, and `n` dequeues become `n(n-1)/2` moves. At n = 100,000 that is 4,999,950,000 element moves rather than 400,000 — a queue that stalls a request thread for minutes instead of microseconds. The single guard `if not out: transfer()` is the entire difference.
 
@@ -294,6 +302,8 @@ stateDiagram-v2
     class ResetSlow base
 ```
 
+<!-- clip fast-meets-slow-then-both-walk -->
+
 Floyd's algorithm is two phases, not one: Phase 1 races fast (2 steps) against slow (1 step) until they meet inside the cycle or fast falls off the end; Phase 2 resets slow to head and walks both pointers one step at a time until they meet again — that second meeting point is mathematically guaranteed to be the cycle's start (see Q3).
 
 ### 6.4 Monotonic Stack — Largest Rectangle in Histogram
@@ -347,11 +357,11 @@ def is_valid(s: str) -> bool:
 
 **Java `ArrayDeque`** — a resizable circular array with head and tail pointers. Both ends support O(1) operations. Preferred over `LinkedList` for stack/queue use because it has no per-node object overhead and better cache locality. Java docs: "This class is likely to be faster than `Stack` when used as a stack, and faster than `LinkedList` when used as a queue."
 
-**Linux kernel run queue** — the kernel's fair scheduling class keeps each CPU's runnable tasks in a red-black tree keyed by virtual runtime, inside that CPU's own `rq` (run queue). The pick rule is EEVDF (Earliest Eligible Virtual Deadline First): a task is *eligible* when its lag is non-negative — it has not yet run ahead of its fair share — and among the eligible tasks the scheduler takes the one with the earliest virtual deadline, so a short, latency-sensitive task is chosen ahead of a long-running one that is equally "fair". The tree is augmented with subtree minimums so that pick is still O(log n) rather than a scan. Effectively a priority queue; the "ready queue" concept is a generalisation of a linked-list queue.
+**Linux kernel run queue** — the kernel's fair scheduling class keeps each CPU's runnable tasks in a red-black tree sorted by virtual deadline, inside that CPU's own `rq` (run queue). The pick rule is EEVDF (Earliest Eligible Virtual Deadline First): a task is *eligible* when its lag is non-negative — it has not yet run ahead of its fair share — and among the eligible tasks the scheduler takes the one with the earliest virtual deadline, so a short, latency-sensitive task is chosen ahead of a long-running one that is equally "fair". Each node also stores the smallest virtual runtime of its subtree, so the scheduler can skip subtrees with no eligible task and the pick is O(log n) rather than a scan. Effectively a priority queue; the "ready queue" concept is a generalisation of a linked-list queue.
 
 **Call stack** — every function call pushes a stack frame; every return pops one. When a recursive function exceeds the stack limit, a `StackOverflowError` (Java) or `RecursionError` (Python) is raised. Converting DFS to iterative with an explicit stack simulates this without using OS stack memory.
 
-**Browser history back/forward** — back navigation is a stack (pop to go back); forward navigation is cleared on new navigation. Implemented literally with two stacks in most browsers.
+**Browser history back/forward** — back navigation is a stack (pop to go back); forward navigation is cleared on new navigation. Two stacks are the usual model. Chromium keeps one list of entries and the index of the current one: back and forward move the index, and a new navigation removes the entries after it.
 
 ---
 
@@ -403,6 +413,8 @@ That framing matters because the "Cache performance" row above is the only row i
 ```
 
 The 16x is not a coincidence — it is exactly the 16 ints a single cache line carries. The array amortizes one fetch across 16 elements; the linked list amortizes it across one. And the array's fetches are *sequential*, so the hardware prefetcher predicts them and issues them early, while a pointer chase cannot be prefetched at all: the CPU does not know the next address until the current fetch returns, so the misses serialize.
+
+<!-- clip next-address-is-inside-the-box -->
 
 **Why this complexity claim misleads in production.** The failure mode is picking a linked list off the O(1)-insert row and shipping a hot loop that only ever *iterates*. The complexity table promised parity on traversal, so the regression never shows up in review — it shows up as a p99 latency cliff once the collection outgrows L2, and profilers blame the loop body rather than the memory layout. The practical rule: linked lists earn their place when you hold a reference and splice in the middle, or when stable node addresses matter. If the dominant access pattern is a scan, use the array even where Big-O says it makes no difference.
 

@@ -1,0 +1,99 @@
+# A queue in a ring of slots: how does it run on without moving an item?
+writer cs_fundamentals-01
+page cs_fundamentals/linked_lists_stacks_and_queues/linked_lists_stacks_and_queues.md
+stage 3.6 31.9 10
+example 0..5 the slots of a small ring with 5 places, and the items in it
+s0 cells 2.3,5.9 grey "_" side=40 tall=34
+n0 text 1.98,5.9 "0"
+s1 cells 3.3,12.4 grey "_" side=40 tall=34
+n1 text 3.3,9.7 "1"
+s2 cells 2.92,22.9 grey "_" side=40 tall=34
+n2 text 2.6,22.9 "2"
+s3 cells 1.68,22.9 grey "_" side=40 tall=34
+n3 text 2,22.9 "3"
+s4 cells 1.3,12.4 grey "_" side=40 tall=34
+n4 text 1.3,9.7 "4"
+h value 2.3,11.3 teal "head"
+t value 2.3,2.4 orange "tail"
+A value 2.3,5.9 blue hidden "A"
+B value 3.3,12.4 blue hidden "B"
+C value 2.92,22.9 blue hidden "C"
+D value 1.68,22.9 blue hidden "D"
+E value 1.3,12.4 blue hidden "E"
+F value 2.3,5.9 blue hidden "F"
+G value 3.8,2.9 blue hidden "G"
+p value 3.75,12.4 gold hidden "tail?"
+c text 0.58,1.9 left "items: 0"
+e1 text 0.58,29.3 left "head and tail on one slot: empty"
+e2 text 0.58,31.2 left ""
+
+> Five fixed slots, all empty. Take at the head, put at the tail.
+quote A fixed array with `head` and `tail` integer indices that wrap around
+quote Empty condition: `head == tail`
+then move t 2.3,5.9
+then move t 2.3,2.4
+expect 5 s0+s1+s2+s3+s4
+
+> Put A, B and C. Each one goes in at the tail, and the tail moves on one slot.
+quote `tail = (tail + 1) % capacity` for enqueue
+show A from t
+then move t 3.75,12.4
+set c "items: 1"
+then show B from t
+then move t 3.04,26.4
+set c "items: 2"
+then show C from t
+then move t 1.56,26.4
+set c "items: 3"
+expect 3 A+B+C
+
+> Take A, then B. Only the head moves on, and C stays in its slot.
+quote `head = (head + 1) % capacity` for dequeue
+move A 2.3,2.4
+then hide A
+move h 2.78,13.7
+set c "items: 2"
+then move B 3.75,12.4
+then hide B
+move h 2.74,19.1
+set c "items: 1"
+expect 1 A+B+C
+
+> Put D and E. After the last slot the tail goes round to slot 0, which is free.
+quote a fixed-size array with head and tail pointers that wrap around modulo capacity
+math (4 + 1) mod 5 = 0
+show D from t
+then move t 0.85,12.4
+set c "items: 2"
+then show E from t
+then move t 2.3,2.4
+set c "items: 3"
+expect 3 C+D+E
+
+> Put F. Then G must wait: one step more, and the tail stands on the head.
+quote Full condition: `(tail + 1) % capacity == head`
+show F from t
+then move t 3.75,12.4
+set c "items: 4"
+then show G
+then show p
+then move p 3.04,26.4
+then paint p red
+paint G gold
+set e2 "tail one slot behind the head: full, with 4 items"
+expect 4 C+D+E+F
+expect 1 G gold
+
+> C is taken, and the head moves on. Now there is room, so G goes in.
+quote All operations are O(1) arithmetic, no allocation
+hide p
+move C 3.04,26.4
+then hide C
+move h 1.86,19.1
+set c "items: 3"
+then paint G blue
+move G 3.75,12.4
+then move G 3.3,12.4
+then move t 3.04,26.4
+set c "items: 4"
+expect 4 D+E+F+G

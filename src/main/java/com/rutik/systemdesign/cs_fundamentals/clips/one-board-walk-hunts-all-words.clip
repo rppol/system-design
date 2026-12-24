@@ -1,0 +1,132 @@
+# How can a search over the letters look for three words at once?
+writer cs_fundamentals-14
+page cs_fundamentals/dsa_patterns/trie_patterns.md
+stage 36 31.6 10
+tb text 8,2.2 "the board"
+o cells 5.4,6.4 blue "o" side=48 tall=48
+a cells 10.6,6.4 blue "a" side=48 tall=48
+e cells 5.4,11.6 blue "e" side=48 tall=48
+t cells 10.6,11.6 blue "t" side=48 tall=48
+R cells 25,2.6 blue "top" side=40 tall=24
+O cells 20.4,8.6 blue "o" side=30 tall=24
+A cells 32,8.6 blue "a" side=30 tall=24
+OA cells 20.4,14.6 blue "a" side=30 tall=24
+AT cells 32,14.6 blue "t" side=30 tall=24
+OAT cells 20.4,20.6 blue "t" side=30 tall=24
+link R O plain
+link R A plain
+link O OA plain
+link A AT plain
+link OA OAT plain
+x1 text 22.8,14.6 left "word: oa"
+x2 text 22.8,20.6 left "word: oat"
+x3 text 34.4,16.8 right "word: at"
+b dot 3.8,4.8 gold hidden
+g dot 25,4.8 gold hidden
+q text 22.8,8.6 left ""
+tw text 1.2,24.6 left "words"
+W cells 13.2,24.6 grey "oa oat at" side=48 tall=26
+wl text 22,24.6 left ""
+l1 text 1.2,28.2 left ""
+l2 text 1.2,30.4 left ""
+
+> A walk goes from a letter to one beside it. Which of the 3 words are there?
+quote `board = [["o","a"],["e","t"]]`, `words = ["oa", "oat", "at"]`
+example 3 the number of words in the list
+expect 3 W grey
+
+> All 3 words are in one tree. Start on the o: the tree has an o, so go there.
+quote dfs(0,0,root): board[0][0]='o', root.children has 'o' -> nxt = o-node
+show b
+show g
+set l1 "gold: the walk, on the board and in the tree"
+then move g 18,8.6
+then paint o[0] orange
+paint O[0] orange
+set l2 "orange: in use by this walk"
+expect 2 o+O orange
+
+> Next the e. The tree has no e below this o, so no word goes on here. Back.
+quote board[1][0]='e', o-node.children has only 'a' -> 'e' not found -> return
+quote a dead end in the trie (no matching child) prunes that branch for *every* word sharing that prefix at once
+move b 3.8,10
+then set q "no e"
+paint e[0] red
+set l2 "orange: in use by this walk, red: no way on"
+then
+then move b 3.8,4.8
+expect 2 o+O orange
+
+> Then the a. The tree has it, and a word ends here: oa is found.
+quote a-node.is_end = True, word="oa" -> result=["oa"]
+set q ""
+paint e[0] blue
+set l2 "orange: in use by this walk"
+move b 9,4.8
+then move g 18,14.6
+then paint a[0] orange
+paint OA[0] orange
+then paint W[0] green
+set wl "green: found"
+expect 1 W green "oa"
+
+> Then the t: oat is found too. It needed only one more step, not a new search.
+quote t-node.is_end = True, word="oat" -> result=["oa","oat"]
+move b 9,10
+then move g 18,20.6
+then paint t[0] orange
+paint OAT[0] orange
+then paint W[1] green
+expect 2 W green
+
+> Now go back, step by step, and free each letter. Other walks need them.
+quote restore board[1][1]='t'
+quote restore board[0][1]='a' restore board[0][0]='o'
+paint t[0] blue
+paint OAT[0] blue
+then move b 9,4.8
+move g 18,14.6
+then paint a[0] blue
+paint OA[0] blue
+then move b 3.8,4.8
+move g 18,8.6
+then paint o[0] blue
+paint O[0] blue
+then move g 25,4.8
+set l2 "blue: free again"
+expect 4 o+a+e+t blue
+
+> Start on the a. The tree goes from the top to a, and then to t: at is found.
+quote DFS walks `a -> t` = "at" via `(0,1) -> (1,1)`, appending `"at"`
+move b 9,4.8
+then move g 29.6,8.6
+then paint a[0] orange
+paint A[0] orange
+set l2 "orange: in use by this walk"
+then move b 9,10
+then move g 29.6,14.6
+then paint t[0] orange
+paint AT[0] orange
+then paint W[2] green
+expect 3 W green
+
+> No word starts with e or t, so these walks end at once. All 3 words are found.
+quote From `(1,0)='e'` the root has no `e` child, so that call returns immediately; from `(1,1)='t'` the root has no `t` child either.
+paint t[0]+AT[0] blue
+then move b 9,4.8
+move g 29.6,8.6
+then paint a[0]+A[0] blue
+set l2 "blue: free again"
+then move g 25,4.8
+then move b 3.8,10
+then paint e[0] red
+set l2 "red: no word starts with it"
+then
+then move b 9,10
+then paint t[0] red
+then
+then hide b+g
+set l1 "each walk looks for all words of the tree at once"
+set l2 "red: no word starts with it, so that walk ends"
+expect 3 W green
+expect 2 e+t red

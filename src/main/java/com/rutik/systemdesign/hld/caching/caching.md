@@ -170,6 +170,8 @@ The cache sits in front of the database. On a miss, the cache itself fetches fro
 
 **LRU Implementation:** Doubly-linked list + HashMap. O(1) get and put. The list tracks access order; the map provides O(1) lookup. On access, move node to head. On eviction, remove tail.
 
+<!-- clip use-moves-to-the-front -->
+
 **LFU Implementation:** Two HashMaps (key→freq, freq→LinkedHashSet of keys) + min-freq tracker. O(1) for all operations.
 
 ---
@@ -860,7 +862,7 @@ The cap is the load-bearing decision. Without `ZREMRANGEBYRANK` holding each fee
 | `n` | Tweet IDs retained per timeline — capped at `800` by decision 3 |
 | `b` | Bytes per ID — `8` (a 64-bit snowflake ID) |
 | `raw` | Payload per user: `n x b` |
-| `overhead factor` | Redis sorted-set bookkeeping (skiplist nodes, hash entry, pointers) on top of raw |
+| `overhead factor` | Redis sorted-set bookkeeping (ordered index, hash index, pointers) on top of raw |
 | `s` | Realistic bytes per user after overhead: about `12KB` |
 | `U` | Users kept warm — `200,000,000` DAU |
 | `floor` | Theoretical minimum cluster memory: `U x s` |

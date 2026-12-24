@@ -1,0 +1,105 @@
+# The program was told "done". Why is the data gone after a power cut?
+writer cs_fundamentals-08
+page cs_fundamentals/file_systems_and_persistent_storage/file_systems_and_persistent_storage.md
+stage 36 31.4 10
+G cells 27.3,8.2 grey "_" side=156 tall=84 below "disk"
+P gear 3.4,8.4 blue h=36
+pt text 3.4,10.4 "program"
+M cells 14.2,7.4 gold "_" side=62 tall=36 below "memory"
+K cells 23.3,7.4 gold "_" side=62 tall=36 below "its cache"
+F cells 31.3,7.4 green "_" side=62 tall=36 below "flash"
+d1 value 14.2,7.4 purple hidden "data"
+d2 value 23.3,7.4 purple hidden "data"
+d3 value 31.3,7.4 purple hidden "data"
+y value 14.2,2.4 green hidden "done"
+Z value 14.2,14.4 red hidden "no power"
+W bar 14.2,14 gold hidden w=62 "waits"
+R cells 18.5,22.2 grey "_|_|_|_" side=280 tall=22
+s text 18.5,29.8 "gold: empty without power, green: keeps the data"
+
+> write() copies the data into memory and says "done". The disk has nothing.
+quote a buffered write() copies data into page-cache pages, marks them dirty and returns.
+quote nothing is on disk yet
+show d1 from P
+then show y
+then move y 3.4,2.4
+expect 1 d1+d2+d3
+
+> The power fails. Memory forgets all, so the data is gone in spite of "done".
+quote The page cache and the device write cache lose their contents on power failure.
+show Z
+fail P
+then hide d1
+then set R[0] "write(), then no power: lost"
+paint R[0] red
+expect 0 d1+d2+d3
+
+> Again. Some seconds later the system sends it on, to the disk's own cache.
+quote Background flusher threads write dirty pages later
+quote Device write cache
+hide Z+y
+heal P
+then move y 14.2,2.4
+show d1 from P
+then show y
+then move y 3.4,2.4
+show W
+then fill W 1/3
+then fill W 2/3
+then fill W 1
+then hide W
+show d2 from M
+expect 2 d1+d2+d3
+
+> The power fails. That cache is memory too, so the data is gone again.
+quote volatile DRAM
+show Z
+fail P
+then hide d1+d2
+then set R[1] "some seconds later, then no power: lost"
+paint R[1] red
+expect 0 d1+d2+d3
+
+> O_DIRECT goes past the first stop, but only to the second. That is not enough.
+quote O_DIRECT removes the first cache, not the second
+hide Z+y
+heal P
+move d1 3.4,4.4
+then dim M
+show d1
+then move d1 14.2,2.4
+then move d1 23.3,7.4
+then move y 14.2,2.4
+then show y
+then move y 3.4,2.4
+then show Z
+fail P
+then hide d1
+then set R[2] "O_DIRECT, then no power: lost"
+paint R[2] red
+expect 0 d1+d2+d3
+
+> fsync() pushes the data through both, into the flash. Only then it says "done".
+quote only fsync() (or O_DIRECT plus a flush) drives data through both volatile layers to stable media
+hide Z+y
+heal P
+show M
+move d1 14.2,7.4
+then show d1 from P
+then show d2 from M
+then show d3 from K
+then move y 14.2,2.4
+then show y
+then move y 3.4,2.4
+expect 3 d1+d2+d3
+
+> Now the power can fail. Both caches are empty, but the flash still has the data.
+quote Only a successful fsync/fdatasync
+show Z
+fail P
+then hide d1+d2
+then set R[3] "fsync(), then no power: the data is there"
+paint R[3] green
+expect 1 d1+d2+d3
+expect 1 R green
+expect 3 R red

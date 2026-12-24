@@ -1,0 +1,124 @@
+# Backtracking: why must you wipe out your mark when you step back?
+writer cs_fundamentals-03
+page cs_fundamentals/recursion_and_problem_solving_patterns/recursion_and_problem_solving_patterns.md
+stage 36 28.8 10
+example 3 6 a grid of 3 x 3 letters and a word with 6 letters
+W cells 11.5,3.9 grey "C A N A D A" side=28 tall=24 "find this word"
+g00 cells 3.7,9.5 grey "C" side=36 tall=36
+g01 cells 11.5,9.5 grey "A" side=36 tall=36
+g02 cells 19.3,9.5 grey "S" side=36 tall=36
+g10 cells 3.7,17.3 grey "A" side=36 tall=36
+g11 cells 11.5,17.3 grey "D" side=36 tall=36
+g12 cells 19.3,17.3 grey "T" side=36 tall=36
+g20 cells 3.7,25.1 grey "N" side=36 tall=36
+g21 cells 11.5,25.1 grey "A" side=36 tall=36
+g22 cells 19.3,25.1 grey "E" side=36 tall=36
+D dot 5.6,7.6 gold hidden
+l0 text 22.5,8.3 left "gold dot: you"
+l1 text 22.5,10.3 left "orange: your path"
+l2 text 22.5,12.3 left "red: old mark"
+n1 text 22.5,19.1 left ""
+n2 text 22.5,21.1 left ""
+n3 text 22.5,23.7 left ""
+n4 text 22.5,25.7 left ""
+> CANADA is hidden here. Go from letter to neighbor, and use no cell twice.
+quote sequentially adjacent cells (horizontally or vertically adjacent, no reuse)
+quote you mark the cell as visited (exclude from reuse), recurse, then unmark it (undo)
+then show D
+then paint g00[0] orange
+paint W[0] orange
+expect 1 g00 orange
+> Mark each cell you step on. Right is an A, but no N is beside it: a dead end.
+quote pruning: wrong character
+then link g00 g01 orange plain
+move D 13.4,7.6
+then paint g01[0] orange
+paint W[1] orange
+then send g01 g02+g11 grey
+expect 1 g01 orange
+> Step back to C, but forget the mark. Now this A looks as if it is in use.
+quote missing the undo step
+unlink g00 g01
+move D 5.6,7.6
+paint W[1] grey
+then paint g01[0] red
+expect 1 g01 red
+> Down is an A too. Then N, A and D fit. Only the last A is missing.
+quote at each cell, you try all four directions
+then link g00 g10 orange plain
+move D 5.6,15.4
+then paint g10[0] orange
+paint W[1] orange
+then link g10 g20 orange plain
+move D 5.6,23.2
+then paint g20[0] orange
+paint W[2] orange
+then link g20 g21 orange plain
+move D 13.4,23.2
+then paint g21[0] orange
+paint W[3] orange
+then link g21 g11 orange plain
+move D 13.4,15.4
+then paint g11[0] orange
+paint W[4] orange
+expect 5 g00+g10+g20+g21+g11 orange
+> It is right above D, but the old mark blocks it. CANADA is not found.
+quote marks cells but never unmarks them
+send g11 g01 red
+then set n1 "mark stays:"
+set n2 "word not found"
+expect 1 g01 red
+> Start again. Right is the same A, and it is a dead end again.
+quote pruning: wrong character
+unlink g00 g10
+unlink g10 g20
+unlink g20 g21
+unlink g21 g11
+paint g00[0]+g10[0]+g20[0]+g21[0]+g11[0]+g01[0] grey
+paint W[0..4] grey
+hide D
+then move D 5.6,7.6
+then show D
+then paint g00[0] orange
+paint W[0] orange
+then link g00 g01 orange plain
+move D 13.4,7.6
+then paint g01[0] orange
+paint W[1] orange
+then send g01 g02+g11 grey
+expect 2 g00+g01 orange
+> Step back to C. This time wipe out the mark, so the A is free again.
+quote UNDO: restore the cell
+unlink g00 g01
+move D 5.6,7.6
+paint W[1] grey
+then paint g01[0] grey
+expect 1 g01 grey
+expect 1 g00 orange
+> Down and round again. The last A is free now, so all 6 letters fit: found.
+quote you mark the cell as visited (exclude from reuse), recurse, then unmark it (undo)
+then link g00 g10 orange plain
+move D 5.6,15.4
+then paint g10[0] orange
+paint W[1] orange
+then link g10 g20 orange plain
+move D 5.6,23.2
+then paint g20[0] orange
+paint W[2] orange
+then link g20 g21 orange plain
+move D 13.4,23.2
+then paint g21[0] orange
+paint W[3] orange
+then link g21 g11 orange plain
+move D 13.4,15.4
+then paint g11[0] orange
+paint W[4] orange
+then link g11 g01 orange plain
+move D 13.4,7.6
+then paint g01[0] orange
+paint W[5] orange
+then paint W[0..5] green
+set n3 "mark wiped out:"
+set n4 "CANADA found"
+expect 6 g00+g10+g20+g21+g11+g01 orange
+expect 6 W green

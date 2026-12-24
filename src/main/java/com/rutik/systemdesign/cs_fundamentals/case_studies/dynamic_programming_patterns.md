@@ -217,6 +217,8 @@ if a >= c:
 
 This is bottom-up tabulation. We fill the table left to right, and each cell depends only on earlier cells — so no ordering issues arise.
 
+<!-- clip each-amount-looks-back-by-each-coin -->
+
 ---
 
 ### Pattern 2 — Subsequence DP: LCS with ASCII Table
@@ -258,6 +260,8 @@ State: `dp[w]` = maximum value achievable with capacity `w`.
 The key insight is that in 0/1 knapsack, each item can be used at most once. To enforce this, the inner capacity loop must run **right to left** (from `W` down to `w[i]`). This ensures that when we update `dp[w]`, we are reading `dp[w - w[i]]` from the *previous item's* row — the item has not yet been added at any smaller capacity in the current pass.
 
 If you run the inner loop left to right, you read from the *current* pass's already-updated values, which means you may include the same item multiple times. That turns the problem into Unbounded Knapsack.
+
+<!-- clip one-row-filled-the-wrong-way -->
 
 **ASCII table for 0/1 Knapsack (items: [(w=2,v=3), (w=3,v=4), (w=4,v=5)], W=5)**:
 
@@ -535,6 +539,8 @@ def edit_distance(word1: str, word2: str) -> int:
 # edit_distance("abc", "abc") = 0
 ```
 
+<!-- clip three-neighbours-price-one-letter -->
+
 ---
 
 ### 4.10 Unique Paths (Grid DP with O(n) Space)
@@ -581,7 +587,7 @@ Knapsack runs in O(n * W) time. This looks polynomial but is only **pseudo-polyn
 
 ### Space Optimisation Rules
 
-- If `dp[i][j]` depends only on `dp[i-1][j]` and `dp[i][j-1]` (diagonal or row-left), you can use a 1-D rolling array.
+- If `dp[i][j]` depends only on `dp[i-1][j]` and `dp[i][j-1]` (above and left), you can use a 1-D rolling array.
 - If `dp[i][j]` depends on `dp[i-1][j-1]` (diagonal only, like LCS when characters match), you need one extra variable to store the diagonal value before overwriting.
 - If you need to recover the actual solution (not just the optimal value), you must keep the full table for backtracking. Rolling-array space optimisation sacrifices the ability to reconstruct the path.
 
@@ -666,13 +672,13 @@ For most interview problems, tabulation is preferred: it avoids recursion depth 
 
 ## 7. Real-World Usage
 
-### Git Diff — Myers Algorithm (Edit Distance Variant)
+### Git Diff — Myers Algorithm (LCS Distance)
 
-Git's `diff` command computes the minimal edit script between two file versions using the Myers diff algorithm, which finds the shortest edit distance (in terms of inserted and deleted lines) between two sequences. When you run `git diff`, the output is essentially the edit script recovered by backtracking through a variant of the edit distance DP table. The "unified diff" format (`+`/`-` lines) maps directly to the insert/delete operations in the Levenshtein model. Git's implementation operates on lines rather than characters but the underlying recurrence is the same.
+Git's `diff` command uses the Myers diff algorithm by default. It looks for the shortest edit script of inserted and deleted lines that turns one file version into the other. There is no substitution, so this is the LCS distance and not the Levenshtein distance: the minimum is `m + n - 2 * LCS`, and a changed line costs 2 (one delete, one insert), not 1. The "unified diff" format (`+`/`-` lines) shows exactly these two operations. Git works on lines rather than characters, and it uses heuristics that can stop at a slightly longer script. `git diff --minimal` spends extra time to find the smallest one.
 
 ### Spell Checkers and Autocorrect — Levenshtein Distance
 
-Google's search autocorrect, Apple's iOS keyboard, and Microsoft Word's spell checker all use Levenshtein distance (edit distance) at their core. When a user types "recieve", the spell checker computes `edit_distance("recieve", w)` for every word `w` in the dictionary and returns the closest matches. Industrial spell checkers use BK-trees (Burkhard-Keller trees) to prune the dictionary search: they store words at integer-edit-distance nodes and prune branches where `|d(query, node) - d(query, candidate)|` exceeds a threshold. The leaf-level comparison is still Levenshtein DP.
+Spell checkers rank candidate words by an edit distance. GNU Aspell uses a weighted edit distance on the word and on its sound, and Lucene's `FuzzyQuery` finds terms within 2 edits (with a swap of two neighbors as one edit). When a user types "recieve", a simple spell checker computes `edit_distance("recieve", w)` for every word `w` in the dictionary and returns the closest matches. A faster one can use BK-trees (Burkhard-Keller trees) to prune the dictionary search: each edge carries the distance between a node and its child, and a search follows only edges with `|d(query, node) - d(node, child)|` up to the allowed distance. The leaf-level comparison is still Levenshtein DP.
 
 ### BLAST — Bioinformatics Sequence Alignment
 
@@ -688,7 +694,7 @@ E-commerce platforms (Amazon pricing engine, Shopify discount rules, airline far
 
 ### Video Game NPC Pathfinding — Grid DP / Dijkstra
 
-Strategy games like Civilization VI and Starcraft use grid DP for pathfinding cost estimation and influence maps. The "threat map" — a grid where each cell stores the minimum threat exposure cost to reach that cell — is computed with a Dijkstra-like relaxation equivalent to the grid DP recurrence. Frozen pathfinding (precomputed static maps) uses tabulation identical to Unique Paths / Minimum Path Sum. Real-time pathfinding uses A* (heuristic-guided Dijkstra), but the underlying grid-relaxation structure is the same DP pattern.
+Strategy games can use grid relaxation for pathfinding cost estimation and influence maps. The "threat map" — a grid where each cell stores the minimum threat exposure cost to reach that cell — is computed with a Dijkstra-like relaxation equivalent to the grid DP recurrence. Frozen pathfinding (precomputed static maps) uses tabulation identical to Unique Paths / Minimum Path Sum. Real-time pathfinding uses A* (heuristic-guided Dijkstra), but the underlying grid-relaxation structure is the same DP pattern.
 
 ### Trading and Route Optimisation — Knapsack / Path DP
 
@@ -883,7 +889,7 @@ In 0/1 knapsack with a 1-D array, `dp[w] = max(dp[w], dp[w - weight] + value)` m
 Pseudo-polynomial time is time complexity that is polynomial in the *numeric value* of the input but exponential in the *length* of the input's binary representation. Knapsack runs in O(n * W) operations, which looks polynomial. But W is a number, and its binary representation has log(W) bits. So the true complexity is O(n * 2^(log W)), exponential in the bit-length of W. For W = 10^9, O(n * W) = O(n * 10^9) is infeasible. In interviews, knapsack DP is acceptable when W is given as a bounded constant (≤ 10^5 or 10^6), not when W is "up to 10^9."
 
 **Q: How does Edit Distance relate to the Myers diff algorithm used by Git?**
-Edit distance (Levenshtein) allows insert, delete, and substitute. Myers diff restricts operations to insert and delete only (no substitutions — a substitution is modelled as a delete + insert). Myers also works on sequences of lines rather than characters. The key algorithmic difference is that Myers solves the equivalent problem using a frontier-based search on the edit graph that is more cache-friendly and practical for large files, but it computes the same minimum edit distance. The `git diff` output is the optimal edit script (the backtracked path through the DP table) with no substitutions: each changed line appears as `-old` and `+new` rather than a single `~substitution` marker.
+Edit distance (Levenshtein) allows insert, delete, and substitute. Myers diff restricts operations to insert and delete only (no substitutions — a substitution is modelled as a delete + insert). Myers also works on sequences of lines rather than characters. The key algorithmic difference is that Myers solves the equivalent problem using a frontier-based search on the edit graph that is more cache-friendly and practical for large files, and its minimum is another number: the LCS distance `m + n - 2 * LCS`. One changed line costs 2 there (delete and insert), while Levenshtein counts 1. The `git diff` output is an edit script with no substitutions: each changed line appears as `-old` and `+new` rather than a single `~substitution` marker.
 
 **Q: How would you find the actual LCS string, not just its length?**
 Run the standard O(m * n) tabulation to fill the full 2-D table. Then backtrack from `dp[m][n]`: if `text1[i-1] == text2[j-1]`, the character is in the LCS — append it and move diagonally to `(i-1, j-1)`. Otherwise, move in the direction of the larger neighbour: if `dp[i-1][j] >= dp[i][j-1]`, move up; else move left. Reverse the collected characters to get the LCS. The total backtracking time is O(m + n). This requires the full 2-D table — rolling-array space optimisation cannot be used if recovery is needed.

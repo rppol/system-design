@@ -1,0 +1,121 @@
+# B-epsilon-tree: how can one trip to the disk carry many new entries?
+writer cs_fundamentals-11
+page cs_fundamentals/spatial_and_persistent_data_structures/spatial_and_persistent_data_structures.md
+stage 36 35.6 10
+example 1 2 3 4 5 6 7 8 9 the keys, and a small tree with room for 4 entries in each box
+math 2 + 2 = 4
+R cells 18.5,5 grey "_" side=100 tall=26 "top, in memory"
+M1 cells 9.5,13 grey "_" side=100 tall=26
+M2 cells 27.5,13 grey "_" side=100 tall=26
+L1 cells 4.9,21 grey below "_" side=76 tall=26 "1, 2"
+L2 cells 13.3,21 grey below "_" side=76 tall=26 "3, 4"
+L3 cells 23.7,21 grey below "_" side=76 tall=26 "5, 6"
+L4 cells 32.1,21 grey below "_" side=76 tall=26 "7 to 9"
+link R M1
+link R M2
+m1 text 6,10.6 "1 to 4"
+m2 text 31.4,10.6 "5 to 9"
+link M1 L1
+link M1 L2
+link M2 L3
+link M2 L4
+BR cells 18.5,5 blue hidden "_ _ _ _" side=20 tall=20
+B1 cells 9.5,13 blue hidden "_ _ _ _" side=20 tall=20
+B2 cells 27.5,13 blue hidden "_ _ _ _" side=20 tall=20
+n text 1.5,2.2 left "new entries"
+e7 cells 3,5 orange "7" side=20 tall=20
+e2 cells 3,5 purple hidden "2" side=20 tall=20
+e8 cells 3,5 orange hidden "8" side=20 tall=20
+e9 cells 3,5 orange hidden "9" side=20 tall=20
+e5 cells 31.1,13 orange hidden "5" side=20 tall=20
+W dot 3,5 gold hidden
+r text 1.5,25.4 left ""
+b1 bar 21.2,28 grey hidden w=140 0 "insert: B-tree" ""
+b2 bar 21.2,30 green hidden w=140 0 "insert: with boxes" ""
+b3 bar 21.2,32.6 grey hidden w=140 0 "question: B-tree" ""
+b4 bar 21.2,34.6 red hidden w=140 0 "question: boxes" ""
+
+> A plain B-tree: each new entry goes down alone, a trip for each floor on disk.
+quote A B-tree search costs O(log_B N)
+quote In practice the top levels are cached
+then move e7 R
+then move e7 M2
+then set r "entry 7: 1 trip"
+then move e7 L4
+then set r "entry 7: 2 trips"
+then show e2
+then move e2 R
+then move e2 M1
+then move e2 L1
+then set r "2 entries: 4 trips to the disk"
+expect 2 e7+e2
+
+> Another tree has a box in each node. A new entry goes in the top box and waits.
+quote An insert is appended to the root's buffer
+hide e7+e2
+set r ""
+move e7 3,5
+move e2 3,5
+then show BR+B1+B2+e5
+then show e7
+then move e7 14.9,5
+then show e2
+then move e2 17.3,5
+set r "orange: goes to the right, purple: to the left"
+expect 4 BR blue
+
+> Now the top box is full. Three of its four entries belong to the right child.
+quote When a buffer fills, the node flushes the messages destined for the child that would receive the most
+then show e8
+then move e8 19.7,5
+then show e9
+then move e9 22.1,5
+expect 4 e7+e2+e8+e9
+
+> So 7, 8 and 9 go down together: one trip for three entries. The 2 waits on.
+quote moving at least about B^(1 - epsilon) messages per I/O
+set r ""
+then move e7 23.9,13
+move e8 26.3,13
+move e9 28.7,13
+then set r "3 entries: 1 trip"
+expect 3 e7+e8+e9 orange
+
+> The right box is full now. It sends 7, 8 and 9 on to their leaf: a second trip.
+quote Each message eventually travels
+quote but in batches
+set r ""
+then move e7 29.9,21
+move e8 32.1,21
+move e9 34.3,21
+then set r "3 entries: 2 trips to the disk"
+expect 3 e7+e8+e9 orange
+
+> Where is 5? A question looks in each box on its way: a new entry may wait there.
+quote Queries walk root to leaf like a B-tree, checking buffers on the way
+set r ""
+then show W
+then move W 14.9,7
+then move W 22.1,7
+then set r "the top box: no 5"
+then move W 31.1,15
+then paint e5[0] green
+then set r "the next box: 5 waits here"
+expect 1 e5 green
+
+> With a billion keys, an insert is 16 times cheaper. A question costs double.
+quote with N = 10^9 and B = 1,024
+quote inserts become about 16x cheaper (0.19 vs 2.99 amortised I/Os)
+quote point queries become 2x costlier (5.98 vs 2.99)
+hide W
+paint e5[0] orange
+set r "trips for one entry, or for one question"
+then show b1+b2+b3+b4
+then fill b1 0.5
+fill b2 0.032
+then set b1 "2.99"
+set b2 "0.19"
+then fill b3 0.5
+fill b4 1
+then set b3 "2.99"
+set b4 "5.98"

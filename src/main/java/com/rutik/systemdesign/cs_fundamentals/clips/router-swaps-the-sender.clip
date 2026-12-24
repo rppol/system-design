@@ -1,0 +1,103 @@
+# Two devices share one public address. How does each answer find its device?
+writer cs_fundamentals-10
+page cs_fundamentals/networking_fundamentals/networking_fundamentals.md
+stage 36 36.6 10
+example 192.168.1.10 192.168.1.11 203.0.113.7 5000 40001 40002 40003 1 2 private and public addresses and ports of this drawing
+L laptop 3.6,3.4 blue h=34 beside "laptop" "192.168.1.10"
+P device-mobile 22,3.4 purple h=34 beside "phone" "192.168.1.11"
+R cells 18.5,17 grey "_" side=350 tall=100
+rt text 18.5,13.3 "router, public address 203.0.113.7, and its notes"
+T cells 13.4,18.3 grey "_|_|_" side=228 tall=19
+w text 30.6,17.2 ""
+w2 text 30.6,19.2 ""
+S storefront 3.6,30.6 grey h=32 beside "shop"
+g1 text 17.8,29.7 left ""
+g2 text 17.8,31.5 left ""
+a1 text 9.3,7.3 ""
+a2 text 27.7,7.3 ""
+a3 text 9.3,30 ""
+X person 27.5,30.6 red hidden h=30 beside "stranger"
+p1 value 9.3,9 blue hidden "from 192.168.1.10:5000"
+p2 value 27.7,9 purple hidden "from 192.168.1.11:5000"
+q1 value 9.3,25 blue hidden "from 203.0.113.7:40001"
+q2 value 27.7,25 purple hidden "from 203.0.113.7:40002"
+r1 value 9.3,25 blue hidden "to 203.0.113.7:40001"
+r2 value 9.3,25 purple hidden "to 203.0.113.7:40002"
+s1 value 9.3,7.5 blue hidden "to 192.168.1.10:5000"
+s2 value 27.7,7.5 purple hidden "to 192.168.1.11:5000"
+z value 27.7,25 red hidden "to 203.0.113.7:40003"
+B trash 14,26.2 grey hidden h=26
+l1 text 18.5,33.9 "blue: laptop, purple: phone, after the colon: the port"
+l2 text 18.5,35.6 ""
+
+> Laptop and phone each send a packet to a shop. Both send from port 5000.
+quote Allows multiple private-address devices to share a single public IP
+show p1 from a1
+show p2 from a2
+
+> The router puts its own address and a free port on the packet, and keeps a note.
+quote rewrites source IP/port in outgoing packets and maintains a translation table
+move p1 T[0]
+then hide p1
+set T[0] "port 40001: 192.168.1.10, port 5000"
+paint T[0] blue
+then show q1 from T[0]
+expect 1 T blue
+
+> The phone's packet gets another port. The shop sees one address, two ports.
+quote rewrites source IP/port in outgoing packets and maintains a translation table
+move p2 T[1]
+then hide p2
+set T[1] "port 40002: 192.168.1.11, port 5000"
+paint T[1] purple
+then show q2 from T[1]
+then move q1 a3
+then hide q1
+set g1 "got: 203.0.113.7:40001"
+then move q2 9.3,25
+then move q2 a3
+then hide q2
+set g2 "got: 203.0.113.7:40002"
+expect 1 T blue
+expect 1 T purple
+
+> The shop answers port 40002. The note says phone, so the router sends it there.
+quote maintains a translation table to route responses back
+show r2 from a3
+set l2 "gold: the note with this port"
+then set w "port 40002?"
+then paint T[1] gold
+then move r2 T[1]
+then hide r2
+then show s2 from T[1]
+expect 1 s2 purple "to 192.168.1.11:5000"
+
+> The answer to port 40001 finds the first note, so it goes to the laptop.
+quote maintains a translation table to route responses back
+paint T[1] purple
+set w ""
+show r1 from a3
+then set w "port 40001?"
+then paint T[0] gold
+then move r1 T[0]
+then hide r1
+then show s1 from T[0]
+expect 1 s1 blue "to 192.168.1.10:5000"
+
+> A stranger sends to port 40003. No note has this port, so the packet is dropped.
+quote complicates peer-to-peer protocols
+paint T[0] blue
+set w ""
+set l2 ""
+set g1 ""
+set g2 ""
+show X+B
+then show z from X
+then set w "port 40003?"
+then set w2 "no note"
+then move z B
+then hide z
+set l2 "red: no note for this port, so nobody gets it"
+expect 1 T blue
+expect 1 T purple
+

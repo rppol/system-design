@@ -1,0 +1,120 @@
+# Two stacks: how can they give the oldest item first?
+writer cs_fundamentals-01
+page cs_fundamentals/linked_lists_stacks_and_queues/linked_lists_stacks_and_queues.md
+stage 3.6 31 10
+math 12 / 3 = 4
+P cells 1.2,11 grey "_" side=84 tall=130 below "stack in"
+Q cells 2.45,11 grey "_" side=84 tall=130 below "stack out"
+R cells 3.62,11.7 grey "_|_|_" side=60 tall=30 below "given out"
+n1 text 0.6,21.2 left "item 1"
+n2 text 0.6,23.2 left "item 2"
+n3 text 0.6,25.2 left "item 3"
+T cells 1.82,23.2 grey "_ _ _ _|_ _ _ _|_ _ _ _" side=26 tall=16
+s text 2.62,22.1 left "one box: one move"
+r text 2.62,24.3 left ""
+k0 cells 0.69,27.8 teal "_" side=16 tall=14
+k1 cells 2.39,27.8 orange "_" side=16 tall=14
+k2 cells 0.69,29.9 green "_" side=16 tall=14
+k3 cells 2.39,29.9 purple "_" side=16 tall=14
+m0 text 0.82,27.8 left "put in"
+m1 text 2.52,27.8 left "take 1"
+m2 text 0.82,29.9 left "take 2"
+m3 text 2.52,29.9 left "take 3"
+i1 value 1.2,2.4 blue hidden "1"
+i2 value 1.2,2.4 blue hidden "2"
+i3 value 1.2,2.4 blue hidden "3"
+k value 3.62,2.4 gold hidden "take"
+
+> Put 1, 2 and 3 on a stack. The last one, 3, is now on top.
+quote enqueue 3     [1,2,3]
+show i1
+then move i1 1.2,15.3
+then paint T[0,0] teal
+then show i2
+then move i2 1.2,11.7
+then paint T[1,0] teal
+then show i3
+then move i3 1.2,8.1
+then paint T[2,0] teal
+set m0 "put in: 3 moves"
+expect 3 T teal
+
+> Take the oldest item, 1. Stack out is empty, and 1 is at the bottom of stack in.
+quote FIFO order preserved
+quote dequeue when stack2 empty
+show k
+then move k 2.45,2.4
+then
+then move k 3.62,2.4
+paint i1 gold
+expect 1 i1 gold
+
+> So all items go to the second stack, the top one first. Now 1 is on top.
+quote pop all, push all: reverses order
+move i3 1.2,2.4
+then paint T[2,1] orange
+move i3 2.45,2.4
+then move i3 2.45,15.3
+then paint T[2,2] orange
+then move i2 1.2,2.4
+then paint T[1,1] orange
+move i2 2.45,2.4
+then move i2 2.45,11.7
+then paint T[1,2] orange
+then move i1 1.2,2.4
+then paint T[0,1] orange
+move i1 2.45,2.4
+then move i1 2.45,8.1
+then paint T[0,2] orange
+expect 3 T teal
+expect 6 T orange
+
+> 1 goes out. This one take was slow: 3 moves out of in, 3 into out, 1 to give.
+quote one dequeue cost 7 operations
+quote 3 pops from in (3,2,1), 3 pushes to out
+move i1 2.45,2.4
+then move i1 3.08,2.4
+then move i1 3.08,8.3
+then move i1 3.62,8.3
+then hide k
+paint i1 blue
+then paint T[0,3] orange
+set m1 "take 1: 7 moves"
+expect 3 T teal
+expect 7 T orange
+
+> The next two are on top already: one move each. Each item moves 4 times in all.
+quote the two dequeues that follow cost 1 each
+quote exactly 4 per element
+move k 3.62,2.4
+then show k
+then move k 2.45,2.4
+then paint i2 gold
+then move k 3.62,2.4
+then move i2 2.45,2.4
+then move i2 3.08,2.4
+then move i2 3.08,11.7
+then move i2 3.62,11.7
+then hide k
+paint i2 blue
+then paint T[1,3] green
+set m2 "take 2: 1 move"
+then move k 3.62,2.4
+then show k
+then move k 2.45,2.4
+then paint i3 gold
+then move k 3.62,2.4
+then move i3 2.45,2.4
+then move i3 3.08,2.4
+then move i3 3.08,15.1
+then move i3 3.62,15.1
+then hide k
+paint i3 blue
+then paint T[2,3] purple
+set m3 "take 3: 1 move"
+set r "3 items: 12 moves"
+quote 12 operations
+expect 3 T teal
+expect 7 T orange
+expect 1 T green
+expect 1 T purple

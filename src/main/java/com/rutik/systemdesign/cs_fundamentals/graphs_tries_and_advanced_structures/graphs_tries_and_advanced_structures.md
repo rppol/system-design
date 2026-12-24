@@ -121,6 +121,7 @@ Space: O(V^2) = O(9)
 
 ### Trie for words: ["cat", "car", "card", "care", "dog"]
 
+<!-- clip words-share-their-start instead -->
 ```mermaid
 flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -207,6 +208,7 @@ one node per character and buys nothing.
 
 ### Union-Find Path Compression
 
+<!-- clip one-search-flattens-the-path instead -->
 ```mermaid
 flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -393,7 +395,7 @@ test suite that happens to use `n = 5` and `n = 8` passes and production dies on
 ```
 Index:    1  2  3  4  5  6  7  8
 Bit mask: 1  2  1  4  1  2  1  8
-Array:    2  5  1  11 4  9  3  23   (prefix sums stored)
+Array:    2  5  1  11 4  9  3  23   (each slot stores the sum of its block)
 
 i & (-i):
   index 6 (0110): 6 & -6 = 2 → responsible for [5,6]
@@ -402,6 +404,8 @@ i & (-i):
 prefix_sum(6) = BIT[6] + BIT[4] = 9 + 11 = 20
                                     (updates: 6 -= 2 → 4, 4 -= 4 → 0)
 ```
+
+<!-- clip jump-by-the-lowest-bit -->
 
 **What this actually says.** "Each slot `i` owns a block of exactly `i & (-i)` elements ending at `i` —
 its lowest set bit tells you how wide it is. A prefix sum is then just 'strip off one set bit at a time
@@ -726,7 +730,7 @@ class FenwickTree:
 
 ## 7. Real-World Examples
 
-**Graph — social networks:** Facebook's friend graph is an adjacency list (V ≈ 3B nodes, E ≈ 500B edges). BFS from a user finds friends-of-friends (6 degrees of separation). Stored in distributed form (Tao, FlockDB).
+**Graph — social networks:** Facebook's friend graph is an adjacency list (V ≈ 3B nodes, E ≈ 500B edges). BFS from a user finds friends-of-friends (6 degrees of separation). Stored in distributed form in TAO, Facebook's graph store.
 
 **Graph — dependency resolution:** `npm install`, Maven, Gradle all run topological sort on dependency DAGs. Cycles → "circular dependency" errors. Kahn's algorithm is the textbook approach.
 
@@ -763,13 +767,13 @@ xychart-beta
 
 A Bloom filter needs ~1.25 GB to answer "have I seen this URL?" for 1 billion URLs at a 1% false-positive rate; a hash set needs ~8 GB just to hold an 8-byte fingerprint per URL, before table overhead and before storing any actual key — a 6.4x gap at minimum, for a structure that never needs to enumerate or delete members.
 
-**Bloom filter — CDN and cache layers:** Akamai and Cloudflare use Bloom filters as a pre-filter before expensive cache lookups. A false positive wastes one cache check; a false negative is impossible, so correctness is maintained.
+**Bloom filter — CDN and cache layers:** Akamai's edge servers write an object to the disk cache only at its second request, and a Bloom filter remembers the first one. About three quarters of the objects are requested only once, so they never use disk space. A false positive stores one object a request too early; no answer is ever wrong. Source: Maggs and Sitaraman, "Algorithmic Nuggets in Content Delivery" (2015).
 
 **Bloom filter — LSM-tree storage engines:** Cassandra and RocksDB attach one Bloom filter per SSTable. Before reading a candidate SSTable off disk, the engine checks the filter first — a "definitely not present" answer skips a disk seek entirely, which is the dominant cost in an LSM read path with dozens of SSTables per key range. This is the deployment side of the guarantee this module derives; see `hld/` for the caching-layer treatment.
 
-**HyperLogLog — Redis cardinality counting:** Redis's `PFADD key element` and `PFCOUNT key` implement HyperLogLog directly, advertised at "≤ 0.81% standard error using 12 KB of memory" for any cardinality — the exact `m = 16,384` figure computed above. Used for unique-visitor counts, distinct-search-term counts, and similar high-cardinality approximate counting where an exact `SADD`/`SCARD` set would grow unboundedly with the number of distinct elements.
+**HyperLogLog — Redis cardinality counting:** Redis's `PFADD key element` and `PFCOUNT key` implement HyperLogLog directly, with a standard error of 0.81% in at most 12 KB of memory. That is the error of `m = 16,384` registers, worked out in [probabilistic_and_streaming_structures](../probabilistic_and_streaming_structures/probabilistic_and_streaming_structures.md). Used for unique-visitor counts, distinct-search-term counts, and similar high-cardinality approximate counting where an exact `SADD`/`SCARD` set would grow unboundedly with the number of distinct elements.
 
-**Cuckoo filter — Chrome Safe Browsing:** Chrome's Safe Browsing client-side check historically used Bloom-filter-family structures (the project has also evaluated cuckoo filters) to test a URL against a compact local list of known-bad hash prefixes before making a full server-side check — the same one-sided-error, pre-filter role as the CDN example above, but for a security block-list instead of a cache.
+**Cuckoo filter, coupon codes in Redis:** Redis's `CF.ADD`, `CF.EXISTS` and `CF.DEL` implement a cuckoo filter. The Redis documentation gives coupon checks as a use case: fill the filter with all valid codes, test each code that a customer enters, and delete a code when it is used. The delete is what a standard Bloom filter cannot do.
 
 **MinHash — near-duplicate web-page detection:** Search engine crawlers use MinHash (classically as part of Broder's shingling pipeline) to flag near-duplicate pages — two pages are compared not by their full text but by the estimated Jaccard similarity of their shingle sets, so mirrored or lightly-templated pages can be de-duplicated in an index without an O(n^2) pairwise text comparison.
 
@@ -1105,6 +1109,8 @@ O(n). Build visits each of the 2n-1 nodes exactly once and does O(1) work at eac
 **Short:** A pending delta is stashed on each covered node and pushed down only when a child is later touched, keeping both operations O(log n).
 Lazy propagation handles range updates efficiently. Instead of updating all O(n) leaves for a range-add operation, attach a "pending" delta to each covered segment tree node. When you later query or update a child of that node, you first "push down" the pending delta to both children. This defers work to when it is actually needed — range update and range query both remain O(log n) instead of O(n).
 
+<!-- clip note-waits-until-someone-asks -->
+
 **Q16: What is the difference between Kruskal's and Prim's MST algorithms?**
 **Short:** Kruskal sorts all edges and adds them greedily via DSU (O(E log E), sparse graphs); Prim grows one tree with a min-heap (O(E log V), dense graphs).
 Kruskal: sort all edges by weight, greedily add an edge if it doesn't form a cycle (DSU for cycle detection). Best for sparse graphs: O(E log E). Prim: start from any node, greedily add the cheapest edge crossing the cut between visited and unvisited nodes (min-heap). Best for dense graphs: O(E log V) with a heap, O(V²) with an array. Both produce a valid MST.
@@ -1241,6 +1247,8 @@ if __name__ == "__main__":
     # 11 is provably optimal: joining {0,1,2} to {3,4} needs (1,3,5) or (2,4,8),
     # so 5 is unavoidable, plus 3 to span {0,1,2} and 3 for (3,4).
 ```
+
+<!-- clip cheapest-road-that-joins-two-parts -->
 
 **Complexity breakdown:**
 - `count_components`: O(E × α(n)) ≈ O(E)

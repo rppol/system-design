@@ -33,7 +33,7 @@ two-sided (BPP):
 
 **Mental model for quantum.** The single most useful correction: a quantum computer does **not** try all answers in parallel and pick the right one. It puts amplitude on every branch, and then arranges for the amplitudes of the *wrong* branches to destructively interfere so that a measurement is likely to land on a right one. Superposition is free; **getting the answer out is the whole difficulty**, and it is why quantum speedups exist for a handful of structured problems and not for search-like problems generally.
 
-**Why it matters.** Two dates and one policy come out of this. Shor's algorithm makes RSA and elliptic-curve cryptography breakable *given a large enough fault-tolerant machine*, which is why NIST standardised ML-KEM, ML-DSA and SLH-DSA in FIPS 203/204/205 in August 2024 and selected HQC as a non-lattice hedge in March 2025. Grover's algorithm halves symmetric key strength, which is why AES-256 is the recommendation and AES-128 is not simply doubled to "AES-256 or bust" by panic but by arithmetic.
+**Why it matters.** Two dates and one policy come out of this. Shor's algorithm makes RSA and elliptic-curve cryptography breakable *given a large enough fault-tolerant machine*, which is why NIST standardised ML-KEM, ML-DSA and SLH-DSA in FIPS 203/204/205 in August 2024 and selected HQC as a non-lattice hedge in March 2025. Grover's algorithm at most halves symmetric key strength and gains little from parallel machines, which is why NIST lets applications keep AES with 128-, 192- or 256-bit keys; AES-256 leaves about `2^128` even on paper.
 
 **Key insight.** **The interesting number is not the speedup, it is the exponent.** Shor turns a sub-exponential factoring problem into a polynomial one — a change of *class*. Grover turns `2^n` into `2^(n/2)` — still exponential, still infeasible for a well-chosen key, and provably the best any quantum algorithm can do for unstructured search. Confusing "quadratic speedup" with "broken" is the single most common error in this area, and it is an error of exponents.
 
@@ -66,7 +66,7 @@ two-sided (BPP):
 
 `ZPP = RP ∩ co-RP` is a theorem. `P ⊆ ZPP ⊆ RP ⊆ BPP ⊆ PP`, and `RP ⊆ NP` (a witnessing run *is* an NP certificate) — but **`BPP ⊆ NP` is not known**, which surprises people. The best unconditional containment is `BPP ⊆ Σ₂ ∩ Π₂`.
 
-PP's power is worth internalising through **Toda's theorem: `PH ⊆ P^PP`.** The entire polynomial hierarchy collapses into polynomial time with a PP oracle. Dropping the *bounded* from bounded-error is not a small relaxation.
+PP's power is worth internalising through **Toda's theorem: `PH ⊆ P^PP`.** Every problem in the polynomial hierarchy can be decided in polynomial time with a PP oracle. Dropping the *bounded* from bounded-error is not a small relaxation.
 
 ### The quantum classes
 
@@ -180,7 +180,7 @@ Grover, as the only picture of amplitude worth drawing:
   Too FEW iterations: you miss.  Too MANY: the amplitude rotates
   PAST the target and shrinks again. Grover is a rotation, and
   overshooting is a real failure mode -- this is why the iteration
-  count is (pi/4)*sqrt(N) exactly and not "as many as you like".
+  count is about (pi/4)*sqrt(N) and not "as many as you like".
 ```
 
 ---
@@ -230,8 +230,8 @@ def miller_rabin(n: int, rounds: int = 20) -> bool:
 ```
 
 ```
->>> miller_rabin(561)      # 561 = 3*11*17, a Carmichael number that
-False                      #   fools the naive Fermat test entirely
+>>> miller_rabin(252601)   # 41*61*101, a Carmichael number: no small factor,
+False                      #   and it fools Fermat with every coprime base
 >>> miller_rabin(2**521 - 1)
 True
 >>> miller_rabin(2**521 - 3)
@@ -303,7 +303,7 @@ which is exponentially small in `k`. This is exactly why the constant `2/3` is a
 
 ### 6.4 Grover: a rotation, not a lookup
 
-Grover's algorithm searches `N` unstructured items with `Θ(√N)` oracle queries. The optimal iteration count for a single marked item is exactly
+Grover's algorithm searches `N` unstructured items with `Θ(√N)` oracle queries. The best iteration count for a single marked item is about
 
 ```
    floor( (pi/4) * sqrt(N) )
@@ -328,6 +328,8 @@ Two facts do the work here:
 **It is optimal, and that is proven.** The **BBBV** result (Bennett, Bernstein, Brassard, Vazirani, 1997) gives an `Ω(√N)` lower bound for *any* quantum algorithm on an unstructured oracle. The square root is a wall, not the current record.
 
 **Overshooting fails.** Each iteration rotates the state vector by a fixed angle toward the marked state. Run too many and you rotate past it and the success probability *falls*. This is the sharpest way to see that superposition is not parallel search: a parallel search cannot be run "too long".
+
+<!-- clip the-answer-turns-past-the-target -->
 
 ### 6.5 Shor: the structure Grover does not have
 
@@ -405,7 +407,7 @@ Complexity is `O((log N)²·log log N·log log log N)` — **polynomial in the n
 
 **"A quantum computer tries all answers in parallel."** The most common and the most misleading. Superposition puts amplitude on every branch, but a measurement returns one outcome sampled from `|amplitude|²`, so the whole engineering problem is arranging *interference* that cancels wrong answers. If parallelism were the mechanism, Grover would be `O(1)` rather than `Θ(√N)` with a **proven** matching lower bound.
 
-**"Grover breaks AES."** It halves the exponent: AES-128 drops to roughly `2^64` operations — the exact count being `⌊(π/4)·2^64⌋ ≈ 1.45 × 10^19`. That is a large number of *sequential* oracle calls, and Grover parallelises badly: `P` machines give only a further `√P` speedup, so a realistic attack needs either an implausible sequential runtime or implausibly many machines. AES-256 lands at ~`2^128`, which is why NIST's guidance is "use AES-256", not "symmetric crypto is doomed".
+**"Grover breaks AES."** It halves the exponent: AES-128 drops to roughly `2^64` operations — the exact count being `⌊(π/4)·2^64⌋ ≈ 1.45 × 10^19`. That is a large number of *sequential* oracle calls, and Grover parallelises badly: `P` machines give only a further `√P` speedup, so a realistic attack needs either an implausible sequential runtime or implausibly many machines. NIST expects AES-128 to stay secure for decades and lets applications keep 128-, 192- and 256-bit keys; AES-256 lands at ~`2^128`.
 
 **"Shor breaks all cryptography."** Shor breaks problems with *periodic structure*: factoring, discrete log, elliptic-curve discrete log. It does not touch lattice problems, code-based problems, hash-based signatures or symmetric primitives — which is precisely why ML-KEM, HQC and SLH-DSA are built on those.
 
@@ -453,7 +455,7 @@ Because majority voting amplifies any constant advantage. Run the algorithm `k` 
 
 **Q: What is PP and why is it so much more powerful than BPP?**
 **Short:** PP requires only a strict majority of accepting paths, possibly by 2^-n, so amplification would need exponentially many runs — and Toda's theorem puts all of PH inside P^PP.
-PP accepts when strictly more than half of the computation paths accept — with no bound on the margin, which may be as small as `2^-n`. That single relaxation destroys amplification: the Chernoff gap is exponentially small, so driving the error down needs exponentially many repetitions. The consequence is dramatic. **Toda's theorem (1991) proves `PH ⊆ P^PP`** — the entire polynomial hierarchy collapses into polynomial time given a PP oracle. So the distance between BPP, which is probably equal to P, and PP, which subsumes PH, is entirely the word *bounded*. It is the cleanest illustration in complexity theory of a definitional detail carrying enormous weight.
+PP accepts when strictly more than half of the computation paths accept — with no bound on the margin, which may be as small as `2^-n`. That single relaxation destroys amplification: the Chernoff gap is exponentially small, so driving the error down needs exponentially many repetitions. The consequence is dramatic. **Toda's theorem (1991) proves `PH ⊆ P^PP`** — every problem in the polynomial hierarchy can be decided in polynomial time given a PP oracle. So the distance between BPP, which is probably equal to P, and PP, which subsumes PH, is entirely the word *bounded*. It is the cleanest illustration in complexity theory of a definitional detail carrying enormous weight.
 
 **Q: Is `P = BPP` proven?**
 **Short:** No — it is conjectured, and Impagliazzo-Wigderson proved it follows from the assumption that E requires exponential-size circuits.
@@ -473,7 +475,7 @@ No, twice. Factoring is **not known to be NP-complete** and most complexity theo
 
 **Q: How much does Grover weaken AES, and what is the standard caveat?**
 **Short:** It halves the effective key strength — AES-128 to about 2^64 — but Grover parallelises poorly, so P machines give only a further √P speedup.
-Quadratically: an `n`-bit key drops from `2^n` to about `2^(n/2)` operations, so AES-128 falls to roughly `2^64` — precisely `⌊(π/4)·2^64⌋ ≈ 1.45 × 10^19` oracle calls. That is why NIST's post-quantum guidance is to use **AES-256**, which lands at ~`2^128` and stays comfortable. The standard caveat, and the reason Grover is a far weaker practical threat than Shor: it is inherently **sequential**, and running it on `P` parallel quantum processors gives only a further `√P` speedup while requiring `P` times the hardware. So realising the full quadratic advantage against a well-chosen key needs either an implausibly long sequential runtime or implausibly many machines.
+Quadratically: an `n`-bit key drops from `2^n` to about `2^(n/2)` operations, so AES-128 falls to roughly `2^64` — precisely `⌊(π/4)·2^64⌋ ≈ 1.45 × 10^19` oracle calls. AES-256 lands at ~`2^128`. NIST does not ask for longer keys: its post-quantum FAQ expects AES-128 to stay secure for decades and lets applications keep all three AES key sizes. The standard caveat, and the reason Grover is a far weaker practical threat than Shor: it is inherently **sequential**, and running it on `P` parallel quantum processors gives only a further `√P` speedup while requiring `P` times the hardware. So realising the full quadratic advantage against a well-chosen key needs either an implausibly long sequential runtime or implausibly many machines.
 
 **Q: What is Miller-Rabin's error direction, and why does it matter for TLS?**
 **Short:** For PRIMES it is co-RP — it never rejects a true prime, and may accept a composite with probability at most 1/4 per round.
@@ -530,7 +532,7 @@ A payments company must decide, in 2026, what to do about post-quantum cryptogra
 
 | Asset | Primitive | Threatened by | Verdict |
 |---|---|---|---|
-| TLS session keys, 1-year card data retention | X25519 ECDH | **Shor** — exponential, class change | urgent: harvest-now-decrypt-later applies |
+| TLS session keys for card data that stays secret for 7 years | X25519 ECDH | **Shor** — exponential, class change | urgent: harvest-now-decrypt-later applies |
 | Card data at rest, 7-year retention | AES-256-GCM | **Grover** — quadratic, `2^256 → ~2^128` | fine, no action |
 | HMAC on internal messages | HMAC-SHA-256 | Grover on the underlying hash | fine, no action |
 | Code-signing root, 15-year validity | ECDSA P-384 | **Shor** | urgent: the certificate outlives any plausible migration |
@@ -540,7 +542,7 @@ The classification is the whole analysis, and it is a complexity-theoretic one. 
 
 **Step 2 — apply the right threat model, which is not "when does the machine exist".**
 
-For confidentiality, the relevant question is **harvest-now-decrypt-later**: an adversary capturing TLS traffic today can decrypt it whenever a machine arrives. So the deadline for TLS is not the machine's arrival date, it is *today minus the data's confidentiality lifetime*. With a one-year retention requirement the deadline has already passed in any reasonable estimate, which is why hybrid key exchange goes first.
+For confidentiality, the relevant question is **harvest-now-decrypt-later**: an adversary capturing TLS traffic today can decrypt it whenever a machine arrives. So the deadline for TLS is not the machine's arrival date, it is *that date minus the data's confidentiality lifetime*. With a seven-year requirement, traffic captured today is exposed if a machine arrives within seven years. Nobody can rule that out, which is why hybrid key exchange goes first.
 
 For signatures, the threat is different: a forged signature is only useful while the key is trusted. A 30-day batch signature is safe because the key rotates long before any machine could exist. A 15-year code-signing root is not, because the trust anchor outlives the entire migration window.
 

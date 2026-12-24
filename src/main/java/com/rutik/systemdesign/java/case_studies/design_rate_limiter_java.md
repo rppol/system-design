@@ -809,11 +809,14 @@ Inputs:
 Sliding window LOG (Redis sorted set, one ZADD per request, score = timestamp):
   Per-entry cost: 8 B score + ~16 B member (request ID or timestamp-as-string)
                   + ~40-56 B Redis object/skiplist-node overhead
+                    (estimate for the skip list of Redis up to 8.10)
                   ~= 70-80 B per stored request
   A key at its limit holds up to 100 entries (one window's worth):
     100 x 75 B ~= 7.5 KB per saturated key
   At 1,000,000 saturated keys:
     1,000,000 x 7.5 KB ~= 7.5 GB
+  Upper bound: up to 128 short entries the set is still a listpack, which
+  has no node overhead. The full cost starts at the 129th entry.
   This is the number that kills the naive design: memory scales with
   (limit x active keys), not with active keys alone. Doubling the
   per-key limit doubles total memory even if traffic never changes —

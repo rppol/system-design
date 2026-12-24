@@ -1,0 +1,142 @@
+# How do you count islands and never count one twice?
+writer cs_fundamentals-12
+page cs_fundamentals/dsa_patterns/graph_traversal.md
+stage 36 26.6 10
+B cells 9,11 blue "1 1 0 0|1 1 0 0|0 0 1 0|0 0 0 1" side=36 tall=36
+M cells 27,11 grey "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=24 tall=24
+tb text 9,1.6 "the grid"
+tm text 27,1.6 "the notes: which island"
+S dot 5.8,7.8 gold hidden
+W dot 5.8,7.8 orange hidden
+k0 dot 5.8,7.8 orange hidden
+k1 dot 5.8,7.8 orange hidden
+k2 dot 5.8,7.8 orange hidden
+k3 dot 5.8,7.8 orange hidden
+c text 1.2,20.9 left "islands: 0"
+l1 text 1.2,23.1 left ""
+l2 text 1.2,25.1 left "green: land, blue: water"
+paint B[0,0] green
+paint B[0,1] green
+paint B[1,0] green
+paint B[1,1] green
+paint B[2,2] green
+paint B[3,3] green
+
+> 1 is land and 0 is water. Land that joins at its sides is one island. How many?
+quote count islands (groups of `'1'`s connected 4-directionally)
+expect 6 B green
+
+> The scan goes from cell to cell. The first cell is land: count 1.
+quote Outer scan reaches (0,0) = "1"  -> islands = 1
+then move S 1.8,3.8
+then show S
+set l1 "gold dot: the scan"
+then set c "islands: 1"
+expect 6 B green
+
+> The scan waits. A walker makes this cell water and goes to the land next to it.
+quote dfs(0,0): grid[0][0]="1" -> sink to "0"
+quote dfs(1,0): grid[1][0]="1" -> sink to "0"
+then move W 4.2,6.2
+then show W
+set l1 "gold dot: the scan, orange dot: the walker"
+then set B[0,0] "0"
+paint B[0,0] blue
+set M[0,0] "1"
+paint M[0,0] purple
+then move W 4.2,10.2
+then set B[1,0] "0"
+paint B[1,0] blue
+set M[1,0] "1"
+paint M[1,0] purple
+expect 4 B green
+
+> It sinks two more cells. No land is left at its sides, so it goes back.
+quote dfs(0,1): grid[0][1]="1" -> sink to "0"
+quote -> dfs(0,2): "0" -> return
+then move W 8.2,10.2
+then set B[1,1] "0"
+paint B[1,1] blue
+set M[1,1] "1"
+paint M[1,1] purple
+then move W 8.2,6.2
+then set B[0,1] "0"
+paint B[0,1] blue
+set M[0,1] "1"
+paint M[0,1] purple
+then move k0+k1+k2 B[0,1]
+then show k0+k1+k2
+then move k0 B[1,1]
+move k1 B[0,2]
+move k2 B[0,0]
+then hide k0+k1+k2
+then move W 8.2,10.2
+then move W 4.2,10.2
+then move W 4.2,6.2
+then hide W
+set l1 "gold dot: the scan"
+expect 2 B green
+
+> The scan goes on. The rest of this island is water now, so the count stays 1.
+quote what lets the outer scan treat the whole blob as already counted
+then move S 5.8,3.8
+then move S 9.8,3.8
+then move S 13.8,3.8
+then move S 1.8,7.8
+then move S 5.8,7.8
+then move S 9.8,7.8
+then move S 13.8,7.8
+then move S 1.8,11.8
+then move S 5.8,11.8
+expect 2 B green
+
+> Land again: count 2. This cell has water at all its sides, so only it sinks.
+quote (2,2) = "1" -> islands = 2, dfs(2,2) sinks just that one cell
+then move S 9.8,11.8
+then set c "islands: 2"
+then move W 12.2,14.2
+then show W
+set l1 "gold dot: the scan, orange dot: the walker"
+then set B[2,2] "0"
+paint B[2,2] blue
+set M[2,2] "2"
+paint M[2,2] purple
+then move k0+k1+k2+k3 B[2,2]
+then show k0+k1+k2+k3
+then move k0 B[3,2]
+move k1 B[1,2]
+move k2 B[2,3]
+move k3 B[2,1]
+then hide k0+k1+k2+k3
+then hide W
+set l1 "gold dot: the scan"
+expect 1 B green
+
+> The last land cell touched that island only at a corner. So it counts: 3.
+quote (3,3) = "1" -> islands = 3, dfs(3,3) sinks just that one cell
+quote Final answer: islands = 3
+then move S 13.8,11.8
+then move S 1.8,15.8
+then move S 5.8,15.8
+then move S 9.8,15.8
+then move S 13.8,15.8
+then set c "islands: 3"
+then move W 16.2,18.2
+then show W
+set l1 "gold dot: the scan, orange dot: the walker"
+then set B[3,3] "0"
+paint B[3,3] blue
+set M[3,3] "3"
+paint M[3,3] purple
+then move k0+k1 B[3,3]
+then show k0+k1
+then move k0 B[2,3]
+move k1 B[3,2]
+then hide k0+k1
+then hide W
+set l1 "gold dot: the scan"
+then hide S
+set l1 "an island sinks when it is counted, so never twice"
+set l2 "blue: water"
+expect 0 B green
+expect 6 M purple

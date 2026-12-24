@@ -1,0 +1,86 @@
+# Two cores have a copy of one number. What happens when one of them writes?
+writer cs_fundamentals-06
+page cs_fundamentals/computer_architecture_and_memory_hierarchy/computer_architecture_and_memory_hierarchy.md
+stage 36 28.9 10
+K0 cpu 7.5,3.6 grey h=32 beside
+k0 text 9.8,3.6 left "core 0"
+K1 cpu 29.5,3.6 grey h=32 beside
+k1 text 27.2,3.6 right "core 1"
+S0 cells 9.2,12 grey "_" side=56 tall=40 below "cache"
+S1 cells 27.8,12 grey "_" side=56 tall=40 below "cache"
+Z0 cells 3.9,12 grey "_" side=36 tall=36 below "state"
+Z1 cells 33.1,12 grey "_" side=36 tall=36 below "state"
+M cells 18.5,20.5 grey "42" side=60 tall=38 below "memory"
+c0 value 18.5,20.5 blue hidden "42"
+c1 value 18.5,20.5 green hidden "42"
+n1 value 27.8,7.6 orange hidden "99"
+n0 value 27.8,12 green hidden "99"
+nm value 27.8,12 green hidden "99"
+t text 18.5,25.9 "E: only copy, S: shared, M: changed, I: not valid"
+u text 18.5,27.8 ""
+
+> Core 0 reads the number. No other core has it, so its copy gets the letter E.
+quote Only copy; clean (matches DRAM)
+quote line_core0 = CacheLine(address=0x1000, state=MESIState.EXCLUSIVE, data=42)
+send S0 M "read"
+then show c0
+then move c0 S0[0]
+then set Z0[0] "E"
+paint Z0[0] blue
+expect 1 Z0 blue "E"
+
+> Core 1 reads it too. Now both are S: free to read, but not yet to write.
+quote Multiple cores hold clean copies
+quote No — must invalidate others first
+send S1 S0 "read"
+then set Z0[0] "S"
+paint Z0[0] green
+paint c0 green
+then send S1 M "read"
+then show c1
+then move c1 S1[0]
+then set Z1[0] "S"
+paint Z1[0] green
+expect 2 Z0+Z1 green "S"
+
+> Core 1 wants to write. First it must make the other copy worthless: letter I.
+quote a core that wants to write a line must first invalidate all other copies
+send S1 S0 "not valid" red
+then set Z0[0] "I"
+paint Z0[0] red
+paint c0 red
+then send S0 S1 "done"
+expect 1 Z0 red "I"
+
+> Now it is alone and writes 99: letter M. The memory still has the old 42.
+quote Only copy; dirty (differs from DRAM)
+quote line_core1.data = 99
+show n1
+then move n1 S1[0]
+hide c1
+then set Z1[0] "M"
+paint Z1[0] orange
+expect 1 Z1 orange "M"
+expect 1 M "42"
+
+> Core 0 wants to read again. Its copy is dead, so it has to ask for the number.
+quote Core 0 cache miss — must fetch from Core 1 (cache-to-cache transfer)
+hide c0
+then send S0 S1 "read"
+
+> Core 1 hands over its 99, and the memory gets it too. Both copies are S again.
+quote Another core snoops a read. If we hold Modified, we must write back.
+show n0
+show nm
+then move n0 S0[0]
+move nm M[0]
+then set M[0] "99"
+hide nm
+set Z0[0] "S"
+paint Z0[0] green
+set Z1[0] "S"
+paint Z1[0] green
+paint n1 green
+set u "many cores may read a copy, only one may write"
+expect 2 Z0+Z1 green "S"
+expect 1 M "99"

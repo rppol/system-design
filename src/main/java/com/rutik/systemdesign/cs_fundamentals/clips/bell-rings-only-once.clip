@@ -1,0 +1,139 @@
+# epoll, edge-triggered: why does a program wait while its data is there?
+writer cs_fundamentals-05
+page cs_fundamentals/processes_threads_and_context_switching/async_io_and_event_loops.md
+stage 3.6 5 100
+example 0..6 the rings, the reads and the seconds of this run
+math 8000 - 3 * 2048 = 1856
+math 8000 - 2048 = 5952
+math 5952 - 2048 = 3904
+KB cells 2.3,1.78 grey "_" side=348 tall=92
+S laptop 2.86,0.88 grey h=32 beside "other side"
+B bell 1,1.86 grey h=32 "bell" ""
+P gear 1,3.12 gold h=32 "program" "waits"
+Q cells 2.74,1.9 grey "_ _ _ _" side=52 tall=34
+qt text 0.64,1.46 left "kernel"
+A cells 2.74,3.12 grey below "_ _ _ _" side=52 tall=34 "read by the program"
+E1 cells 1.9,1.9 blue hidden "2,048" side=46 tall=26
+E2 cells 2.46,1.9 blue hidden "2,048" side=46 tall=26
+E3 cells 3.02,1.9 blue hidden "2,048" side=46 tall=26
+E4 cells 3.58,1.9 blue hidden "1,856" side=46 tall=26
+F1 cells 1.9,1.9 blue hidden "2,048" side=46 tall=26
+F2 cells 2.46,1.9 blue hidden "2,048" side=46 tall=26
+F3 cells 3.02,1.9 blue hidden "2,048" side=46 tall=26
+F4 cells 3.58,1.9 blue hidden "1,856" side=46 tall=26
+l text 0.64,3.76 left "still in the buffer: 0 bytes"
+c text 0.64,3.96 left "bell: 0 rings"
+w text 3.96,3.96 right ""
+r1 text 0.64,4.26 left ""
+r2 text 0.64,4.46 left ""
+r3 text 0.64,4.66 left ""
+lg text 0.64,4.96 left "blue: bytes, green: the bell rings, gold: waits"
+
+> The program waits. 8,000 bytes come in, and the bell rings once.
+quote # 8000 bytes are sitting in the socket buffer
+quote the event fires exactly once per transition to ready
+send P B "wait" gold wait
+then show E1+E2+E3+E4 from S
+then set l "still in the buffer: 8,000 bytes"
+paint B green
+set c "bell: 1 ring"
+send B P "ready" green
+then paint B grey
+paint P blue
+set P ""
+expect 4 E1+E2+E3+E4 blue
+
+> The program reads 2,048 bytes and waits again. 5,952 bytes are still there.
+quote reads 2048 of 8000 bytes, then stops; 5952 bytes stranded
+move E1 1.9,3.12
+then set l "still in the buffer: 5,952 bytes"
+then send P B "wait" gold wait
+then paint P gold
+set P "waits"
+expect 1 P gold
+
+> The bell rings for new bytes only. The other side waits too, for its answer.
+quote no second event is coming just because bytes are still sitting there
+quote the next event only fires when *more* data shows up, which may be never
+paint S gold
+name S "also waits"
+then count w 1..6 "both wait: # s"
+then set r1 "edge, one read: 5,952 bytes stay behind"
+expect 2 P+S gold
+
+> Start again. One ring, but now the program reads until the buffer is empty.
+quote FIX: drained until EAGAIN, total read = 8000 of 8000 bytes
+hide E1+E2+E3+E4
+paint S grey
+name S "other side"
+set w ""
+set c "bell: 0 rings"
+set l "still in the buffer: 0 bytes"
+then show F1+F2+F3+F4 from S
+then set l "still in the buffer: 8,000 bytes"
+paint B green
+set c "bell: 1 ring"
+send B P "ready" green
+then paint B grey
+paint P blue
+set P ""
+move F1 1.9,3.12
+then set l "still in the buffer: 5,952 bytes"
+move F2 2.46,3.12
+then set l "still in the buffer: 3,904 bytes"
+move F3 3.02,3.12
+then set l "still in the buffer: 1,856 bytes"
+move F4 3.58,3.12
+then set l "still in the buffer: 0 bytes"
+expect 4 F1+F2+F3+F4 blue
+
+> The fifth read says: empty (EAGAIN). Only now it is safe to wait.
+quote loop `recv()`/`send()` until you get `EAGAIN`/`EWOULDBLOCK`
+send P Q[0] "read 5"
+then send Q[0] P "empty"
+then send P B "wait" gold wait
+then paint P gold
+set P "waits"
+set r2 "edge, read until empty: 0 bytes stay behind"
+expect 1 P gold
+
+> The other mode, level-triggered, rings again as long as bytes are left.
+quote as long as unread data sits in the socket buffer, `epoll_wait()` keeps reporting the fd as ready
+hide F1+F2+F3+F4
+then move F1 1.9,1.9
+move F2 2.46,1.9
+move F3 3.02,1.9
+move F4 3.58,1.9
+paint B grey
+set c "bell: 0 rings"
+set l "still in the buffer: 0 bytes"
+then show F1+F2+F3+F4 from S
+then set l "still in the buffer: 8,000 bytes"
+paint B green
+set c "bell: 1 ring"
+send B P "ready" green
+then paint P blue
+set P ""
+move F1 1.9,3.12
+then set l "still in the buffer: 5,952 bytes"
+paint B grey
+then paint B green
+set c "bell: 2 rings"
+send B P "ready" green
+then move F2 2.46,3.12
+then set l "still in the buffer: 3,904 bytes"
+paint B grey
+then paint B green
+set c "bell: 3 rings"
+send B P "ready" green
+then move F3 3.02,3.12
+then set l "still in the buffer: 1,856 bytes"
+paint B grey
+then paint B green
+set c "bell: 4 rings"
+send B P "ready" green
+then move F4 3.58,3.12
+then set l "still in the buffer: 0 bytes"
+paint B grey
+then set r3 "level: 4 rings, 0 bytes stay behind"
+expect 4 F1+F2+F3+F4 blue

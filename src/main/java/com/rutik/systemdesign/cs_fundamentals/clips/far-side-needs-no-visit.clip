@@ -1,0 +1,92 @@
+# k-d tree: how do you find the nearest shop and leave out most of the map?
+writer cs_fundamentals-11
+page cs_fundamentals/spatial_and_persistent_data_structures/spatial_and_persistent_data_structures.md
+stage 36 32.4 10
+example 7 0..10 the shops and the size of this map, one unit is 1 km
+example 4.0 5.0 2.1 5 3.5 1 2 3 the distances that the page's code finds for this map, and the shops it looks at
+P plot 18.5,15.3 grey w=200 h=200 x=0..10 y=0..10 "" ""
+S1 cells P:2.5,1.5 grey hidden "_" side=98 tall=58
+S2 cells P:7.5,5 grey hidden "_" side=98 tall=198
+lx curve P orange hidden "5,0 5,10"
+l1 curve P orange hidden "0,3 5,3"
+l2 curve P orange hidden "5,4 10,4"
+R1 ring P:1.5,8 hidden r=80.6
+R2 ring P:1.5,8 hidden r=41.2
+c1 arc R1:0..359.9 green hidden
+c2 arc R2:0..359.9 green hidden
+qa curve P grey hidden "1.5,8 5,6"
+qb curve P grey hidden "1.5,8 1,3"
+qc curve P grey hidden "1.5,8 2,6"
+q1 curve P purple hidden "1.5,8 1.5,3"
+q2 curve P purple hidden "1.5,8 5,8"
+A cells P:5,6 blue "A" side=21 tall=20
+B cells P:1,3 blue "B" side=21 tall=20
+C cells P:2,6 blue "C" side=21 tall=20
+D cells P:3,1 blue "D" side=21 tall=20
+E cells P:8,4 blue "E" side=21 tall=20
+F cells P:7,8 blue "F" side=21 tall=20
+G cells P:9,2 blue "G" side=21 tall=20
+Q dot P:1.5,8 gold hidden "you"
+r text 1.5,28 left ""
+r2 text 1.5,30.6 left ""
+
+> Seven shops. Lines cut the map: the first through A, then through B and E.
+quote binary trees that split on alternating coordinates
+quote Each internal node is a splitting line
+then trace lx
+then trace l1
+then trace l2
+expect 7 A+B+C+D+E+F+G blue
+
+> Which shop is nearest to you? Look at A first: 4.0 km. Draw a circle that wide.
+quote records the best distance
+then show Q
+then trace qa
+then paint A[0] green
+trace c1
+set r "nearest so far: A, 4.0 km"
+expect 1 A green
+
+> You are on the left of the first line, so go left. B is 5.0 km away: no better.
+quote Nearest-neighbour search descends to q's region first
+hide qa
+then trace qb
+then set r2 "B: 5.0 km, outside the circle"
+expect 1 A green
+
+> You are above the line of B, so look there. C is 2.1 km away: a smaller circle.
+quote best = (d, node.point)
+hide qb
+set r2 ""
+then trace qc
+then hide c1
+paint A[0] blue
+paint C[0] green
+trace c2
+set r "nearest so far: C, 2.1 km"
+expect 1 C green
+
+> D? The line of B is 5 km away, and all below it is farther than C: skip it.
+quote if it exceeds the best distance so far, no point on the far side can be closer
+hide qc
+then trace q1
+then set r2 "the line of B: 5 km, outside the circle"
+then show S1
+paint D[0] grey
+expect 1 C green
+
+> The first line is 3.5 km away, outside too. So the whole right side is left out.
+quote no point on the far side can be closer
+quote the search in Section 6 visits 62 nodes
+quote visited 62 of 100000
+hide q1
+set r2 ""
+then trace q2
+then set r2 "the first line: 3.5 km, outside the circle"
+then show S2
+paint E[0]+F[0]+G[0] grey
+then
+then set r "C is nearest: 3 shops looked at, 4 left out"
+set r2 "in the test with 100,000 points: 62 looked at"
+expect 1 C green
+expect 4 D+E+F+G grey

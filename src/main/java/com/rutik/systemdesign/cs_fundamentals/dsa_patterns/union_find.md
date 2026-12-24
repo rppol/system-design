@@ -95,6 +95,8 @@ Next find(3) is now O(1): 3 -> 0 directly.
 This is why repeated `find`/`union` calls on the same structure get *faster*
 over time — the tree gets flatter with every `find`.
 
+<!-- clip one-search-flattens-the-path -->
+
 ---
 
 ## 3. The Template
@@ -223,14 +225,14 @@ the physical universe could represent — its value is at most 4. Read
 
 Almost every other complexity symbol describes growth you can feel. `α(n)`
 describes growth you cannot: it is the inverse of the Ackermann function,
-which explodes faster than any exponential tower. Inverting something that
+which outgrows every exponential tower of fixed height. Inverting something that
 violent produces something that crawls. Nobody optimizes against `α(n)`;
 you recognize it and move on.
 
 | Symbol | What it is |
 |---|---|
-| `α(n)` | The number of times you must apply a tower-of-powers shrink to get `n` down to 1. Bounded by 4 in practice |
-| `A(m, n)` | The fastest-growing classic computable function; `α` is its inverse |
+| `α(n)` | The smallest `k` for which `A(k, k)` reaches `n`. Bounded by 4 in practice |
+| `A(m, n)` | The Ackermann function, which grows faster than any exponential tower of fixed height; `α` is its inverse |
 | `O(α(n))` | Amortized cost of `find` with union-by-rank plus path compression |
 | amortized | Averaged over a whole sequence of operations, not guaranteed per single call |
 | `O(n · α(n)) ≈ O(n)` | `n` operations cost effectively linear total time |
@@ -252,6 +254,8 @@ you recognize it and move on.
 A `find` that is "at most 4 pointer hops on average" is, for engineering
 purposes, `O(1)`. That is why the section table writes
 `O(n · α(n)) ≈ O(n)` — the `α` factor is a theoretician's asterisk.
+
+<!-- clip the-array-is-the-forest -->
 
 **Walk one example.** Seven elements `0..6`. Union by rank, plus path
 compression on every `find`. The `parent` array is shown after each step;
@@ -390,6 +394,8 @@ sort all candidate edges by weight ascending. Iterate edges; for each, call
 (already connected), *skip* it (adding it would create a cycle). Stop early
 once `count == 1`.
 
+<!-- clip cheapest-road-that-joins-two-parts -->
+
 As a loop with one branch point:
 
 ```mermaid
@@ -523,9 +529,9 @@ class UnionFindFixed:
 ```
 
 **Re-trace with the fix**: `self.parent = [0, 1, 2, 3]` (size 4, indices
-`0..3`). `find(3)` now safely returns `parent[3] = 3` on first access. The
-rest of the trace proceeds as shown in §4, correctly identifying `[2, 3]` as
-the redundant edge.
+`0..3`). `find(3)` now safely returns `parent[3] = 3` on first access. Edge
+`[2, 3]` hangs node 3 under root 1 (`parent = [0, 1, 1, 1]`). For edge `[3, 1]`
+both searches return root 1, so `[3, 1]` is the redundant edge.
 
 This off-by-one is one of the most common Union-Find bugs in interviews —
 **always check whether the problem's node numbering is 0-indexed or

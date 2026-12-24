@@ -1,0 +1,149 @@
+# Context switch: how can two tasks share one core?
+writer cs_fundamentals-04
+page cs_fundamentals/processes_threads_and_context_switching/processes_threads_and_context_switching.md
+stage 36 32.8 10
+tp text 14.2,4.9 "PC"
+ts text 21.2,4.9 "SP"
+R cells 17.7,7.3 blue "0x3ff8 0x7fff" side=66 tall=26
+L cells 17.7,11.3 blue "A A A A" side=31 tall=22
+tl text 25.3,11.3 left "known addresses"
+tt text 4.5,4.9 "page table"
+T cells 4.5,7.3 blue "A" side=52 tall=26
+U cells 28.3,22.7 orange hidden "B" side=52 tall=26
+K clock 32.7,9 grey h=34
+tk text 32.7,4.9 "timer"
+A cells 8.7,20.5 grey "_ _" side=66 tall=26 "record of A"
+B cells 28.3,20.5 orange "0x8000 0x6fff" side=66 tall=26 "record of B"
+pa value 17.7,2.3 blue "task A"
+pb value 28.3,14.7 orange "task B"
+ba bar 8.7,23.7 blue w=136 0.1
+bb bar 28.3,23.7 orange w=136 0
+wa text 8.7,25.5 "work of A"
+wb text 28.3,25.5 "work of B"
+a1 cells R[0] blue hidden "0x4000" side=66 tall=26
+a2 cells R[1] blue hidden "0x7fff" side=66 tall=26
+b1 cells B[0] orange hidden "0x8000" side=66 tall=26
+b2 cells B[1] orange hidden "0x6fff" side=66 tall=26
+e0 cells T orange hidden "B" side=31 tall=22
+e1 cells T orange hidden "B" side=31 tall=22
+e2 cells T orange hidden "B" side=31 tall=22
+e3 cells T orange hidden "B" side=31 tall=22
+l1 text 1.7,28.3 left ""
+l2 text 1.7,30.2 left ""
+l3 text 1.7,32.1 left "blue: of A, orange: of B, grey: no use now"
+
+> A core has one set of registers: PC is the next step of task A, SP its stack.
+quote The CPU holds one register file
+quote PC=0x4000, SP=0x7fff
+fill ba 0.2
+set R[0] "0x3ffc"
+then fill ba 0.3
+set R[0] "0x4000"
+
+> The timer rings. The kernel takes over and puts both numbers into A's record.
+quote Timer interrupt
+quote 4. Save A's registers to A's TCB
+send K R
+then show a1+a2
+then set R[0] ""
+set R[1] ""
+paint R[0..1] grey
+move a1 A[0]
+move a2 A[1]
+move pa 8.7,14.7
+then paint A[0..1] blue
+set A[0] "0x4000"
+set A[1] "0x7fff"
+hide a1+a2
+set l1 "the core is free, and A stands still"
+expect 1 A blue "0x4000"
+
+> It picks task B, another process. So first the page table of B comes in.
+quote 3. Scheduler selects Process B
+quote 5. Different process: switch CR3
+set l1 ""
+hide T
+then show U
+then move U 4.5,7.3
+then paint L[0..3] grey
+set l1 "the known addresses are of A: no use for B"
+move T 8.7,22.7
+expect 4 L grey "A"
+
+> Then it loads B's two numbers into the core. Now B runs, from 0x8000 on.
+quote 6. Load B's registers from B's TCB
+show b1+b2
+then move b1 R[0]
+move b2 R[1]
+move pb 17.7,2.3
+then set R[0] "0x8000"
+set R[1] "0x6fff"
+paint R[0..1] orange
+hide b1+b2
+expect 2 R orange
+
+> So B starts slowly: it must look up each address again. Then it runs fast.
+quote new CR3, cold TLB -> the next task walks the page tables again
+show e0
+then move e0 L[0]
+then hide e0
+set L[0] "B"
+paint L[0] orange
+fill bb 0.04
+then show e1
+then move e1 L[1]
+then hide e1
+set L[1] "B"
+paint L[1] orange
+fill bb 0.08
+set R[0] "0x8020"
+then show e2
+then move e2 L[2]
+then hide e2
+set L[2] "B"
+paint L[2] orange
+fill bb 0.12
+then show e3
+then move e3 L[3]
+then hide e3
+set L[3] "B"
+paint L[3] orange
+fill bb 0.16
+then fill bb 0.4
+set R[0] "0x8040"
+set l1 ""
+expect 4 L orange "B"
+
+> Later the timer rings again. B is put away, and A goes on at 0x4000.
+quote saves its registers to the PCB/TCB in memory
+quote loads another task's registers, and resumes it
+send K R
+then set b1[0] "0x8040"
+then show b1+b2
+then set R[0] ""
+set R[1] ""
+paint R[0..1] grey
+move b1 B[0]
+move b2 B[1]
+move pb 28.3,14.7
+then set B[0] "0x8040"
+hide b1+b2+U
+then show T
+then move T 4.5,7.3
+then paint L[0..3] grey
+show a1+a2
+then move a1 R[0]
+move a2 R[1]
+move pa 17.7,2.3
+then set R[0] "0x4000"
+set R[1] "0x7fff"
+paint R[0..1] blue
+hide a1+a2
+then
+then fill ba 0.5
+set R[0] "0x4008"
+set l1 "another process: 2 to 10 us for a switch"
+set l2 "another thread of A: 0.5 to 2 us, same page table"
+quote ~2–10 µs (new page table
+quote ~0.5–2 µs (same page table
+expect 1 R blue "0x4008"

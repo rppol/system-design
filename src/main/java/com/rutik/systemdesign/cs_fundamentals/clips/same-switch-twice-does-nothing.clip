@@ -1,0 +1,90 @@
+# XOR: how do pairs vanish and only the single number stay?
+writer cs_fundamentals-04
+page cs_fundamentals/number_systems_and_bit_manipulation/number_systems_and_bit_manipulation.md
+stage 36 27.2 10
+math 4 + 1 = 5
+math 4 + 2 + 1 = 7
+math 4 + 2 = 6
+example 0 1 2 4 3 the numbers of the list, the values of the lamps, and a number that comes three times
+lt text 1.7,1.9 left "in this list, each number switches one lamp"
+n0 cells 7.3,4.7 gold "4" side=40 tall=26
+n1 cells 12.9,4.7 blue "1" side=40 tall=26
+n2 cells 18.5,4.7 purple "2" side=40 tall=26
+n3 cells 24.1,4.7 blue "1" side=40 tall=26
+n4 cells 29.7,4.7 purple "2" side=40 tall=26
+x5 cells 34.3,4.7 red hidden "1" side=26 tall=26
+L cells 18.5,13.3 grey "_ _ _" side=56 tall=44
+w0 text 12.5,17.1 "lamp 4"
+w1 text 18.5,17.1 "lamp 2"
+w2 text 24.5,17.1 "lamp 1"
+tl text 30.5,13.3 "sum: 0"
+l1 text 1.7,20.3 left ""
+l2 text 1.7,22.5 left ""
+l3 text 1.7,25.1 left "a gold lamp is on, a grey lamp is off"
+
+> Every number but one comes twice. Which one is single? Three lamps will tell.
+quote The single-number problem on `[4, 1, 2, 1, 2]`, accumulating left to right
+paint L[0..2] grey
+set L[0] "off"
+set L[1] "off"
+set L[2] "off"
+then move n0 12.5,9.3
+then paint L[0] gold
+set L[0] "on"
+set tl "sum: 4"
+dim n0
+then move n0 7.3,4.7
+expect 1 L gold "on"
+
+> 1 switches lamp 1 on, and 2 switches lamp 2 on.
+quote ^ 1    0000 0001        0000 0101                      5
+quote ^ 2    0000 0010        0000 0111                      7
+then move n1 24.5,9.3
+then paint L[2] gold
+set L[2] "on"
+set tl "sum: 5"
+dim n1
+then move n1 12.9,4.7
+then move n2 18.5,9.3
+then paint L[1] gold
+set L[1] "on"
+set tl "sum: 7"
+dim n2
+then move n2 18.5,4.7
+expect 3 L gold "on"
+
+> The second 1 presses the same switch. The lamp goes off, as if 1 never came.
+quote <- the earlier 1 is undone
+then move n3 24.5,9.3
+then paint L[2] grey
+set L[2] "off"
+set tl "sum: 6"
+dim n3
+then move n3 24.1,4.7
+set l1 "1 and 1: back to off"
+expect 2 L gold "on"
+
+> The second 2 does the same. Only lamp 4 is still on: 4 is the single number.
+quote <- the earlier 2 is undone
+then move n4 18.5,9.3
+then paint L[1] grey
+set L[1] "off"
+set tl "sum: 4"
+dim n4
+then move n4 29.7,4.7
+then show n0
+set l2 "2 and 2: back to off. Left over: 4"
+expect 1 L gold "on"
+
+> The trick needs pairs. If 1 comes a third time, its lamp is on again.
+quote It breaks the moment an element appears three times (odd counts do not cancel)
+then show x5
+then move x5 24.5,9.3
+then paint L[2] red
+set L[2] "on"
+set tl "sum: 5"
+then move x5 34.3,4.7
+set l1 "4 1 2 1 2: the pairs vanish, 4 is left"
+set l2 "with a third 1: 5, a wrong answer"
+set l3 "gold: on, grey: off, red: on by mistake"
+expect 1 L red "on"

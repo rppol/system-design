@@ -620,5 +620,5 @@ See [interview_execution_playbook.md](interview_execution_playbook.md) for the f
 - [`../../java/collections_internals/collections_internals.md`](../../java/collections_internals/collections_internals.md) — HashMap, PriorityQueue, TreeMap, ArrayDeque internals
 - [`../../hld/caching/caching.md`](../../hld/caching/caching.md) — LRU/LFU as applied data structures (heap + hashmap pattern)
 - [`../../hld/rate_limiting/rate_limiting.md`](../../hld/rate_limiting/rate_limiting.md) — sliding window counter in production systems
-- [`../../backend/osi_model_and_networking/osi_model_and_networking.md`](../../backend/osi_model_and_networking/osi_model_and_networking.md) — Dijkstra in OSPF routing, Bellman-Ford in BGP
+- [`../../backend/osi_model_and_networking/osi_model_and_networking.md`](../../backend/osi_model_and_networking/osi_model_and_networking.md) — Dijkstra in OSPF routing, Bellman-Ford in RIP
 - [`../../devops/infrastructure_as_code_terraform/infrastructure_as_code_terraform.md`](../../devops/infrastructure_as_code_terraform/infrastructure_as_code_terraform.md) — topological sort in Terraform's plan DAG

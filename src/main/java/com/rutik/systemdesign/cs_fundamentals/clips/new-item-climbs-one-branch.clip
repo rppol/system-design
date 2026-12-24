@@ -1,0 +1,109 @@
+# A new item joins a heap. Which of the others must move?
+writer cs_fundamentals-01
+page cs_fundamentals/heaps_and_priority_queues/heaps_and_priority_queues.md
+stage 3.6 31.8 10
+example 1..3 the count of the swaps
+Z plot 0.51,32 w=1 h=1 x=0..1 y=0..1 grey
+e1 curve Z grey "179.5,297.5 89.5,253.5"
+e2 curve Z grey "179.5,297.5 269.5,253.5"
+e3 curve Z grey "89.5,253.5 47.5,209.5"
+e4 curve Z grey "89.5,253.5 131.5,209.5"
+e5 curve Z grey "269.5,253.5 227.5,209.5"
+e6 curve Z grey "269.5,253.5 311.5,209.5"
+e7 curve Z grey hidden "47.5,209.5 23.5,165.5"
+g7 curve Z orange hidden "47.5,209.5 23.5,165.5"
+g3 curve Z orange hidden "89.5,253.5 47.5,209.5"
+g1 curve Z orange hidden "179.5,297.5 89.5,253.5"
+E cells 0.74,15.5 grey hidden "_" side=34 tall=24
+B cells 2.3,19.7 grey "_ _ _ _ _ _ _ _" side=38 tall=24 below "the same items in the array"
+a1 cells 2.3,2.3 blue "1" side=34 tall=24
+b1 cells 0.83,19.7 blue hidden "1" side=38 tall=24
+a3 cells 1.4,6.7 blue "3" side=34 tall=24
+b3 cells 1.25,19.7 blue hidden "3" side=38 tall=24
+a2 cells 3.2,6.7 blue "2" side=34 tall=24
+b2 cells 1.67,19.7 blue hidden "2" side=38 tall=24
+a7 cells 0.98,11.1 blue "7" side=34 tall=24
+b7 cells 2.09,19.7 blue hidden "7" side=38 tall=24
+a5 cells 1.82,11.1 blue "5" side=34 tall=24
+b5 cells 2.51,19.7 blue hidden "5" side=38 tall=24
+a9 cells 2.78,11.1 blue "9" side=34 tall=24
+b9 cells 2.93,19.7 blue hidden "9" side=38 tall=24
+a4 cells 3.62,11.1 blue "4" side=34 tall=24
+b4 cells 3.35,19.7 blue hidden "4" side=38 tall=24
+a0 cells 3.62,2.3 orange hidden "0" side=34 tall=24
+b0 cells 3.77,19.7 orange hidden "0" side=38 tall=24
+s text 0.58,25.1 left "orange: new, gold: one place down, blue: not moved"
+r text 0.58,27.2 left ""
+S bar 2,29.2 teal hidden w=120 0 "8 items" ""
+M bar 2,31 teal hidden w=120 0 "1,000,000" ""
+
+> In a min-heap no item is larger than the ones below it. An array holds the tree.
+quote every node is ≤ (min-heap) or ≥ (max-heap) its children
+quote start:  [1, 3, 2, 7, 5, 9, 4]
+show b1 from a1
+show b3 from a3
+show b2 from a2
+show b7 from a7
+show b5 from a5
+show b9 from a9
+show b4 from a4
+expect 7 b1+b3+b2+b7+b5+b9+b4 blue
+
+> The new item 0 goes to the first free place: the end of the array.
+quote append 0 at index 7
+show a0
+then trace e7
+show E
+then move a0 0.74,15.5
+then show b0 from a0
+expect 2 a0+b0 orange
+
+> Above it stands 7. 0 is smaller, so the two swap, in the tree and in the array.
+quote 0 < 7 swap [1,3,2,0,5,9,4,7]
+trace g7
+set r "0 is smaller than 7: swap"
+then
+then move a0 0.98,11.1
+move a7 0.74,15.5
+move b0 2.09,19.7
+move b7 3.77,19.7
+then paint a7[0]+b7[0] gold
+set r "swaps: 1"
+expect 2 a7+b7 gold
+
+> Now 3 stands above it: swap. Then 1: swap. 0 is on top, after 3 swaps.
+quote 0 < 3 swap [1,0,2,3,5,9,4,7]
+quote 0 < 1 swap [0,1,2,3,5,9,4,7]
+quote 3 swaps for n = 8
+trace g3
+set r "0 is smaller than 3: swap"
+then
+then move a0 1.4,6.7
+move a3 0.98,11.1
+move b0 1.25,19.7
+move b3 2.09,19.7
+then paint a3[0]+b3[0] gold
+set r "swaps: 2"
+then
+then trace g1
+set r "0 is smaller than 1: swap"
+then
+then move a0 2.3,2.3
+move a1 1.4,6.7
+move b0 0.83,19.7
+move b1 1.25,19.7
+then paint a1[0]+b1[0] gold
+set r "swaps: 3"
+set r "swaps: 3, all on one path"
+expect 6 a7+b7+a3+b3+a1+b1 gold
+expect 8 a2+b2+a5+b5+a9+b9+a4+b4 blue
+
+> One path is all it can touch. A million items make a path of 19 swaps at most.
+quote doubling the data adds exactly one level
+quote 1,000,000     19.93              19                            19   (~20)
+show S+M
+then fill S 3/19
+set S "3 swaps"
+then fill M 1
+set M "at most 19 swaps"
+expect 2 a0+b0 orange

@@ -88,6 +88,8 @@ That square root is why the table's "output size" column is really a "half this 
 | `sqrt(2^n)` | The birthday bound. Equals `2^(n/2)` exactly, since `sqrt(2^n) = 2^(n/2)` |
 | "birthday" | Named for the party paradox: 23 people give a shared-birthday coin flip, not 183 |
 
+<!-- clip each-new-one-meets-all-before -->
+
 **Walk one example with real numbers.** Attacker hashes at 10^12 (one trillion) candidates per second:
 
 ```
@@ -168,7 +170,7 @@ Key length is the one place in engineering where a small linear change buys an e
 - Encrypt: c = m^e mod n; Decrypt: m = c^d mod n
 - Security: based on hardness of factoring large integers
 - RSA-2048 key = 2048 bits; RSA-4096 for long-term security
-- Slow: RSA-2048 decryption ~10 ms; used to encrypt small payloads (symmetric keys)
+- Slow with the private key: RSA-2048 decryption ~0.3 ms, about 40 times the cost of encryption (OpenSSL 4.1 on an Apple M5); used to encrypt small payloads (symmetric keys)
 - Hybrid encryption: use RSA to exchange an AES key, then AES for bulk data
 
 **What the formula is telling you.** "Raise the message to a public power and wrap it around a modulus; raise the result to the matching private power and it wraps all the way back to the original — because the two exponents were built to cancel each other modulo `phi(n)`."
@@ -210,12 +212,12 @@ The `mod n` is what makes it one-way. Ordinary exponentiation is easy to invert 
   DECRYPT   m = c^d mod n = 2790^2753 mod 3233 = 65        <- back to the start
 ```
 
-**Why the modulus is the entire security argument.** Notice the encrypt step never got large: five squarings handled an exponent of 17, and the same trick handles 65537 in 16 squarings plus one multiply. Modular exponentiation is cheap in both directions — *if you know the exponent*. An attacker holds `n` = 3233, `e` = 17 and `c` = 2790, and to get `d` must recover `phi` = 3120, which requires splitting 3233 into 61 x 53. At this size that is trivial. At RSA-2048, `n` is a 617-digit number and no published algorithm factors it, which is also why RSA-1024 was retired: factoring records crept up on it. This is the same reason ECC wins on size — the elliptic-curve discrete log has no comparably good sub-exponential attack, so a 256-bit ECC key matches a 3072-bit RSA key.
+**Why the modulus is the entire security argument.** Notice the encrypt step never got large: four squarings and one multiplication handled an exponent of 17, and the same trick handles 65537 in 16 squarings plus one multiply. Modular exponentiation is cheap in both directions — *if you know the exponent*. An attacker holds `n` = 3233, `e` = 17 and `c` = 2790, and to get `d` must recover `phi` = 3120, which requires splitting 3233 into 61 x 53. At this size that is trivial. At RSA-2048, `n` is a 617-digit number and no published algorithm factors it, which is also why RSA-1024 was retired: factoring records crept up on it. This is the same reason ECC wins on size — the elliptic-curve discrete log has no comparably good sub-exponential attack, so a 256-bit ECC key matches a 3072-bit RSA key.
 
 **Elliptic Curve Cryptography (ECC):**
 - Security based on elliptic curve discrete logarithm problem
 - 256-bit ECDSA key ≈ 3072-bit RSA key in security level
-- ECDH key exchange ~0.1 ms vs RSA ~10 ms — 100x faster
+- X25519 key exchange ~0.02 ms vs ~0.3 ms for an RSA-2048 private-key operation, about 18x faster (OpenSSL 4.1 on an Apple M5)
 - Curve25519 / X25519 is the modern recommendation for key exchange
 - NIST P-256 (secp256r1) widely used in TLS and WebAuthn. For US national security systems, NSA's CNSA 1.0 (2015, the Suite B replacement) allows only P-384, and CNSA 2.0 (2022) moves to ML-KEM-1024 and ML-DSA-87
 
@@ -246,7 +248,9 @@ Two parties (Alice and Bob) agree on a shared secret without ever transmitting i
 
 An eavesdropper sees g^a and g^b but cannot compute g^ab without solving the discrete logarithm problem.
 
-**ECDH**: same concept over elliptic curves; 256-bit keys instead of 2048-bit; ~100x faster.
+<!-- clip two-secrets-one-key -->
+
+**ECDH**: same concept over elliptic curves; 256-bit keys instead of 2048-bit; about 7x faster (X25519 against ffdh2048, OpenSSL 4.1 on an Apple M5).
 
 ### 4.6 Password Hashing and Salting
 
@@ -268,7 +272,7 @@ stored = bcrypt_hash(salt + password)  # bcrypt embeds salt in output
 |-----------|-----------|-------|
 | **Argon2id** | m=19456 (19 MiB), t=2, p=1 | The default choice. Equivalent settings: m=47104/t=1/p=1 or m=12288/t=3/p=1 |
 | scrypt | N=2^17 (128 MiB), r=8, p=1 | Use when Argon2id is unavailable |
-| bcrypt | cost >= 10, as high as your verification latency allows | Truncates input at **72 bytes** — pre-hash longer passwords with SHA-256 before feeding bcrypt |
+| bcrypt | cost >= 10, as high as your verification latency allows | Input limit **72 bytes**: older libraries cut the rest without a word, the Python `bcrypt` package raises `ValueError`. For longer passwords, take HMAC-SHA384 with a secret pepper, encode it as base64 (64 characters), then use bcrypt. The raw digest can hold a zero byte, and bcrypt stops there |
 | PBKDF2-HMAC-SHA256 | 600,000 iterations | FIPS-140 compliant fallback; PBKDF2-HMAC-SHA512 needs 220,000 |
 
 **PBKDF2** (Password-Based Key Derivation Function 2) applies HMAC-SHA256 repeatedly for a configurable iteration count and is the only one of the four in Python's standard library (`hashlib.pbkdf2_hmac`). It is not memory-hard, so it is the weakest of the four against GPU and ASIC attackers — reach for it when a FIPS boundary or a no-dependencies constraint rules out Argon2id.
@@ -277,13 +281,15 @@ stored = bcrypt_hash(salt + password)  # bcrypt embeds salt in output
 
 A digital signature provides authenticity and non-repudiation:
 
-- **Sign**: `signature = encrypt(private_key, hash(message))`
-- **Verify**: `hash(message) == decrypt(public_key, signature)`
+- **Sign**: `signature = sign(private_key, message)`
+- **Verify**: `verify(public_key, message, signature)` returns true or false
+
+The formula "encrypt the hash with the private key" fits textbook RSA only. ECDSA and Ed25519 encrypt nothing.
 
 Properties:
 - Only the private key holder can create a valid signature
 - Anyone with the public key can verify
-- Signature covers the hash of the message, not the message itself (practical for large messages)
+- The math works on a hash of the message, so a large message costs no more than hashing it
 - Non-repudiation: the signer cannot deny signing (unlike HMAC, where any party with the shared key could have generated it)
 
 Common algorithms: Ed25519 (the default for new systems — fast, deterministic, hard to mis-implement), ECDSA (elliptic curve, required where a NIST curve is mandated), RSA-PSS (RSA with probabilistic padding, for RSA estates).
@@ -302,7 +308,7 @@ NIST published the first post-quantum standards in **August 2024** and selected 
 | draft ~2026, final 2027 | HQC (Hamming Quasi-Cyclic) | Error-correcting codes | Backup KEM for ML-KEM — a non-lattice hedge |
 | FIPS 206 (in development) | FN-DSA (Falcon) | NTRU lattices, FFT-based signing | Signatures where ML-DSA's size is too large |
 
-**Why a fifth algorithm, and why a code-based one.** Three of the four published standards rest on the same hardness assumption: ML-KEM and ML-DSA are both module-lattice schemes, so a structural break in lattices would take out key exchange and the primary signature scheme in one stroke. SLH-DSA hedges the signature side with nothing but hash functions; HQC hedges the *key-exchange* side with error-correcting codes, a family that has been studied in information security for decades. It is not a replacement — ML-KEM stays the primary recommendation and is the one in CNSA 2.0 — and it costs more: HQC's keys and ciphertexts are larger and it needs more compute than ML-KEM. You deploy ML-KEM now; HQC exists so that a lattice break is a migration rather than a catastrophe.
+**Why a fifth algorithm, and why a code-based one.** Two of the three published standards rest on the same hardness assumption: ML-KEM and ML-DSA are both module-lattice schemes, so a structural break in lattices would take out key exchange and the primary signature scheme in one stroke. SLH-DSA hedges the signature side with nothing but hash functions; HQC hedges the *key-exchange* side with error-correcting codes, a family that has been studied in information security for decades. It is not a replacement — ML-KEM stays the primary recommendation and is the one in CNSA 2.0 — and it costs more: HQC's keys and ciphertexts are larger and it needs more compute than ML-KEM. You deploy ML-KEM now; HQC exists so that a lattice break is a migration rather than a catastrophe.
 
 **FN-DSA (Falcon) and why it is a separate standard.** ML-DSA's weakness is size. FN-DSA, the
 Falcon-based scheme NIST is standardizing as FIPS 206, signs over NTRU lattices with a fast-Fourier
@@ -433,7 +439,7 @@ sequenceDiagram
     Note over B: data = AES-GCM_decrypt(K, ciphertext)
 ```
 
-Bob shares his RSA public key; Alice generates a one-time AES-256 key, wraps it with Bob's public key, and sends it alongside the AES-GCM-encrypted payload — hybrid encryption gets RSA's key-distribution benefit without paying RSA's ~10 ms-per-operation cost for bulk data.
+Bob shares his RSA public key; Alice generates a one-time AES-256 key, wraps it with Bob's public key, and sends it alongside the AES-GCM-encrypted payload — hybrid encryption gets RSA's key-distribution benefit without paying RSA's cost for bulk data.
 
 ### HMAC Construction
 
@@ -517,13 +523,13 @@ flowchart TD
     subgraph G3["BROKEN: SHA-256 plus salt"]
         direction LR
         A3(["SHA256 of salt + password<br/>still a fast hash"]) --> B3{"DB leaked?"}
-        B3 -->|"yes"| C3(["GPU: 10B SHA-256/sec<br/>still brute-forceable"])
+        B3 -->|"yes"| C3(["GPU: 22B SHA-256/sec<br/>still brute-forceable"])
     end
 
-    subgraph G4["CORRECT: PBKDF2 or bcrypt"]
+    subgraph G4["CORRECT: slow hash plus salt"]
         direction LR
-        A4(["PBKDF2 600k iterations<br/>or bcrypt cost 12"]) --> B4{"DB leaked?"}
-        B4 -->|"yes"| C4(["GPU: ~1000 bcrypt/sec<br/>economically infeasible"])
+        A4(["Argon2id, bcrypt cost 12<br/>or PBKDF2 600k iterations"]) --> B4{"DB leaked?"}
+        B4 -->|"yes"| C4(["GPU: ~1,400 bcrypt/sec<br/>economically infeasible"])
     end
 
     class A1,A2,A3,A4 io
@@ -532,7 +538,7 @@ flowchart TD
     class C4 train
 ```
 
-Four generations of the same design decision: each stage keeps the hashing step fast enough to be convenient until the database leaks, at which point only intentional slowness (PBKDF2 or bcrypt) keeps a GPU-armed attacker from cracking every account.
+Four generations of the same design decision: each stage keeps the hashing step fast enough to be convenient until the database leaks, at which point only intentional slowness (Argon2id, bcrypt or PBKDF2) keeps a GPU-armed attacker from cracking every account.
 
 ### TLS 1.3 Handshake (where crypto primitives converge)
 
@@ -553,7 +559,7 @@ sequenceDiagram
 
     Note over C,S: Encrypted application data<br/>via AES-256-GCM
 
-    Note over C,S: Primitives: ECDH (key exchange),<br/>ECDSA/RSA (certificates), HMAC-SHA256<br/>(session keys via HKDF), AES-256-GCM (bulk data)
+    Note over C,S: Primitives: ECDH (key exchange),<br/>ECDSA/RSA (certificates), HKDF-SHA384<br/>(session keys), AES-256-GCM (bulk data)
 ```
 
 TLS 1.3 completes a full handshake in one round trip: ECDH X25519 derives the shared secret, the server's certificate is verified with a digital signature, and each Finished message is authenticated with an HMAC of the transcript before bulk data moves under AES-256-GCM.
@@ -851,8 +857,8 @@ assert secure_compare(target, early_mismatch) == False
 
 ### TLS 1.3 Session Establishment
 When your browser connects to https://example.com, in order:
-1. Client and server perform X25519 ECDH to establish a shared secret (takes ~0.1 ms)
-2. HKDF (HMAC-SHA256) derives separate encryption and MAC keys from the shared secret
+1. Client and server perform X25519 ECDH to establish a shared secret
+2. HKDF derives a key and an IV for each direction from the shared secret. The suite names the hash, for example `TLS_AES_256_GCM_SHA384`. AES-GCM needs no separate MAC key
 3. Server sends its certificate (RSA or ECDSA digital signature by a CA)
 4. Client verifies the certificate chain, confirms the server's identity
 5. Subsequent data encrypted with AES-256-GCM (or ChaCha20-Poly1305 on mobile)
@@ -885,13 +891,13 @@ A JWT = header.payload.signature
   — asymmetric; issuer has private key, all verifiers have public key
 
 ### AWS Signature Version 4
-Every AWS API request is authenticated with HMAC-SHA256. The signature incorporates the request method, URL, headers, body hash, date, and region — chaining four HMAC operations to derive a date-scoped, region-scoped signing key. This prevents replay attacks and ensures requests cannot be tampered with in transit.
+Every AWS API request is authenticated with HMAC-SHA256. The signature incorporates the request method, URL, headers, body hash, date, and region — chaining four HMAC operations to derive a date-scoped, region-scoped signing key. A request cannot be changed in transit. It can be replayed only for a short time: in most cases AWS accepts it within five minutes of its timestamp.
 
 ### Password Storage: The LinkedIn 2012 Breach
-LinkedIn stored 6.5 million passwords as unsalted SHA-1 hashes. Within three days of the database being leaked, 90% of hashes had been cracked using precomputed rainbow tables. Unsalted SHA-1 is fast enough that a single GPU runs 20 billion SHA-1 operations per second. Had LinkedIn used bcrypt at cost 10, the same GPU could attempt only ~100,000 guesses per second, and each user would have a unique salt defeating precomputation.
+LinkedIn stored 6.5 million passwords as unsalted SHA-1 hashes. Within three days of the database being leaked, 90% of hashes had been cracked using precomputed rainbow tables. Unsalted SHA-1 is fast enough that one RTX 4090 tests about 51 billion guesses per second (hashcat benchmark). Had LinkedIn used bcrypt at cost 10, the same GPU could attempt only about 5,700 guesses per second, and each user would have a unique salt defeating precomputation.
 
-### Signal Protocol (Double Ratchet)
-Signal's end-to-end encryption combines X3DH (Extended Triple Diffie-Hellman) for initial key agreement with a Double Ratchet algorithm — alternating Diffie-Hellman ratchet and symmetric-key ratchet — providing forward secrecy (past messages safe if current key is compromised) and break-in recovery (future messages safe after a breach is detected). All built on Curve25519 ECDH and HKDF.
+### Signal Protocol (Triple Ratchet)
+Signal's end-to-end encryption combines PQXDH (X3DH plus the post-quantum KEM Kyber-1024) for initial key agreement with a Double Ratchet algorithm — alternating Diffie-Hellman ratchet and symmetric-key ratchet — providing forward secrecy (past messages safe if current key is compromised) and break-in recovery (messages become safe again after a compromise, once new keys are exchanged). Since October 2025 a third ratchet, SPQR, runs beside them and mixes in ML-KEM secrets, so both properties also hold against a quantum computer. The classical part is built on Curve25519 ECDH and HKDF.
 
 ### Software Release Signatures
 Linux package managers (apt, yum) verify GPG signatures on every package before installation. A package maintainer signs the package hash with their RSA or Ed25519 private key; the package manager verifies with the maintainer's public key. This ensures packages have not been tampered with since signing, even if the distribution mirror is compromised.
@@ -904,7 +910,7 @@ Linux package managers (apt, yum) verify GPG signatures on every package before 
 
 | Property | Symmetric (AES-256-GCM) | Asymmetric (RSA-2048) |
 |----------|------------------------|----------------------|
-| Speed | Very fast (~1 GB/s on modern CPU with AES-NI) | Slow (~100 KB/s for RSA encrypt/decrypt) |
+| Speed | Very fast (~1 GB/s on modern CPU with AES-NI) | Slow (~600 KB/s for RSA decryption on one core) |
 | Key size | 32 bytes (256-bit key) | 256 bytes (2048-bit key) |
 | Key distribution | Hard — need secure channel to share key | Easy — publish public key freely |
 | Use case | Bulk data encryption, data at rest | Key exchange, signatures, encrypting small data |
@@ -916,20 +922,20 @@ Linux package managers (apt, yum) verify GPG signatures on every package before 
 |-----------|-------|------|----------|---------------|---------------|
 | Argon2id | Configurable | Yes (embedded) | No (third-party) | Best (memory + CPU hard) | **Default choice** — m=19456, t=2, p=1 |
 | scrypt | Configurable | Yes (embedded) | No (third-party) | Good (memory-hard) | Use when Argon2id is unavailable — N=2^17, r=8, p=1 |
-| bcrypt (cost 12) | ~1,000/sec (GPU) | Yes (embedded) | No (third-party) | Good | Fine for existing estates; cost >= 10, 72-byte input limit |
-| PBKDF2-HMAC-SHA256 | Configurable | Yes (separate) | Python stdlib | Low–Medium | FIPS/stdlib-only fallback; 600,000 iterations |
-| SHA-256 | ~1 billion/sec (GPU) | No | No | None | Never use for passwords alone |
-| MD5 / SHA-1 | ~10 billion/sec (GPU) | No | No | None | Never use for passwords |
+| bcrypt (cost 12) | ~1,400/sec (GPU) | Yes (embedded) | No (third-party) | Good | Fine for existing estates; cost >= 10, 72-byte input limit |
+| PBKDF2-HMAC-SHA256 (600,000) | ~15,000/sec (GPU) | Yes (separate) | Python stdlib | Low–Medium | FIPS/stdlib-only fallback; 600,000 iterations |
+| SHA-256 | ~22 billion/sec (GPU) | No | No | None | Never use for passwords alone |
+| MD5 / SHA-1 | ~164 / ~51 billion/sec (GPU) | No | No | None | Never use for passwords |
 
 ```mermaid
 xychart-beta
     title "GPU guesses per second, by algorithm (log10 scale)"
-    x-axis ["MD5 / SHA-1", "SHA-256", "bcrypt (cost 12)"]
-    y-axis "log10(guesses per second)" 0 --> 10
-    bar [10, 9, 3]
+    x-axis ["MD5", "SHA-1", "SHA-256", "PBKDF2 (600k)", "bcrypt (cost 12)"]
+    y-axis "log10(guesses per second)" 0 --> 12
+    bar [11.2, 10.7, 10.3, 4.2, 3.2]
 ```
 
-The table above states the numbers; the chart is what makes the gap real: MD5/SHA-1 run ~10 billion guesses/sec and SHA-256 ~1 billion/sec on a single GPU, but bcrypt at cost 12 collapses to ~1,000/sec — a seven-order-of-magnitude drop (bars plotted as log10 of guesses/sec) that is the entire reason password hashing must be intentionally slow.
+The table above states the numbers; the chart is what makes the gap real: one RTX 4090 tests ~22 billion SHA-256 guesses/sec, but only ~1,400 for bcrypt at cost 12, a drop of seven orders of magnitude (bars plotted as log10 of guesses/sec; hashcat 6.2.6 benchmark, scaled to the cost and the iterations in the table). PBKDF2 at 600,000 iterations is about ten times weaker than bcrypt at cost 12. The gap between SHA-256 and bcrypt is the entire reason password hashing must be intentionally slow.
 
 ### Hash Functions: Speed vs Security
 
@@ -1029,12 +1035,12 @@ The table above states the numbers; the chart is what makes the gap real: MD5/SH
 import hashlib
 
 def store_password_broken(password: str) -> str:
-    # SHA-256 alone: GPU runs 1 billion hashes/sec
+    # SHA-256 alone: a GPU runs billions of hashes/sec
     # No salt: rainbow table attack works across all users at once
     return hashlib.sha256(password.encode()).hexdigest()
 
-# Attacker with a 4x RTX 4090 GPU:
-# 10 billion SHA-256/sec
+# Attacker with one RTX 4090:
+# 22 billion SHA-256/sec
 # "password123" cracked in milliseconds from a dictionary
 # All users with the same password get the same hash — crack once, break many
 ```
@@ -1076,7 +1082,7 @@ def verify_password_correct(password: str, stored: str) -> bool:
         iterations=iterations,
     )
     return hmac.compare_digest(dk, expected)
-    # GPU runs ~1,000 PBKDF2-SHA256-600k hashes/sec — 1 million times slower
+    # GPU runs ~15,000 PBKDF2-SHA256-600k hashes/sec, 1.5 million times slower
 ```
 
 ### Pitfall 2: Non-Constant-Time Comparison for Secrets
@@ -1096,6 +1102,8 @@ def check_api_key_broken(provided_key: str) -> bool:
     # When provided_key = "su...", comparison exits in ~100 ns (more bytes match)
     # Statistical difference is measurable from network even with noise
 ```
+
+<!-- clip early-no-gives-the-letter-away -->
 
 ```python
 # FIX: Always use hmac.compare_digest for comparing secrets and tokens
@@ -1117,7 +1125,7 @@ def check_api_key_correct(provided_key: str) -> bool:
 # Given two ciphertexts encrypted with the same key and nonce:
 # C1 = P1 XOR keystream, C2 = P2 XOR keystream
 # C1 XOR C2 = P1 XOR P2  => attacker can recover plaintext relationships
-# In 2012, TLS BEAST attack exploited IV reuse in CBC; GCM nonce reuse is worse.
+# IVs matter in CBC too: the BEAST attack (2011) used the predictable IV of TLS 1.0.
 
 import os
 
@@ -1126,6 +1134,8 @@ FIXED_NONCE = bytes(12)   # DO NOT DO THIS in real code
 
 # Both messages encrypted with the same keystream — trivially breakable
 ```
+
+<!-- clip same-noise-twice-gives-it-away -->
 
 ```python
 # FIX: Generate a fresh random nonce for every encryption operation.
@@ -1176,6 +1186,8 @@ def naive_mac_broken(message: bytes) -> str:
     # An attacker seeing this MAC can extend the message and forge a valid MAC.
 ```
 
+<!-- clip go-on-where-the-hash-stopped -->
+
 ```python
 # FIX: Use HMAC-SHA256, which wraps the hash in a two-pass construction
 # that prevents length extension by design.
@@ -1217,8 +1229,8 @@ def correct_mac(message: bytes) -> bytes:
 ## 12. Interview Questions with Answers
 
 **Q: Why should you never use SHA-256 directly to store passwords?**
-**Short:** SHA-256 is designed to be fast, so GPUs can try over a billion guesses per second, while a memory-hard, salted algorithm like Argon2id is intentionally slow to resist that.
-SHA-256 is designed to be fast — modern GPUs compute over 1 billion SHA-256 hashes per second. An attacker who steals your password database can attempt billions of guesses per second. Password hashing requires intentional slowness and memory-hardness (Argon2id at m=19456, t=2, p=1 makes every guess allocate 19 MiB; bcrypt at cost 12 takes ~200 ms) plus a unique salt per user (defeating rainbow table precomputation). Use Argon2id, or scrypt/bcrypt where it is unavailable — never plain hash functions — for passwords.
+**Short:** SHA-256 is designed to be fast, so one GPU can try about 22 billion guesses per second, while a memory-hard, salted algorithm like Argon2id is intentionally slow to resist that.
+SHA-256 is designed to be fast — one RTX 4090 computes about 22 billion SHA-256 hashes per second. An attacker who steals your password database can attempt billions of guesses per second. Password hashing requires intentional slowness and memory-hardness (Argon2id at m=19456, t=2, p=1 makes every guess allocate 19 MiB; bcrypt at cost 12 takes ~200 ms) plus a unique salt per user (defeating rainbow table precomputation). Use Argon2id, or scrypt/bcrypt where it is unavailable — never plain hash functions — for passwords.
 
 **Q: What is a timing attack and why does it affect MAC verification?**
 **Short:** A timing attack measures response-time differences from a short-circuiting `==` to learn matching bytes one at a time; `hmac.compare_digest` prevents it with constant-time comparison.
@@ -1238,7 +1250,7 @@ A nonce (number used once) is the initialization vector for AES-GCM. AES-GCM gen
 
 **Q: What is the Diffie-Hellman key exchange and what problem does it solve?**
 **Short:** DH lets two parties derive a shared secret over an untrusted channel without ever transmitting it, relying on the hardness of the discrete logarithm problem.
-DH solves the key distribution problem: how to establish a shared symmetric secret between two parties communicating over an untrusted channel, without ever transmitting that secret. Both parties exchange public values (g^a mod p and g^b mod p), each apply their private value to the other's public value, and arrive at the same shared secret g^ab mod p. An eavesdropper who sees both public values cannot compute g^ab without solving the discrete logarithm problem. ECDH does the same over elliptic curves with smaller keys (256-bit vs 2048-bit) and faster computation (~0.1 ms vs ~10 ms).
+DH solves the key distribution problem: how to establish a shared symmetric secret between two parties communicating over an untrusted channel, without ever transmitting that secret. Both parties exchange public values (g^a mod p and g^b mod p), each apply their private value to the other's public value, and arrive at the same shared secret g^ab mod p. An eavesdropper who sees both public values cannot compute g^ab without solving the discrete logarithm problem. ECDH does the same over elliptic curves with smaller keys (256-bit vs 2048-bit) and faster computation (about 7x for X25519 against 2048-bit DH).
 
 **Q: What is the difference between HMAC and digital signatures?**
 **Short:** HMAC uses a shared secret so either party could have produced it, giving no non-repudiation, while a signature's private key proves authorship even to third parties.
@@ -1250,11 +1262,11 @@ A salt is a random value (typically 16–32 bytes) generated uniquely per user a
 
 **Q: What does AES-GCM's authentication tag protect against?**
 **Short:** The 16-byte tag detects any tampering with the ciphertext or associated data, causing decryption to fail rather than silently returning modified plaintext.
-The 16-byte authentication tag is an AEAD (Authenticated Encryption with Associated Data) component — it is essentially an HMAC over the ciphertext and any additional associated data (e.g., headers, metadata). If the ciphertext is tampered with in transit (bit flipping, truncation, reordering), the tag verification fails and decryption raises an exception before any plaintext is returned. Without authentication (e.g., AES-CBC without a separate MAC), bit-flipping attacks on CBC allow an attacker to make predictable modifications to the decrypted plaintext. Always use an AEAD mode; never use AES-ECB or AES-CBC without a MAC.
+The 16-byte authentication tag is an AEAD (Authenticated Encryption with Associated Data) component — it is a keyed checksum (GHASH, masked with the AES encryption of the nonce block) over the ciphertext and any additional associated data (e.g., headers, metadata). Unlike HMAC, GHASH breaks when a nonce is used twice: the attacker can recover its key and forge tags. If the ciphertext is tampered with in transit (bit flipping, truncation, reordering), the tag verification fails and decryption raises an exception before any plaintext is returned. Without authentication (e.g., AES-CBC without a separate MAC), bit-flipping attacks on CBC allow an attacker to make predictable modifications to the decrypted plaintext. Always use an AEAD mode; never use AES-ECB or AES-CBC without a MAC.
 
 **Q: Why is RSA used to exchange keys but not to encrypt bulk data?**
-**Short:** RSA is slow (~10 ms per RSA-2048 operation) and size-limited, so hybrid encryption uses RSA only to wrap an AES key, then AES-GCM to encrypt the actual data.
-RSA encryption / decryption is computationally expensive — roughly 10 ms per operation for RSA-2048 decryption, compared to ~1 GB/s for AES-256-GCM. RSA also has a maximum message size (limited to key size minus padding overhead — about 190 bytes for RSA-2048 with OAEP). The standard pattern is hybrid encryption: use RSA to encrypt a randomly generated 32-byte AES key, then use AES-GCM to encrypt the actual data. This gives the key distribution advantages of asymmetric crypto with the speed of symmetric crypto.
+**Short:** RSA is slow with the private key (~0.3 ms for 190 bytes) and size-limited, so hybrid encryption uses RSA only to wrap an AES key, then AES-GCM to encrypt the actual data.
+RSA encryption / decryption is computationally expensive — roughly 0.3 ms per RSA-2048 decryption, so about 600 KB/s, compared to ~1 GB/s for AES-256-GCM. RSA also has a maximum message size (limited to key size minus padding overhead — about 190 bytes for RSA-2048 with OAEP). The standard pattern is hybrid encryption: use RSA to encrypt a randomly generated 32-byte AES key, then use AES-GCM to encrypt the actual data. This gives the key distribution advantages of asymmetric crypto with the speed of symmetric crypto.
 
 **Q: What is forward secrecy and how does ECDH provide it?**
 **Short:** Forward secrecy means a stolen long-term key can't decrypt past sessions, which ephemeral ECDH provides by discarding each session's private key after use.
@@ -1269,8 +1281,8 @@ The birthday paradox states that in a room of 23 people, there is >50% probabili
 Cryptographic security requires high-entropy randomness — unpredictability backed by physical randomness sources. Python's `random` module is a pseudo-random number generator (Mersenne Twister) — its state can be predicted from 624 outputs, making it completely inappropriate for security. `secrets.token_bytes(n)` uses the OS CSPRNG (on Linux: `getrandom()` or `/dev/urandom`; on macOS: `arc4random`) which gathers entropy from hardware events (interrupt timing, disk activity, thermal noise). Always use `secrets` for generating keys, salts, tokens, and any security-critical random values.
 
 **Q: Explain how bcrypt's cost factor provides tunable slowness.**
-**Short:** Each increment of bcrypt's cost factor doubles the 2^cost rounds of key setup, letting operators raise verification time as hardware gets faster; it also silently truncates input at 72 bytes.
-bcrypt is the Blowfish cipher initialization function (expensive_key_setup) applied to a password. The cost factor determines the number of iterations: the function performs 2^cost rounds of the expensive key setup, so each increment doubles the work. OWASP's floor is cost 10 (~100 ms on a modern server); cost 12 is ~300–400 ms. As hardware gets faster, you increase the cost factor to maintain the desired verification time. GPUs are relatively ineffective against bcrypt because it requires large amounts of sequential memory access that GPUs cannot parallelize efficiently, unlike SHA-256. One sharp edge: bcrypt silently truncates its input at 72 bytes, so a long passphrase or a base64-encoded pre-hash must be SHA-256'd first or everything past byte 72 contributes nothing.
+**Short:** Each increment of bcrypt's cost factor doubles the 2^cost rounds of key setup, letting operators raise verification time as hardware gets faster; its input limit is 72 bytes.
+bcrypt is the Blowfish cipher initialization function (expensive_key_setup) applied to a password. The cost factor determines the number of iterations: the function performs 2^cost rounds of the expensive key setup, so each increment doubles the work. OWASP's floor is cost 10 (~100 ms on a modern server); cost 12 is ~300–400 ms. As hardware gets faster, you increase the cost factor to maintain the desired verification time. GPUs are relatively ineffective against bcrypt because it requires large amounts of sequential memory access that GPUs cannot parallelize efficiently, unlike SHA-256. One sharp edge: bcrypt reads at most 72 bytes. Older libraries drop the rest without a word, and the Python `bcrypt` package raises `ValueError`. For longer passphrases, take HMAC-SHA384 with a secret pepper first and encode it as base64 (64 characters), because bcrypt stops at a zero byte and a raw digest can hold one. Without the pepper, a leaked SHA hash of the same password can be tested against the bcrypt hash.
 
 **Q: What is a key derivation function (KDF) and when would you use PBKDF2 vs HKDF?**
 **Short:** PBKDF2 adds computational hardness to stretch a low-entropy password, while HKDF cheaply derives multiple keys from an already high-entropy secret like an ECDH output.
@@ -1337,7 +1349,7 @@ Revocation is unreliable in practice: most clients skip or soft-fail OCSP and CR
 - Hash with Argon2id (m=19456, t=2, p=1), scrypt, or bcrypt (cost >= 10) — each includes automatic salting
 - If restricted to stdlib or a FIPS boundary: use PBKDF2-HMAC-SHA256 with 600,000 iterations and a 32-byte random salt
 - Tune Argon2id memory (or bcrypt cost) so verification takes 100–300 ms on your hardware; re-evaluate every 18 months
-- Pre-hash with SHA-256 before bcrypt if passwords can exceed 72 bytes — bcrypt silently ignores everything past that
+- If passwords can exceed 72 bytes, use HMAC-SHA384 with a secret pepper and base64 before bcrypt: it reads at most 72 bytes and stops at a zero byte
 - Never store passwords in retrievable form — not encrypted, not plain SHA-256
 
 ### Randomness
@@ -1405,8 +1417,8 @@ class UserStorageGen2:
     def create_user(self, username: str, password: str) -> str:
         # BROKEN 1: No salt — all users with "password123" store the same hash.
         #   Attacker cracks once, breaks all.
-        # BROKEN 2: SHA-256 is ~1 billion hashes/sec on GPU.
-        #   Attacker brute-forces top-10000 passwords in ~10 microseconds each.
+        # BROKEN 2: SHA-256 is ~22 billion hashes/sec on one GPU.
+        #   Attacker tries the top 10,000 passwords in under a microsecond.
         # BROKEN 3: Rainbow tables precomputed for top-billion passwords exist online.
         return hashlib.sha256(password.encode()).hexdigest()
 
@@ -1509,6 +1521,7 @@ class SecureUserStore:
             )
         """)
         self.hasher = PasswordHasher()
+        self.dummy_hash = self.hasher.hash(secrets.token_urlsafe(32))
 
     def create_user(self, username: str, password: str) -> int:
         """Create a new user with a securely hashed password."""
@@ -1525,7 +1538,7 @@ class SecureUserStore:
     def authenticate(self, username: str, password: str) -> Optional[int]:
         """
         Authenticate a user. Returns user ID on success, None on failure.
-        Timing: always takes ~600ms regardless of whether user exists,
+        Timing: one PBKDF2 run whether or not the user exists,
         to prevent username enumeration via timing.
         """
         row = self.conn.execute(
@@ -1533,10 +1546,9 @@ class SecureUserStore:
         ).fetchone()
 
         if row is None:
-            # User doesn't exist — still run a hash to normalize timing
-            # (prevent username enumeration by timing difference)
-            dummy_hash = self.hasher.hash("dummy_password_for_timing_normalization")
-            self.hasher.verify("dummy", dummy_hash)
+            # One verify against a ready hash. Hashing here too would double the
+            # time and give the unknown username away.
+            self.hasher.verify(password, self.dummy_hash)
             return None
 
         user_id, stored_hash = row
@@ -1595,14 +1607,14 @@ def benchmark_password_hashing():
         print(f"PBKDF2 throughput:    {pbkdf2_per_sec:,.1f} hashes/sec")
         print()
         print("Attacker with 1 GPU cracking a leaked database:")
-        gpu_sha256_per_sec = 1_000_000_000    # ~1 billion SHA-256/sec (RTX 4090)
-        gpu_pbkdf2_per_sec = 1_000            # ~1,000 PBKDF2-600k/sec (RTX 4090)
+        gpu_sha256_per_sec = 22_000_000_000   # ~22 billion SHA-256/sec (RTX 4090)
+        gpu_pbkdf2_per_sec = 15_000           # ~15,000 PBKDF2-600k/sec (RTX 4090)
         wordlist_size = 10_000_000_000        # 10 billion common passwords
         sha256_crack_sec = wordlist_size / gpu_sha256_per_sec
         pbkdf2_crack_sec = wordlist_size / gpu_pbkdf2_per_sec
         print(f"  To try 10 billion guesses against one account:")
         print(f"    SHA-256:  {sha256_crack_sec:.1f} seconds")
-        print(f"    PBKDF2:   {pbkdf2_crack_sec/3600/24/365:.1f} years")
+        print(f"    PBKDF2:   {pbkdf2_crack_sec/3600/24:.1f} days")
 
 
 def run_demo():
@@ -1651,9 +1663,9 @@ if __name__ == "__main__":
 | Metric | Plain Text | SHA-256 | PBKDF2 (600k iter) | bcrypt cost 12 |
 |--------|-----------|---------|-------------------|----------------|
 | Server hash time | ~0 ms | ~0.001 ms | ~150–300 ms | ~200–400 ms |
-| GPU guesses/sec (RTX 4090) | N/A | ~10 billion | ~1,000 | ~1,000 |
+| GPU guesses/sec (RTX 4090) | N/A | ~22 billion | ~15,000 | ~1,400 |
 | Rainbow table attack | Trivially defeated by salt? | No — attackers have tables | Yes — salt prevents precomputation | Yes — embedded salt |
-| Database breach impact | All passwords immediate | Cracked in hours | Years to crack per account | Years to crack per account |
+| Database breach impact | All passwords immediate | Cracked in hours | ~8 days for 10 billion guesses at one account | ~80 days for 10 billion guesses at one account |
 | Automatic salt | No | No | No (caller responsible) | Yes |
 | Recommended iterations/cost | — | — | 600,000 (OWASP) | cost >= 10 (OWASP) |
 
@@ -1670,6 +1682,6 @@ if __name__ == "__main__":
 ## See Also
 
 - [networking_fundamentals](../networking_fundamentals/networking_fundamentals.md) — TLS 1.3 handshake builds directly on these crypto primitives: X25519 (ECDH), HKDF, AES-256-GCM, Ed25519/RSA certificates
-- [../../backend/backend_security_owasp](../../backend/backend_security_owasp/backend_security_owasp.md) — OWASP A02 Cryptographic Failures: BCrypt cost calibration, applied crypto in web applications, common vulnerability patterns
+- [../../backend/backend_security_owasp](../../backend/backend_security_owasp/backend_security_owasp.md) — OWASP A04:2025 Cryptographic Failures: BCrypt cost calibration, applied crypto in web applications, common vulnerability patterns
 - [../../backend/auth_and_authorization_systems](../../backend/auth_and_authorization_systems/auth_and_authorization_systems.md) — JWT internals (HMAC-SHA256 for HS256, RSA-SHA256 for RS256), mTLS certificate verification, OAuth 2.0 token security
 - [../../devops/secrets_management](../../devops/secrets_management/secrets_management.md) — HashiCorp Vault, AWS KMS, key rotation strategies, HSMs, envelope encryption in production

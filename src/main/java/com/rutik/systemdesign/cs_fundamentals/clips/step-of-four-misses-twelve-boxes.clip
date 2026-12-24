@@ -1,0 +1,243 @@
+# Keys go up by 4. Why do twelve of the sixteen boxes stay empty?
+writer cs_fundamentals-08
+page cs_fundamentals/discrete_math_for_engineers/discrete_math_for_engineers.md
+stage 36 40 10
+math 16 / 4 = 4
+math 4 * 4 = 16
+math 64 - 8 = 56
+math 56 / 4 = 14
+math 17 + 17 + 17 + 13 = 64
+math 20 mod 17 = 3
+math 16 - 4 = 12
+math 17 - 13 = 4
+example 0..16 the box numbers, the rests, and small counts of keys in a box
+math 4 * 5 = 20
+math 4 * 6 = 24
+math 4 * 7 = 28
+math 4 * 8 = 32
+math 4 * 16 = 64
+math 4 * 17 = 68
+math 4 * 63 = 252
+R ring 18.5,17.7 hidden r=140
+Q ring 18.5,17.7 hidden r=108
+b0 cells R:0.0 grey "_" side=30 tall=20 "0"
+b1 cells R:22.5 grey "_" side=30 tall=20 "1"
+b2 cells R:45.0 grey "_" side=30 tall=20 "2"
+b3 cells R:67.5 grey "_" side=30 tall=20 "3"
+b4 cells R:90.0 grey "_" side=30 tall=20 "4"
+b5 cells R:112.5 grey "_" side=30 tall=20 below "5"
+b6 cells R:135.0 grey "_" side=30 tall=20 below "6"
+b7 cells R:157.5 grey "_" side=30 tall=20 below "7"
+b8 cells R:180.0 grey "_" side=30 tall=20 below "8"
+b9 cells R:202.5 grey "_" side=30 tall=20 below "9"
+b10 cells R:225.0 grey "_" side=30 tall=20 below "10"
+b11 cells R:247.5 grey "_" side=30 tall=20 below "11"
+b12 cells R:270.0 grey "_" side=30 tall=20 "12"
+b13 cells R:292.5 grey "_" side=30 tall=20 "13"
+b14 cells R:315.0 grey "_" side=30 tall=20 "14"
+b15 cells R:337.5 grey "_" side=30 tall=20 "15"
+b16 cells R:349 grey hidden "_" side=30 tall=20 "16"
+D dot 18.5,17.7 blue
+c text 18.5,15.3 "key 0: rest 0"
+r text 18.5,20.1 "divided by 16"
+k text 18.5,24.4 "number in a box: its keys"
+n text 18.5,36.8 ""
+m text 18.5,38.8 ""
+
+> The rest of key / 16 names the box. Keys 0, 4, 8 and 12 get boxes 0, 4, 8, 12.
+quote keys = [4 * i for i in range(64)]           # 64 keys, all multiples of 4
+quote return key % 16
+then move D Q:0.0
+then set b0[0] "1"
+paint b0[0] blue
+then set c "key 4: rest 4"
+then move D Q:90.0
+then set b4[0] "1"
+paint b4[0] blue
+then set c "key 8: rest 8"
+then move D Q:180.0
+then set b8[0] "1"
+paint b8[0] blue
+then set c "key 12: rest 12"
+then move D Q:270.0
+then set b12[0] "1"
+paint b12[0] blue
+expect 4 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+b10+b11+b12+b13+b14+b15 blue "1"
+
+> Key 16 is back at box 0. So the next lap hits the same four boxes again.
+quote gcd(4, 16) = 4` collapses every key's residue to a multiple of 4
+set c "key 16: rest 0"
+then move D Q:0.0
+then set b0[0] "2"
+then set c "keys 20, 24, 28"
+then move D Q:90.0
+then set b4[0] "2"
+then move D Q:180.0
+then set b8[0] "2"
+then move D Q:270.0
+then set b12[0] "2"
+expect 4 b0+b4+b8+b12 blue "2"
+
+> All 64 keys: four boxes hold 16 each, and twelve boxes stay empty.
+quote only 4 of 16 buckets EVER used
+quote those 4 buckets get 4x the average
+set c "keys 32 to 252"
+set n "this lap stands for the last 14 laps"
+then move D Q:0.0
+then set b0[0] "16"
+paint b0[0] red
+then move D Q:90.0
+then set b4[0] "16"
+paint b4[0] red
+then move D Q:180.0
+then set b8[0] "16"
+paint b8[0] red
+then move D Q:270.0
+then set b12[0] "16"
+paint b12[0] red
+then set m "red: 4 times the average"
+expect 4 b0+b4+b8+b12 red "16"
+expect 12 b1+b2+b3+b5+b6+b7+b9+b10+b11+b13+b14+b15 grey
+
+> Start again with one box more: 17 boxes. Now the lap does not fit the step of 4.
+quote FIX: choose a modulus that shares no common factor with the key stride
+quote N=17 (prime, gcd(4, 17) = 1)
+set c ""
+set n ""
+set m ""
+set b0[0] ""
+paint b0[0] grey
+set b4[0] ""
+paint b4[0] grey
+set b8[0] ""
+paint b8[0] grey
+set b12[0] ""
+paint b12[0] grey
+then move b1 R:21.18
+move b2 R:42.35
+move b3 R:63.53
+move b4 R:84.71
+move b5 R:105.88
+move b6 R:127.06
+move b7 R:148.24
+move b8 R:169.41
+move b9 R:190.59
+move b10 R:211.76
+move b11 R:232.94
+move b12 R:254.12
+move b13 R:275.29
+move b14 R:296.47
+move b15 R:317.65
+move D 18.5,17.7
+then show b16
+then move b16 R:338.82
+set r "divided by 17"
+expect 17 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+b10+b11+b12+b13+b14+b15+b16 grey
+
+> Key 16 gets the new box 16. Key 20 lands in box 3, one box before the 4.
+quote N=17 (prime, gcd(4, 17) = 1) spreads the same keys almost uniformly
+then move D Q:0.0
+then set b0[0] "1"
+paint b0[0] blue
+then move D Q:84.71
+then set b4[0] "1"
+paint b4[0] blue
+then move D Q:169.41
+then set b8[0] "1"
+paint b8[0] blue
+then move D Q:254.12
+then set b12[0] "1"
+paint b12[0] blue
+then set c "key 16: rest 16"
+then move D Q:338.82
+then set b16[0] "1"
+paint b16[0] blue
+then set c "key 20: rest 3"
+then move D Q:63.53
+then set b3[0] "1"
+paint b3[0] blue
+expect 6 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+b10+b11+b12+b13+b14+b15+b16 blue "1"
+
+> So each lap begins at another box. After 17 keys each box has one.
+quote assert len(counts_fixed) == 17                        # every bucket used
+then set c "keys 24 to 64"
+then move D Q:148.24
+then set b7[0] "1"
+paint b7[0] blue
+then move D Q:232.94
+then set b11[0] "1"
+paint b11[0] blue
+then move D Q:317.65
+then set b15[0] "1"
+paint b15[0] blue
+then move D Q:42.35
+then set b2[0] "1"
+paint b2[0] blue
+then move D Q:127.06
+then set b6[0] "1"
+paint b6[0] blue
+then move D Q:211.76
+then set b10[0] "1"
+paint b10[0] blue
+then move D Q:296.47
+then set b14[0] "1"
+paint b14[0] blue
+then move D Q:21.18
+then set b1[0] "1"
+paint b1[0] blue
+then move D Q:105.88
+then set b5[0] "1"
+paint b5[0] blue
+then move D Q:190.59
+then set b9[0] "1"
+paint b9[0] blue
+then move D Q:275.29
+then set b13[0] "1"
+paint b13[0] blue
+expect 17 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+b10+b11+b12+b13+b14+b15+b16 blue "1"
+
+> All 64 keys: 13 boxes hold 4, and four boxes hold 3. No box is empty.
+quote bar [4, 3, 4, 4, 4, 3, 4, 4, 4, 3, 4, 4, 4, 3, 4, 4, 4]
+quote <= 1  # near-uniform
+set c "keys 68 to 252"
+set n "this round stands for the last 3 rounds,"
+set m "the last one ends before boxes 1, 5, 9 and 13"
+then move D Q:0.0
+then set b0[0] "4"
+then move D Q:84.71
+then set b4[0] "4"
+then move D Q:169.41
+then set b8[0] "4"
+then move D Q:254.12
+then set b12[0] "4"
+then move D Q:338.82
+then set b16[0] "4"
+then move D Q:63.53
+then set b3[0] "4"
+then move D Q:148.24
+then set b7[0] "4"
+then move D Q:232.94
+then set b11[0] "4"
+then move D Q:317.65
+then set b15[0] "4"
+then move D Q:42.35
+then set b2[0] "4"
+then move D Q:127.06
+then set b6[0] "4"
+then move D Q:211.76
+then set b10[0] "4"
+then move D Q:296.47
+then set b14[0] "4"
+then move D Q:21.18
+then set b1[0] "3"
+then move D Q:105.88
+then set b5[0] "3"
+then move D Q:190.59
+then set b9[0] "3"
+then move D Q:275.29
+then set b13[0] "3"
+then
+then set n "16 boxes: 16 keys in the fullest, 12 empty"
+set m "17 boxes: 4 keys in the fullest, none empty"
+expect 13 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+b10+b11+b12+b13+b14+b15+b16 blue "4"
+expect 4 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+b10+b11+b12+b13+b14+b15+b16 blue "3"

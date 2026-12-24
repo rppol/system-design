@@ -328,6 +328,8 @@ produces this capacity sequence:
 |---|---|---|---|---|---|---|---|---|---|
 | `cap` | 1 | 2 | 4 | 4 | 8 | 8 | 16 | 16 | 32 |
 
+<!-- clip full-array-doubles -->
+
 Growing a slice to 1,000,000 `int` elements one at a time therefore costs about **40 allocations** and
 copies **over 4,000,000** elements in total — roughly 4x the final length, not 2x, because the growth
 factor decays toward 1.25x rather than staying at 2x. `make([]int, 0, 1_000_000)` costs one allocation
@@ -413,6 +415,8 @@ slot at a time, and open addressing with group-level probing replaces the overfl
 split into a directory of independently growable tables, which bounds the latency of any single growth.
 The Go 1.24 release notes credit this change together with the new small-object allocator and the new
 runtime-internal mutex for a **2–3% average CPU reduction** across a representative benchmark suite.
+
+<!-- clip eight-tags-one-look -->
 
 What did **not** change: iteration order is still randomized, elements are still not addressable, and a
 map still never shrinks.

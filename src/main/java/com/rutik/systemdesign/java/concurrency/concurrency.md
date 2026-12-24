@@ -208,16 +208,18 @@ sequenceDiagram
     participant A as Thread A
     participant S as "Stack (top: A, then B)"
     participant B as Thread B
-    A->>S: read top = A (plans CAS(A, C))
+    A->>S: read top = A, next = B (plans CAS(A, B))
     B->>S: pop A
     B->>S: pop B
     B->>S: push A back
-    Note over S: top is A again, but the old B node is now lost
-    A->>S: CAS(expected=A, new=C)
-    S-->>A: SUCCEEDS — but the underlying state already changed
+    Note over S: top is A again, but B is no longer in the stack
+    A->>S: CAS(expected=A, new=B)
+    S-->>A: SUCCEEDS, and B, already popped, is the top
 ```
 
 Fix: `AtomicStampedReference` pairs the value with a version/stamp counter. CAS now checks both value AND stamp, so even though the value cycles back to A, the stamp has advanced and the CAS correctly fails.
+
+<!-- clip same-address-other-story -->
 
 ---
 
@@ -296,6 +298,10 @@ synchronized (lock) {
 // - notify() wakes one waiting thread (arbitrary); notifyAll() wakes all
 // - Prefer java.util.concurrent over wait/notify for new code
 ```
+
+The loop also covers a real `notify()`: the woken thread must take the lock again, and another consumer can take the item before it does.
+
+<!-- clip woken-but-the-box-is-empty -->
 
 ### ReentrantLock Advanced Features
 

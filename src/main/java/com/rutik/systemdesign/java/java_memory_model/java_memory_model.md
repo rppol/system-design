@@ -96,6 +96,8 @@ The asymmetry is the point. Reads need the two cheap barriers; writes need the o
     coherent cache before the next load may issue -- the pipeline stalls
 ```
 
+<!-- clip both-looked-before-the-news-arrived -->
+
 This table also explains the portability trap in Section 10's war stories. On x86 three of the four barriers cost nothing, so code missing a `LoadLoad` still behaves correctly; on ARM and POWER none of them are free, and the same code exposes the reordering immediately. The barriers you never paid for are exactly the ones that break when the hardware changes.
 
 ### 4.3 Safe Publication Idioms (in order of preference)
@@ -808,6 +810,8 @@ class ConfigCache {
 ```
 
 The constructor writes (`this.marginRate = ...`) and the publishing write (`configRef = ...`) have no happens-before edge to the reader, so a reader thread may observe them out of order and read `marginRate == 0.0`.
+
+<!-- clip address-given-out-before-the-house-is-built -->
 
 ### Fix: `volatile` Reference Gives Safe Publication
 

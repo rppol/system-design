@@ -1,0 +1,108 @@
+# KMP search: why does the mark on the text never go back?
+writer cs_fundamentals-04
+page cs_fundamentals/graph_and_string_algorithms/graph_and_string_algorithms.md
+stage 36 24.4 10
+math 8 - 5 = 3
+example 1 2 4 6 7 9 10 11 12 13 20 the looks, counted with the code of the page and with the naive search
+T cells 18.5,7.1 grey "A B C A B C A B C A B D" side=24 tall=26
+W cells 14.3,10.5 blue "A B C A B C A B D" side=24 tall=26
+K cells 8.7,13.9 purple hidden "A B C A B" side=24 tall=26
+D dot 3.1,4.5 orange
+tl text 1.7,1.9 left "the text, and below it the word that we look for"
+n text 1.7,17.1 left "looks: 0"
+l1 text 1.7,19.3 left ""
+l2 text 1.7,21.5 left "orange: the mark"
+l3 text 1.7,23.4 left "green: fits, red: does not fit"
+
+> The mark goes over the text, letter by letter. The first 8 letters fit.
+quote match 0..7, mismatch at 8 (text='C', pattern='D')
+then paint T[0]+W[0] green
+set n "looks: 1"
+then move D 5.9,4.5
+then paint T[1]+W[1] green
+set n "looks: 2"
+then move D 8.7,4.5
+then paint T[2]+W[2] green
+set n "looks: 3"
+then move D 11.5,4.5
+then paint T[3]+W[3] green
+set n "looks: 4"
+then move D 14.3,4.5
+then paint T[4]+W[4] green
+set n "looks: 5"
+then move D 17.1,4.5
+then paint T[5]+W[5] green
+set n "looks: 6"
+then move D 19.9,4.5
+then paint T[6]+W[6] green
+set n "looks: 7"
+then move D 22.7,4.5
+then paint T[7]+W[7] green
+set n "looks: 8"
+expect 8 T green
+
+> The 9th letter does not fit: the text has C, the word has D.
+quote match 0..7, mismatch at 8 (text='C', pattern='D')
+move D 25.5,4.5
+then paint T[8]+W[8] red
+set n "looks: 9"
+expect 1 W red
+
+> The slow way: one place further, back with the mark, and compare all over again.
+quote on a mismatch the naive algorithm throws away everything it just learned
+paint T[0..8] grey
+paint W[0..8] blue
+move W 17.1,10.5
+move D 5.9,4.5
+then paint T[1]+W[0] red
+set n "looks: 10"
+set l1 "the slow way needs 20 looks"
+expect 1 W red
+
+> Go back. The 8 letters that fit start with ABCAB, and they end with ABCAB too.
+quote "ABCABCAB" ends with "ABCAB", and it also STARTS with
+paint T[1] grey
+paint W[0] blue
+move W 14.3,10.5
+move D 25.5,4.5
+set n "looks: 9"
+set l1 ""
+then paint T[0..7] green
+paint W[0..7] green
+paint T[8]+W[8] red
+then show K
+then
+then move K 17.1,13.9
+then paint W[3..7] purple
+set l1 "purple: the start of the word, laid under its end"
+expect 5 K purple
+expect 5 W purple
+
+> So slide the word by 3. Its first 5 letters fit already: no new look at them.
+quote 5 characters are reusable on failure
+paint W[3..4] green
+paint W[5..8] blue
+paint T[8] grey
+move W 22.7,10.5
+then hide K
+paint T[0..2] grey
+set l1 "8 letters fit, 5 can stay: slide by 8 - 5 = 3"
+expect 5 W green
+
+> The mark stayed where it was. The C fits now, then A, B and D: found.
+quote match 8 (C=C), match 9..11 (ABD=ABD) -> FOUND at text[3]
+quote the text index `i` never decrements
+then paint T[8]+W[5] green
+set n "looks: 10"
+then move D 28.3,4.5
+then paint T[9]+W[6] green
+set n "looks: 11"
+then move D 31.1,4.5
+then paint T[10]+W[7] green
+set n "looks: 12"
+then move D 33.9,4.5
+then paint T[11]+W[8] green
+set n "looks: 13"
+then set n "found with 13 looks, the slow way needs 20"
+set l1 "how far to slide is worked out once, from the word"
+expect 9 W green

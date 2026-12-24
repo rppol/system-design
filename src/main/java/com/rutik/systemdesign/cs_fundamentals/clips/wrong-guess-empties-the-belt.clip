@@ -1,0 +1,202 @@
+# Branch prediction: what does one wrong guess cost a processor core?
+writer cs_fundamentals-07
+page cs_fundamentals/computer_architecture_and_memory_hierarchy/computer_architecture_and_memory_hierarchy.md
+stage 36 31.2 10
+example 0..12 the instructions on the belt, the ticks of the picture, and ten short test values
+G value 15.5,2.3 gold hidden "guess: yes"
+yt text 1,4.9 left "if yes:"
+nt text 1,12.5 left "if no:"
+S cells 23.9,8.7 grey "_ _ _ _" side=52 tall=40
+s0 text 15.5,11.9 "fetch"
+s1 text 21.1,11.9 "decode"
+s2 text 26.7,11.9 "execute"
+s3 text 32.3,11.9 "write"
+bin trash 18.3,15.3 grey hidden h=34 beside "bin"
+T cells 18.5,20.3 grey "_ _ _ _ _ _ _ _ _ _ _ _" side=22 tall=18 below "one box: one tick, green: one is done"
+A value 32.3,8.7 blue "1"
+B value 26.7,8.7 blue "2"
+C value 21.1,8.7 blue "3"
+D value 15.5,8.7 blue "4"
+E value 8.7,8.7 blue "5"
+Q value 8.7,8.7 gold hidden "?"
+y1 value 8.7,4.9 purple "yes"
+y2 value 8.7,4.9 purple hidden "yes"
+R value 8.7,8.7 gold hidden "?"
+z1 value 8.7,4.9 purple hidden "yes"
+z2 value 8.7,4.9 purple hidden "yes"
+z3 value 8.7,4.9 purple hidden "yes"
+n1 value 8.7,12.5 teal "no"
+n2 value 8.7,12.5 teal hidden "no"
+n3 value 8.7,12.5 teal hidden "no"
+n4 value 8.7,12.5 teal hidden "no"
+n5 value 8.7,12.5 teal hidden "no"
+n6 value 8.7,12.5 teal hidden "no"
+o1 text 1,24.9 left "sorted"
+o2 text 1,27.5 left "mixed"
+P cells 22,24.9 grey hidden "n n n n n y y y y y" side=22 tall=18
+M cells 22,27.5 grey hidden "n y y n n y n n n y" side=22 tall=18
+lg text 18.5,30.2 "gold: a question, its guess, its answer station"
+hide o1+o2
+
+> A core works on 4 instructions at once, one at each station. Each tick ends one.
+quote A classic 4-stage pipeline:
+quote CPU Pipeline (4-stage simplified)
+move A T[0]
+move B S[3]
+move C S[2]
+move D S[1]
+move E S[0]
+then hide A
+paint T[0] green
+show Q
+expect 4 B+C+D+E blue
+
+> Now a question: is x at least 128? Only the third station can answer it.
+quote if val >= threshold:
+quote threshold = 128
+quote Control hazard | Branch — next PC unknown until branch resolves
+move B T[1]
+move C S[3]
+move D S[2]
+move E S[1]
+move Q S[0]
+then hide B
+paint T[1] green
+then paint S[2] gold
+expect 1 Q gold
+
+> The belt cannot stand still. So the core guesses yes and takes in the yes work.
+quote Branch prediction; flush on misprediction
+show G
+then move C T[2]
+move D S[3]
+move E S[2]
+move Q S[1]
+move y1 S[0]
+then hide C
+paint T[2] green
+show y2
+then move D T[3]
+move E S[3]
+move Q S[2]
+move y1 S[1]
+move y2 S[0]
+then hide D
+paint T[3] green
+expect 2 y1+y2 purple
+
+> The question is at station three. Its answer is yes, so the guess was right.
+quote Execute (EX) | Perform ALU operation
+send Q G "yes" green
+then paint G green
+expect 1 G green
+
+> No tick is lost. Next question: the guess is yes again, but the answer is no.
+quote the CPU's branch predictor guesses the wrong path for a conditional branch
+show R
+then move E T[4]
+move Q S[3]
+move y1 S[2]
+move y2 S[1]
+move R S[0]
+then hide E
+paint T[4] green
+paint G gold
+show z1
+then move Q T[5]
+move y1 S[3]
+move y2 S[2]
+move R S[1]
+move z1 S[0]
+then hide Q
+paint T[5] green
+show z2
+then move y1 T[6]
+move y2 S[3]
+move R S[2]
+move z1 S[1]
+move z2 S[0]
+then hide y1
+paint T[6] green
+show z3
+then send R G "no" red
+then paint G red
+paint z1+z2 red
+expect 2 z1+z2 red
+
+> All the work behind the question is wrong. It goes into the bin.
+quote when the branch resolves, the pipeline is flushed and those instructions are discarded
+show bin
+then move z1 bin
+move z2 bin
+then hide z1+z2
+paint G gold
+set G "guess: no"
+then move y2 T[7]
+move R S[3]
+move n1 S[0]
+then hide y2
+paint T[7] green
+show n2
+expect 1 n1 teal
+
+> The belt fills again from the front: 2 ticks lost here, about 15 in a real core.
+quote Cost: ~15 cycles on modern Intel/AMD
+move R T[8]
+move n1 S[1]
+move n2 S[0]
+then hide R
+paint T[8] green
+show n3
+then move n1 S[2]
+move n2 S[1]
+move n3 S[0]
+then paint T[9] red
+set T "one box: one tick, green: one is done, red: nothing done"
+show n4
+then move n1 S[3]
+move n2 S[2]
+move n3 S[1]
+move n4 S[0]
+then paint T[10] red
+show n5
+then move n1 T[11]
+move n2 S[3]
+move n3 S[2]
+move n4 S[1]
+move n5 S[0]
+then hide n1
+show n6
+paint T[11] green
+expect 2 T red
+expect 10 T green
+
+> Guess the last answer again. Sorted data: 1 wrong guess. Mixed data: 5 of 10.
+quote 1-bit saturating counter | Remember last outcome
+quote with sorted data, it mispredicts only at the transition point
+quote the predictor mispredicts ~50% of branches
+hide G
+show o1+o2+P+M
+set lg "green: a good guess, red: a wrong one, ticks lost"
+then paint P[0] green
+paint M[0] green
+then paint P[1] green
+paint M[1] red
+then paint P[2] green
+paint M[2] green
+then paint P[3] green
+paint M[3] red
+then paint P[4] green
+paint M[4] green
+then paint P[5] red
+paint M[5] red
+then paint P[6] green
+paint M[6] red
+then paint P[7] green
+paint M[7] green
+then paint P[8] green
+paint M[8] green
+then paint P[9] green
+paint M[9] red
+expect 1 P red
+expect 5 M red

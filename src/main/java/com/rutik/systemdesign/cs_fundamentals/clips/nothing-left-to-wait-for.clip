@@ -1,0 +1,161 @@
+# Six tasks wait for each other: which one can be done next?
+writer cs_fundamentals-14
+page cs_fundamentals/dsa_patterns/topological_sort.md
+stage 36 26 10
+example 1..6 the number of tasks that are done
+td text 1.2,2.4 left "done"
+S cells 20.7,2.4 grey "_ _ _ _ _ _" side=44 tall=28
+A cells 4.6,7.4 blue "A _" side=18 tall=24
+B cells 4.6,17 blue "B _" side=18 tall=24
+C cells 14,7.4 blue "C _" side=18 tall=24
+D cells 14,17 blue "D _" side=18 tall=24
+E cells 23.4,12.2 blue "E _" side=18 tall=24
+F cells 32.6,12.2 blue "F _" side=18 tall=24
+link A C
+link B C
+link B D
+link C E
+link D E
+link E F
+n text 1.2,20.8 left ""
+l1 text 1.2,22.8 left "arrow: the first task has to be done before the second"
+l2 text 1.2,24.8 left ""
+
+> Six tasks. C can start only when A and B are done. Which order works?
+quote Six tasks `A..F` with edges `A->C B->C B->D C->E D->E E->F`
+expect 12 A+B+C+D+E+F blue
+
+> Count the arrows that come in at each task. A and B have 0, so they can start.
+quote repeatedly take any task whose count has hit zero
+quote Initial in-degrees are computed by scanning all 6 edges once.
+then send A C
+send B C
+send B D
+send C E
+send D E
+send E F
+then set A[1] "0"
+set B[1] "0"
+set C[1] "2"
+set D[1] "1"
+set E[1] "2"
+set F[1] "1"
+set l2 "number: arrows that come in, green: 0, so it can start"
+paint A[1] green
+paint B[1] green
+expect 2 A+B green
+
+> A is done. Its arrow goes, and C falls to 1. Then B: C and D fall to 0.
+quote A->C: C 2 -> 1
+quote B->C: C 1 -> 0 ENQ
+then send A C
+then unlink A C
+set C[1] "1"
+then move A S[0]
+then set n "done: 1 of 6"
+then send B C
+send B D
+then unlink B C
+unlink B D
+set C[1] "0"
+paint C[1] green
+set D[1] "0"
+paint D[1] green
+then move B S[1]
+then set n "done: 2 of 6"
+expect 4 A+B+C+D green
+
+> C and D are done. Their arrows into E go, so E falls from 2 to 0.
+quote C->E: E 2 -> 1
+quote D->E: E 1 -> 0 ENQ
+then send C E
+then unlink C E
+set E[1] "1"
+then move C S[2]
+then set n "done: 3 of 6"
+then send D E
+then unlink D E
+set E[1] "0"
+paint E[1] green
+then move D S[3]
+then set n "done: 4 of 6"
+expect 5 A+B+C+D+E green
+
+> Then E, and then F. All 6 are done, so this order works: A B C D E F.
+quote len(output) = 6 = V -> valid topological order, no cycle
+then send E F
+then unlink E F
+set F[1] "0"
+paint F[1] green
+then move E S[4]
+then set n "done: 5 of 6"
+then move F S[5]
+then set n "done: 6 of 6"
+expect 6 A+B+C+D+E+F green
+
+> Start again, with one more arrow: F has to be done before C. Now C has 3.
+quote Same graph plus one extra edge `F->C`
+quote Only the in-degree of `C` changes, from 2 to 3.
+hide A+B+C+D+E+F
+set n ""
+then move A 4.6,7.4
+move B 4.6,17
+move C 14,7.4
+move D 14,17
+move E 23.4,12.2
+move F 32.6,12.2
+paint C[1] blue
+paint D[1] blue
+paint E[1] blue
+paint F[1] blue
+set C[1] "2"
+set D[1] "1"
+set E[1] "2"
+set F[1] "1"
+then show A+B+C+D+E+F
+then link A C
+link B C
+link B D
+link C E
+link D E
+link E F
+then link F C orange
+set l1 "arrow: the first before the second, orange: new"
+then send F C
+then set C[1] "3"
+expect 1 C "3"
+
+> A, B and D get done as before. But C falls only to 1, and E to 1 too.
+quote B->C: C 2 -> 1
+quote D->E: E 2 -> 1
+then unlink A C
+set C[1] "2"
+then move A S[0]
+then set n "done: 1 of 6"
+then unlink B C
+unlink B D
+set C[1] "1"
+set D[1] "0"
+paint D[1] green
+then move B S[1]
+then set n "done: 2 of 6"
+then unlink D E
+set E[1] "1"
+then move D 18.9,17
+then move D S[2]
+then set n "done: 3 of 6"
+expect 3 C+E+F "1"
+
+> C waits for F, F waits for E, and E waits for C: a ring. No count can fall.
+quote every one of C, E, F has in-degree 1
+quote QUEUE IS EMPTY, but C, E, F are still unemitted
+quote len(output) = 3 != V = 6 -> CYCLE DETECTED
+then send F C red
+then send E F red
+then send C E red
+then paint C[1] red
+paint E[1] red
+paint F[1] red
+set n "done: 3 of 6, without the ring: 6 of 6"
+set l2 "red: a ring, each one waits for the one before it"
+expect 3 C+E+F red

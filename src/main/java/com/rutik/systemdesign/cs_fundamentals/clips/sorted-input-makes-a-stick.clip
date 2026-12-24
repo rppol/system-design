@@ -1,0 +1,150 @@
+# A search tree gets its keys in order. Why does it get slow?
+writer cs_fundamentals-01
+page cs_fundamentals/trees_and_binary_search_trees/trees_and_binary_search_trees.md
+stage 3.6 30.0 10
+example 0..7 seven keys of a small tree, and the nodes that a search has read
+Z plot 0.51,30.2 w=1 h=1 x=0..1 y=0..1 grey
+a2 curve Z grey hidden "86.5,223.5 44.5,171.5"
+a6 curve Z grey hidden "86.5,223.5 128.5,171.5"
+a1 curve Z grey hidden "44.5,171.5 23.5,119.5"
+a3 curve Z grey hidden "44.5,171.5 65.5,119.5"
+a5 curve Z grey hidden "128.5,171.5 107.5,119.5"
+a7 curve Z grey hidden "128.5,171.5 149.5,119.5"
+b2 curve Z grey hidden "202.5,231.5 223.5,205.5"
+b3 curve Z grey hidden "223.5,205.5 244.5,179.5"
+b4 curve Z grey hidden "244.5,179.5 265.5,153.5"
+b5 curve Z grey hidden "265.5,153.5 286.5,127.5"
+b6 curve Z grey hidden "286.5,127.5 307.5,101.5"
+b7 curve Z grey hidden "307.5,101.5 328.5,75.5"
+ta text 1.37,1.5 "keys in mixed order"
+tb text 3.2,1.5 "keys in sorted order"
+A4 cells 0.65,3.7 blue "4" side=22 tall=22
+A2 cells 0.89,3.7 blue "2" side=22 tall=22
+A6 cells 1.13,3.7 blue "6" side=22 tall=22
+A1 cells 1.37,3.7 blue "1" side=22 tall=22
+A3 cells 1.61,3.7 blue "3" side=22 tall=22
+A5 cells 1.85,3.7 blue "5" side=22 tall=22
+A7 cells 2.09,3.7 blue "7" side=22 tall=22
+B1 cells 2.47,3.7 blue "1" side=22 tall=22
+B2 cells 2.71,3.7 blue "2" side=22 tall=22
+B3 cells 2.95,3.7 blue "3" side=22 tall=22
+B4 cells 3.19,3.7 blue "4" side=22 tall=22
+B5 cells 3.43,3.7 blue "5" side=22 tall=22
+B6 cells 3.67,3.7 blue "6" side=22 tall=22
+B7 cells 3.91,3.7 blue "7" side=22 tall=22
+x cells 1.67,5.5 orange hidden "7?" side=26 tall=20
+y cells 2.83,6.7 orange hidden "7?" side=26 tall=20
+U bar 2.4,25.3 teal w=130 0 "mixed" "0 nodes read"
+V bar 2.4,27.3 teal w=130 0 "sorted" ""
+t text 2.3,29.5 "blue: a key, orange: the search, gold: a node it read"
+
+> Put 4, 2, 6, 1, 3, 5, 7 in a tree: a smaller key goes left, a larger one right.
+quote Insert already-sorted keys into a plain BST
+move A4 1.37,7.9
+then move A2 1.11,8.7
+then move A2 0.95,13.1
+then trace a2
+then move A6 1.63,8.7
+then move A6 1.79,13.1
+then trace a6
+then move A1 1.11,8.7
+then move A1 0.69,13.9
+then move A1 0.74,18.3
+then trace a1
+then move A3 1.11,8.7
+then move A3 1.21,13.9
+then move A3 1.16,18.3
+then trace a3
+then move A5 1.63,8.7
+then move A5 1.53,13.9
+then move A5 1.58,18.3
+then trace a5
+then move A7 1.63,8.7
+then move A7 2.05,13.9
+then move A7 2,18.3
+then trace a7
+expect 7 A1+A2+A3+A4+A5+A6+A7 blue
+
+> Look for 7: it is larger than 4, larger than 6, and there it is. 3 nodes read.
+quote cost of a BST operation is the height of the tree
+show x
+then move x 1.64,6.9
+then paint A4[0] gold
+fill U 1/7
+set U "1 node read"
+then move x 2.06,12.1
+then paint A6[0] gold
+fill U 2/7
+set U "2 nodes read"
+then move x 2,20.7
+then paint A7[0] gold
+fill U 3/7
+set U "3 nodes read"
+expect 3 A4+A6+A7 gold
+
+> Now the same keys in order. 1 is first. 2 is larger, so it goes right.
+quote every new key is larger than everything before it
+move B1 2.53,7.1
+then move B2 2.79,6.9
+then move B2 2.74,9.7
+then trace b2
+
+> Each new key is the largest so far, so it passes all the others and goes right.
+quote so it hangs off the right spine forever
+move B3 2.81,6.9
+then move B3 3.02,9.5
+then move B3 2.95,12.3
+then trace b3
+then move B4 2.81,6.9
+then move B4 3.23,12.1
+then move B4 3.16,14.9
+then trace b4
+then move B5 2.81,6.9
+then move B5 3.44,14.7
+then move B5 3.37,17.5
+then trace b5
+then move B6 2.81,6.9
+then move B6 3.65,17.3
+then move B6 3.58,20.1
+then trace b6
+then move B7 2.81,6.9
+then move B7 3.86,19.9
+then move B7 3.79,22.7
+then trace b7
+expect 7 B1+B2+B3+B4+B5+B6+B7 blue
+
+> Look for 7 here: the search walks past all the other keys. 7 nodes read, not 3.
+quote a singly linked list with a wasted `left` pointer per node
+quote At 1,000,000 sorted inserts a lookup walks 1,000,000 nodes instead of 20
+set V "0 nodes read"
+show y
+then move y 2.8,6.9
+then paint B1[0] gold
+fill V 1/7
+set V "1 node read"
+then move y 3.01,9.5
+then paint B2[0] gold
+fill V 2/7
+set V "2 nodes read"
+then move y 3.22,12.1
+then paint B3[0] gold
+fill V 3/7
+set V "3 nodes read"
+then move y 3.43,14.7
+then paint B4[0] gold
+fill V 4/7
+set V "4 nodes read"
+then move y 3.64,17.3
+then paint B5[0] gold
+fill V 5/7
+set V "5 nodes read"
+then move y 3.85,19.9
+then paint B6[0] gold
+fill V 6/7
+set V "6 nodes read"
+then move y 3.51,23.1
+then paint B7[0] gold
+fill V 7/7
+set V "7 nodes read"
+then set t "with 1,000,000 keys: 20 nodes, or 1,000,000"
+expect 7 B1+B2+B3+B4+B5+B6+B7 gold

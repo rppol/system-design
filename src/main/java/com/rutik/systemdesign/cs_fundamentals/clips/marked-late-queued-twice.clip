@@ -1,0 +1,249 @@
+# A walk over a network: why does the queue fill up with the same nodes?
+writer cs_fundamentals-12
+page cs_fundamentals/case_studies/graph_traversal_and_shortest_path.md
+stage 36 31 10
+example 0 1 2 3 4 9 four nodes that are all joined, run with the broken and the fixed code of the page
+n0 cells 5,3.5 grey "0" side=34 tall=28
+n1 cells 17,3.5 grey "1" side=34 tall=28
+n2 cells 5,12.5 grey "2" side=34 tall=28
+n3 cells 17,12.5 grey "3" side=34 tall=28
+link n0 n1 plain
+link n0 n2 plain
+link n0 n3 plain
+link n1 n2 plain
+link n1 n3 plain
+link n2 n3 plain
+to text 22.3,2.3 left "order of the visits:"
+O text 22.3,4.5 left ""
+bin trash 29.5,12.5 grey hidden h=34
+Q cells 18,18.5 grey "_ _ _ _ _ _ _ _ _" side=32 tall=28
+tq text 1.8,21.5 left "the queue: the one on the left is next"
+a0 cells 5,3.5 blue hidden "0" side=28 tall=20
+a1 cells 17,3.5 blue hidden "1" side=28 tall=20
+a2 cells 5,12.5 blue hidden "2" side=28 tall=20
+a3 cells 17,12.5 blue hidden "3" side=28 tall=20
+a4 cells 5,3.5 orange hidden "0" side=28 tall=20
+a5 cells 5,12.5 orange hidden "2" side=28 tall=20
+a6 cells 17,12.5 orange hidden "3" side=28 tall=20
+a7 cells 5,3.5 orange hidden "0" side=28 tall=20
+a8 cells 17,3.5 orange hidden "1" side=28 tall=20
+a9 cells 17,12.5 orange hidden "3" side=28 tall=20
+a10 cells 5,3.5 orange hidden "0" side=28 tall=20
+a11 cells 17,3.5 orange hidden "1" side=28 tall=20
+a12 cells 5,12.5 orange hidden "2" side=28 tall=20
+d1 dot 5,3.5 gold hidden
+d2 dot 5,3.5 gold hidden
+d3 dot 5,3.5 gold hidden
+tg text 22.3,12.5 left ""
+l1 text 1.8,24 left ""
+l2 text 1.8,26 left ""
+l3 text 1.8,28 left ""
+l4 text 1.8,30 left "blue: in the queue"
+
+> Visit all four nodes. A queue holds the ones that wait. Node 0 goes in first.
+quote visit a node, mark it, process its neighbors
+then show a0
+then move a0 3.6,18.5
+expect 1 a0 blue
+
+> First way: mark a node when it leaves the queue. Then its 3 neighbors go in.
+quote marks visited at dequeue time
+then move a0 5,3.5
+then hide a0
+paint n0[0] green
+set O "0"
+set l4 "green: marked, blue: in the queue"
+then show a1+a2+a3
+then move a1 3.6,18.5
+then move a2 7.2,18.5
+then move a3 10.8,18.5
+expect 3 a1+a2+a3 blue
+
+> Node 1 leaves, and its 3 neighbors go in. Nodes 2 and 3 are in there twice now.
+quote enqueues already-seen neighbors repeatedly
+then move a1 17,3.5
+then hide a1
+paint n1[0] green
+set O "0 1"
+move a2 3.6,18.5
+move a3 7.2,18.5
+set l4 "green: marked, blue: queued, orange: queued again"
+then show a4+a5+a6
+then move a4 10.8,18.5
+then move a5 14.4,18.5
+then move a6 18.0,18.5
+expect 3 a4+a5+a6 orange
+
+> Nodes 2 and 3 do the same. All 4 nodes are visited, but 9 entries still wait.
+quote A node is enqueued once for every in-edge from an already-expanded node, so the queue holds up to E entries instead of V.
+then move a2 5,12.5
+then hide a2
+paint n2[0] green
+set O "0 1 2"
+move a3 3.6,18.5
+move a4 7.2,18.5
+move a5 10.8,18.5
+move a6 14.4,18.5
+then show a7+a8+a9
+then move a7 18.0,18.5
+then move a8 21.6,18.5
+then move a9 25.2,18.5
+then move a3 17,12.5
+then hide a3
+paint n3[0] green
+set O "0 1 2 3"
+move a4 3.6,18.5
+move a5 7.2,18.5
+move a6 10.8,18.5
+move a7 14.4,18.5
+move a8 18.0,18.5
+move a9 21.6,18.5
+set l4 "green: marked, orange: in the queue again"
+then show a10+a11+a12
+then move a10 25.2,18.5
+then move a11 28.8,18.5
+then move a12 32.4,18.5
+then set l1 "marked when it leaves: up to 9 wait"
+expect 9 a4+a5+a6+a7+a8+a9+a10+a11+a12 orange
+
+> Each entry comes out and finds a green mark. So all 9 are thrown away.
+quote The `if node in visited: continue` check at the top of the loop drains the duplicates
+then show bin
+then move a4 5,3.5
+move a5 3.6,18.5
+move a6 7.2,18.5
+move a7 10.8,18.5
+move a8 14.4,18.5
+move a9 18.0,18.5
+move a10 21.6,18.5
+move a11 25.2,18.5
+move a12 28.8,18.5
+then move a5 5,12.5
+move a4 29.5,12.5
+move a6 3.6,18.5
+move a7 7.2,18.5
+move a8 10.8,18.5
+move a9 14.4,18.5
+move a10 18.0,18.5
+move a11 21.6,18.5
+move a12 25.2,18.5
+then hide a4
+then move a6 17,12.5
+move a5 29.5,12.5
+move a7 3.6,18.5
+move a8 7.2,18.5
+move a9 10.8,18.5
+move a10 14.4,18.5
+move a11 18.0,18.5
+move a12 21.6,18.5
+then hide a5
+then move a7 5,3.5
+move a6 29.5,12.5
+move a8 3.6,18.5
+move a9 7.2,18.5
+move a10 10.8,18.5
+move a11 14.4,18.5
+move a12 18.0,18.5
+then hide a6
+then move a8 17,3.5
+move a7 29.5,12.5
+move a9 3.6,18.5
+move a10 7.2,18.5
+move a11 10.8,18.5
+move a12 14.4,18.5
+then hide a7
+then move a9 17,12.5
+move a8 29.5,12.5
+move a10 3.6,18.5
+move a11 7.2,18.5
+move a12 10.8,18.5
+then hide a8
+then move a10 5,3.5
+move a9 29.5,12.5
+move a11 3.6,18.5
+move a12 7.2,18.5
+then hide a9
+then move a11 17,3.5
+move a10 29.5,12.5
+move a12 3.6,18.5
+then hide a10
+then move a12 5,12.5
+move a11 29.5,12.5
+then hide a11
+then move a12 29.5,12.5
+then hide a12
+set l4 "green: marked"
+expect 4 n0+n1+n2+n3 green
+
+> Start again. Second way: mark a node already when it goes into the queue.
+quote A node is added to `visited` the moment it is placed on the queue
+hide bin
+set tg "gold: is it marked?"
+set l4 "green: marked, blue: in the queue"
+paint n0[0]+n1[0]+n2[0]+n3[0] grey
+set O ""
+then paint n0[0] green
+show a0
+then move a0 3.6,18.5
+then move a0 5,3.5
+then hide a0
+set O "0"
+then move d1+d2+d3 5,3.5
+then show d1+d2+d3
+then move d1 17,3.5
+move d2 5,12.5
+move d3 17,12.5
+then hide d1+d2+d3
+then paint n1[0]+n2[0]+n3[0] green
+then show a1+a2+a3
+then move a1 3.6,18.5
+then move a2 7.2,18.5
+then move a3 10.8,18.5
+expect 3 a1+a2+a3 blue
+expect 4 n0+n1+n2+n3 green
+
+> Node 1 leaves and looks at its neighbors. All have a mark, so nobody goes in.
+quote so it is never enqueued a second time
+then move a1 17,3.5
+then hide a1
+set O "0 1"
+move a2 3.6,18.5
+move a3 7.2,18.5
+then move d1+d2+d3 17,3.5
+then show d1+d2+d3
+then move d1 5,3.5
+move d2 5,12.5
+move d3 17,12.5
+then move d1+d2+d3 17,3.5
+then hide d1+d2+d3
+expect 2 a2+a3 blue
+
+> 2 and 3 find only marks too. The order is the same, and 3 waited at most, not 9.
+quote Same dense graph, same traversal order
+quote Measured on a 512-node dense digraph (261,632 edges), the queue peak went from 261,121 entries to 511
+then move a2 5,12.5
+then hide a2
+set O "0 1 2"
+move a3 3.6,18.5
+then move d1+d2+d3 5,12.5
+then show d1+d2+d3
+then move d1 5,3.5
+move d2 17,3.5
+move d3 17,12.5
+then move d1+d2+d3 5,12.5
+then hide d1+d2+d3
+then move a3 17,12.5
+then hide a3
+set O "0 1 2 3"
+set l4 "green: marked"
+then move d1+d2+d3 17,12.5
+then show d1+d2+d3
+then move d1 5,3.5
+move d2 17,3.5
+move d3 5,12.5
+then move d1+d2+d3 17,12.5
+then hide d1+d2+d3
+then set tg ""
+set l2 "marked when it goes in: up to 3 wait"
+set l3 "512 nodes, all joined: 261,121 against 511"
+expect 4 n0+n1+n2+n3 green

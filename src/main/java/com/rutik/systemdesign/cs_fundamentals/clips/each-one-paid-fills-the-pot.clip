@@ -1,0 +1,213 @@
+# Five processes, and too little for all of them. Who gets paid first?
+writer cs_fundamentals-06
+page cs_fundamentals/deadlocks_and_synchronization/deadlocks_and_synchronization.md
+stage 36 28.6 10
+P cells 18.5,5.3 gold "A B C|10 5 7" side=21 tall=19 "in the pot"
+N0 cells 4.1,16.5 orange hidden "7 4 3" side=18 tall=19
+N1 cells 11.3,16.5 orange hidden "1 2 2" side=18 tall=19
+N2 cells 18.5,16.5 orange hidden "6 0 0" side=18 tall=19
+N3 cells 25.7,16.5 orange hidden "0 1 1" side=18 tall=19
+N4 cells 32.9,16.5 orange hidden "4 3 1" side=18 tall=19
+H0 cells 4.1,18.9 blue hidden "0 1 0" side=18 tall=19
+H1 cells 11.3,18.9 blue hidden "2 0 0" side=18 tall=19
+H2 cells 18.5,18.9 blue hidden "3 0 2" side=18 tall=19
+H3 cells 25.7,18.9 blue hidden "2 1 1" side=18 tall=19
+H4 cells 32.9,18.9 blue hidden "0 0 2" side=18 tall=19
+p0 value 4.1,22.2 grey "P0"
+p1 value 11.3,22.2 grey "P1"
+p2 value 18.5,22.2 grey "P2"
+p3 value 25.7,22.2 grey "P3"
+p4 value 32.9,22.2 grey "P4"
+v text 23,9.6 left ""
+w text 18.5,9.6 ""
+g text 18.5,25.2 "orange: may ask for, blue: has"
+o text 18.5,27.4 ""
+
+> Five processes took some A, B and C. Each may ask for more. Who can get it all?
+quote total (10,5,7) - sum of Allocation (7,2,5) = (3,3,2)
+quote Available: A=3, B=3, C=2
+quote Need = Max - Allocation
+quote P0: (7,5,3)-(0,1,0) = (7,4,3)      P3: (2,2,2)-(2,1,1) = (0,1,1)
+quote P1: (3,2,2)-(2,0,0) = (1,2,2)      P4: (4,3,3)-(0,0,2) = (4,3,1)
+quote P2: (9,0,2)-(3,0,2) = (6,0,0)
+show H0+H1+H2+H3+H4 from P
+set P[1,0] "3"
+set P[1,1] "3"
+set P[1,2] "2"
+then
+then show N0+N1+N2+N3+N4
+expect 15 H0+H1+H2+H3+H4 blue
+expect 15 N0+N1+N2+N3+N4 orange
+
+> P0, P2 and P4 may ask for 7, 6 and 4 of A. The pot has 3: too little for each.
+quote P0 need (7,4,3): 7 > 3 NO
+quote P2 need (6,0,0): 6 > 3 NO
+quote P4 need (4,3,1): 4 > 3 NO
+move N0 18.5,9.6
+then paint N0[0..2] red
+set v "all too much"
+set g "orange: may ask for, blue: has, red: tried, too much"
+then
+then move N0 4.1,16.5
+set v ""
+then move N2 18.5,9.6
+then paint N2[0] red
+set v "6 is more than 3"
+then
+then move N2 18.5,16.5
+set v ""
+then move N4 18.5,9.6
+then paint N4[0] red
+set v "4 is more than 3"
+then
+then move N4 32.9,16.5
+set v ""
+expect 3 N0 red
+expect 1 N2 red "6"
+expect 1 N4 red "4"
+
+> P1 may ask for 1 A, 2 B and 2 C. That fits, so the pot pays all of it.
+quote P1 need (1,2,2): fits YES
+math 3 - 1 = 2
+math 3 - 2 = 1
+math 2 - 2 = 0
+move N1 18.5,9.6
+then paint N1[0..2] green
+set v "it fits"
+set g "orange: may ask, blue: has, red: too much, green: fits"
+then
+then move N1 11.3,16.5
+set P[1,0] "2"
+set P[1,1] "1"
+set P[1,2] "0"
+set v ""
+then paint N1[0..2] blue
+expect 6 N1+H1 blue
+
+> P1 has all it can ask for, so it ends and gives all back. The pot has 5, 3, 2.
+quote pay one process its full remaining need, collect back everything it held
+quote 1     P1    (1,2,2)     (3,3,2)          (2,0,0)          (5,3,2)
+move H1 18.5,12
+move N1 18.5,9.6
+then set v "all comes back"
+then
+then hide N1+H1
+set P[1,0] "5"
+set P[1,1] "3"
+set P[1,2] "2"
+set v ""
+paint N4[0] orange
+paint p1 green
+set o "done: P1"
+expect 1 p1 green
+expect 1 P gold "5"
+
+> P3 fits too. It gets its rest, ends and gives all back. The pot has 7, 4, 3.
+quote 2     P3    (0,1,1)     (5,3,2)          (2,1,1)          (7,4,3)
+math 3 - 1 = 2
+math 2 - 1 = 1
+move N3 18.5,9.6
+then paint N3[0..2] green
+set v "it fits"
+then
+then move N3 25.7,16.5
+set P[1,0] "5"
+set P[1,1] "2"
+set P[1,2] "1"
+set v ""
+then paint N3[0..2] blue
+then move H3 18.5,12
+move N3 18.5,9.6
+then set v "all comes back"
+then
+then hide N3+H3
+set P[1,0] "7"
+set P[1,1] "4"
+set P[1,2] "3"
+set v ""
+paint N0[0..2]+N2[0] orange
+paint p3 green
+set o "done: P1, P3"
+expect 2 p1+p3 green
+
+> P4 asks for 4 of A. That was too much before. Now the pot has 7, and it fits.
+quote 3     P4    (4,3,1)     (7,4,3)          (0,0,2)          (7,4,5)
+quote use that bigger pot to fund the next one
+math 7 - 4 = 3
+math 4 - 3 = 1
+math 3 - 1 = 2
+move N4 18.5,9.6
+then paint N4[0..2] green
+set v "it fits"
+then
+then move N4 32.9,16.5
+set P[1,0] "3"
+set P[1,1] "1"
+set P[1,2] "2"
+set v ""
+then paint N4[0..2] blue
+then move H4 18.5,12
+move N4 18.5,9.6
+then set v "all comes back"
+then
+then hide N4+H4
+set P[1,0] "7"
+set P[1,1] "4"
+set P[1,2] "5"
+set v ""
+paint p4 green
+set o "done: P1, P3, P4"
+expect 3 p1+p3+p4 green
+
+> P2 fits, and then P0. All five can end in this order, so the state is safe.
+quote 4     P2    (6,0,0)     (7,4,5)          (3,0,2)         (10,4,7)
+quote 5     P0    (7,4,3)    (10,4,7)          (0,1,0)         (10,5,7)
+quote everything returned, state is SAFE
+math 7 - 6 = 1
+math 10 - 7 = 3
+math 4 - 4 = 0
+math 7 - 3 = 4
+move N2 18.5,9.6
+then paint N2[0..2] green
+set v "it fits"
+then
+then move N2 18.5,16.5
+set P[1,0] "1"
+set P[1,1] "4"
+set P[1,2] "5"
+set v ""
+then paint N2[0..2] blue
+then move H2 18.5,12
+move N2 18.5,9.6
+then set v "all comes back"
+then
+then hide N2+H2
+set P[1,0] "10"
+set P[1,1] "4"
+set P[1,2] "7"
+set v ""
+paint p2 green
+set o "done: P1, P3, P4, P2"
+then move N0 18.5,9.6
+then paint N0[0..2] green
+set v "it fits"
+then
+then move N0 4.1,16.5
+set P[1,0] "3"
+set P[1,1] "0"
+set P[1,2] "4"
+set v ""
+then paint N0[0..2] blue
+then move H0 18.5,12
+move N0 18.5,9.6
+then set v "all comes back"
+then
+then hide N0+H0
+set P[1,0] "10"
+set P[1,1] "5"
+set P[1,2] "7"
+set v ""
+set w "pot at the start: 3, 3, 2"
+paint p0 green
+set o "safe: P1, P3, P4, P2, P0 can end"
+expect 5 p0+p1+p2+p3+p4 green

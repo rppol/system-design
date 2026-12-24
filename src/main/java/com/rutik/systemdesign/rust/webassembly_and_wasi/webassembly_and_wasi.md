@@ -23,6 +23,8 @@ The important limit: the Wasm sandbox protects the host from the guest. It does 
 the guest from itself. A Rust guest with UB in an `unsafe` block can still corrupt its own
 linear memory and return wrong answers. It simply cannot reach the host's memory.
 
+<!-- clip bad-plugin-hits-only-itself -->
+
 This module covers the Rust toolchain side: targets, what `std` does on each one,
 wasm-bindgen and wasm-pack, size tuning, the 1.96 linker change, components with
 wit-bindgen, embedding wasmtime, and a decision model for the deployment shape. The Wasm

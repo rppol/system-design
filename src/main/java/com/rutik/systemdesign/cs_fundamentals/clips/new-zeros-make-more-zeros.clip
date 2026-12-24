@@ -1,0 +1,153 @@
+# A 0 clears its row and column. Why does writing at once go wrong?
+writer cs_fundamentals-13
+page cs_fundamentals/dsa_patterns/matrix_traversal.md
+stage 36 24.4 10
+example 0 the value of a cleared cell
+example 1..8 the number of 1s in the grid after each write of the trace
+FL cells 4.2,4.6 gold hidden "_" side=40 tall=40
+FR cells 22.8,4.6 gold hidden "_" side=40 tall=40
+L cells 8,8.4 grey "1 1 1|1 0 1|1 1 1" side=34 tall=34
+R cells 26.6,8.4 grey "1 1 1|1 0 1|1 1 1" side=34 tall=34
+z1 cells 8,8.4 orange hidden "0" side=30 tall=30
+z2 cells 8,8.4 orange hidden "0" side=30 tall=30
+z3 cells 8,8.4 orange hidden "0" side=30 tall=30
+z4 cells 8,8.4 orange hidden "0" side=30 tall=30
+nr dot 26.6,8.4 purple hidden
+nc dot 26.6,8.4 purple hidden
+y1 cells 26.6,8.4 orange hidden "0" side=26 tall=22
+y2 cells 26.6,8.4 orange hidden "0" side=26 tall=22
+tl text 8,15.6 "write at once"
+tr text 26.6,15.6 "must become"
+nl text 8,17.8 "1s left: 8"
+mr text 26.6,17.8 "1s left: 8"
+l1 text 1.2,20.2 left "blue: 0 from the start"
+l2 text 1.2,22.4 left ""
+
+> A 0 clears its whole row and its whole column. Only the corners must stay 1.
+quote Correct output zeros only the middle row and middle column, leaving the four corners as 1
+paint L[1,1] blue
+paint R[1,1] blue
+then show y1+y2
+set l1 "blue: 0 from the start, orange: 0 that was written"
+then move y1 R[1,0]
+move y2 R[0,1]
+then set R[1,0]+R[0,1] "0"
+paint R[1,0]+R[0,1] orange
+set mr "1s left: 6"
+then move y1 R[1,2]
+move y2 R[2,1]
+then set R[1,2]+R[2,1] "0"
+paint R[1,2]+R[2,1] orange
+set mr "1s left: 4"
+hide y1+y2
+expect 1 L blue "0"
+expect 4 R grey "1"
+
+> Read cell by cell. In the middle is a 0, so clear its row and column at once.
+quote the moment we see a 0, we zero its whole row and column in place
+show FL
+set l2 "gold frame: the cell that is read now"
+then move FL 8,4.6
+then move FL 11.8,4.6
+then move FL 4.2,8.4
+then move FL 8,8.4
+then show z1+z2+z3+z4
+then move z1 L[1,0]
+move z2 L[1,2]
+move z3 L[0,1]
+move z4 L[2,1]
+then set L[1,0]+L[1,2]+L[0,1]+L[2,1] "0"
+paint L[1,0]+L[1,2]+L[0,1]+L[2,1] orange
+hide z1+z2+z3+z4
+set nl "1s left: 4"
+expect 4 L orange "0"
+expect 4 L grey "1"
+
+> The next cell is 0 only because we wrote it. Yet the scan clears its column too.
+quote *reads back* the zero it just wrote at `(1,2)` and zeros column 2 as well
+move z1 11.8,8.4
+move z2 11.8,8.4
+then move FL 11.8,8.4
+then
+then show z1+z2
+then move z1 L[0,2]
+move z2 L[2,2]
+then set L[0,2]+L[2,2] "0"
+paint L[0,2]+L[2,2] red
+hide z1+z2
+set nl "1s left: 2"
+set l2 "red: cleared by mistake, gold frame: read now"
+expect 2 L red "0"
+expect 2 L grey "1"
+
+> The same in the last row: a written 0 clears it. One corner is left, not four.
+quote then reads the written zero at `(2,1)` and zeros row 2
+quote three corners wrongly zeroed by cells the scan itself created
+move z3 8,12.2
+move z4 8,12.2
+then move FL 4.2,12.2
+then move FL 8,12.2
+then
+then show z3+z4
+then move z3 L[2,0]
+move z4 L[2,2]
+then set L[2,0] "0"
+paint L[2,0] red
+hide z3+z4
+set nl "1s left: 1"
+then move FL 11.8,12.2
+then
+then hide FL
+set l2 "red: cleared by mistake"
+expect 3 L red "0"
+expect 1 L grey "1"
+
+> Start again at the right. Only read, and note the row and column of the 0.
+quote separate "detect" from "apply." Record which rows/cols to zero
+set R[0,1]+R[1,0]+R[1,2]+R[2,1] "1"
+paint R[0,1]+R[1,0]+R[1,2]+R[2,1] grey
+set tr "note first, then write"
+set mr "1s left: 8"
+move y1 19.6,8.4
+move y2 26.6,1.7
+then show FR
+then move FR 26.6,4.6
+then move FR 30.4,4.6
+then move FR 22.8,8.4
+then move FR 26.6,8.4
+then show nr+nc
+then move nr 19.6,8.4
+move nc 26.6,1.6
+set l2 "red: cleared by mistake, purple dot: a note"
+then move FR 30.4,8.4
+then move FR 22.8,12.2
+then move FR 26.6,12.2
+then move FR 30.4,12.2
+then hide FR
+expect 8 R grey "1"
+
+> Now write, and only what the two notes say. All four corners stay.
+quote THEN apply in a second pass
+quote leaving the four corners as 1
+show y1
+then move y1 R[1,0]
+then set R[1,0] "0"
+paint R[1,0] orange
+set mr "1s left: 7"
+then move y1 R[1,2]
+then set R[1,2] "0"
+paint R[1,2] orange
+hide y1
+set mr "1s left: 6"
+then show y2
+then move y2 R[0,1]
+then set R[0,1] "0"
+paint R[0,1] orange
+set mr "1s left: 5"
+then move y2 R[2,1]
+then set R[2,1] "0"
+paint R[2,1] orange
+hide y2
+set mr "1s left: 4"
+expect 4 R grey "1"
+expect 1 L grey "1"

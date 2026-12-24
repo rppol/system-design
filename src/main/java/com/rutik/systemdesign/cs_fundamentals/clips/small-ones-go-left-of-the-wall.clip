@@ -1,0 +1,112 @@
+# Quicksort: how does one walk put all small numbers on the left?
+writer cs_fundamentals-02
+page cs_fundamentals/sorting_and_searching/sorting_and_searching.md
+stage 36 25.6 10
+example 1 2 3 6 8 10 the seven numbers of the page with the pivot 3 at the end, traced with its code
+example 0 1 2 3 4 5 6 the count of the comparisons
+S cells 18.5,11.7 grey "_ _ _ _ _ _ _" side=40 tall=34
+p0 cells 5.3,11.7 grey "1" side=40 tall=34
+p1 cells 9.7,11.7 grey "8" side=40 tall=34
+p2 cells 14.1,11.7 grey "6" side=40 tall=34
+p3 cells 18.5,11.7 grey "10" side=40 tall=34
+p4 cells 22.9,11.7 grey "1" side=40 tall=34
+p5 cells 27.3,11.7 grey "2" side=40 tall=34
+p6 cells 31.7,11.7 grey "3" side=40 tall=34
+W cells 3.1,11.7 gold "_" side=3 tall=60
+M mark 5.3,12.1 grey hidden ""
+c text 18.5,17.1 ""
+l0 text 0.8,19.7 left "blue: not larger than the pivot, orange: larger"
+l1 text 0.8,21.7 left "gold line: the wall, purple: the pivot"
+l2 text 0.8,24.1 left ""
+
+> The last number, 3, is the pivot. Small numbers have to go left of the wall.
+quote pivot = last element (1)
+then paint p6[0] purple
+expect 1 p6 purple "3"
+
+> 1 is not larger than 3. So the wall moves 1 place, and 1 is left of it.
+quote if arr[j] <= pivot:
+show M
+then paint p0[0] blue
+set c "1 is not larger than 3"
+set l2 "comparisons: 1"
+then move W 7.5,11.7
+expect 1 p0 blue "1"
+
+> 8, 6 and 10 are larger than 3. They stay where they are, right of the wall.
+quote arr[j]=6 > 1: skip
+then move M 9.7,12.1
+then paint p1[0] orange
+set c "8 is larger than 3"
+set l2 "comparisons: 2"
+then
+then move M 14.1,12.1
+then paint p2[0] orange
+set c "6 is larger than 3"
+set l2 "comparisons: 3"
+then
+then move M 18.5,12.1
+then paint p3[0] orange
+set c "10 is larger than 3"
+set l2 "comparisons: 4"
+expect 3 p1+p2+p3 orange
+
+> 1 is small. It swaps with 8, the first number right of the wall. The wall moves.
+quote arr[i], arr[j] = arr[j], arr[i]
+then move M 22.9,12.1
+then paint p4[0] blue
+set c "1 is not larger than 3"
+set l2 "comparisons: 5"
+then move p4 22.9,7.5
+move p1 9.7,3.5
+then move p4 9.7,7.5
+move p1 22.9,3.5
+then move p4 9.7,11.7
+move p1 22.9,11.7
+then move W 11.9,11.7
+set c ""
+expect 2 p0+p4 blue
+
+> 2 is small too. It swaps with 6, and the wall moves again.
+quote arr[i], arr[j] = arr[j], arr[i]
+then move M 27.3,12.1
+then paint p5[0] blue
+set c "2 is not larger than 3"
+set l2 "comparisons: 6"
+then move p5 27.3,7.5
+move p2 14.1,3.5
+then move p5 14.1,7.5
+move p2 27.3,3.5
+then move p5 14.1,11.7
+move p2 27.3,11.7
+then move W 16.3,11.7
+set c ""
+expect 3 p0+p4+p5 blue
+
+> All are seen. The pivot swaps with the first number right of the wall.
+quote swap pivot (arr[6]) with arr[i+1=1]
+hide M
+set c ""
+then move p6 31.7,7.5
+move p3 18.5,3.5
+then move p6 18.5,7.5
+move p3 31.7,3.5
+then move p6 18.5,11.7
+move p3 31.7,11.7
+then paint p6[0] green
+set l1 "gold line: the wall, green: on its final place"
+
+> Left of 3 none is larger, right of 3 all are larger. So 3 never moves again.
+quote # arr[lo..lt-1] < pivot, arr[lt..gt] == pivot, arr[gt+1..hi] > pivot
+hide W+S
+set l1 "green: on its final place"
+move p0 3.7,11.7
+move p1 24.5,11.7
+move p2 28.9,11.7
+move p3 33.3,11.7
+move p4 8.1,11.7
+move p5 12.5,11.7
+then set c "the same walk now sorts each side"
+set l2 "6 comparisons, and one number is done"
+expect 1 p6 green "3"
+expect 3 p1+p2+p3 orange

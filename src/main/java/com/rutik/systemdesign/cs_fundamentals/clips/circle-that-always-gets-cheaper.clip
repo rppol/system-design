@@ -1,0 +1,154 @@
+# Bellman-Ford: how does one more round prove a negative circle?
+writer cs_fundamentals-04
+page cs_fundamentals/graph_and_string_algorithms/graph_and_string_algorithms.md
+stage 36 36.8 10
+example -3..5 the roads and totals of the drawing
+math 4 - 3 = 1
+math 1 - 2 = -1
+math -1 + 4 = 3
+math 3 - 3 = 0
+math 0 - 2 = -2
+math -2 + 4 = 2
+math 2 - 3 = -1
+math 4 - 1 = 3
+n0 cells 4.5,11.7 blue  "0" side=40 tall=28 "place 0"
+n1 cells 14.5,11.7 blue  "?" side=40 tall=28 "place 1"
+n2 cells 28.1,5.7 blue  "?" side=40 tall=28 "place 2"
+n3 cells 28.1,17.7 blue below "?" side=40 tall=28 "place 3"
+link n0 n1
+w01 text 9.5,10.3 "5"
+link n1 n2
+w12 text 20.3,7.1 "-3"
+link n2 n3
+w23 text 29.9,11.7 "-2"
+link n3 n1
+w31 text 20.3,16.5 "+4"
+t0 cells n0[0] orange hidden "0+5" side=42 tall=20
+t1 cells n1[0] orange hidden "5-3" side=42 tall=20
+t2 cells n2[0] orange hidden "2-2" side=42 tall=20
+t3 cells n3[0] orange hidden "0+4" side=42 tall=20
+h0 text 17.1,23.3 "place 1"
+h1 text 23.5,23.3 "place 2"
+h2 text 29.9,23.3 "place 3"
+g1 text 1.5,25.5 left  "round 1"
+r1 cells 23.5,25.5 blue  "_ _ _" side=60 tall=18
+g2 text 1.5,27.7 left hidden "round 2"
+r2 cells 23.5,27.7 blue hidden "_ _ _" side=60 tall=18
+g3 text 1.5,29.9 left hidden "round 3"
+r3 cells 23.5,29.9 blue hidden "_ _ _" side=60 tall=18
+g4 text 1.5,32.1 left hidden "round 4"
+r4 cells 23.5,32.1 blue hidden "_ _ _" side=60 tall=18
+l1 text 1.5,34.5 left ""
+l2 text 1.5,36.5 left "orange: a road offers a new total"
+
+> Each road offers the next place a total, and the place keeps the smallest one.
+quote Pass 1: dist = [0, 4, 2, 0]      (0->1=5, 1->2=2, 2->3=0, then 3->1=4 < 5)
+then show t0
+then move t0 n1[0]
+then set n1[0] "5"
+set r1[0] "5"
+hide t0
+then show t1
+then move t1 n2[0]
+then set n2[0] "2"
+set r1[1] "2"
+hide t1
+then show t2
+move t1 n1[0]
+then move t2 n3[0]
+then set n3[0] "0"
+set r1[2] "0"
+hide t2
+expect 1 n1 blue "5"
+
+> The road back offers place 1 a total of 4 instead of 5: the circle costs -1.
+quote The cycle 1 to 2 to 3 to 1 sums to -3 + -2 + 4 = -1, a negative cycle
+move t2 n2[0]
+move t0 n0[0]
+then show t3
+then move t3 n1[0]
+then set n1[0] "4"
+set r1[0] "4"
+hide t3
+then set l1 "once around the circle: -3 - 2 + 4 = -1"
+expect 1 n1 blue "4"
+
+> So every round takes 1 off all three places. This never comes to an end.
+quote Pass 2: dist = [0, 3, 1, -1]     (1->2=1, 2->3=-1, 3->1=3: one less for all three)
+quote every relaxation pass keeps lowering dist[1], dist[2], and dist[3] with no fixed point
+move t3 n3[0]
+show g2+r2
+set t1[0] "4-3"
+set t2[0] "1-2"
+set t3[0] "-1+4"
+then show t0
+then move t0 n1[0]
+then paint t0[0] grey
+set l2 "grey: a road offers more than the place has"
+then move t0 11.3,14.7
+then
+then hide t0
+set l2 "orange: a road offers a new total"
+then show t1
+then move t1 n2[0]
+then set n2[0] "1"
+set r2[1] "1"
+hide t1
+then show t2
+move t1 n1[0]
+then move t2 n3[0]
+then set n3[0] "-1"
+set r2[2] "-1"
+hide t2
+then show t3
+move t2 n2[0]
+then move t3 n1[0]
+then set n1[0] "3"
+set r2[0] "3"
+hide t3
+expect 1 n1 blue "3"
+
+> With 4 places, a way without a circle has 3 roads at most: 3 rounds are enough.
+quote Pass 3: dist = [0, 2, 0, -2]     (V-1 = 3 passes are enough without a negative cycle)
+move t3 n3[0]
+show g3+r3
+set l1 "with no negative circle, nothing changes after round 3"
+set t1[0] "3-3"
+set t2[0] "0-2"
+set t3[0] "-2+4"
+then show t1
+then move t1 n2[0]
+then set n2[0] "0"
+set r3[1] "0"
+hide t1
+then show t2
+move t1 n1[0]
+then move t2 n3[0]
+then set n3[0] "-2"
+set r3[2] "-2"
+hide t2
+then show t3
+move t2 n2[0]
+then move t3 n1[0]
+then set n1[0] "2"
+set r3[0] "2"
+hide t3
+expect 1 n1 blue "2"
+
+> One more round as a test. It still finds a smaller total: a negative circle.
+quote Pass 4: 1->2 = 2-3 = -1 < 0, an improvement in pass V -> NEGATIVE CYCLE REACHABLE
+move t3 n3[0]
+show g4+r4
+set l1 ""
+set t1[0] "2-3"
+then show t1
+then move t1 n2[0]
+then set n2[0] "-1"
+paint n2[0] red
+set r4[1] "-1"
+paint r4[1] red
+hide t1
+set l1 "-1 is less than 0: round 4 still changes a total"
+set l2 "red: the proof. The circle always finds a smaller total"
+expect 1 r4 red "-1"
+expect 1 n2 red "-1"

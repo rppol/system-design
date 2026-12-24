@@ -47,7 +47,7 @@ Producing machine code is not the same as running it. The **linker** combines mu
 | Ahead-of-time (AOT) native compiler | Entirely before the program runs (build time) | The CPU executes machine code directly | `gcc -O2 file.c -o prog`, `rustc`, `go build` | ~1-5 ms process start | Fixed at the chosen optimization level; cannot improve further at run time |
 | Tree-walking interpreter | Only parsing happens ahead of time; each AST node is re-examined on every visit | A host program recursively walks the AST and performs each node's action | Textbook `eval`-style interpreters, early Ruby MRI (< 1.9) | ~0 ms (nothing to compile) | Slowest tier — re-traverses the same tree node on every loop iteration |
 | Bytecode interpreter | Source compiled to compact bytecode once, at first import/load | A dispatch loop fetches and executes one bytecode instruction at a time | CPython's `ceval.c` loop over `.pyc` bytecode, Ruby's YARV | ~10-60 ms interpreter/runtime init | Faster than tree-walking (flat instruction stream), still 10-100x slower than native code on tight numeric loops |
-| Bytecode VM + JIT | Bytecode ahead of time; hot bytecode re-compiled to native machine code *during* the run, using data observed while running | Cold code: interpreted. Hot code: natively executed, speculatively optimized, with a bailout path back to the interpreter | JVM HotSpot (C1/C2 tiers), V8 (Ignition + Sparkplug + TurboFan), PyPy | Interpreter speed at first call; ~100 ms to a few seconds to reach peak | Can match or exceed statically compiled code on polymorphic hot code, because it optimizes using real runtime type and branch data unavailable at build time |
+| Bytecode VM + JIT | Bytecode ahead of time; hot bytecode re-compiled to native machine code *during* the run, using data observed while running | Cold code: interpreted. Hot code: natively executed, speculatively optimized, with a bailout path back to the interpreter | JVM HotSpot (C1/C2 tiers), V8 (Ignition + Sparkplug + Maglev + TurboFan), PyPy | Interpreter speed at first call; ~100 ms to a few seconds to reach peak | Can match or exceed statically compiled code on polymorphic hot code, because it optimizes using real runtime type and branch data that a build without a recorded profile (PGO) does not have |
 | AOT compilation of a managed/bytecode language | The whole program, assumed closed-world, is compiled to native code before it ships, using build-time static analysis instead of runtime profiling | The CPU executes machine code directly, same as row 1, but produced from bytecode instead of a systems language | GraalVM Native Image, .NET Native AOT | ~10-50 ms | Usually below a fully warmed-up JIT's ceiling (no runtime profile-guided speculation), but reached instantly and far above interpreter speed |
 
 The two columns on the right of that table are exactly the two axes named in Section 2's "why it matters" — plotting all five strategies against each other on those axes at once makes the tradeoff a single glance instead of a five-row read:
@@ -77,7 +77,7 @@ Only the JIT reaches the top-right corner, and only by first paying the top-righ
 | When symbols are resolved | Link time (build) | Load time — sometimes lazily, on first call |
 | Where library code lives | Copied into the final executable | Stays in a separate `.so` / `.dll` / `.dylib`, mapped in at load time |
 | Binary size | Larger — includes every used library function | Smaller — the library is shared, not duplicated |
-| Cross-process memory sharing | None — every process holds its own copy | Shared — the OS maps one physical copy of `libc.so` into every process using it |
+| Cross-process memory sharing | Only between processes of the same binary, which share its code pages. Two different binaries each carry their own copy | Shared — the OS maps one physical copy of `libc.so` into every process using it |
 | Patching a bug in a library | Requires recompiling and redeploying every consumer | Replace the `.so` once; every consumer picks it up on its next load |
 | Failure visibility | Caught at link time (`undefined reference`) | Can be deferred all the way to run time — a missing lazily-bound symbol is only discovered the first time that function is actually called |
 | Typical use | Go binaries, static musl/Alpine builds, single hermetic container artifacts | Standard Linux/Windows/macOS executables against system libc, GUI toolkits, plugin architectures |
@@ -153,6 +153,8 @@ after constant folding (both operands of each op are known at compile time):
 x86-64 assembly, Intel syntax (x lives at [rbp-8] after register allocation):
     mov  [rbp-8], 14      ; x = 14 -- computed once, at compile time, never at run time
 ```
+
+<!-- clip one-line-shrinks-to-one-number -->
 
 ### Where Is the Translation Cost Paid? (BUILD -- LOAD -- RUN)
 
@@ -432,7 +434,7 @@ flowchart TD
     class M base
 ```
 
-A compiled language answers "which scope is `x` in" once, during semantic analysis, and bakes the answer into a fixed memory offset or register — the question is never re-asked at run time. A dynamic language like Python re-asks a cheaper version of the same question every time (`LOAD_FAST`/`LOAD_GLOBAL` bytecode, see 6.6), which is part of why dynamic languages pay a per-access cost that statically resolved languages do not.
+A compiled language answers "which scope is `x` in" once, during semantic analysis, and bakes the answer into a fixed memory offset or register — the question is never re-asked at run time. Python fixes only local and closure names at compile time: `LOAD_FAST` and `LOAD_DEREF` read a numbered slot (see 6.6). `LOAD_GLOBAL` and `LOAD_NAME` look the name up at run time, which is part of why dynamic languages pay a per-access cost that statically resolved languages do not.
 
 ### 6.4 Middle End — IR and Two Concrete Optimization Passes
 
@@ -529,7 +531,7 @@ With only 2 registers available (rax, rbx):
   t1 -> rax
   t2 -> rbx
   t3 -> rax     (t1 is dead after line 3 -- safe to reuse its register)
-  t4 -> rbx     (t2 is dead after line 3 -- safe to reuse its register)
+  t4 -> rax     (t3 is dead after line 4 -- safe to reuse its register)
 ```
 
 ```
@@ -562,11 +564,12 @@ def f(a, b):
 dis.dis(f)
 ```
 
-CPython 3.11 and later:
+CPython 3.11:
 
 ```
-  2           0 RESUME                   0
-              2 LOAD_FAST                0 (a)
+  3           0 RESUME                   0
+
+  4           2 LOAD_FAST                0 (a)
               4 LOAD_FAST                1 (b)
               6 LOAD_CONST               1 (2)
               8 BINARY_OP                5 (*)
@@ -574,10 +577,22 @@ CPython 3.11 and later:
              16 RETURN_VALUE
 ```
 
+CPython 3.15 does the same steps with cheaper instructions. One load pushes both `a` and `b`, and the small number 2 sits in the instruction itself:
+
+```
+  3           RESUME                   0
+
+  4           LOAD_FAST_BORROW_LOAD_FAST_BORROW 1 (a, b)
+              LOAD_SMALL_INT           2
+              BINARY_OP                5 (*)
+              BINARY_OP                0 (+)
+              RETURN_VALUE
+```
+
 CPython 3.10 and earlier, for contrast:
 
 ```
-  2           0 LOAD_FAST                0 (a)
+  4           0 LOAD_FAST                0 (a)
               2 LOAD_FAST                1 (b)
               4 LOAD_CONST               1 (2)
               6 BINARY_MULTIPLY
@@ -587,17 +602,21 @@ CPython 3.10 and earlier, for contrast:
 
 `f.__code__.co_code` is the raw byte string CPython actually loops over; `dis` is a disassembler, exactly like `objdump -d` for machine code, except the "machine" here is `ceval.c`'s bytecode dispatch loop — a `while` loop around a giant `switch` (or a computed-goto table, on compilers that support it) keyed on the opcode. Calling `f` a second time does not skip this loop; it re-enters it and re-dispatches these exact instructions from the top.
 
+<!-- clip values-go-on-a-pile -->
+
 Python 3.11 collapsed the old per-operator opcodes (`BINARY_ADD`, `BINARY_MULTIPLY`, and friends) into a single `BINARY_OP` carrying the operator as an argument, and added `RESUME` as instruction zero of every code object for the new **specializing adaptive interpreter** (PEP 659). After a bytecode like `BINARY_OP` has executed the same operation on the same concrete types repeatedly, CPython rewrites that instruction *in place* to a specialized form (for example `BINARY_OP_ADD_INT`) that skips the generic type dispatch and jumps straight to the integer fast path, falling back to the generic form the moment the types change. This is *quickening*, not compiling — the result is still bytecode, interpreted by the same loop, just cheaper bytecode — and it is the main reason the official CPython 3.11 release notes measured the interpreter as roughly 25% faster than 3.10 on the standard benchmark suite, without anyone writing a JIT.
 
 None of this changes the fundamental shape of the strategy: `.pyc` caching (`__pycache__/f.cpython-311.pyc`) skips re-lexing and re-parsing on later runs, but every run still pays the full cost of interpreting every bytecode instruction one at a time. A `gcc -O2`-compiled equivalent of the same arithmetic starts running in roughly 1-2 ms; CPython's own interpreter and runtime initialization alone commonly costs 10-30 ms before user code executes at all — and every line of that user code is then interpreted, not compiled to machine code, which is the real reason CPython remains 10-100x slower than C on CPU-bound numeric loops despite the bytecode cache.
 
 ### 6.7 JIT Compilation — Tiering, On-Stack Replacement, and Deoptimization
 
-The JVM's HotSpot runtime is the textbook tiered-JIT example. A method starts in the interpreter (Tier 0), which counts invocations and loop back-edges. Cross an invocation threshold and the fast, lightly-optimizing **C1** compiler produces a first native version, optionally instrumented to gather type feedback (which branch a call site actually took, which concrete class a call site actually saw). Cross a second, much higher threshold and the slow, aggressively-optimizing **C2** compiler recompiles the method using that collected profile, speculating on things the profile suggests are always true — a monomorphic call site can be devirtualized into a direct call, a loop's bounds check can be hoisted out entirely if the profile shows the index never goes out of range. The classic, widely cited (pre-tiered) defaults are a `CompileThreshold` of 1,500 invocations for C1 and 10,000 for C2; modern tiered compilation (default since JDK 8) blends these with per-tier thresholds and back-edge counters rather than one flat number.
+The JVM's HotSpot runtime is the textbook tiered-JIT example. A method starts in the interpreter (Tier 0), which counts invocations and loop back-edges. Cross an invocation threshold and the fast, lightly-optimizing **C1** compiler produces a first native version, optionally instrumented to gather type feedback (which branch a call site actually took, which concrete class a call site actually saw). Cross a second, much higher threshold and the slow, aggressively-optimizing **C2** compiler recompiles the method using that collected profile, speculating on things the profile suggests are always true — a monomorphic call site can be devirtualized into a direct call, a loop's bounds check can be hoisted out entirely if the profile shows the index never goes out of range. The defaults of tiered compilation (on since JDK 8) are 200 calls for C1 (`Tier3InvocationThreshold`) and then 5,000 profiled calls for C2 (`Tier4InvocationThreshold`). A method that is called less often but loops a lot crosses the line earlier, because calls and loop turns are also added up (2,000 for C1 after at least 100 calls, 15,000 for C2 after at least 600). The often cited 1,500 and 10,000 are the `CompileThreshold` of the old client VM (C1 only) and the old server VM (C2 only). They never ran one after the other.
 
-A hot *loop* inside a method that has only been called once cannot wait for an invocation counter to cross any threshold — the method has not even returned yet. **On-stack replacement (OSR)** solves this: the interpreter tracks loop back-edge counts directly, and once a loop is hot enough, the runtime swaps the *currently executing* interpreted frame for an equivalent compiled frame in the middle of execution, without waiting for the enclosing method to be called again.
+A hot *loop* inside a method that has only been called once cannot wait for an invocation counter to cross any threshold — the method has not even returned yet. **On-stack replacement (OSR)** solves this: the interpreter tracks loop back-edge counts directly, and once a loop is hot enough (60,000 turns for C1, then 40,000 more for C2), the runtime swaps the *currently executing* interpreted frame for an equivalent compiled frame in the middle of execution, without waiting for the enclosing method to be called again.
 
-Speculation can be wrong. If a call site the JIT devirtualized under the assumption "this is always a `Dog`" is later reached with a `Cat`, the compiled code's assumption breaks. The runtime must **deoptimize** (V8 calls this a "bailout"): discard the compiled frame, reconstruct an equivalent interpreter frame from it, and resume in the interpreter — possibly recompiling a more conservative, polymorphism-aware version later. HotSpot exposes this via `-XX:+PrintCompilation`/`-XX:+TraceDeoptimization`; V8 exposes the same idea via `--trace-deopt`. V8 itself runs a three-tier pipeline for the same reasons: **Ignition** (a bytecode interpreter), **Sparkplug** (a non-optimizing baseline JIT added in Chrome 91 specifically to close the gap between "cheap bytecode" and "slow-to-produce, fully optimized code"), and **TurboFan** (the optimizing tier that does the same profile-guided speculation as C2).
+<!-- clip counter-swaps-the-engine -->
+
+Speculation can be wrong. If a call site the JIT devirtualized under the assumption "this is always a `Dog`" is later reached with a `Cat`, the compiled code's assumption breaks. The runtime must **deoptimize** (V8 calls this a "bailout"): discard the compiled frame, reconstruct an equivalent interpreter frame from it, and resume in the interpreter — possibly recompiling a more conservative, polymorphism-aware version later. HotSpot exposes this via `-XX:+PrintCompilation` and `-Xlog:deoptimization=debug`; V8 exposes the same idea via `--trace-deopt`. V8 itself runs a four-tier pipeline for the same reasons: **Ignition** (a bytecode interpreter), **Sparkplug** (a non-optimizing baseline JIT added in Chrome 91 specifically to close the gap between "cheap bytecode" and "slow-to-produce, fully optimized code"), **Maglev** (a fast optimizing compiler between Sparkplug and TurboFan, since Chrome 117), and **TurboFan** (the optimizing tier that does the same profile-guided speculation as C2).
 
 The three paragraphs above are really one state machine — a method moves between execution tiers as its invocation and loop back-edge counts cross thresholds, with deoptimization as the safety valve back to the interpreter whenever a speculative bet turns out wrong:
 
@@ -616,8 +635,8 @@ stateDiagram-v2
     state "C2 Compiled (optimizing tier)" as T2
 
     [*] --> T0
-    T0 --> T1: invocation threshold<br/>~1,500 calls, or OSR<br/>for a hot loop mid-method
-    T1 --> T2: invocation threshold<br/>~10,000 calls (classic default)
+    T0 --> T1: invocation threshold<br/>200 calls, or OSR<br/>for a hot loop mid-method
+    T1 --> T2: invocation threshold<br/>5,000 profiled calls, or OSR
     T1 --> T0: deoptimize -- speculative<br/>assumption proven false
     T2 --> T0: deoptimize -- speculative<br/>assumption proven false
     T2 --> [*]: method returns
@@ -627,7 +646,7 @@ stateDiagram-v2
     class T2 train
 ```
 
-A method starts interpreted, is promoted to the fast C1 tier once its invocation count -- or a hot loop's back-edge count via OSR -- crosses the classic ~1,500-call default, and is promoted again to the aggressively-optimizing C2 tier past the classic ~10,000-call default; a failed speculative assumption at either compiled tier deoptimizes straight back to the interpreter rather than crashing.
+A method starts interpreted. It is promoted to the fast C1 tier after 200 calls, or after 60,000 turns of a hot loop via OSR. It is promoted again to the aggressively-optimizing C2 tier after 5,000 profiled calls, or 40,000 more loop turns; a failed speculative assumption at either compiled tier deoptimizes straight back to the interpreter rather than crashing.
 
 This warmup requirement is also the most common way engineers accidentally lie to themselves in a benchmark:
 
@@ -651,27 +670,27 @@ The thresholds are the whole mechanism. Nothing about the method changes; a coun
 | Symbol | What it actually is |
 |--------|---------------------|
 | Tier 0 | The interpreter. Walks bytecode one op at a time, counting as it goes |
-| C1 | Fast compiler, weak optimization. Classic default threshold: 1,500 invocations |
-| C2 | Slow compiler, aggressive speculation. Classic default threshold: 10,000 invocations |
+| C1 | Fast compiler, weak optimization. Default threshold: 200 invocations |
+| C2 | Slow compiler, aggressive speculation. Default threshold: 5,000 profiled invocations |
 | back-edge counter | Counts loop iterations, not calls — the input OSR uses to promote a hot loop mid-method |
 | OSR | On-stack replacement: swap an executing interpreted frame for a compiled one |
 
-**Walk one example with real numbers.** The 1,000,000-iteration loop above, against the classic thresholds:
+**Walk one example with real numbers.** The 1,000,000-iteration loop above calls `compute(i)` once in each turn. Its calls against the default thresholds, without the short time that each compile takes in the background:
 
 ```
-  iterations 1        - 1,500       interpreted (Tier 0)       = 0.15% of the run
-  iterations 1,501    - 10,000      C1-compiled                = 0.85% of the run
-  iterations 10,001   - 1,000,000   C2-compiled                = 99.0% of the run
+  iterations 1        - 200         interpreted (Tier 0)       = 0.02% of the run
+  iterations 201      - 5,200       C1-compiled, with profile  = 0.50% of the run
+  iterations 5,201    - 1,000,000   C2-compiled                = 99.48% of the run
 
   the timer spans all three, so `elapsed` measures a weighted blend:
-    99% of iterations at C2 speed, but the slow 1% sits at the FRONT
+    99.5% of iterations at C2 speed, but the slow 0.5% sits at the FRONT
 
   the FIX's split:  200,000 warmup iterations (discarded)
                     1,000,000 measured iterations, all C2 by then
                     warmup is 200,000 / 1,200,000 = 17% of total work, timed at zero
 ```
 
-**Why the blend is worse than it looks.** With 1% of iterations interpreted the error seems negligible — but interpreted execution is commonly 10-100x slower than C2 output, so that 1% of *iterations* can be a double-digit percentage of *elapsed time*, and the exact fraction moves with JVM version, heap size, and machine load. That is the real defect: the benchmark is not merely biased, it is **unstable** — rerun it on a different JVM and the number moves for reasons that have nothing to do with the code. Warming up first does not make the measurement faster, it makes it *reproducible*.
+**Why the blend is worse than it looks.** With 0.5% of the iterations before C2, the error seems negligible. But interpreted execution is commonly 10-100x slower than C2 output, and each compile runs in the background while the loop goes on in the slower tier. So the slow part takes a larger share of the *elapsed time* than of the *iterations*, and the exact share moves with JVM version, heap size, and machine load. That is the real defect: the benchmark is not merely biased, it is **unstable** — rerun it on a different JVM and the number moves for reasons that have nothing to do with the code. Warming up first does not make the measurement faster, it makes it *reproducible*.
 
 The full fix, and the reason JMH exists at all, is in section 10's pitfalls below.
 
@@ -738,7 +757,7 @@ add:
     ret
 ```
 
-`lea` (load effective address) is a common GCC trick here: it computes `rdi + rsi` using the address-calculation unit instead of the integer ALU, without touching condition-code flags — a real compiler optimization visible in ordinary generated code, not just a textbook simplification.
+`lea` (load effective address) is a common GCC trick here: one instruction adds `rdi` and `rsi` and puts the sum into a third register, without touching the condition-code flags — a real compiler optimization visible in ordinary generated code, not just a textbook simplification.
 
 The ABI is what makes it possible for `main.o` and `mathutils.o` — compiled separately, possibly months apart, possibly by different compiler versions — to agree on where `a` and `b` live without either file ever seeing the other's source. But the ABI also has sharp edges the language's API says nothing about. C has no function overloading, so a C compiler emits `add` as the literal symbol `add`. C++ allows overloading, so a C++ compiler must encode the parameter types into the symbol name to keep `add(int,int)` distinct from `add(double,double)` — the Itanium C++ ABI used by GCC and Clang encodes `int add(int,int)` as `_Z3addii`. This is exactly why calling a C library from C++ requires `extern "C"`:
 
@@ -779,9 +798,9 @@ int add(int a, int b);
 
 **JVM HotSpot tiered compilation** — `java -Xint` forces pure interpretation (useful for isolating a JIT-related bug); `-XX:+PrintCompilation` prints every method as it crosses a compilation tier, visible proof of the warmup described in 6.7.
 
-**V8's three-tier pipeline** — Ignition, Sparkplug, and TurboFan, described in 6.7, ship in every Chrome and Node.js release; `node --v8-options | grep trace-opt` surfaces the flags that expose which functions got optimized and why.
+**V8's four-tier pipeline** — Ignition, Sparkplug, Maglev, and TurboFan, described in 6.7, ship in Chrome and in Node.js 24 and later (Node.js 22 turns Maglev off by default); `node --v8-options | grep trace-opt` surfaces the flags that expose which functions got optimized and why.
 
-**GraalVM Native Image in production** — Quarkus, Micronaut, and Spring Boot 3's AOT processing all build on Native Image specifically to fix serverless and container cold-start latency; all three ship a "tracing agent" that runs the app's real test suite once to auto-generate the reflection/resource configuration the closed-world analysis needs.
+**GraalVM Native Image in production** — Quarkus, Micronaut, and Spring Boot 3's AOT processing all build on Native Image specifically to fix serverless and container cold-start latency; GraalVM ships a tracing agent (`-agentlib:native-image-agent`) that watches a run of the app's real test suite and writes the reflection and resource configuration that the closed-world analysis needs.
 
 **Go compiles AOT to native machine code and still has a runtime** — a `go build` binary needs no separate VM or JIT, but it embeds a goroutine scheduler and a garbage collector; AOT native compilation and "no runtime at all" are two different things, and Go is the clearest counter-example to conflating them.
 
@@ -809,7 +828,7 @@ int add(int a, int b);
 |---|---|---|
 | Security patch rollout | Rebuild and redeploy every binary that used the vulnerable code | Patch the one `.so`; every consumer picks it up on its next start |
 | Reproducible, hermetic deploys | Excellent — one self-contained file behaves the same forever | Fragile — behavior depends on whichever `.so` version happens to be on the target machine |
-| Disk / cross-process memory footprint | Higher — N processes means N copies of the library code | Lower — the OS maps one physical copy of a shared library's code into every process using it |
+| Disk / cross-process memory footprint | Higher — N different binaries hold N copies of the library code | Lower — the OS maps one physical copy of a shared library's code into every process using it |
 | When failures surface | Build/link time | Anywhere from load time to the first call of a lazily-bound symbol, in production |
 
 ---
@@ -888,7 +907,7 @@ Production benchmarking should use JMH rather than hand-rolled timing loops: JMH
 
 ### Pitfall 4 — "Native Is Always Faster Than Managed"
 
-A naive claim — "C will always beat Java because Java is interpreted" — misses that HotSpot's C2 (or V8's TurboFan) recompiles hot code using runtime profile data (actual observed types, actual observed branch outcomes) that a static AOT compiler never has at build time. A long-running, polymorphism-heavy service can see a warmed-up JVM match or exceed naively-compiled AOT code on the same logic. The nuance that survives scrutiny is narrower and about *process lifetime*, not language: short-lived processes (CLI tools, scale-to-zero functions) favor AOT because they never live long enough to reach a JIT's peak; long-lived processes can let a JIT catch up and sometimes win.
+A naive claim — "C will always beat Java because Java is interpreted" — misses that HotSpot's C2 (or V8's TurboFan) recompiles hot code using runtime profile data (actual observed types, actual observed branch outcomes) that a static AOT compiler has only when the build gets a recorded profile (PGO). A long-running, polymorphism-heavy service can see a warmed-up JVM match or exceed naively-compiled AOT code on the same logic. The nuance that survives scrutiny is narrower and about *process lifetime*, not language: short-lived processes (CLI tools, scale-to-zero functions) favor AOT because they never live long enough to reach a JIT's peak; long-lived processes can let a JIT catch up and sometimes win.
 
 ### Pitfall 5 — GraalVM Native Image Breaks on Reflection the JVM Never Noticed
 
@@ -956,8 +975,8 @@ It stops the C++ compiler from name-mangling the declaration, so the linker look
 Because the JIT itself runs on the CPU during the program's own execution, spending cycles interpreting and profiling before it has compiled anything worth running natively. An AOT binary pays its entire translation cost once, at build time, so the very first instruction executed is already optimized machine code. This is exactly why GraalVM Native Image and short-lived AOT binaries win the cold-start race, while a JVM or V8 process needs enough total runtime to amortize the warmup before it can catch up or overtake.
 
 **Q5: Is a statically compiled (AOT) language always faster than a JIT-compiled one?**
-**Short:** No — a warmed-up JIT can outperform naive AOT using real runtime data a static compiler never sees; process lifetime, not the language, decides the winner.
-Not necessarily — a warmed-up JIT can match or exceed naive AOT code because it optimizes using real runtime type and branch data that a static compiler never sees at build time. A monomorphic call site the profiler has observed can be devirtualized and inlined by the JIT in a way a purely static analysis could not safely assume. The nuance that survives scrutiny is about process lifetime rather than language: short-lived processes favor AOT because they never live long enough to reach the JIT's peak, while long-lived processes can let the JIT catch up.
+**Short:** No — a warmed-up JIT can outperform AOT code built without a recorded profile, since it uses real runtime data; process lifetime, not language, decides.
+Not necessarily — a warmed-up JIT can match or exceed naive AOT code because it optimizes using real runtime type and branch data that a static compiler sees only with a recorded profile (PGO). A monomorphic call site the profiler has observed can be devirtualized and inlined by the JIT in a way a purely static analysis could not safely assume. The nuance that survives scrutiny is about process lifetime rather than language: short-lived processes favor AOT because they never live long enough to reach the JIT's peak, while long-lived processes can let the JIT catch up.
 
 **Q6: What is the difference between a syntax error and a semantic error, and which compiler phase catches each?**
 **Short:** The parser catches syntax errors while building the AST; semantic analysis, walking the completed AST with a symbol table, catches type and name errors.
@@ -992,8 +1011,8 @@ Inlining replaces a call site with a copy of the callee's body, and its main val
 Register allocation assigns each temporary value produced by the IR to a physical CPU register so the back end can generate real instructions. When more values are live simultaneously than there are available registers, the excess must be spilled — stored to a stack slot instead and reloaded when needed, at the cost of an extra memory access. Because deciding which values can share a register is graph coloring, and general graph coloring is NP-complete, real compilers use heuristics like Chaitin-style iterative coloring rather than an exact solver.
 
 **Q14: What is the difference between static linking and dynamic linking?**
-**Short:** Static linking copies library code into the executable at build time; dynamic linking maps a shared library at load time so processes share one copy.
-Static linking copies a library's code directly into the final executable at build time, while dynamic linking leaves it in a separate shared library that is mapped in and resolved at load time. Static linking produces a larger but self-contained, hermetic binary; dynamic linking produces a smaller binary that can share one physical copy of the library's code across every process using it, and that can be patched by replacing the shared library alone. The tradeoff shows up directly in security patching: a static binary needs a full rebuild and redeploy, while a dynamic one just needs the `.so` replaced.
+**Short:** Static linking copies library code into the executable at build time; dynamic linking maps a shared library at load time so different programs share one copy.
+Static linking copies a library's code directly into the final executable at build time, while dynamic linking leaves it in a separate shared library that is mapped in and resolved at load time. Static linking produces a larger but self-contained, hermetic binary; dynamic linking produces a smaller binary that can share one physical copy of the library's code across every program using it, and that can be patched by replacing the shared library alone. The tradeoff shows up directly in security patching: a static binary needs a full rebuild and redeploy, while a dynamic one just needs the `.so` replaced.
 
 **Q15: What does the OS loader actually do when you run a program?**
 **Short:** It maps each Program Header segment into the new process's memory and hands control to the dynamic linker named in PT_INTERP before the real entry point.
@@ -1013,7 +1032,7 @@ OSR lets a JIT swap a currently running interpreted loop for a compiled version 
 
 **Q19: What is deoptimization ("bailout") in a JIT compiler?**
 **Short:** A JIT discards a speculative optimization once its runtime assumption proves false, falling back to the interpreter with a reconstructed equivalent frame.
-Deoptimization is a JIT discarding a speculative optimization once the runtime assumption behind it turns out to be false, and falling back to the interpreter to continue correctly. A call site the JIT devirtualized under the assumption "this is always class Dog" must bail out the moment a Cat reaches the same call site, reconstructing an equivalent interpreter frame from the compiled one. Production JIT diagnostics — HotSpot's `-XX:+TraceDeoptimization`, V8's `--trace-deopt` — exist specifically to catch a method that is deoptimizing repeatedly, since that thrashing can be slower than never having compiled it at all.
+Deoptimization is a JIT discarding a speculative optimization once the runtime assumption behind it turns out to be false, and falling back to the interpreter to continue correctly. A call site the JIT devirtualized under the assumption "this is always class Dog" must bail out the moment a Cat reaches the same call site, reconstructing an equivalent interpreter frame from the compiled one. Production JIT diagnostics — HotSpot's `-Xlog:deoptimization=debug`, V8's `--trace-deopt` — exist specifically to catch a method that is deoptimizing repeatedly, since that thrashing can be slower than never having compiled it at all.
 
 **Q20: What does GraalVM Native Image do differently from running the same program on the JVM?**
 **Short:** It ahead-of-time compiles the whole program under a closed-world, build-time reachability analysis instead of a runtime JIT, trading flexibility for fast cold starts.
@@ -1040,7 +1059,7 @@ A recursive-descent parser's call stack directly mirrors the grammar's own recur
 
 ## 14. Case Study: Diagnosing a Serverless Cold-Start Regression Across Runtime Strategies
 
-**Scenario**: a payments-validation microservice, originally a long-running Spring Boot application on the JVM, is ported to a scale-to-zero serverless platform with bursty traffic (5-20 requests/second) separated by multi-minute idle gaps. The P99 latency budget is 300 ms. The first deploy reuses the exact same JVM build (`java -jar app.jar` inside the serverless container); the on-call engineer observes P99 cold-invocation latency of 1.2-1.8 seconds and initially concludes "the JVM is slow."
+**Scenario**: a payments-validation microservice, originally a long-running Spring Boot application on the JVM, is ported to a scale-to-zero serverless platform with bursty traffic (5-20 requests/second) separated by multi-minute idle gaps. The P99 latency budget is 300 ms. The first deploy reuses the exact same JVM build (`java -jar app.jar` inside the serverless container); the on-call engineer observes P99 cold-invocation latency of about 950 ms and initially concludes "the JVM is slow."
 
 **Cold-invocation timeline, until the first response is served:**
 
@@ -1070,11 +1089,12 @@ CMD ["java", "-jar", "app.jar"]
 ```
 CMD ["java", \
      "-XX:TieredStopAtLevel=1", \
-     "-Xshare:on", "-XX:SharedArchiveFile=app-cds.jsa", \
+     "-XX:SharedArchiveFile=app-cds.jsa", \
      "-jar", "app.jar"]
 # TieredStopAtLevel=1: use only the fast C1 compiler, never wait on C2.
-# Xshare + a Class Data Sharing archive: skip re-parsing and re-verifying
-# core class bytecode that is identical on every cold start.
+# A Class Data Sharing archive: skip re-parsing and re-verifying class
+# bytecode that is identical on every cold start. -Xshare stays at its
+# default, auto: with -Xshare:on the JVM exits when the archive does not fit.
 ```
 
 **FIX, option B** — change strategy entirely, to an AOT native image:

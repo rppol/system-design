@@ -1,0 +1,191 @@
+# Which is the slowest speed that is enough? Guess, and drop half
+writer cs_fundamentals-13
+page cs_fundamentals/dsa_patterns/modified_binary_search.md
+stage 36 30.2 10
+example 1..11 the speeds from 1 to the largest pile, and the bananas of a pile
+math 1 + 1 + 2 + 2 = 6
+math 1 + 2 + 3 + 4 = 10
+math 1 + 2 + 2 + 3 = 8
+K cells 18,4.1 grey "1 2 3 4 5 6 7 8 9 10 11" side=26 tall=26 "speed: bananas in one hour"
+M mark 18,4.1 gold hidden "try 6"
+t0 text 1.2,10.3 left hidden "pile 3"
+P0 cells 8.8,10.3 grey hidden "_ _ _" side=12 tall=15
+t1 text 1.2,12.4 left hidden "pile 6"
+P1 cells 11.2,12.4 grey hidden "_ _ _ _ _ _" side=12 tall=15
+t2 text 1.2,14.5 left hidden "pile 7"
+P2 cells 12,14.5 grey hidden "_ _ _ _ _ _ _" side=12 tall=15
+t3 text 1.2,16.6 left hidden "pile 11"
+P3 cells 15.2,16.6 grey hidden "_ _ _ _ _ _ _ _ _ _ _" side=12 tall=15
+ts text 1.2,20.1 left "8 hours"
+S cells 16,20.1 grey "_ _ _ _ _ _ _ _" side=20 tall=20
+a1 cells 30.4,10.3 orange hidden "_" side=20 tall=17
+b1 cells 30.4,10.3 orange hidden "_" side=20 tall=17
+a2 cells 30.4,10.3 orange hidden "_ _" side=20 tall=17
+b2 cells 30.4,10.3 orange hidden "_ _" side=20 tall=17
+a3 cells 30.4,10.3 orange hidden "_ _ _" side=20 tall=17
+a4 cells 30.4,10.3 orange hidden "_ _ _ _" side=20 tall=17
+l1 text 1.2,23.1 left ""
+l2 text 1.2,25.4 left ""
+l3 text 1.2,27.7 left "each small box: one banana"
+
+> Four piles, 8 hours to eat them. Which is the slowest speed that is enough?
+quote `piles = [3, 6, 7, 11]`, `h = 8`
+quote Find the **minimum** integer `k` such that she finishes all piles within `h` hours
+then show t0+P0
+then show t1+P1
+then show t2+P2
+then show t3+P3
+expect 27 P0+P1+P2+P3 grey
+
+> Try the middle, 6: done in 6 hours. All faster speeds fit too, so drop them.
+quote =   1     +   1     +   2     +   2      = 6   <= 8  -> feasible
+quote each `ceil(pile/k)` can only decrease or stay the same
+move a1 30.4,10.3
+move b1 30.4,12.4
+move a2 30.4,14.5
+move b2 30.4,16.6
+set l1 ""
+paint a2[1] purple
+paint b2[1] purple
+paint a3[1] purple
+paint a4[1] purple
+paint a4[3] purple
+then show M
+then paint P0[0..2] orange
+set l3 "each orange or purple block: one hour at one pile"
+then show a1
+then move a1 7.6,20.1
+then paint P1[0..5] orange
+then show b1
+then move b1 10,20.1
+then paint P2[0..5] orange
+paint P2[6] purple
+then show a2
+then move a2 13.6,20.1
+then paint P3[0..5] orange
+paint P3[6..10] purple
+then show b2
+then move b2 18.4,20.1
+then set l1 "speed 6: 1 + 1 + 2 + 2 = 6 hours, it fits"
+paint K[5] gold
+then paint K[6..10] green
+set l2 "gold: slowest so far, green: faster, fits too"
+expect 5 K green
+
+> Try 3, the middle of 1 to 6: 10 hours, 2 too many. Slower ones fail too.
+quote =   1     +   2     +   3     +   4    = 10  > 8  -> not feasible
+quote mid=(1+6)//2=3
+set l1 ""
+paint P0[0..2] grey
+paint P1[0..5] grey
+paint P2[0..6] grey
+paint P3[0..10] grey
+hide a1+b1+a2+b2+a3+a4
+then move M 9,4.1
+then set M "try 3"
+move a1 30.4,10.3
+move a2 30.4,12.4
+move a3 30.4,14.5
+move a4 30.4,16.6
+then paint P0[0..2] orange
+then show a1
+then move a1 7.6,20.1
+then paint P1[0..2] orange
+paint P1[3..5] purple
+then show a2
+then move a2 11.2,20.1
+then paint P2[0..2] orange
+paint P2[6] orange
+paint P2[3..5] purple
+then show a3
+then move a3 17.2,20.1
+then paint P3[0..2] orange
+paint P3[6..8] orange
+paint P3[3..5] purple
+paint P3[9..10] purple
+then show a4
+then move a4 25.6,20.1
+then paint a4[2]+a4[3] red
+set l1 "speed 3: 1 + 2 + 3 + 4 = 10 hours, too slow"
+then paint K[0..2] red
+set l2 "gold: slowest so far, green: fits too, red: too slow"
+expect 3 K red
+expect 2 a4 red
+
+> Left are 4 to 6. Try 5: 8 hours, just enough. So 6 is faster than needed.
+quote =   1     +   2     +   2     +   3    = 8   <= 8  -> feasible
+quote mid=(4+6)//2=5
+set l1 ""
+paint P0[0..2] grey
+paint P1[0..5] grey
+paint P2[0..6] grey
+paint P3[0..10] grey
+hide a1+b1+a2+b2+a3+a4
+then paint a4[2] orange
+paint a4[3] purple
+then move M 15,4.1
+then set M "try 5"
+move a1 30.4,10.3
+move a2 30.4,12.4
+move b2 30.4,14.5
+move a3 30.4,16.6
+then paint P0[0..2] orange
+then show a1
+then move a1 7.6,20.1
+then paint P1[0..4] orange
+paint P1[5] purple
+then show a2
+then move a2 11.2,20.1
+then paint P2[0..4] orange
+paint P2[5..6] purple
+then show b2
+then move b2 16,20.1
+then paint P3[0..4] orange
+paint P3[10] orange
+paint P3[5..9] purple
+then show a3
+then move a3 22,20.1
+then set l1 "speed 5: 1 + 2 + 2 + 3 = 8 hours, it fits"
+paint K[5] green
+paint K[4] gold
+expect 6 K green
+
+> Try 4: 8 hours again. No slower speed is left: 4 is the answer, after 4 tries.
+quote mid=(4+5)//2=4
+quote lo == hi == 4  ->  return 4
+set l1 ""
+paint P0[0..2] grey
+paint P1[0..5] grey
+paint P2[0..6] grey
+paint P3[0..10] grey
+hide a1+b1+a2+b2+a3+a4
+then move M 12,4.1
+then set M "try 4"
+move a1 30.4,10.3
+move a2 30.4,12.4
+move b2 30.4,14.5
+move a3 30.4,16.6
+then paint P0[0..2] orange
+then show a1
+then move a1 7.6,20.1
+then paint P1[0..3] orange
+paint P1[4..5] purple
+then show a2
+then move a2 11.2,20.1
+then paint P2[0..3] orange
+paint P2[4..6] purple
+then show b2
+then move b2 16,20.1
+then paint P3[0..3] orange
+paint P3[8..10] orange
+paint P3[4..7] purple
+then show a3
+then move a3 22,20.1
+then set l1 "speed 4: 1 + 2 + 2 + 3 = 8 hours, it fits"
+paint K[4] green
+paint K[3] gold
+set M "slowest: 4"
+then set l2 "no for 1 to 3, yes from 4 on: the tries found this border"
+expect 1 K gold "4"
+expect 7 K green
+expect 3 K red

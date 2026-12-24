@@ -1,0 +1,106 @@
+# One liar among three: why can nobody find him, and why do four help?
+writer cs_fundamentals-08
+page cs_fundamentals/distributed_systems_theory/distributed_systems_theory.md
+stage 36 35 10
+C person 18.5,3.4 grey h=36 beside "commander" ""
+A person 4.6,13.4 grey h=36
+at text 4.6,15.0 "L1"
+B person 32.4,13.4 grey h=36
+bt text 32.4,15.0 "L2"
+bs text 32.4,16.7 ""
+D person 18.5,18 grey hidden h=36
+dt text 18.5,19.6 hidden "L3"
+h1 text 12.9,22.6 "commander"
+h2 text 19.5,22.6 "L2 says"
+h3 text 26.1,22.6 hidden "L3 says"
+h4 text 32.4,22 hidden "so:"
+n1 text 1,25 left "L1's notes"
+n2 text 1,28.4 left ""
+X cells 16.2,25 grey "_ _" side=62 tall=26
+Y cells 16.2,28.4 grey hidden "_ _" side=62 tall=26
+T cells 19.5,25 grey hidden "_ _ _" side=62 tall=26
+v1 value 32.4,25 gold hidden "attack"
+v2 text 24,25 left ""
+s text 18.5,31.6 "red: the liar"
+u text 18.5,33.6 ""
+
+> The commander is a liar. He tells L1 "attack" and L2 "retreat".
+quote L1's view is identical whether the commander is a traitor (this run)
+paint C red
+set C "lies"
+then send C A "attack" gold
+send C B "retreat" blue
+then set X[0] "attack"
+paint X[0] gold
+
+> L2 is honest and passes on what he heard. L1 now has "attack" and "retreat".
+quote sees attack plus retreat
+send B A "retreat" blue
+then set X[1] "retreat"
+paint X[1] blue
+expect 1 X gold "attack"
+expect 1 X blue "retreat"
+
+> Start again. Now the commander is honest, and L2 lies about what he heard.
+quote or L2 is a traitor lying about what it heard
+paint C grey
+set C "honest"
+set n1 "before"
+set n2 "L1's notes"
+show Y
+paint B red
+set bs "lies"
+then send C A+B "attack" gold
+then set Y[0] "attack"
+paint Y[0] gold
+then send B A "retreat" blue
+then set Y[1] "retreat"
+paint Y[1] blue
+expect 1 Y gold "attack"
+expect 1 Y blue "retreat"
+
+> Lay one on the other: the notes are the same. L1 cannot tell who lied.
+quote same view as when L2 lies and C is loyal
+quote With n = 3 and f = 1, L1 cannot decide safely
+set n1 ""
+set n2 ""
+move Y 16.2,25
+then hide X
+set n1 "L1's notes"
+set v2 "the same notes"
+set C "the liar?"
+set bs "the liar?"
+paint C+B orange
+set s "orange: each of them could be the liar"
+expect 2 Y
+
+> Add a fourth. The honest commander tells all three "attack".
+quote with n = 4 a majority of relayed reports outvotes one liar
+hide Y
+set v2 ""
+paint C grey
+paint B red
+set C "honest"
+set bs "lies"
+set n2 ""
+set s "red: the liar"
+then show D+dt+T+h3
+set n1 "L1's notes"
+then send C A+B+D "attack" gold
+then set T[0] "attack"
+paint T[0] gold
+
+> L2 lies again, but L3 is honest: "attack" twice. L1 follows the larger number.
+quote with n = 4 a majority of relayed reports outvotes one liar
+send B A "retreat" blue
+send D A "attack" gold
+then set T[1] "retreat"
+paint T[1] blue
+set T[2] "attack"
+paint T[2] gold
+then show h4+v1
+set s "three: no way to decide, four: two against one"
+set u "this holds for messages without a signature"
+expect 2 T gold "attack"
+expect 1 T blue "retreat"
+

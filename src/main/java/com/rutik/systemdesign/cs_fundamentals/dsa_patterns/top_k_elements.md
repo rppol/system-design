@@ -48,8 +48,8 @@ items. Maintain a **heap of size k** as you scan — it gives you the top-k in
 - "Merge k sorted lists" or "k-th smallest element across k sorted arrays" —
   that's [K-Way Merge](k_way_merge.md): the heap holds **one element per
   list/array**, not "the best k elements seen so far."
-- "Find the k-th smallest **pair sum/distance**" where the value space (not
-  the element count) is what's large — often
+- "Find the k-th smallest **pair sum/distance**" where the number of pairs
+  (`n^2`) is what's large, and counting the pairs `<= x` is fast — often
   [modified_binary_search](modified_binary_search.md) on the answer, possibly
   combined with a heap or two-pointer counting pass.
 - You need the *exact* k-th value only, with no streaming and no need for the
@@ -114,6 +114,8 @@ push 4 -> heap = {2, 3, 4, 5} -> evict root 2 -> {3, 4, 5}
 Final heap = {3, 4, 5}  -- exactly the 3 largest elements.
    root (3) = the SMALLEST of the top-3 = the "k-th largest overall"
 ```
+
+<!-- clip the-weakest-of-the-best-waits-at-the-root -->
 
 The root of a min-heap of size k holding the k largest elements *is* the
 overall k-th largest value — that's the whole trick behind LC 215 and LC 703.
@@ -323,11 +325,11 @@ better than `O(n log k)` — a good "can you do better?" follow-up answer.
 When frequencies tie, the problem usually asks for lexicographic order. Since
 `heapq` is a min-heap and you want the *least* frequent / *lexicographically
 largest* word evicted first (to keep the most frequent / lexicographically
-smallest), push `(count, word)` for a min-heap eviction of "smallest count,
-then largest word" — or push `(-count, word)` into a min-heap and take the
-first `k` after popping, depending on which end you're filtering from. Get
-this right by writing out the desired final order first, then deriving the
-eviction rule.
+smallest), a plain `(count, word)` tuple does not work: on a tie it evicts the
+lexicographically *smallest* word. Either wrap the word in a small class with
+a reversed `__lt__`, or push `(-count, word)` for *all* words and pop `k`
+times (no eviction). Get this right by writing out the desired final order
+first, then deriving the eviction rule.
 
 **5. K closest points / K-th smallest pair sum.**
 [K Closest Points to Origin (LC 973)](https://leetcode.com/problems/k-closest-points-to-origin/)
@@ -439,7 +441,7 @@ flowchart TD
 
     Q1{"Need median, or balance<br/>into two live halves?"}
     Q2{"Merging multiple already-<br/>sorted lists/rows?"}
-    Q3{"k close to n, or huge<br/>value range?"}
+    Q3{"k large, and fast to count<br/>the values up to x?"}
     Q4{"One-shot k-th value,<br/>static array, no stream?"}
     R1(["Two Heaps"])
     R2(["K-Way Merge"])
@@ -473,8 +475,9 @@ to a heap of size k unless one of the four narrower shapes above fits better.
   overall." If the problem involves multiple *already-sorted* sequences,
   it's k-way merge even if the word "heap" feels similar.
 - **[Modified Binary Search](modified_binary_search.md)** — when `k` is large
-  (close to `n`) or the value range is small/discrete, binary search on the
-  answer can beat `O(n log k)` (e.g., LC 378's matrix variant).
+  and you can count the values `<= x` without looking at each one (e.g., in
+  LC 378's sorted matrix), binary search on the answer can beat the heap,
+  because its cost does not grow with `k`.
 - **Quickselect** (covered in [sorting_and_searching](../sorting_and_searching/sorting_and_searching.md))
   — for a one-shot (non-streaming) "k-th value only" query on a static array,
   average `O(n)` beats `O(n log k)`.
@@ -486,9 +489,8 @@ to a heap of size k unless one of the four narrower shapes above fits better.
 - Concept module: [heaps_and_priority_queues](../heaps_and_priority_queues/heaps_and_priority_queues.md)
   — binary heap internals, `heapify` in O(n), heap invariant proofs.
 - Applied: [java/collections_internals](../../java/collections_internals/collections_internals.md) —
-  `PriorityQueue` is a binary heap array under the hood; note Java's
-  `PriorityQueue` is a *max-heap* by default only with a reversed comparator
-  (default is min-heap, like Python's `heapq`).
+  `PriorityQueue` is a binary heap array under the hood; it is a min-heap by
+  default, like Python's `heapq`, and a max-heap needs a reversed comparator.
 - Applied: [hld/caching](../../hld/caching/caching.md) — LFU cache eviction is a live
   "top-k by frequency" problem at system scale, often implemented with a
   frequency-bucketed doubly linked list instead of a heap for O(1) operations.
@@ -559,13 +561,14 @@ better than `O(n log k)` — and is a strong "optimize further" answer once the
 heap solution is established.
 
 **Q: K Closest Points to Origin — why a max-heap of size k instead of a min-heap of all points?**
-**Short:** A max-heap of size k evicts the farthest point in O(n log k), beating a full min-heap's O(n + k log n) when k is much smaller than n.
-A min-heap of *all* `n` points sorted by distance and popping `k` times is
-`O(n + k log n)` — fine, but it processes and heapifies all `n` points
-upfront. A max-heap of size k mirrors the "k largest" pattern but inverted:
-keep the k *closest* (smallest distances) by evicting the *farthest*
-(largest distance) when the heap exceeds size k. This is `O(n log k)`,
-better when `k << n`.
+**Short:** A max-heap of size k holds only k points and works on a stream, while a min-heap of all points needs O(n) memory and the full input first.
+The gain is memory, not time. A min-heap of *all* `n` points popped `k` times
+is `O(n + k log n)`, which for a small `k` is no slower than `O(n log k)`, but
+it needs all `n` points in memory before the first pop. A max-heap of size k
+mirrors the "k largest" pattern but inverted: keep the k *closest* (smallest
+distances) by evicting the *farthest* (largest distance) when the heap
+exceeds size k. That is `O(n log k)` time and `O(k)` space, and the points
+can arrive one at a time.
 
 **Q: What's the space complexity tradeoff — O(k) heap vs O(n) frequency map?**
 **Short:** The frequency map needs O(u) space for unique elements regardless of approach; the heap itself only adds O(k) on top of that.

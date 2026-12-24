@@ -180,6 +180,8 @@ Result: 1 2 3 4 8 12 11 10 9 5 6 7
 
 The two `if` guards (`if top <= bottom`, `if left <= right`) are the crux: in a non-square or odd-dimension matrix, after shrinking two walls the remaining strip is a single row or column, and re-walking it would double-emit elements. The guards skip the bottom/left passes precisely when their wall has already been consumed.
 
+<!-- clip four-walls-close-in -->
+
 Laid out as control flow, the loop shape makes it clear the two guards are independent checks, each sitting right after the wall it protects would be walked — never skipped together, never doubled:
 
 ```mermaid
@@ -375,7 +377,9 @@ def set_zeroes_fixed(matrix: list[list[int]]) -> None:
                 matrix[r][c] = 0
 ```
 
-**Trigger**: `matrix = [[1,1,1],[1,0,1],[1,1,1]]`. Correct output zeros only the middle row and middle column, leaving the four corners as 1 — `[[1,0,1],[0,0,0],[1,0,1]]`. The broken version zeros the middle cross when the row-major scan reads `(1,1)`; two cells later it *reads back* the zero it just wrote at `(1,2)` and zeros column 2 as well, then reads the written zero at `(2,1)` and zeros row 2. It ends at `[[1,0,0],[0,0,0],[0,0,0]]` — three corners wrongly zeroed by cells the scan itself created. The same "mutate-while-scanning" bug is exactly why **Game of Life** must encode the next state in spare bits instead of overwriting cells live.
+**Trigger**: `matrix = [[1,1,1],[1,0,1],[1,1,1]]`. Correct output zeros only the middle row and middle column, leaving the four corners as 1 — `[[1,0,1],[0,0,0],[1,0,1]]`. The broken version zeros the middle cross when the row-major scan reads `(1,1)`; at the next cell it *reads back* the zero it just wrote at `(1,2)` and zeros column 2 as well, then reads the written zero at `(2,1)` and zeros row 2. It ends at `[[1,0,0],[0,0,0],[0,0,0]]` — three corners wrongly zeroed by cells the scan itself created. The same "mutate-while-scanning" bug is exactly why **Game of Life** must encode the next state in spare bits instead of overwriting cells live.
+
+<!-- clip new-zeros-make-more-zeros -->
 
 ---
 

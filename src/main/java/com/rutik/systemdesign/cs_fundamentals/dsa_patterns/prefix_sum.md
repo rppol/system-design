@@ -104,6 +104,8 @@ The hashmap trick for "count subarrays with sum == k"
 
 The `seen[0] = 1` sentinel is what allows subarrays *starting at index 0* to be counted — without it, a subarray `nums[0..j]` with `sum == k` (i.e., `prefix[j+1] == k`, so `prefix[i] == 0` for `i=0`) would never be found.
 
+<!-- clip earlier-totals-are-looked-up -->
+
 ---
 
 ## 3. The Template
@@ -179,7 +181,7 @@ xychart-beta
 
 *The running prefix climbs to 7, plunges to 0 the instant `-7` is added, climbs back to 8, then drops to 4 — up, down, up, with no monotonic relationship to window size. That non-monotonicity is precisely why "shrink while sum > k" cannot be a valid sliding-window rule here.*
 
-**Key insight**: reframe "subarray `[i+1..j]` sums to `k`" as "`prefix[j+1] - prefix[i] == k`", i.e., "`prefix[i] == prefix[j+1] - k`". As we scan and compute `prefix[j+1]` incrementally, we just need to know **how many times** the value `prefix[j+1] - k` has appeared as a prefix sum *before* — a hashmap gives O(1) lookups.
+**Key insight**: reframe "subarray `[i..j]` sums to `k`" as "`prefix[j+1] - prefix[i] == k`", i.e., "`prefix[i] == prefix[j+1] - k`". As we scan and compute `prefix[j+1]` incrementally, we just need to know **how many times** the value `prefix[j+1] - k` has appeared as a prefix sum *before* — a hashmap gives O(1) lookups.
 
 **Trace on `nums = [3, 4, -7, 1, 3, 3, 1, -4]`, `k = 7`**
 
@@ -193,18 +195,18 @@ num=-7: prefix=0.  need = 0-7=-7.  seen[-7]=0. count=1. seen={0:2,3:1,7:1}
         -> prefix returned to 0! seen[0] is now 2 (the sentinel + this one)
 num=1:  prefix=1.  need = 1-7=-6.  seen[-6]=0. count=1. seen={...,1:1}
 num=3:  prefix=4.  need = 4-7=-3.  seen[-3]=0. count=1. seen={...,4:1}
-num=3:  prefix=7.  need = 7-7=0.   seen[0]=2.  count=1+2=3.
-        -> TWO subarrays end here with sum 7:
-           nums[0..5] = [3,4,-7,1,3,3] sum=7  (prefix[0]=0 match)
-           nums[2..5] = [-7,1,3,3] sum=0... wait let's recheck: prefix[6]=7, prefix[i]=0 for i in {0, 2}
-           nums[i..5] for i=0: [3,4,-7,1,3,3] sum = 7 [OK]
-           nums[i..5] for i=2: [-7,1,3,3] sum = 0... that's wrong, expected 7
+num=3:  prefix=7.  need = 7-7=0.   seen[0]=2.  count=3. seen={...,7:2}
+        -> TWO subarrays end here with sum 7, one for each earlier prefix of 0:
+           prefix[0]=0 -> nums[0..5] = [3,4,-7,1,3,3], sum 7
+           prefix[3]=0 -> nums[3..5] = [1,3,3], sum 7
+num=1:  prefix=8.  need = 8-7=1.   seen[1]=1.  count=4. seen={...,8:1}
+        -> subarray nums[4..6]=[3,3,1] sums to 7.
+num=-4: prefix=4.  need = 4-7=-3.  seen[-3]=0. count=4. seen={...,4:2}
 
+Final count = 4
 ```
 
-Let me recompute carefully: `prefix[2] = 3+4 = 7`, `prefix[3] = 7 + (-7) = 0`. So `seen[0]` becomes 2 *after* processing index 2 (`prefix[3]=0`, plus the original `seen[0]=1` sentinel for `prefix[0]=0`). At `num=3` (6th element, index 5), `prefix[6] = 7`. We need `prefix[i] == prefix[6] - k == 0`, and `seen[0] = 2` at this point — meaning `i ∈ {0, 3}`. Subarray for `i=0`: `nums[0..5] = [3,4,-7,1,3,3]`, sum = `3+4-7+1+3+3 = 7` ✓. Subarray for `i=3`: `nums[3..5] = [1,3,3]`, sum = `1+3+3 = 7` ✓. Both correct — `count=3` after this step is right (the original analysis above had an indexing slip; the hashmap-based count is correct because it tracks `prefix[i]` values by their *index in the prefix array*, not by re-deriving subarray boundaries by hand).
-
-This walkthrough illustrates the most important practical lesson: **trust the prefix-index algebra, not manual subarray reconstruction** — manual reconstruction is error-prone exactly because of off-by-one prefix/array index shifts, which is precisely what the algorithm abstracts away.
+A match at `prefix[i]` means that the subarray starts at `nums[i]`, not at `nums[i-1]`: the match `prefix[3] = 0` gives `nums[3..5]`. The hashmap keeps only how often each prefix value came up, so the count needs no indices at all. This is why the template is safer than a rebuild of each subarray by hand, where the shift by one between `prefix` and `nums` is easy to miss.
 
 ---
 

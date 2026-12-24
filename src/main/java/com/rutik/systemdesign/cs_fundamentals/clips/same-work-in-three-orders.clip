@@ -1,0 +1,123 @@
+# The same 13 ms of work in three orders: who has to wait, and how long?
+writer cs_fundamentals-05
+page cs_fundamentals/cpu_scheduling_algorithms/cpu_scheduling_algorithms.md
+stage 3.6 3.85 100
+example 1..13 the clock of each run, in ms
+math 0 + 10 + 12 = 22
+math 3 + 1 + 0 = 4
+math 3 + 3 + 5 = 11
+h0 text 0.62,0.64 left "1. in order of arrival"
+g0A bar 2.482,0.86 gold w=292.5 0 "10 ms"
+b0A0 bar 2.145,0.86 blue w=225.0 0
+g0B bar 2.482,1.04 gold w=292.5 0 "2 ms"
+b0B0 bar 3.495,1.04 blue w=45.0 0
+g0C bar 2.482,1.22 gold w=292.5 0 "1 ms"
+b0C0 bar 3.833,1.22 blue w=22.5 0
+a0 text 0.62,1.42 left ""
+h1 text 0.62,1.7 left "2. the shortest first"
+g1A bar 2.482,1.92 gold w=292.5 0 "10 ms"
+b1A0 bar 2.82,1.92 blue w=225.0 0
+g1B bar 2.482,2.1 gold w=292.5 0 "2 ms"
+b1B0 bar 1.47,2.1 blue w=45.0 0
+g1C bar 2.482,2.28 gold w=292.5 0 "1 ms"
+b1C0 bar 1.132,2.28 blue w=22.5 0
+a1 text 0.62,2.48 left ""
+h2 text 0.62,2.76 left "3. turns of 3 ms"
+g2A bar 2.482,2.98 gold w=292.5 0 "10 ms"
+b2A0 bar 1.357,2.98 blue w=67.5 0
+b2A1 bar 3.158,2.98 blue w=157.5 0
+g2B bar 2.482,3.16 gold w=292.5 0 "2 ms"
+b2B0 bar 1.92,3.16 blue w=45.0 0
+g2C bar 2.482,3.34 gold w=292.5 0 "1 ms"
+b2C0 bar 2.258,3.34 blue w=22.5 0
+a2 text 0.62,3.54 left ""
+c text 0.62,3.86 left "clock: 0 ms"
+lg text 0.62,4.08 left "gold: waits, blue: runs"
+
+> Three jobs come one right after the other. They need 10 ms, 2 ms and 1 ms.
+quote the process needs. P1=10, P2=2, P3=1
+quote queue order P1 then P2 then P3
+expect 9 g0A+g0B+g0C+g1A+g1B+g1C+g2A+g2B+g2C gold
+
+> In order of arrival: the long job runs first, and the short ones stand and wait.
+quote FCFS makes the 1 ms job wait 12 ms
+fill b0A0 2/10
+fill g0B 2/13
+fill g0C 2/13
+set c "clock: 2 ms"
+then fill b0A0 4/10
+fill g0B 4/13
+fill g0C 4/13
+set c "clock: 4 ms"
+then fill b0A0 6/10
+fill g0B 6/13
+fill g0C 6/13
+set c "clock: 6 ms"
+then fill b0A0 8/10
+fill g0B 8/13
+fill g0C 8/13
+set c "clock: 8 ms"
+then fill b0A0 10/10
+fill g0B 10/13
+fill g0C 10/13
+set c "clock: 10 ms"
+
+> Then they run. The 1 ms job has waited 12 ms. The average wait is 7.33 ms.
+quote avg waiting = 22 / 3 = 7.33
+fill b0B0 2/2
+fill g0C 12/13
+set c "clock: 12 ms"
+then fill b0C0 1/1
+set c "clock: 13 ms"
+then set a0 "waits: 0, 10 and 12 ms, average 7.33 ms"
+
+> The shortest first: the others wait 1 ms and 3 ms. The average is 1.33 ms.
+quote avg waiting =  4 / 3 = 1.33
+set c "clock: 0 ms"
+then fill g1A 1/13
+fill g1B 1/13
+fill b1C0 1/1
+set c "clock: 1 ms"
+then fill g1A 3/13
+fill b1B0 2/2
+set c "clock: 3 ms"
+then fill b1A0 2/10
+set c "clock: 5 ms"
+then fill b1A0 4/10
+set c "clock: 7 ms"
+then fill b1A0 6/10
+set c "clock: 9 ms"
+then fill b1A0 8/10
+set c "clock: 11 ms"
+then fill b1A0 10/10
+set c "clock: 13 ms"
+then set a1 "waits: 3, 1 and 0 ms, average 1.33 ms"
+
+> A real system does not know the lengths. So each job gets a turn of 3 ms.
+quote it requires knowing burst times in advance, which no OS does
+quote t= 0- 3  P1 runs 3, remaining 7
+set c "clock: 0 ms"
+then fill b2A0 3/3
+fill g2B 3/13
+fill g2C 3/13
+set c "clock: 3 ms"
+then fill g2A 5/13
+fill b2B0 2/2
+fill g2C 5/13
+set c "clock: 5 ms"
+then fill g2A 6/13
+fill b2C0 1/1
+set c "clock: 6 ms"
+
+> The short ones ended at 5 and 6 ms, the long one at 13. The work is the same.
+quote P2 runs 2, DONE at 5
+quote P3 runs 1, DONE at 6
+quote Every algorithm below finishes the same three jobs using the same 13 ms of CPU
+quote avg waiting = 11 / 3 = 3.67
+fill b2A1 3/7
+set c "clock: 9 ms"
+then fill b2A1 6/7
+set c "clock: 12 ms"
+then fill b2A1 7/7
+set c "clock: 13 ms"
+then set a2 "waits: 3, 3 and 5 ms, average 3.67 ms"

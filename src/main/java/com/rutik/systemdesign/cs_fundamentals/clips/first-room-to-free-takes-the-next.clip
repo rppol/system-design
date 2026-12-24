@@ -1,0 +1,119 @@
+# Three meetings: how do you find the smallest number of rooms?
+writer cs_fundamentals-12
+page cs_fundamentals/case_studies/interval_and_scheduling_problems.md
+stage 36 31.3 10
+example 17 25 a fourth meeting that is not on the page, run with the code of the page
+example 1..4 the numbers of the rooms and the counts of the meetings
+t0 text 6.0,1.6 "0"
+t5 text 10.75,1.6 "5"
+t10 text 15.5,1.6 "10"
+t15 text 20.25,1.6 "15"
+t20 text 25.0,1.6 "20"
+t25 text 29.75,1.6 "25"
+t30 text 34.5,1.6 "30"
+R1 cells 20.25,13.4 grey hidden "_" side=290 tall=30
+r1 text 1.1,13.4 left hidden "room 1"
+R2 cells 20.25,16.8 grey hidden "_" side=290 tall=30
+r2 text 1.1,16.8 left hidden "room 2"
+R3 cells 20.25,20.2 grey hidden "_" side=290 tall=30
+r3 text 1.1,20.2 left hidden "room 3"
+m1 cells 20.25,4.2 blue hidden "0-30" side=285 tall=22
+m2 cells 13.12,7 blue hidden "5-10" side=48 tall=22
+m3 cells 22.62,9.8 blue hidden "15-20" side=48 tall=22
+m4 cells 25.95,4.2 blue hidden "17-25" side=76 tall=22
+tm text 1.1,1.6 left "minute"
+th text 1.1,27.3 left hidden "the last end in each room, earliest first"
+H cells 18,25 grey hidden "_ _ _" side=40 tall=26
+e1 cells 33.5,13.4 gold hidden "30" side=32 tall=20
+e2 cells 14.5,16.8 gold hidden "10" side=32 tall=20
+s2 cells 11.55,7 orange hidden "5" side=32 tall=20
+e3 cells 24.0,16.8 gold hidden "20" side=32 tall=20
+s3 cells 21.05,9.8 orange hidden "15" side=32 tall=20
+e4 cells 28.75,20.2 gold hidden "25" side=32 tall=20
+s4 cells 22.95,4.2 orange hidden "17" side=32 tall=20
+q text 25.6,25 left ""
+l1 text 1.1,30 left "blue: a meeting"
+
+> Three meetings, sorted by their start. How few rooms are enough for them?
+quote Sort meetings by start time.
+quote Process [15,20]
+quote Input: `[[0,30],[5,10],[15,20]]`
+show m1
+then show m2
+then show m3
+expect 3 m1+m2+m3 blue
+
+> The first one opens room 1. A list keeps its end: 30.
+quote heap empty           -> push 30
+show R1+r1
+then move m1 20.25,13.4
+then show th+H
+show e1
+then move e1 13.6,25
+set l1 "blue: a meeting, gold: an end"
+expect 1 e1 gold "30"
+
+> The next one starts at 5. Room 1 ends at 30: still busy. So open room 2.
+quote heap[0]=30 > 5      -> push 10
+then show s2
+set l1 "blue: a meeting, gold: an end, orange: a start"
+then move s2 8.6,25
+then paint e1[0] red
+set q "room 1 is busy"
+then
+then show R2+r2
+then move m2 13.12,16.8
+hide s2
+set q ""
+paint e1[0] gold
+set l1 "blue: a meeting, gold: an end"
+then show e2
+move e1 18.0,25
+then move e2 13.6,25
+expect 2 e1+e2 gold
+
+> The third one starts at 15. It asks only the room that ends first: free at 10.
+quote we only need to know when the earliest-ending meeting finishes.
+quote Since 10 <= 15, that room is free.
+then show s3
+set l1 "blue: a meeting, gold: an end, orange: a start"
+then move s3 8.6,25
+then paint e2[0] green
+set q "room 2 is free"
+expect 1 e2 green "10"
+
+> So it reuses room 2, and the end there is now 20. Two rooms are enough.
+quote We reuse it: replace end-time 10 with 20.
+quote Answer: 2 rooms.
+move m3 22.62,16.8
+hide s3
+set q ""
+set l1 "blue: a meeting, gold: an end"
+then hide e2
+show e3
+then move e3 13.6,25
+expect 2 e1+e3 gold
+
+> What if a fourth starts at 17? Even the earliest end, 20, is too late: all busy.
+quote If the minimum is still busy, all rooms are busy (new room needed).
+show m4
+then show s4
+set l1 "blue: a meeting, gold: an end, orange: a start"
+then move s4 8.6,25
+then paint e3[0] red
+set q "both are busy"
+then paint e1[0] red
+expect 2 e1+e3 red
+
+> So only a fourth meeting needs room 3. One look at the earliest end decides.
+quote If the minimum is still busy, all rooms are busy (new room needed).
+show R3+r3
+then move m4 25.95,20.2
+hide s4
+paint e1[0]+e3[0] gold
+set q ""
+then show e4
+move e1 22.4,25
+then move e4 18.0,25
+set l1 "3 meetings: 2 rooms. With the one at 17: 3 rooms"
+expect 3 e1+e3+e4 gold

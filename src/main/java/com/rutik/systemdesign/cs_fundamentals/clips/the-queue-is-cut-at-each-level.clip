@@ -1,0 +1,100 @@
+# How does one queue know where a level of the tree ends?
+writer cs_fundamentals-14
+page cs_fundamentals/dsa_patterns/tree_bfs.md
+stage 36 32 10
+n3 cells 18,2.4 blue "3" side=36 tall=24
+n9 cells 11,8 purple "9" side=36 tall=24
+n20 cells 25,8 purple "20" side=36 tall=24
+n15 cells 19,13.6 teal "15" side=36 tall=24
+n7 cells 31,13.6 teal "7" side=36 tall=24
+link n3 n9 plain
+link n3 n20 plain
+link n20 n15 plain
+link n20 n7 plain
+tq text 1.2,19 left "queue"
+k text 1.2,20.9 left ""
+Q cells 21.5,19 grey "_" side=270 tall=34
+G cells 13,19 gold hidden "_" side=4 tall=44
+tr text 1.2,24.2 left "result"
+W cells 20.5,24.2 grey hidden "_" side=244 tall=34
+R1 cells 10.5,24.2 grey hidden "_" side=44 tall=34
+R2 cells 18,24.2 grey hidden "_" side=94 tall=34
+R3 cells 28,24.2 grey hidden "_" side=94 tall=34
+w3 cells 10.5,19 blue hidden "3" side=34 tall=22
+w9 cells 15.5,19 purple hidden "9" side=34 tall=22
+w20 cells 20.5,19 purple hidden "20" side=34 tall=22
+w15 cells 25.5,19 teal hidden "15" side=34 tall=22
+w7 cells 30.5,19 teal hidden "7" side=34 tall=22
+q3 cells 10.5,19 blue hidden "3" side=34 tall=22
+q9 cells 15.5,19 purple hidden "9" side=34 tall=22
+q20 cells 20.5,19 purple hidden "20" side=34 tall=22
+q15 cells 25.5,19 teal hidden "15" side=34 tall=22
+q7 cells 30.5,19 teal hidden "7" side=34 tall=22
+l0 text 1.2,2.4 left "one colour: one level"
+l1 text 1.2,28.4 left ""
+l2 text 1.2,30.6 left ""
+
+> A tree with 3 levels. The result must be one list for each level.
+quote exactly the tree's three levels, top to bottom
+example 3 the levels of the tree on the page
+expect 5 n3+n9+n20+n15+n7
+
+> First try: take the front one until the queue is empty. 3 goes, 9 and 20 come.
+quote inner while queue: pop 3 -> level=[3]; push 9, 20
+show w3 from n3
+then show W
+then move w3 10.5,24.2
+show w9 from n9
+show w20 from n20
+expect 3 w3+w9+w20
+
+> When 9 and 20 go, 15 and 7 are already in. So it goes on: all in one list.
+quote pop 20 -> level=[3,9,20]; push 15,7
+move w9 15.5,24.2
+then move w20 20.5,24.2
+show w15 from n15
+show w7 from n7
+then move w15 25.5,24.2
+then move w7 30.5,24.2
+set l2 "first try: one list, all levels mixed"
+expect 5 w3+w9+w20+w15+w7
+
+> Start again, and count first. The queue holds 1, so the fence goes after 1.
+quote queue = [3] level_size = 1
+hide w3+w9+w20+w15+w7+W
+then show q3 from n3
+then set k "count: 1"
+show G
+set l1 "gold: the fence, take only what is before it"
+expect 1 q3 blue
+
+> Take the 3. Its children 9 and 20 come in behind the fence, so this list ends.
+quote children pushed during the loop extend the queue *past* that range
+show R1
+then move q3 10.5,24.2
+show q9 from n9
+show q20 from n20
+then set k ""
+expect 2 q9+q20 purple
+
+> Count again: 2. Take 9 and 20. Now 15 and 7 come in behind the fence.
+quote queue = [9, 20] level_size = 2
+set k "count: 2"
+move G 23,19
+then show R2
+then move q9 15.5,24.2
+then move q20 20.5,24.2
+show q15 from n15
+show q7 from n7
+expect 2 q15+q7 teal
+
+> Count again: 2. Take 15 and 7. The queue is empty, and each level has its list.
+quote queue = [15, 7] level_size = 2
+quote result = [[3], [9, 20], [15, 7]]
+set k "counted: 2"
+move G 33,19
+then show R3
+then move q15 25.5,24.2
+then move q7 30.5,24.2
+set l2 "count first: one list for each level, first try: one list"
+expect 3 R1+R2+R3

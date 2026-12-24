@@ -1,0 +1,113 @@
+# Why can a new field in a library break a program that still starts?
+writer cs_fundamentals-09
+page cs_fundamentals/how_code_runs_compilers_and_interpreters/abis_linking_and_wasm.md
+stage 36 39.8 10
+example 5000 the timeout in milliseconds that the program sets
+example 3 the number of the open connection (fd)
+example 0 4 8 the bytes where fields of 4 bytes start
+example 1.0 1.1 the versions of the page
+b0 text 10.6,1.6 "byte 0"
+b4 text 19.4,1.6 "byte 4"
+b8 text 28.2,1.6 "byte 8"
+PL file-text 2.9,4.8 grey h=28 beside
+pt text 3.2,7.6 "plan 1.0"
+S cells 19.4,4.8 grey "_ _ _" side=84 tall=38
+f1 value 10.6,4.8 blue "fd"
+f2 value 19.4,4.8 blue "timeout"
+f3 value 19.4,4.8 purple hidden "flags"
+AP app-window 2.9,12.2 grey h=28 beside
+at text 3.2,15 "program"
+O value 19.4,12.2 grey "timeout = 5000"
+ok text 3.6,17.2 hidden "starts: ok"
+Q value 14.4,12.2 grey hidden "conn_set_timeout(c, 5000)"
+wt text 21.4,17.9 right hidden "library function"
+W cells 25.4,17.9 grey hidden "_" side=64 tall=30
+mt text 3.2,22.8 "memory"
+M cells 19.4,22.8 grey "3 _ _" side=84 tall=38
+LB gear 2.9,29.8 grey h=28 beside
+lt text 3.2,32.6 "library"
+L cells 19.4,29.8 grey "_ _ _" side=84 tall=38
+l1 text 10.6,32.8 "reads: fd"
+l2 text 19.4,32.8 "reads: timeout"
+l3 text 28.2,32.8 ""
+w1 value 19.4,12.2 orange hidden "5000"
+c1 value 19.4,22.8 orange hidden "5000"
+w2 value 19.4,12.2 orange hidden "5000"
+c2 value 19.4,22.8 orange hidden "5000"
+c3 value 28.2,22.8 red hidden "?"
+w3 value 20.6,12.2 orange hidden "5000"
+c4 value 28.2,22.8 orange hidden "5000"
+lg text 1.1,36 left ""
+l4 text 1.1,38.2 left ""
+
+> Library 1.0 has a plan: the timeout is at byte 4. The program uses the name.
+quote struct conn { int fd; int timeout_ms; };
+send O S[1] "where?" blue
+expect 1 f2 blue
+
+> The compiler puts the place into the program. From now on it knows only byte 4.
+quote bakes those field offsets into its generated code
+send S[1] O "byte 4" blue
+then set O "byte 4 = 5000"
+expect 1 O grey "byte 4 = 5000"
+
+> This works. The program writes 5000 at byte 4, and the library reads it there.
+quote Every consumer built against v1.0 writes `timeout_ms` at offset 4
+show w1
+set lg "orange: from the program"
+then move w1 M[1]
+then show c1
+then move c1 L[1]
+then paint c1 green
+set lg "orange: from the program, green: read as meant"
+expect 1 c1 green
+
+> Library 1.1 puts a new field, flags, in the middle. The timeout moves to byte 8.
+quote struct conn { int fd; int flags; int timeout_ms; };
+hide w1+c1
+set lg ""
+move f2 28.2,4.8
+set pt "plan 1.1"
+then show f3
+set l2 "reads: flags"
+set l3 "reads: timeout"
+expect 1 f3 purple
+
+> The program is not built again. It starts without an error and writes at byte 4.
+quote Nothing fails to link, nothing warns
+set M[2] "?"
+show ok
+then show w2
+set lg "orange: from the program"
+then move w2 M[1]
+expect 1 w2 orange
+
+> The library reads byte 4 as flags. Its timeout is whatever was at byte 8.
+quote the library silently reads a timeout as a flag bitmask
+show c2
+then move c2 L[1]
+then paint c2 red
+set lg "orange: from the program, red: read wrongly"
+then show c3
+then move c3 L[2]
+expect 2 c2+c3 red
+
+> The way out: the program calls a function, and the library picks the place.
+quote accessor, not a field
+quote Hiding the layout is what buys the freedom to change it.
+hide w2+c2+c3+O+ok
+set M[2] ""
+set lg ""
+then show Q+W+wt
+then show w3
+set lg "orange: from the program"
+then move w3 W
+then send W S[2] "where?" blue
+then send S[2] W "byte 8" blue
+then move w3 M[2]
+then show c4
+then move c4 L[2]
+then paint c4 green
+set lg "orange: from the program, green: read as meant"
+set l4 "the program knows no byte, so the plan may change"
+expect 1 c4 green

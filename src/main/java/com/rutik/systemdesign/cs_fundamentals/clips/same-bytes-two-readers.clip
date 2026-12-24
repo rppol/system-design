@@ -1,0 +1,110 @@
+# Mojibake: why does café turn into cafÃ© with no error at all?
+writer cs_fundamentals-07
+page cs_fundamentals/character_encoding_deep_dive/character_encoding_deep_dive.md
+stage 36 30.7 10
+example 110 5 4 the first bits of C3 (1100 0011), the bytes and the letters of the word
+lt text 1.7,2.5 left "the word"
+L cells 18.5,2.5 grey "c a f é" side=28 tall=26
+wt text 1.7,6.1 left "in UTF-8"
+W cells 18.5,6.1 grey "63 61 66 C3 A9" side=28 tall=26
+n1 text 9.5,9.5 "reads as UTF-8"
+n2 text 27.5,9.5 "reads as Latin-1"
+U cells 9.5,11.9 grey hidden "63 61 66 C3 A9" side=28 tall=26
+V cells 27.5,11.9 grey hidden "63 61 66 C3 A9" side=28 tall=26
+h1 text 9.5,14.5 ""
+h2 text 27.5,14.5 ""
+P cells 9.5,20.9 grey "_ _ _ _ _" side=28 tall=26
+Q cells 27.5,20.9 grey "_ _ _ _ _" side=28 tall=26
+u0 cells 3.1,20.9 green hidden "c" side=28 tall=26
+u1 cells 6.3,20.9 green hidden "a" side=28 tall=26
+u2 cells 9.5,20.9 green hidden "f" side=28 tall=26
+b1 cells 12.7,17 gold hidden "C3" side=28 tall=26
+b2 cells 15.9,17 gold hidden "A9" side=28 tall=26
+u3 cells 12.7,20.9 green hidden "é" side=28 tall=26
+v0 cells 21.1,20.9 green hidden "c" side=28 tall=26
+v1 cells 24.3,20.9 green hidden "a" side=28 tall=26
+v2 cells 27.5,20.9 green hidden "f" side=28 tall=26
+v3 cells 30.7,20.9 red hidden "Ã" side=28 tall=26
+v4 cells 33.9,20.9 red hidden "©" side=28 tall=26
+e1 text 9.5,23.7 ""
+e2 text 27.5,23.7 ""
+lg text 18.5,26.1 "gold: one letter in two bytes"
+l2 text 18.5,27.9 ""
+l3 text 18.5,29.7 ""
+hide W[0..4]
+hide n1+n2
+
+> The word café is saved in UTF-8. The é needs two bytes, so there are 5 bytes.
+quote b'caf\xc3\xa9' -- 'e' with acute = 2 bytes (C3 A9)
+quote bytes 63 61 66 C3 A9
+then show W[0]
+then show W[1]
+then show W[2]
+then paint L[3] gold
+show W[3]+W[4]
+paint W[3..4] gold
+expect 5 W
+
+> Two readers get the same 5 bytes. One expects UTF-8, the other one Latin-1.
+quote The same five bytes fork into two different outcomes depending on which decoder reads them
+show U from W
+show V from W
+then show n1+n2
+expect 5 U
+expect 5 V
+
+> For c, a and f one byte is one letter. Both readers agree so far.
+quote Every ASCII byte (0x00–0x7F) is *already* valid UTF-8 for the identical character
+set lg "blue: read alone, gold: read together"
+paint U[0] blue
+paint V[0] blue
+show u0 from U[0]
+show v0 from V[0]
+then set l2 "green: right"
+paint U[1] blue
+paint V[1] blue
+show u1 from U[1]
+show v1 from V[1]
+then paint U[2] blue
+paint V[2] blue
+show u2 from U[2]
+show v2 from V[2]
+expect 6 u0+u1+u2+v0+v1+v2 green
+
+> C3 starts with 110. In UTF-8 that means: two bytes, so wait for the next one.
+quote 2-byte lead. Two leading 1s = "two bytes total" — 5 payload bits
+quote byte1 = 110 + 00011 = 1100 0011 = 0xC3
+paint U[3] gold
+then set h1 "C3 = 110 00011: 2 bytes"
+show b1 from U[3]
+expect 1 b1 gold
+
+> A9 comes, and the two bytes together are one letter: é.
+quote byte1 = 110 + 00011 = 1100 0011 = 0xC3
+quote byte2 = 10 + 101001 = 1010 1001 = 0xA9
+paint U[4] gold
+show b2 from U[4]
+then set h1 "C3 and A9 are one letter"
+then move b1 P[3]
+move b2 P[3]
+then hide b1+b2
+show u3
+expect 4 u0+u1+u2+u3 green
+
+> The Latin-1 reader takes each byte alone. C3 is Ã, and A9 is ©.
+quote 0xC3 -> U+00C3 'Ã', 0xA9 -> U+00A9 '©'
+quote Latin-1 maps every byte value 0-255 directly to a code point
+paint V[3] blue
+show v3 from V[3]
+set l2 "green: right, red: wrong"
+set h2 "one byte is one sign"
+then paint V[4] blue
+show v4 from V[4]
+expect 2 v3+v4 red
+
+> In Latin-1 every byte is a sign. So nobody sees an error, but one word is bad.
+quote Latin-1 path never raises an error, which is exactly why mojibake propagates silently
+set e1 "4 signs, no error"
+then set e2 "5 signs, no error"
+then set l3 "one cure: name the encoding at each end"
+expect 9 u0+u1+u2+u3+v0+v1+v2+v3+v4

@@ -1,0 +1,130 @@
+# Two camps, one attack: why do more letters never make it certain?
+writer cs_fundamentals-08
+page cs_fundamentals/distributed_systems_theory/distributed_systems_theory.md
+stage 36 32 10
+example 1 2 3 4 5 the letters and the tries of this drawing
+V cells 18.5,6.2 grey "_" side=90 tall=66 "valley: a letter can get lost"
+A person 3.6,7.8 grey h=38
+at text 3.6,9.6 "camp A"
+B person 33.4,7.8 grey h=38
+bt text 33.4,9.6 "camp B"
+D value 33.4,12.2 gold hidden "in doubt"
+J text 35.4,12.2 right hidden "job done: 1 time"
+L cells 18.5,20.8 grey hidden "_|_|_|_|_" side=170 tall=22
+x text 18.5,30.8 "both must attack, or both lose"
+s text 18.5,28.8 ""
+
+> A writes: we attack at dawn. The letter arrives. But A does not know that.
+quote Two parties, lossy channel
+show L
+move D 4.6,12.2
+then send A B "dawn"
+then set L[0] "letter 1: A to B"
+paint L[0] gold
+paint B green
+paint A gold
+show D
+set s "gold: the last letter, its sender is in doubt"
+expect 1 L gold
+
+> B answers yes. This letter is lost, so A does not dare. B would attack alone.
+quote Every extra acknowledgement can itself be lost
+send B A "yes" lost
+then set L[1] "letter 2: B to A, lost"
+paint L[1] red
+paint B red
+set x "B alone: both lose"
+expect 1 L red
+
+> Go back. The answer arrives, so A is sure. Now B does not know if it arrived.
+quote its sender cannot tell whether it arrived
+set x "both must attack, or both lose"
+set L[1] ""
+paint L[1] grey
+paint B green
+then send B A "yes"
+then set L[1] "letter 2: B to A"
+paint L[0] green
+paint L[1] gold
+paint A green
+paint B gold
+move D 32.4,12.2
+expect 1 L gold
+
+> So A confirms the answer. B is sure, and the doubt is back at A.
+quote there is always a last message whose loss leaves one side unsure
+send A B "got it"
+then set L[2] "letter 3: A to B"
+paint L[1] green
+paint L[2] gold
+paint B green
+paint A gold
+move D 4.6,12.2
+expect 1 L gold
+
+> Two more letters: the doubt only changes sides. It stays with the last writer.
+quote there is always a last message whose loss leaves one side unsure
+send B A "fine"
+then set L[3] "letter 4: B to A"
+paint L[2] green
+paint L[3] gold
+paint A green
+paint B gold
+move D 32.4,12.2
+then send A B "good"
+then set L[4] "letter 5: A to B"
+paint L[3] green
+paint L[4] gold
+paint B green
+paint A gold
+move D 4.6,12.2
+expect 1 L gold
+expect 4 L green
+
+> Take the last letter away: now the one before it is the last. So none is enough.
+quote drop the last one, and its sender cannot tell whether it arrived
+hide L[4]
+then paint L[3] gold
+paint A green
+paint B gold
+move D 32.4,12.2
+then hide L[3]
+then paint L[2] gold
+paint B green
+paint A gold
+move D 4.6,12.2
+expect 1 L gold
+
+> Software repeats until an answer comes. A second copy of the job does no harm.
+quote make the operation idempotent and retry until acknowledged
+hide D
+set x ""
+set s ""
+set at "client"
+set bt "server"
+set V "network: a message can get lost"
+set L[0] ""
+set L[1] ""
+set L[2] ""
+paint L[0..2] grey
+paint A+B grey
+then send A B "job" lost
+then set L[0] "try 1: the job is lost"
+paint L[0] red
+then
+then send A B "job "
+then show J
+paint B green
+then send B A "done" lost
+then set L[1] "try 2: the answer is lost"
+paint L[1] red
+then
+then send A B "job"
+then send B A "done " green
+then paint A green
+set L[2] "try 3: the answer arrives"
+paint L[2] green
+set s "more letters never end the doubt"
+set x "way out: ask again, and do the job only once"
+expect 2 A+B green
+expect 1 L green

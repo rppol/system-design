@@ -76,9 +76,9 @@ Median:
 ```
 
 Every insertion does three things: (1) push the new value into whichever heap
-it belongs to (compare against `left`'s root), (2) **rebalance** if one heap
-has grown more than one larger than the other by moving its root to the other
-heap, (3) read the median in O(1) from the two roots.
+it belongs to (compare against `left`'s root), (2) **rebalance** if `left` has
+grown more than one larger than `right`, or if `right` has grown larger than
+`left`, by moving that heap's root to the other heap, (3) read the median in O(1) from the two roots.
 
 ```mermaid
 flowchart LR
@@ -93,7 +93,7 @@ flowchart LR
     numIn(["new value<br/>num"]) --> route{"num at or below<br/>left's max?"}
     route -->|"yes"| pushL["push to LEFT<br/>(max-heap)"]
     route -->|"no"| pushR["push to RIGHT<br/>(min-heap)"]
-    pushL --> balCheck{"sizes off<br/>by more than 1?"}
+    pushL --> balCheck{"left 2 ahead,<br/>or right ahead?"}
     pushR --> balCheck
     balCheck -->|"yes"| move["move root<br/>to other heap"]
     balCheck -->|"no"| readM(["read median<br/>O(1) from roots"])
@@ -258,7 +258,10 @@ values on each side of the `|` cut:
                        roots ---+--- median reads from here, always O(1)
 ```
 
-Two of those steps needed a rebalance, and they show both directions:
+<!-- clip two-halves-meet-at-the-middle -->
+
+Three of those steps needed a rebalance: 3, 8 and 9 (which moves the 7 to the left).
+The first two show both directions:
 
 ```
   INSERT 3: 3 <= 5, so it goes LEFT     -> left = {5,3,1}  right = {15}
@@ -266,7 +269,7 @@ Two of those steps needed a rebalance, and they show both directions:
             REBALANCE: pop left's root (5), push it to right
             -> left = {3,1}  right = {5,15}   sizes 2,2   balanced
 
-  INSERT 8: 8 > 5, so it goes RIGHT     -> left = {3,1}  right = {5,8,15}
+  INSERT 8: 8 > 3, so it goes RIGHT     -> left = {3,1}  right = {5,8,15}
             sizes 2,3 -> right is bigger than left, not allowed
             REBALANCE: pop right's root (5), push it to left
             -> left = {5,3,1}  right = {8,15}  sizes 3,2  balanced
@@ -380,7 +383,7 @@ scale.)
 | [Total Cost to Hire K Workers (LC 2462)](https://leetcode.com/problems/total-cost-to-hire-k-workers/) | Medium | Head + tail candidate heaps | Two min-heaps shrink toward the middle; pick the cheaper front |
 | [Stock Price Fluctuation (LC 2034)](https://leetcode.com/problems/stock-price-fluctuation/) | Medium | Max-heap + min-heap, lazy deletion | Both heaps store (price, ts); discard stale tops against a `latest` map |
 | [Maximum Number of Events That Can Be Attended (LC 1353)](https://leetcode.com/problems/maximum-number-of-events-that-can-be-attended/) | Medium | Heap-driven greedy scheduling | Sort by start; min-heap of end-days, attend the soonest-ending each day |
-| [Furthest Building You Can Reach (LC 1642)](https://leetcode.com/problems/furthest-building-you-can-reach/) | Medium | Related — single min-heap allocation | Spend ladders on the biggest gaps; min-heap holds the gaps bricks cover |
+| [Furthest Building You Can Reach (LC 1642)](https://leetcode.com/problems/furthest-building-you-can-reach/) | Medium | Related — single min-heap allocation | Spend ladders on the biggest gaps; a min-heap holds the ladder gaps, and its smallest is paid with bricks |
 | [Find Median from Data Stream (LC 295)](https://leetcode.com/problems/find-median-from-data-stream/) | Hard | Canonical two-heap median | Max-heap (lower half) + min-heap (upper half); rebalance so sizes differ by ≤1 |
 | [Sliding Window Median (LC 480)](https://leetcode.com/problems/sliding-window-median/) | Hard | Two heaps + lazy deletion | Elements both enter and leave; defer removals with a to-delete map |
 | [IPO (LC 502)](https://leetcode.com/problems/ipo/) | Hard | "Available pool" two heaps | Min-heap by capital unlocks projects into a max-heap by profit |

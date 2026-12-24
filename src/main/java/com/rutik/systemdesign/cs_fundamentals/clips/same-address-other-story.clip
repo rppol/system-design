@@ -1,0 +1,136 @@
+# The top box is the same as before. Why does the check still get it wrong?
+writer cs_fundamentals-06
+page cs_fundamentals/memory_models_and_concurrency_theory/memory_models_and_concurrency_theory.md
+stage 36 29.6 10
+example 3 4 5 6 7 the number beside the top: three pushes built the stack, then two pops, a push and one more pop
+example 1 2 the names of the two threads
+T cells 3,5.2 grey "top" side=40 tall=34
+K cells 3,9.4 gold hidden "3" side=40 tall=26 below "number"
+A cells 12,5.2 blue "A:1" side=52 tall=34
+B cells 21,5.2 blue "B:2" side=52 tall=34
+C cells 30,5.2 blue "C:3" side=52 tall=34
+link T A
+link A B
+link B C
+ft text 4.6,15.5 "free boxes:"
+th value 5.4,21.8 orange "thread 1"
+tw value 31.6,15.5 purple hidden "thread 2"
+na value 15.4,21.8 orange hidden "top: A"
+nb value 25.8,21.8 orange hidden "next: B"
+ma value 15.4,21.8 orange hidden "top: A, 3"
+oa value 15.4,21.8 orange hidden "top: A, 6"
+oc value 25.8,21.8 orange hidden "next: C"
+t1 text 18.5,26.3 ""
+t2 text 18.5,28.2 ""
+
+> Thread 1 wants the top box. It notes: top A, next B. Then it falls asleep.
+quote reads `old_top = A`, reads `new_top = A.next = B`, then stalls before its CAS
+show na from A
+then show nb from B
+then dim th+na+nb
+expect 3 A+B+C blue
+
+> Thread 2 takes A, then B. Both boxes are free now, and C is the top.
+quote pops A, pops B (both freed)
+show tw
+then unlink T A
+unlink A B
+then move A 12,15.5
+then link T B
+then unlink T B
+unlink B C
+then move B 21,15.5
+then link T C
+
+> Then it puts 20 on the stack. It uses the free box A again, and A lies on C.
+quote then pushes `20`
+quote so the push reuses node A
+unlink T C
+then move A 12,5.2
+then set A[0] "A:20"
+then link A C
+link T A
+
+> Thread 1 wakes up and checks: is A still the top? It is, so all looks fine.
+quote the check `self.top is A` is TRUE
+hide tw
+show th+na+nb
+then move na 12,9.8
+then paint na green
+expect 1 na green
+
+> It takes A and makes B the top, as its note says. But B is a free box!
+quote top is B, and B is in the free list
+move na 15.4,21.8
+unlink T A
+unlink A C
+then move A 12,15.5
+then link T B "" red
+link B C "" red
+then paint B[0] red
+set t1 "names only: B is free and on the stack at once"
+expect 1 B red
+
+> Start again, with a number beside the top. Each change of the top adds 1.
+quote tag the top pointer with a monotonically increasing version counter
+unlink T B
+unlink B C
+hide na+nb
+paint B[0] blue
+paint na orange
+set A[0] "A:1"
+then move A 12,5.2
+move B 21,5.2
+then link T A
+link A B
+link B C
+show K
+then show ma from K
+then show nb from B
+then dim th+ma+nb
+expect 1 K gold "3"
+
+> Thread 2 does the same again: take A, take B, put 20 in A. The number is now 6.
+quote (T2's two pops and its push each bump it)
+show tw
+then unlink T A
+unlink A B
+then move A 12,15.5
+set K[0] "4"
+then link T B
+then unlink T B
+unlink B C
+then move B 21,15.5
+set K[0] "5"
+then link T C
+then unlink T C
+then move A 12,5.2
+then set A[0] "A:20"
+set K[0] "6"
+then link A C
+link T A
+expect 1 K gold "6"
+
+> Thread 1 checks A and 3, but the top is A and 6. So it changes nothing.
+quote the tag has advanced
+hide tw
+show th+ma+nb
+then move ma 12,9.8
+then paint ma red
+expect 1 ma red
+
+> It notes again: A, 6 and next C. This check is right, and it takes the 20.
+quote so T1 loops and retries `pop()` against the current top
+hide ma+nb
+then show oa from A
+then show oc from C
+then move oa 12,9.8
+then paint oa green
+then move oa 15.4,21.8
+unlink T A
+unlink A C
+then move A 12,15.5
+then link T C
+set K[0] "7"
+set t2 "name and number: the old note fails, a new one works"
+expect 1 oa green

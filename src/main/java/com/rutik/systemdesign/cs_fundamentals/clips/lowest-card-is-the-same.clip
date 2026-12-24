@@ -1,0 +1,123 @@
+# MinHash: how alike are two texts, if you compare only one word at a time?
+writer cs_fundamentals-11
+page cs_fundamentals/probabilistic_and_streaming_structures/probabilistic_and_streaming_structures.md
+stage 36 31.4 10
+example 3 4 5 2 the words of two small texts: red, cat, sun and cat, sun, sea, map
+example 1 2 3 8 89 the shuffles are hashes 1, 6 and 0 of the page's code, and it finds 89 equal pairs in 200
+math 2 / 5 * 100 = 40
+math 89 / 200 * 100 = 44.5
+ta text 1.5,2.6 left "text A"
+tb text 1.5,5.6 left "text B"
+SA cells 15.7,2.6 grey "red cat sun" side=46 tall=22
+SB cells 18.1,5.6 grey "cat sun sea map" side=46 tall=22
+red cells 5.3,13 blue hidden "red" side=50 tall=24
+cat cells 11.9,13 green hidden "cat" side=50 tall=24
+sun cells 18.5,13 green hidden "sun" side=50 tall=24
+sea cells 25.1,13 orange hidden "sea" side=50 tall=24
+map cells 31.7,13 orange hidden "map" side=50 tall=24
+A value 5.3,9.7 grey hidden "A"
+B value 5.3,16.3 grey hidden "B"
+g1 text 9.6,15.4 ""
+g2 text 27.4,15.4 ""
+b1 bar 20.5,10.4 gold hidden w=150 0 "same first word" ""
+b2 bar 20.5,13.6 green hidden w=150 2/5 "words in both" "2 of 5"
+na text 1.5,21 left hidden "A"
+nb text 1.5,23.8 left hidden "B"
+NA cells 19.9,21 grey hidden "_ _ _ _ _ _ _ _" side=37 tall=22
+NB cells 19.9,23.8 grey hidden "_ _ _ _ _ _ _ _" side=37 tall=22
+n text 1.5,26.8 left ""
+L text 1.5,30.4 left ""
+
+> Text A has 3 words, text B has 4. Five words in all, and two are in both.
+quote estimates **Jaccard similarity** `|A ∩ B| / |A ∪ B|` between two sets
+then paint SA[0] blue
+paint SA[1..2] green
+paint SB[0..1] green
+paint SB[2..3] orange
+then show red+cat+sun from SA
+show sea+map from SB
+set L "green: in both, blue: only in A, orange: only in B"
+expect 2 cat+sun green
+
+> Shuffle all five. Each text takes its first word: red and map, not the same.
+quote apply the same hash function to every element of each set and keep only the minimum hash value per set
+then move map 11.9,13
+move cat 18.5,13
+move sun 25.1,13
+move sea 31.7,13
+then show A+B
+then move B 11.9,16.3
+then show na+nb+NA+NB
+then set NA[0] "red"
+set NB[0] "map"
+set n "first words of each shuffle"
+expect 1 NA "red"
+expect 1 NB "map"
+
+> A new shuffle, the same for both. A and B stop at cat: this time they agree.
+quote the probability that two sets' minimum hashes agree equals their Jaccard similarity exactly
+then hide A+B
+move cat 5.3,13
+move sun 11.9,13
+move sea 18.5,13
+move red 25.1,13
+move map 31.7,13
+then move A 5.3,9.7
+move B 5.3,16.3
+then show A+B
+then set NA[1] "cat"
+set NB[1] "cat"
+paint NA[1]+NB[1] gold
+set n "first words of each shuffle, gold: the same"
+expect 1 NA gold "cat"
+expect 1 NB gold "cat"
+
+> The third shuffle puts sea in front. B stops there, A walks on to cat: no.
+quote the two sets' minimums agree exactly when that global-minimum element belongs to both
+then hide A+B
+move sea 5.3,13
+move map 11.9,13
+move cat 18.5,13
+move sun 25.1,13
+move red 31.7,13
+then show A+B
+then move A 18.5,9.7
+then set NA[2] "cat"
+set NB[2] "sea"
+expect 1 NA gold
+
+> Any of the 5 cards can lie in front. Only cat and sun stop both A and B: 2 of 5.
+quote is equally likely to be any one of its members
+hide A+B
+then move cat 24.6,13
+move sun 30.2,13
+move sea 4,13
+move map 9.6,13
+move red 15.2,13
+then set g1 "in front: not the same"
+set g2 "in front: the same"
+expect 2 cat+sun green
+
+> So shuffle 200 times and count: 89 are the same, 44.5%. The truth is 40%.
+quote repeating with `h` independent hash functions and counting agreements estimates it directly
+quote MinHash estimate (h=200)
+hide red+cat+sun+sea+map
+set g1 ""
+set g2 ""
+then show b1+b2
+then set NA[3] "sun"
+set NB[3] "sea"
+then set NA[4] "red"
+set NB[4] "sea"
+fill b1 0.2
+then set NA[5] "cat"
+set NB[5] "map"
+then set NA[6] "red"
+set NB[6] "cat"
+fill b1 0.445
+then set NA[7] "sun"
+set NB[7] "sun"
+paint NA[7]+NB[7] gold
+then set b1 "89 of 200"
+set n "8 of the 200 pairs, gold: the same"
+expect 2 NA gold

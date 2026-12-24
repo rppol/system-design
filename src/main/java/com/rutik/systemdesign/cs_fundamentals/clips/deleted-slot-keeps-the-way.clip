@@ -1,0 +1,147 @@
+# A key is deleted. Why does another one get lost?
+writer cs_fundamentals-01
+page cs_fundamentals/arrays_strings_and_hashing/arrays_strings_and_hashing.md
+stage 3.6 27.6 10
+example 0..7 the numbers of the eight slots, and slot 3 as the result of the hash in this example
+G gear 2.09,2.9 purple h=32 beside "hash gives 3"
+T cells 2.3,12.7 grey "_ _ _ _ _ _ _ _" side=39 tall=36
+i0 text 0.795,15.7 "0"
+i1 text 1.225,15.7 "1"
+i2 text 1.655,15.7 "2"
+i3 text 2.085,15.7 "3"
+i4 text 2.515,15.7 "4"
+i5 text 2.945,15.7 "5"
+i6 text 3.375,15.7 "6"
+i7 text 3.805,15.7 "7"
+A value 0.8,2.9 blue hidden "A"
+B value 0.8,2.9 blue hidden "B"
+C value 0.8,2.9 blue hidden "C"
+D value 0.8,2.9 blue hidden "D"
+q value 0.8,2.9 orange hidden "C?"
+s text 2.3,18.5 ""
+r1 text 0.58,21.1 left "B's slot left empty:"
+r2 text 0.58,23.1 left "B's slot marked:"
+v1 text 2,21.1 left ""
+v2 text 2,23.1 left ""
+lg text 0.58,25.9 left "blue: a key, orange: a search, gold x: a key was here"
+
+> A new key A: its hash gives slot 3. The slot is empty, so A goes in.
+quote starting at `hash(key) mod cap`
+show A
+then move A G
+then move A 2.085,8.3
+then set s "slot 3: empty, A goes in"
+then
+then move A T[3]
+expect 1 A blue
+
+> B gets slot 3 too. It is full, so B walks on and takes the next empty slot.
+quote it walks forward one slot at a time
+set s ""
+show B
+then move B G
+then move B 2.085,8.3
+then set s "slot 3: full"
+then
+then move B 2.515,8.3
+then set s "slot 4: empty, B goes in"
+then
+then move B T[4]
+expect 2 A+B blue
+
+> C gets slot 3 as well. It walks past A and B and lands in slot 5.
+quote it walks forward one slot at a time
+set s ""
+show C
+then move C G
+then move C 2.085,8.3
+then set s "slot 3: full"
+then
+then move C 2.515,8.3
+then set s "slot 4: full"
+then
+then move C 2.945,8.3
+then set s "slot 5: empty, C goes in"
+then
+then move C T[5]
+expect 3 A+B+C blue
+
+> Delete B the simple way: it goes out, and its slot is empty again.
+quote nulling the slot would truncate the probe chain
+set s ""
+move B 2.515,8.3
+then move B 3.8,4.5
+then hide B
+expect 2 A+C blue
+
+> Look for C. Slot 3 has A, go on. Slot 4 is empty, and there a search ends.
+quote only an empty slot does
+show q
+then move q G
+then move q 2.085,8.3
+then set s "slot 3: A, not C. Go on"
+then
+then move q 2.515,8.3
+then set s "slot 4: empty, so the search stops"
+paint q red
+set v1 "C is not found"
+expect 1 q red
+
+> Go back. This time B leaves a mark in its slot: a key was here.
+quote Deletion must write a **tombstone** rather than `None`
+hide q
+set s ""
+move B T[4]
+then show B
+move q 0.8,2.9
+paint q orange
+then
+then move B 2.515,8.3
+then set T[4] "x"
+paint T[4] gold
+move B 3.8,4.5
+then hide B
+expect 1 T gold "x"
+
+> Look for C again. The mark says: go on. So the search gets to slot 5: found.
+quote a tombstone means "something was here, keep going"
+show q
+then move q G
+then move q 2.085,8.3
+then set s "slot 3: A, not C. Go on"
+then
+then move q 2.515,8.3
+then set s "slot 4: a mark. Go on"
+then
+then move q 2.945,8.3
+then set s "slot 5: C. Found"
+paint q+C green
+set v2 "C is found"
+expect 2 q+C green
+
+> D gets slot 3. It walks to the first empty slot: no D yet. So it takes slot 4.
+quote remember the first one,
+quote as the slot a subsequent insert of a missing key should reuse
+hide q
+paint C blue
+set s ""
+show D
+then move D G
+then move D 2.085,8.3
+then set s "slot 3: A. Go on"
+then
+then move D 2.515,8.3
+then set s "slot 4: a mark. Keep it in mind"
+then
+then move D 2.945,8.3
+then set s "slot 5: C. Go on"
+then
+then move D 3.375,8.3
+then set s "slot 6: empty. No D in the table"
+then
+then move D 2.515,8.3
+then set s "D takes the slot with the mark"
+move D T[4]
+then set T[4] ""
+paint T[4] grey
+expect 3 A+C+D blue

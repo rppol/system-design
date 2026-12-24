@@ -89,6 +89,8 @@ The key insight: Bellman-Ford handles negative weights; Dijkstra does not. When 
 
 **Key insight:** treat each `'1'` cell as a graph node with up to 4 neighbors. The number of islands equals the number of connected components.
 
+<!-- clip each-island-is-sunk-once -->
+
 - **DFS approach:** recursive flood-fill. When we find an unvisited `'1'`, increment the count and DFS in all 4 directions, marking cells as visited. Time O(m*n), space O(m*n) for the recursion stack in worst case (entire grid is land, DFS goes m*n deep).
 - **BFS approach:** seed a queue with the source cell, mark it visited at enqueue time (not dequeue time — dequeue-time marking still visits every cell exactly once and returns the same answer, but the queue swells to one entry per edge instead of one per cell; see §4), then expand layer by layer. Time O(m*n), space O(min(m,n)) for the BFS frontier in the best case but O(m*n) worst case.
 - **Union-Find approach:** iterate once, union adjacent land cells. Count remaining distinct roots. Time O(m*n * alpha(m*n)) ≈ O(m*n), space O(m*n). Best choice when the grid is dynamic (cells added/removed over time).
@@ -104,6 +106,8 @@ For a static grid, DFS (iterative to avoid stack overflow for large grids) or BF
 2. Seed a queue with all nodes that have in-degree 0 (no prerequisites).
 3. Repeatedly dequeue a node, decrement the in-degree of its neighbors. Any neighbor whose in-degree drops to 0 joins the queue.
 4. If the total number of processed nodes equals `numCourses`, no cycle exists. If fewer, a cycle prevented some nodes from reaching in-degree 0.
+
+<!-- clip nothing-left-to-wait-for -->
 
 Time O(V + E), Space O(V + E).
 
@@ -143,6 +147,8 @@ Kahn's is preferred in interviews because the cycle-detection logic is a natural
 ### Problem 3 — Dijkstra's Algorithm
 
 **Key insight:** greedily process nodes in order of known shortest distance. A min-heap ensures we always process the closest unfinalized node next.
+
+<!-- clip nearest-open-place-is-final -->
 
 **Dijkstra with a min-heap (lazy deletion variant):**
 1. Initialize `dist[k] = 0`, `dist[all others] = infinity`.
@@ -227,6 +233,8 @@ if __name__ == "__main__":
 
 The following example uses a general graph (not a grid) to show the bug in the form that
 hides longest: the output is right, so tests pass and only memory tells you.
+
+<!-- clip marked-late-queued-twice -->
 
 ```python
 # BROKEN: BFS marks visited at DEQUEUE time, not enqueue time.
@@ -579,7 +587,7 @@ flowchart LR
     class none lossN
 ```
 
-Non-negative single-source weights route straight to Dijkstra; a negative cycle makes the shortest path undefined; an all-pairs requirement only outgrows per-source Dijkstra once V passes roughly 400, at which point Floyd-Warshall's O(V^3) becomes competitive.
+Non-negative single-source weights route straight to Dijkstra; a negative cycle makes the shortest path undefined; an all-pairs requirement goes to Floyd-Warshall while V is small (up to roughly 400, where O(V^3) is 64 million steps) and to Dijkstra from every source above that.
 
 **Space note on recursion depth:** Python's default recursion limit is 1,000. A 300x300 grid (90,000 cells) entirely covered in land would cause a DFS recursion depth of 90,000, triggering a `RecursionError`. Always use iterative DFS or BFS for grid problems in Python. In Java, the JVM stack is ~512KB–1MB per thread; recursive DFS on a 300x300 grid may trigger a `StackOverflowError` as well. The fix is iterative BFS or explicit stack-based DFS.
 
@@ -625,7 +633,7 @@ Non-negative single-source weights route straight to Dijkstra; a negative cycle 
 
 ### BFS for shortest path (unweighted)
 
-**LinkedIn "degrees of connection":** When LinkedIn displays "2nd degree connection," it runs a bidirectional BFS from the viewer's node and the target's node in a social graph with over 1 billion members. BFS guarantees the shortest-path hop count. The implementation uses a bloom filter to approximate visited-node membership, trading a small false-positive rate for memory savings. Without the visited-at-enqueue optimization, a node is re-enqueued once for every already-expanded neighbor pointing at it, so a hub with 10,000 connections contributes 10,000 duplicate queue entries at the layer boundary rather than one.
+**LinkedIn "degrees of connection":** When LinkedIn displays "2nd degree connection," it answers a hop-count query on a social graph. A plain BFS for each query would need a remote call to nearly every graph server, so the design that LinkedIn published (Wang et al., HotCloud 2013) keeps the first-degree and second-degree connections of a member in a cache as sorted arrays. A target in one of these arrays is one or two hops away. For any other target, its own connections are fetched and intersected with the second-degree array: a match means three hops. This is BFS from both ends, with the layers worked out once and kept. When you write such a BFS yourself, mark a node when it goes into the queue: a hub that 10,000 expanded nodes point to otherwise goes in up to 10,000 times instead of once.
 
 **Social network influencer detection (Facebook/Instagram):** BFS from a seed node level by level identifies 1st-degree, 2nd-degree, and 3rd-degree followers. The "layers" naturally emerge from BFS levels without additional bookkeeping.
 
@@ -637,7 +645,7 @@ Non-negative single-source weights route straight to Dijkstra; a negative cycle 
 
 **Git commit graph:** Every Git commit points to its parent commit(s). The commit history forms a DAG. `git log --topo-order` outputs commits in topological order. `git rebase` traverses the commit DAG to find the common ancestor and replay commits.
 
-**Package managers — npm/pip/Maven:** When you run `npm install`, npm builds a dependency graph of all packages and their declared version requirements. It runs topological sort to determine installation order (install dependencies before the package that requires them). A circular dependency triggers an error equivalent to Kahn's count mismatch.
+**Package managers - pip and npm:** `pip install` installs packages in topological order, dependencies before the packages that need them, so the environment stays usable at each step. Neither tool treats a cycle as an error, unlike a course schedule: pip installs the first member of the cycle that it meets last, and npm puts one copy in a shared `node_modules` folder where every member finds it.
 
 ### Dijkstra / weighted shortest path
 
@@ -890,10 +898,10 @@ When islands can be added dynamically — for example, "Number of Islands II" (L
 Add four diagonal direction pairs: (1,1), (1,-1), (-1,1), (-1,-1). The algorithm is structurally unchanged — just iterate over 8 neighbors instead of 4. The number of islands can only decrease or stay the same (diagonal connectivity makes more cells "connected"), never increase. The example grid `[["1","0"],["0","1"]]` yields 2 islands under 4-connectivity (diagonal cells not connected) and 1 island under 8-connectivity (diagonal cells are connected).
 
 **Q: Why does Dijkstra work correctly with a min-heap that may contain multiple entries for the same node (lazy deletion)?**
-Each time a node's distance is improved, a new `(new_dist, node)` entry is pushed onto the heap without removing the old one. When the heap pops a `(d, u)` pair where `d > dist[u]`, it means a shorter path to `u` has already been processed — this entry is stale and is skipped. The first time a node is popped with `d == dist[u]`, that is its shortest distance (all earlier entries for the same node were stale and skipped). Correctness holds because the heap invariant ensures we always pop the globally minimum distance first. The lazy approach avoids the O(log V) decrease-key operation that a Fibonacci heap provides, trading a modest constant increase in heap size for implementation simplicity.
+Each time a node's distance is improved, a new `(new_dist, node)` entry is pushed onto the heap without removing the old one. When the heap pops a `(d, u)` pair where `d > dist[u]`, it means a shorter path to `u` has already been processed — this entry is stale and is skipped. The first time a node is popped, `d == dist[u]` holds and `d` is its shortest distance. The stale entries for the same node carry larger distances, so they come out later and are skipped. Correctness holds because the heap invariant ensures we always pop the globally minimum distance first. The lazy approach avoids the decrease-key operation, which needs a heap that can find and move an existing entry (O(log V) in an indexed binary heap), trading a modest constant increase in heap size for implementation simplicity.
 
 **Q: What is the difference between Dijkstra's "eager" variant (with decrease-key) and the "lazy" variant (without decrease-key), and when does it matter?**
-Eager Dijkstra uses a heap that supports O(log V) decrease-key (e.g., a Fibonacci heap in theory). When a shorter path to node v is found, the existing heap entry is updated in place. This keeps the heap size bounded at V, giving O((V + E) log V) time. Lazy Dijkstra pushes a new entry on every relaxation without removing the stale one; the heap can grow to O(E) entries. With a binary heap both variants land in the same class, O(E log V), because log E < 2 log V. The separation only appears with a better heap: Fibonacci-heap Dijkstra is O(E + V log V), which on a dense graph (E = O(V^2)) is O(V^2) against the binary heap's O(V^2 log V) — and O(V^2) is exactly what the plain array-scan implementation of Dijkstra gives on a dense graph without any heap at all. In practice, Fibonacci heaps have large constants and are almost never used in competitive programming or production code — the lazy binary heap is universally preferred for its implementation simplicity.
+Eager Dijkstra uses a heap that supports decrease-key: O(log V) in an indexed binary heap, O(1) amortized in a Fibonacci heap. When a shorter path to node v is found, the existing heap entry is updated in place. This keeps the heap size bounded at V, giving O((V + E) log V) time. Lazy Dijkstra pushes a new entry on every relaxation without removing the stale one; the heap can grow to O(E) entries. With a binary heap both variants land in the same class, O(E log V), because log E < 2 log V. The separation only appears with a better heap: Fibonacci-heap Dijkstra is O(E + V log V), which on a dense graph (E = O(V^2)) is O(V^2) against the binary heap's O(V^2 log V) — and O(V^2) is exactly what the plain array-scan implementation of Dijkstra gives on a dense graph without any heap at all. In practice, Fibonacci heaps have large constants and are almost never used in competitive programming or production code — the lazy binary heap is universally preferred for its implementation simplicity.
 
 **Q: A student says: "For topological sort I can just run DFS and output nodes in reverse post-order." Is this correct? How does it compare to Kahn's?**
 Yes, this is correct. DFS post-order processes a node after all nodes reachable from it have been processed. Reversing that order gives a valid topological ordering. Cycle detection requires the three-color (white/gray/black) tracking: a gray-to-gray back edge indicates a cycle. Kahn's BFS-based approach produces the same valid topological order (one of potentially many valid orderings) and detects cycles via the count check. The two are equivalent in correctness and complexity O(V+E). Kahn's is often preferred in interviews because it avoids the need to explain the three-color state machine; the DFS reverse-post-order approach is preferred when you need to integrate with existing DFS code or process nodes in a recursive manner.
@@ -1000,7 +1008,7 @@ flowchart LR
     class n4 train
 ```
 
-Directed weighted graph, 4 nodes, source k=2 (note: there is no direct edge from 1 to 3). Dijkstra settles nodes 1 and 3 at distance 1 on the first pop, then reaches node 4 at distance 2 — the maximum distance (2) is the Network Delay Time answer.
+Directed weighted graph, 4 nodes, source k=2 (note: there is no direct edge from 1 to 3). The first pop gives nodes 1 and 3 the distance 1, and the pop of node 3 gives node 4 the distance 2 — the maximum distance (2) is the Network Delay Time answer.
 
 ```
 times = [[2,1,1],[2,3,1],[3,4,1]]

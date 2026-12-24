@@ -1,0 +1,142 @@
+# n & -n: how do you get only the lowest 1 of a number?
+writer cs_fundamentals-12
+page cs_fundamentals/dsa_patterns/bit_manipulation.md
+stage 36 28.6 10
+math 1 * 2 = 2
+math 2 * 2 = 4
+math 4 * 2 = 8
+math 8 * 2 = 16
+math 16 * 2 = 32
+math 32 * 2 = 64
+math 64 * 2 = 128
+math 8 + 4 = 12
+w0 text 11.4,1.7 "128"
+w1 text 14.6,1.7 "64"
+w2 text 17.8,1.7 "32"
+w3 text 21.0,1.7 "16"
+w4 text 24.2,1.7 "8"
+w5 text 27.4,1.7 "4"
+w6 text 30.6,1.7 "2"
+w7 text 33.8,1.7 "1"
+N cells 22.6,4.4 grey "_ _ _ _ _ _ _ _" side=28 tall=26
+M cells 22.6,4.4 grey hidden "_ _ _ _ _ _ _ _" side=28 tall=26
+A cells 22.6,19.4 grey hidden "_ _ _ _ _ _ _ _" side=28 tall=26
+tw text 9.1,1.7 right "worth"
+tn text 9.1,4.4 right ""
+tm text 9.1,12.4 right ""
+ta text 9.1,19.4 right ""
+T cells 33.8,8.6 orange hidden "1" side=26 tall=20
+f0 cells N[4] gold hidden "1" side=24 tall=22
+f1 cells N[5] gold hidden "1" side=24 tall=22
+l1 text 1.1,23.2 left ""
+l2 text 1.1,25.2 left ""
+l3 text 1.1,27.2 left "gold: on, grey: off"
+set N[0] "0"
+set M[0] "0"
+set A[0] "0"
+set N[1] "0"
+set M[1] "0"
+set A[1] "0"
+set N[2] "0"
+set M[2] "0"
+set A[2] "0"
+set N[3] "0"
+set M[3] "0"
+set A[3] "0"
+set N[4] "0"
+set M[4] "0"
+set A[4] "0"
+set N[5] "0"
+set M[5] "0"
+set A[5] "0"
+set N[6] "0"
+set M[6] "0"
+set A[6] "0"
+set N[7] "0"
+set M[7] "0"
+set A[7] "0"
+
+> 12 is 8 + 4. The lowest 1 is the lamp worth 4. How do you get only that one?
+quote n            =  12   ->  0000 1100
+quote isolates the LOWEST set bit itself
+then set N[4] "1"
+paint N[4] gold
+set tn "n = 8"
+then set N[5] "1"
+paint N[5] gold
+set tn "n = 12"
+expect 2 N gold
+
+> You need -12, and that takes two moves. First flip every lamp of 12.
+quote `-n` is literally "flip every bit, then add one,"
+quote ~n           = -13   ->  1111 0011
+set M[4] "1"
+paint M[4] gold
+set M[5] "1"
+paint M[5] gold
+then show M
+then move M 22.6,12.4
+then
+then set M[0] "1"
+paint M[0] gold
+set M[1] "1"
+paint M[1] gold
+set M[2] "1"
+paint M[2] gold
+set M[3] "1"
+paint M[3] gold
+set M[4] "0"
+paint M[4] grey
+set M[5] "0"
+paint M[5] grey
+set M[6] "1"
+paint M[6] gold
+set M[7] "1"
+paint M[7] gold
+set tm "flipped"
+expect 6 M gold
+
+> Then add 1. Lamps 1 and 2 are on: each goes off and hands the 1 to the left.
+quote adding 1 carries all the way up through those `k` ones, turning them back to zeros
+set tm "adding 1"
+show T
+set l3 "gold: on, grey: off, orange: the 1 that is added"
+then
+then set M[7] "0"
+paint M[7] grey
+then move T 30.6,8.6
+then
+then set M[6] "0"
+paint M[6] grey
+then move T 27.4,8.6
+expect 4 M gold
+
+> Lamp 4 is off. It takes the 1 and goes on, so the 1 stops here. This is -12.
+quote lands on the 0 that used to be the lowest 1 — turning it back to 1 and stopping
+quote ~n + 1 = -n  = -12   ->  1111 0100
+move T M[5]
+then set M[5] "1"
+paint M[5] gold
+hide T
+set tm "-n = -12"
+set l3 "gold: on, grey: off"
+expect 5 M gold
+
+> Which lamps are on in both rows? 8 is off in -12. Only the 4 is left.
+quote n & -n               ->  0000 0100  = 4
+quote identical to `n` from the lowest set bit downward, and bitwise-opposite above it
+show A
+set ta "in both"
+then show f0
+then move f0 M[4]
+then hide f0
+then show f1
+then move f1 M[5]
+then move f1 A[5]
+then set A[5] "1"
+paint A[5] gold
+hide f1
+set ta "n & -n = 4"
+set l1 "left of the lowest 1: the two rows are opposite"
+set l2 "right of it: both are off. So only this 1 stays"
+expect 1 A gold "1"

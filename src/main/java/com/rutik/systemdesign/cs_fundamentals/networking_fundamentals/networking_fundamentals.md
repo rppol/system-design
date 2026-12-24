@@ -35,7 +35,7 @@ Understanding these at a mechanistic level — with concrete numbers — is what
 
 **Why it matters**: Every performance problem in a distributed system is ultimately about bytes in flight, round-trip times, and protocol overhead. A 100 ms database call that makes 10 sequential network hops is 1 second of latency before your code runs. Choosing TCP vs UDP, HTTP/1.1 vs HTTP/2, or whether to place a CDN in front of your origin are all networking decisions with measurable, quantifiable impact.
 
-**Key insight**: Latency is bounded by the speed of light (~200 ms for a transatlantic round-trip), but protocol overhead multiplies that baseline. A TCP + TLS 1.3 connection costs 2 RTT before the client can send its request (1 RTT for the TCP handshake + 1 RTT for TLS; the `ClientHello` travels with the last TCP ACK), so the first response byte arrives after 3 RTT. HTTP/2 multiplexing eliminates head-of-line blocking that plagues HTTP/1.1. Every header you add, every round trip you introduce, compounds on this floor.
+**Key insight**: Latency is bounded by the speed of light in fiber (about 55 ms there and back between New York and London), but protocol overhead multiplies that baseline. A TCP + TLS 1.3 connection costs 2 RTT before the client can send its request (1 RTT for the TCP handshake + 1 RTT for TLS; the `ClientHello` travels with the last TCP ACK), so the first response byte arrives after 3 RTT. HTTP/2 multiplexing eliminates head-of-line blocking that plagues HTTP/1.1. Every header you add, every round trip you introduce, compounds on this floor.
 
 ---
 
@@ -97,6 +97,8 @@ OSI layers 5-7 collapse into a single "Application" layer in TCP/IP. In practice
 
 **NAT (Network Address Translation)**: Allows multiple private-address devices to share a single public IP. The NAT device rewrites source IP/port in outgoing packets and maintains a translation table to route responses back. Makes the internet work at scale; complicates peer-to-peer protocols.
 
+<!-- clip router-swaps-the-sender -->
+
 ### 4.3 TCP — Transmission Control Protocol
 
 TCP provides **reliable, ordered, connection-oriented** byte-stream delivery. The current specification is **RFC 9293** (2022), which rolls the original RFC 793 plus three decades of errata and extensions into one document.
@@ -114,7 +116,7 @@ Cost: 1 RTT before the client can send application data, because data can travel
 4. Initiator → Responder: ACK
 The initiator enters TIME_WAIT to absorb delayed duplicates. RFC 9293 defines the wait as 2×MSL (Maximum Segment Lifetime); Linux instead fixes it at **60 s** via the compile-time constant `TCP_TIMEWAIT_LEN`, which no sysctl exposes.
 
-**Flow control**: Receiver advertises a receive window (rwnd) in every ACK. Sender cannot have more than rwnd unacknowledged bytes in flight. Default: 65535 bytes (64 KB), extendable to 1 GB with window scaling option.
+**Flow control**: Receiver advertises a receive window (rwnd) in every ACK. Sender cannot have more than rwnd unacknowledged bytes in flight. Linux starts with 65,535 bytes (64 KB). With window scaling the window can go up to 1 GB, and Linux grows the receive buffer by itself (`tcp_moderate_rcvbuf`) up to the maximum in `tcp_rmem`, between 128 KB and 32 MB depending on RAM. An `SO_RCVBUF` set by the program turns that growth off.
 
 ```
 throughput = rwnd / RTT
@@ -130,11 +132,11 @@ Engineers conflate all three constantly, and the conflation is expensive: it pro
 | bandwidth | Pipe *width*. The link's capacity ceiling. Never a promise about one flow |
 | latency (RTT) | Pipe *length* in time. Bounded below by the speed of light in fiber |
 | throughput | What you measure. Always `<=` bandwidth |
-| rwnd | Unacked bytes the sender may have outstanding. Default 65535 B |
+| rwnd | Unacked bytes the sender may have outstanding. Starts at 65,535 B on Linux |
 | `rwnd / RTT` | The throughput ceiling of a single TCP flow |
 | BDP | `bandwidth x RTT`. Bytes needed in flight to *fill* the pipe |
 
-**Walk one example with real numbers.** A 1 Gbps link, 100 ms RTT (US coast to Europe), default 64 KB window:
+**Walk one example with real numbers.** A 1 Gbps link, 100 ms RTT (US coast to Europe), window stuck at 64 KB, for example because window scaling is off or the program set a small `SO_RCVBUF`:
 
 ```
   BDP = bandwidth x RTT
@@ -154,7 +156,7 @@ Engineers conflate all three constantly, and the conflation is expensive: it pro
       RTT   1 ms  ->  524 Mbps         <- LAN; window finally stops mattering
 
   Window needed to actually fill 1 Gbps at 100 ms:
-      12,500,000 / 65,535 = 191x the default  ->  window scaling, not optional
+      12,500,000 / 65,535 = 191x as much      ->  window scaling, not optional
 ```
 
 **Why bandwidth alone never predicts throughput.** The sender transmits one window, then *stops* and waits a full RTT for the ACK before it may send more. Bandwidth sets how fast that window drains onto the wire; RTT sets how long the sender idles afterwards. On a short link the wait is negligible and throughput approaches bandwidth; on a long link the wait dominates and throughput is pinned to `rwnd / RTT` no matter how wide the pipe is. This is the "long fat network" problem, and it is why RFC 7323 window scaling exists, why bulk transfers use many parallel streams, and why moving the data closer (CDN, regional replica) beats buying more bandwidth almost every time. Note the asymmetry in the numbers above: doubling bandwidth changed nothing, while cutting RTT by 10x gave a clean 10x.
@@ -241,7 +243,7 @@ TLS 1.3 reduced the handshake from 2 RTTs (TLS 1.2) to 1 RTT (or 0-RTT for sessi
 
 The server can send application data after step 2; the client after step 3. Effective overhead: 1 RTT before first request.
 
-**0-RTT resumption**: Client caches a session ticket from a prior connection; sends early data with the first `ClientHello`. Risk: early data is not forward-secret against replay attacks; only safe for idempotent requests.
+**0-RTT resumption**: Client caches a session ticket from a prior connection; sends early data with the first `ClientHello`. Two risks (RFC 9846, section 2.3): TLS does not guarantee forward secrecy for early data, and an attacker can replay it, so it is only safe for idempotent requests.
 
 **Key exchange (ECDHE)**: Elliptic Curve Diffie-Hellman Ephemeral. Each connection uses fresh key material — compromising the server's private key does not expose past sessions (forward secrecy). TLS 1.2 RSA key exchange lacked this property.
 
@@ -324,7 +326,7 @@ sequenceDiagram
     S-->>C: ServerHello (key_share)
     Note left of S: Flight 2 - encrypted with derived key
     S-->>C: Certificate, CertVerify, Finished
-    S-->>C: Application Data (optional early data)
+    S-->>C: Application Data (optional, before the client's Finished)
     C->>S: Finished
     Note right of C: Flight 3 - 1 RTT total
     C->>S: Application Data (HTTP GET)
@@ -809,7 +811,7 @@ print_protocol_comparison()
 | Dimension | TLS 1.2 | TLS 1.3 |
 |-----------|---------|---------|
 | Handshake RTTs | 2 RTT | 1 RTT |
-| 0-RTT resumption | Session tickets (2 RTT) | 0-RTT (replay risk) |
+| Resumption | 1 RTT (session ticket or ID, no early data) | 1 RTT, or 0-RTT with early data (replay risk) |
 | Forward secrecy | Optional (requires DHE/ECDHE) | Mandatory (ECDHE only) |
 | Weak cipher suites | RC4, 3DES, CBC allowed | All removed |
 | RSA key exchange | Allowed (no FS) | Removed |
@@ -835,7 +837,7 @@ print_protocol_comparison()
 | Head-of-line blocking | Per-connection | TCP-level HoL | No HoL |
 | Header compression | None | HPACK | QPACK |
 | TLS | Optional | Optional (de facto required) | Mandatory (TLS 1.3) |
-| 0-RTT handshake | No | No | Yes |
+| 0-RTT early data | With TLS 1.3 (RFC 8470) | With TLS 1.3 (RFC 8470) | Yes |
 | Specification | RFC 9110/9111/9112 | RFC 9113 | RFC 9114 |
 
 ---
@@ -888,6 +890,8 @@ print_protocol_comparison()
 ### Pitfall 1: Partial reads from TCP sockets — treating recv() as message-framing
 
 TCP is a byte stream. A single `send()` of 100 bytes may be received as two `recv()` calls returning 60 and 40 bytes. Code that assumes one `recv()` == one message will silently truncate data.
+
+<!-- clip bytes-have-no-borders -->
 
 **BROKEN — assumes recv returns the full message:**
 
@@ -972,7 +976,7 @@ def broken_client_per_request(host: str, port: int, n_requests: int) -> None:
     """
     Each request opens a new TCP connection.
     After ~28k requests in 60 s, ephemeral ports are exhausted:
-      OSError: [Errno 98] Address already in use
+      OSError: [Errno 99] Cannot assign requested address
     """
     for i in range(n_requests):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -1095,7 +1099,7 @@ You'll get a partial read. TCP is a byte stream; the OS splits data across segme
 
 **Q: Why does TIME_WAIT exist, and why can it cause problems in production?**
 **Short:** TIME_WAIT holds a closed socket for 60s so delayed duplicate packets can't corrupt a new connection reusing the same 5-tuple, but it can exhaust ephemeral ports under heavy churn.
-TIME_WAIT ensures delayed duplicates from the closed connection don't corrupt a new connection reusing the same 5-tuple. Linux holds it for a hardcoded 60 s (`TCP_TIMEWAIT_LEN`, not a sysctl). Problem: a service making many short-lived outbound connections exhausts the ~28,000 ephemeral port range. Fixes: connection pooling, `SO_REUSEADDR`, reducing TIME_WAIT duration via `net.ipv4.tcp_tw_reuse`, or using HTTP keep-alive.
+TIME_WAIT ensures delayed duplicates from the closed connection don't corrupt a new connection reusing the same 5-tuple. Linux holds it for a hardcoded 60 s (`TCP_TIMEWAIT_LEN`, not a sysctl). Problem: a service making many short-lived outbound connections exhausts the ~28,000 ephemeral port range. Fixes: connection pooling or HTTP keep-alive first, then a wider `net.ipv4.ip_local_port_range`, or `net.ipv4.tcp_tw_reuse=1`, which lets a new outgoing connection take a port that has been in TIME_WAIT for a second (the default, 2, does this for loopback only). `SO_REUSEADDR` solves another problem: it lets a restarted server bind its listening port while old connections are in TIME_WAIT.
 
 **Q: Why is TCP's 3-way handshake called 1.5 RTTs when it delays the client by only 1 RTT?**
 **Short:** Its three segments take 1.5 RTTs to cross the network, but the client can send data with the third one, so it waits 1 RTT to send and 2 RTTs for the first response byte.
@@ -1115,7 +1119,7 @@ TLS 1.3 merges the key exchange into the ClientHello (sending the ECDHE key shar
 
 **Q: What is 0-RTT resumption in TLS 1.3, and what is the security risk?**
 **Short:** 0-RTT lets a client send data with its first ClientHello using a cached session ticket, but an attacker can replay that captured data, so it's only safe for idempotent requests.
-0-RTT allows the client to send application data with the first ClientHello, using keying material from a prior session ticket. This saves 1 RTT for repeat connections. The risk is replay attacks: a network attacker can capture and re-send the early data. 0-RTT is safe only for idempotent operations (GET, not POST with side effects). Servers must check for replay via a nonce database or restrict 0-RTT to safe methods.
+0-RTT allows the client to send application data with the first ClientHello, using keying material from a prior session ticket. This saves 1 RTT for repeat connections. The risk is replay attacks: a network attacker can capture and re-send the early data. 0-RTT is safe only for idempotent operations (GET, not POST with side effects). Servers must check for replay via a nonce database or restrict 0-RTT to safe methods. Early data also has no guaranteed forward secrecy.
 
 **Q: What is CIDR notation and how do you calculate usable hosts in a /24 subnet?**
 **Short:** A /24 has 8 host bits, giving 256 addresses; subtracting the network and broadcast addresses leaves 254 usable hosts.
@@ -1127,7 +1131,7 @@ NAT (Network Address Translation) rewrites the source IP (and optionally port) o
 
 **Q: What is the difference between a CNAME and an A record, and when does a CNAME cause problems?**
 **Short:** An A record maps a hostname straight to an IP, while a CNAME aliases it to another hostname; a CNAME can't sit at a zone apex because that record needs NS and SOA entries.
-An A record maps a hostname directly to an IPv4 address. A CNAME maps a hostname to another hostname (an alias), which must itself resolve to an A/AAAA record via a subsequent lookup. CNAME causes problems: (1) you cannot use a CNAME at the zone apex (`example.com`, not `www.example.com`) — RFC prohibits it because the apex must have NS and SOA records; (2) each CNAME hop adds a DNS lookup round-trip; (3) the ultimate A record TTL governs caching, not the CNAME TTL.
+An A record maps a hostname directly to an IPv4 address. A CNAME maps a hostname to another hostname (an alias), which must itself resolve to an A/AAAA record via a subsequent lookup. CNAME causes problems: (1) you cannot use a CNAME at the zone apex (`example.com`, not `www.example.com`) — RFC prohibits it because the apex must have NS and SOA records; (2) each CNAME hop adds a DNS lookup round-trip; (3) the CNAME and the A record each have their own TTL, so after a change of either one, clients can keep the old answer until that record's TTL ends.
 
 **Q: What is head-of-line blocking in HTTP/1.1 and how does HTTP/2 address it?**
 **Short:** HTTP/1.1 processes one request per connection at a time so a slow response blocks everything queued behind it; HTTP/2 multiplexes streams, though one lost packet still stalls them all.
@@ -1158,6 +1162,8 @@ QUIC is a transport protocol developed by Google (standardized as RFC 9000) that
 **Prefer connection pools for short-lived operations.** Database connections, HTTP calls to downstream services, and RPC calls should reuse connections. Creating a new TCP connection per operation introduces 1 RTT of latency, TIME_WAIT socket accumulation, and TLS handshake overhead (1 RTT additional for TLS 1.3).
 
 **Set TCP_NODELAY on latency-sensitive connections.** Nagle's algorithm (RFC 896) withholds a small segment until the previous one is acknowledged; the receiver's delayed ACK (RFC 813) withholds that acknowledgement waiting for data to piggyback on. Neither is slow alone — it is the *interaction* that stalls a write-write-read pattern for up to 40 ms, which is Linux's delayed-ACK timer, not a property of Nagle. Disable it with `sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)` for request-response protocols where you control framing.
+
+<!-- clip two-waits-make-forty-ms -->
 
 **Lower DNS TTLs before any IP-changing deployment.** Change TTLs to 60 s at least `old_TTL` seconds before the deployment window. This ensures all resolvers have refreshed to the shorter TTL before you change the IP, bounding propagation to 60 s after the record update.
 
@@ -1274,7 +1280,10 @@ def recv_framed(sock: socket.socket) -> Optional[bytes]:
     (msg_len,) = struct.unpack(HEADER_FORMAT, raw_header)
     if msg_len > MAX_MESSAGE_SIZE:
         raise ValueError(f"Message too large: {msg_len} > {MAX_MESSAGE_SIZE}")
-    return recv_exactly(sock, msg_len)
+    payload = recv_exactly(sock, msg_len)
+    if payload is None:
+        raise ConnectionError("Connection closed between header and payload")
+    return payload
 
 
 def handle_client(conn: socket.socket, addr: tuple) -> None:
@@ -1428,7 +1437,7 @@ def run_latency_benchmark(host: str = "127.0.0.1", port: int = 8888) -> None:
 
 2. The fixed protocol uses a 4-byte length prefix capped at 64 KB. If you needed to stream arbitrarily large payloads (e.g., file upload of 1 GB), what changes would you make to the protocol and the `recv_framed()` function? What is the tradeoff between buffering the full payload vs processing it as a stream?
 
-3. In the latency benchmark, adding TLS 1.3 adds ~0.15 ms per message on loopback. In production with a 10 ms LAN RTT, what fraction of total latency is TLS overhead? At what point does TLS overhead become negligible, and what other TLS optimizations (session resumption, False Start) would matter more?
+3. In the latency benchmark, adding TLS 1.3 adds ~0.15 ms per message on loopback. In production with the 1 ms LAN RTT of the table, what fraction of total latency is TLS overhead? At what point does TLS overhead become negligible, and what other TLS optimizations (session resumption, False Start) would matter more?
 
 ---
 

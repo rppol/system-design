@@ -1172,7 +1172,7 @@ The consequences reach into database design: cheap fsync latency is what makes a
 **Lang:** *
 **Roles:** data-stores/key-value-and-embedded @1, runtime-systems/memory-processes-and-os @2
 
-Redis picks a memory layout per value from its size: listpack or intset while small, hashtable or skiplist once a configured threshold is crossed. The upgrade is one-way and silent, so a hash that briefly held one field too many keeps paying several times the memory forever, and the configuration file tells you the threshold rather than the current state.
+Redis picks a memory layout per value from its size: listpack or intset while small, hashtable or B+ tree (a skiplist up to 8.10) once a configured threshold is crossed. The upgrade is one-way and silent, so a hash that briefly held one field too many keeps paying several times the memory forever, and the configuration file tells you the threshold rather than the current state.
 
 Reach for it whenever memory jumps without an obvious cause, and in CI over a sample of representative keys, so a threshold crossing is caught by a test rather than by an eviction storm. Pair it with MEMORY USAGE, which gives the bytes rather than the shape.
 
@@ -1510,7 +1510,7 @@ A snapshot forks the server process, which copies the page table rather than the
 It restarts far faster than replaying a command log and is the natural backup artifact, at the cost of losing everything written since the last one. The usual production shape is to keep it for restart speed and backups but to take it on a replica, so the fork lands where nobody is being served.
 
 ### Redis Sorted Sets
-**Short:** Redis type combining a skip list and hash map: O(log n) score and rank ops; leaderboards, priority queues, windows.
+**Short:** Redis type with an ordered index (B+ tree since 8.12) and a hash index: O(log n) rank, O(1) score; leaderboards, queues.
 **Kind:** api
 **Lang:** *
 **Roles:** data-stores/key-value-and-embedded @1, runtime-systems/collections-and-algorithms @2, caching/distributed-cache @2

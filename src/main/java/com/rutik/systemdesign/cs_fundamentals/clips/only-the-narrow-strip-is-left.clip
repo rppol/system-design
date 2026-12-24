@@ -1,0 +1,175 @@
+# Closest pair of points: which pairs across the middle are worth a look?
+writer cs_fundamentals-04
+page cs_fundamentals/greedy_and_divide_and_conquer/greedy_and_divide_and_conquer.md
+stage 36 35.6 10
+example 11 3 4 5 5.1 6.5 4.9 the points of this drawing and the distances between them
+math 11 * 10 / 2 = 55
+math 5 * 6 = 30
+math 4 + 4 = 8
+math 8 - 1 = 7
+G plot 18.5,14.6 hidden w=340 h=255 x=0..20 y=0..15 "" ""
+Z cells G:10,7.5 purple hidden "_" side=134 tall=255
+WL cells G:8,3 gold hidden "_" side=66 tall=68
+WR cells G:12,3 gold hidden "_" side=66 tall=68
+V cells G:10,13 gold hidden "_" side=134 tall=51
+el cells G:10,7.5 purple hidden "_" side=2 tall=255
+er cells G:10,7.5 purple hidden "_" side=2 tall=255
+M curve G grey hidden "10,0 10,15"
+p5 curve G blue hidden "2,3 5,7"
+p4 curve G teal hidden "17,4 17,8"
+k1 curve G red hidden "12.5,1 7.5,2"
+k2 curve G red hidden "7.5,2 13,5.5"
+k3 curve G red hidden "13,5.5 9.7,9.1"
+k4 curve G green hidden "9.7,9.1 11.5,11.5"
+A dot G:2,12 grey
+B dot G:2,3 grey
+C dot G:5,7 grey
+D dot G:7.5,2 grey
+E dot G:9.7,9.1 grey
+P dot G:11.5,11.5 grey
+Q dot G:17,4 grey
+R dot G:17,8 grey
+S dot G:13,5.5 grey
+T dot G:18,13 grey
+U dot G:12.5,1 grey
+f1 dot G:5.46,1.06 grey hidden
+f2 dot G:9.34,1.06 grey hidden
+f3 dot G:5.46,4.94 grey hidden
+f4 dot G:9.34,4.94 grey hidden
+f5 dot G:10.66,1.06 grey hidden
+f6 dot G:14.54,1.06 grey hidden
+f7 dot G:10.66,4.94 grey hidden
+f8 dot G:14.54,4.94 grey hidden
+n5 text G:2.7,5.5 hidden "5"
+n4 text G:17.7,6 hidden "4"
+n3 text G:11.6,9.9 hidden "3"
+w1 text G:8,14.4 hidden "4"
+w2 text G:12,14.4 hidden "4"
+l1 text 1.5,29 left "11 points make 55 pairs"
+l2 text 1.5,31 left ""
+l3 text 1.5,33 left ""
+l4 text 1.5,35 left ""
+
+> Which two points are the closest? Do not try all 55 pairs: cut the field in two.
+quote Brute force: O(n²). D&C: split points by x-coordinate
+trace M
+then paint A+B+C+D+E blue
+paint P+Q+R+S+T+U teal
+set l4 "blue: left half, teal: right half"
+expect 5 A+B+C+D+E+P+Q+R+S+T+U blue
+
+> Each half is solved alone. The closest pair is 5 on the left, 4 on the right.
+quote find min dist in each half
+trace p5
+then show n5
+then trace p4
+then show n4
+then set l1 "shortest so far: 4"
+set l2 "still open: 30 pairs across the line"
+
+> To beat 4 across the line, both points must be less than 4 away from the line.
+quote check the strip around the dividing line
+quote within the strip of width 2d (where d = min of two halves)
+show el+er
+then move el G:6.1,7.5
+move er G:13.9,7.5
+then show Z
+hide el+er
+show w1+w2
+then dim A+B+C+Q+R+T
+dim p5+p4+n5+n4
+expect 5 A+B+C+D+E+P+Q+R+S+T+U
+
+> Go through this strip from the bottom up. Each point looks only 4 up.
+quote strip.sort(key=lambda p: p[1])           # sort by y
+quote each point has at most 7 other points within distance d
+paint U orange
+set l4 "gold: where the orange point looks"
+then show WL+WR
+then trace k1
+then set l2 "pairs compared across the line: 1 of 30"
+set l3 "5.1 apart: too far"
+expect 1 U orange
+
+> Imagine the fullest box: points on one side are 4 or more apart, so 4 fit.
+quote points in a d×2d rectangle, each pair ≥ d apart, fit at most 8 points
+hide k1+Z+w1+w2
+dim U+D+S+E+P
+paint U teal
+set l3 ""
+set l4 "each gold square is 4 wide and 4 high, grey: imagined"
+move WL G:7.4,3
+move WR G:12.6,3
+then show f1
+then show f2
+then show f3
+then show f4
+then show f5
+then show f6
+then show f7
+then show f8
+then set l3 "imagined: 8 points, so 7 others at most"
+expect 8 f1+f2+f3+f4+f5+f6+f7+f8
+
+> The next two points look up. What is higher than 4 is too far in any case.
+quote strip[j][1] - strip[i][1] < d
+hide f1+f2+f3+f4+f5+f6+f7+f8
+set l3 ""
+show Z+w1+w2
+then show D+U+S+E+P
+move WL G:8,4
+move WR G:12,4
+set l4 "gold: where the orange point looks"
+then paint D orange
+then trace k2
+then set l2 "pairs compared across the line: 2 of 30"
+set l3 "6.5 apart: too far"
+then
+then hide k2
+paint D blue
+move WL G:8,7.5
+move WR G:12,7.5
+set l3 ""
+then paint S orange
+then trace k3
+then set l2 "pairs compared across the line: 3 of 30"
+set l3 "4.9 apart: too far"
+expect 1 S orange
+
+> The next point finds one 3 away. That beats 4, so the pair across the line wins.
+quote d = min(d, dist(strip[i], strip[j]))
+hide k3
+paint S teal
+move WL G:8,11.1
+move WR G:12,11.1
+set l3 ""
+then paint E orange
+then trace k4
+then show n3
+paint E+P green
+set l1 "shortest so far: 3"
+set l4 "green: the closest pair so far"
+set l2 "pairs compared across the line: 4 of 30"
+set l3 "3 apart: closer than 4"
+expect 2 E+P green
+
+> The top point has nobody above it. 4 looks were enough for 30 pairs.
+quote This makes the strip scan O(n) rather than O(n²).
+hide WL+WR+w1+w2
+set l3 ""
+paint P orange
+set l4 "gold: where the orange point looks"
+then show V
+set l3 "3 is the best now, so it looks only 3 up"
+then
+then
+then hide V
+paint P green
+show w1+w2
+show A+B+C+Q+R+T
+show p5+p4+n5+n4
+set l1 "the closest pair: 3 apart, across the line"
+set l2 "compared across the line: 4 of 30 pairs"
+set l3 "a point never has more than 7 others to look at"
+set l4 "green: the closest pair, purple: the strip"
+expect 2 E+P green

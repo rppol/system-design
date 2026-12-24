@@ -1,0 +1,168 @@
+# Coin change: which coins make 11 with the fewest pieces?
+writer cs_fundamentals-11
+page cs_fundamentals/case_studies/dynamic_programming_patterns.md
+stage 36 31.4 10
+example 0..11 the amounts, and the fewest coins for each, worked out with the page's code
+math 9 + 1 + 1 = 11
+AM cells 18.5,7 grey "0 1 2 3 4 5 6 7 8 9 10 11" side=25 tall=20
+N cells 18.5,10 blue "0 _ _ _ _ _ _ _ _ _ _ _" side=25 tall=26
+am text 1.5,1.8 left "grey: the amount, blue: fewest coins for it"
+c1 cells 5.45,4.4 gold hidden "1" side=22 tall=20
+c5 cells 5.45,4.4 gold hidden "5" side=22 tall=20
+c6 cells 5.45,4.4 gold hidden "6" side=22 tall=20
+c9 cells 5.45,4.4 gold hidden "9" side=22 tall=20
+p1 cells 2.55,12.9 grey hidden "0+1" side=27 tall=20
+p5 cells 2.55,12.9 grey hidden "0+1" side=27 tall=20
+p6 cells 2.55,12.9 grey hidden "0+1" side=27 tall=20
+p9 cells 2.55,12.9 grey hidden "0+1" side=27 tall=20
+r text 1.5,15.8 left ""
+W dot 34.45,12.4 green hidden
+a5 cells 28.65,20.4 green hidden "5" side=141 tall=22
+a6 cells 12.7,20.4 green hidden "6" side=170 tall=22
+at text 1.5,18.2 left ""
+b9 cells 17.05,26 red hidden "9" side=257 tall=22
+b1 cells 31.55,26 red hidden "1" side=25 tall=22
+b2 cells 34.45,26 red hidden "1" side=25 tall=22
+bt text 1.5,23.8 left ""
+
+> There are coins of 1, 5, 6 and 9. What is the fewest for 11? Amount 0 needs 0.
+quote zero coins needed to make zero
+quote coin_change([1, 5, 6, 9], 11) = 2
+then set r "coins: 1, 5, 6, 9"
+expect 1 N "0"
+
+> Amount 1 steps back by coin 1, to 0: that is 0 + 1. Amounts 2, 3, 4 do the same.
+quote dp[a] = min(dp[a], dp[a - c] + 1)
+set r ""
+then show c1
+then move c1 2.55,4.4
+then set N[1] "1"
+then hide c1
+move c1 8.35,4.4
+then show c1
+then move c1 5.45,4.4
+then set N[2] "2"
+then hide c1
+move c1 11.25,4.4
+then show c1
+then move c1 8.35,4.4
+then set N[3] "3"
+then hide c1
+move c1 14.15,4.4
+then show c1
+then move c1 11.25,4.4
+then set N[4] "4"
+expect 1 N "4"
+
+> Amount 5 has two ways: coin 1 from 4 gives 5, coin 5 from 0 gives 1. Keep 1.
+quote for each coin `c` in `coins`
+hide c1
+move c1 17.05,4.4
+move c5 17.05,4.4
+move p1 14.15,12.9
+set p1[0] "4+1"
+then show c1
+then move c1 14.15,4.4
+then show p1
+then show c5
+then move c5 2.55,4.4
+then show p5
+then paint p5[0] green
+then set N[5] "1"
+set r "green: the smallest"
+expect 1 p5 green
+
+> The next amounts do the same. Here only the best step back is drawn.
+quote each cell depends only on earlier cells
+hide c1+c5+p1+p5
+set r ""
+move c6 19.95,4.4
+then show c6
+then move c6 2.55,4.4
+then set N[6] "1"
+hide c6
+move c1 22.85,4.4
+then show c1
+then move c1 19.95,4.4
+then set N[7] "2"
+then hide c1
+move c1 25.75,4.4
+then show c1
+then move c1 22.85,4.4
+then set N[8] "3"
+hide c1
+move c9 28.65,4.4
+then show c9
+then move c9 2.55,4.4
+then set N[9] "1"
+hide c9
+move c5 31.55,4.4
+then show c5
+then move c5 17.05,4.4
+then set N[10] "2"
+expect 2 N "3"
+
+> Amount 11 steps back by each coin: to 10, 6, 5 and 2. They need 2, 1, 1 and 2.
+quote For each amount `a` from 1 to `amount`
+hide c5
+move c1 34.45,4.4
+move c5 34.45,4.4
+move c6 34.45,4.4
+move c9 34.45,4.4
+then
+then show c1
+then move c1 31.55,4.4
+then show c5
+then move c5 19.95,4.4
+then show c6
+then move c6 17.05,4.4
+then show c9
+then move c9 8.35,4.4
+expect 4 c1+c5+c6+c9 gold
+
+> Add the coin itself: 3, 2, 2 and 3. The smallest is 2, so 11 needs two coins.
+quote coin_change([1, 5, 6, 9], 11) = 2  (coins 5+6)
+paint p5[0] grey
+move p1 31.55,12.9
+set p1[0] "2+1"
+move p5 19.95,12.9
+set p5[0] "1+1"
+move p6 17.05,12.9
+set p6[0] "1+1"
+move p9 8.35,12.9
+set p9[0] "2+1"
+then show p1+p5+p6+p9
+then
+then
+then set p1[0] "3"
+set p5[0] "2"
+set p6[0] "2"
+set p9[0] "3"
+then paint p5[0] green
+paint p6[0] green
+set r "green: the smallest"
+then set N[11] "2"
+paint N[11] green
+expect 2 p5+p6 green "2"
+
+> Go back from 11: coin 5 leads to 6, and coin 6 leads from 6 to 0. So 5 + 6.
+quote coin_change([1, 5, 6, 9], 11) = 2  (coins 5+6)
+hide p1+p5+p6+p9+c1+c5+c6+c9
+set r ""
+then show W
+then move W 19.95,12.4
+then show a5
+then move W 2.55,12.4
+then show a6
+then set at "from the table: 2 coins"
+expect 2 a5+a6 green
+
+> Always the largest coin first? It takes 9, then only 1 and 1 fit: three coins.
+quote coin_change([1, 5, 6, 9], 11) = 2
+hide W
+then show b9
+then show b1
+then show b2
+then set bt "largest coin first: 3 coins"
+expect 3 b9+b1+b2 red
+expect 2 a5+a6 green

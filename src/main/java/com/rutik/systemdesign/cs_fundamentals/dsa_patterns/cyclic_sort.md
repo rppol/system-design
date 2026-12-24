@@ -57,6 +57,8 @@ flowchart LR
 
 *A swap only ever fires when it seats a value in its true home for good — a match (home reached, or a duplicate caught) always advances `i`, while a mismatch retries the same `i` (dotted edge). Because every swap permanently places one more element, the total number of swaps across the whole run is bounded by `n` — the traces below make this concrete with actual numbers.*
 
+<!-- clip each-swap-sends-one-home -->
+
 ```
 Placing each number at its "home" index (value v -> index v-1)
 
@@ -226,7 +228,7 @@ That framing matters because the swap budget is a property of the *array*, not o
 | `O(n)` | Work proportional to `n` — what the nested loops actually cost |
 | `O(n^2)` | What the nesting *looks* like it costs, and does not |
 | `O(1)` | Constant extra memory — the swaps happen in the input array itself |
-| `home` | Where a value belongs. For values `1..n` that is `nums[v] -> index v-1` |
+| `home` | Where a value belongs. For values `1..n` that is `value v -> index v-1` |
 
 **Walk one example.** `nums = [3, 1, 5, 4, 2]`, a permutation of `1..5`, so `n = 5`. All the swapping happens at `i = 0`, and then the rest of the array is already correct:
 
@@ -319,7 +321,7 @@ def cyclic_sort_fixed(nums: list[int]) -> None:
             i += 1
 ```
 
-**Trigger**: `nums = [1, 1]` (value 1 appears twice, in a size-2 array meant for values 1..2). With the broken version: `i=0`, `nums[0]=1`, `correct_index=0`, `nums[0] != 0+1`? `1 != 1` is `False` — so nothing goes wrong at `i=0`, but the loop still hangs one step later at `i=1`. Take the fuller example `nums = [3, 1, 1]` (n=3, value 3 present, 1 duplicated, 2 missing): `i=0`, `nums[0]=3`, `correct_index=2`. `nums[0] != 0+1` → `3 != 1` → True → swap `nums[0]` and `nums[2]`: both equal `1`... after swap `nums = [1, 1, 3]`. `i=0`: `nums[0]=1`, `correct_index=0`, `nums[0] != 0+1` → `1 != 1` → False → `i++`. `i=1`: `nums[1]=1`, `correct_index=0`. `nums[1] != 1+1` → `1 != 2` → True → swap `nums[1]` and `nums[0]`: both are `1` — **no change**, but the loop doesn't advance `i`, and the condition `nums[1] != 2` remains `True` forever — **infinite loop**. The fixed version checks `nums[i] != nums[correct_index]` (i.e., `1 != 1` is `False`) and correctly moves on with `i += 1`.
+**Trigger**: `nums = [1, 1]` (value 1 appears twice, in a size-2 array meant for values 1..2). With the broken version: `i=0`, `nums[0]=1`, `correct_index=0`, `nums[0] != 0+1`? `1 != 1` is `False` — so nothing goes wrong at `i=0`, but the loop still hangs one step later at `i=1`. Take the fuller example `nums = [3, 1, 1]` (n=3, value 3 present, 1 duplicated, 2 missing): `i=0`, `nums[0]=3`, `correct_index=2`. `nums[0] != 0+1` → `3 != 1` → True → swap `nums[0]` (3) and `nums[2]` (1), which gives `nums = [1, 1, 3]`. `i=0`: `nums[0]=1`, `correct_index=0`, `nums[0] != 0+1` → `1 != 1` → False → `i++`. `i=1`: `nums[1]=1`, `correct_index=0`. `nums[1] != 1+1` → `1 != 2` → True → swap `nums[1]` and `nums[0]`: both are `1` — **no change**, but the loop doesn't advance `i`, and the condition `nums[1] != 2` remains `True` forever — **infinite loop**. The fixed version checks `nums[i] != nums[correct_index]` (i.e., `1 != 1` is `False`) and correctly moves on with `i += 1`.
 
 ---
 

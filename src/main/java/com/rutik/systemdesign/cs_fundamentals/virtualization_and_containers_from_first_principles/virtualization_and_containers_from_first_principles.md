@@ -188,6 +188,8 @@ flowchart LR
 ```
 *Each row is one guest level: four host references to locate the guest table page, then one read of the guest entry. The final row translates the data address itself. Bhargava et al. (ASPLOS 2008) studied caching this walk; huge host pages and the TLB are why VMs do not run 6x slower on TLB misses in practice.*
 
+<!-- clip five-walks-for-one-address -->
+
 ### How a container is assembled
 
 ```mermaid
@@ -331,6 +333,8 @@ print("binary translation: guest thinks IF =", t.virtual_if, "| traps", t.traps)
 # binary translation: guest thinks IF = True | traps 2
 ```
 
+<!-- clip the-instruction-that-slips-past -->
+
 Pure trap-and-emulate leaves the guest's virtual interrupt flag stuck at "disabled" because the `popf` never trapped: the guest would never receive another timer interrupt. Binary translation fixes it by making the sensitive instruction trap explicitly. VT-x fixes it in hardware: the guest kernel runs in non-root ring 0, where `popf` behaves normally against a VMCS-controlled virtual state.
 
 ### VT-x in one paragraph
@@ -420,14 +424,14 @@ The kernel documentation defines the semantics used here: `cpu.max` is `$MAX $PE
 
 Linux splits root's power into about 40 **capabilities**. Docker keeps a short default list (for example `CHOWN`, `DAC_OVERRIDE`, `NET_BIND_SERVICE`, `SETUID`, `KILL`) and drops the rest, notably `CAP_SYS_ADMIN`, which the `capabilities(7)` man page itself calls "overloaded" because so many unrelated operations (mounting, namespaces, many ioctls) check it; Linux 5.8 and 5.9 split `CAP_BPF` and `CAP_CHECKPOINT_RESTORE` out of it for that reason.
 
-**seccomp-BPF** attaches a classic-BPF program to a process; every system call runs the program on the call number and arguments, which returns allow, an errno, a kill, or a notification to a supervisor. Filters are inherited across `fork` and `execve` and can only be made stricter. Docker's default profile is an allowlist that, per Docker's documentation, disables around 44 system calls out of 300+, including `kexec_load`, `bpf`, `mount`, `ptrace` on older kernels, `keyctl` and the clock-setting calls. An OCI runtime receives the profile as JSON:
+**seccomp-BPF** attaches a classic-BPF program to a process; every system call runs the program on the call number and arguments, which returns allow, an errno, a kill, or a notification to a supervisor. Filters are inherited across `fork` and `execve` and can only be made stricter. Docker's default profile is an allowlist that, per Docker's documentation, disables around 44 system calls out of 300+, including `kexec_load`, `bpf`, `mount`, `ptrace` on older kernels, `keyctl` and the clock-setting calls. An OCI runtime receives the profile as JSON. The filter is active before the entrypoint starts, so the list must allow `execve`; this fragment is not a complete list for a real program:
 
 ```json
 {
   "defaultAction": "SCMP_ACT_ERRNO",
   "architectures": ["SCMP_ARCH_X86_64"],
   "syscalls": [
-    { "names": ["read", "write", "openat", "close", "fstat", "mmap", "brk",
+    { "names": ["execve", "read", "write", "openat", "close", "fstat", "mmap", "brk",
                 "rt_sigreturn", "exit_group", "futex", "epoll_wait"],
       "action": "SCMP_ACT_ALLOW" }
   ]
@@ -770,7 +774,7 @@ The design decisions, each traced to a mechanism from this module:
 | Guest-side cgroup and `pids.max` inside the VM | cgroups v2 in the guest | A fork bomb wedging the guest before the timeout |
 | Bare-metal hosts | No nested virtualization | Exit amplification |
 
-**Capacity arithmetic.** Peak load is 2,000 executions per minute, about 33 per second. With an average run of 1.5 s plus 0.25 s of start and teardown, each execution occupies a slot for about 1.75 s, so about `33 x 1.75 = 58` concurrent microVMs are needed at peak, before headroom. Firecracker's documented creation rate (up to 150 microVMs per second per host) is far above 33 per second, so start rate is not the bottleneck; memory is. At 256 MiB of guest memory plus under 5 MiB of VMM overhead each, 58 VMs need about 15 GiB; with 3x headroom for bursts, about 45 GiB across the pool, which two modest bare-metal hosts cover with room for failure. Booting from a pre-warmed snapshot with the language runtime already loaded keeps start latency well inside the 3 s p95 budget.
+**Capacity arithmetic.** Peak load is 2,000 executions per minute, about 33 per second. With an average run of 1.5 s plus 0.25 s of start and teardown, each execution occupies a slot for about 1.75 s, so about `33 x 1.75 = 58` concurrent microVMs are needed at peak, before headroom. Firecracker's documented creation rate (up to 150 microVMs per second per host) is far above 33 per second, so start rate is not the bottleneck; CPU is. Compiling and running code keeps the 1 vCPU of each VM busy, so 58 VMs need up to 58 cores, and 174 cores with 3x headroom for bursts. Memory is small beside that: at 256 MiB of guest memory plus under 5 MiB of VMM overhead each, 58 VMs need about 15 GiB, or 45 GiB with the same headroom. Two bare-metal hosts with 96 cores each cover both, and one of them alone still carries the peak without headroom. Booting from a pre-warmed snapshot with the language runtime already loaded keeps start latency well inside the 3 s p95 budget.
 
 **Why not the cheaper options?**
 - *Hardened containers* (no capabilities, strict seccomp, user namespace, no network) would remove problems 1-4 but leave the shared kernel reachable through every allowed system call, from hostile code, at 2,000 attempts per minute.

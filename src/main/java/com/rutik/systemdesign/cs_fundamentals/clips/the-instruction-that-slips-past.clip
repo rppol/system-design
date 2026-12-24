@@ -1,0 +1,130 @@
+# Old x86 and VMs: what goes wrong when the CPU ignores an instruction?
+writer cs_fundamentals-15
+page cs_fundamentals/virtualization_and_containers_from_first_principles/virtualization_and_containers_from_first_principles.md
+stage 36 30.4 10
+example 0 1 2 3 the ticks that reach the guest in this example, the four instructions are the program of section 6
+G cells 5.2,8.6 blue "cli|add|popf|add" side=56 tall=26 "guest system"
+C cells 18,6 grey "_" side=68 tall=42 "CPU"
+H cells 31,6 grey "_" side=68 tall=42 "hypervisor"
+n text 18,10 ""
+m text 31,10 ""
+V cells 18,18.2 green below "on" side=52 tall=32 "the guest's switch"
+K clock 32.4,19.8 grey h=34
+tk text 32.4,21 "timer"
+T cells 5.2,18.2 grey below "0" side=44 tall=32 "ticks it got"
+k1 dot 29,18.2 gold hidden ""
+k2 dot 29,18.2 gold hidden ""
+k3 dot 29,18.2 gold hidden ""
+k4 dot 29,18.2 gold hidden ""
+p1 cells G[0] blue hidden "cli" side=48 tall=22
+p2 cells G[1] blue hidden "add" side=48 tall=22
+p3 cells G[2] blue hidden "popf" side=48 tall=22
+p4 cells G[3] blue hidden "add" side=48 tall=22
+p5 cells G[2] purple hidden "call" side=48 tall=22
+w cells H red hidden "off" side=40 tall=22
+o cells H green hidden "on" side=40 tall=22
+l1 text 1.1,24.8 left "gold: a timer tick, cli: ticks off, popf: ticks on"
+l2 text 1.1,26.8 left ""
+l3 text 1.1,28.8 left ""
+
+> A guest must not stop the real timer. So it gets a switch from the hypervisor.
+quote let every sensitive instruction trap, and emulate it against the virtual machine's state
+show k1
+then move k1 V
+then move k1 T
+then set T[0] "1"
+hide k1
+expect 1 V green "on"
+
+> cli turns ticks off. The CPU stops it and calls the hypervisor: switch off.
+quote `cli`/`sti` are privileged and trap
+show p1
+then move p1 C
+then paint p1[0] orange
+set n "not allowed"
+then
+then move p1 H
+then set m "ticks off"
+hide p1
+show w
+then move w V
+then set V[0] "off"
+paint V[0] red
+hide w
+dim G[0]
+expect 1 V red "off"
+
+> add is harmless, so the CPU just runs it. A tick comes and has to wait.
+quote a dominant fraction of instructions executes directly on the hardware
+set n ""
+show p2
+then move p2 C
+then paint p2[0] green
+set n "runs it"
+then hide p2
+dim G[1]
+show k2
+then move k2 21.9,18.2
+expect 1 V red "off"
+
+> popf wants the ticks on again. The CPU ignores that and calls nobody.
+quote in user mode it silently ignores the interrupt flag
+set n ""
+set m ""
+show p3
+then move p3 C
+then paint p3[0] grey
+set n "ignores it"
+then
+then hide p3
+dim G[2]
+set m "hears nothing"
+expect 1 V red "off"
+
+> So the switch stays off. The guest runs on, but no tick ever gets to it.
+quote the guest would never receive another timer interrupt
+set n ""
+show p4
+show k3
+then move p4 C
+move k3 23.8,18.2
+then paint p4[0] green
+set n "runs it"
+show k4
+then hide p4
+dim G[3]
+move k4 25.7,18.2
+set l2 "popf ignored: the switch stays off"
+expect 1 V red "off"
+
+> Go back. Now the hypervisor has put a call in the place of popf: switch on.
+quote Binary translation fixes it by making the sensitive instruction trap explicitly.
+quote Rewrite every popf into an explicit call into the VMM
+hide k3+k4
+set n ""
+set m ""
+show G[2]+G[3]
+set G[2] "call"
+paint G[2] purple
+then show p5
+then move p5 C
+then move p5 H
+then set m "ticks on"
+hide p5
+show o
+then move o V
+then set V[0] "on"
+paint V[0] green
+hide o
+dim G[2]
+then move k2 T
+then set T[0] "2"
+hide k2
+move k3 29,18.2
+then show k3
+then move k3 V
+then move k3 T
+then set T[0] "3"
+hide k3
+set l3 "popf rewritten as a call: the switch is on, ticks arrive"
+expect 1 V green "on"

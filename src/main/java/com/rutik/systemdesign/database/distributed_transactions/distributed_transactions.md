@@ -24,6 +24,8 @@ Imagine a hotel booking: reserve a flight (airline system), a hotel (hotel syste
 
 **The two generals problem**: It is impossible to achieve guaranteed agreement between two parties over an unreliable network. Every distributed commit protocol has a window where a crash can leave the system uncertain.
 
+<!-- clip last-letter-may-be-lost -->
+
 **Idempotency is the foundation**: Retry-safe operations are the prerequisite for any distributed transaction pattern. If an operation can be safely repeated without side effects, the system can recover from partial failures by retrying.
 
 **Design for compensation over prevention**: Instead of preventing failure (impossible at scale), design each operation to have a compensating transaction that semantically reverses it.

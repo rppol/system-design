@@ -1,0 +1,116 @@
+# 5 1 2 3 4: how do you keep only the three largest?
+writer cs_fundamentals-14
+page cs_fundamentals/dsa_patterns/top_k_elements.md
+stage 36 29.2 10
+example 2 a sixth number that is not on the page
+tn text 1.2,2.6 left "numbers"
+N cells 22,2.6 grey "_ _ _ _ _" side=40 tall=26
+T cells 18,8 grey "_" side=44 tall=30
+L cells 10,14.4 grey "_" side=44 tall=30
+R cells 26,14.4 grey "_" side=44 tall=30
+link T L plain
+link T R plain
+tt text 1.2,8 left "the box"
+to text 1.2,19.2 left "out"
+q text 28.6,8 left ""
+a5 cells N[0] blue "5" side=34 tall=20
+a1 cells N[1] blue "1" side=34 tall=20
+a2 cells N[2] blue "2" side=34 tall=20
+a3 cells N[3] blue "3" side=34 tall=20
+a4 cells N[4] blue "4" side=34 tall=20
+b5 cells N[0] blue hidden "5" side=34 tall=20
+b1 cells N[1] blue hidden "1" side=34 tall=20
+b2 cells N[2] blue hidden "2" side=34 tall=20
+b3 cells N[3] blue hidden "3" side=34 tall=20
+b4 cells N[4] blue hidden "4" side=34 tall=20
+c2 cells N[4] blue hidden "2" side=34 tall=20
+l1 text 1.2,23 left ""
+l2 text 1.2,25.2 left ""
+l3 text 1.2,27.4 left ""
+
+> The numbers come one by one. A box has 3 places. The 3 largest must stay.
+quote Maintaining the 3 LARGEST elements of [5, 1, 2, 3, 4] with a min-heap of size 3
+expect 5 a5+a1+a2+a3+a4 blue
+
+> First try: the largest sits on top. 5, 1 and 2 fill the box.
+quote BROKEN -- tries to track the 3 largest elements with a max-heap
+move a5 T
+then paint a5[0] gold
+set l1 "gold: the one on top"
+move a1 L
+then move a2 R
+set tt "largest on top"
+expect 1 a5+a1+a2 gold
+
+> The 3 comes: too many. The top one goes, and that is the 5, the best one.
+quote smallest of [-5,-1,-2,-3] is -5 (represents 5!)
+move a3 25.4,8
+then set q "too many"
+then move a5 13,19.2
+then paint a5[0] grey
+move a3 T
+set q ""
+then paint a3[0] gold
+expect 1 a3 gold
+
+> The 4 comes. Now it is the largest, so it goes at once. 1, 2 and 3 stay: wrong.
+quote every time the heap overflows, this code evicts the biggest element seen so far
+quote ending up with `{1, 2, 3}` (the bottom-3) instead of `{3, 4, 5}` (the top-3)
+move a4 25.4,8
+then set q "4 is largest"
+then move a4 18,19.2
+then paint a4[0] grey
+set q ""
+set l2 "largest on top: 1, 2 and 3 stay"
+expect 2 a5+a4 grey
+
+> Start again, with the smallest on top: the 1. It is the weakest in the box.
+quote its root is the **weakest member of that guess**
+quote push 2 -> heap = {1, 2, 5}
+hide a5+a1+a2+a3+a4
+set l1 ""
+set tt "the box"
+then show b5+b1+b2+b3+b4
+then move b5 L
+then move b1 T
+then move b2 R
+paint b1[0] gold
+set tt "smallest on top"
+set l1 "gold: the one on top"
+expect 1 b5+b1+b2 gold
+
+> The 3 is larger than the 1. So the 1 goes, the 2 moves up, and the 3 comes in.
+quote push 3 -> heap = {1, 2, 5, 3} -> evict root 1 -> {2, 3, 5}
+move b3 25.4,8
+then set q "3 > 1"
+then move b1 13,19.2
+then paint b1[0] grey
+move b2 T
+then paint b2[0] gold
+move b3 R
+set q ""
+expect 1 b2 gold
+
+> The 4 is larger than the 2. The 2 goes, the 3 moves up. 3, 4 and 5 stay.
+quote push 4 -> heap = {2, 3, 4, 5} -> evict root 2 -> {3, 4, 5}
+move b4 25.4,8
+then set q "4 > 2"
+then move b2 18,19.2
+then paint b2[0] grey
+move b3 T
+then paint b3[0] gold
+move b4 R
+set q ""
+expect 3 b5+b3+b4
+
+> If a 2 comes next, one look at the top is enough: it is smaller than 3, so out.
+quote If the new element is **smaller** than the root, it can't be in the top-k
+quote root (3) = the SMALLEST of the top-3 = the "k-th largest overall"
+show c2
+then move c2 25.4,8
+then set q "2 < 3"
+then move c2 23,19.2
+then paint c2[0] grey
+set q ""
+set l3 "smallest on top: 3, 4 and 5 stay"
+expect 3 b1+b2+c2 grey

@@ -133,6 +133,8 @@ def naive_search(text: str, pattern: str) -> list[int]:
 
 **Key insight:** A trie is an explicit representation of all shared prefixes. After inserting all words, the node reached by following the characters of a prefix P is the root of a subtree containing *only* words that start with P. Suggestions are retrieved by DFS within that subtree — no other words are ever touched.
 
+<!-- clip words-share-their-start -->
+
 **Why this works:**
 - Insert: walk down the trie one character at a time, creating nodes as needed. O(L) per word.
 - Query: follow the prefix characters to a node (O(P)), then DFS from that node to collect suggestions (O(S) where S = total characters in all suggestions).
@@ -144,7 +146,9 @@ def naive_search(text: str, pattern: str) -> list[int]:
 
 **Key insight:** When a mismatch occurs at position j in the pattern, the text characters `text[i - j .. i - 1]` matched `pattern[0 .. j - 1]`. The failure function `lps[j - 1]` tells us the length of the longest proper prefix of `pattern[0..j-1]` that is also a suffix. We can reuse that match — skip sliding the pattern all the way back to 0 and instead set j = lps[j - 1], continuing from the same text position i.
 
-This ensures every text character is examined at most once. The total number of character comparisons is bounded by 2 * (n + m) in the worst case.
+The text position i never goes back. After a mismatch the same character can be compared again, but the total number of character comparisons is bounded by 2 * (n + m) in the worst case.
+
+<!-- clip slide-the-word-not-the-text -->
 
 **Failure function (LPS array) construction:**
 For pattern P of length m, `lps[i]` = length of the longest proper prefix of `P[0..i]` that is also a suffix of `P[0..i]`.

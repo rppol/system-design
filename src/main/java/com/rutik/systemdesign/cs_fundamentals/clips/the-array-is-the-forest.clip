@@ -1,0 +1,151 @@
+# Union-find: how can one row of numbers hold all the groups?
+writer cs_fundamentals-15
+page cs_fundamentals/dsa_patterns/union_find.md
+stage 36 33.6 10
+example 0 1 2 3 4 5 6 the seven elements of the page, traced with the code of the page
+n0 cells 18.5,3 gold "0" side=34 tall=26
+n1 cells 4.5,9 gold "1" side=34 tall=26
+n2 cells 10.5,9 gold "2" side=34 tall=26
+n3 cells 10.5,15.4 gold "3" side=34 tall=26
+n4 cells 27.5,9 gold "4" side=34 tall=26
+n5 cells 27.5,15.4 gold "5" side=34 tall=26
+n6 cells 33.5,9 gold "6" side=34 tall=26
+P cells 20.5,20.6 gold "0 1 2 3 4 5 6" side=36 tall=30
+I cells 20.5,23.6 grey "0 1 2 3 4 5 6" side=36 tall=20
+tp text 1.1,20.6 left "parent"
+ti text 1.1,23.6 left "of item"
+c0 cells n0 gold hidden "0" side=26 tall=20
+c2 cells n2 gold hidden "2" side=26 tall=20
+c4 cells n4 gold hidden "4" side=26 tall=20
+l1 text 1.1,26.6 left "gold: a root, it is its own parent"
+l2 text 1.1,28.6 left ""
+l3 text 1.1,30.6 left ""
+
+> Seven items, each a group of its own. The row holds the parent of each item.
+quote every node its own root
+quote [0, 1, 2, 3, 4, 5, 6]
+show c2+c4
+then move c2 14.4,12
+move c4 24,12
+then move c4 24,17
+move c2 P[2]
+then move c4 P[4]
+hide c2
+then hide c4
+expect 7 n0+n1+n2+n3+n4+n5+n6 gold
+expect 7 P gold
+
+> Join 0 and 1: write 0 into cell 1. Join 2 and 3: write 2 into cell 3.
+quote ranks tie (0,0): 1 -> 0,
+quote ranks tie (0,0): 3 -> 2,
+move c0 n0
+move c2 n2
+then show c0
+then move c0 P[1]
+then set P[1] "0"
+hide c0
+paint P[1] blue
+paint n1[0] blue
+link n1 n0
+set l2 "blue: it points at another item"
+then show c2
+then move c2 P[3]
+then set P[3] "2"
+hide c2
+paint P[3] blue
+paint n3[0] blue
+link n3 n2
+expect 5 P gold
+
+> Join the groups of 0 and 2: only cell 2 changes. 3 comes along with 2.
+quote ranks tie (1,1): 2 -> 0,
+move c0 n0
+then show c0
+then move c0 P[2]
+then set P[2] "0"
+hide c0
+paint P[2] blue
+paint n2[0] blue
+link n2 n0
+move c4 n4
+expect 4 P gold
+
+> Join 4 and 5 the same way. Now there are 3 groups, with the roots 0, 4 and 6.
+quote ranks tie (0,0): 5 -> 4,
+show c4
+then move c4 24,12
+then move c4 24,17
+then move c4 P[5]
+then set P[5] "4"
+hide c4
+paint P[5] blue
+paint n5[0] blue
+link n5 n4
+expect 3 P gold
+
+> Join 3 and 5. First find their roots: 3 leads to 2 and to 0, 5 leads to 4.
+quote find(3): 3 -> 2 -> 0, COMPRESS
+quote find(5) = 4; rank[0]=2 >
+set l2 "blue: it points at another item, orange: read"
+paint P[3] orange
+send n3 n2 orange
+then paint P[2] orange
+send n2 n0 orange
+then paint P[5] orange
+send n5 n4 orange
+expect 3 P orange
+
+> The search gives 3 a short way to 0. Then the root 4 goes under the root 0.
+quote parent[3] = 0 directly
+quote rank[4]=1, so 4 -> 0
+paint P[2]+P[3]+P[5] blue
+set l2 "blue: it points at another item"
+move c0 n0
+then show c0
+then move c0 P[3]
+then set P[3] "0"
+hide c0
+unlink n3 n2
+then link n3 n0
+move c0 n0
+then show c0
+then move c0 P[4]
+then set P[4] "0"
+hide c0
+paint P[4] blue
+paint n4[0] blue
+link n4 n0
+expect 2 P gold
+
+> Join 6 and 5. 5 leads to 4 and to 0, so 5 gets a short way, and 6 joins 0.
+quote find(5): 5 -> 4 -> 0, COMPRESS
+quote parent[5] = 0 directly
+quote rank[0]=2 > rank[6]=0: 6 -> 0
+set l2 "blue: it points at another item, orange: read"
+paint P[5] orange
+send n5 n4 orange
+then paint P[4] orange
+send n4 n0 orange
+move c0 n0
+then paint P[4]+P[5] blue
+set l2 "blue: it points at another item"
+show c0
+then move c0 23,17.2
+then move c0 P[5]
+then set P[5] "0"
+hide c0
+unlink n5 n4
+then link n5 n0
+move c0 n0
+then show c0
+then move c0 30.5,3
+then move c0 30.5,17
+then move c0 P[6]
+then set P[6] "0"
+hide c0
+paint P[6] blue
+paint n6[0] blue
+link n6 n0
+set l3 "all cells hold 0: one group, its root is 0"
+expect 7 P "0"
+expect 6 P blue

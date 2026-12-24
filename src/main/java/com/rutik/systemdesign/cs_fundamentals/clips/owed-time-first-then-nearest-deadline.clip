@@ -1,0 +1,122 @@
+# EEVDF in Linux: two tests decide who gets the CPU next
+writer cs_fundamentals-05
+page cs_fundamentals/cpu_scheduling_algorithms/cpu_scheduling_algorithms.md
+stage 3.6 3.8 100
+example 2..24 three threads with equal weights: A has had 17.3 ms, B 8 ms, C 11 ms. A asks for 4 ms at a time, B for 8 ms, C for 2 ms
+V cells 1.659,1.74 gold hidden "_" side=3 tall=172
+vt text 1.659,0.74 hidden "average"
+pA cells 3.027,1.41 teal hidden "_" side=76 tall=16
+pB cells 1.64,2.05 purple hidden "_" side=152 tall=16
+pC cells 1.64,2.69 orange hidden "_" side=38 tall=16
+A value 0.74,1.12 blue "A"
+B value 0.74,1.76 blue "B"
+C value 0.74,2.4 blue "C"
+H cells 2.3,3.08 grey below "_ _ _ _ _ _ _" side=26 tall=22 "who had the CPU, 2 ms each"
+lg text 0.62,3.52 left "farther right: has had more CPU time"
+l2 text 0.62,3.7 left ""
+r1 text 0.62,3.88 left ""
+r2 text 0.62,4.12 left ""
+
+> Three threads with equal weights. A has had the most CPU time, B the least.
+quote CPU time received, divided by the thread's weight
+move A 2.647,1.12
+move B 0.88,1.76
+move C 1.45,2.4
+expect 3 A+B+C blue
+
+> First test: who is owed time? A has had more than the average, so it must wait.
+quote **Lag**: how much CPU a thread is owed relative to its fair share
+quote A thread is **eligible** only when its lag is ≥ 0
+show V+vt
+then paint A grey
+paint B green
+paint C green
+set l2 "green: is owed time, grey: must wait"
+expect 2 B+C green
+
+> Second test: each one asks for a piece of time. The end of it is the deadline.
+quote A thread's virtual deadline is its vruntime plus its slice divided by its weight.
+show pA+pB+pC
+then set r1 "end of a bar: the deadline"
+expect 3 pA+pB+pC
+
+> The nearest deadline of the two greens wins. C runs 2 ms, then it must wait.
+quote Among eligible threads, the one with the **earliest virtual deadline** runs.
+move C 1.83,2.4
+move V 1.786,1.74
+move vt 1.786,0.74
+then paint A grey
+paint B green
+paint C grey
+paint H[0] orange
+set H[0] "C"
+move pC 2.02,2.69
+expect 1 B+C green
+
+> Only B may run. After 2 ms the tests come again, and now C is owed time too.
+quote Since Linux 6.17 the pick runs again after the shortest slice in the queue
+move B 1.26,1.76
+move V 1.912,1.74
+move vt 1.912,0.74
+then paint A grey
+paint B green
+paint C green
+paint H[1] purple
+set H[1] "B"
+expect 2 B+C green
+
+> C's deadline is nearer than B's, so C runs, long before the piece of B is done.
+quote so a long request does not hold up a short one
+move C 2.21,2.4
+move V 2.039,1.74
+move vt 2.039,0.74
+then paint A grey
+paint B green
+paint C grey
+paint H[2] orange
+set H[2] "C"
+move pC 2.4,2.69
+expect 1 B+C green
+
+> B's deadline was nearer, so B ended its 8 ms. Now it asks for a new piece.
+quote Among eligible threads, the one with the **earliest virtual deadline** runs.
+move B 1.64,1.76
+move V 2.166,1.74
+move vt 2.166,0.74
+then paint A grey
+paint B green
+paint C grey
+paint H[3] purple
+set H[3] "B"
+then move B 2.02,1.76
+move V 2.292,1.74
+move vt 2.292,0.74
+then paint A grey
+paint B green
+paint C green
+paint H[4] purple
+set H[4] "B"
+then move B 2.4,1.76
+move V 2.419,1.74
+move vt 2.419,0.74
+then paint A grey
+paint B green
+paint C green
+paint H[5] purple
+set H[5] "B"
+move pB 3.16,2.05
+expect 2 B+C green
+
+> B's next deadline is far, so C runs. A waits until the average passes it.
+quote a thread that asks for a shorter slice gets its turn sooner
+move C 2.59,2.4
+move V 2.546,1.74
+move vt 2.546,0.74
+then paint A grey
+paint B green
+paint C grey
+paint H[6] orange
+set H[6] "C"
+move pC 2.78,2.69
+then set r2 "runs next: owed time, and the nearest deadline"
+expect 1 A+B+C green

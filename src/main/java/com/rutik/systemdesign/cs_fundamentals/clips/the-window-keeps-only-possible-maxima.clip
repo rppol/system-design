@@ -1,0 +1,198 @@
+# The largest number in a sliding frame, without looking at all of it again
+writer cs_fundamentals-13
+page cs_fundamentals/dsa_patterns/monotonic_stack.md
+stage 36 23.4 10
+example 5 3 2 1 a second row of the drawing, for a frame of 3 the largest are 5 and 3 (run in Python)
+F cells 8,7.4 gold hidden "_" side=120 tall=92
+N cells 18,4.9 grey "1 3 -1 -3 5 3 6 7" side=36 tall=28
+M cells 10,4.9 grey hidden "5 3 2 1" side=36 tall=28
+A cells 22,14.3 grey below "_ _ _ _ _ _" side=36 tall=26 "largest in the frame"
+B cells 14,14.3 grey below hidden "_ _" side=36 tall=26 "largest in the frame"
+tr text 1.2,1.3 left "above: the row, below: who can still be the largest"
+c0 cells 4,4.9 orange hidden "1" side=30 tall=22
+c1 cells 8,4.9 orange hidden "3" side=30 tall=22
+c2 cells 12,4.9 orange hidden "-1" side=30 tall=22
+c3 cells 16,4.9 orange hidden "-3" side=30 tall=22
+c4 cells 20,4.9 orange hidden "5" side=30 tall=22
+c5 cells 24,4.9 orange hidden "3" side=30 tall=22
+c6 cells 28,4.9 orange hidden "6" side=30 tall=22
+c7 cells 32,4.9 orange hidden "7" side=30 tall=22
+d0 cells 4,4.9 orange hidden "5" side=30 tall=22
+d1 cells 8,4.9 orange hidden "3" side=30 tall=22
+d2 cells 12,4.9 orange hidden "2" side=30 tall=22
+d3 cells 16,4.9 orange hidden "1" side=30 tall=22
+g cells 8,10.1 green hidden "3" side=26 tall=18
+q text 1.2,19.1 left ""
+l1 text 1.2,21.3 left "gold: the frame, 3 numbers wide"
+
+> A frame of 3 slides over this row. Which number in the frame is the largest?
+quote nums = [1,3,-1,-3,5,3,6,7], k=3
+quote i=0 (1): deque=[0]
+then show F
+then show c0
+then move c0 4,10.1
+set l1 "gold: the frame, orange: waits in line"
+expect 1 c0 orange
+
+> 3 comes. 1 is smaller, and it leaves the frame before 3. So 1 is out for good.
+quote i=1 (3): nums[1]=3 > nums[0]=1 -> pop 0. deque=[1]
+then show c1
+then move c1 8,10.1
+then set q "3 is bigger than 1: 1 goes out"
+then paint c0[0] red
+then hide c0
+set l1 "gold: the frame, orange: waits in line"
+expect 1 c1 orange "3"
+
+> -1 and then -3 are smaller. They line up behind 3, and 3 is the largest twice.
+quote deque=[1,2]. window=[0,1,2] complete.
+quote push (smaller than tail). deque=[1,2,3].
+set q ""
+then show c2
+then move c2 12,10.1
+then paint c1[0] green
+move g 8,10.1
+set g[0] "3"
+then show g
+then move g 12,14.3
+then set A[0] "3"
+paint A[0] green
+hide g
+set l1 "orange: waits in line, green: the largest now"
+then move F 12,7.4
+then show c3
+then move c3 16,10.1
+then paint c1[0] green
+move g 8,10.1
+set g[0] "3"
+then show g
+then move g 16,14.3
+then set A[1] "3"
+paint A[1] green
+hide g
+expect 2 c2+c3 orange
+expect 2 A green "3"
+
+> 5 comes. All three in line are smaller and leave the frame first: all go out.
+quote i=4 (5): pop 3,2,1 (all < 5). deque=[4]. result: nums[4]=5
+then move F 16,7.4
+paint c1[0] orange
+then show c4
+then move c4 20,10.1
+then set q "5 is bigger than -3, -1 and 3"
+set l1 "orange: waits in line, red: goes out"
+then paint c3[0] red
+then hide c3
+then paint c2[0] red
+then hide c2
+then paint c1[0] red
+then hide c1
+then paint c4[0] green
+move g 20,10.1
+set g[0] "5"
+then show g
+then move g 20,14.3
+then set A[2] "5"
+paint A[2] green
+hide g
+set l1 "green: the largest now"
+expect 1 c4 green "5"
+expect 3 A green
+
+> 3 lines up behind 5. Then 6 throws out 3 and 5, and 7 throws out 6.
+quote i=5 (3): push. deque=[4,5]. result: nums[4]=5
+quote i=6 (6): pop 5,4 (both <6). deque=[6]. result: nums[6]=6
+quote i=7 (7): pop 6. deque=[7]. result: nums[7]=7
+set q ""
+then move F 20,7.4
+then show c5
+set l1 "orange: waits, green: the largest now, red: goes out"
+then move c5 24,10.1
+then paint c4[0] green
+move g 20,10.1
+set g[0] "5"
+then show g
+then move g 24,14.3
+then set A[3] "5"
+paint A[3] green
+hide g
+then move F 24,7.4
+then show c6
+then move c6 28,10.1
+then paint c5[0] red
+then hide c5
+then paint c4[0] red
+then hide c4
+then paint c6[0] green
+move g 28,10.1
+set g[0] "6"
+then show g
+then move g 28,14.3
+then set A[4] "6"
+paint A[4] green
+hide g
+then move F 28,7.4
+then show c7
+then move c7 32,10.1
+then paint c6[0] red
+then hide c6
+then paint c7[0] green
+move g 32,10.1
+set g[0] "7"
+then show g
+then move g 32,14.3
+then set A[5] "7"
+paint A[5] green
+hide g
+set l1 "green: the largest now"
+set q "each number joined the line once and left at most once"
+expect 6 A green
+
+> Now a row that falls, 5 3 2. Nobody is bigger than the one before: all line up.
+quote front of the deque is always the index of the current window's maximum
+hide F+N+A+c7
+set q ""
+set l1 ""
+set tr "above: a new row, below: who can still be the largest"
+then show M+B
+move F 8,7.4
+then show F
+set l1 "gold: the frame, orange: waits in line, green: the largest"
+then show d0
+then move d0 4,10.1
+then show d1
+then move d1 8,10.1
+then show d2
+then move d2 12,10.1
+then paint d0[0] green
+move g 4,10.1
+set g[0] "5"
+then show g
+then move g 12,14.3
+then set B[0] "5"
+paint B[0] green
+hide g
+expect 2 d1+d2 orange
+expect 1 d0 green
+
+> The frame moves on past 5. So 5 leaves the line at the front, and 3 is next.
+quote it gets evicted once the window slides past it
+then move F 12,7.4
+then paint d0[0] red
+set l1 "orange: waits in line, green: the largest, red: goes out"
+then hide d0
+then show d3
+then move d3 16,10.1
+then paint d1[0] green
+move g 8,10.1
+set g[0] "3"
+then show g
+then move g 16,14.3
+then set B[1] "3"
+paint B[1] green
+hide g
+set q "out at the back: a bigger one came after it"
+set l1 "out at the front: the frame has passed it"
+expect 1 d1 green "3"
+expect 2 d2+d3 orange
+expect 2 B green

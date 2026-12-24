@@ -156,8 +156,7 @@ flowchart TD
     mr --> ev
     mw --> ev
 
-    class ss,lin,seq req
-    class ser frozen
+    class ss,ser,lin,seq lossN
     class cau,pram,wfr base
     class ryw,mr,mw req
     class ev train
@@ -179,6 +178,8 @@ sequenceDiagram
     Note over L1: same view as when L2 lies and C is loyal
 ```
 *L1's view is identical whether the commander is a traitor (this run) or L2 is a traitor lying about what it heard. With n = 3 and f = 1, L1 cannot decide safely; with n = 4 a majority of relayed reports outvotes one liar.*
+
+<!-- clip three-cannot-find-the-liar -->
 
 ### Quorum overlap: why 2f + 1 and 3f + 1
 
@@ -251,6 +252,8 @@ for _ in range(3):
 t2 = b.recv(t1)                # max(3, 1) + 1 = 4
 assert (t1, t2) == (1, 4)
 ```
+
+<!-- clip number-jumps-to-the-letter -->
 
 ### Vector clocks
 
@@ -339,7 +342,7 @@ assert h.now(101) == (105, 5)              # local clock behind: keep l, bump c
 assert h.now(110) == (110, 0)              # physical time caught up: reset c
 ```
 
-The trace shows the point: a message from a node 5 ms ahead pulls `l` forward to 105, and the local node keeps issuing increasing timestamps on 105 until its own physical clock passes it. CockroachDB and YugabyteDB use HLC timestamps for MVCC ordering.
+The trace shows the point: a message stamped 105 arrives when the local clock says 99. It pulls `l` forward to 105, and the local node keeps issuing increasing timestamps on 105 until its own physical clock passes it. CockroachDB and YugabyteDB use HLC timestamps for MVCC ordering.
 
 ### TrueTime and commit wait
 
@@ -368,7 +371,7 @@ Practical Byzantine Fault Tolerance (Castro and Liskov, OSDI 1999) brought this 
 
 ### Failure detection in practice: phi accrual
 
-A fixed timeout makes a binary decision. The **phi accrual** detector (Hayashibara et al.), used by Akka and Cassandra, outputs a suspicion level instead. Akka's documentation gives the formula: `phi = -log10(1 - F(timeSinceLastHeartbeat))`, where `F` is the CDF of a normal distribution fitted to recent heartbeat intervals. A phi of 8 means the model puts the chance that the node is alive but slow at about `10^-8`. Cassandra's `phi_convict_threshold` defaults to 8.
+A fixed timeout makes a binary decision. The **phi accrual** detector (Hayashibara et al.), used by Akka and Cassandra, outputs a suspicion level instead. Akka's documentation gives the formula: `phi = -log10(1 - F(timeSinceLastHeartbeat))`, where `F` is the CDF of a normal distribution fitted to recent heartbeat intervals. A phi of 8 means the model puts the chance that the node is alive but slow at about `10^-8`. Cassandra's `phi_convict_threshold` defaults to 8, but its formula is simpler: silence divided by the mean interval, times 0.434. With one heartbeat a second, Cassandra reaches 8 after 18.4 s, and the normal-distribution code below reaches 8 after about 1.56 s. So the same threshold means two very different waits.
 
 ```python
 from __future__ import annotations
@@ -512,7 +515,7 @@ Determinism is a real constraint: a command that reads the wall clock, a random 
 
 **etcd, ZooKeeper and Consul** are replicated state machines over Raft or Zab. Kubernetes stores all cluster state in etcd, so a 3-node etcd cluster tolerates 1 failure and a 5-node cluster tolerates 2, exactly the `2f + 1` crash bound.
 
-**Amazon Dynamo (2007) and its descendants** (Riak, Cassandra's lineage) chose availability over linearizability, used version vectors to detect concurrent writes, and pushed conflict resolution to the application (the famous shopping cart that could resurrect deleted items).
+**Amazon Dynamo (2007) and Riak** chose availability over linearizability, used version vectors to detect concurrent writes, and pushed conflict resolution to the application (the famous shopping cart that could resurrect deleted items). **Cassandra** took Dynamo's replication but not its version vectors: every write has a timestamp, and the last write wins.
 
 **Cassandra and Akka** use phi accrual failure detection; Cassandra's default conviction threshold is a phi of 8.
 
@@ -646,6 +649,8 @@ A replicated job scheduler stores `next_run = now() + interval` inside its state
 
 An engineer adds "ACK of the ACK" to make two services commit together over an unreliable network. Every extra acknowledgement can itself be lost, so there is always a last message whose loss leaves one side unsure; the Two Generals proof is exactly this induction. The fix is to stop needing simultaneous action: make the operation idempotent and retry until acknowledged (at-least-once plus deduplication), or put a single durable log in the middle as the decider.
 
+<!-- clip last-letter-may-be-lost -->
+
 ---
 
 ## 11. Technologies & Tools
@@ -661,7 +666,7 @@ An engineer adds "ACK of the ACK" to make two services commit together over an u
 | Jepsen / Knossos / Elle | History checkers for linearizability and transactional anomalies | Used to audit real databases |
 | Porcupine | Fast linearizability checker (Go) | Used in MIT 6.5840 lab tests |
 | TLA+ / PlusCal | Model checking protocol designs | Used for Paxos, Raft and at AWS |
-| FoundationDB simulation / Antithesis | Deterministic simulation testing | Replays every interleaving and fault deterministically |
+| FoundationDB simulation / Antithesis | Deterministic simulation testing | Tries many random interleavings and faults, and can repeat each run exactly from its seed |
 
 ---
 
@@ -842,7 +847,7 @@ assert store.write("manifest", "A's stale data", t1) is False   # A is fenced of
 print(store.data)                         # {'manifest': "B's data"}
 ```
 
-**Why it works.** Safety moved from the client, which cannot know it has been paused, to the resource, which sees every write in order. The lock service now only needs to issue tokens in increasing order, which a consensus-backed service (etcd revision numbers, ZooKeeper's `zxid`) does naturally. Lease expiry still affects **liveness** (how fast B can take over after A dies) but no longer **safety**.
+**Why it works.** Safety moved from the client, which cannot know it has been paused, to the resource, which sees every write in order. The lock service now only needs to issue tokens in increasing order, which a consensus-backed service (etcd revision numbers, ZooKeeper's `zxid`) does naturally. Lease expiry still affects **liveness** (how fast B can take over after A dies) but no longer **safety**. One gap remains: the store refuses token 1 only after it has seen token 2. So B must first write something with its token, such as a claim on the manifest, and only then read the manifest.
 
 **Requirements on the resource.** The storage system must support a conditional write: "apply only if token >= the highest seen". Object stores support this through conditional requests (compare on a version or ETag) or a metadata record updated with compare-and-set. If the resource cannot check tokens at all, a lock cannot make it safe, and you need to restructure: route all writes through a single owner process chosen by consensus, or make the write itself idempotent and versioned.
 

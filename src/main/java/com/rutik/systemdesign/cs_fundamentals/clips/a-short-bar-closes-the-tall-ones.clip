@@ -1,0 +1,154 @@
+# Which is the largest rectangle under these bars?
+writer cs_fundamentals-13
+page cs_fundamentals/dsa_patterns/monotonic_stack.md
+stage 36 28.2 10
+b0 cells 4,12.3 blue "_" side=36 tall=36
+b1 cells 8,13.2 blue "_" side=36 tall=18
+b2 cells 12,9.6 blue "_" side=36 tall=90
+b3 cells 16,8.7 blue "_" side=36 tall=108
+b4 cells 20,12.3 blue "_" side=36 tall=36
+b5 cells 24,11.4 blue "_" side=36 tall=54
+h cells 16,15.7 grey "2 1 5 6 2 3 0" side=36 tall=20
+t1 text 30.6,15.7 left "height"
+t2 text 30.6,19.1 left "open"
+G cells 16,19.1 grey "_ _ _ _ _ _ _" side=36 tall=24
+s0 cells 4,15.7 blue hidden "2" side=30 tall=18
+s1 cells 8,15.7 blue hidden "1" side=30 tall=18
+s2 cells 12,15.7 blue hidden "5" side=30 tall=18
+s3 cells 16,15.7 blue hidden "6" side=30 tall=18
+s4 cells 20,15.7 blue hidden "2" side=30 tall=18
+s5 cells 24,15.7 blue hidden "3" side=30 tall=18
+s6 cells 28,15.7 red hidden "0" side=30 tall=18
+r0 cells 4,12.3 gold hidden "2" side=36 tall=36
+r3 cells 16,8.7 gold hidden "6" side=36 tall=108
+r2 cells 14,9.6 gold hidden "10" side=76 tall=90
+r5 cells 24,11.4 gold hidden "3" side=36 tall=54
+r4 cells 18,12.3 gold hidden "8" side=156 tall=36
+r1 cells 14,13.2 gold hidden "6" side=236 tall=18
+best text 1.2,1.4 left "largest so far: 0"
+q text 1.2,21.8 left ""
+l1 text 1.2,24 left "blue: to come"
+l2 text 1.2,26.2 left ""
+
+> The first bar opens. Its rectangle runs to the right until a shorter bar comes.
+quote when a shorter bar arrives, it triggers the "next smaller" resolution
+then show s0
+then move s0 4,19.1
+then paint b0[0]+s0[0] orange
+set l1 "blue: to come, orange: open"
+expect 1 b0 orange
+
+> The next bar is 1, shorter than 2. So the rectangle of 2 ends here: area 2.
+quote heights[0]=2 >= 1 -> POP 0.
+quote width = i (stack empty) = 1.  area = 2*1 = 2.
+then show s1
+then move s1 8,19.1
+then set q "1 is shorter than 2: 2 closes"
+then
+then show r0
+move s0 4,15.7
+set q "2 high, 1 wide: area 2"
+then hide s0
+paint b0[0] grey
+set best "largest so far: 2"
+set l2 "gold: a finished rectangle and its area"
+set l1 "blue: to come, orange: open, grey: closed"
+then paint b1[0]+s1[0] orange
+expect 1 b1 orange
+expect 1 r0 gold "2"
+
+> 5 and 6 are each higher than the bar before. They stop nobody, so all stay open.
+quote heights[1]=1 < 5 -> push 2.
+quote heights[2]=5 < 6 -> push 3.
+hide r0
+set q ""
+set l2 ""
+then show s2
+then move s2 12,19.1
+then paint b2[0]+s2[0] orange
+then show s3
+then move s3 16,19.1
+then paint b3[0]+s3[0] orange
+expect 3 b1+b2+b3 orange
+
+> The next bar is 2, shorter than 6. So 6 closes, only 1 wide: area 6.
+quote width = i - stack[-1] - 1 = 4 - 2 - 1 = 1. area = 6*1=6. max_area=6
+then show s4
+then move s4 20,19.1
+then set q "2 is shorter than 6: 6 closes"
+then
+then show r3
+move s3 16,15.7
+set q "6 high, 1 wide: area 6"
+then hide s3
+paint b3[0] grey
+set best "largest so far: 6"
+set l2 "gold: a finished rectangle and its area"
+expect 1 r3 gold "6"
+expect 2 b1+b2 orange
+
+> 2 is shorter than 5 as well. 5 runs under the closed 6 too: 2 wide, area 10.
+quote width = i - stack[-1] - 1 = 4 - 1 - 1 = 2. area = 5*2=10. max_area=10
+hide r3
+set q ""
+then set q "2 is shorter than 5: 5 closes"
+then
+then show r2
+move s2 12,15.7
+set q "5 high, 2 wide: area 10"
+then hide s2
+paint b2[0] grey
+set best "largest so far: 10"
+expect 1 r2 gold "10"
+expect 1 b1 orange
+
+> 2 is not shorter than 1: both stay open. 3 opens too. Then comes the end, a 0.
+quote heights[1]=1 < 2 -> push 4.
+quote heights[4]=2 < 3 -> push 5.
+quote sentinel 0 forces final flush
+hide r2
+set l2 ""
+set q "2 is not shorter than 1: both are open"
+then paint b4[0]+s4[0] orange
+then set q ""
+then show s5
+then move s5 24,19.1
+then paint b5[0]+s5[0] orange
+then show s6
+then move s6 28,19.1
+then set q "0 is shorter than all: all must close"
+set l1 "orange: open, grey: closed, red: the end"
+expect 3 b1+b4+b5 orange
+
+> 3 closes 1 wide, 2 closes 4 wide, 1 closes 6 wide. The largest is still 10.
+quote area=3*1=3. max_area=10
+quote area=2*4=8. max_area=10
+quote area=1*6=6. max_area=10
+quote max_area = 10  (the rectangle of height 5, width 2
+then show r5
+move s5 24,15.7
+set q "3 high, 1 wide: area 3"
+then hide s5
+paint b5[0] grey
+set l2 "gold: a finished rectangle and its area"
+then
+then hide r5
+then show r4
+move s4 20,15.7
+set q "2 high, 4 wide: area 8"
+then hide s4
+paint b4[0] grey
+then
+then hide r4
+then show r1
+move s1 8,15.7
+set q "1 high, 6 wide: area 6"
+then hide s1
+paint b1[0] grey
+then
+then hide r1+s6
+then show r2
+set q "5 high, 2 wide: area 10"
+set best "the largest: 10"
+set l1 "each bar opened once and closed once"
+expect 1 r2 gold "10"

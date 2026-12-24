@@ -216,6 +216,7 @@ Count integers in [L, R] satisfying a digit-level constraint (e.g., no repeated 
 
 Naive fib(5) recursion tree (exponential — 15 calls for fib(5)):
 
+<!-- clip each-answer-worked-out-once instead -->
 ```mermaid
 flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -319,12 +320,13 @@ version asks them 10^21 times.
 `~phi^n` *nodes* but only `n+1` *distinct labels*, so the ratio of wasted-to-useful work is itself
 exponential — memoisation deletes all of it for `O(n)` extra memory. This is the single best
 time-for-space trade in the algorithms canon. It works only because the sub-problems *overlap*: merge
-sort's recursion tree also has exponentially many nodes, but every node is a distinct slice of the array,
+sort's recursion tree has only `2n - 1` nodes, and every node is a distinct slice of the array,
 so a memo table would score a 0% hit rate and buy nothing but overhead. Overlap is the precondition; the
 optimal-substructure property from Section 3 is what makes the cached answers reusable in the first place.
 
 ### 0/1 Knapsack — Table Fill Pattern
 
+<!-- clip each-cell-asks-two-cells-above instead -->
 ```
 items = [(w=2,v=3), (w=3,v=4), (w=4,v=5)], capacity W=5
 
@@ -406,6 +408,7 @@ because both cells it reads come from row `i-1`, the row for a *strictly smaller
 
 ### LCS — Diagonal Propagation
 
+<!-- clip equal-letters-step-down-the-diagonal instead -->
 ```
 s1 = "ABCB", s2 = "BDCAB"
 
@@ -580,6 +583,8 @@ def edit_distance(word1: str, word2: str) -> int:
     return dp[n]
 ```
 
+<!-- clip three-neighbours-price-one-letter -->
+
 ### Coin Change (Unbounded Knapsack variant)
 
 ```python
@@ -610,6 +615,8 @@ def coin_change_count(coins: list[int], amount: int) -> int:
             dp[a] += dp[a - coin]
     return dp[amount]
 ```
+
+<!-- clip each-amount-looks-back-by-each-coin -->
 
 ### Longest Increasing Subsequence (LIS)
 
@@ -646,11 +653,11 @@ def lis_nlogn(nums: list[int]) -> int:
 
 ## 7. Real-World Examples
 
-**Spell-checking (edit distance)**: GNU `aspell`, Microsoft Word, and search engines compute Levenshtein distance between the mistyped word and dictionary entries to suggest corrections. Optimisation: use a trie of the dictionary and traverse it alongside filling the DP row, pruning branches where the minimum possible distance exceeds a threshold.
+**Spell-checking (edit distance)**: GNU `aspell` ranks suggestions by a weighted edit distance between the mistyped word and dictionary entries, and Lucene's `FuzzyQuery` finds terms within 2 edits. Optimisation: use a trie of the dictionary and traverse it alongside filling the DP row, pruning branches where the minimum possible distance exceeds a threshold.
 
 **Sequence alignment (bioinformatics)**: Smith-Waterman and Needleman-Wunsch algorithms are edit-distance variants with affine gap penalties. Used in BLAST (Basic Local Alignment Search Tool) to align DNA/protein sequences. At genomics scale, the full O(mn) DP is replaced with heuristics (seed-extend) because m and n can be billions.
 
-**Text diff (git diff)**: The Myers diff algorithm (used by Git, GNU diff) finds the shortest edit script (minimum insertions + deletions) between two files. It is a space-efficient variant of edit distance that finds the path in the edit graph.
+**Text diff (git diff)**: The Myers diff algorithm (used by Git, GNU diff) finds the shortest edit script (minimum insertions + deletions) between two files. It is the edit distance without replace (`m + n - 2 × LCS`), found as a path in the edit graph. Without `--minimal`, Git may stop at a slightly longer script.
 
 **Resource planning / project scheduling**: Knapsack-style DP optimises resource allocation: which projects to fund given a budget constraint (0/1 knapsack = fund it or do not; unbounded knapsack = the same project template can be funded any number of times; fractional knapsack — the only one of the three that greedy solves optimally — = a project can be funded partially). Used in portfolio optimisation, CPU cache partitioning between processes, and cloud spot-instance bidding.
 
@@ -762,6 +769,8 @@ def fixed_coin_change(coins, amount):
 
 ### Pitfall 2 — Unbounded vs 0/1 knapsack iteration order
 
+<!-- clip one-row-filled-the-wrong-way -->
+
 ```python
 # BROKEN: outer loop over items, inner loop left-to-right -> allows using item multiple times
 def broken_01_knapsack(weights, values, capacity):
@@ -835,10 +844,11 @@ def fixed_dp(n):
 ### Pitfall 5 — Reconstructing the DP solution after space optimisation
 
 ```python
-# BROKEN: after rolling-array space optimisation, you cannot reconstruct the path
+# BROKEN: after rolling-array space optimisation, the value row alone cannot give the path
 # because you've discarded earlier rows.
 
-# FIX: if you need the actual solution (not just the value), keep the full table.
+# FIX: if you need the actual solution (not just the value), keep the full table,
+# or keep one row of values plus a taken[i][w] table with one bit per cell.
 # If memory is the bottleneck, use Hirschberg's algorithm (LCS in O(m+n) space
 # while still allowing path reconstruction via divide-and-conquer on the DP).
 ```
@@ -905,7 +915,7 @@ Interval DP: `dp[l][r]` = optimal answer for the subproblem on range [l, r]. Fil
 Use DP when: locally optimal choices may not lead to global optimum (test with a counterexample); backtracking is needed. Use greedy when: an exchange argument proves local = global (the greedy choice never leaves you worse off); e.g., interval scheduling (earliest finish first), Huffman coding (minimum frequency characters merged first). Rule of thumb: try greedy first (simpler), find a counterexample, fall back to DP if one exists.
 
 **Q12: What is bitmask DP and when is it used?**
-**Short:** State encodes a visited subset as a bitmask, used when n<=20, as in TSP's `dp[mask][v]` over O(2^n × n^2) states.
+**Short:** State encodes a visited subset as a bitmask, used when n<=20, as in TSP's `dp[mask][v]`: O(2^n × n) states and O(2^n × n^2) time.
 State includes a bitmask encoding a subset of elements. Used when n ≤ 20 and the state is "which subset has been visited/used." Example: Travelling Salesman Problem — `dp[mask][v]` = minimum cost path visiting exactly the cities in `mask` and ending at `v`. Transition: `dp[mask | (1 << u)][u] = min(..., dp[mask][v] + dist[v][u])`. O(2^n × n²) time, O(2^n × n) space. Bitmask DP is also used for assignment problems and scheduling with state constraints.
 
 **Q13: How do you optimise DP when transitions take O(n) instead of O(1)?**
@@ -913,8 +923,8 @@ State includes a bitmask encoding a subset of elements. Used when n ≤ 20 and t
 Several techniques: (1) prefix/suffix arrays to precompute range sums/mins so the transition becomes O(1); (2) segment tree or BIT to query over a range of previous states in O(log n); (3) monotone deque (sliding window minimum) to optimise "take the best of the last k states" from O(k) to O(1) amortised; (4) divide-and-conquer optimisation when the optimal split point for dp[i] is monotone in i (reduces O(n²) transition to O(n log n)).
 
 **Q14: Explain the relationship between edit distance and version control.**
-**Short:** Git's Myers diff finds the shortest edit script by searching the edit-distance DAG for the shortest D-path, in O(D×n) time.
-Git's diff algorithm (Myers diff) finds the shortest edit script — minimum number of insertions and deletions to transform one file version into another. It works on the edit distance DAG where diagonal moves (matching lines) are free and horizontal/vertical moves (delete/insert) cost 1. Myers algorithm finds the shortest D-path (path using D non-diagonal moves) in O(D × n) time using the "furthest reaching D-path" observation. The human-readable diff output is the path reconstruction.
+**Short:** Myers diff, Git's default, searches the edit graph for a path with the fewest inserts and deletes, in O(D×n) time.
+Git's default diff (Myers) computes an edit distance without replace: it looks for the fewest inserted and deleted lines that turn one file version into another. It works on the edit graph, where diagonal moves (matching lines) are free and horizontal/vertical moves (delete/insert) cost 1. The Myers algorithm finds the shortest D-path (a path with D non-diagonal moves) in O(D × n) time using the "furthest reaching D-path" observation. Git can stop this search early on costly inputs, so its script may be slightly longer than the shortest one. `git diff --minimal` spends extra time to find the smallest diff. The human-readable diff output is the path reconstruction.
 
 **Q15: What is the space complexity of edit distance and how can it be improved?**
 **Short:** A rolling array cuts it to O(min(m,n)); Hirschberg's algorithm reconstructs the path in O(mn) time using only O(m+n) space.
@@ -1011,8 +1021,7 @@ def broken_autocorrect(typed: str, candidate: str) -> float:
     if len(typed) != len(candidate):
         return float("inf")    # rejects "helo" vs "hello" (length differs by 1)
     return sum(a != b for a, b in zip(typed, candidate))
-    # Misses: "helo" → "hello" (one insertion, distance=1) mapped to infinity
-    # Suggests "help" (Hamming=1) over "hello" (true edit distance=1) incorrectly
+    # "helo" → "hello" (one insertion) is mapped to infinity, so "hello" is never suggested
 ```
 
 ```python
@@ -1021,6 +1030,8 @@ def fixed_autocorrect_top_k(typed: str, dictionary: list[str], k: int = 5) -> li
     scored = [(edit_distance_weighted(typed, w), w) for w in dictionary]
     scored.sort()
     return [w for _, w in scored[:k]]
+    # "helo": "hello" now costs 1.5 and is in the list. "help" costs at most 1.0 and stays
+    # first, so ranking "hello" higher needs a second signal such as word frequency.
 ```
 
 **Performance optimisation — early termination**:

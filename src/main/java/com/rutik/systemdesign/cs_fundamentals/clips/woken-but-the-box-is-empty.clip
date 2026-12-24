@@ -1,0 +1,101 @@
+# A is woken because there is an item. Why does it find an empty box?
+writer cs_fundamentals-06
+page cs_fundamentals/deadlocks_and_synchronization/deadlocks_and_synchronization.md
+stage 36 28.8 10
+X cells 18.5,5 grey "_" side=74 tall=40 "box"
+K cells 18.5,14 gold "_" side=92 tall=42
+kt text 23.7,14 left "has the lock"
+S cells 8.3,20.6 grey "_" side=130 tall=42 below "asleep in wait()"
+L cells 28.7,20.6 grey "_" side=130 tall=42 below "in line for the lock"
+A value 4.2,6 blue "A"
+B value 33.4,6 orange "B"
+P value 4.2,14 purple "P"
+i value 10.6,14 gold hidden "item"
+j value 10.6,14 gold hidden "item"
+t1 text 18.5,26.2 "A and B take items, P puts them in"
+t2 text 18.5,28 ""
+
+> A gets the lock and looks: the box is empty. So it lets go and falls asleep.
+quote while not buffer: # re-check after every wakeup
+quote releases lock, blocks
+move A K[0]
+then send A X "item?"
+then send X A "empty"
+then
+then move A S[0]
+then dim A
+
+> P gets the lock and puts one item in. Then it calls notify(), and A wakes up.
+quote self._queue.append(item)
+quote wake one consumer
+move P K[0]
+then show i
+then move i X[0]
+then send P A "notify()"
+then show A
+
+> But A needs the lock before it can go on, so it stands in line. B comes too.
+quote A woken thread must take the lock again before it goes on.
+move A 25.6,20.6
+then move B 33.4,13
+then move B 32,20.6
+then move P 4.2,14
+expect 1 A blue
+expect 1 B orange
+
+> P is gone, and B is faster: it gets the lock first and takes the only item.
+quote In that gap another consumer can get the lock first and take the item
+move B K[0]
+then send B X "item?"
+then send X B "yes"
+then move i 26.4,5
+then move B 33.4,6
+move i 32.8,9.8
+expect 1 A blue
+
+> Now A gets the lock. With "if" it does not look again: it takes from nothing.
+quote if not buffer:              # BUG: should be `while`
+quote IndexError if buffer is empty
+move A K[0]
+then send A X "take" red
+then paint X[0]+A red
+set X[0] "error"
+set t1 "with if: A takes from an empty box, an error"
+expect 1 X red "error"
+
+> Go back: A gets the lock. With "while" it looks again, and sleeps once more.
+quote while not buffer:           # re-check after every wakeup
+move A 25.6,20.6
+paint A blue
+paint X[0] grey
+set X[0] ""
+then
+then move A K[0]
+then send A X "item?"
+then send X A "empty"
+then
+then move A S[0]
+then dim A
+expect 0 A
+
+> P gets the lock again, puts in the next item and wakes A.
+quote wake one consumer
+move P K[0]
+then show j
+then move j X[0]
+then send P A "notify()"
+then show A
+expect 1 A blue
+
+> A waits for the lock, looks once more, and this time it can take the item.
+quote safe: buffer is guaranteed non-empty here
+move A L[0]
+then move P 4.2,14
+then move A K[0]
+then send A X "item?"
+then send X A "yes"
+then move j 10.6,5
+then move j 10.6,14
+then paint A green
+set t2 "with while: A looks after each wake-up, then takes"
+expect 1 A green

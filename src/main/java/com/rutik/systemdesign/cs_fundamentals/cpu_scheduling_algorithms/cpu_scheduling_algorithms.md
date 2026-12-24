@@ -57,18 +57,20 @@ This module covers the classical scheduling algorithms (FCFS, SJF, SRTF, Round-R
 
 ### Linux `SCHED_NORMAL` — CFS, and EEVDF since kernel 6.6
 
-Neither scheduler uses a fixed time quantum. Both give each runnable thread a **virtual runtime** (vruntime) — CPU time received, divided by the thread's weight — and keep runnable threads in a red-black tree keyed on it.
+Neither scheduler uses a fixed time quantum. Both give each runnable thread a **virtual runtime** (vruntime): CPU time received, divided by the thread's weight. Both keep runnable threads in a red-black tree. CFS sorted the tree by vruntime. EEVDF sorts it by virtual deadline and stores the smallest vruntime of each subtree in the node, so the pick can skip subtrees with no eligible thread.
 
 **CFS (2007 – Linux 6.5)** simply ran the thread with the **smallest vruntime**: the one that had received the least proportional CPU. Its shape was set by two tunables:
 - Target latency `sched_latency_ns` (6–24 ms) — every runnable thread should get CPU once per period.
 - Minimum granularity `sched_min_granularity_ns` (0.75–4 ms) — the floor on a slice, which is what broke the target-latency promise once enough threads were runnable.
 
 **EEVDF (Linux 6.6+)** — Earliest Eligible Virtual Deadline First — keeps the weights and vruntime and adds two ideas:
-- **Lag**: how much CPU a thread is owed relative to its fair share. Positive lag = under-served. A thread is **eligible** only when its lag is ≥ 0, which is what stops a thread that just ran from immediately running again.
-- **Virtual deadline**: eligible-time plus the thread's *request* (its slice), scaled by weight. Among eligible threads, the one with the **earliest virtual deadline** runs.
+- **Lag**: how much CPU a thread is owed relative to its fair share. Positive lag = under-served. A thread is **eligible** only when its lag is ≥ 0, which can stop a thread that just ran from immediately running again.
+- **Virtual deadline**: eligible-time plus the thread's *request* (its slice), scaled by weight. Among eligible threads, the one with the **earliest virtual deadline** runs. Since Linux 6.17 the pick runs again after the shortest slice in the queue, so a long request does not hold up a short one.
+
+<!-- clip owed-time-first-then-nearest-deadline -->
 
 The practical consequences:
-- **Both tunables are gone.** `sched_latency_ns` and `sched_min_granularity_ns` no longer exist. What remains is a single base slice at `/sys/kernel/debug/sched/base_slice_ns` (700 µs in current mainline), scaled per thread by weight.
+- **Both tunables are gone.** `sched_latency_ns` and `sched_min_granularity_ns` no longer exist. What remains is a single base slice at `/sys/kernel/debug/sched/base_slice_ns`: 700 µs times `1 + log2(CPUs)`, with the CPU count capped at 8, so 2.8 ms on a machine with 8 or more CPUs. A thread's virtual deadline is its vruntime plus its slice divided by its weight.
 - **Latency is now per-task and requestable.** A thread can ask for a shorter slice via `sched_setattr()`'s `sched_runtime`, buying an earlier deadline (better latency) at the cost of more preemptions — something CFS had no way to express.
 - **Weights are unchanged.** nice → weight still comes from the same fixed `sched_prio_to_weight` table (nice 0 = 1024; each nice step is ~25%, i.e. a factor of 1.25). Everything in the vruntime arithmetic below still holds.
 - **"CFS bandwidth control" keeps its name.** The cgroup quota mechanism (`cpu.max` on cgroup v2, `cpu.cfs_quota_us`/`cpu.cfs_period_us` on v1) is still called CFS bandwidth control in the kernel, and still works exactly as before. Do not "correct" that string to EEVDF.
@@ -182,6 +184,8 @@ This is the calculation every OS course and half of all systems interviews ask y
 
 Every algorithm below finishes the same three jobs using the same 13 ms of CPU. The averages differ by more than 5x purely from ordering. That is the entire lesson of scheduling theory.
 
+<!-- clip same-work-in-three-orders -->
+
 | Symbol | What it actually is |
 |--------|---------------------|
 | arrival | When the process becomes runnable. All three arrive at t=0 here |
@@ -288,6 +292,8 @@ Each process gets a 3 ms slice before rejoining the back of the queue. Turnaroun
 
 ### MLFQ — Queue Demotion
 
+<!-- clip long-jobs-sink-down -->
+
 ```mermaid
 stateDiagram-v2
     [*] --> Q0: new process
@@ -329,11 +335,13 @@ CFS always dispatched the runnable thread with the smallest vruntime (kept in a 
 
 **Stated plainly.** "Charge every thread a bill for the CPU time it uses, but let high-priority threads pay a discounted rate — then always run whoever owes the least."
 
-Priority here is not a queue position and not a bigger time slice. It is a *billing rate*. That single reframing is what makes nice values predictable instead of folklore: a nice value maps to a weight, and CPU share is just that weight over the sum of all weights.
+<!-- clip smallest-bill-runs-next -->
+
+Priority here is not a queue position. It is a *billing rate*. That single reframing is what makes nice values predictable instead of folklore: a nice value maps to a weight, and CPU share is just that weight over the sum of all weights.
 
 | Symbol | What it actually is |
 |--------|---------------------|
-| vruntime | Accumulated *billed* CPU time in nanoseconds. The red-black tree's sort key |
+| vruntime | Accumulated *billed* CPU time in nanoseconds. CFS's tree was sorted by it |
 | weight | The thread's priority as a number. nice 0 = 1024, by definition |
 | `1024 / weight` | Multiplier applied to real runtime before adding it to vruntime |
 | nice | The user-facing knob, -20 to +19. *Higher* nice = nicer to others = less CPU |
@@ -352,7 +360,7 @@ Priority here is not a queue position and not a bigger time slice. It is a *bill
     B (w=1024):  4 ms x 1024/1024 = 4.00 ms billed
     C (w=3121):  4 ms x 1024/3121 = 1.31 ms billed   <- pays 1/3 price
 
-  Because the scheduler always picks the SMALLEST vruntime, C's slow-growing
+  With equal 4 ms turns and CFS's rule (SMALLEST vruntime first), C's slow-growing
   bill means C is picked back up roughly 3x as often:
 
     total weight = 1024 + 1024 + 3121 = 5169
@@ -396,15 +404,15 @@ class Process:
 @dataclass
 class Result:
     pid: int
-    start: int
+    arrival: int
     finish: int
 
     @property
     def turnaround(self) -> int:
-        return self.finish - self.start - (self.start - self.arrival)
-    
-    def waiting(self, arrival: int) -> int:
-        return self.start - arrival
+        return self.finish - self.arrival
+
+    def waiting(self, burst: int) -> int:
+        return self.turnaround - burst
 
 
 def fcfs(processes: List[Process]) -> List[Result]:
@@ -413,9 +421,8 @@ def fcfs(processes: List[Process]) -> List[Result]:
     results = []
     time = 0
     for p in sorted_p:
-        time = max(time, p.arrival)
-        results.append(Result(p.pid, time, time + p.burst))
-        time += p.burst
+        time = max(time, p.arrival) + p.burst
+        results.append(Result(p.pid, p.arrival, time))
     return results
 
 
@@ -427,7 +434,7 @@ def sjf_preemptive(processes: List[Process]) -> List[Result]:
     """
     events = sorted(processes, key=lambda p: p.arrival)
     heap: list[tuple[int, int, int, Process]] = []   # (remaining, arrival, pid, process)
-    results: dict[int, tuple[int, int]] = {}          # pid -> (start, finish)
+    results: dict[int, tuple[int, int]] = {}          # pid -> (arrival, finish)
     time = 0
     idx = 0
     n = len(processes)
@@ -445,7 +452,6 @@ def sjf_preemptive(processes: List[Process]) -> List[Result]:
             continue
 
         remaining, arrival, pid, p = heapq.heappop(heap)
-        start = time
         # Run until next arrival or completion
         next_arrival = events[idx].arrival if idx < n else float("inf")
         run_for = min(remaining, next_arrival - time)
@@ -458,14 +464,14 @@ def sjf_preemptive(processes: List[Process]) -> List[Result]:
         else:
             heapq.heappush(heap, (p.remaining, arrival, pid, p))
 
-    return [Result(pid=pid, start=arr, finish=fin) for pid, (arr, fin) in results.items()]
+    return [Result(pid, arr, fin) for pid, (arr, fin) in results.items()]
 
 
 def round_robin(processes: List[Process], quantum: int) -> List[Result]:
     """Round-Robin scheduling. O(n * burst / quantum)."""
     sorted_p = sorted(processes, key=lambda p: p.arrival)
     queue: deque[Process] = deque()
-    results: dict[int, tuple[int, int, int]] = {}   # pid -> (arrival, start, finish)
+    results: list[Result] = []
     time = 0
     idx = 0
     n = len(processes)
@@ -479,9 +485,6 @@ def round_robin(processes: List[Process], quantum: int) -> List[Result]:
             idx += 1
 
         p = queue.popleft()
-        if p.pid not in results:
-            results[p.pid] = (p.arrival, time, -1)
-
         run = min(p.remaining, quantum)
         time += run
         p.remaining -= run
@@ -494,10 +497,9 @@ def round_robin(processes: List[Process], quantum: int) -> List[Result]:
         if p.remaining > 0:
             queue.append(p)
         else:
-            arr, start, _ = results[p.pid]
-            results[p.pid] = (arr, start, time)
+            results.append(Result(p.pid, p.arrival, time))
 
-    return [Result(pid=pid, start=arr, finish=fin) for pid, (arr, _, fin) in results.items()]
+    return results
 ```
 
 ### CFS Virtual Runtime Simulation
@@ -555,7 +557,7 @@ stateDiagram-v2
 
 The UI thread's priority is a two-state lifecycle keyed on touch activity: boosted for about 100 ms after each touch to hit the 16.67 ms (60 FPS) frame budget, then dropped back to normal fair-class priority once input goes quiet.
 
-**Database server process priorities**: PostgreSQL autovacuum runs at `nice +10` by default — lower priority than query-serving processes. This prevents maintenance operations from starving user queries, at the cost of autovacuum potentially falling behind during high-load periods.
+**Database background work**: PostgreSQL sets no nice value for autovacuum. It throttles the worker itself: each page adds to a cost counter, and at `vacuum_cost_limit` the worker sleeps for `autovacuum_vacuum_cost_delay` (2 ms by default). This keeps maintenance from starving user queries, at the cost of autovacuum potentially falling behind during high-load periods.
 
 **Cache-aware scheduling on multi-LLC servers**: Linux 7.2 (released 2026-08-16) ships cache-aware scheduling for CPUs with several last-level-cache domains, such as AMD EPYC parts built from 8-core CCDs that each own an L3. A multi-threaded service whose threads share hot data (a database buffer pool, an in-process cache) used to be spread across CCDs by the load balancer, paying cross-CCD cache misses on every shared line; the scheduler now keeps a process's threads on its preferred LLC while that LLC is not overloaded. Before 7.2 the usual workaround was manual: `taskset` or a cpuset per CCD.
 
@@ -572,7 +574,7 @@ The UI thread's priority is a two-state lifecycle keyed on touch activity: boost
 | FCFS | High (convoy) | Moderate | Weak | None | High for short jobs |
 | SJF | Optimal | High | Weak | Long jobs | Low for short jobs |
 | SRTF | Optimal (preemptive) | Highest | Weak | Long jobs | Optimal |
-| Round-Robin | Moderate | Lower overhead | High | None | Good |
+| Round-Robin | Moderate | Lower (more switches) | High | None | Good |
 | Priority | Variable | Variable | Weak | Low priority | Good for high prio |
 | MLFQ | Approximates SRTF | High | Good | With aging | Good |
 | CFS / EEVDF | Fair weighted | High | Excellent | None (proportional-share accounting) | Good; EEVDF adds a per-task requestable slice |
@@ -586,7 +588,7 @@ The UI thread's priority is a two-state lifecycle keyed on touch activity: boost
 | Medium (50–100 ms) | Moderate | Good | Moderate |
 | Very long (infinite) | Poor (= FCFS) | Good | Minimal |
 
-**Rule of thumb**: Quantum should be much larger than context-switch cost (~1 µs) but small enough to provide good response time. Linux's equivalent knob today is EEVDF's base slice, `/sys/kernel/debug/sched/base_slice_ns` — 700 µs in current mainline, scaled per thread by weight.
+**Rule of thumb**: Quantum should be much larger than context-switch cost (~1 µs) but small enough to provide good response time. Linux's equivalent knob today is EEVDF's base slice, `/sys/kernel/debug/sched/base_slice_ns`: 700 µs on one CPU, 2.8 ms from 8 CPUs on.
 
 ```
 overhead = c / (q + c)
@@ -622,7 +624,7 @@ The table's "Poor (overhead)" verdict on a 1 ms quantum only makes sense once yo
   degraded execution that never appears in the 1 us figure.
 ```
 
-**Why the quantum is chosen from the response-time side instead.** Since direct overhead is negligible above ~1 ms, the binding constraint is the other end: with `n` runnable threads, the worst-case wait for first CPU is `(n - 1) x q`. At `q = 100 ms` and 10 runnable threads that is 900 ms — visibly unresponsive — while at `q = 4 ms` it is 36 ms, under a typical interaction budget. This is why CFS derived a slice from a *target latency* (`sched_latency_ns`) divided among runnable threads rather than fixing a quantum, and clamped it at `sched_min_granularity_ns` to stop a large `n` from driving slices into the region where cache-refill overhead dominates. EEVDF inverts that: it starts from a fixed base slice (`base_slice_ns`, 700 µs) scaled by weight, and gets its latency guarantee from the virtual *deadline* instead — a thread that wants better latency asks for a **smaller** slice via `sched_setattr()`, which earns it an earlier deadline. The `(n - 1) x q` bound is replaced by a per-task promise that does not degrade as `n` grows.
+**Why the quantum is chosen from the response-time side instead.** Since direct overhead is negligible above ~1 ms, the binding constraint is the other end: with `n` runnable threads, the worst-case wait for first CPU is `(n - 1) x q`. At `q = 100 ms` and 10 runnable threads that is 900 ms — visibly unresponsive — while at `q = 4 ms` it is 36 ms, under a typical interaction budget. This is why CFS derived a slice from a *target latency* (`sched_latency_ns`) divided among runnable threads by weight rather than fixing a quantum, and clamped it at `sched_min_granularity_ns` to stop a large `n` from driving slices into the region where cache-refill overhead dominates. EEVDF inverts that: it starts from a fixed base slice (`base_slice_ns`, 2.8 ms from 8 CPUs on), and gets its latency guarantee from the virtual *deadline* instead — a thread that wants better latency asks for a **smaller** slice via `sched_setattr()`, which earns it an earlier deadline. Equal threads with equal slices still wait up to `(n - 1) x q`; a thread that asks for a shorter slice gets its turn sooner.
 
 ---
 
@@ -672,6 +674,8 @@ A quick decision guide distilling the five profiles above: match the workload's 
 ## 10. Common Pitfalls
 
 ### Pitfall 1 — Priority inversion (high-priority thread blocked by low-priority thread)
+
+<!-- clip middle-one-holds-up-the-top-one -->
 
 ```mermaid
 sequenceDiagram
@@ -736,9 +740,10 @@ def high_priority_work():
 ```
 Problem: 10,000 runnable OS threads on an 8-core machine.
   Round-Robin quantum = 10ms.
-  Time to cycle through all threads = 10,000 * 10ms = 100 seconds!
-  Effective scheduling latency per thread = 100 seconds.
-  Context-switch overhead: 10,000 switches/second * 5µs = 5% CPU wasted.
+  Time to cycle through all threads = 10,000 * 10ms / 8 cores = 12.5 seconds!
+  Effective scheduling latency per thread = 12.5 seconds.
+  Direct switch cost: 100 switches/second per core * 5µs = 0.05% CPU.
+  The damage is the waiting and the cold caches, not the switch itself.
 ```
 
 ```
@@ -754,7 +759,8 @@ FIX: Reduce the number of OS threads.
 BROKEN: Using FCFS for a web server request queue.
   A 50ms HTML generation task arrives just before 1000 health-check
   requests of 0.1ms each.
-  Result: 1000 requests wait 50ms each -> p99 latency = 50ms.
+  Result: they wait 50ms for the task and then for each other. The last
+  one is done after 50 + 1000 * 0.1 = 150ms -> p99 latency = 149ms.
 
 FIX: Use priority queue (health checks get higher priority) or
      Round-Robin with short quanta to interleave requests.
@@ -773,10 +779,10 @@ FIX: Use priority queue (health checks get higher priority) or
 # of the CPU -- not 25% -- but it is still >0, so it WILL consume CPU, and it
 # takes 100% of the CPU when nothing else is runnable.
 
-# FIX: if you truly want background-only execution, use:
+# FIX: if you want background execution, use:
 #   cgroup v2 cpu.max (v1: cpu.cfs_quota_us) to hard-limit CPU time, OR
-#   chrt --idle 0 <pid> / schedtool -D <pid> for SCHED_IDLE, the genuinely
-#     run-only-when-nothing-else-wants-the-CPU policy (weight 3), OR
+#   chrt --idle --pid 0 <pid> / schedtool -D <pid> for SCHED_IDLE, the lowest
+#     weight of the fair class (3, so ~0.3% beside one nice=0 task), OR
 #   SCHED_BATCH (chrt --batch) if you only want to suppress wakeup preemption
 ```
 
@@ -791,10 +797,10 @@ FIX: Use priority queue (health checks get higher priority) or
 | `taskset` | Pin process/thread to specific CPU cores | Reduces cache misses; used in latency-sensitive services |
 | `perf sched` | Profile scheduler behaviour (latency, wakeups) | `perf sched latency` shows scheduling delays |
 | `/proc/<pid>/sched` | Per-process scheduler stats (vruntime, nr_switches; `se.slice` and lag fields under EEVDF) | Read-only; live data |
-| EEVDF `base_slice_ns` | EEVDF's base time slice (700 µs in current mainline), exposed at `/sys/kernel/debug/sched/base_slice_ns` | Replaced `sched_latency_ns` / `sched_min_granularity_ns`, both removed in 6.6 |
+| EEVDF `base_slice_ns` | EEVDF's base time slice (700 µs on one CPU, 2.8 ms from 8 CPUs on), exposed at `/sys/kernel/debug/sched/base_slice_ns` | Replaced `sched_latency_ns` / `sched_min_granularity_ns`, both removed in 6.6 |
 | cgroup v2 `cpu.weight` | Weighted CPU allocation between cgroups (1–10000, default 100) | v1 name is `cpu.shares`; Docker `--cpu-shares` |
 | cgroup v2 `cpu.max` | Hard CPU limit — `"<quota_us> <period_us>"` | v1 names are `cpu.cfs_quota_us`/`cpu.cfs_period_us`; Docker `--cpus=0.5`. Still called CFS bandwidth control |
-| `schedtool` | Inspect/set scheduling policy per thread | Linux; `schedtool -I <pid>` for idle scheduling |
+| `schedtool` | Inspect/set scheduling policy per thread | Linux; `schedtool -D <pid>` for idle scheduling |
 | sched_ext (`CONFIG_SCHED_CLASS_EXT`) | Load a BPF scheduling policy at runtime (Linux 6.12+) | Schedulers in `sched-ext/scx` (`scx_lavd`, `scx_rusty`, `scx_layered`); `/sys/kernel/sched_ext/state` shows status; SysRq-S reverts to EEVDF |
 | `preempt` | Pick the kernel preemption model (`full`, `lazy`, and on older architectures `none`/`voluntary`) | Needs `CONFIG_PREEMPT_DYNAMIC` |
 
@@ -804,7 +810,7 @@ FIX: Use priority queue (health checks get higher priority) or
 
 **Q1: What is the convoy effect in FCFS and why is it a problem?**
 **Short:** In FCFS, one long CPU-bound process at the head of the queue blocks every process behind it, so average waiting time can grow to O(longest_burst).
-In FCFS, a long CPU-bound process at the head of the queue blocks all subsequent processes until it completes. If a 30-second job arrives just before 100 one-second jobs, all 100 jobs wait 30 seconds before getting any CPU. Average waiting time becomes O(longest_burst). Interactive systems are severely affected because even tiny requests (mouse events, key presses) queue behind long batch jobs. Solution: preemptive scheduling with prioritisation for short tasks.
+In FCFS, a long CPU-bound process at the head of the queue blocks all subsequent processes until it completes. If a 30-second job arrives just before 100 one-second jobs, each of the 100 jobs waits at least 30 seconds before it gets any CPU, and the last one waits 129. Average waiting time becomes O(longest_burst). Interactive systems are severely affected because even tiny requests (mouse events, key presses) queue behind long batch jobs. Solution: preemptive scheduling with prioritisation for short tasks.
 
 **Q2: Why is SJF optimal for minimising average waiting time, and what makes it impractical?**
 **Short:** An exchange argument proves SJF optimal, since swapping any out-of-order adjacent pair reduces average wait, but it is impractical because burst times aren't known in advance.
@@ -820,7 +826,7 @@ MLFQ maintains multiple queues with decreasing priority and increasing quantum. 
 
 **Q5: What scheduler does Linux use for normal threads, and how is it different from Round-Robin?**
 **Short:** `SCHED_NORMAL` has used EEVDF since Linux 6.6 (CFS before that), tracking virtual runtime and deadlines rather than the fixed quantum Round-Robin uses.
-`SCHED_NORMAL` was the Completely Fair Scheduler from 2007 until Linux 6.5, and has been **EEVDF** (Earliest Eligible Virtual Deadline First) since 6.6 — answering "CFS" is the most common way to date yourself in this question. Both track each runnable thread's virtual runtime: CPU time received, divided by a weight derived from its nice value. CFS simply ran the smallest vruntime (leftmost in a red-black tree) with a dynamic slice = target latency / number of runnable threads. EEVDF keeps the weights and vruntime but adds *lag* (how much CPU a thread is owed) and a *virtual deadline*: only threads with lag ≥ 0 are eligible, and among those the earliest deadline runs. That makes latency a per-task property a thread can request via `sched_setattr()`, instead of something that degraded as more threads became runnable. Unlike RR, neither uses a fixed quantum. Weights are exponential in nice level — each step is a factor of ~1.25 — and that table is unchanged across the switch.
+`SCHED_NORMAL` was the Completely Fair Scheduler from 2007 until Linux 6.5, and has been **EEVDF** (Earliest Eligible Virtual Deadline First) since 6.6 — answering "CFS" is the most common way to date yourself in this question. Both track each runnable thread's virtual runtime: CPU time received, divided by a weight derived from its nice value. CFS simply ran the smallest vruntime (leftmost in a red-black tree) with a dynamic slice = target latency x the thread's share of the total weight. EEVDF keeps the weights and vruntime but adds *lag* (how much CPU a thread is owed) and a *virtual deadline*: only threads with lag ≥ 0 are eligible, and among those the earliest deadline runs. That makes latency a per-task property a thread can request via `sched_setattr()`: a shorter slice gives an earlier deadline. Unlike RR, neither uses a fixed quantum. Weights are exponential in nice level — each step is a factor of ~1.25 — and that table is unchanged across the switch.
 
 **Q6: What is priority inversion and how does priority inheritance solve it?**
 **Short:** Priority inversion lets a medium-priority thread indirectly block a high-priority one via a mutex held by a low-priority thread; priority inheritance temporarily boosts the lock holder to fix it.
@@ -828,11 +834,11 @@ Priority inversion: a high-priority thread H waits for a mutex held by low-prior
 
 **Q7: What is the time quantum selection tradeoff in Round-Robin?**
 **Short:** A short quantum gives great response time but pays hidden costs from cold caches and flushed TLBs on every switch, while a long quantum trades response time for throughput.
-Short quantum (1 ms): excellent response time (every process gets CPU within n ms), at a *direct* switch cost of only ~0.1–0.5% — the real bill is indirect, because each switch leaves the incoming thread with a cold L1 and a flushed TLB, which costs several microseconds of degraded execution that never shows up in the switch time itself. Long quantum (100 ms): good throughput; poor response time for n > 10 processes (wait up to 1 second). Sweet spot: quantum >> context-switch time, but small enough for interactive responsiveness. Linux no longer exposes a quantum at all: EEVDF (6.6+) scales a base slice — `/sys/kernel/debug/sched/base_slice_ns`, 700 µs in current mainline — by each thread's weight, and lets a latency-sensitive thread request a shorter one via `sched_setattr()`. The old CFS knobs `sched_min_granularity_ns` and `sched_latency_ns` were removed with the switch.
+Short quantum (1 ms): excellent response time (every process gets CPU within n ms), at a *direct* switch cost of only ~0.1–0.5% — the real bill is indirect, because each switch leaves the incoming thread with a cold L1 and a flushed TLB, which costs several microseconds of degraded execution that never shows up in the switch time itself. Long quantum (100 ms): good throughput; poor response time for n > 10 processes (wait up to 1 second). Sweet spot: quantum >> context-switch time, but small enough for interactive responsiveness. Linux no longer exposes a quantum at all: EEVDF (6.6+) starts from a base slice (`/sys/kernel/debug/sched/base_slice_ns`, 2.8 ms from 8 CPUs on) and lets a latency-sensitive thread request a shorter one via `sched_setattr()`. The old CFS knobs `sched_min_granularity_ns` and `sched_latency_ns` were removed with the switch.
 
 **Q8: How does SCHED_DEADLINE work in Linux and when should you use it?**
 **Short:** SCHED_DEADLINE implements Earliest Deadline First, guaranteeing a task's declared runtime within its period, and suits hard real-time work like audio processing, not general scheduling.
-SCHED_DEADLINE implements Earliest Deadline First (EDF) — the theoretically optimal real-time scheduling algorithm. Each task specifies runtime (max CPU time per period), deadline (must finish within deadline of activation), and period. Linux guarantees that the task runs for `runtime` within every `period`, preempting other tasks if necessary. Use for hard real-time tasks (audio processing at 48 kHz needs 0.02 ms of work every 0.021 ms). Not suitable for general-purpose scheduling — requires careful capacity planning (sum of runtime/period over all SCHED_DEADLINE tasks must be ≤ 1 per CPU).
+SCHED_DEADLINE implements Earliest Deadline First (EDF) — the theoretically optimal real-time scheduling algorithm. Each task specifies runtime (max CPU time per period), deadline (must finish within deadline of activation), and period. Linux guarantees that the task runs for `runtime` within every `period`, preempting other tasks if necessary. Use for hard real-time tasks. Audio is one: at 48 kHz a block of 64 samples lasts 1.33 ms, so the task declares a period of 1.33 ms and, for example, a runtime of 0.3 ms. Not suitable for general-purpose scheduling — requires careful capacity planning (sum of runtime/period over all SCHED_DEADLINE tasks must be ≤ 1 per CPU).
 
 **Q9: What is the difference between CPU burst and I/O burst, and how do they affect scheduling?**
 **Short:** A CPU burst is pure computation and an I/O burst is time blocked on disk/network; schedulers infer interactive vs. CPU-bound processes from observed burst patterns, not declarations.
@@ -840,7 +846,7 @@ A CPU burst is a period of pure computation without I/O. An I/O burst is a perio
 
 **Q10: How does the Linux `nice` value map to scheduling priority?**
 **Short:** Nice values -20 to +19 map to weights via a fixed table where each step differs by ~25%, so a nice-19 thread gets only about 1.4% of a nice-0 competitor's CPU share.
-Nice values: -20 (highest priority) to +19 (lowest). The kernel maps each nice value to a weight using the fixed `sched_prio_to_weight` table, where adjacent levels differ by ~25% (factor 1.25) — the same table under CFS and EEVDF. Nice 0 → weight 1024. Nice -1 → 1277 (1024 × 1.25). Nice +1 → 820 (1024 / 1.25). The two ends of the table are nice -20 → **88761** and nice +19 → **15**. Get the ratios right: a nice-0 process gets 1024/15 ≈ **68×** more CPU than a nice +19 one, while nice -20 against nice +19 is 88761/15 ≈ **5,900×**. In general two runnable threads split the CPU as `w_a : w_b`, so nice +19 against a single nice-0 competitor receives 15/(15+1024) ≈ 1.4%. A process at nice +19 is still not "idle-only" — it takes the whole CPU when nothing else is runnable. `SCHED_IDLE` (weight 3) is the policy that actually means "only when idle".
+Nice values: -20 (highest priority) to +19 (lowest). The kernel maps each nice value to a weight using the fixed `sched_prio_to_weight` table, where adjacent levels differ by ~25% (factor 1.25) — the same table under CFS and EEVDF. Nice 0 → weight 1024. Nice -1 → 1277 (1024 × 1.25). Nice +1 → 820 (1024 / 1.25). The two ends of the table are nice -20 → **88761** and nice +19 → **15**. Get the ratios right: a nice-0 process gets 1024/15 ≈ **68×** more CPU than a nice +19 one, while nice -20 against nice +19 is 88761/15 ≈ **5,900×**. In general two runnable threads split the CPU as `w_a : w_b`, so nice +19 against a single nice-0 competitor receives 15/(15+1024) ≈ 1.4%. A process at nice +19 is still not "idle-only" — it takes the whole CPU when nothing else is runnable. `SCHED_IDLE` (weight 3) goes lower, to 3/1027 ≈ 0.3% beside one nice-0 competitor.
 
 **Q11: What is scheduling latency vs throughput, and how do they conflict?**
 **Short:** Latency is the wait until a runnable thread gets CPU, while throughput is tasks completed per second, and lowering latency needs frequent switches that cost throughput-eating overhead.
@@ -848,11 +854,11 @@ Scheduling latency: time from a thread becoming runnable to when it actually get
 
 **Q12: How does CPU affinity improve performance and when do you use it?**
 **Short:** Pinning a thread to a core keeps its working set warm in that core's L1/L2 and reduces NUMA overhead, which is why databases and trading systems pin hot threads to isolated cores.
-CPU affinity (taskset, pthread_setaffinity_np) pins a thread to specific CPU cores. Benefits: (1) Warm L1/L2 cache — if a thread always runs on the same core, its working set stays in that core's private L1/L2 (~few µs access) instead of migrating to a different core's cold cache (~40 ns L3 miss). (2) Reduced NUMA overhead on multi-socket servers — pin processes to the socket with local memory. (3) Predictable latency for real-time tasks. Use in: database servers (pin the hot shard to a core), trading systems (pin the order-matching engine to an isolated core), and network packet processing (poll-mode drivers with per-core queues).
+CPU affinity (taskset, pthread_setaffinity_np) pins a thread to specific CPU cores. Benefits: (1) Warm L1/L2 cache — if a thread always runs on the same core, its working set stays in that core's private L1/L2 (a few ns per access) instead of migrating to a different core's cold cache (~40 ns L3 miss). (2) Reduced NUMA overhead on multi-socket servers — pin processes to the socket with local memory. (3) Predictable latency for real-time tasks. Use in: database servers (pin the hot shard to a core), trading systems (pin the order-matching engine to an isolated core), and network packet processing (poll-mode drivers with per-core queues).
 
 **Q13: What is work stealing in multi-core scheduling and why is it important for task-parallel programs?**
-**Short:** An idle CPU steals tasks from the back of another CPU's deque while the owner works from the front, achieving near-optimal load balancing with rare synchronization, as in Java's ForkJoinPool.
-Work stealing: each CPU has a local deque of tasks. A CPU that runs out of work steals tasks from the back (LIFO) of another CPU's deque. The owning CPU takes tasks from the front (LIFO for locality). Work stealing achieves near-optimal load balancing with minimal synchronisation — steals are rare (only when idle). Used in: Java's ForkJoinPool, Go's goroutine scheduler, Cilk (MIT), and Intel TBB. It is why `ForkJoinPool.commonPool()` used by Java's parallel streams is efficient for divide-and-conquer workloads.
+**Short:** An idle CPU steals the oldest task from the far end of another CPU's deque while the owner works on its newest one, so the load evens out with rare synchronization, as in Java's ForkJoinPool.
+Work stealing: each CPU has a local deque of tasks. The owning CPU pushes and pops at its own end, newest task first (LIFO, for locality). A CPU that runs out of work steals from the other end of another CPU's deque, oldest task first (FIFO). Work stealing achieves near-optimal load balancing with minimal synchronisation — steals are rare (only when idle). Used in: Java's ForkJoinPool, Go's goroutine scheduler, Cilk (MIT), and Intel TBB. It is why `ForkJoinPool.commonPool()` used by Java's parallel streams is efficient for divide-and-conquer workloads.
 
 **Q14: How does Linux keep per-CPU runqueues balanced, and why does the last-level cache matter?**
 **Short:** Each CPU has its own runqueue; Linux places waking threads on idle CPUs sharing a cache and pulls work at idle and on the tick, balancing inside one LLC before crossing to another LLC or NUMA node.
@@ -930,11 +936,11 @@ class PriorityRequestScheduler:
 
     def next_request(self, current_time_ms: float) -> Optional[Request]:
         self.current_time = current_time_ms
-        # Age requests: boost priority if waiting > threshold
+        # Age requests: a request that waited past the threshold goes to the top
         for req in self.queue:
             wait_time = current_time_ms - req.arrival_time
             if wait_time > self.aging_threshold and req.priority > Priority.HIGH:
-                req.priority -= 1   # promote by 1 priority level
+                req.priority = Priority.HIGH   # its older arrival_time puts it first
         heapq.heapify(self.queue)    # re-heapify after mutations
         return heapq.heappop(self.queue) if self.queue else None
 ```
@@ -956,23 +962,25 @@ class BrokenFIFOScheduler:
         return self.queue.popleft() if self.queue else None
 
 # Impact: a 500ms bulk export task blocking 100 user-facing requests (each 1ms)
-# -> 100 requests wait 500ms each -> p99 latency = 500ms (SLA breached)
+# -> they finish after 501 to 600ms -> p99 latency = 599ms (SLA breached)
 ```
 
 ```python
 # FIX: priority queue with aging; high-priority requests jump the queue
-# -> user requests (prio=0) always run before background tasks (prio=10)
-# -> aging prevents background tasks from waiting > 500ms
-# -> p99 latency for user requests: < 5ms even under background load
+# -> user requests (prio=0) are picked before background tasks (prio=10)
+# -> after 500ms of waiting a background task is picked next
+# -> exports are cut into chunks of ~2ms; the next chunk is submitted when the last one ends
 ```
+
+The chunks are part of the fix. A queue only picks the *next* request: an export of 500 ms that has started still holds its worker, and every user request behind it waits. Cut the export into chunks and submit each one when the last one ends, or give exports workers of their own. Chunks that are all queued at once reach the aging threshold together and block the users again.
 
 **Capacity planning**:
 
-| Metric | FCFS (broken) | Priority + Aging (fixed) |
+| Metric | FCFS (broken) | Priority + Aging + Chunks (fixed) |
 |--------|---------------|--------------------------|
 | p50 user request latency | 1 ms | 1 ms |
-| p99 user request latency | 500 ms (blocked by bulk) | < 5 ms |
-| Background task max wait | 0 ms (runs immediately) | 500 ms (aging threshold) |
+| p99 user request latency | 599 ms (blocked by bulk) | < 5 ms up to 40% user load, with chunks of ~2 ms |
+| Background task max wait | The queue ahead of it | About 500 ms (aging threshold) |
 | Starvation of background | None | Prevented by aging |
 
 **Discussion questions**:

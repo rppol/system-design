@@ -1,0 +1,157 @@
+# Dijkstra's shortest paths: when is a total final?
+writer cs_fundamentals-04
+page cs_fundamentals/graph_and_string_algorithms/graph_and_string_algorithms.md
+stage 36 35.2 10
+example 0..8 the names of the places, the roads and the totals of the drawing
+n0 cells 3.5,12.9 orange  "0" side=34 tall=28
+n1 cells 12.5,6.5 grey  "?" side=34 tall=28 "place 1"
+n2 cells 21,6.5 grey  "?" side=34 tall=28 "place 2"
+n3 cells 7.7,20.5 grey below "?" side=34 tall=28 "place 3"
+n4 cells 15.3,20.5 grey below "?" side=34 tall=28 "place 4"
+n6 cells 22.9,20.5 grey below "?" side=34 tall=28 "place 6"
+n5 cells 28.9,13.5 grey  "?" side=34 tall=28
+t0 text 3.5,9.9 "place 0"
+t5 text 31.1,13.5 left "place 5"
+link n0 n1
+w01 text 7.1,8.7 "4"
+link n0 n3
+w03 text 4.5,17.5 "2"
+link n1 n2
+w12 text 16.7,5.3 "1"
+link n3 n4
+w34 text 11.3,19.3 "1"
+link n4 n6
+w46 text 18.9,19.3 "1"
+link n6 n5
+w65 text 27,17.7 "3"
+link n2 n5
+w25 text 25.9,9.3 "3"
+o01 cells n0[0] orange hidden "0+4" side=38 tall=20
+o03 cells n0[0] orange hidden "0+2" side=38 tall=20
+o34 cells n3[0] orange hidden "2+1" side=38 tall=20
+o46 cells n4[0] orange hidden "3+1" side=38 tall=20
+o12 cells n1[0] orange hidden "4+1" side=38 tall=20
+o65 cells n6[0] orange hidden "4+3" side=38 tall=20
+o25 cells n2[0] orange hidden "5+3" side=38 tall=20
+lt text 1.5,26.1 left "open places, smallest total first:"
+Q cells 10.7,28.9 grey "_ _" side=88 tall=38
+c3 value n3[0] orange hidden "place 3: 2"
+c1 value n1[0] orange hidden "place 1: 4"
+c4 value n4[0] orange hidden "place 4: 3"
+c6 value n6[0] orange hidden "place 6: 4"
+c2 value n2[0] orange hidden "place 2: 5"
+c5 value n5[0] orange hidden "place 5: 7"
+l1 text 1.5,32.5 left ""
+l2 text 1.5,34.5 left "orange: open, green: final, grey: not reached yet"
+
+> Start at place 0. Its roads offer a total of 4 to place 1 and of 2 to place 3.
+quote Pop (0,0): relax 1->dist[1]=4, relax 3->dist[3]=2. Heap: [(2,3),(4,1)]
+paint n0[0] green
+then show o01
+then move o01 n1[0]
+then set n1[0] "4"
+paint n1[0] orange
+hide o01
+then show c1
+then move c1 6.1,28.9
+then show o03
+then move o03 n3[0]
+then set n3[0] "2"
+paint n3[0] orange
+hide o03
+then show c3
+move c1 15.3,28.9
+then move c3 6.1,28.9
+expect 2 c1+c3 orange
+
+> Take the smallest: 2. Any other way starts with 4 or more, so 2 is final.
+quote Dijkstra always pops the smallest tentative distance from the heap and finalises it
+quote Pop (2,3): relax 4->dist[4]=3
+move c3 n3[0]
+then paint n3[0] green
+hide c3
+move c1 6.1,28.9
+set l1 "roads only add: 4 or more stays 4 or more"
+expect 1 n3 green "2"
+
+> Place 3 leads to place 4: 2 + 1 = 3. That is the smallest now, so it is next.
+quote Pop (3,4): relax 6->dist[6]=4, relax 3 already visited. Heap: [(4,1),(4,6)]
+math 2 + 1 = 3
+set l1 ""
+then show o34
+then move o34 n4[0]
+then set n4[0] "3"
+paint n4[0] orange
+hide o34
+then show c4
+move c1 15.3,28.9
+then move c4 6.1,28.9
+then
+then move c4 n4[0]
+then paint n4[0] green
+hide c4
+move c1 6.1,28.9
+then show o46
+then move o46 n6[0]
+then set n6[0] "4"
+paint n6[0] orange
+hide o46
+then show c6
+then move c6 15.3,28.9
+expect 1 n4 green "3"
+
+> Two places have 4. Take them one after the other, and look at their roads.
+quote Pop (4,1): relax 2->dist[2]=5. Heap: [(4,6),(5,2)]
+quote Pop (4,6): relax 5->dist[5]=7. Heap: [(5,2),(7,5)]
+move c1 n1[0]
+then paint n1[0] green
+hide c1
+move c6 6.1,28.9
+then show o12
+then move o12 n2[0]
+then set n2[0] "5"
+paint n2[0] orange
+hide o12
+then show c2
+then move c2 15.3,28.9
+then
+then move c6 n6[0]
+then paint n6[0] green
+hide c6
+move c2 6.1,28.9
+then show o65
+then move o65 n5[0]
+then set n5[0] "7"
+paint n5[0] orange
+hide o65
+then show c5
+then move c5 15.3,28.9
+expect 2 n1+n6 green "4"
+
+> Place 2 is final with 5. Its road offers place 5 only 8. 7 is better: no change.
+quote Pop (5,2): relax 5->dist[5]=min(7,5+3)=7. No improvement. Heap: [(7,5)]
+math 5 + 3 = 8
+move c2 n2[0]
+then paint n2[0] green
+hide c2
+move c5 6.1,28.9
+then show o25
+then move o25 n5[0]
+then paint o25[0] red
+then move o25 31.1,10.8
+set l1 "5 + 3 = 8 is more than 7: no improvement"
+set l2 "red: worse than the total that is known"
+expect 1 o25 red "5+3"
+expect 1 n5 orange "7"
+
+> The last open place is place 5. No place gets a second turn.
+quote Pop (7,5): done.
+quote Final dist: [0, 4, 5, 2, 3, 7, 4]
+hide o25
+move c5 n5[0]
+then paint n5[0] green
+hide c5
+set l1 "always take the smallest open total: it is final"
+set l2 "true only when no road has a negative number"
+set lt "no open place is left"
+expect 7 n0+n1+n2+n3+n4+n5+n6 green

@@ -476,6 +476,8 @@ def der_pp_loss(model: nn.Module, buf: ReservoirBuffer, x: Tensor, y: Tensor,
 
 Reservoir sampling needs no task boundaries, so it works on streams. Each new example replaces a random slot with probability `capacity / n_seen`, which keeps memory an unbiased sample of the whole history. For a fixed number of tasks with known boundaries, a class-balanced buffer (equal slots per class, shrunk as classes arrive) is usually better for Class-IL because it keeps rare old classes represented. DER stores the logits the model produced when the example was added, so replay also preserves the old function (dark knowledge), and DER++ adds the stored labels as well.
 
+<!-- clip late-guest-same-chance -->
+
 Memory arithmetic: a 2,000-image buffer of 32 x 32 x 3 uint8 images is 2,000 x 3,072 bytes, about 6.1 MB. Storing 100-class logits as float32 adds 2,000 x 400 bytes, about 0.8 MB. For most image tasks, the buffer is small next to the model and the optimizer state.
 
 ### 6.7 iCaRL: herding exemplars and a nearest-mean classifier

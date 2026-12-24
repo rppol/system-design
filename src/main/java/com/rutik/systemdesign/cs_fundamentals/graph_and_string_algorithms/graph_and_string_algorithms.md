@@ -16,7 +16,7 @@ The data structure foundations (adjacency list/matrix, Trie, Union-Find, segment
 
 ## 2. Intuition
 
-> **One-line analogy**: BFS is ripples spreading from a stone dropped in water — every point at the same radius is reached simultaneously. Dijkstra is a courier route-planner who always dispatches the truck with the shortest current route next. KMP is a reader who, on mismatch, slides the pattern only as far as the partial match tells them — never re-reads a character.
+> **One-line analogy**: BFS is ripples spreading from a stone dropped in water — every point at the same radius is reached simultaneously. Dijkstra is a courier route-planner who always dispatches the truck with the shortest current route next. KMP is a reader who, on mismatch, slides the pattern only as far as the partial match tells them — never goes back in the text.
 
 **Mental model for graph algorithms**: Think of the graph as a state machine. A "path" is a sequence of states. BFS explores states in order of hop count; Dijkstra in order of edge-weight distance; DFS in order of discovery time. Most graph problems reduce to: "find a path with property X," "determine if X is reachable," or "order states such that dependencies are satisfied."
 
@@ -165,7 +165,7 @@ restarts the pattern from character 0, one position to the right.
     naive worst case  (n - m + 1) x m = 999,001,000  ~  1 BILLION comparisons
                                                         about 10 seconds
     KMP               n + m           =   1,001,000  ~  1 million steps
-                                                        about 1 millisecond
+                                                        about 10 milliseconds
 
     a 1000x gap, and the ratio is exactly m -- the pattern length.
 ```
@@ -176,8 +176,8 @@ KMP's failure function is precisely a record of "given what I already matched, h
 without re-reading the text?" — which is why its text pointer never moves backward and the total is a
 *sum* rather than a product. The catch is that the pathological case requires a self-similar pattern; on
 random English text, naive substring search almost always fails on the first or second character and runs
-in roughly `O(n)`, which is exactly why `str.find` in most standard libraries is a tuned naive/Boyer-Moore
-hybrid rather than KMP. Choose KMP when you need the worst-case *guarantee*, not the average case.
+in roughly `O(n)`. Standard libraries keep that speed and still bound the worst case: glibc's `strstr` and
+CPython's `str.find` use the Two-Way algorithm with skips for longer patterns. Write KMP yourself when the text arrives as a stream or when you need the failure function.
 
 ---
 
@@ -212,6 +212,7 @@ The algorithm choice is a strict function of the edge-weight regime (§2's key i
 
 ### Dijkstra — Priority Queue Relaxation
 
+<!-- clip nearest-open-place-is-final instead -->
 ```mermaid
 flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -234,7 +235,7 @@ flowchart LR
     class n1,n2,n3,n4,n5,n6 train
 ```
 
-Dijkstra always pops the smallest tentative distance from the heap and finalises it; the dotted edge from 2 to 5 is the relaxation that arrives too late (min(7, 5+3) = 7) and changes nothing. The heap trace below shows the pop order that produced these final distances.
+Dijkstra always pops the smallest tentative distance from the heap and finalises it; the edge from 2 to 5 is the relaxation that arrives too late (min(7, 5+3) = 7) and changes nothing. The heap trace below shows the pop order that produced these final distances.
 
 ```
 Source = 0. dist = [0, inf, inf, inf, inf, inf, inf]
@@ -274,11 +275,13 @@ Search "ABCABCABCABD" for pattern:
   pattern: A B C A B C A B D
   match 0..7, mismatch at 8 (text='C', pattern='D')
   -> jump to fail[7]=5 in pattern, continue from text[8]
-  pattern pointer at 5: "ABCABC|ABD"
+  pattern pointer at 5: "ABCAB|CABD"
   match 8 (C=C), match 9..11 (ABD=ABD) -> FOUND at text[3]
 ```
 
 The fail[] value at each index is the length of the longest prefix-that-is-also-a-suffix seen so far — kept as a column-aligned value table on purpose, since character alignment is the information Mermaid cannot draw. The search trace beneath it shows the payoff: on the mismatch at position 8 the pointer jumps straight to fail[7]=5 instead of restarting at 0, skipping 5 redundant comparisons.
+
+<!-- clip slide-the-word-not-the-text -->
 
 **What the formula is telling you.** "`fail[i]` answers one question: *if I have matched the pattern up to
 position `i` and the next character disappoints me, how much of what I matched is still usable?* The
@@ -369,12 +372,15 @@ flowchart LR
 
 The cycle 1 to 2 to 3 to 1 sums to -3 + -2 + 4 = -1, a negative cycle, so every relaxation pass keeps lowering dist[1], dist[2], and dist[3] with no fixed point. The pass-by-pass trace below shows exactly that: the same three distances shrink every pass instead of converging.
 
+<!-- clip circle-that-always-gets-cheaper -->
+
 ```
-Pass 1: dist = [0, 5, 2, 0, inf...]    (0->1=5, 1->2=2, 2->3=0)
-Pass 2: dist = [0, 4, 2, 0, ...]       (3->1=4 < 5 -> dist[1]=4)
-Pass 3: dist = [0, 3, 1, -1, ...]      (cycle reduces all three)
-...
-Pass V: improvement detected -> NEGATIVE CYCLE REACHABLE
+V = 4, edges in the order 0->1, 1->2, 2->3, 3->1
+
+Pass 1: dist = [0, 4, 2, 0]      (0->1=5, 1->2=2, 2->3=0, then 3->1=4 < 5)
+Pass 2: dist = [0, 3, 1, -1]     (1->2=1, 2->3=-1, 3->1=3: one less for all three)
+Pass 3: dist = [0, 2, 0, -2]     (V-1 = 3 passes are enough without a negative cycle)
+Pass 4: 1->2 = 2-3 = -1 < 0, an improvement in pass V -> NEGATIVE CYCLE REACHABLE
 ```
 
 ### Kruskal's MST — Union-Find Cycle Check
@@ -405,6 +411,8 @@ flowchart LR
 ```
 
 Kruskal processes edges in weight order and uses Union-Find purely as a cycle oracle: `find(u) == find(v)` means u and v are already connected, so adding this edge would close a cycle and it is skipped; otherwise `union` merges the two components and the edge joins the MST. The loop stops once V-1 edges have been added, exactly as `kruskal_mst` in §6 implements it.
+
+<!-- clip cheapest-road-that-joins-two-parts -->
 
 ---
 
@@ -536,6 +544,8 @@ def topological_sort_kahn(adj: Dict[int, List[int]], n: int) -> Optional[List[in
 
     return order if len(order) == n else None   # cycle if not all nodes processed
 ```
+
+<!-- clip nothing-left-to-wait-for -->
 
 ### Dijkstra's Shortest Path
 
@@ -864,7 +874,7 @@ def z_search(text: str, pattern: str) -> List[int]:
 
 **Bellman-Ford in finance**: Arbitrage detection: model currencies as vertices and give each exchange rate an edge weight of −log(rate). Multiplying rates around a cycle becomes adding weights, and a product greater than 1 becomes a sum less than 0 — so a negative cycle is exactly a sequence of exchanges that returns more than the starting amount (using +log instead of −log flips the sign and makes the profitable cycle a *positive* one, which Bellman-Ford does not look for) — Bellman-Ford detects this in O(VE). Used in automated trading systems.
 
-**Topological sort in build systems**: Bazel, Gradle, and Make represent build targets as DAG nodes with edges for dependencies. Topological sort finds the order in which targets must be built. Kahn's algorithm is preferable because it naturally detects circular dependencies (unprocessed nodes after Kahn's = nodes in a cycle).
+**Topological sort in build systems**: Bazel, Gradle, and Make represent build targets as DAG nodes with edges for dependencies. Topological sort finds the order in which targets must be built. Kahn's algorithm is preferable because it naturally detects circular dependencies (nodes still unprocessed at the end are in a cycle or depend on one).
 
 **KMP in grep/search tools**: GNU `grep` uses a variant of BM (Boyer-Moore), but finite-automaton approaches (equivalent to KMP) are used in regex engines for simple patterns. glibc's `memmem`/`strstr` use the Two-Way algorithm (Crochemore-Perrin) — a linear-time, constant-space method with a Boyer-Moore-style skip — plus vectorised fast paths for short needles; the Linux kernel's `lib/string.c` `strstr()` is a plain naive scan, on the grounds that kernel needles are tiny.
 
@@ -1052,14 +1062,14 @@ def kmp_failure_function_fixed(pattern: str) -> list[int]:
     return fail
 ```
 
-### Pitfall 5 — Rabin-Karp hash collision causes missed matches
+### Pitfall 5 — Rabin-Karp hash collision causes false matches
 
 ```python
 # BROKEN: comparing only hashes without character-level verification
 def broken_rabin_karp(text, pattern):
     ...
     if t_hash == p_hash:
-        matches.append(i)   # BUG: hash collision -> false positive; also misses verification
+        matches.append(i)   # BUG: a hash collision gives a false match
     ...
 ```
 
@@ -1108,8 +1118,8 @@ O((V + E) log V). Each vertex is extracted from the heap once: V extractions × 
 After V-1 relaxation passes, all shortest paths (using at most V-1 edges, since shortest paths in a graph without negative cycles have no repeated vertices) have been found. In the V-th pass, if any edge (u, v, w) still satisfies dist[u] + w < dist[v], then a shorter path with V edges exists — which means a cycle of negative total weight is reachable from the source.
 
 **Q5: Explain Kahn's algorithm for topological sort and how it detects cycles.**
-**Short:** Kahn's BFS repeatedly dequeues zero-in-degree vertices; if fewer than V vertices end up in the result, the rest form one or more cycles.
-Kahn's BFS: compute in-degrees of all vertices. Enqueue vertices with in-degree 0. Repeatedly dequeue a vertex u, add it to the result, and decrement in-degrees of u's neighbours. If any neighbour's in-degree becomes 0, enqueue it. After processing, if the result has fewer than V vertices, the remaining vertices form one or more cycles (they were never reached by the 0-in-degree queue). This is the correct, direct cycle detection.
+**Short:** Kahn's BFS repeatedly dequeues zero-in-degree vertices; if fewer than V vertices end up in the result, the rest are in a cycle or behind one.
+Kahn's BFS: compute in-degrees of all vertices. Enqueue vertices with in-degree 0. Repeatedly dequeue a vertex u, add it to the result, and decrement in-degrees of u's neighbours. If any neighbour's in-degree becomes 0, enqueue it. After processing, if the result has fewer than V vertices, the graph has a cycle. The remaining vertices never reached in-degree 0: they are in a cycle or can only be reached after one, so this list can be longer than the cycle itself. To name the exact cycle, run a DFS on the remaining vertices.
 
 **Q6: What is the KMP failure function and what does fail[i] represent?**
 **Short:** `fail[i]` is the longest proper prefix of pattern[:i+1] that's also its suffix, letting a mismatch jump without rescanning matched text.
@@ -1179,9 +1189,9 @@ Any algorithm that settles vertices one at a time in distance order, as Dijkstra
 
 **Use adjacency lists for all algorithms unless the graph is dense**: For n = 10^5, an adjacency matrix requires 40 GB of memory. Adjacency lists with Python dicts/lists are the default.
 
-**Prefer Kahn's for topological sort over DFS-based post-order**: Kahn's is easier to reason about, directly detects cycles (nodes left in the queue), and maps naturally to iterative code. DFS-based topological sort requires a 3-colour state machine and is harder to debug.
+**Prefer Kahn's for topological sort over DFS-based post-order**: Kahn's is easier to reason about, directly detects cycles (nodes missing from the order), and maps naturally to iterative code. DFS-based topological sort requires a 3-colour state machine and is harder to debug.
 
-**Add the stale-entry guard in Dijkstra**: The `if d > dist[u]: continue` check is not optional for correctness in the lazy-deletion implementation — without it, the algorithm still gives correct results but processes each vertex O(degree) times instead of once, degrading to O(E log E) from O((V+E) log V).
+**Add the stale-entry guard in Dijkstra**: The `if d > dist[u]: continue` check is not needed for correct results in the lazy-deletion implementation, but it bounds the work. Without it, each stale entry reads all edges of its vertex again, so a vertex can be scanned once per improvement, up to its in-degree, instead of once.
 
 **Always verify on hash match in Rabin-Karp**: False positives are rare (probability 1/mod) but not zero. The verification check `text[i:i+m] == pattern` is O(m) but happens only on hash matches — the expected number of false positives is O(n/mod) ≈ 0, so the amortised cost remains O(n + m).
 
@@ -1191,7 +1201,7 @@ Any algorithm that settles vertices one at a time in distance order, as Dijkstra
 
 ### Scenario: Dependency-Aware Build System
 
-A monorepo build tool must: (1) determine the order to build 500+ packages (topological sort); (2) find the critical path (longest path in DAG = bottleneck for parallelism); (3) detect circular dependencies; (4) search build log output for error patterns across 10,000 log files (multi-pattern KMP/Aho-Corasick).
+A monorepo build tool must: (1) determine the order to build 500+ packages (topological sort); (2) find the critical path (longest path in DAG = bottleneck for parallelism); (3) detect circular dependencies; (4) search build log output for error patterns across 10,000 log files (multi-pattern Aho-Corasick).
 
 **Part 1 — Topological sort + cycle detection**:
 
@@ -1207,7 +1217,8 @@ def build_order(
 ) -> List[str]:
     """
     Returns build order (topological sort).
-    Raises ValueError naming the offending packages on a circular dependency.
+    Raises ValueError on a circular dependency. It names packages that are
+    in the cycle or wait for it.
     O(V + E).
     """
     adj: Dict[str, List[str]] = defaultdict(list)
@@ -1229,8 +1240,8 @@ def build_order(
                 queue.append(dependent)
 
     if len(order) != len(packages):
-        cycle_pkgs = [p for p in packages if in_degree[p] > 0]
-        raise ValueError(f"Circular dependency involving: {cycle_pkgs[:5]}")
+        blocked = [p for p in packages if in_degree[p] > 0]
+        raise ValueError(f"Circular dependency, blocked packages: {blocked[:5]}")
 
     return order
 ```
@@ -1280,47 +1291,49 @@ def critical_path(
     return total_time, list(reversed(path))
 ```
 
-**Part 3 — Multi-pattern error search across logs (Aho-Corasick sketch)**:
+**Part 3 — Multi-pattern error search across logs (Aho-Corasick)**:
 
 ```python
-# BROKEN: naive multi-pattern search — O(n * |patterns|) per log file
+# BROKEN: one pass over the log for each pattern — O(n * |patterns|) per log file
 def broken_log_search(log_content: str, error_patterns: List[str]) -> List[str]:
     found = []
     for pattern in error_patterns:
-        if pattern in log_content:    # O(n * m) per pattern
+        if pattern in log_content:    # linear, but a new pass for each pattern
             found.append(pattern)
     return found
 ```
 
 ```python
-# FIX: build Aho-Corasick automaton once, scan each log in O(n + k)
-# Aho-Corasick would be implemented similarly to KMP but over a trie.
-# For this scenario, approximate with multiple KMP instances:
-def fixed_log_search(log_content: str, error_patterns: List[str]) -> List[tuple[str, List[int]]]:
-    """
-    One KMP pass per pattern: O(P*n + sum(m_i) + k) for P patterns, k matches.
-    That is already a big win over naive, but it is still P passes over the
-    text. Only Aho-Corasick gets to a single O(n + M + k) pass -- in practice,
-    use a library like 'ahocorasick' (pyahocorasick).
-    """
-    results = []
+# FIX: build the automaton once, then scan each log once: O(n + k) per log
+import ahocorasick                      # package pyahocorasick
+
+
+def build_automaton(error_patterns: List[str]) -> ahocorasick.Automaton:
+    automaton = ahocorasick.Automaton()
     for pattern in error_patterns:
-        positions = kmp_search(log_content, pattern)   # from §6
-        if positions:
-            results.append((pattern, positions))
-    return results
-    # Each KMP: O(n + m_i). For 100 patterns of length 20 over 10MB logs:
-    # Naive: 100 * 10MB * 20 = 20GB scans
-    # KMP multi-pass: 100 * 10MB = 1GB scans (20x improvement)
-    # Aho-Corasick: 10MB (one pass, 100x improvement over naive)
+        automaton.add_word(pattern, pattern)
+    automaton.make_automaton()          # adds the failure links
+    return automaton
+
+
+def fixed_log_search(log_content: str, automaton: ahocorasick.Automaton) -> Dict[str, List[int]]:
+    """Start positions of every match, for all patterns in one pass."""
+    found: Dict[str, List[int]] = defaultdict(list)
+    for end, pattern in automaton.iter(log_content):
+        found[pattern].append(end - len(pattern) + 1)
+    return dict(found)
+# 100 patterns of length 20 over a 10 MB log:
+# naive scan, worst case:   100 * 10 MB * 20 = 20 GB of comparisons
+# one linear pass each:     100 * 10 MB      = 1 GB  (20x less)
+# Aho-Corasick, one pass:   10 MB            (100x less than 1 GB)
 ```
 
 **Performance comparison**:
 
 | Approach | 10 MB log, 100 patterns | Notes |
 |----------|------------------------|-------|
-| Hand-written naive scan | ~20 GB data scanned | O(n × m × #patterns) |
-| KMP per pattern | ~1 GB data scanned | O(n × #patterns) |
+| Hand-written naive scan | up to ~20 GB data scanned | O(n × m × #patterns) |
+| `in` or KMP per pattern | ~1 GB data scanned | O(n × #patterns) |
 | Aho-Corasick | ~10 MB data scanned | O(n + M + k), single pass |
 
 **Discussion questions**:
@@ -1336,6 +1349,6 @@ def fixed_log_search(log_content: str, error_patterns: List[str]) -> List[tuple[
 - [heaps_and_priority_queues](../heaps_and_priority_queues/heaps_and_priority_queues.md) — Dijkstra's min-heap, Prim's MST
 - [sorting_and_searching](../sorting_and_searching/sorting_and_searching.md) — Kruskal edge sort, binary search in string algorithms
 - [greedy_and_divide_and_conquer](../greedy_and_divide_and_conquer/greedy_and_divide_and_conquer.md) — Dijkstra as greedy, Kruskal/Prim as greedy MST, Huffman
-- [`backend/osi_model_and_networking`](../../backend/osi_model_and_networking/osi_model_and_networking.md) — OSPF uses Dijkstra; BGP uses Bellman-Ford
+- [`backend/osi_model_and_networking`](../../backend/osi_model_and_networking/osi_model_and_networking.md) — OSPF uses Dijkstra; RIP uses distributed Bellman-Ford
 - [`devops/linux_and_os_fundamentals`](../../devops/linux_and_os_fundamentals/linux_and_os_fundamentals.md) — Linux CFS scheduler (conceptually a priority queue + scheduling policy)
 - [DSA Pattern Playbooks](../dsa_patterns/dsa_patterns.md) — apply these algorithms: [Graph Traversal (BFS/DFS)](../dsa_patterns/graph_traversal.md), [Topological Sort](../dsa_patterns/topological_sort.md), [Union-Find](../dsa_patterns/union_find.md), [Shortest Path](../dsa_patterns/shortest_path.md)

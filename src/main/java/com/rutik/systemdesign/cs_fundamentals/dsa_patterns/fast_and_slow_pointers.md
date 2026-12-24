@@ -262,6 +262,8 @@ stateDiagram-v2
     class ResetSlow base
 ```
 
+<!-- clip fast-meets-slow-then-both-walk -->
+
 Floyd's algorithm is two phases, not one: Phase 1 races `fast` against `slow` until they meet inside the cycle or `fast` falls off the end; Phase 2 resets `slow` to `head` and walks both at speed 1 until they meet again — that second meeting point is guaranteed to be the cycle's start.
 
 **Trace on `1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 3` (cycle starts at node 3, L=2, C=4)**
@@ -353,7 +355,7 @@ The gap goes `2 -> 1 -> 0`. It cannot do anything else: fast advances 2 and slow
     2        2         2      <- both land on node 2 = the cycle start, after mu = 2 steps
 ```
 
-**Why this is O(n) and not O(n^2).** Phase 1 runs at most `mu + lambda` ticks — slow needs `mu` to reach the cycle and at most `lambda` more to be caught — and `mu + lambda <= n`. So slow makes at most `n` moves, fast at most `2n`. Phase 2 adds `mu <= n` moves for each of the two pointers. Total is bounded by roughly `4n` pointer moves, all in constant memory. The hash-set alternative does the same `n` traversal but stores up to `n` node references; for a 10^5-node list that is 200,000 pointer moves either way, but 100,000 stored references versus **two**.
+**Why this is O(n) and not O(n^2).** Phase 1 runs at most `mu + lambda` ticks — slow needs `mu` to reach the cycle and at most `lambda` more to be caught — and `mu + lambda <= n`. So slow makes at most `n` moves, fast at most `2n`. Phase 2 adds `mu <= n` moves for each of the two pointers. Total is at most `5n` pointer moves, all in constant memory. The hash-set alternative walks the list only once, but stores up to `n` node references. For a 10^5-node list that is about 100,000 moves and 100,000 stored references, against at most 500,000 moves and **two** pointers.
 
 ---
 

@@ -1,0 +1,117 @@
+# The pot has enough for P0. Why does the bank still say no?
+writer cs_fundamentals-06
+page cs_fundamentals/deadlocks_and_synchronization/deadlocks_and_synchronization.md
+stage 36 28.6 10
+P cells 18.5,5.3 gold "A B C|3 3 2" side=21 tall=19 "in the pot"
+N0 cells 4.1,16.5 orange "7 4 3" side=18 tall=18
+H0 cells 4.1,18.9 blue "0 1 0" side=18 tall=18
+N1 cells 11.3,16.5 orange "1 2 2" side=18 tall=18
+H1 cells 11.3,18.9 blue "2 0 0" side=18 tall=18
+N2 cells 18.5,16.5 orange "6 0 0" side=18 tall=18
+H2 cells 18.5,18.9 blue "3 0 2" side=18 tall=18
+N3 cells 25.7,16.5 orange "0 1 1" side=18 tall=18
+H3 cells 25.7,18.9 blue "2 1 1" side=18 tall=18
+N4 cells 32.9,16.5 orange "4 3 1" side=18 tall=18
+H4 cells 32.9,18.9 blue "0 0 2" side=18 tall=18
+X cells 4.1,14.1 purple hidden "3 3 0" side=18 tall=18
+p0 value 4.1,22.2 grey "P0"
+p1 value 11.3,22.2 grey "P1"
+p2 value 18.5,22.2 grey "P2"
+p3 value 25.7,22.2 grey "P3"
+p4 value 32.9,22.2 grey "P4"
+no value 24.4,11 red hidden "no: wait"
+v text 24.4,9.6 left ""
+g text 18.5,25.2 "orange: may ask for, blue: has, purple: asks for now"
+o text 18.5,27.4 "now: safe, all five can end one after the other"
+
+> P0 asks for 3 A and 3 B now. The pot has just enough. Should the bank pay?
+quote Available: A=3, B=3, C=2
+quote Need = Max - Allocation
+quote P0: (7,5,3)-(0,1,0) = (7,4,3)      P3: (2,2,2)-(2,1,1) = (0,1,1)
+quote P1: (3,2,2)-(2,0,0) = (1,2,2)      P4: (4,3,3)-(0,0,2) = (4,3,1)
+quote P2: (9,0,2)-(3,0,2) = (6,0,0)
+example 3 3 0 a request that we chose: it is inside the need of P0
+show X
+then move X 18.5,9.6
+then set v "3 A, 3 B?"
+expect 1 X purple "0"
+
+> First it only tries it: P0 has 3 more A and B, and the pot is down to 0, 0, 2.
+quote it tentatively applies the request, then re-runs the same safety check
+math 3 - 3 = 0
+math 7 - 3 = 4
+math 4 - 3 = 1
+math 0 + 3 = 3
+math 1 + 3 = 4
+set v ""
+move X 4.1,14.1
+set P[1,0] "0"
+set P[1,1] "0"
+set o "a test: P0 has 3 A and 3 B more"
+then
+then hide X
+set H0[0] "3"
+set H0[1] "4"
+set N0[0] "4"
+set N0[1] "1"
+expect 2 P gold "0"
+
+> Who can still get all of it? P1 and P3 fitted before. Now they do not.
+quote (find safe sequence)
+quote P1 need (1,2,2): fits   YES     P3 need (0,1,1): fits   YES
+move N1 18.5,9.6
+then paint N1[0]+N1[1] red
+set g "orange: may ask for, blue: has, red: tried, too much"
+set v "no A, no B"
+then
+then move N1 11.3,16.5
+set v ""
+then move N3 18.5,9.6
+then paint N3[1] red
+set v "no B"
+then
+then move N3 25.7,16.5
+set v ""
+expect 3 N1+N3 red
+
+> P0, P2 and P4 fail too. So nobody could end, and nobody would give back.
+quote Compares element-wise. ALL three resource types must fit, not just one
+move N0 18.5,9.6
+then paint N0[0..2] red
+set v "all too much"
+then
+then move N0 4.1,16.5
+set v ""
+then move N2 18.5,9.6
+then paint N2[0] red
+set v "no A"
+then
+then move N2 18.5,16.5
+set v ""
+then move N4 18.5,9.6
+then paint N4[0]+N4[1] red
+set v "no A, no B"
+then
+then move N4 32.9,16.5
+set v ""
+set o "a test: nobody can end"
+expect 9 N0+N1+N2+N3+N4 red
+
+> So the bank takes the test back and says no. P0 waits, and all can still end.
+quote otherwise the tentative grant is rolled back and the process blocks
+show X from H0
+set H0[0] "0"
+set H0[1] "1"
+set N0[0] "7"
+set N0[1] "4"
+then move X 18.5,9.6
+then
+then hide X
+set P[1,0] "3"
+set P[1,1] "3"
+paint N0[0..2]+N1[0..1]+N2[0]+N3[1]+N4[0..1] orange
+then show no
+then move no 5.2,13.5
+then set o "with 3, 3, 0 for P0: nobody can end. Without: all can"
+expect 1 no red
+expect 2 P gold "3"

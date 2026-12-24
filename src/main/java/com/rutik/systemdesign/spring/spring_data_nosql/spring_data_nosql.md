@@ -668,8 +668,8 @@ sessions in one `SMEMBERS` call instead of a scan.
 
 **Real-time leaderboard**: `RedisTemplate.opsForZSet()` backs a game leaderboard —
 `ZADD`/`ZRANGE ... REV` give O(log n) updates and O(log n + k) top-k reads regardless of player
-count (see [Key-Value Stores](../../database/key_value_stores/key_value_stores.md) for the full
-skiplist mechanics).
+count (see [Key-Value Stores](../../database/key_value_stores/key_value_stores.md) for the
+mechanics of the ordered index).
 
 **Shopping cart plus order record**: Redis Hash (`opsForHash`) holds the *ephemeral* cart
 (fast, TTL-bounded, disposable), while MongoDB stores the *durable* order once checkout

@@ -115,7 +115,7 @@ Compression techniques fall into five families, usually composed rather than use
 - **Huffman**: builds a prefix-free binary tree bottom-up by repeatedly merging the two least-probable nodes. Optimal among prefix (whole-bit) codes; loses up to 1 bit/symbol to rounding (§3).
 - **Arithmetic coding**: represents the entire message as a sub-interval of `[0, 1)`, narrowed by each symbol's probability range. No integer-bit floor per symbol, so it can spend a *fraction* of a bit — this is precisely how it escapes the rounding loss that traps Huffman on a skewed binary alphabet (§6, §12 Q4).
 - **Range coding**: an integer-arithmetic reformulation of arithmetic coding avoiding floating point, used inside LZMA and modern video codecs.
-- **Asymmetric numeral systems (ANS, in tANS/rANS variants)** — the live technique. ANS achieves arithmetic-coding-level compression ratios while decoding via simple table lookups and integer state updates, which is why "arithmetic coding is too slow for production" stopped being true once ANS shipped: Zstandard's FSE (Finite State Entropy) is a tANS implementation, and it is faster to decode than Huffman while compressing tighter.
+- **Asymmetric numeral systems (ANS, in tANS/rANS variants)** — the live technique. ANS achieves arithmetic-coding-level compression ratios while decoding via simple table lookups and integer state updates, which is why "arithmetic coding is too slow for production" stopped being true once ANS shipped: Zstandard's FSE (Finite State Entropy) is a tANS implementation. In its author's benchmark FSE decodes faster than zlib's Huffman coder and packs a very skewed source tighter (8.84x against 6.38x). A Huffman coder built for modern CPUs, Huff0, still decodes faster than FSE (555 to 1,350 MB/s against 440 to 460 MB/s), so Zstandard uses both: Huffman for the literals and FSE for the sequences.
 
 **2. Dictionary / model-based coding** — replace repeated substrings with back-references to earlier occurrences:
 - **LZ77**: slides a window over the input; each token is `(offset, length, next-literal)` pointing back at the longest match already seen (§6 works a full example).
@@ -129,6 +129,8 @@ Compression techniques fall into five families, usually composed rather than use
 - **Delta / frame-of-reference encoding**: store the difference from a reference value (previous row, previous timestamp) instead of the value itself — the differences cluster near zero and compress far better than the raw values. Standard in time-series and columnar formats.
 - **Run-length encoding (RLE)**: store `(value, count)` pairs for runs — trivial, and still the right tool for genuinely repetitive data (sparse bitmaps, scanned fax images).
 
+<!-- clip same-letters-come-together -->
+
 **4. Lossy coding** — accept a bounded reconstruction error in exchange for a much lower rate:
 - **Quantization**: map a continuous or high-precision value to one of a smaller set of representable levels; the coarser the quantization, the smaller the output and the larger the error.
 - **Transform + quantization (JPEG)**: the Discrete Cosine Transform (DCT) concentrates an image block's energy into a few low-frequency coefficients, which are then quantized aggressively (high frequencies get coarser buckets, since the eye is less sensitive to them) before entropy coding.
@@ -140,7 +142,7 @@ Compression techniques fall into five families, usually composed rather than use
 - **Hamming distance / Hamming codes**: the minimum number of bit flips separating two codewords; a code with minimum distance `d` can detect `d-1` errors and correct `floor((d-1)/2)` of them.
 - **Reed-Solomon codes**: operate over symbols (not bits) and correct up to `t` symbol errors from `2t` parity symbols — the workhorse of QR codes, DVDs, and distributed storage.
 - **LDPC (Low-Density Parity-Check) codes**: sparse parity-check codes decoded iteratively; near the Shannon limit for large blocks, used in Wi-Fi, 5G, and satellite links.
-- **`(n, k)` erasure coding**: split data into `k` fragments, encode into `n > k` fragments, and recover the original from *any* `k` of the `n` — tolerating up to `n - k` losses. This is the direct link to [database_and_storage_fundamentals](../database_and_storage_fundamentals/database_and_storage_fundamentals.md): HDFS and object stores use `(n, k)` Reed-Solomon instead of 3x replication because it hits the same durability target at a much lower storage multiplier (§12 Q15 works the numbers).
+- **`(n, k)` erasure coding**: split data into `k` fragments, encode into `n > k` fragments, and recover the original from *any* `k` of the `n` — tolerating up to `n - k` losses. This is the direct link to [database_and_storage_fundamentals](../database_and_storage_fundamentals/database_and_storage_fundamentals.md): object stores use, and HDFS can use, `(n, k)` Reed-Solomon instead of 3x replication because it hits the same durability target at a much lower storage multiplier (§12 Q16 works the numbers).
 
 ---
 
@@ -154,11 +156,11 @@ The six-symbol source from §3, scaled to a 1,000-symbol message. Numbers are ex
 bits for 1,000 symbols of the six-symbol source (A .40 / B .25 / C .15 / D .10 / E .06 / F .04)
 
 fixed 3-bit code   [############################################] 3000 bits
-Huffman            [#####################################......] 2250 bits   -750 vs fixed  (-25.0%)
-entropy floor H(X) [####################################.......] 2201 bits   -799 vs fixed  (-26.6%)
-                                                          ^^^^^^^
-                                                    Huffman's unrecoverable
-                                                    49-bit rounding gap (2.2%)
+Huffman            [#################################...........] 2250 bits   -750 vs fixed  (-25.0%)
+entropy floor H(X) [################################............] 2201 bits   -799 vs fixed  (-26.6%)
+                                                    ^
+                                    Huffman's unrecoverable 49-bit
+                                    rounding gap (2.2%), less than one mark
 
 every scheme left of "entropy floor" is provably impossible for a lossless code on this source
 ```
@@ -203,9 +205,9 @@ flowchart LR
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
-    raw(["raw input"]) --> model(["probability model<br/>order-0 / order-N / LZ dictionary"])
-    model --> transform(["transform<br/>BWT+MTF, delta, RLE"])
-    transform --> entropy(["entropy coder<br/>Huffman / arithmetic / tANS"])
+    raw(["raw input"]) --> transform(["transform<br/>BWT+MTF, delta, RLE"])
+    transform --> model(["probability model<br/>order-0 / order-N / LZ dictionary"])
+    model --> entropy(["entropy coder<br/>Huffman / arithmetic / tANS"])
     entropy --> bitstream(["compressed bitstream"])
 
     class raw io
@@ -215,11 +217,11 @@ flowchart LR
     class bitstream io
 ```
 
-A model predicts what comes next (frequencies, or an LZ dictionary of past matches), an optional transform makes those predictions easier to exploit (BWT clusters similar contexts), and the entropy coder spends bits proportional to `-log2 p(symbol)` under that model. gzip is model=order-0-after-LZ77, transform=none, entropy=Huffman. Zstandard is model=LZ77-with-large-window, transform=none, entropy=tANS. bzip2 is model=order-0, transform=BWT+MTF, entropy=Huffman.
+An optional transform reorders the data so that it is easier to predict (BWT clusters similar contexts), a model predicts what comes next (frequencies, or an LZ dictionary of past matches), and the entropy coder spends bits proportional to `-log2 p(symbol)` under that model. gzip is transform=none, model=order-0-after-LZ77, entropy=Huffman. Zstandard is transform=none, model=LZ77-with-large-window, entropy=Huffman for the literals and tANS (FSE) for the sequences. bzip2 is transform=BWT+MTF, model=order-0, entropy=Huffman.
 
 ### Diagram 4 — `(n, k)` erasure coding: reconstruct from ANY k of n fragments
 
-HDFS's default Reed-Solomon scheme, `(n=9, k=6)`: 6 data blocks encoded into 9 total blocks (6 data + 3 parity), tolerating any 3 losses. Two loss patterns of the same size, one that survives and one that would not if this were 2-way replication instead:
+The Reed-Solomon policy that HDFS enables by default, RS-6-3, is `(n=9, k=6)`: 6 data blocks encoded into 9 total blocks (6 data + 3 parity), tolerating any 3 losses. One pattern of 3 losses that it survives:
 
 ```
 9 fragments total, ANY 6 reconstruct the original 6 data blocks
@@ -233,10 +235,10 @@ healthy:   [D1] [D2] [D3] [D4] [D5] [D6] [P1] [P2] [P3]
                      D3, D5, P2 lost -- 6 of 9 remain -> full recovery
 
 storage cost:  9/6 = 1.5x        (this scheme)
-vs 3-way replication: 3.0x        for the same "any 2-3 losses" fault tolerance
+vs 3-way replication: 3.0x        and only 2 losses tolerated
 ```
 
-Losing any 3 of the 9 fragments still leaves exactly `k=6`, the minimum needed to reconstruct all 6 original data blocks via the Reed-Solomon decoding matrix (§4, §12 Q15) — it does not matter *which* 3 are lost, data or parity, because the scheme treats all 9 symmetrically. A 4th simultaneous loss is unrecoverable, the same way a 3rd concurrent copy loss under 3-way replication is: every redundancy scheme has a hard failure threshold, `(n, k)` erasure coding just reaches a given threshold at a much lower storage multiplier than whole-copy replication does.
+Losing any 3 of the 9 fragments still leaves exactly `k=6`, the minimum needed to reconstruct all 6 original data blocks via the Reed-Solomon decoding matrix (§4, §12 Q16) — it does not matter *which* 3 are lost, data or parity, because the scheme treats all 9 symmetrically. A 4th simultaneous loss is unrecoverable, the same way a 3rd concurrent copy loss under 3-way replication is: every redundancy scheme has a hard failure threshold, `(n, k)` erasure coding just reaches a given threshold at a much lower storage multiplier than whole-copy replication does.
 
 ---
 
@@ -268,7 +270,7 @@ print(order0_entropy(paragraph))   # -> 4.1432 bits/char (353 chars, 26 distinct
 
 **Measured: 4.1432 bits/char, against a naive fixed 8-bit ASCII encoding — a 1.93x reduction from the character-frequency skew alone (`e`, `t`, space are far more common than `q`, `x`).** This is *not* the "English carries about 1.0-1.5 bits/char" figure quoted in compression folklore — that estimate is Shannon's own, and it measures something different: entropy *per character given the preceding several dozen characters of context* (grammar, common words, predictable phrase completions), on English as a whole, not order-0 entropy on one paragraph's raw character frequencies. Order-0 entropy only sees "how skewed is the alphabet," which is a real but small effect; the 1.0-1.5 figure captures "how predictable is the next character given everything before it," which needs a context model (what LZ77's back-references and a neural language model both supply). **The gap between 4.14 and ~1.2 bits/char is the entire reason dictionary and context-model compressors exist** — an order-0 entropy coder alone leaves most of English's redundancy on the table.
 
-Adding just one character of context — an **order-1** model, conditioning each character's entropy on the single character before it, the entropy-rate idea from §3 in its simplest form — already closes a third of that gap on this same paragraph:
+Adding just one character of context — an **order-1** model, conditioning each character's entropy on the single character before it, the entropy-rate idea from §3 in its simplest form, lowers the entropy of this same paragraph by a third and closes 45% of the gap to 1.2:
 
 ```python
 from collections import Counter, defaultdict
@@ -390,7 +392,9 @@ bits_needed = math.ceil(-math.log2(float(high - low))) + 1
 print(bits_needed)                                             # -> 7
 ```
 
-**Measured: 7 bits total for the arithmetic-coded interval, decoded back to the exact original message.** Compare: `H(0.95, 0.05) = 0.2864` bits/symbol x 20 symbols = **5.73 bits, the entropy floor** — and binary Huffman is *structurally* stuck at **20 bits** (1 bit/symbol, unavoidable for a 2-symbol alphabet regardless of skew, per §3's table). Arithmetic coding lands at 7 bits: nearly a 3x improvement over Huffman on the same source, and within 2 bits of the theoretical floor, because it is free to spend a fraction of a bit per symbol instead of rounding every symbol up to a whole one.
+**Measured: 7 bits total for the arithmetic-coded interval, decoded back to the exact original message.** Compare: `H(0.95, 0.05) = 0.2864` bits/symbol x 20 symbols = **5.73 bits, the entropy floor** — and binary Huffman is *structurally* stuck at **20 bits** as long as it codes one letter at a time (1 bit/symbol, for a 2-symbol alphabet at any skew). Coding blocks lowers that: Huffman over pairs spends 0.574 bits/symbol on this source and over triples 0.433, at the price of a table that doubles with each letter added to the block. Arithmetic coding lands at 7 bits: nearly a 3x improvement over Huffman on the same source, and within 2 bits of the theoretical floor, because it is free to spend a fraction of a bit per symbol instead of rounding every symbol up to a whole one.
+
+<!-- clip interval-shrinks-to-one-number -->
 
 ### 6.4 LZ77 tokenization — the actual triples
 
@@ -415,6 +419,8 @@ print(lz77_encode("aaaaaaaaaa")) # -> [(0, 0, 'a'), (1, 8, 'a')]
 ```
 
 `abababab` (8 chars) compresses to three tokens: literal `'a'`, literal `'b'`, then `(offset=2, length=6)` — "copy 6 characters starting 2 positions back," which correctly re-reads the alternating pattern past the point where it was written (an overlapping self-referential copy, the classic LZ77 trick). `aaaaaaaaaa` (10 chars) compresses to `'a'`, then `(offset=1, length=8, next='a')` — the copy re-reads the single preceding `'a'` eight times over and the token carries the tenth character itself — **two tokens standing in for ten**. Both were decoded back to the exact original string to confirm the tokens are correct, not just plausible-looking.
+
+<!-- clip copy-from-what-was-just-written -->
 
 ### 6.5 KL divergence — and the measured excess bits it predicts
 
@@ -471,6 +477,8 @@ print(Hx + Hy - Hxy)   # -> 0.3853, confirms I(X;Y) = H(X) + H(Y) - H(X,Y)
 A toy-scale rANS (range Asymmetric Numeral System) encode/decode, small enough to trace by hand, run for real:
 
 ```python
+import math
+
 freq = {'a': 3, 'b': 1}          # frequencies out of a total M — exact quarters here
 M = sum(freq.values())
 cum, c = {}, 0
@@ -490,23 +498,24 @@ def decode_symbol(x: int) -> tuple[str, int]:
             return s, f * (x // M) + (slot - cs)
 
 msg = "aaab"
-x = 0
+START = 1 << 16                # a state of 0 would lose leading 'a's: "a" and "aa" both end at 0
+x = START
 for s in reversed(msg):        # rANS encodes back-to-front so decode order matches encode order
     x = encode_symbol(x, s)
-print(x, x.bit_length())       # -> 6, 3 bits
+print(x, math.log2(x / START)) # -> 621384, 3.2451 bits added to the state
 
 decoded, xd = [], x
 for _ in range(len(msg)):
     s, xd = decode_symbol(xd)
     decoded.append(s)
-print("".join(decoded))        # -> 'aaab', exact round trip
+print("".join(decoded), xd == START)   # -> 'aaab' True, exact round trip
 ```
 
-**Measured: the final state `x = 6` fits in 3 bits, against an ideal of `-log2((3/4)^3 * 1/4) = 3.2451` bits for this exact message under this exact model** — rANS lands at the entropy floor the same way arithmetic coding does, because both spend a genuine fraction of a bit per symbol rather than rounding to whole codeword lengths. The mechanical difference is what makes rANS the one that shipped inside Zstandard's FSE stage: every encode and decode step is one integer division and one modulo by `M` — no maintained `[low, high)` interval narrowed symbol by symbol, no precision-growing multiplication chain. A real implementation renormalizes periodically (streaming out the state's low bits whenever it grows past a bound, keeping `x` in a small fixed-width register) and pre-builds `decode_symbol`'s slot-to-symbol lookup as an actual array indexed by `x % M`, turning decode into table lookups and integer arithmetic with no branch-per-bit — which is the concrete reason "arithmetic coding is too slow for production" (§12 Q10) stopped being a valid objection once ANS variants like this one became standard.
+**Measured: the state grows from 65,536 to 621,384, which is `log2(621384 / 65536) = 3.2451` bits, against an ideal of `-log2((3/4)^3 * 1/4) = 3.2451` bits for this message under this model.** rANS lands at the entropy floor the same way arithmetic coding does, because both spend a genuine fraction of a bit per symbol rather than rounding to whole codeword lengths. The start state is overhead that a real coder writes once per stream. Zstandard's FSE stage is the table-driven variant, tANS, which keeps the same single state and replaces this arithmetic with a lookup. In rANS an encode step is one integer division and one modulo by the symbol's frequency, and a decode step is one division and one modulo by `M` — no maintained `[low, high)` interval narrowed symbol by symbol, no precision-growing multiplication chain. A real implementation renormalizes periodically (streaming out the state's low bits whenever it grows past a bound, keeping `x` in a small fixed-width register) and pre-builds `decode_symbol`'s slot-to-symbol lookup as an actual array indexed by `x % M`, turning decode into table lookups and integer arithmetic with no branch-per-bit — which is the concrete reason "arithmetic coding is too slow for production" (§12 Q10) stopped being a valid objection once ANS variants like this one became standard.
 
 ### 6.8 Hamming(7,4) — a minimal error-correcting code, correcting a real injected error
 
-Reed-Solomon (§4, §12 Q15) operates over symbols and is the workhorse of storage systems, but the simplest concrete illustration of "add redundancy, recover from noise" is Hamming(7,4): 4 data bits plus 3 parity bits, correcting any single-bit error.
+Reed-Solomon (§4, §12 Q16) operates over symbols and is the workhorse of storage systems, but the simplest concrete illustration of "add redundancy, recover from noise" is Hamming(7,4): 4 data bits plus 3 parity bits, correcting any single-bit error.
 
 ```python
 def encode(d: list[int]) -> list[int]:
@@ -537,6 +546,8 @@ print(codeword, corrupted, syndrome, recovered, recovered == data)
 ```
 
 **Measured: the corrupted codeword's syndrome computes to `5`, correctly naming the 1-indexed position of the bit that was actually flipped, and decoding recovers `[1,0,1,1]` — the exact original 4 data bits.** The three parity bits are each an XOR over an overlapping subset of the data bits, chosen so that the pattern of which parity checks fail (the syndrome) is a unique 3-bit number pointing directly at the flawed position — no search, just three XORs and a lookup. This is Hamming distance made concrete: every valid 7-bit codeword differs from every other valid codeword in at least 3 positions, so a single-bit flip always lands closer to the codeword that was sent than to any other, and the syndrome computation is exactly how the receiver finds "the closest valid codeword" without brute-force comparing against all `2^4 = 16` of them.
+
+<!-- clip three-checks-name-the-bad-bit -->
 
 ### 6.9 DCT + quantization — the JPEG mechanism on one small block, measured
 
@@ -578,7 +589,7 @@ print("MSE:", np.mean((block - recon) ** 2))
 
 ### 6.10 Minimal `(3, 2)` erasure code — the RAID-5 mechanism, in three lines of XOR
 
-Real Reed-Solomon (§4, §7, §12 Q15) operates over a Galois field to tolerate an arbitrary number of losses, but the simplest possible instance of "any `k` of `n` recovers everything" needs no field arithmetic at all: 2 data blocks plus 1 XOR parity block, tolerating exactly 1 loss — literally RAID 5's mechanism.
+Real Reed-Solomon (§4, §7, §12 Q16) operates over a Galois field to tolerate an arbitrary number of losses, but the simplest possible instance of "any `k` of `n` recovers everything" needs no field arithmetic at all: 2 data blocks plus 1 XOR parity block, tolerating exactly 1 loss — literally RAID 5's mechanism.
 
 ```python
 def parity(d1: bytes, d2: bytes) -> bytes:
@@ -597,7 +608,7 @@ recovered_d2 = bytes(a ^ b for a, b in zip(p, d1))
 print(recovered_d2 == d2)   # -> True
 ```
 
-**Measured: both single-block losses reconstruct exactly**, because XOR is its own inverse — `p = d1 XOR d2` means `d1 = p XOR d2` and `d2 = p XOR d1` fall straight out of XOR's algebra, no matrix inversion needed at `k=2`. This *is* the `(n=3, k=2)` case of §4's `(n, k)` framing, at `1.5x` storage overhead for tolerating 1 loss — scale `k` up past 2 and plain XOR parity stops working (which single surviving block would you XOR against which, when 2 are missing?), which is exactly the gap Reed-Solomon's Galois-field arithmetic exists to close: it generalizes this same "any `k` of `n` reconstructs" guarantee to `k > 2` and to multiple simultaneous losses, at the cost of needing field multiplication instead of a bare XOR.
+**Measured: both single-block losses reconstruct exactly**, because XOR is its own inverse — `p = d1 XOR d2` means `d1 = p XOR d2` and `d2 = p XOR d1` fall straight out of XOR's algebra, no matrix inversion needed at `k=2`. This *is* the `(n=3, k=2)` case of §4's `(n, k)` framing, at `1.5x` storage for tolerating 1 loss. One XOR parity block works for any `k`: a RAID 5 group of 10 disks is `(10, 9)`. It stops working when 2 blocks are missing, because one equation cannot give two unknowns. Reed-Solomon's Galois-field arithmetic closes that gap: it gives the same "any `k` of `n` reconstructs" guarantee for `n - k > 1`, at the cost of field multiplication instead of a bare XOR.
 
 ### 6.11 Shared dictionaries over HTTP: RFC 9842
 
@@ -670,13 +681,13 @@ a URL pattern restricted to the dictionary's own origin.
 
 ## 7. Real-World Examples
 
-- **Zstandard (Facebook/Meta, open-sourced 2016)** — LZ77-style matching over a large window feeding an FSE (tANS) entropy coder for literals and a separate FSE table for sequences. Ships compression levels 1-22, with a `--ultra` flag unlocking levels beyond 19 that trade large memory for a higher ratio. The default level in most integrations balances speed and ratio; `zstd -19` and above are explicitly "slow, use for archival" per the project's own documentation. tANS is why Zstandard decodes faster than gzip despite compressing tighter — the entropy stage is table lookups, not the sequential bit-shift arithmetic Huffman decoding requires.
+- **Zstandard (Facebook/Meta, open-sourced 2016)** — LZ77-style matching over a large window feeding a Huffman coder for the literals and FSE (tANS) tables for the sequences: literal lengths, match lengths and offsets (RFC 8878). Ships compression levels 1-22, with a `--ultra` flag unlocking levels beyond 19 that trade large memory for a higher ratio. The default level in most integrations balances speed and ratio; `zstd -19` and above are explicitly "slow, use for archival" per the project's own documentation. Its Huffman stage is one reason it decodes faster than typical gzip decoders: larger literal sections are split into four streams that one CPU core decodes in parallel, and in the author's benchmark that coder (Huff0) decodes 2.6 to 4.5 times faster than the zlib one.
 - **Brotli (Google, 2015)** — LZ77 + a static, 120 KB dictionary of common web-content strings (HTML/CSS/JS keywords, common English/other-language words) baked into the codec, plus context modeling and a Huffman-like entropy stage. It is the default codec HTTP clients advertise via `Content-Encoding: br`, and it typically beats gzip on web assets specifically because the static dictionary lets a small response reference text it never transmitted.
 - **DEFLATE (Phil Katz, 1993; RFC 1951), as used by gzip (Gailly & Adler, 1992)** — LZ77 with a 32 KB window, followed by Huffman coding of the literal/length and distance streams. Still the universal fallback for HTTP compression because every client supports it, even where Brotli or Zstandard would compress tighter.
 - **LZ4 (Yann Collet, also Zstandard's author)** — a speed-first LZ77 variant with no entropy stage at all: it only removes duplicate byte sequences. Trades compression ratio for extremely fast compression and near-memcpy decompression speed, which is the right trade for hot in-process paths where CPU matters more than bytes on the wire.
 - **Snappy (Google)** — another speed-first LZ77 variant, used inside LevelDB, RocksDB, and Cassandra's SSTable compression. Chosen there for the same reason as LZ4: a storage engine's compression stage sits on the hot read/write path, so decompression latency dominates over squeezing the last percent of ratio.
 - **Parquet / ORC column encodings** — columnar formats apply dictionary encoding (repeat values -> small integer indices), run-length encoding, bit-packing (store a value in exactly `ceil(log2(max+1))` bits instead of a fixed word), and delta encoding (for sorted or near-sorted columns like timestamps) *before* an optional general-purpose compressor like Zstandard runs over the result — because a value-aware model always beats a generic byte-level model at spotting structure, per §3's rule that compression quality is bounded by how good your probability model is.
-- **Reed-Solomon erasure coding in HDFS and Backblaze's storage pods** — HDFS's Erasure Coding (default since Hadoop 3.0) offers a `(6, 3)` Reed-Solomon scheme (6 data blocks, 3 parity blocks, tolerating any 3 losses) at roughly 1.5x storage overhead, versus 3x replication's 200% overhead for the same 2-3 fault tolerance — the direct application of the `(n, k)` framing in §4. Backblaze's published storage-pod architecture similarly uses Reed-Solomon parity shards spread across drives instead of full-copy replication.
+- **Reed-Solomon erasure coding in HDFS and Backblaze's storage pods** — HDFS keeps 3 copies by default. Since Hadoop 3.0 a directory can be set to erasure coding, and RS-6-3 is the only coding policy that is enabled out of the box: 6 data blocks and 3 parity blocks, `(n=9, k=6)`, any 3 losses tolerated at 50% storage overhead, against 200% overhead and 2 losses for 3 copies. It is the direct application of the `(n, k)` framing in §4. Backblaze's published storage-pod architecture similarly uses Reed-Solomon parity shards spread across drives instead of full-copy replication.
 - **Netflix / YouTube per-title encoding** — rather than one fixed bitrate ladder for every video, both platforms analyze each title's actual visual complexity (a rate-distortion argument: a mostly-static talking-head scene needs far fewer bits than an action sequence for the same perceptual quality) and choose an encoding ladder per title, reported by both companies as a meaningful bitrate reduction at equivalent quality versus a one-size-fits-all ladder.
 - **Apache Kafka broker-side compression** — producers can set `compression.type` to `gzip`, `lz4`, `zstd`, or `snappy` per topic; the broker stores and forwards the compressed batch as-is rather than decompressing and recompressing, so the codec choice directly trades producer/consumer CPU against network and disk bytes on every hop. `zstd` and `lz4` are the common modern defaults precisely because a message broker's hot path is throughput-bound, not ratio-bound — the same reasoning as Snappy inside RocksDB.
 - **ClickHouse and other column stores** — support per-column codec selection (`LZ4`, `ZSTD`, `Delta`, `DoubleDelta`, `Gorilla` for floating-point time series, `T64`), and allow *stacking* a value-aware codec with a general-purpose one (e.g., `CODEC(Delta, ZSTD)`), directly mirroring the Parquet/ORC principle above: transform first to expose structure, then let a general entropy/dictionary coder clean up what's left.
@@ -701,16 +712,16 @@ a URL pattern restricted to the dictionary's own origin.
 | bzip2 (BWT+MTF) | Good | Slow | Slow | Moderate | Block-based; strong on text, weak on already-structured binary |
 | snappy | Low | Very fast | Very fast | Low | Storage-engine hot paths (LevelDB, RocksDB, Cassandra); no entropy stage |
 
-**Measured, not vendor-quoted** — the same 20 MB structured-JSON sample from §14, run through each codec on this machine:
+**Measured, not vendor-quoted**: the same 20 MB structured-JSON sample from §14, compressed in memory on one core of an Apple M5 laptop (Python 3.15 with `gzip`, `lzma` and `compression.zstd`, zstd 1.5.7):
 
-| Codec | Output size | Time | Throughput | Ratio |
+| Codec | Output size | Compression | Decompression | Ratio |
 |---|---|---|---|---|
-| gzip -6 | 2,227,953 B | 0.14 s | 143.75 MB/s | 8.98x |
-| zstd -1 | 2,454,715 B | 0.49 s | ~40.8 MB/s (wall) | 8.15x |
-| zstd -19 | 1,575,218 B | 14.36 s | 1.39 MB/s | 12.70x |
-| xz -9 (LZMA) | 1,518,848 B | 32.64 s | 0.61 MB/s | 13.17x |
+| gzip -6 | 1,810,300 B | 230 MB/s | 3,700 MB/s | 11.05x |
+| zstd -1 | 2,068,370 B | 1,459 MB/s | 2,800 MB/s | 9.67x |
+| zstd -19 | 1,294,718 B | 4.0 MB/s | 4,600 MB/s | 15.45x |
+| xz -9 (LZMA) | 1,340,344 B | 7.5 MB/s | 393 MB/s | 14.92x |
 
-Two things this table makes concrete that the qualitative row above only gestures at. First, `zstd -19` gets within 3.6% of `xz -9`'s ratio (12.70x vs 13.17x) at roughly **2.3x the throughput** — the "best general-purpose ratio" crown `xz` wears is a much smaller margin over zstd's high levels than the "best" label implies, once actually measured on the same data. Second, `zstd -1` and `gzip -6` land at nearly the same ratio (8.15x vs 8.98x) while `zstd`'s decompression stays fast at every level it compressed at (§14 measured its `-19` archive decompressing the full 20 MB in 0.04 s) — gzip and xz do not carry that same decouple between the level chosen and the decode cost paid later.
+Two things this table makes concrete that the qualitative row above only gestures at. First, `zstd -19` packs this sample a little tighter than `xz -9` (15.45x vs 14.92x), although `xz` is the usual pick for the best ratio, and it decompresses about 12 times faster. Second, `gzip -6` packs tighter than `zstd -1` here (11.05x vs 9.67x), and `zstd -1` compresses about 6 times faster. The zlib of macOS even decompresses faster than `zstd -1` here. The gzip figures come from that zlib, and another build can be slower or faster, so measure on the machine that will run the job.
 
 **Lossless vs lossy**: lossless is mandatory whenever exact reconstruction matters — source code, financial records, structured data, database rows. Lossy is admissible only when the consumer tolerates bounded, well-understood error — audio/video/image delivery to a human, or numeric data destined for a downstream computation with its own error tolerance already wider than the codec's. Never apply a lossy codec to data that will be re-compressed, diffed, or hashed downstream — each of those operations assumes bit-exact reproducibility that lossy coding does not provide.
 
@@ -721,7 +732,7 @@ Two things this table makes concrete that the qualitative row above only gesture
 **Compress when**:
 - The payload is large relative to any fixed per-message overhead (a compressor's header cost only pays for itself past some minimum size).
 - The data has real, exploitable redundancy — repeated structure (log lines, JSON field names), skewed value distribution (a status field that is `200` 95% of the time), or correlated neighboring values (sorted timestamps, monotonic ids) — not just "text," since already-random or already-compressed bytes have none left to give (§9's "do not" list, §10).
-- The CPU budget on the writing side exceeds what the chosen coder costs, measured against the actual sustained throughput needed, not a benchmark's headline number (§14's `xz -9` at 0.61 MB/s against a 5.93 MB/s requirement is the canonical failure of skipping this check).
+- The CPU budget on the writing side exceeds what the chosen coder costs, measured against the actual sustained throughput needed, not a benchmark's headline number (§14's `xz -9` at 7.5 MB/s against a 5.8 MB/s average with bursts above it shows what happens without this check).
 - The data will be decompressed at least once — network egress, disk reads, or a downstream consumer. Compressing data that is written once and never read again is pure cost with no offsetting benefit anywhere in the system.
 - Storage or transfer cost dominates the total cost of the path, which is the common case for cold storage, wide-area transfer, and any system billed per byte stored or transferred.
 
@@ -731,6 +742,8 @@ Two things this table makes concrete that the qualitative row above only gesture
 - **The path is latency-critical and CPU-bound.** If a hot loop's bottleneck is CPU, not bandwidth, adding a compression stage moves the bottleneck the wrong direction — this is why LZ4/Snappy exist as almost-free options for exactly these paths, and why `xz`-grade ratio is never the right choice there.
 - **The data will be encrypted afterward AND the plaintext contains a secret alongside attacker-influenced content.** Compress-then-encrypt is fine when the plaintext is uniformly sensitive. It becomes a genuine vulnerability — the **CRIME** and **BREACH** attack class — when an attacker can inject content into the same compressed stream as a secret (e.g., a CSRF token reflected next to attacker-controlled request data): compression makes the output length depend on how much the injected content *matches* the secret, and an attacker who can observe ciphertext length (even encrypted, length usually is not hidden) can recover the secret byte-by-byte by trying values and watching the compressed size shrink when a guess matches. The fix is not "don't compress" universally — it is: never compress secrets alongside attacker-influenced data in the same compression context, which is why TLS disabled compression by default after CRIME and HTTP frameworks now recommend disabling response compression for pages that reflect both a secret and user input.
 - **The data is already lossy-compressed and will only be viewed, not re-encoded.** Running a general-purpose lossless compressor over a finished JPEG or MP3 file for "extra savings" wastes CPU for the same reason as recompressing gzip output (§10): a well-encoded lossy file's entropy coding stage already spent most of the exploitable redundancy, and what remains looks close to random to a second, unrelated compressor. A format-aware recoder is the exception: JPEG XL's lossless JPEG transcoding re-models the decoded DCT coefficients rather than the compressed bytes, and saves about 20%.
+
+<!-- clip right-guess-makes-it-shorter -->
 
 ---
 
@@ -786,19 +799,19 @@ print(len(sorted_raw_gz), len(sorted_delta_gz))         # -> 3503  2739  (delta 
 
 | Tool | Purpose |
 |---|---|
-| `zstd` (CLI + `libzstd`) | General-purpose LZ77+tANS compressor; the modern default for storage and ingestion |
+| `zstd` (CLI + `libzstd`) | General-purpose LZ77 compressor with Huffman and tANS coding; the modern default for storage and ingestion |
 | `brotli` (CLI + `libbrotli`) | Web-asset compressor with a static dictionary; HTTP `Content-Encoding: br` |
 | `lz4` | Speed-first compressor for hot in-process and streaming paths |
 | `xz` / `liblzma` | Archival-grade LZMA compressor; best ratio, slowest |
 | Python `zlib` | Stdlib DEFLATE (gzip/zlib format) bindings |
 | Python `lzma` | Stdlib LZMA (xz) bindings |
 | Python `bz2` | Stdlib BWT-based (bzip2) bindings |
-| Python `zstandard` | Third-party bindings to `libzstd` |
+| Python `compression.zstd` | Stdlib Zstandard bindings, since Python 3.14 |
 | `zfec` | Python erasure-coding library (Reed-Solomon-based, used by Tahoe-LAFS) |
 | `reedsolo` | Pure-Python Reed-Solomon encode/decode implementation |
 | `scipy.stats.entropy` | Shannon entropy and KL divergence computation from a frequency array |
 | `sklearn.metrics.mutual_info_score` | Mutual information between two label arrays |
-| `zstd` | Trains a small (KB-scale) reusable dictionary from a corpus of representative small messages, so a per-message stream can reference it the way Brotli references its own built-in dictionary — the fix for entropy coding underperforming on messages too short to build up their own internal repetition |
+| `zstd --train` | Trains a small (KB-scale) reusable dictionary from a corpus of representative small messages, so a per-message stream can reference it the way Brotli references its own built-in dictionary — the fix for entropy coding underperforming on messages too short to build up their own internal repetition |
 | FLAC / Opus | Lossless (FLAC) and lossy (Opus) audio codecs — FLAC applies linear prediction plus entropy coding for exact reconstruction; Opus uses psychoacoustic masking and a much lower bitrate for perceptual transparency |
 | `libjpeg-turbo` / Pillow | JPEG's DCT-plus-quantization pipeline (§4) as a practical library and its Python bindings |
 | `parquet-tools` / `orc-tools` | Inspect per-column encoding and compression choices actually used in a Parquet/ORC file |
@@ -847,9 +860,9 @@ Encoding data from true distribution `p` with a codebook built for assumed distr
 **Short:** Entropy coding exploits skewed symbol frequencies; dictionary coding exploits repeated substrings — most real formats need both, stacked.
 Entropy coding (Huffman, arithmetic, ANS) only sees a symbol's marginal probability and spends bits accordingly — it does nothing for a source where individual symbols are roughly uniform but *sequences* repeat, like natural-language phrases or structured log lines. Dictionary/LZ coding directly attacks repeated substrings by replacing them with a short back-reference, regardless of whether the underlying symbol frequencies are skewed. In practice you rarely choose one over the other: gzip, Zstandard, and LZMA all run LZ77-family matching first to strip repetition, then an entropy coder over what's left to strip remaining frequency skew, because the two techniques exploit different, complementary kinds of redundancy — pure entropy coding alone caps out at removing character-frequency skew (§6.1's 4.14 bits/char), while adding a dictionary stage is what closes most of the gap toward English's true ~1-1.5 bit/char redundancy.
 
-**Q: What is ANS (asymmetric numeral systems), and why did Zstandard choose it over classic Huffman or arithmetic coding?**
-**Short:** ANS gets arithmetic-coding-level compression via table-lookup decoding instead of sequential bit arithmetic, which is why it's fast enough to have replaced Huffman in modern codecs.
-Classic arithmetic coding narrows an interval symbol by symbol and needs sequential, precision-sensitive arithmetic to encode and decode, which historically made it noticeably slower than Huffman's simple bit-shift table lookups. Asymmetric Numeral Systems (in its tANS/rANS table-driven forms) achieves the same near-entropy compression ratio as arithmetic coding — spending a genuine fraction of a bit per symbol — while both encoding and decoding reduce to integer state updates and table lookups, competitive with or faster than Huffman decoding. Zstandard's FSE (Finite State Entropy) module is a tANS implementation, and it is the concrete reason "arithmetic coding is too slow for production" stopped being a valid objection once ANS shipped in mainstream compressors: you no longer trade decode speed for ratio the way Huffman-vs-arithmetic used to force you to.
+**Q: What is ANS (asymmetric numeral systems), and where does Zstandard use it instead of Huffman or arithmetic coding?**
+**Short:** ANS packs as tightly as arithmetic coding but decodes with table lookups. Zstandard uses it for the match sequences and keeps the faster Huffman coder for the literals.
+Classic arithmetic coding narrows an interval symbol by symbol and needs sequential, precision-sensitive arithmetic to encode and decode, which historically made it noticeably slower than Huffman's simple bit-shift table lookups. Asymmetric Numeral Systems (in its tANS/rANS table-driven forms) achieves the same near-entropy compression ratio as arithmetic coding — spending a genuine fraction of a bit per symbol — while both encoding and decoding reduce to integer state updates and table lookups. Zstandard's FSE (Finite State Entropy) module is a tANS implementation. Its author measured 440 to 460 MB/s for FSE decoding, against 210 to 300 MB/s for zlib's Huffman coder and 555 to 1,350 MB/s for his own fast Huffman coder. So Zstandard splits the work: the literals go through Huffman, and the literal-length, match-length and offset codes go through FSE (RFC 8878). Use ANS where one symbol is so likely that Huffman's 1-bit minimum hurts, and Huffman where decode speed counts more.
 
 **Q: A JPEG is already compressed, so how can JPEG XL make it about 20% smaller without losing a single bit?**
 **Short:** It decodes JPEG's Huffman layer back to the quantized DCT coefficients and re-codes those same symbols with context modeling and ANS, keeping reconstruction data to rebuild the exact original file.
@@ -873,7 +886,7 @@ Shannon entropy `H(X)` is the minimum bitrate for *exact* (zero-distortion) reco
 
 **Q: How does (n, k) erasure coding achieve the same durability as replication at lower storage cost, concretely?**
 **Short:** An (n, k) scheme like Reed-Solomon reconstructs data from any k of n fragments, tolerating n-k losses at roughly n/k storage overhead instead of replication's full multiple.
-Erasure coding splits data into `k` fragments and encodes them into `n > k` total fragments such that *any* `k` of the `n` suffice to reconstruct the original — so the scheme tolerates up to `n - k` simultaneous losses. HDFS's default Reed-Solomon scheme uses `(n=9, k=6)`: 6 data blocks plus 3 parity blocks, tolerating any 3 losses, at a storage multiplier of `9/6 = 1.5x` the original data. Three-way replication tolerates the same "any 2 losses" (survives 2 of 3 copies gone) at a `3x` multiplier — double the storage for comparable fault tolerance. The tradeoff erasure coding pays for that storage saving is CPU: reconstructing a lost fragment requires decoding across the surviving `k` fragments (a Reed-Solomon matrix computation), which is far more expensive than replication's "just read another full copy," so erasure coding suits colder, larger data where the storage saving outweighs the occasional reconstruction cost, while replication still wins for hot data needing fast, cheap reads of any single copy.
+Erasure coding splits data into `k` fragments and encodes them into `n > k` total fragments such that *any* `k` of the `n` suffice to reconstruct the original — so the scheme tolerates up to `n - k` simultaneous losses. The Reed-Solomon policy that HDFS enables by default, RS-6-3, uses `(n=9, k=6)`: 6 data blocks plus 3 parity blocks, tolerating any 3 losses, at a storage multiplier of `9/6 = 1.5x` the original data. Three-way replication tolerates only 2 losses (2 of 3 copies gone) at a `3x` multiplier: double the storage for less fault tolerance. The tradeoff erasure coding pays for that storage saving is CPU: reconstructing a lost fragment requires decoding across the surviving `k` fragments (a Reed-Solomon matrix computation), which is far more expensive than replication's "just read another full copy," so erasure coding suits colder, larger data where the storage saving outweighs the occasional reconstruction cost, while replication still wins for hot data needing fast, cheap reads of any single copy.
 
 **Q: What does the Burrows-Wheeler Transform actually do, and why pair it with Move-To-Front instead of feeding it straight to an entropy coder?**
 **Short:** BWT permutes data so bytes preceding similar contexts cluster together, and MTF turns those clusters into small numbers that run-length and entropy coding compress well.
@@ -897,7 +910,7 @@ A generic LZ compressor must discover structure from bytes. OpenZL takes the str
 - **Never compress a secret alongside attacker-influenced content before encryption** — separate compression contexts, or disable compression on that response path (§9, §12 Q6).
 - **Pick entropy coding, dictionary coding, or both based on what kind of redundancy the data actually has** — frequency skew alone needs only entropy coding; repeated structure needs dictionary coding; most real text and log data needs both stacked (§12 Q9).
 - **Match the codec to which side of the read/write ratio dominates** — write-heavy paths favor fast compression (LZ4, low zstd levels); read-heavy paths favor a codec whose decompression stays fast at its highest ratio (zstd at any level, not xz).
-- **Reach for erasure coding over replication once data is cold enough that the CPU cost of reconstruction is rare**, and keep replication for hot data needing fast single-copy reads (§12 Q15).
+- **Reach for erasure coding over replication once data is cold enough that the CPU cost of reconstruction is rare**, and keep replication for hot data needing fast single-copy reads (§12 Q16).
 - **Treat KL divergence as a diagnostic, not just a formula** — if a shipped codebook's ratio degrades over time, measuring `D(p||q)` between the codebook's assumed distribution and current real data quantifies exactly how stale it has become.
 - **Apply a transform only when it measurably helps**, not by reflex — delta encoding a genuinely unsorted column made compression worse in §10; verify the correlation a transform assumes is actually present in the real data before shipping it.
 - **Train a shared dictionary for streams of small messages** rather than compressing each one independently — a codec's per-message header and cold-start cost dominate on small payloads, and a trained dictionary (`zstd --train`, or Brotli's built-in one) amortizes that cost the way a long-lived stream's own back-references would if the messages were concatenated.
@@ -913,7 +926,7 @@ A generic LZ compressor must discover structure from bytes. OpenZL takes the str
 
 **Scenario**: a service ingests structured JSON log lines at 500 GB/day, written once and queried occasionally (roughly 1 read per 1,000 log lines written, mostly for incident investigation within the first 7 days, then cold storage for 90 days of retention). The ingestion tier has a fixed CPU budget shared with request handling; the query tier is latency-sensitive when an incident is active.
 
-**Sizing the problem**: 500 GB/day raw is roughly 5.8 MB/s sustained, with bursts. At 3x replication (pre-compression) that is 1.5 TB/day of storage; over a 90-day retention window, uncompressed-replicated storage would be 135 TB. The goal is to cut both the ingestion CPU cost and the storage bill without hurting incident-time query latency.
+**Sizing the problem**: 500 GB/day raw is roughly 5.8 MB/s sustained, with bursts of about 5 times that. At 3x replication (pre-compression) that is 1.5 TB/day of storage; over a 90-day retention window, uncompressed-replicated storage would be 135 TB. The goal is to cut both the ingestion CPU cost and the storage bill without hurting incident-time query latency.
 
 **BROKEN first attempt**: the team's first pass picked `xz -9` (LZMA, near-best ratio) uniformly for both the hot ingestion path and the cold 90-day archive, reasoning "smaller is always better." A 20 MB sample of representative structured JSON log lines (timestamp, level, service, message, request id, latency, status — the fields a real ingestion pipeline would carry) was generated and run through both codecs, measured on this machine, not guessed:
 
@@ -947,26 +960,26 @@ for name, fn in [("gzip -6", lambda d: gzip.compress(d, compresslevel=6)),
     dt = time.perf_counter() - t0
     print(name, len(out), f"{dt:.2f}s", f"{len(sample)/dt/1e6:.2f} MB/s", f"ratio {len(sample)/len(out):.2f}x")
 
-# measured on this machine, sample = 20,000,154 bytes / 121,606 lines:
-# gzip -6        2,227,953 bytes   0.14s    143.75 MB/s   ratio  8.98x
-# xz -9 (LZMA)   1,518,848 bytes  32.64s     0.61 MB/s   ratio 13.17x
+# measured on one laptop core, sample = 20,000,031 bytes / 121,626 lines:
+# gzip -6        1810300   0.09s   230.15 MB/s   ratio 11.05x
+# xz -9 (LZMA)   1340344   2.66s     7.51 MB/s   ratio 14.92x
 ```
 
-`xz -9` beats gzip's ratio by 47% (13.17x vs 8.98x) — a real win — but pays for it with **236x less throughput** (0.61 MB/s vs 143.75 MB/s). The ingestion rate needed is `500 GB/day / 86,400 s = 5.93 MB/s` sustained; at `xz -9`'s measured 0.61 MB/s, sustaining that rate on a single core is impossible — the pipeline would need on the order of **10 dedicated cores permanently occupied by compression alone**, competing directly with request-handling CPU on the same fleet during traffic bursts. The ingestion tier's real bottleneck was never storage, it was CPU headroom, and `xz -9` spent CPU the pipeline did not have to spare.
+`xz -9` beats gzip's ratio by 35% (14.92x vs 11.05x), a real win, but pays for it with **31x less throughput** (7.51 MB/s vs 230.15 MB/s). The ingestion rate needed is `500 GB/day / 86,400 s = 5.8 MB/s` on average. At 7.51 MB/s, `xz -9` keeps **77% of one core busy all day for compression alone**, and a burst of 29 MB/s needs about 4 cores at the moment when request handling needs them too. The ingestion tier's bottleneck is CPU headroom, not storage. Reads suffer as well: `xz` decompresses at 393 MB/s, about 12 times slower than the archive codec below.
 
-**FIX**: split the pipeline by which side of the read/write ratio dominates, per §13's rule, and let `zstd`'s asymmetry between compression levels and decompression speed do the work. Measured on the same 20 MB sample with the `zstd` CLI:
+**FIX**: split the pipeline by which side of the read/write ratio dominates, per §13's rule, and let `zstd`'s asymmetry between compression levels and decompression speed do the work. Measured on the same 20 MB sample, in memory, with Python's `compression.zstd` (zstd 1.5.7):
 
 ```
-zstd -1  (ingestion, hot path):  2,454,715 bytes   0.49s wall   ratio 8.15x
-zstd -19 (background archival):  1,575,218 bytes  14.36s wall   ratio 12.70x
-zstd -d  (decompressing the -19 archive): 0.04s wall for the full 20 MB back
+zstd -1  (ingestion, hot path):  2,068,370 bytes   0.014s   1,459 MB/s   ratio  9.67x
+zstd -19 (background archival):  1,294,718 bytes   5.02s        4 MB/s   ratio 15.45x
+decompressing the -19 archive:  20,000,031 bytes   0.004s   4,600 MB/s
 ```
 
-Ingestion runs `zstd -1`: comparable ratio to gzip (8.15x vs 8.98x) at a small fraction of gzip's already-cheap compute cost, comfortably inside the 5.93 MB/s budget with CPU to spare for request handling. A background job re-compresses each day's completed shard to `zstd -19` once it rolls off the active-write window — `12.70x`, within 3% of `xz -9`'s 13.17x ratio — but that 14.36s/20MB cost runs off the hot path, on a schedule, not against the ingestion clock. **Decompression speed is the number that makes this work**: the `-19` archive decompresses at roughly 500 MB/s regardless of which level compressed it, so an active incident querying the cold archive pays no ratio-related latency tax — only the one-time background re-compression job pays for the higher ratio, never the reader.
+Ingestion runs `zstd -1`: a slightly lower ratio than gzip (9.67x vs 11.05x) at about a sixth of its CPU time. The average 5.8 MB/s takes 0.4% of one core, and a 5x burst takes 2%. A background job re-compresses each day's completed shard to `zstd -19` once it rolls off the active-write window. That reaches `15.45x`, a little better than `xz -9`'s 14.92x on this sample. It is slow, 4 MB/s, so one day of logs costs about 35 core-hours, but it runs off the hot path, on a schedule and spread over cores that are free. **Decompression speed is the number that makes this work**: `zstd` reads back at 2,800 MB/s from level 1 and 4,600 MB/s from level 19 here, so an active incident querying the cold archive pays no ratio-related latency tax — only the one-time background re-compression job pays for the higher ratio, never the reader.
 
-**Capacity numbers**: at `zstd -1`'s measured 8.15x ratio, the 1.5 TB/day replicated-raw figure (500 GB/day at 3x replication) lands near 184 GB/day of hot storage; after the background `zstd -19` pass at 12.70x, the same day's data would land near 118 GB, and over the 90-day retention window the cold archive totals roughly 10.6 TB — against 135 TB uncompressed-replicated, a **~12.7x reduction**, matching the measured ratio directly since storage cost scales linearly with it. These exact multipliers are schema-dependent (this sample's field repetition is generous, as most structured logs' is) and should be re-measured on the pipeline's real log format the same way the codec choice was, never assumed from a published benchmark on a different corpus (§13's first rule, applied at the scale where it matters most).
+**Capacity numbers**: at `zstd -1`'s measured 9.67x ratio, the 1.5 TB/day replicated-raw figure (500 GB/day at 3x replication) lands near 155 GB/day of hot storage. After the background `zstd -19` pass at 15.45x, the same day's data lands near 97 GB, and over the 90-day retention window the cold archive totals roughly 8.7 TB against 135 TB uncompressed-replicated, a **15.45x reduction**, matching the measured ratio directly since storage cost scales linearly with it. These exact multipliers are schema-dependent (this sample's field repetition is generous, as most structured logs' is) and should be re-measured on the pipeline's real log format the same way the codec choice was, never assumed from a published benchmark on a different corpus (§13's first rule, applied at the scale where it matters most).
 
-**What this case study actually tests**: not "which codec has the best ratio" — the answer to that, `xz -9` at 13.17x, was measured and rejected. It tests whether the candidate checks a codec's throughput against the pipeline's real sustained rate before picking it by ratio alone, whether they know a single codec can serve two different roles at two different settings on the same data (`zstd -1` hot, `zstd -19` cold), and whether they can translate a measured ratio into a concrete storage-cost number rather than leaving "compression helps" unquantified. Each of those three checks maps directly to a §13 best practice, applied under one scenario instead of stated in the abstract.
+**What this case study actually tests**: not "which codec has the best reputation for ratio": `xz -9` was measured and rejected. It tests whether the candidate checks a codec's throughput against the pipeline's real sustained rate before picking it by ratio alone, whether they know a single codec can serve two different roles at two different settings on the same data (`zstd -1` hot, `zstd -19` cold), and whether they can translate a measured ratio into a concrete storage-cost number rather than leaving "compression helps" unquantified. Each of those three checks maps directly to a §13 best practice, applied under one scenario instead of stated in the abstract.
 
 ---
 

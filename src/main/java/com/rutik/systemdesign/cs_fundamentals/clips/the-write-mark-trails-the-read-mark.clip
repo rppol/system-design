@@ -1,0 +1,114 @@
+# Remove duplicates: how can one array keep each value once?
+writer cs_fundamentals-15
+page cs_fundamentals/dsa_patterns/two_pointers.md
+stage 36 22.6 10
+example 0 1 2 3 4 the values and the counts of the array of section 2, traced with the code of the page
+KB cells 11,4.4 grey "_" side=42 tall=36 "last kept"
+RB cells 26,4.4 grey "_" side=42 tall=36 "read now"
+A cells 18.5,11 grey "0 0 1 1 1 2 2" side=40 tall=34
+K cells A[0] green hidden "0" side=30 tall=24
+R cells A[1] blue hidden "0" side=30 tall=24
+mw mark A[0] green hidden "write"
+mr mark A[1] blue hidden "read"
+v text 18.5,4.4 ""
+l1 text 1.1,17.4 left "green: kept"
+l2 text 1.1,19.4 left ""
+
+> These numbers are in order, and some repeat. Keep each value once.
+quote Remove duplicates from sorted array:
+quote [0, 0, 1, 1, 1, 2, 2]
+quote in-place compaction
+show mw
+then paint A[0] green
+then show mr
+expect 1 A green "0"
+
+> Compare the number at the read mark with the last kept one. Same: skip it.
+quote if nums[fast] != nums[slow]:
+quote fast scans ahead; slow only advances (and copies fast's value)
+show K+R
+then move K KB
+move R RB
+then set v "same: skip"
+dim R
+expect 1 A green
+
+> Next is a 1. It is new, so the write mark moves on, and the 1 goes there.
+quote nums[slow] = nums[fast]
+hide R
+set v ""
+move mr A[2]
+then move R A[2]
+set R[0] "1"
+then show R
+then move R RB
+then set v "new: keep"
+then move mw A[1]
+then move R A[1]
+then set A[1] "1"
+paint A[1] green
+hide R+K
+set v ""
+then move K A[1]
+set K[0] "1"
+then show K
+then move K KB
+expect 2 A green
+
+> Two more 1s. The last kept one is a 1 too, so only the read mark moves.
+quote when nums[fast] != nums[slow]
+hide R
+set v ""
+move mr A[3]
+then move R A[3]
+then show R
+then move R RB
+then set v "same: skip"
+dim R
+then
+then hide R
+set v ""
+move mr A[4]
+then move R A[4]
+then show R
+then move R RB
+then set v "same: skip"
+dim R
+expect 2 A green
+
+> A 2 is new. The write mark moves one place, and the 2 goes there.
+quote nums[slow] = nums[fast]
+hide R
+set v ""
+move mr A[5]
+then move R A[5]
+set R[0] "2"
+then show R
+then move R RB
+then set v "new: keep"
+then move mw A[2]
+then move R A[2]
+then set A[2] "2"
+paint A[2] green
+hide R+K
+set v ""
+then move K A[2]
+set K[0] "2"
+then show K
+then move K KB
+expect 3 A green
+
+> The last 2 is the same. Now the front holds each value once: 0, 1, 2.
+quote return slow + 1
+hide R
+set v ""
+move mr A[6]
+then move R A[6]
+then show R
+then move R RB
+then set v "same: skip"
+dim R
+then dim A[3..6]
+set l1 "green: kept, grey: left over"
+set l2 "one walk, no second array: 3 values kept"
+expect 3 A green

@@ -1,0 +1,143 @@
+# io_uring: how can a program give orders to the kernel almost without calls?
+writer cs_fundamentals-05
+page cs_fundamentals/processes_threads_and_context_switching/async_io_and_event_loops.md
+stage 3.6 5.15 100
+example 0..8 rings with 8 places as in the drawing of the page, and the marks and orders of this run
+box cells 2.3,2.39 grey "_" side=352 tall=290
+P gear 2.3,0.72 blue h=32 beside "program"
+K cpu 2.3,4.18 orange h=30 "kernel" ""
+SQ cells 1.29,2.36 grey "_|_|_|_|_|_|_|_" side=44 tall=24
+CQ cells 3.31,2.36 grey "_|_|_|_|_|_|_|_" side=44 tall=24
+a1 text 0.81,1.62 "orders"
+a2 text 0.81,1.78 "SQ"
+b1 text 3.79,3 "replies"
+b2 text 3.79,3.16 "CQ"
+D cells 2.3,4.74 grey below "_ _ _" side=44 tall=26 "reads in work"
+T1 cells 0.81,3.34 blue "tail:0" side=44 tall=22
+H1 cells 1.77,3.34 orange "head:0" side=44 tall=22
+H2 cells 2.83,1.38 blue "head:0" side=44 tall=22
+T2 cells 3.79,1.38 orange "tail:0" side=44 tall=22
+R1 cells 1.29,1.14 purple hidden "R1" side=40 tall=20
+R2 cells 1.29,1.14 purple hidden "R2" side=40 tall=20
+R3 cells 1.29,1.14 purple hidden "R3" side=40 tall=20
+R4 cells 1.29,1.14 purple hidden "R4" side=40 tall=20
+C1 cells 2.78,4.74 green hidden "C1" side=40 tall=20
+C2 cells 2.3,4.74 green hidden "C2" side=40 tall=20
+C3 cells 1.82,4.74 green hidden "C3" side=40 tall=20
+C4 cells 1.82,4.74 green hidden "C4" side=40 tall=20
+n text 2.3,5.2 "calls: 0"
+lg text 2.3,5.44 "blue: moved by the program, orange: by the kernel"
+
+> Two rings with 8 places each, in memory that both sides see. All are empty.
+quote The application and kernel share two ring buffers in `mmap`'d memory
+expect 8 SQ grey
+expect 8 CQ grey
+
+> The program writes three orders and moves its own mark: tail goes to 3.
+quote a Submission Queue (SQ) the app writes SQEs
+show R1 from P
+then move R1 1.29,3.34
+then move T1 0.81,3.06
+set T1[0] "tail:1"
+then
+show R2 from P
+then move R2 1.29,3.06
+then move T1 0.81,2.78
+set T1[0] "tail:2"
+then
+show R3 from P
+then move R3 1.29,2.78
+then move T1 0.81,2.5
+set T1[0] "tail:3"
+expect 3 R1+R2+R3 purple
+
+> One call tells the kernel that there are new orders.
+quote `io_uring_enter()` to submit new
+send P K "enter"
+then set n "calls: 1"
+
+> The kernel takes all three and moves its mark: head goes to 3. The ring is free.
+quote The kernel advances the SQ's `head` as it consumes entries
+move R1 1.42,4.52
+then move R1 2.78,4.74
+then move H1 1.77,3.06
+set H1[0] "head:1"
+then move R2 1.42,4.52
+then move R2 2.3,4.74
+then move H1 1.77,2.78
+set H1[0] "head:2"
+then move R3 1.42,4.52
+then move R3 1.82,4.74
+then move H1 1.77,2.5
+set H1[0] "head:3"
+expect 3 R1+R2+R3 purple
+
+> Two reads are done. The kernel writes two replies, and its tail goes to 2.
+quote a Completion Queue (CQ) the kernel writes CQEs into when the operation finishes
+hide R1
+show C1
+then move C1 3.31,3.66
+then move C1 3.31,1.38
+then move T2 3.79,1.66
+set T2[0] "tail:1"
+then hide R2
+show C2
+then move C2 3.31,3.66
+then move C2 3.31,1.66
+then move T2 3.79,1.94
+set T2[0] "tail:2"
+expect 2 C1+C2 green
+expect 1 R1+R2+R3 purple
+
+> The program takes both replies and moves its head to 2. No call is needed.
+quote you advance the CQ's `head` as you consume completions
+move C1 P
+then hide C1
+then move H2 2.83,1.66
+set H2[0] "head:1"
+then move C2 P
+then hide C2
+then move H2 2.83,1.94
+set H2[0] "head:2"
+set n "calls: 1, replies read: 2"
+
+> The third read ends later. Its reply goes the same way.
+quote R3 still in flight, not yet a CQE
+hide R3
+show C3
+then move C3 3.31,3.66
+then move C3 3.31,1.94
+then move T2 3.79,2.22
+set T2[0] "tail:3"
+then move C3 P
+then hide C3
+then move H2 2.83,2.22
+set H2[0] "head:3"
+set n "3 reads with 1 call"
+
+> With SQPOLL, a kernel thread watches. While it is awake, no call is needed.
+quote the kernel spins up a dedicated polling thread
+quote a correctly-tuned application can submit and reap I/O without a single `io_uring_enter()` call
+set K "watches"
+show R4 from P
+then move R4 1.29,2.5
+then move T1 0.81,2.22
+set T1[0] "tail:4"
+then link K H1[0] "looks"
+then send K H1[0] orange
+then unlink K H1[0]
+then move R4 1.42,4.52
+then move R4 1.82,4.74
+then move H1 1.77,2.22
+set H1[0] "head:4"
+then hide R4
+show C4
+then move C4 3.31,3.66
+then move C4 3.31,2.22
+then move T2 3.79,2.5
+set T2[0] "tail:4"
+then move C4 P
+then hide C4
+then move H2 2.83,2.5
+set H2[0] "head:4"
+then set n "3 reads with 1 call, with SQPOLL: no call"

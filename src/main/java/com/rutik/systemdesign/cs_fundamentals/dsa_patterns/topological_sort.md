@@ -360,6 +360,8 @@ the loop `C -> E -> F -> C`. Only the in-degree of `C` changes, from 2 to 3.
   them ever reaches zero
 ```
 
+<!-- clip nothing-left-to-wait-for -->
+
 That is the whole cycle-detection mechanism: a cycle is a set of nodes whose
 in-degrees can only be lowered by each other, so no member ever hits zero, the
 queue starves, and the loop exits early. You do not need a separate check — the
@@ -387,22 +389,22 @@ ordering itself.
 the graph isn't given directly — you build it by comparing **adjacent words**
 in the sorted word list. For each adjacent pair, find the first differing
 character; that gives you one edge `c1 -> c2` (c1 comes before c2 in the
-alien alphabet). Special case: if `word1` is a prefix of `word2` but
+alien alphabet). Special case: if `word2` is a prefix of `word1` and
 `word1` is *longer* (e.g., `["abc", "ab"]`), the ordering is invalid
 regardless of graph structure — check this *before* building edges.
 
 **Longest path in a DAG / minimum completion time**
-([Parallel Courses (LC 1136)](https://leetcode.com/problems/parallel-courses/),
-[Course Schedule IV (LC 1462)](https://leetcode.com/problems/course-schedule-iv/)):
+([Parallel Courses (LC 1136)](https://leetcode.com/problems/parallel-courses/)):
 process nodes in topological order, and for each node compute
-`dist[v] = max(dist[v], dist[u] + 1)` for every edge `u -> v`. Because nodes
+`dist[v] = max(dist[v], dist[u] + 1)` for every edge `u -> v`. Start each
+`dist` at 1 to count nodes (the semesters of LC 1136), at 0 to count edges.
+Because nodes
 are processed in topo order, `dist[u]` is guaranteed final by the time you use
 it to update `dist[v]`. The answer is `max(dist)`. This is a **DAG dynamic
 program driven by topological order** — see [`dynamic_programming.md`](dynamic_programming.md).
 
 **Lexicographically smallest valid ordering**
-([Course Schedule II](https://leetcode.com/problems/course-schedule-ii/) variants,
-[LC 2392 - Build a Matrix With Conditions](https://leetcode.com/problems/build-a-matrix-with-conditions/)):
+([Course Schedule II](https://leetcode.com/problems/course-schedule-ii/) variants):
 replace the FIFO `deque` in Kahn's algorithm with a **min-heap** — always pop
 the smallest-numbered node with in-degree 0. This guarantees the
 lexicographically smallest topological order among all valid orderings.
@@ -428,7 +430,7 @@ not a plain topo sort.
 | [Parallel Courses (LC 1136)](https://leetcode.com/problems/parallel-courses/) | Medium | Longest path / DAG DP | Topo order drives `dist[v] = max(dist[v], dist[u]+1)` |
 | [Course Schedule IV (LC 1462)](https://leetcode.com/problems/course-schedule-iv/) | Medium | Reachability matrix via topo | Propagate ancestor sets; answer reachability queries |
 | [Sequence Reconstruction (LC 444)](https://leetcode.com/problems/sequence-reconstruction/) | Medium | Uniqueness check | Queue must hold exactly one node at each Kahn step |
-| [Alien Dictionary (LC 269)](https://leetcode.com/problems/alien-dictionary/) | Hard | Build graph from adjacent words | Watch the prefix-longer-than-word invalid case |
+| [Alien Dictionary (LC 269)](https://leetcode.com/problems/alien-dictionary/) | Hard | Build graph from adjacent words | Watch the invalid case: a word before its own prefix |
 | [Largest Color Value in a Directed Graph (LC 1857)](https://leetcode.com/problems/largest-color-value-in-a-directed-graph/) | Hard | Topo + DP over path colors | DP `count[v][color]` in topo order; cycle ⇒ return -1 |
 | [Build a Matrix With Conditions (LC 2392)](https://leetcode.com/problems/build-a-matrix-with-conditions/) | Hard | Two independent topo sorts | One ordering for rows, one for columns; place on the diagonal |
 | [Sort Items by Groups Respecting Dependencies (LC 1203)](https://leetcode.com/problems/sort-items-by-groups-respecting-dependencies/) | Hard | Two-level topo sort | Topo sort groups, then items within each group |
@@ -567,10 +569,10 @@ flowchart LR
     d1 -->|"yes"| d3{"Single root,<br/>tree shape?"}
     d3 -->|"yes"| tb(["Tree BFS / DFS"])
 
-    d3 -->|"no"| d5{"Guaranteed<br/>acyclic (DAG)?"}
-    d5 -->|"no — cyclic<br/>+ weighted"| sp(["Shortest Path<br/>(Dijkstra / Bellman-Ford)"])
+    d3 -->|"no"| d5{"Weighted<br/>distances, and<br/>cycles possible?"}
+    d5 -->|"yes"| sp(["Shortest Path<br/>(Dijkstra / Bellman-Ford)"])
 
-    d5 -->|"yes"| d4{"Need ALL valid<br/>orderings?"}
+    d5 -->|"no"| d4{"Need ALL valid<br/>orderings?"}
     d4 -->|"yes, enumerate"| bt(["Backtracking"])
     d4 -->|"no — one order<br/>or DAG DP"| ts(["Topological Sort<br/>(this pattern)"])
 
@@ -579,10 +581,12 @@ flowchart LR
     class ts train
 ```
 
-*Directedness, then shape, then cyclicity, then "one ordering or all of
-them" — four yes/no questions route any graph-adjacent problem to the right
-pattern; the DAG DP branch is §6's longest-path variation, still topological
-sort underneath.*
+*Directedness, then shape, then weights with possible cycles, then "one
+ordering or all of them": these questions route an ordering or
+weighted-distance problem to the right pattern. Reachability or the fewest
+edges in a directed graph is still Graph Traversal (BFS / DFS). A cycle check on a directed graph (Course Schedule) ends at
+topological sort; the DAG DP branch is §6's longest-path variation, still
+topological sort underneath.*
 
 ---
 
@@ -663,13 +667,13 @@ overall — a classic greedy-with-topo-sort combination.
 
 **Q: How do you build the graph for Alien Dictionary when you're not given edges
 directly?**
-**Short:** Compare adjacent sorted words and take only their first differing character pair as a directed edge; a word before its own longer prefix means no valid ordering exists.
+**Short:** Compare adjacent sorted words and take only their first differing character pair as a directed edge; a word placed before its own shorter prefix means no valid ordering exists.
 Compare each pair of *adjacent* words in the given (sorted) word list. Find
 the first index where the two words differ — that pair of characters gives
 you one directed edge (earlier-word's character -> later-word's character).
 You only get information from the *first* differing character of each
 adjacent pair; characters after that point give no ordering information.
-Special case: if word A is a prefix of word B but A is *longer* than B (e.g.,
+Special case: if a word stands directly before its own shorter prefix (e.g.,
 `"abc"` before `"ab"`), no valid ordering exists — return immediately.
 
 **Q: How does topological sort enable "longest path in a DAG" (Parallel

@@ -1,6 +1,6 @@
 # WebAssembly and Portable Bytecode Targets
 
-> **Version anchor (2026-08-27).** WebAssembly **1.0 is the only W3C Recommendation** (2019-12-05). The Working Group then adopted an **evergreen** process in which the Candidate Recommendation Draft *is* the living standard and never advances to REC — so **2.0** (completed 2025-03) and **3.0** (completed **2025-09-17**) are both permanently Candidate Recommendations, and "Wasm 2.0 is a W3C Recommendation" is wrong. **Wasm 3.0 is current**, folding in memory64, multi-memory, garbage collection, typed references, tail calls, exception handling, relaxed SIMD and a deterministic profile. **Threads/atomics remains a Phase 4 proposal**, shipped in engines but not merged into a numbered core release. **WASI 0.2** (Preview 2) launched 2024-01-25 (0.2.1 on 2024-08-01) and **WASI 0.3.0 was ratified 2026-06-11**, rebasing WASI on the Component Model's native async primitives; **WASI 1.0 (LTS) is not released**. **`wasi_snapshot_preview1` is legacy but not formally deprecated**, and it is still what most existing toolchains emit. Rust's `wasm32-wasi` target name was replaced by **`wasm32-wasip1`** in 1.78 and **removed in 1.84** (2025-01-05); **`wasm32-wasip2`** reached Tier 2 in 1.82.
+> **Version anchor (2026-08-27).** WebAssembly **1.0 is the only W3C Recommendation** (2019-12-05). The Working Group then adopted an **evergreen** process in which the Candidate Recommendation Draft *is* the living standard and never advances to REC — so **2.0** (completed 2025-03) and **3.0** (completed **2025-09-17**) are both permanently Candidate Recommendations, and "Wasm 2.0 is a W3C Recommendation" is wrong. **Wasm 3.0 is current**, folding in memory64, multi-memory, garbage collection, typed references, tail calls, exception handling, relaxed SIMD and a deterministic profile. **Threads/atomics remains a Phase 4 proposal**, shipped in engines but not merged into a numbered core release. **WASI 0.2** (Preview 2) launched 2024-01-25 (0.2.1 on 2024-08-01) and **WASI 0.3.0 was ratified 2026-06-11**, rebasing WASI on the Component Model's native async primitives; **WASI 1.0 (LTS) is not released**. **`wasi_snapshot_preview1` is legacy but not formally deprecated**, and it is still what most existing toolchains emit. Rust's `wasm32-wasi` target name was replaced by **`wasm32-wasip1`** in 1.78 and **removed in 1.84** (2025-01-09); **`wasm32-wasip2`** reached Tier 2 in 1.82.
 
 ---
 
@@ -10,7 +10,7 @@
 
 That row hides the topic of this page. **WebAssembly is a portable bytecode with two properties no previous one had**, and both are properties of the *format*, not of any particular runtime:
 
-- **The sandbox is a compile-time property.** A module is fully type-checked before a single instruction runs, and the checking is a linear pass. Memory safety is not enforced by a runtime guard the way a JVM `SecurityManager` was; it is a consequence of the module having validated at all. A `.wasm` file that validates cannot reach outside its own linear memory, full stop.
+- **The sandbox is a property of the format.** Types and jumps are checked in one linear pass before a single instruction runs. A memory offset is known only at run time, so the engine checks each load and store then, with a compare or with guard pages, and an offset past the end traps. A module that validates has no way to name an address outside its own linear memory.
 - **The syscall interface is a separate, capability-based, versioned contract.** Core WebAssembly can do *nothing* — no files, no clock, no network, no output. Every capability arrives as an explicit import, which is what makes **WASI** a genuinely different design from `libc` rather than a reimplementation of it.
 
 The consequence is that WebAssembly is not "the JVM but for the browser". It is a **compilation target** in the same sense LLVM IR is, with a sandbox where LLVM IR has an ABI, and it is why the same `.wasm` binary runs in a browser tab, in a CDN edge worker, as an Envoy filter, and as a Kubernetes workload behind a `RuntimeClass`.
@@ -49,8 +49,8 @@ The right-hand column is not a security feature bolted on. There is no represent
 
 ## 3. Core Principles
 
-- **Validate before you execute, in one pass.** Every module is type-checked — the operand stack, the function signatures, the branch targets, the memory accesses — before any instruction runs. A module either validates or is rejected; there is no partially-trusted state.
-- **The sandbox is what validation *means*.** Loads and stores are offsets into a single linear memory and are bounds-checked; there is no instruction that names an address outside it. Compare JVM bytecode verification, which is a genuine analogue — see [`java/bytecode_and_classfile`](../../java/bytecode_and_classfile/bytecode_and_classfile.md) — but which sits inside a runtime that also grants the class library, and therefore the world.
+- **Validate before you execute, in one pass.** Every module is type-checked — the operand stack, the function signatures, the branch targets, the types of the memory accesses — before any instruction runs. A module either validates or is rejected; there is no partially-trusted state.
+- **The sandbox is validation plus bounds checks.** Loads and stores are offsets into a single linear memory and are bounds-checked at run time; there is no instruction that names an address outside it. Compare JVM bytecode verification, which is a genuine analogue — see [`java/bytecode_and_classfile`](../../java/bytecode_and_classfile/bytecode_and_classfile.md) — but which sits inside a runtime that also grants the class library, and therefore the world.
 - **Capabilities are imports, and nothing else.** A module with no imports can compute and return values and do nothing else. Handing it a file descriptor means passing it a handle; there is no ambient authority to reach for.
 - **Structured control flow, deliberately.** `block` / `loop` / `if` with labelled breaks (`br`, `br_if`, `br_table`) and no arbitrary jumps. Compilers targeting Wasm must *relooper* irreducible source control flow back into structured form — a real cost, paid once by the toolchain, in exchange for linear-time validation everywhere.
 - **Linear memory is one array, grown in pages.** A single contiguous mutable byte array, extended by `memory.grow` in **64 KiB pages**. `memory64` (64-bit addressing) reached Phase 4 in November 2024 and is merged into core 3.0; multi-memory landed in the same release.
@@ -79,9 +79,9 @@ The parent's §8.1 table compares AOT native, interpreter, and VM-plus-JIT. WebA
 | Layer | What it is | Current state |
 |---|---|---|
 | **Core 1.0** | the original instruction set and validation rules | the **only** W3C Recommendation (2019-12-05) |
-| **Core 2.0** | multi-value returns, bulk memory, reference types | completed 2025-03; permanently a Candidate Recommendation |
+| **Core 2.0** | multi-value returns, bulk memory, reference types, 128-bit SIMD | completed 2025-03; permanently a Candidate Recommendation |
 | **Core 3.0** | memory64, multi-memory, **GC**, typed references, **tail calls**, **exception handling**, relaxed SIMD, deterministic profile | completed **2025-09-17**; current |
-| **SIMD (128-bit)** | fixed-width vector instructions | finalized and shipped in engines, but as a **separate proposal**, not folded into a numbered core release |
+| **SIMD (128-bit)** | fixed-width vector instructions | part of **core 2.0**, shipped in engines; relaxed SIMD followed in 3.0 |
 | **Threads / atomics** | shared memory, atomic RMW, wait/notify | **Phase 4** — shipped in all three major engines behind cross-origin isolation, not merged into a numbered core release |
 | **WASI 0.2** (Preview 2) | the capability-based syscall interface, component-based | launched 2024-01-25; 0.2.1 on 2024-08-01 |
 | **WASI 0.3.0** | rebases WASI on native async — `async func`, `stream<T>`, `future<T>` | **ratified 2026-06-11**; supported in Wasmtime 43+ |
@@ -109,7 +109,7 @@ wasm32-wasip1             WASI Preview 1 -- what most existing binaries target
 wasm32-wasip2             WASI 0.2, component-based
 ```
 
-The Rust naming history is a small trap with a date: `wasm32-wasi` became **`wasm32-wasip1`** in Rust 1.78 (2024-05-02) and the old name was **removed in 1.84** (2025-01-05); `wasm32-wasip2` reached Tier 2 in 1.82. A build script pinned to `wasm32-wasi` stops working on a modern toolchain — a rename, not a spec deprecation.
+The Rust naming history is a small trap with a date: `wasm32-wasi` became **`wasm32-wasip1`** in Rust 1.78 (2024-05-02) and the old name was **removed in 1.84** (2025-01-09); `wasm32-wasip2` reached Tier 2 in 1.82. A build script pinned to `wasm32-wasi` stops working on a modern toolchain — a rename, not a spec deprecation.
 
 ---
 
@@ -140,7 +140,7 @@ The two boundaries a native process does not have:
         v  the kernel -- reachable only through what the embedder granted
 ```
 
-*A native process has one boundary and it is enforced at run time by hardware and the kernel. A Wasm module has two, and the inner one is enforced at **validation** time by a type checker.*
+*A native process has one boundary and it is enforced at run time by hardware and the kernel. A Wasm module has two, and the inner one has two parts: **validation** checks types and jumps before the run, and a bounds check guards each memory access during it.*
 
 The compilation and execution pipeline, and where MLIR fits above it:
 
@@ -199,13 +199,13 @@ IRREDUCIBLE (C, with goto)          STRUCTURED (what Wasm allows)
 
      A                                   block $out
     / \                                    loop $top
-   B   C                                     ...
-   |\ /|                                     br_if $top
-   | X |    <- two entries into the          br $out
-   |/ \|       loop body: irreducible      end
-   D   E                                  end
-    \ /
-     F                              every branch targets an ENCLOSING
+   v   v                                     ...
+   B-->C    <- B and C form a loop,          br_if $top
+   B<--C       and A can enter it at         br $out
+    \ /        B or at C: irreducible      end
+     v                                    end
+     D
+                                    every branch targets an ENCLOSING
                                     label, so nesting = dominance, and
   needs iterative dataflow          a single left-to-right pass knows
   to type-check                     the stack shape at every point
@@ -251,7 +251,9 @@ Three things a reader should take from it:
 
 A conforming engine rejects a module before executing anything if the operand stack shape does not type-check, if a branch names a label that is not enclosing, if an indirect call's signature does not match the table's declared type, or if a memory access is malformed. This is the direct analogue of JVM bytecode verification, and the difference is the *size of what a validated module can reach*: a verified JVM class can call the entire class library, while a validated Wasm module can reach its own linear memory and its declared imports.
 
-The practical consequence is worth stating plainly: **a memory-safety bug in the guest is contained by construction.** A use-after-free inside a Wasm module written in C corrupts that module's own linear memory — which is a real bug producing wrong answers — but it cannot reach the host's heap, because there is no encoding for an address outside the array. This is why running untrusted C in-process became a reasonable thing to do.
+The practical consequence is worth stating plainly: **a memory-safety bug in the guest is contained by construction.** A use-after-free inside a Wasm module written in C corrupts that module's own linear memory — which is a real bug producing wrong answers — but it cannot reach the host's heap, because there is no encoding for an address outside the array, and an offset past its end traps. This is why running untrusted C in-process became a reasonable thing to do.
+
+<!-- clip bad-plugin-hits-only-itself -->
 
 ### 6.3 WASI: capabilities, not syscalls
 
@@ -270,7 +272,8 @@ fn main() -> std::io::Result<()> {
 ```
 
 ```bash
-# Nothing is granted by default. This fails.
+# No directory is granted by default. The read fails.
+# (The wasmtime command does pass standard output through.)
 wasmtime run app.wasm
 
 # Grant exactly one directory, mapped to a guest path.
@@ -313,7 +316,7 @@ A component built against this exports a typed interface. A Rust component and a
 
 The parent's §6.6 shows CPython bytecode and stops at "the interpreter executes it". *How* it executes it is a measurable difference, and it is the one technique every serious bytecode VM uses.
 
-A `switch` loop has a single indirect branch shared by every opcode, so the CPU's branch predictor sees one site with N targets and mispredicts constantly. **Computed goto** — the GCC labels-as-values extension, also supported by Clang — gives each opcode *its own* indirect jump, so the predictor gets one site per opcode and can learn the common successor pairs (`LOAD_FAST` is usually followed by `LOAD_FAST` or `BINARY_OP`).
+A `switch` loop has a single indirect branch shared by every opcode, so a branch predictor that keeps one target per jump sees one site with N targets and mispredicts constantly. On a wrong guess the core throws away the work it began on that path and waits for the right one. **Computed goto** — the GCC labels-as-values extension, also supported by Clang — gives each opcode *its own* indirect jump, so the predictor gets one site per opcode and can learn the common successor pairs (`LOAD_FAST` is usually followed by `LOAD_FAST` or `BINARY_OP`).
 
 ```c
 #include <stdio.h>
@@ -365,6 +368,10 @@ $ cc -O2 -o vm vm.c && ./vm
 ```
 
 Both compute `(2 + 3) * 7`. **CPython uses this** — `ceval.c` has enabled computed goto by default on supporting compilers since **CPython 3.2**, and the project's own benchmarks cite roughly **15-20% faster** dispatch than the switch loop, with a microbenchmark on random opcode sequences reaching around 25%. The cost is that labels-as-values is a **compiler extension, not standard C**, so a portable interpreter needs both paths behind an `#ifdef`.
+
+The gain depends on the processor. On Intel's Haswell cores the prediction of indirect branches is no longer critical for interpreters (Rohou, Swamy, and Seznec, "Branch Prediction and the Performance of Interpreters - Don't Trust Folklore", CGO 2015), so a shared jump costs them much less. Since 3.14 CPython can also be built with an interpreter in which each opcode is a small C function that ends in a tail call (`--with-tail-call-interp`, for example with Clang 19 and newer). The official 64-bit Windows binaries of 3.15 use it, built with Visual Studio 2026.
+
+<!-- clip one-guess-for-all-or-one-each -->
 
 This is also why WebAssembly's design cares about it: an engine that cannot JIT (an embedded target, a locked-down platform) falls back to an interpreter, and a threaded-dispatch Wasm interpreter is what makes that fallback tolerable.
 
@@ -431,7 +438,7 @@ spec:
 
 | Dimension | Native `.so` plugin | JVM bytecode | WebAssembly |
 |---|---|---|---|
-| Isolation from the host | none | runtime-enforced, large trusted surface | **validation-enforced**, small trusted surface |
+| Isolation from the host | none | runtime-enforced, large trusted surface | **format-enforced**, small trusted surface |
 | Ambient authority | full | the class library | **none** |
 | Cross-architecture artifact | no | yes | yes |
 | Cold start | best | slow until warm | near-native immediately |
@@ -474,15 +481,15 @@ spec:
 
 **"Wasm 2.0 is a W3C Recommendation."** It is not, and neither is 3.0. Only **1.0** ever became a Recommendation (2019-12-05); the Working Group then adopted an **evergreen** process in which the Candidate Recommendation Draft *is* the standard and never advances. Worse, a page written against "2.0 is the latest" is simply stale: **3.0 was completed 2025-09-17** and folds in GC, tail calls, exception handling, memory64 and multi-memory. **Fix:** cite the completion date of a core release, not a W3C maturity level.
 
-**"Wasm is sandboxed, so my Wasm module is safe."** The sandbox protects the **host** from the guest. It does nothing for correctness *inside* the module: a use-after-free in C compiled to Wasm still corrupts that module's linear memory and still produces wrong answers — and, because there is no ASLR, no guard pages and no `malloc` hardening inside a flat byte array, some exploitation techniques are *easier* there than natively. **Fix:** the guest's own memory safety is still the guest's problem.
+**"Wasm is sandboxed, so my Wasm module is safe."** The sandbox protects the **host** from the guest. It does nothing for correctness *inside* the module: a use-after-free in C compiled to Wasm still corrupts that module's linear memory and still produces wrong answers — and, because there is no ASLR, no guard pages and no `malloc` hardening inside a flat byte array, some exploitation techniques are *easier* there than natively. Only a pointer past the end of the memory traps. **Fix:** the guest's own memory safety is still the guest's problem.
 
 **"It runs in the browser, so it runs in Wasmtime."** Only if it imports nothing browser-specific. A module targeting the browser typically imports JavaScript glue; a module targeting Wasmtime imports WASI. The *core* bytecode is portable; the **import list** is where portability is lost. **Fix:** read the import section — `wasm-tools` or `wasm-objdump -x` prints it — before claiming a module is portable.
 
-**Mixing WASI levels.** A `wasm32-wasip1` module and a `wasm32-wasip2` component are not interchangeable, and the error is a link failure that reads like a missing symbol. Preview 1 is legacy but **not formally deprecated**, and it is still what most toolchains emit — so both live side by side and will for some time. **Fix:** pick a level per project, and record which one.
+**Mixing WASI levels.** A `wasm32-wasip1` module and a `wasm32-wasip2` component are not interchangeable as they are, and the error is a link failure that reads like a missing symbol. A p1 module can be wrapped as a p2 component with Wasmtime's `wasi_snapshot_preview1` adapter. Preview 1 is legacy but **not formally deprecated**, and it is still what most toolchains emit — so both live side by side and will for some time. **Fix:** pick a level per project, and record which one.
 
 **Assuming threads.** Multithreading is a **Phase 4 proposal**, shipped in engines but not merged into a numbered core release, and in browsers it requires cross-origin isolation for `SharedArrayBuffer` to be available at all. A library that spawns threads either fails to build or silently falls back to single-threaded, and the second is worse. **Fix:** check what your runtime enables before promising a parallel speedup.
 
-**The `wasm32-wasi` target that vanished.** Rust renamed it to **`wasm32-wasip1`** in 1.78 and **removed the old name in 1.84** (2025-01-05). A CI pipeline pinned to `wasm32-wasi` breaks on a toolchain upgrade with an error that looks like a missing target rather than a rename. **Fix:** it is a rename; update the triple.
+**The `wasm32-wasi` target that vanished.** Rust renamed it to **`wasm32-wasip1`** in 1.78 and **removed the old name in 1.84** (2025-01-09). A CI pipeline pinned to `wasm32-wasi` breaks on a toolchain upgrade with an error that looks like a missing target rather than a rename. **Fix:** it is a rename; update the triple.
 
 **Treating the Component Model as finalized.** The Bytecode Alliance describes it and WIT as stable and unlikely to change substantially before 1.0, and the whole WASI 0.2/0.3 ecosystem is built on them — but the *proposal* is still early in the core-spec process. **Fix:** say "ecosystem-stable, core-spec integration unfinished", because "stable" and "standardised" are different claims and only one of them is true.
 
@@ -515,8 +522,8 @@ spec:
 ## 12. Interview Questions with Answers
 
 **Q: What makes WebAssembly's sandbox different from a JVM's or a container's?**
-**Short:** It is enforced by validation before execution rather than by a runtime guard, and the module has no ambient authority — every capability arrives as an explicit import.
-Two differences. First, the memory boundary is a **validation-time** property: a module is fully type-checked before any instruction runs, and the instruction set has no encoding for an address outside its own linear memory. There is nothing to guard at run time because there is nothing to express. Second, there is **no ambient authority**: core Wasm can do nothing — no files, no clock, no network — and every capability arrives as an explicit import the embedder chose to provide. A JVM class, once verified, can call the entire class library; a container process, once started, can make any syscall the seccomp profile permits. Both start from "everything" and subtract; Wasm starts from nothing and adds.
+**Short:** A module can name only offsets in its own memory, each checked against the end, and it has no ambient authority: every capability is an explicit import.
+Two differences. First, the memory boundary is part of the **format**: a module is fully type-checked before any instruction runs, and the instruction set has no encoding for an address outside its own linear memory. An offset is known only at run time, so the engine checks it then, with a compare or with guard pages, and traps past the end. Second, there is **no ambient authority**: core Wasm can do nothing — no files, no clock, no network — and every capability arrives as an explicit import the embedder chose to provide. A JVM class, once verified, can call the entire class library; a container process, once started, can make any syscall the seccomp profile permits. Both start from "everything" and subtract; Wasm starts from nothing and adds.
 
 **Q: Why does WebAssembly forbid arbitrary `goto`, and what does that buy?**
 **Short:** Structured control flow makes the CFG reducible by construction, which is what allows single-pass type-checked validation and single-pass baseline compilation.
@@ -527,8 +534,8 @@ Control flow is `block`, `loop` and `if` with branches (`br`, `br_if`, `br_table
 No, and this trips up almost everyone. **Wasm 1.0 became a W3C Recommendation on 2019-12-05** and is the only version that ever did. The Working Group then moved to an **evergreen** process in which the Candidate Recommendation Draft *is* the living standard and deliberately never advances to REC — so 2.0 and 3.0 both sit permanently at CR. The bigger correction is that 2.0 is not even current: **Wasm 3.0 was completed 2025-09-17**, folding in garbage collection, typed references, tail calls, exception handling, memory64, multi-memory and relaxed SIMD. Cite a core release's completion date rather than a W3C maturity level.
 
 **Q: What is in Wasm 3.0 that was not in 2.0, and what is still outside a numbered core release?**
-**Short:** 3.0 folded in GC, typed references, tail calls, exception handling, memory64, multi-memory and relaxed SIMD; 128-bit SIMD and threads/atomics ship in engines but are separate proposals.
-Core 2.0 brought multi-value returns, bulk memory operations and reference types. **Core 3.0 (2025-09-17)** added garbage collection, typed references and subtyping, tail calls, native exception handling, `memory64` (64-bit addressing, Phase 4 since November 2024), multi-memory, relaxed SIMD, and a deterministic profile. Two things are shipped but *outside* a numbered core release: **fixed-width 128-bit SIMD**, which finalized as its own proposal and ships in engines, and **threads/atomics**, still a **Phase 4** proposal available in all three major browser engines behind cross-origin isolation. Saying "threads are core" the way tail calls now are is the precise error to avoid.
+**Short:** 3.0 folded in GC, typed references, tail calls, exception handling, memory64, multi-memory and relaxed SIMD. Threads/atomics ship in engines but are still a separate proposal.
+Core 2.0 brought multi-value returns, bulk memory operations, reference types and 128-bit SIMD. **Core 3.0 (2025-09-17)** added garbage collection, typed references and subtyping, tail calls, native exception handling, `memory64` (64-bit addressing, Phase 4 since November 2024), multi-memory, relaxed SIMD, and a deterministic profile. One thing is shipped but *outside* a numbered core release: **threads/atomics**, still a **Phase 4** proposal available in all three major browser engines behind cross-origin isolation. Saying "threads are core" the way tail calls now are is the precise error to avoid.
 
 **Q: What is WASI and how is it different from a POSIX layer for Wasm?**
 **Short:** WASI is capability-based — a module receives named handles the embedder chose to grant, with no ambient filesystem or namespace to fall back on.
@@ -552,11 +559,11 @@ Four cases. **Compute-bound and latency-critical at the margin** — the publish
 
 **Q: Does the Wasm sandbox make code written in C memory-safe?**
 **Short:** No — it protects the host from the guest, but a use-after-free inside the module still corrupts the module's own linear memory and produces wrong answers.
-No, and this is the most dangerous misreading in the area. The sandbox protects the **host** from the guest. Inside the module, a use-after-free or buffer overflow in C still corrupts that module's own linear memory, still produces wrong answers, and is still a bug. Worse, some exploitation techniques are *easier* inside a Wasm module than natively, because a flat linear byte array has no ASLR, no guard pages and none of the `malloc` hardening a modern libc provides — a corrupted pointer lands somewhere else in the module's data rather than segfaulting. The correct framing is that Wasm changes the **blast radius** from "the host process and everything it can reach" to "this module's own data", which is a large win and is not memory safety.
+No, and this is the most dangerous misreading in the area. The sandbox protects the **host** from the guest. Inside the module, a use-after-free or buffer overflow in C still corrupts that module's own linear memory, still produces wrong answers, and is still a bug. Worse, some exploitation techniques are *easier* inside a Wasm module than natively, because a flat linear byte array has no ASLR, no guard pages and none of the `malloc` hardening a modern libc provides — a corrupted pointer lands somewhere else in the module's data rather than segfaulting, and only an offset past the end of the memory traps. The correct framing is that Wasm changes the **blast radius** from "the host process and everything it can reach" to "this module's own data", which is a large win and is not memory safety.
 
 **Q: What is threaded dispatch and why do bytecode interpreters use it?**
 **Short:** Each opcode ends with its own indirect jump instead of sharing one switch branch, so the branch predictor gets one site per opcode and learns common successor pairs.
-A `switch`-based interpreter loop compiles to a single indirect branch shared by every opcode, so the CPU's branch predictor sees one site with N targets and mispredicts constantly. **Computed goto** — the GCC labels-as-values extension (`&&label`, also supported by Clang) — puts a `goto *table[*ip++]` at the end of *each* opcode's body, giving the predictor one site per opcode so it can learn the common pairs, since `LOAD_FAST` is usually followed by `LOAD_FAST` or `BINARY_OP`. **CPython has used it by default on supporting compilers since 3.2**, with the project's own benchmarks citing roughly **15-20%** faster dispatch and one microbenchmark near 25%. The cost is that it is a compiler extension rather than standard C, so a portable interpreter carries both paths behind an `#ifdef`.
+A `switch`-based interpreter loop compiles to a single indirect branch shared by every opcode, so a branch predictor that keeps one target per jump sees one site with N targets and mispredicts constantly. **Computed goto** — the GCC labels-as-values extension (`&&label`, also supported by Clang) — puts a `goto *table[*ip++]` at the end of *each* opcode's body, giving the predictor one site per opcode so it can learn the common pairs, since `LOAD_FAST` is usually followed by `LOAD_FAST` or `BINARY_OP`. **CPython has used it by default on supporting compilers since 3.2**, with the project's own benchmarks citing roughly **15-20%** faster dispatch and one microbenchmark near 25%. The cost is that it is a compiler extension rather than standard C, so a portable interpreter carries both paths behind an `#ifdef`. Newer processors predict a shared jump much better, so measure the gain on yours.
 
 **Q: What is MLIR and how does it relate to LLVM IR?**
 **Short:** MLIR sits above LLVM IR as a framework for defining many IRs at many abstraction levels, lowering progressively through dialects until it reaches LLVM IR.
@@ -580,7 +587,7 @@ It is a tempting line and it obscures the real difference. The JVM is a **runtim
 
 - **Cite a core release date, not a W3C maturity level.** Only 1.0 is a Recommendation and never will more be; "3.0, completed 2025-09-17" is the precise statement.
 - **Read the import section before claiming a module is portable.** That is where portability is actually decided, and `wasm-tools print` shows it in one command.
-- **Pick a WASI level per project and record it.** p1 and p2 modules do not interoperate, and the failure looks like a missing symbol rather than a version mismatch.
+- **Pick a WASI level per project and record it.** A p1 module works as a p2 component only through an adapter, and the failure looks like a missing symbol rather than a version mismatch.
 - **Grant capabilities explicitly and minimally.** `--dir ./local::/data` rather than the host root. The default is the security property; every grant erodes it.
 - **Do not treat the sandbox as memory safety for the guest.** Fuzz and sanitize the guest code exactly as you would natively — the blast radius shrank, the bugs did not.
 - **Check what threads your runtime actually enables** before designing for parallelism. Phase 4, and cross-origin isolation in browsers.
@@ -629,7 +636,7 @@ That single file replaced a C header plus three pages of prose about who frees t
 
 **A team assumed the sandbox made the plugins safe.** The original use-after-free, recompiled to Wasm, still corrupted memory — the plugin's *own* linear memory — and still produced wrong output. It could no longer touch another customer's job, which was the entire point, but the plugin was not fixed and the customer's images were still wrong. Worse, it was *harder* to debug: a flat linear byte array has no guard pages and no ASLR, so the corruption did not crash, it silently wrote somewhere else. **Fuzzing the guest stayed mandatory**, and the team had quietly assumed otherwise.
 
-**A build pipeline broke on a Rust upgrade.** The plugin SDK's CI pinned `--target wasm32-wasi`. Rust **removed that target name in 1.84** (2025-01-05) in favour of `wasm32-wasip1`, and the error read like a missing target rather than a rename, costing an afternoon across several customer teams simultaneously.
+**A build pipeline broke on a Rust upgrade.** The plugin SDK's CI pinned `--target wasm32-wasi`. Rust **removed that target name in 1.84** (2025-01-09) in favour of `wasm32-wasip1`, and the error read like a missing target rather than a rename, costing an afternoon across several customer teams simultaneously.
 
 **What was measured afterwards.** Plugin invocation went from a `dlopen` into the worker to a module instantiation — still single-digit milliseconds, so the latency profile held, which was the requirement that ruled out processes and containers. Per-invocation CPU rose in line with the published Wasm-versus-native measurement, and the team absorbed it because image transformation was not their bottleneck. Cross-tenant corruption became structurally impossible rather than a thing they monitored for.
 

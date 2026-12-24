@@ -161,7 +161,7 @@ sequenceDiagram
 
 The `TrustManager` decides whether to trust the server's certificate chain; hostname verification (SAN match) is a *separate* step that `SSLSocket` skips by default — the classic MITM hole covered in Section 10.
 
-### TLS 1.3 Handshake (1-RTT, RFC 8446)
+### TLS 1.3 Handshake (1-RTT, RFC 9846)
 
 ```mermaid
 sequenceDiagram
@@ -573,7 +573,7 @@ SunJSSE implements TLS 1.3 since Java 11 and negotiates it by default on both cl
 
 RSA key transport is the key removal. In TLS 1.2 the client could encrypt the premaster secret with the server's RSA public key, so anyone who later obtained that private key could decrypt every recorded session. TLS 1.3 accepts only ephemeral Diffie-Hellman, so a stolen certificate key lets an attacker impersonate the server from then on but does not decrypt past traffic.
 
-**0-RTT early data.** On a resumed connection, RFC 8446 lets the client send application data in its first flight, encrypted under a key derived from the PSK alone. The server's random value plays no part in that key, so an attacker who records the first flight can send it again and the server accepts it again. RFC 8446 §8 limits early data to replay-safe (idempotent) requests. SunJSSE does not implement 0-RTT (it is a non-goal of JEP 332), so a Java client never sends early data and a Java server never accepts it. The risk reaches a Java service when a TLS-terminating proxy or CDN in front of it accepts 0-RTT: the proxy forwards the replayed request over a normal connection. Such proxies mark these requests with the `Early-Data: 1` header (RFC 8470), and the service must answer `425 Too Early` for any non-idempotent request that carries it.
+**0-RTT early data.** On a resumed connection, RFC 9846 lets the client send application data in its first flight, encrypted under a key derived from the PSK alone. The server's random value plays no part in that key, so an attacker who records the first flight can send it again, and another server instance, or a server without a replay check, accepts it again. RFC 9846 §8 limits early data to replay-safe (idempotent) requests. SunJSSE does not implement 0-RTT (it is a non-goal of JEP 332), so a Java client never sends early data and a Java server never accepts it. The risk reaches a Java service when a TLS-terminating proxy or CDN in front of it accepts 0-RTT: the proxy forwards the replayed request over a normal connection. Such proxies mark these requests with the `Early-Data: 1` header (RFC 8470), and the service must answer `425 Too Early` for any non-idempotent request that carries it.
 
 ```java
 // Pin a client to TLS 1.3 only, e.g. for a partner that dropped 1.2.
@@ -769,6 +769,9 @@ Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
 c.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, NONCE)); // DISASTER
 ```
 Reusing a GCM nonce under one key leaks the XOR of the two plaintexts *and* the GCM authentication subkey `H`, letting an attacker forge tags for arbitrary ciphertext. This is a total break, not a weakening.
+
+<!-- clip same-noise-twice-gives-it-away -->
+
 ```java
 // FIX — generate a fresh random 96-bit nonce per encryption (or a guaranteed-unique counter)
 byte[] nonce = new byte[12];
@@ -837,6 +840,8 @@ if (Arrays.equals(computedTag, providedTag)) { ... }  // BROKEN: returns early o
 if (MessageDigest.isEqual(computedTag, providedTag)) { ... }  // FIX: constant-time compare
 ```
 `Arrays.equals` short-circuits on the first differing byte, so response time reveals how many leading bytes matched — enough to forge a tag byte-by-byte over many requests. `MessageDigest.isEqual` is implemented to run in time independent of where the mismatch is.
+
+<!-- clip early-no-gives-the-letter-away -->
 
 ### Pitfall: JDK 27 TLS defaults that break handshakes after an upgrade
 
@@ -936,7 +941,7 @@ Mutual TLS has both sides present certificates: the server authenticates to the 
 
 **Q16: Why is TLS 1.3 0-RTT early data replayable, and how does it affect a Java service?**
 **Short:** Early data is keyed only from the resumption PSK, so a recorded first flight replays; SunJSSE never uses 0-RTT, but a proxy in front of Java may.
-On a resumed connection the client sends early data in its first flight, encrypted under a key derived from the PSK alone. The server's random value is not part of that key, so an attacker who records the flight can send it again and the server decrypts and accepts it a second time. RFC 8446 §8 therefore limits early data to idempotent requests. SunJSSE does not implement 0-RTT (a non-goal of JEP 332), so Java-to-Java TLS never carries early data. The exposure comes from a TLS-terminating proxy or CDN that accepts 0-RTT and forwards the request: reject any non-idempotent request that carries `Early-Data: 1` with `425 Too Early` (RFC 8470).
+On a resumed connection the client sends early data in its first flight, encrypted under a key derived from the PSK alone. The server's random value is not part of that key, so an attacker who records the flight can send it again, and another server instance, or a server without a replay check, decrypts and accepts it. RFC 9846 §8 therefore limits early data to idempotent requests. SunJSSE does not implement 0-RTT (a non-goal of JEP 332), so Java-to-Java TLS never carries early data. The exposure comes from a TLS-terminating proxy or CDN that accepts 0-RTT and forwards the request: reject any non-idempotent request that carries `Early-Data: 1` with `425 Too Early` (RFC 8470).
 
 **Q17: What does TLS 1.3 change compared to TLS 1.2, and how does Java support it?**
 **Short:** One-round-trip handshake, ephemeral (EC)DHE only, encrypted certificates, AEAD-only suites; SunJSSE has negotiated it by default since Java 11 (JEP 332).

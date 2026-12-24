@@ -86,7 +86,7 @@ flowchart TD
 
 | Sort | Time | Space | Stable | Constraint |
 |------|------|-------|--------|------------|
-| Counting sort | O(n + k) | O(k) | Yes | Keys are non-negative integers in [0, k) |
+| Counting sort | O(n + k) | O(n + k) | Yes | Keys are non-negative integers in [0, k) |
 | Radix sort (LSD) | O(d(n + k)) | O(n + k) | Yes | Keys decomposable into d digits, each in [0, k) |
 | Bucket sort | O(n + k) avg | O(n + k) | Depends | Keys uniformly distributed in a range |
 
@@ -105,6 +105,7 @@ flowchart TD
 
 ### Merge Sort — Divide and Merge
 
+<!-- clip merge-takes-the-smaller-head instead -->
 ```mermaid
 flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -145,7 +146,7 @@ flowchart TD
     class M1,M2,M3,M4 train
 ```
 
-*Each level performs O(n) merge work across log n levels, giving O(n log n) total — divide (orange) recursively halves the array down to single-element base cases (gold), then merge (green) recombines them in sorted order back up to the final output (blue).*
+*Each level performs O(n) merge work across log n levels, giving O(n log n) total: divide halves the list down to single numbers, then merge joins the parts again in sorted order.*
 
 **The idea behind it.** The recurrence `T(n) = 2T(n/2) + n` says: "sorting `n` things costs two half-sized sorts, plus one full sweep to zip the two halves back together."
 
@@ -206,6 +207,8 @@ Worst case: sorted input, always pick last as pivot
   -> n recursive calls each doing O(n) work = O(n^2)
 ```
 
+<!-- clip small-ones-go-left-of-the-wall -->
+
 **Stated plainly.** "Quicksort is fast only when the pivot lands near the middle; if it lands at an end every time, you peel off one element per pass instead of halving, and the algorithm degenerates into a very expensive bubble sort."
 
 That framing matters because quicksort's `O(n log n)` is an *average*, not a guarantee. Merge sort's bound holds for every input. Quicksort's holds only for inputs whose pivots happen to split well — and the input that breaks it is the most common input in production: already-sorted data.
@@ -219,6 +222,7 @@ That framing matters because quicksort's `O(n log n)` is an *average*, not a gua
 
 **Walk one example.** Sorted input `[1,2,3,4,5,6,7,8]`, always taking the last element as pivot:
 
+<!-- clip sorted-input-gives-the-worst-cut instead -->
 ```
   call   subarray being partitioned   size   comparisons   pivot ends up
   ------------------------------------------------------------------------
@@ -244,6 +248,7 @@ Nothing is ever halved. Each partition removes exactly one element, so you get `
 
 ### Counting Sort
 
+<!-- clip count-first-then-place instead -->
 ```
 Input: [4, 2, 2, 8, 3, 3, 1], k=9
 
@@ -501,6 +506,8 @@ def counting_sort(arr: List[int], k: int) -> List[int]:
 
 ### Radix Sort (LSD)
 
+<!-- clip last-digit-first -->
+
 ```python
 def radix_sort(arr: List[int]) -> List[int]:
     """LSD radix sort. All values must be non-negative."""
@@ -630,6 +637,8 @@ def min_eating_speed(piles: List[int], h: int) -> int:
     return min_feasible(1, max(piles), can_finish)
 ```
 
+<!-- clip the-guess-halves-the-speed-range -->
+
 ---
 
 ## 7. Real-World Examples
@@ -644,9 +653,9 @@ def min_eating_speed(piles: List[int], h: int) -> int:
 
 **pdqsort in Go and its successors in Rust**: Go 1.19 rewrote `sort` around pattern-defeating quicksort, which adds duplicate-key and presorted-run detectors to introsort. Rust 1.81 replaced its sorts with ipnsort (unstable) and driftsort (stable), both linear on sorted input and both able to panic on a comparator that is not a total order.
 
-**Binary search in distributed systems**: Consistent hashing (used in DynamoDB, Cassandra, Redis Cluster) distributes keys to nodes by finding the first node with a virtual-node hash ≥ key hash — this is exactly `lower_bound` on the sorted ring of virtual node positions.
+**Binary search in distributed systems**: Consistent hashing (used in Cassandra and in the 2007 Amazon Dynamo paper) distributes keys to nodes by finding the first node with a virtual-node hash ≥ key hash — this is exactly `lower_bound` on the sorted ring of virtual node positions.
 
-**Database index lookups**: A B+Tree index on a column of 10 million rows has height ~4 (fanout ~100). Finding a row requires 4 comparisons — equivalent to binary search on a sorted array of 10 million elements (log₂(10M) ≈ 23), but with far better disk I/O characteristics because each node is a full disk page (~4–8 KB).
+**Database index lookups**: A B+Tree index on a column of 10 million rows has height ~4 (fanout ~100). Finding a row reads 4 pages. The search inside those pages still needs about 23 comparisons in total, the same as binary search on a sorted array of 10 million elements (log₂(10M) ≈ 23), but the disk I/O is far lower because each node is a full disk page (~4-8 KB).
 
 ---
 
@@ -762,7 +771,7 @@ flowchart TD
 
 ## 10. Common Pitfalls
 
-### Pitfall 1 — Off-by-one in binary search (infinite loop)
+### Pitfall 1 — Off-by-one in binary search (missed element)
 
 ```python
 # BROKEN: lo + hi can overflow in other languages; but the real bug is the termination condition
@@ -846,9 +855,9 @@ That distinction is the point. Average-case cost is identical before and after. 
 
 ```
   broken_quicksort   n(n-1)/2 = 499,999,500,000 comparisons, depth 999,999
-  fixed_quicksort    ~n log2 n =    20,000,000 comparisons, depth ~40
+  fixed_quicksort    measured: ~25,000,000 comparisons, depth ~50
   ---------------------------------------------------------------------
-  ratio: ~25,000x more work, ~25,000x deeper recursion
+  ratio: ~20,000x more work, ~20,000x deeper recursion
 ```
 
 **Why this matters in production.** Sorted input is not an exotic edge case — it is what you get from a database `ORDER BY`, an append-only log, or a paginated API. The observable failure is a `RecursionError`/`StackOverflowError` from 999,999 frames, which kills the worker before the timeout ever fires. Because the trigger is attacker-controllable ordering, an endpoint that sorts user-supplied data with a fixed pivot is a denial-of-service primitive: one crafted payload, one dead process. Randomising the pivot, or using median-of-three plus Introsort's heapsort fallback at depth `2 log n`, closes it.
@@ -896,13 +905,33 @@ That is what makes this pitfall so easy to hit: the input that kills you can be 
 
 **Why this matters in production.** The failure is an allocation, and it happens before a single element is sorted. `[0, 10**9]` — two elements — asks CPython for a billion-entry list, roughly 8 GB of pointers, and you get a `MemoryError` or an OOM kill. There is no graceful degradation and no partial result, and load testing with well-clustered keys will never surface it; it takes one production record with an unexpected key to bring the box down. Gate on `k` versus `n` at the call site, always.
 
-### Pitfall 4 — Merge sort on large linked list without tail recursion (stack overflow)
+### Pitfall 4 — Recursive merge step on a large linked list (stack overflow)
 
 ```python
-# BROKEN: recursive merge sort on 10^6-node linked list overflows call stack
-# Python default recursion limit is 1000; even with sys.setrecursionlimit,
-# 10^6 frames exhaust memory.
-# FIX: use bottom-up (iterative) merge sort for linked lists — O(1) call stack
+# BROKEN: a merge step that calls itself once per node goes up to 10^6 frames deep
+# on a 10^6-node list. Python's default recursion limit is 1000.
+def broken_merge(a, b):
+    if not a or not b:
+        return a or b
+    if a.val <= b.val:
+        a.next = broken_merge(a.next, b)
+        return a
+    b.next = broken_merge(a, b.next)
+    return b
+
+
+# FIX: merge with a loop. The split recursion is only log2(n) deep, about 20 frames
+# for 10^6 nodes. Bottom-up merge sort removes that recursion too.
+def fixed_merge(a, b):
+    head = tail = ListNode(0)
+    while a and b:
+        if a.val <= b.val:
+            tail.next, a = a, a.next
+        else:
+            tail.next, b = b, b.next
+        tail = tail.next
+    tail.next = a or b
+    return head.next
 ```
 
 ### Pitfall 5 — Binary search on a non-monotone function
@@ -932,7 +961,7 @@ That is what makes this pitfall so easy to hit: the input that kills you can be 
 | `slice::sort_unstable` | Rust | ipnsort (since 1.81) | Not stable; may panic on a non-total-order comparator |
 | `slice::sort` | Rust | driftsort (since 1.81) | Stable; may panic on a non-total-order comparator |
 | `bisect` module | Python | Binary search | `bisect_left` = lower_bound, `bisect_right` = upper_bound |
-| `sortedcontainers.SortedList` | Python | B-tree-based sorted list | O(log n) insert/delete/search; mutable sorted sequence |
+| `sortedcontainers.SortedList` | Python | List of short sorted lists | Search bisects twice, an insert shifts items in one short list; mutable sorted sequence |
 
 ---
 
@@ -975,7 +1004,7 @@ Instead of searching for a value in an array, binary search over the space of po
 TimSort is a hybrid merge + insertion sort. It scans the input for "natural runs" (ascending or descending sequences) and merges them with a strategy that is O(n) for already-sorted input and O(n log n) for random input. The galloping mode accelerates merges when one run dominates the other. Invented by Tim Peters for CPython in 2002. Also used in Java (for object arrays), V8 (JavaScript), and Swift. Rust's `slice::sort` is a different adaptive stable merge sort (driftsort), not TimSort. Its advantage is adaptive behaviour: real-world data is rarely random — logs, timestamps, and records often have significant existing order.
 
 **Q10: How does binary search apply to database index lookups?**
-**Short:** A B+Tree trades comparisons for I/O: its high branching factor keeps a 10-million-row index at height 4, so a lookup costs only 4 disk reads instead of 23 comparisons.
+**Short:** A B+Tree trades comparisons for I/O: its high branching factor keeps a 10-million-row index at height 4, so a lookup reads 4 pages where a binary search over the array makes about 23 probes.
 A B+Tree index on 10 million rows with branching factor 100 has height ≤ 4. Each lookup is 4 node reads (4 disk I/Os or 4 cache lookups). Equivalent to binary search on a sorted 10M-element array (log₂(10M) ≈ 23 comparisons) — but B+Tree is better because each node is a full 4–8 KB disk page; the branching factor trades comparisons for I/O. The leaf page contains the sorted values, so range queries walk the leaf level sequentially rather than doing repeated binary searches.
 
 **Q11: Can you sort a linked list in O(n log n) with O(1) extra space?**
@@ -1048,12 +1077,12 @@ A log-processing system must sort a 100 GB access log by (timestamp, user_id) to
 from __future__ import annotations
 import heapq
 import os
-from typing import Iterator
+import sys
 
 
 def create_sorted_runs(input_path: str, run_prefix: str, mem_limit_bytes: int) -> list[str]:
     """
-    Read input_path in chunks of mem_limit_bytes, sort each chunk, write to temp file.
+    Fill the buffer up to mem_limit_bytes of Python objects, sort it, write a temp file.
     Returns list of sorted run file paths.
     """
     run_files: list[str] = []
@@ -1063,9 +1092,10 @@ def create_sorted_runs(input_path: str, run_prefix: str, mem_limit_bytes: int) -
 
     with open(input_path) as f:
         for line in f:
-            ts, uid = parse_log_line(line)
-            buffer.append((ts, uid))
-            buffer_bytes += len(line)
+            entry = parse_log_line(line)
+            buffer.append(entry)
+            # tuple + int + str + list slot: about 233 bytes for a 100-byte line
+            buffer_bytes += sys.getsizeof(entry) + sum(map(sys.getsizeof, entry)) + 8
             if buffer_bytes >= mem_limit_bytes:
                 run_path = f"{run_prefix}_{run_idx}.tmp"
                 buffer.sort()                       # TimSort: O(n log n), stable
@@ -1148,7 +1178,7 @@ def broken_sort(input_path: str, output_path: str) -> None:
 def fixed_sort(input_path: str, output_path: str, mem_gb: int = 3) -> None:
     run_files = create_sorted_runs(input_path, "/tmp/sort_run", mem_gb * 1024 ** 3)
     kway_merge(run_files, output_path)
-    # Result: sorts 100 GB with 4 GB RAM; ~34 run files, heap of size 34
+    # Result: sorts 100 GB with 4 GB RAM; ~78 run files, heap of size 78
 ```
 
 **Capacity and performance**:
@@ -1157,11 +1187,11 @@ def fixed_sort(input_path: str, output_path: str, mem_gb: int = 3) -> None:
 |--------|-------|
 | Input size | 100 GB |
 | Memory limit | 4 GB (use 3 GB for safety) |
-| Number of sorted runs | ~34 (100 / 3 ≈ 34) |
-| Phase 1 time | O(n log n) per chunk × 34 chunks ≈ O(N log (N/k)) |
-| Phase 2 heap ops | N total, O(log k) each = O(N log k) = O(N log 34) ≈ 5N comparisons |
-| Disk I/O | 3 passes: 1 read + 1 write (Phase 1) + 1 read (Phase 2) |
-| Total sort time (SSD, 500 MB/s) | ~100 GB / 500 MB/s × 3 passes ≈ 600 seconds |
+| Number of sorted runs | ~78 for 100-byte lines (3 GB of objects hold 1.29 GB of text, 100 / 1.29 ≈ 78) |
+| Phase 1 time | O(n log n) per chunk × 78 chunks ≈ O(N log (N/k)) |
+| Phase 2 heap ops | N total, O(log k) each = O(N log k), log₂(78) ≈ 6.3 heap levels per entry |
+| Disk I/O | 4 passes: 1 read + 1 write (Phase 1), 1 read + 1 write (Phase 2) |
+| Total sort time (SSD, 500 MB/s) | ~100 GB / 500 MB/s × 4 passes ≈ 800 seconds |
 
 **Discussion questions**:
 1. How would you handle multi-level merging if the number of run files exceeds available file handles?

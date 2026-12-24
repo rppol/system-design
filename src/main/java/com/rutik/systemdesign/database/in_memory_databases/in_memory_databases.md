@@ -18,7 +18,7 @@ A disk-backed database is a library with books stored in a warehouse — every r
 
 **No disk I/O on critical path**: Data structures live in RAM. Reads bypass page cache, buffer pool, and disk I/O entirely. This eliminates the ~5ms disk seek and ~0.1ms SSD random read latency.
 
-**Specialized data structures**: IMDBs optimize their in-memory data structures differently from disk-optimized B+trees. Redis uses skip lists for sorted sets, hash tables for hashes, and listpacks for small collections. Volt Active Data uses hash-partitioned in-memory tables.
+**Specialized data structures**: IMDBs often optimize their in-memory data structures differently from disk-optimized B+trees. Redis uses a B+ tree in memory for large sorted sets (a skip list up to 8.10), hash tables for hashes, and listpacks for small collections. Volt Active Data uses hash-partitioned in-memory tables.
 
 **Durability spectrum**: Configurable tradeoff between durability and performance. RDB snapshots, AOF logs, synchronous replication, NVMe persistence, and hybrid approaches each provide different RPO/RTO characteristics.
 
@@ -113,7 +113,7 @@ flowchart LR
     Clients([Clients]) --> NetIO("Network I/O Thread<br/>epoll, non-blocking")
     NetIO --> CmdQueue("Command Queue")
     CmdQueue --> CmdThread("Single Command Thread<br/>no lock contention")
-    CmdThread --> Store("In-Memory Data Store<br/>hash tables · skip lists · listpacks")
+    CmdThread --> Store("In-Memory Data Store<br/>hash tables · B+ trees · listpacks")
     Store -.->|"async"| RDB("RDB Snapshot<br/>fork + copy-on-write")
     Store -.->|"async"| AOF("AOF Log<br/>fsync policy")
     CmdThread -.->|"replication"| Replica1([Replica 1])
@@ -537,9 +537,9 @@ Redis returns an error for write commands (`OOM command not allowed when used me
 RDB creates point-in-time snapshots by forking the process and writing a compact binary dump to disk. It has low I/O overhead during operation but the potential to lose minutes of data (between snapshots). AOF logs every write command; on restart Redis replays the AOF to reconstruct state. `fsync=always` gives durability similar to a traditional database but halves throughput; `fsync=everysec` risks 1 second of data loss. Use RDB for caches where some data loss is acceptable and fast restarts are needed. Use AOF `fsync=everysec` for session stores. Use both (hybrid mode) for primary data stores requiring fast restart and minimal data loss.
 
 **Q: How does Redis Sorted Set support a leaderboard with 10 million users?**
-**Short:** A Redis Sorted Set backed by a skip list gives O(log N) rank and range queries, handling a 10-million-user leaderboard in about 1GB of RAM.
+**Short:** A Redis Sorted Set has an ordered index with O(log N) rank and range queries, and holds a 10-million-user leaderboard in about 1GB of RAM or less.
 
-A Redis Sorted Set stores members with a floating-point score, backed by a skip list for O(log N) rank operations. `ZADD leaderboard score user_id` adds or updates a user's score. `ZRANK leaderboard user_id` returns the user's rank (0-indexed) in O(log N). `ZRANGE leaderboard 0 9 REV` retrieves the top 10 in O(log N + 10). Memory usage: a `skiplist`-encoded ZSet keeps every member in two structures, a skiplist for ordering and a hashtable for O(1) score lookup, which share one copy of the member string. That works out to ~100 bytes per member for short ids (48-byte skiplist node + 16-byte member sds + 24-byte dict entry + ~11 bytes of bucket array) and ~125 bytes if members are 36-char UUIDs. So 10M users ≈ 1GB RAM, and the number you must be able to defend in an interview is the *derivation*, not the constant. The full byte-by-byte walk lives in [`key_value_stores`](../key_value_stores/key_value_stores.md). This is a well-known Redis use case that handles 10M entries with sub-millisecond operations.
+A Redis Sorted Set stores members with a floating-point score, backed by an ordered index (a B+ tree since Redis 8.12, a skip list before) for O(log N) rank operations. `ZADD leaderboard score user_id` adds or updates a user's score. `ZRANK leaderboard user_id` returns the user's rank (0-indexed) in O(log N). `ZRANGE leaderboard 0 9 REV` retrieves the top 10 in O(log N + 10). Memory usage: a `skiplist`-encoded ZSet keeps every member in two structures, a skiplist for ordering and a hashtable for O(1) score lookup, which share one copy of the member string. That works out to ~100 bytes per member for short ids (48-byte skiplist node + 16-byte member sds + 24-byte dict entry + ~11 bytes of bucket array) and ~125 bytes if members are 36-char UUIDs. So 10M users ≈ 1GB RAM in that encoding, the one of Redis up to 8.10. The B+ tree of 8.12 needs less, so measure it with `MEMORY USAGE`. The sum is an upper estimate, and the number you must be able to defend in an interview is the *derivation*, not the constant. The full byte-by-byte walk lives in [`key_value_stores`](../key_value_stores/key_value_stores.md). This is a well-known Redis use case that handles 10M entries with sub-millisecond operations.
 
 **Q: What is the Redis fork pause and how do you mitigate it?**
 **Short:** The fork for an RDB snapshot or AOF rewrite pauses Redis for roughly 10ms per GB of used memory on current hardware, while the page table is copied.
@@ -652,7 +652,8 @@ Score update:          ZADD global_lb XX <new_score> <player_id> → O(log N)
 The ~100 bytes/member constant is the section's canonical figure and is derived byte-by-byte in
 [`key_value_stores`](../key_value_stores/key_value_stores.md) — skiplist node 48 + member sds 16 +
 dict entry 24 + bucket array ~11. Swap in ~125 bytes if member ids are 36-char UUIDs rather than
-short numeric ids, which takes this design to ~6.9GB.
+short numeric ids, which takes this design to ~6.9GB. The constant is for the skiplist of Redis up to
+8.10. The B+ tree of 8.12 needs less, so these totals are upper estimates.
 
 **Cluster design**:
 - Hash slot assignment: `global_lb` is one key, so it lives in one slot (entire sorted set must be on one node)

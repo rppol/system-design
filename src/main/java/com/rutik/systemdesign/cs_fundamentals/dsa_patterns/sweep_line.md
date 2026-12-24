@@ -73,6 +73,8 @@ alive:       1    2    1    2    1          0
                  peak = 2 -- two rooms are enough
 ```
 
+<!-- clip the-line-counts-what-is-open -->
+
 Two things fall out of the picture and both are load-bearing:
 
 **The events are unordered garbage until you sort them.** Interval A contributes `(0, +1)` and `(30, -1)`; those two facts never need to meet again. Sorting is what re-imposes the timeline that the shredding destroyed, and it is the only O(n log n) step in the whole pattern.
@@ -261,6 +263,8 @@ Space is O(n) for the event list. You can halve the constant by sorting starts a
   ```
 
   Sorting starts as `-height` makes the taller of two buildings starting at the same `x` enter first, so the emitted key point is the real skyline height and not a spurious lower one. The `(0, inf)` sentinel means `live[0]` is never an empty-heap access.
+
+<!-- clip tallest-live-building-draws-the-outline -->
 
 - **Online / interleaved: no sort available.** `My Calendar II` and `III` book events one at a time and must answer after each. Keep a `SortedList` (or `dict` plus repeated sort, or a segment tree with coordinate compression) of deltas keyed by coordinate, and re-sweep the affected region. The pattern is identical; only the container changes because you have lost the ability to sort once at the start.
 

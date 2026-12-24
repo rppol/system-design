@@ -1,0 +1,133 @@
+# 2 3 1 2 4 3: which is the shortest run of cards with a sum of 7 or more?
+writer cs_fundamentals-14
+page cs_fundamentals/dsa_patterns/sliding_window.md
+stage 36 29.6 10
+math 2 * 6 = 12
+math 6 + 5 = 11
+example 0..6 the counts of cards taken and dropped, and the sum of an empty window
+R text 11.5,1.5 "right"
+tn text 1.2,4 left "cards"
+tw text 1.2,8.6 left "window"
+td text 1.2,15.6 left hidden "dropped"
+N cells 22.5,4 grey "_ _ _ _ _ _" side=40 tall=24
+W cells 22.5,8.6 grey "_ _ _ _ _ _" side=40 tall=28
+L mark W[0] gold "left"
+a cells N[0] blue "2" side=36 tall=20
+b cells N[1] blue "3" side=36 tall=20
+c cells N[2] blue "1" side=36 tall=20
+d cells N[3] blue "2" side=36 tall=20
+e cells N[4] blue "4" side=36 tall=20
+f cells N[5] blue "3" side=36 tall=20
+S bar 16,19.4 w=180 blue 0 "sum" "0"
+G mark 19.6,18.9 grey "need 7"
+l2 text 1.2,26 left ""
+l3 text 1.2,28.2 left ""
+
+> The cards of a run are neighbours. Which run reaches 7 with the fewest cards?
+quote target = 7, nums = [2, 3, 1, 2, 4, 3]
+quote smallest subarray with sum >= target
+expect 6 a+b+c+d+e+f blue
+
+> The right edge takes cards until the sum is enough: 8, with 4 cards.
+quote right=3: window=[2,3,1,2] sum=8 >= 7 -> record len=4, shrink from left
+move a W[0]
+then set l3 "taken: 1, dropped: 0"
+fill S 2/10
+set S "2: too small"
+then move R 15.9,1.5
+move b W[1]
+then set l3 "taken: 2, dropped: 0"
+fill S 5/10
+set S "5: too small"
+then move R 20.3,1.5
+move c W[2]
+then set l3 "taken: 3, dropped: 0"
+fill S 6/10
+set S "6: too small"
+then move R 24.7,1.5
+move d W[3]
+then set l3 "taken: 4, dropped: 0"
+fill S 8/10
+set S "8: enough"
+paint S green
+set l2 "shortest so far: 4 cards"
+expect 6 a+b+c+d+e+f blue
+
+> Can it be shorter? The left edge drops the 2. Now the sum is 6: too small.
+quote [3,1,2] sum=6 < 7, stop shrinking, expand
+show td
+move L W[1]
+then move a 11.5,15.6
+then paint a[0] grey
+set l3 "taken: 4, dropped: 1"
+fill S 6/10
+set S "6: too small"
+paint S blue
+expect 5 a+b+c+d+e+f blue
+
+> The right edge takes the 4: 10. The left edge drops a 3: still 7, with 3 cards.
+quote right=4: window=[3,1,2,4] sum=10 >= 7 -> record len=4, shrink
+quote [1,2,4] sum=7 >= 7 -> record len=3, shrink
+move R 29.1,1.5
+move e W[4]
+then set l3 "taken: 5, dropped: 1"
+fill S 10/10
+set S "10: enough"
+paint S green
+then
+then move L W[2]
+then move b 15.9,15.6
+then paint b[0] grey
+set l3 "taken: 5, dropped: 2"
+fill S 7/10
+set S "7: enough"
+set l2 "shortest so far: 3 cards"
+expect 4 a+b+c+d+e+f blue
+
+> It drops the 1: only 6. So the right edge takes the last card: 9, with 3 cards.
+quote [2,4] sum=6 < 7, stop shrinking, expand
+quote right=5: window=[2,4,3] sum=9 >= 7 -> record len=3, shrink
+move L W[3]
+then move c 20.3,15.6
+then paint c[0] grey
+set l3 "taken: 5, dropped: 3"
+fill S 6/10
+set S "6: too small"
+paint S blue
+then
+then move R 33.5,1.5
+move f W[5]
+then set l3 "taken: 6, dropped: 3"
+fill S 9/10
+set S "9: enough"
+paint S green
+expect 3 a+b+c+d+e+f blue
+
+> It drops the 2: still 7, with only 2 cards. It drops the 4: too small, so stop.
+quote [4,3] sum=7 >= 7 -> record len=2, shrink <- answer
+quote [3] sum=3 < 7, stop
+move L W[4]
+then move d 24.7,15.6
+then paint d[0] grey
+set l3 "taken: 6, dropped: 4"
+fill S 7/10
+set S "7: enough"
+set l2 "shortest: 2 cards, 4 and 3"
+paint N[4]+N[5] green
+set N[4] "4"
+set N[5] "3"
+then
+then move L W[5]
+then move e 29.1,15.6
+then paint e[0] grey
+set l3 "taken: 6, dropped: 5"
+fill S 3/10
+set S "3: too small"
+paint S blue
+expect 1 a+b+c+d+e+f blue
+
+> 6 cards taken, 5 dropped: 11 moves. No edge goes back, so 12 is the most.
+quote total pointer movements across the whole run are bounded by `2n`
+quote answer = 2 (subarray [4,3])
+then set l3 "11 moves: 6 taken, 5 dropped, each card at most once"
+expect 2 N green

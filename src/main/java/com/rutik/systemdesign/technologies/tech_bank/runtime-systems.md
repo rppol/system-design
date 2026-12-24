@@ -5166,11 +5166,11 @@ It earns its cost on concurrent and distributed designs, where the bug is an int
 **Roles:** runtime-systems/io-networking-and-syscalls @1, security/secrets-and-cryptography @3
 
 ### TLS 1.3
-**Short:** Version 1.3 of the Transport Layer Security protocol, defined in RFC 8446.
+**Short:** Version 1.3 of the Transport Layer Security protocol, defined in RFC 9846.
 **Kind:** spec
 **Lang:** *
 **Roles:** runtime-systems/io-networking-and-syscalls @1
-**Link:** https://datatracker.ietf.org/doc/html/rfc8446
+**Link:** https://datatracker.ietf.org/doc/html/rfc9846
 
 ### tokio
 **Short:** Rust's most used async runtime: a work-stealing multi-thread scheduler, an I/O driver over epoll, kqueue or IOCP, timers, channels and async locks.

@@ -1,0 +1,93 @@
+# The longest path in a tree: why does each node keep two different numbers?
+writer cs_fundamentals-14
+page cs_fundamentals/dsa_patterns/tree_dfs.md
+stage 36 26.6 10
+n1 cells 18,2.4 blue "1" side=30 tall=24
+n2 cells 11,8.8 blue "2" side=30 tall=24
+n3 cells 25.5,8.8 blue "3" side=30 tall=24
+n4 cells 6,16.4 blue "4" side=30 tall=24
+n5 cells 16,16.4 blue "5" side=30 tall=24
+link n1 n2 plain
+link n1 n3 plain
+link n2 n4 plain
+link n2 n5 plain
+B cells 32.4,12.6 grey "0" side=40 tall=30 "best"
+g2 value 19.6,9.2 gold hidden "1 + 1 = 2"
+g1 value 28,2.4 gold hidden "2 + 1 = 3"
+h4 cells 6,16.4 purple hidden "1" side=26 tall=20
+h5 cells 16,16.4 purple hidden "1" side=26 tall=20
+h3 cells 25.5,8.8 purple hidden "1" side=26 tall=20
+l1 text 1.2,20.6 left ""
+l2 text 1.2,22.8 left ""
+l3 text 1.2,25 left ""
+up text 1.2,5 left ""
+
+> What is the longest path between two nodes? Count the lines on it.
+quote Longest path (in edges) between any two nodes.
+example 0 the start value of the box
+expect 5 n1+n2+n3+n4+n5 blue
+
+> 4 and 5 have nothing below them: height 1. Each one sends its height up to 2.
+quote height(5): same as height(4) -> diameter stays 0, returns 1
+show h4 from n4
+show h5 from n5
+then move h4 7.8,8.8
+move h5 14.2,8.8
+set l1 "purple: a height, the nodes on the longest way down"
+expect 2 h4+h5 purple
+
+> The longest path that turns at 2 is 1 + 1 = 2 lines. It goes into the box.
+quote "diameter through 2" = 1 + 1 = 2 <- candidate for global answer
+show g2
+set l3 "from 2 it is 1 line down to 4 and 1 line down to 5"
+set l2 "gold: a path with its turn at this node, in lines"
+then
+then move g2 19.6,12.6
+then move g2 26,12.6
+then set B[0] "2"
+paint B[0] gold
+then hide g2
+expect 1 B gold "2"
+
+> But up goes only one side, the longer one, and the node itself: 1 + 1 = 2.
+quote returns 1 + max(1, 1) = 2 (height of subtree rooted at 2)
+paint h5[0] grey
+set l3 "grey: the other side stays, here both are equal"
+then move h4 11,8.8
+then set up "one side + itself = 2"
+set h4[0] "2"
+then
+then move h4 14.8,2.4
+expect 1 h4 purple "2"
+expect 1 h5 grey
+
+> 3 sends up 1. The path that turns at 1 has 2 + 1 = 3 lines: a new best.
+quote "diameter through 1" = 2 + 1 = 3 <- new global max!
+set up ""
+set l3 "grey: the other side stays"
+show h3 from n3
+then move h3 21.2,2.4
+then show g1
+then
+then move g1 31.2,6.8
+then set B[0] "3"
+then hide g1
+expect 1 B gold "3"
+
+> The answer is the box: 3 lines, 4 to 2 to 1 to 3. The heights only helped.
+quote global diameter = max(2, 3) = 3 (path 4 -> 2 -> 1 -> 3, three edges)
+hide h3+h4+h5
+set l3 ""
+unlink n2 n4
+unlink n1 n2
+unlink n1 n3
+then link n4 n2 gold plain
+paint n4[0] gold
+then link n2 n1 gold plain
+paint n2[0]+n1[0] gold
+then link n1 n3 gold plain
+paint n3[0] gold
+set l1 "sent up: the longer side and the node itself"
+set l2 "in the box: both sides added"
+set l3 "gold: a longest path"
+expect 4 n1+n2+n3+n4 gold

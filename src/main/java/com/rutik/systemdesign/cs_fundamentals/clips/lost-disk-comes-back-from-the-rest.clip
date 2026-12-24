@@ -1,0 +1,231 @@
+# One of four disks dies. How does its data come back, and when is it wrong?
+writer cs_fundamentals-08
+page cs_fundamentals/file_systems_and_persistent_storage/file_systems_and_persistent_storage.md
+stage 36 33.4 10
+example 0 1 2 3 4 the bits of this small drawing, the disks, and the ones in a row (XOR gives 0 for an even count)
+a cells 5,13.6 grey "_|_|_|_" side=46 tall=30 "disk 1"
+b cells 12.6,13.6 grey "_|_|_|_" side=46 tall=30 "disk 2"
+c cells 20.2,13.6 grey "_|_|_|_" side=46 tall=30 "disk 3"
+p cells 27.8,13.6 grey "_|_|_|_" side=46 tall=30 "parity"
+n0 text 31,8.5 left ""
+n1 text 31,11.9 left ""
+n2 text 31,15.3 left ""
+n3 text 31,18.7 left ""
+x dot 5,8.5 blue hidden
+y dot 12.6,8.5 blue hidden
+z dot 20.2,8.5 blue hidden
+N value 12.6,2.5 gold hidden "1"
+M value 27.8,2.5 gold hidden "1"
+Z value 20.2,2.5 red hidden "no power"
+s text 18.5,24.4 "blue: a one, grey: a zero"
+u text 18.5,26.8 ""
+v text 18.5,29.2 ""
+w text 18.5,31.6 ""
+set a[0] "1"
+paint a[0] blue
+set a[1] "0"
+set a[2] "0"
+set a[3] "1"
+paint a[3] blue
+set b[0] "0"
+set b[1] "1"
+paint b[1] blue
+set b[2] "1"
+paint b[2] blue
+set b[3] "1"
+paint b[3] blue
+set c[0] "1"
+paint c[0] blue
+set c[1] "1"
+paint c[1] blue
+set c[2] "0"
+set c[3] "1"
+paint c[3] blue
+
+> The fourth disk holds parity: it makes the number of ones in each row even.
+quote RAID 5 parity is XOR across the stripe
+set u "even: 0, 2 or 4 ones in a row"
+move x p[0]
+move y p[0]
+move z p[0]
+then show x from a[0]
+show z from c[0]
+then hide x+y+z
+set p[0] "0"
+paint p[0] grey
+set n0 "2 ones"
+move x p[1]
+move y p[1]
+move z p[1]
+then show y from b[1]
+show z from c[1]
+then hide x+y+z
+set p[1] "0"
+paint p[1] grey
+set n1 "2 ones"
+move x p[2]
+move y p[2]
+move z p[2]
+then show y from b[2]
+then hide x+y+z
+set p[2] "1"
+paint p[2] blue
+set n2 "2 ones"
+move x p[3]
+move y p[3]
+move z p[3]
+then show x from a[3]
+show y from b[3]
+show z from c[3]
+then hide x+y+z
+set p[3] "1"
+paint p[3] blue
+set n3 "4 ones"
+expect 10 a+b+c+p blue "1"
+
+> Disk 2 dies, and its data is gone. A new, empty disk takes its place.
+quote disk 1 lost, rebuilt from the rest
+set b "disk 2: dead"
+set n0 ""
+set n1 ""
+set n2 ""
+set n3 ""
+set b[0] ""
+set b[1] ""
+set b[2] ""
+set b[3] ""
+paint b[0..3] red
+then
+then hide b
+paint b[0..3] grey
+set b "disk 2: new"
+then show b
+expect 4 b grey
+
+> The other three give each lost bit back: the row must be even again.
+quote Any one missing block is the XOR of the survivors
+move x b[0]
+move y b[0]
+move z b[0]
+then show x from a[0]
+show y from c[0]
+then hide x+y+z
+set b[0] "0"
+set n0 "2 ones"
+paint b[0] grey
+move x b[1]
+move y b[1]
+move z b[1]
+then show y from c[1]
+then hide x+y+z
+set b[1] "1"
+set n1 "2 ones"
+paint b[1] blue
+move x b[2]
+move y b[2]
+move z b[2]
+then show z from p[2]
+then hide x+y+z
+set b[2] "1"
+set n2 "2 ones"
+paint b[2] blue
+move x b[3]
+move y b[3]
+move z b[3]
+then show x from a[3]
+show y from c[3]
+show z from p[3]
+then hide x+y+z
+set b[3] "1"
+set n3 "4 ones"
+paint b[3] blue
+then set b "disk 2"
+set u "all three others are needed for each bit"
+expect 3 b blue "1"
+
+> A write needs two steps: the data, then the parity. The power fails in between.
+quote then write d1' and p'
+quote If power fails between the two writes, parity and data disagree
+set u ""
+show N+M
+then move N b[0]
+then hide N
+set b[0] "1"
+paint b[0] blue
+then show Z
+paint M red
+set s "blue: a one, grey: a zero, orange: wrong"
+paint p[0] orange
+then
+then hide M
+then set n0 "3 ones"
+set u "the top row is odd now, but no disk reports it"
+expect 4 b blue "1"
+
+> Later disk 1 dies. Nobody wrote to it, but the parity of the top row is old.
+quote Nothing notices until a disk fails
+hide Z
+set a "disk 1: dead"
+set u "the parity of the top row was never renewed"
+set n0 ""
+set n1 ""
+set n2 ""
+set n3 ""
+set a[0] ""
+set a[1] ""
+set a[2] ""
+set a[3] ""
+paint a[0..3] red
+then
+then hide a
+paint a[0..3] grey
+set a "disk 1: new"
+then show a
+expect 4 a grey
+
+> The bits come back. The top row gets a 0, but it was a 1. No error.
+quote a later rebuild silently produces garbage
+quote a battery- or flash-backed controller cache, a write journal on a separate device
+set u ""
+move x a[0]
+move y a[0]
+move z a[0]
+then show x from b[0]
+show y from c[0]
+then hide x+y+z
+set a[0] "0"
+set n0 "2 ones"
+paint a[0] orange
+move x a[1]
+move y a[1]
+move z a[1]
+then show x from b[1]
+show y from c[1]
+then hide x+y+z
+set a[1] "0"
+set n1 "2 ones"
+paint a[1] grey
+move x a[2]
+move y a[2]
+move z a[2]
+then show x from b[2]
+show z from p[2]
+then hide x+y+z
+set a[2] "0"
+set n2 "2 ones"
+paint a[2] grey
+move x a[3]
+move y a[3]
+move z a[3]
+then show x from b[3]
+show y from c[3]
+show z from p[3]
+then hide x+y+z
+set a[3] "1"
+set n3 "4 ones"
+paint a[3] blue
+then set a "disk 1"
+set u "top bit of disk 1: was 1, now 0, and no error"
+set v "parity up to date: right, after half a write: wrong"
+set w "one cure: a log for both writes"
+expect 1 a orange "0"

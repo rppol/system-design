@@ -1,0 +1,172 @@
+# An array and a list hold the same numbers. Why is the list 16 times slower?
+writer cs_fundamentals-06
+page cs_fundamentals/computer_architecture_and_memory_hierarchy/computer_architecture_and_memory_hierarchy.md
+stage 36 31.4 10
+example 1..5 the lines and the boxes of the picture
+math 3 * 100 = 300
+math 5 * 100 = 500
+math 2 * 100 = 200
+math 4 * 100 = 400
+math 5 * 16 = 80
+example 17 32 33 48 49 64 65 the first and the last number of each line of 16
+G gear 24,2.2 grey h=24 beside
+gt text 25.9,2.2 left "prefetcher"
+mt text 7.4,11.1 right "memory"
+K cpu 3.6,20.9 blue h=34 beside
+kt text 3.6,23.9 "core"
+qt text 20.5,23.9 "in the cache, in the order of arrival"
+M0 cells 10.5,11.1 grey "1-16" side=46 tall=30 "a"
+Q0 cells 10.5,20.9 grey "_" side=46 tall=30
+M1 cells 15.5,11.1 grey "17-32" side=46 tall=30 "b"
+Q1 cells 15.5,20.9 grey "_" side=46 tall=30
+M2 cells 20.5,11.1 grey "33-48" side=46 tall=30 "c"
+Q2 cells 20.5,20.9 grey "_" side=46 tall=30
+M3 cells 25.5,11.1 grey "49-64" side=46 tall=30 "d"
+Q3 cells 25.5,20.9 grey "_" side=46 tall=30
+M4 cells 30.5,11.1 grey "65-80" side=46 tall=30 "e"
+Q4 cells 30.5,20.9 grey "_" side=46 tall=30
+p0 cells 10.5,11.1 blue hidden "1-16" side=46 tall=30
+p1 cells 15.5,11.1 blue hidden "17-32" side=46 tall=30
+p2 cells 20.5,11.1 blue hidden "33-48" side=46 tall=30
+p3 cells 25.5,11.1 blue hidden "49-64" side=46 tall=30
+p4 cells 30.5,11.1 blue hidden "65-80" side=46 tall=30
+l0 cells 20.5,11.1 orange hidden "1→e" side=46 tall=30
+l1 cells 30.5,11.1 orange hidden "2→a" side=46 tall=30
+l2 cells 10.5,11.1 orange hidden "3→d" side=46 tall=30
+l3 cells 25.5,11.1 orange hidden "4→b" side=46 tall=30
+l4 cells 15.5,11.1 orange hidden "5" side=46 tall=30
+D dot 3.6,20.9 gold hidden ""
+A bar 16,26.2 blue w=140 0 "array" ""
+B bar 16,28.2 orange w=140 0 "list" ""
+t text 18.5,30.3 "core: gold while it waits. One fetch takes 100 ns here"
+
+> An array. The core asks for a, a line of 16 numbers, and waits 100 ns for it.
+quote DRAM: ~100 ns
+paint K gold
+show D
+then move D 10.5,11.1
+then hide D
+show p0
+then move p0 Q0
+fill A 1/5
+set A "100 ns"
+then paint K blue
+expect 1 p0 blue
+
+> It asks for b, the next address. The prefetcher in the chip sees the pattern.
+quote a **hardware prefetcher** that monitors access patterns
+move D 3.6,20.9
+paint K gold
+then show D
+then move D 15.5,11.1
+then hide D
+show p1
+then move p1 Q1
+fill A 2/5
+set A "200 ns"
+then paint K blue
+then send M1 G
+then paint G blue
+expect 1 G blue
+
+> So it fetches c, d and e at once. The core waits only one time for all three.
+quote issues prefetch requests to L3/DRAM before the CPU explicitly requests the data
+send G M2+M3+M4
+paint K gold
+then show p2+p3+p4
+then move p2 Q2
+move p3 Q3
+move p4 Q4
+fill A 3/5
+set A "300 ns"
+then paint K blue
+expect 5 p0+p1+p2+p3+p4 blue
+
+> Now a list. Each box lies anywhere and holds the address of the next box.
+quote Each node in a linked list is independently heap-allocated at an arbitrary address
+hide p0+p1+p2+p3+p4
+paint G grey
+set M0[0] ""
+set M1[0] ""
+set M2[0] ""
+set M3[0] ""
+set M4[0] ""
+then set M0[0] "3→d"
+set M1[0] "5"
+set M2[0] "1→e"
+set M3[0] "4→b"
+set M4[0] "2→a"
+move D 3.6,20.9
+then paint K gold
+show D
+then move D 20.5,11.1
+then hide D
+show l0
+then move l0 Q0
+fill B 1/5
+set B "100 ns"
+then paint K blue
+expect 1 l0 orange
+
+> Box 1 says that box 2 is at e. Only now can the core ask for it, and wait again.
+quote you cannot know the address of node n+1 until you have loaded node n
+move D 10.5,20.9
+then show D
+paint K gold
+then move D 30.5,11.1
+then hide D
+show l1
+then move l1 Q1
+fill B 2/5
+set B "200 ns"
+then paint K blue
+
+> The prefetcher sees c, then e: no pattern. So each box costs its own wait.
+quote It fails on pointer-chasing patterns
+send M2+M4 G
+move D 15.5,20.9
+then dim G
+show D
+paint K gold
+then move D 10.5,11.1
+then hide D
+show l2
+then move l2 Q2
+fill B 3/5
+set B "300 ns"
+move D 20.5,20.9
+then paint K blue
+then show D
+paint K gold
+then move D 25.5,11.1
+then hide D
+show l3
+then move l3 Q3
+fill B 4/5
+set B "400 ns"
+move D 25.5,20.9
+then paint K blue
+then show D
+paint K gold
+then move D 15.5,11.1
+then hide D
+show l4
+then move l4 Q4
+fill B 1
+set B "500 ns"
+then paint K blue
+expect 5 l0+l1+l2+l3+l4 orange
+
+> One fetch brings 16 numbers of the array, but 1 of the list: 6.25 or 100 ms.
+page cs_fundamentals/linked_lists_stacks_and_queues/linked_lists_stacks_and_queues.md
+quote 1,000,000 ints / 16 ints per fetch   = 62,500 memory fetches
+quote ratio = 100.0 ms / 6.25 ms = 16x slower, at identical O(n)
+fill A 0
+fill B 0
+set A ""
+set B ""
+then fill A 1/16
+set A "6.25 ms"
+then fill B 1
+set B "100 ms"
+set t "the time to read 1,000,000 numbers"

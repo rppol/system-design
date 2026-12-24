@@ -1,0 +1,135 @@
+# Three blocks must change together. What if the power fails in between?
+writer cs_fundamentals-08
+page cs_fundamentals/file_systems_and_persistent_storage/file_systems_and_persistent_storage.md
+stage 36 32 10
+t1 text 18.5,1.5 "memory"
+L cells 18.5,11 grey hidden "_ _ _ _" side=78 tall=28 "log on the disk"
+h0 cells 5.2,19 grey "_" side=86 tall=30
+h1 cells 18.5,19 grey "_" side=86 tall=30
+h2 cells 31.8,19 grey "_" side=86 tall=30
+t2 text 18.5,21.8 "their places on the disk"
+Z value 18.5,25 red hidden "no power"
+s text 18.5,28.2 "grey: old, purple: new"
+u text 18.5,30.2 ""
+D value 5.2,4 purple "content"
+I value 18.5,4 purple "file card"
+B value 31.8,4 purple "free list"
+S value 25.2,4 gold hidden "seal"
+c0 value 6.2,11 purple hidden "content"
+c1 value 14.4,11 purple hidden "file card"
+c2 value 22.6,11 purple hidden "free list"
+A value 22.6,11 green hidden "all in"
+set h0[0] "unused"
+set h1[0] "card: old"
+set h2[0] "list: old"
+
+> Adding to a file changes three blocks. The power fails after the first of them.
+quote Appending 4 KiB to a file touches at least three blocks
+quote the data block, the inode (new size, new block pointer) and the free-space bitmap
+move I h1
+then hide I
+set h1[0] "card: new"
+paint h1[0] purple
+then show Z
+hide D+B
+expect 1 h0+h1+h2 purple
+
+> The card now points at a block that was never filled. The file shows rubbish.
+quote the catalogue must never point at an empty shelf
+hide Z
+link h1 h0 red
+then paint h0[0] red
+set h0[0] "old rubbish"
+set s "one new and two old: a mix is broken"
+expect 1 h0+h1+h2 red
+
+> Start again, now with a log. The three new blocks go there first.
+quote write the intended changes to a log first, mark them committed, then apply them in place
+unlink h1 h0
+paint h0[0]+h1[0] grey
+set h1[0] "card: old"
+set h0[0] "unused"
+set s "grey: old, purple: new"
+move I 18.5,4
+then show D+I+B
+show L
+then move D L[0]
+then move I L[1]
+then move B L[2]
+then set L[0] "content"
+set L[1] "file card"
+set L[2] "free list"
+paint L[0..2] purple
+hide D+I+B
+expect 3 L purple
+expect 3 h0+h1+h2 grey
+
+> The power fails. The log has no seal, so it does not count. All stays old.
+quote crash before TxE means discard, after TxE means replay
+show Z
+then
+then
+then hide Z
+set L[0] ""
+set L[1] ""
+set L[2] ""
+paint L[0..2] grey
+then set u "no seal: all old"
+set s "grey: old, purple: new, green: whole"
+paint h0[0]+h1[0]+h2[0] green
+expect 3 h0+h1+h2 green
+
+> Again. Only when all three are in the log, the seal follows: one small write.
+quote write the journal descriptor and changed blocks, flush, write the commit block, flush
+paint h0[0]+h1[0]+h2[0] grey
+set u ""
+move D 5.2,4
+move I 18.5,4
+move B 31.8,4
+then show D+I+B+S
+then move D L[0]
+then move I L[1]
+then move B L[2]
+then set L[0] "content"
+set L[1] "file card"
+set L[2] "free list"
+paint L[0..2] purple
+hide D+I+B
+then show A
+then move A 25.2,7.6
+then hide A
+then move S L[3]
+then set L[3] "seal"
+paint L[3] gold
+hide S
+expect 3 L purple
+expect 1 L gold "seal"
+
+> Now they are copied to their places. The power fails after the first one.
+quote then checkpoint the blocks to their home locations
+show c0
+then move c0 h0
+then hide c0
+set h0[0] "content: new"
+paint h0[0] purple
+then show Z
+expect 1 h0+h1+h2 purple
+
+> The seal is there, so copy all three again. A second copy does no harm.
+quote redo is idempotent (replaying an already-checkpointed transaction writes the same values again)
+quote The single-sector commit block is the atomic switch.
+hide Z
+move c0 6.2,11
+then show c0+c1+c2
+then move c0 h0
+then move c1 h1
+then set h1[0] "card: new"
+paint h1[0] purple
+move c2 h2
+then set h2[0] "list: new"
+paint h2[0] purple
+hide c0+c1+c2
+then paint h0[0]+h1[0]+h2[0] green
+set s "no seal in the log: all three stay old"
+set u "seal in the log: all three become new, never a mix"
+expect 3 h0+h1+h2 green

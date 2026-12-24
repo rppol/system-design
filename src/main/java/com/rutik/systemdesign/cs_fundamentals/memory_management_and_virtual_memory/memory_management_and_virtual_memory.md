@@ -68,7 +68,7 @@ This module covers paging (the dominant memory management scheme), page table st
 | Component | Mechanism | Notes |
 |-----------|-----------|-------|
 | Physical frame allocator | Buddy system (powers of 2) | Splits/merges buddy pairs; reduces fragmentation |
-| Virtual address allocator | Slab allocator (kernel objects) | Fixed-size caches for common object types |
+| Kernel object allocator | Slab allocator (SLUB) | Cuts pages from the buddy system into fixed-size caches for common kernel objects |
 | User-space heap | malloc (dlmalloc, ptmalloc2, jemalloc, tcmalloc) | Returns virtual memory; may not map to physical until first access |
 | mmap | Maps file/anonymous pages | Used by dynamic linker, shared libraries, `new` via malloc |
 
@@ -161,6 +161,8 @@ flowchart LR
 ```
 *The MMU checks the TLB first (~1 cycle, under 1 ns on a hit); a miss walks all four page-table levels — CR3 -> PGD -> PUD -> PMD -> PTE — costing about 400 ns for the four DRAM reads before the physical address (frame x 4096 + offset) is known.*
 
+<!-- clip four-shelves-to-one-page -->
+
 **Stated plainly.** "Translating an address is itself four memory reads, so the CPU caches translations; the TLB hit rate decides whether your program does one memory access per load or five."
 
 The critical framing is that the walk cost is *not* the data access — it is pure overhead paid before the real read even begins. That is why a modest-sounding TLB hit rate is so expensive: the penalty is 400 ns bolted onto a 100 ns operation.
@@ -236,6 +238,8 @@ flowchart LR
 ```
 *A TLB miss triggers a page-table walk; if the PTE's present bit is 0, the MMU raises a page-fault exception and the OS handler resolves it in up to six steps — ending in a retried instruction, or a SIGSEGV if the address falls outside any VMA.*
 
+<!-- clip memory-comes-on-the-first-touch -->
+
 ### LRU Approximation — Clock Algorithm
 
 ```
@@ -268,6 +272,8 @@ flowchart LR
 ```
 *Starting at C (use-bit 0), the hand evicts immediately; had C's use-bit been 1, the hand would clear C, then D (both use-bit 1), finally evicting E — the "second chance" every page gets before eviction.*
 
+<!-- clip used-pages-get-a-second-chance -->
+
 ### Memory Access Latency Ladder
 
 ```mermaid
@@ -277,7 +283,7 @@ xychart-beta
     y-axis "log10(latency in ns)" 0 --> 8
     bar [0, 2.6, 3.5, 5, 7]
 ```
-*Latencies span seven orders of magnitude: a TLB hit resolves in about a cycle, a TLB miss adds roughly 400 ns for the page-table walk, and a hard page fault costs ~100 us on SSD or ~10 ms on HDD — the y-axis is log10(ns) so the smallest bar stays visible next to the largest.*
+*Latencies span seven orders of magnitude: a TLB hit resolves in about a cycle, a TLB miss adds roughly 400 ns for the page-table walk, and a hard page fault costs ~100 us on SSD or ~10 ms on HDD — the y-axis is log10(ns), so the steps between the slow paths stay visible. The TLB hit has no bar, because log10 of 1 ns is 0.*
 
 ---
 
@@ -378,6 +384,10 @@ def page_replace_clock(pages: List[int], n_frames: int) -> int:
     return faults
 ```
 
+These functions show Bélády's anomaly on the page list `1 2 3 4 1 2 5 1 2 3 4 5`: `page_replace_fifo` gives 9 faults with 3 frames and 10 faults with 4 frames, while `page_replace_lru` gives 10 and 8.
+
+<!-- clip one-more-frame-more-misses -->
+
 ### Demonstrating TLB Impact (Stride Access)
 
 ```python
@@ -430,7 +440,7 @@ def measure_tlb_impact(size_mb: int = 256, strides: list[int] = None) -> dict[in
 
 ## 7. Real-World Examples
 
-**Linux overcommit**: By default (`vm.overcommit_memory = 0`), Linux allows processes to allocate more virtual memory than physical RAM + swap. A `malloc(4 GB)` on a 2 GB RAM machine succeeds — the pages are not physically allocated until first write. The OOM (Out of Memory) killer terminates processes when physical memory is actually exhausted. This enables fork/exec efficiency (child process gets virtual pages mapped COW; most are never written).
+**Linux overcommit**: By default (`vm.overcommit_memory = 0`), Linux allows processes together to allocate more virtual memory than physical RAM + swap. On a machine with 2 GB of RAM and no swap, four `malloc(1 GB)` calls succeed — the pages are not physically allocated until first write. Only a single request larger than all RAM plus swap, such as one `malloc(4 GB)` there, is refused. The OOM (Out of Memory) killer terminates processes when physical memory is actually exhausted. This enables fork/exec efficiency (child process gets virtual pages mapped COW; most are never written).
 
 **JVM heap and virtual memory**: JVM allocates its heap via `mmap` with `PROT_NONE` (reserved but not mapped). Physical pages are committed lazily as the GC allocates objects. A 4 GB heap reservation does not require 4 GB of RAM immediately — only committed (accessed) pages consume physical memory. The GC manages object allocation within the heap; the OS manages physical frame allocation and page faults within the heap region. See [`java/jvm_internals`](../../java/jvm_internals/jvm_internals.md).
 
@@ -438,7 +448,7 @@ def measure_tlb_impact(size_mb: int = 256, strides: list[int] = None) -> dict[in
 
 **Multi-size THP (mTHP)**: since Linux 6.8 THP can also allocate anonymous memory in power-of-2 blocks between 4 KB and 2 MB, such as 16, 32 or 64 KB, each its own folio. These stay mapped by ordinary PTEs, so they do not shrink the page-table walk the way a 2 MB page does, but they cut page faults by 4x to 16x, clear far less memory per fault than a 2 MB page, and on CPUs with contiguous-PTE TLB compression (ARM64 `contpte`) they also save TLB entries. Each size has its own switch at `/sys/kernel/mm/transparent_hugepage/hugepages-<size>kB/enabled`, and every size other than PMD-sized defaults to `never`. Swap uses the same units: Linux 7.2 (August 2026) allocates anonymous and shmem swap per folio and drops the static per-slot swap array, which saves about 512 MB of metadata when mounting a 1 TB swap device.
 
-**Memory-mapped files**: `mmap()` maps a file into the virtual address space. Reads and writes go through the page cache — the file is loaded page-by-page as needed (demand paging). Databases (SQLite WAL, PostgreSQL shared buffers) and executables (ELF loading via dynamic linker) use mmap. The OS flushes dirty mmap pages to the file asynchronously; `msync()` forces synchronous flush.
+**Memory-mapped files**: `mmap()` maps a file into the virtual address space. Reads and writes go through the page cache — the file is loaded page-by-page as needed (demand paging). Databases (LMDB, the SQLite WAL index) and executables (ELF loading via dynamic linker) use mmap. PostgreSQL also calls `mmap` for its shared buffers, but that is anonymous shared memory with no file behind it. The OS flushes dirty mmap pages to the file asynchronously; `msync()` forces synchronous flush.
 
 **Android's swap mechanism (zRAM)**: Android devices typically have no swap partition. Instead, Linux's `zram` driver creates a compressed in-memory swap device. Pages evicted to zRAM are compressed (~2:1 ratio), effectively extending RAM. A 4 GB device effectively has ~6 GB of "available memory" via zRAM. Compressing or decompressing one 4 KB page with lzo-rle or zstd costs only a few microseconds, one to two orders of magnitude less than the ~100 µs of an SSD swap read — which is the entire reason zRAM is worth the CPU.
 
@@ -487,7 +497,7 @@ quadrantChart
     LFU: [0.55, 0.65]
     Clock: [0.15, 0.25]
 ```
-*Clock sits in the practical sweet spot — O(1) amortised cost with a miss rate only 5–10% worse than LRU — while OPT is the unreachable ideal (needs future knowledge) and LRU pays for its near-optimal miss rate with expensive bookkeeping; FIFO and LFU land in the cheap-but-inaccurate zone, which is why Linux ships a Clock variant instead.*
+*Clock sits in the practical sweet spot — O(1) amortised cost with a miss rate only 5–10% worse than LRU — while OPT is the unreachable ideal (needs future knowledge) and LRU pays for its near-optimal miss rate with expensive bookkeeping; FIFO is cheap but inaccurate, and LFU costs more bookkeeping and is still inaccurate, which is why Linux ships a Clock variant instead.*
 
 ### Page Size Tradeoffs
 
@@ -607,22 +617,24 @@ def fixed_mmap_read(path: str) -> bytes:
 import numpy as np
 import time
 
-# First access to each 4KB page -> page fault -> OS maps physical frame
-# For a 1 GB array: 1 GB / 4 KB = 262,144 page faults -> visible latency spike
+# First access to each page -> page fault -> OS maps physical frame
+# For a 1 GB array: 1 GB / 4 KB = 262,144 page faults with 4 KB pages.
+# NumPy asks for 2 MB pages on Linux 4.6+, so where THP allows it: 1 GB / 2 MB = 512 faults.
+# Each of those zeroes 2 MB, so the total time is shorter but one fault takes longer.
 arr = np.zeros((256 * 1024 * 1024,), dtype=np.int32)   # 1 GB allocation
 start = time.perf_counter()
-arr[:] = 1   # first write -> 262,144 page faults -> ~1-2 seconds on HDD swap, ~0.1s on RAM
+arr[:] = 1   # first write -> all the page faults happen here
 elapsed = time.perf_counter() - start
 print(f"First touch: {elapsed:.3f}s")   # much slower than subsequent access
 ```
 
 ```python
-# FIX: pre-fault pages with mlock() if you need predictable latency on first access
-import ctypes
-libc = ctypes.CDLL("libc.so.6")
-# mlock forces all pages to be physically resident immediately
-# libc.mlock(arr.ctypes.data, arr.nbytes)
-# Or: use madvise(MADV_WILLNEED) to prefetch pages asynchronously
+# FIX: touch one byte of each page at startup, before the first request
+import mmap
+arr.view(np.uint8)[::mmap.PAGESIZE] = 0
+# In C on Linux 5.14+: madvise(addr, len, MADV_POPULATE_WRITE) does it in one call.
+# mlock() also makes the pages resident and keeps them out of swap, up to RLIMIT_MEMLOCK.
+# MADV_WILLNEED does not help here: it reads ahead from a file or swap, and this memory has neither.
 ```
 
 ### Pitfall 5 — swap enabled on database servers (writes amplify latency)
@@ -675,7 +687,7 @@ The same assumption hides in guard-page arithmetic, custom allocators that round
 | `cat /proc/<pid>/status` | VmPeak, VmRSS, VmSwap per process | Resident vs virtual |
 | `pmap -x <pid>` | All memory mappings of a process | Shows text, data, heap, stack, mmap regions |
 | `perf stat -e dTLB-load-misses` | TLB miss rate | High rate → reduce working set or use huge pages |
-| `mlock` / `mlockall` | Pin pages to RAM (prevent swap) | Requires root or CAP_IPC_LOCK |
+| `mlock` / `mlockall` | Pin pages to RAM (prevent swap) | Any process up to `RLIMIT_MEMLOCK`; more needs CAP_IPC_LOCK |
 | `madvise` | Hint to OS about access patterns | MADV_SEQUENTIAL, MADV_RANDOM, MADV_WILLNEED |
 | `numactl` | NUMA memory policy (bind to node) | For multi-socket servers; latency-critical processes |
 | `getconf` / `sysconf(_SC_PAGESIZE)` | Report the running kernel's page size | Use instead of a 4096 constant; returns 16384 on 16 KB Android and Apple Silicon |
@@ -691,8 +703,8 @@ The same assumption hides in guard-page arithmetic, custom allocators that round
 Physical memory is the actual DRAM in the machine. Virtual memory is an abstraction: each process sees a private virtual address space (0 to ~128 TiB of user space on x86-64 with the default 4-level/48-bit paging; 64 PiB with 5-level/57-bit LA57). The MMU translates virtual addresses to physical addresses on every access using the page table. Virtual address spaces can be larger than physical RAM — pages not currently needed are stored on swap disk. The key benefit is isolation: two processes can use the same virtual address (e.g., code loaded at 0x400000) without conflict — they map to different physical frames.
 
 **Q2: What is a page fault, and what is the difference between a soft and hard page fault?**
-**Short:** A soft fault just remaps a page already in RAM with no I/O; a hard fault must read from swap or disk, costing 100 microseconds to 10 milliseconds.
-A page fault is a hardware exception raised by the MMU when the accessed page's present-bit is 0. Soft (minor) page fault: the page is in physical memory but not mapped in the page table (e.g., first anonymous allocation via mmap, copy-on-write trigger, shared library already loaded for another process). The OS updates the page table entry with no I/O — handled in microseconds. Hard (major) page fault: the page must be read from swap disk or a file — takes ~100 µs (SSD) to ~10 ms (HDD). Frequent hard page faults cause "thrashing" — the system spends more time swapping than computing.
+**Short:** A soft fault is solved in RAM with no disk I/O; a hard fault must read from swap or disk, costing 100 microseconds to 10 milliseconds.
+A page fault is a hardware exception raised by the MMU when the accessed page's present-bit is 0, or when the page is present but the access is not allowed, such as a write to a read-only copy-on-write page. Soft (minor) page fault: no disk read is needed (e.g., the first touch of anonymous memory, a copy-on-write trigger, a shared library already loaded for another process). The OS takes or copies a frame where needed and updates the page table entry — handled in microseconds. Hard (major) page fault: the page must be read from swap disk or a file — takes ~100 µs (SSD) to ~10 ms (HDD). Frequent hard page faults cause "thrashing" — the system spends more time swapping than computing.
 
 **Q3: How does the TLB work and what is a TLB miss?**
 **Short:** The TLB caches recent VPN-to-PFN translations; a hit resolves in about 1 cycle, while a miss forces a multi-level page-table walk costing up to ~400 ns.
@@ -716,11 +728,11 @@ Thrashing occurs when the combined working sets of all runnable processes exceed
 
 **Q8: What is memory overcommit and what are its risks?**
 **Short:** Overcommit lets processes reserve more virtual memory than physical RAM plus swap, risking OOM-killer terminations if usage is ever fully realized.
-Linux's default overcommit policy (vm.overcommit_memory=0) allows processes to allocate more virtual memory than available RAM + swap, because most allocations are never fully used. Risk: if processes actually access their full allocations, the OOM killer terminates processes to reclaim memory — possibly killing critical services. Mitigation: (1) vm.overcommit_memory=2 (strict mode — refuse allocations that would exceed RAM + swap × overcommit_ratio); (2) set OOM score adjustments (oom_score_adj) to protect critical processes; (3) use container memory limits to bound individual processes.
+Linux's default overcommit policy (vm.overcommit_memory=0) allows processes to allocate more virtual memory than available RAM + swap, because most allocations are never fully used. Risk: if processes actually access their full allocations, the OOM killer terminates processes to reclaim memory — possibly killing critical services. Mitigation: (1) vm.overcommit_memory=2 (strict mode — refuse allocations that would exceed swap + RAM × `vm.overcommit_ratio`, 50% by default); (2) set OOM score adjustments (oom_score_adj) to protect critical processes; (3) use container memory limits to bound individual processes.
 
 **Q9: Explain the difference between RSS and VSZ and which one actually matters.**
 **Short:** VSZ is the total virtual address space reserved; RSS is the physical memory actually resident, and RSS is the number that matters for capacity planning.
-VSZ (Virtual Size): total virtual address space reserved by the process — includes all mmap regions, stack reservations, JVM heap reservations, even pages not yet physically mapped. VSZ can be gigabytes for JVM processes that reserve heap upfront. RSS (Resident Set Size): physical memory actually mapped to the process's virtual address space right now — the number that actually consumes RAM. RSS matters for capacity planning; VSZ is usually misleading. `cat /proc/<pid>/status` shows VmRSS (RSS) and VmSize (VSZ). `VmSwap` shows how much of the RSS has been swapped out.
+VSZ (Virtual Size): total virtual address space reserved by the process — includes all mmap regions, stack reservations, JVM heap reservations, even pages not yet physically mapped. VSZ can be gigabytes for JVM processes that reserve heap upfront. RSS (Resident Set Size): physical memory actually mapped to the process's virtual address space right now — the number that actually consumes RAM. RSS matters for capacity planning; VSZ is usually misleading. `cat /proc/<pid>/status` shows VmRSS (RSS) and VmSize (VSZ). `VmSwap` shows how much of the process is in swap. Those pages are no longer part of the RSS, so add the two to see what the process holds in total.
 
 **Q10: How does the OS manage memory for multiple processes with limited RAM?**
 **Short:** The OS evicts clean pages by simply unmapping them and dirty anonymous pages by writing to swap first, choosing victims via a Clock/LRU approximation.
@@ -764,7 +776,7 @@ A CXL memory expander shows up as a NUMA node with memory but no CPUs, with high
 
 **Enable huge pages for predictable high-throughput workloads**: PostgreSQL with `huge_pages=on`, Java with `-XX:+UseLargePages` (HotSpot's flag; `-XX:+UseHugePages` does not exist), and Oracle DB with hugepage configurations consistently show 5–20% performance improvements for memory-intensive workloads.
 
-**Set container memory limits equal to memory requests**: Overcommitted containers (limit > request × 2) risk OOM kills under bursty load. For services with SLAs, set limit = request + 20% headroom.
+**Set container memory limits equal to memory requests**: A pod that uses more than its request can be killed when the node runs out of memory. For services with SLAs, measure the peak RSS, add 20% headroom, and use that value for both the request and the limit.
 
 **Pre-fault large allocations for latency-critical paths**: If a service must respond within 1 ms, pre-fault its data structures at startup (touch every page) rather than paying for page faults on the first request. Use `mlock()` to prevent swap eviction of critical pages.
 
@@ -799,25 +811,35 @@ cat /sys/fs/cgroup/memory.pressure  # PSI: how long tasks stalled on memory
 
 ```bash
 # BROKEN: no heap limits set; JVM uses default (25% of physical RAM)
-# In 8GB container: default heap ~2GB, but JVM also uses off-heap, metaspace, stacks
-# Total RSS can reach 6-7 GB before triggering container OOM kill
+# In 8GB container: default heap ~2GB, too small for this load -> GC runs all the time
+# On top: up to 2GB of direct buffers (the default cap is the max heap size), metaspace
+# with no cap, and a stack for each thread. Nothing keeps the sum below 8GB at peak load.
 
 java -jar service.jar
 # Result: container OOM kill at peak load; no heap tuning; random GC pauses
 ```
 
 ```bash
-# FIX: size heap explicitly; reserve off-heap; enable G1GC; use huge pages
+# FIX: size heap explicitly; cap off-heap; enable G1GC; use huge pages
+#   -Xms4g -Xmx4g               fixed heap (avoids resize pauses)
+#   -XX:MaxMetaspaceSize        cap metaspace
+#   -XX:MaxDirectMemorySize     cap direct buffers
+#   -XX:+UseG1GC                G1: predictable pause targets
+#   -XX:MaxGCPauseMillis=50     target max GC pause < 50ms
+#   -XX:+UseLargePages          2MB pages -> fewer TLB misses
+#                               (-XX:+UseTransparentHugePages if no hugetlbfs pool)
+#   -XX:+AlwaysPreTouch         pre-fault all heap pages at startup
 java \
-  -Xms4g -Xmx4g \              # fixed heap (avoids resize pauses)
-  -XX:MaxMetaspaceSize=512m \  # cap metaspace
-  -XX:+UseG1GC \               # G1: predictable pause targets
-  -XX:MaxGCPauseMillis=50 \    # target max GC pause < 50ms
-  -XX:+UseLargePages \         # 2MB pages -> fewer TLB misses (HotSpot's flag name;
-                               #   -XX:+UseTransparentHugePages if no hugetlbfs pool)
-  -XX:+AlwaysPreTouch \        # pre-fault all heap pages at startup
+  -Xms4g -Xmx4g \
+  -XX:MaxMetaspaceSize=512m \
+  -XX:MaxDirectMemorySize=512m \
+  -XX:+UseG1GC \
+  -XX:MaxGCPauseMillis=50 \
+  -XX:+UseLargePages \
+  -XX:+AlwaysPreTouch \
   -jar service.jar
-# Total memory: 4GB heap + 512MB metaspace + ~1GB stacks/direct buffers = ~5.5GB RSS
+# Total memory: 4GB heap + 512MB metaspace + 512MB direct buffers + ~0.5GB stacks and
+# JVM internals = ~5.5GB RSS
 # Container limit 8GB: sufficient headroom
 ```
 

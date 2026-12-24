@@ -521,8 +521,8 @@ password or a cryptographic input, where the bytes must survive unchanged.
 unicodedata.normalize("NFKC", "ﬁ²")   # 'fi2' -- lossy, cannot be undone
 ```
 
-**Where this bites in production.** macOS's filesystem hands you NFD filenames while Linux
-hands you NFC, so the same file compares unequal across a sync. A username uniqueness check
+**Where this bites in production.** An HFS+ disk hands you NFD filenames, while APFS
+and Linux hand you the form that was typed, so the same name can compare unequal across a sync. A username uniqueness check
 that does not normalize lets an attacker register a visually identical account. And a
 `SELECT ... WHERE email = ?` silently misses a row when the database stored NFC and the
 application sent NFD. **Normalize to NFC once at the trust boundary** — when input arrives —
@@ -548,6 +548,8 @@ one of these in half, which is how a truncated display name ends in a broken gly
 adds `unicodedata.iter_graphemes()`, which splits text into extended grapheme clusters by the
 Unicode Standard Annex #29 rules. Each item has `start` and `end` offsets, and `str(item)` is the
 substring.
+
+<!-- clip turned-round-and-torn-apart -->
 
 ```python
 import unicodedata

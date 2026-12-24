@@ -1,0 +1,120 @@
+# One list for all subsets: why must each result be a copy?
+writer cs_fundamentals-12
+page cs_fundamentals/dsa_patterns/backtracking.md
+stage 36 31.4 10
+T0 cells 8,3.2 grey "[]" side=44 tall=24
+T1 cells 4.8,10.4 grey "[1]" side=44 tall=24
+T3 cells 4.8,17.6 grey "[1,2]" side=44 tall=24
+T2 cells 12.4,10.4 grey "[2]" side=44 tall=24
+link T0 T1 plain
+link T0 T2 plain
+link T1 T3 plain
+G dot 4.7,3.2 gold
+tn text 21.6,3.2 right "the numbers"
+tl text 21.6,9.4 right "the list"
+A cells 25.4,3.2 grey "_ _" side=34 tall=26
+B cells 25.4,9.4 grey "_ _" side=34 tall=26
+i1 cells A[0] blue "1" side=28 tall=20
+i2 cells A[1] blue "2" side=28 tall=20
+R0 cells 19.4,20.6 grey "_" side=42 tall=26
+R1 cells 24.1,20.6 grey "_" side=42 tall=26
+R2 cells 28.8,20.6 grey "_" side=42 tall=26
+R3 cells 33.5,20.6 grey "_" side=42 tall=26
+c0 cells B[0] green hidden "[]" side=36 tall=20
+c1 cells B[0] green hidden "[1]" side=36 tall=20
+c2 cells B[0] green hidden "[1,2]" side=36 tall=20
+c3 cells B[0] green hidden "[2]" side=36 tall=20
+tr text 26.4,23.2 "the results"
+l1 text 1.1,26 left ""
+l2 text 1.1,28 left ""
+l3 text 1.1,30 left "gold: the place of the list in the tree"
+
+> Find all subsets of 1 and 2. There is one list. It is empty: copy it.
+quote each node is a partial solution
+quote backtrack(0): path=[] -> result=[[]]
+then show c0
+then move c0 R0[0]
+expect 1 c0 green
+
+> Add 1 and copy the list. Then add 2 and copy it again.
+quote i=0: path.append(1) -> path=[1]
+quote i=1: path.append(2) -> path=[1,2]
+move i1 B[0]
+move G 1.5,10.4
+then show c1
+then move c1 R1[0]
+then move i2 B[1]
+move G 1.5,17.6
+then show c2
+then move c2 R2[0]
+expect 3 c0+c1+c2 green
+
+> Take 2 back, then 1. The list is empty again, and the copies stay as they are.
+quote The "undo" (`path.pop()`) is what turns `path` from `[1,2]` back into `[1]`, and from `[1]` back into `[]`
+move i2 A[1]
+move G 1.5,10.4
+then move i1 A[0]
+move G 4.7,3.2
+expect 3 c0+c1+c2 green
+
+> Add 2 to the same list, copy it, and take 2 back. All 4 subsets are there.
+quote i=1: path.append(2) -> path=[2]
+quote exactly 2^2 = 4 subsets
+move i2 B[0]
+move G 9.1,10.4
+then show c3
+then move c3 R3[0]
+then move i2 A[1]
+move G 4.7,3.2
+set l1 "with copies: [] [1] [1,2] [2]"
+expect 4 c0+c1+c2+c3 green
+
+> Start again. Now each result is only a link to the list, not a copy.
+quote `result.append(path)` would store a **reference** to that same object in every position of `result`
+hide c0+c1+c2+c3
+then link R0 B purple
+then set R0[0] "[]"
+then move i1 B[0]
+move G 1.5,10.4
+then set R0[0] "[1]"
+link R1 B purple
+set R1[0] "[1]"
+set l3 "gold: the place of the list, purple: a link to it"
+then move i2 B[1]
+move G 1.5,17.6
+then link R2 B purple
+set R0[0] "[1,2]"
+set R1[0] "[1,2]"
+set R2[0] "[1,2]"
+
+> All links lead to the same list. So each change of the list changes them all.
+quote they all point to the same (now-empty) list
+move i2 A[1]
+move G 1.5,10.4
+then set R0[0] "[1]"
+set R1[0] "[1]"
+set R2[0] "[1]"
+then move i1 A[0]
+move G 4.7,3.2
+then set R0[0] "[]"
+set R1[0] "[]"
+set R2[0] "[]"
+then move i2 B[0]
+move G 9.1,10.4
+then link R3 B purple
+set R0[0] "[2]"
+set R1[0] "[2]"
+set R2[0] "[2]"
+set R3[0] "[2]"
+
+> At the end the list is empty, so all 4 results are empty. A copy would stay.
+quote every entry in `result` would appear as `[]`
+move i2 A[1]
+move G 4.7,3.2
+then set R0[0] "[]"
+set R1[0] "[]"
+set R2[0] "[]"
+set R3[0] "[]"
+paint R0[0]+R1[0]+R2[0]+R3[0] red
+set l2 "with links: [] [] [] []"
+expect 4 R0+R1+R2+R3 red "[]"

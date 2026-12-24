@@ -1,0 +1,117 @@
+# Trie: how do words with the same start share their letters?
+writer cs_fundamentals-02
+page cs_fundamentals/graphs_tries_and_advanced_structures/graphs_tries_and_advanced_structures.md
+stage 36 41 10
+example 0 1 3 4 5 6 9 10 14 17 the letters and the boxes after each word, counted from the five words of the page
+W cells 7.3,4.3 purple "_ _ _ _" side=26 tall=24 "new word"
+root cells 20.5,3.3 grey "root" side=46 tall=24
+c cells 11.5,9.7 orange hidden "c" side=34 tall=24
+a cells 11.5,16.1 orange hidden "a" side=34 tall=24
+t cells 6.1,22.5 orange hidden "t" side=34 tall=24
+r cells 16.9,22.5 orange hidden "r" side=34 tall=24
+d cells 13.5,28.9 orange hidden "d" side=34 tall=24
+e cells 20.9,28.9 orange hidden "e" side=34 tall=24
+D cells 30.5,9.7 orange hidden "d" side=34 tall=24
+O cells 30.5,16.1 orange hidden "o" side=34 tall=24
+G cells 30.5,22.5 orange hidden "g" side=34 tall=24
+wt text 6.1,24.7 ""
+wr text 19.3,22.5 left ""
+wd text 13.5,31.1 ""
+we text 20.9,31.1 ""
+wg text 30.5,24.7 ""
+g text 0.8,33.7 left "green: a word ends here, orange: no end yet"
+n text 0.8,35.7 left "0 letters, 0 boxes"
+rl text 0.8,39.2 left ""
+v1 value 18.3,39.2 green hidden "car"
+v2 value 24.5,39.2 green hidden "card"
+v3 value 31.1,39.2 green hidden "care"
+
+> Put in cat. Each letter goes into a box below the letter before it.
+quote Each node represents one character.
+set W[0] "c"
+set W[1] "a"
+set W[2] "t"
+then show c from W[0]
+then link root c
+show a from W[1]
+then link c a
+show t from W[2]
+then link a t
+paint t[0] green
+set wt "cat"
+set n "3 letters, 3 boxes"
+expect 3 c+a+t
+
+> Put in car. The boxes c and a are there already, so only r is new.
+quote "car" is stored ONCE and shared by car, card, and care
+set W[2] "r"
+then send root c purple
+then send c a purple
+then show r from W[2]
+then link a r
+paint r[0] green
+set wr "car"
+set n "6 letters, 4 boxes"
+expect 4 c+a+t+r
+
+> card and care go on from the same r: 1 new box each.
+quote "car" is stored ONCE and shared by car, card, and care
+set W[3] "d"
+then send root c purple
+then send c a purple
+then send a r purple
+then show d from W[3]
+then link r d
+paint d[0] green
+set wd "card"
+set n "10 letters, 5 boxes"
+then set W[3] "e"
+then send root c purple
+then send c a purple
+then send a r purple
+then show e from W[3]
+then link r e
+paint e[0] green
+set we "care"
+set n "14 letters, 6 boxes"
+expect 6 c+a+t+r+d+e
+
+> dog shares no start with them: 3 new boxes. 17 letters fit into 9 boxes.
+quote 17 characters stored              9 nodes
+set W[0] "d"
+set W[1] "o"
+set W[2] "g"
+set W[3] ""
+then show D from W[0]
+then link root D
+show O from W[1]
+then link D O
+show G from W[2]
+then link O G
+paint G[0] green
+set wg "dog"
+set n "17 letters, 9 boxes"
+expect 9 c+a+t+r+d+e+D+O+G
+
+> Which words start with car? Walk down c, a, r: 3 steps.
+quote Prefix "car" traversal: root → c → a → r.
+set W "start"
+set W[0] "c"
+set W[1] "a"
+set W[2] "r"
+set rl "words with car:"
+then send root c purple
+then send c a purple
+then send a r purple
+
+> This box and all below it start with car. cat and dog were never looked at.
+quote prefix query "car*" over a 1,000,000-word dictionary (m = 3, k = 3 results):
+quote trie      : 3 hops to reach the 'r' node, then walk its subtree
+dim t+D+O+G+wt+wg
+then show v1 from r
+then send r d purple
+then show v2 from d
+then send r e purple
+then show v3 from e
+set n "3 steps to r, also with 1,000,000 words"
+expect 3 v1+v2+v3 green

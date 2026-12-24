@@ -99,6 +99,8 @@ into a strict order with a physical reason: you cannot let go of `curr.next`
 until `next_temp` is holding it, and you cannot advance `prev` until `curr`
 has already been re-pointed at the old `prev`.
 
+<!-- clip three-hands-turn-the-arrows -->
+
 | Symbol | What it is |
 |--------|------------|
 | `prev` | Head of the already-reversed portion. Starts at `None` because the original head must end up pointing at nothing |

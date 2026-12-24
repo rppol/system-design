@@ -1,0 +1,198 @@
+# HyperLogLog: how can a few small notes count a billion names?
+writer cs_fundamentals-11
+page cs_fundamentals/probabilistic_and_streaming_structures/probabilistic_and_streaming_structures.md
+stage 36 31.8 10
+example 00 01 10 11 the four boxes of the drawing, and 8 bits of the SHA-256 hash of ann, dan, bob and fay
+example 000 001 010 011 100 101 110 111 1 2 3 4 all ways to begin with three bits, and the places of the first 1
+example 8 6 10 12 7 the notes of the first boxes in the run of the page's code with 1,000,000 keys
+math 0 + 1 = 1
+math 2 * 2 * 2 = 8
+G gear 10.5,5.4 grey h=22
+gt text 10.5,6.6 "hash"
+N1 value 4.2,4 blue "ann"
+N2 value 4.2,4 blue hidden "dan"
+N3 value 4.2,4 blue hidden "bob"
+N4 value 4.2,4 blue hidden "fay"
+B cells 17,4 gold hidden "0 0" side=22 tall=22
+B1 cells 17,4 gold hidden "0 1" side=22 tall=22
+C1 cells 27.3,4 grey hidden "1 1 0 1 0 0" side=22 tall=22
+C2 cells 27.3,4 grey hidden "0 0 1 0 1 1" side=22 tall=22
+C3 cells 27.3,4 grey hidden "0 1 1 1 1 0" side=22 tall=22
+C4 cells 27.3,4 grey hidden "0 0 0 1 1 1" side=22 tall=22
+W dot 21.8,6.2 purple hidden
+R0 cells 5.9,14.4 blue below "_" side=76 tall=26 "box 00"
+R1 cells 14.3,14.4 blue below "_" side=76 tall=26 "box 01"
+R2 cells 22.7,14.4 blue below "_" side=76 tall=26 "box 10"
+R3 cells 31.1,14.4 blue below "_" side=76 tall=26 "box 11"
+K value 17,4 gold hidden "00"
+K1 value 17,4 gold hidden "01"
+P1 value 21.8,6.4 purple hidden "1"
+P2 value 24,6.4 purple hidden "2"
+P3 value 26.2,6.4 purple hidden "3"
+P4 value 28.4,6.4 purple hidden "4"
+s text 1.5,19.4 left ""
+E cells 18.5,24 grey hidden "000 001 010 011 100 101 110 111" side=41 tall=22
+H cells 18.5,9 blue hidden "8 6 8 10 12 7 8 6" side=41 tall=22
+M text 18.5,22.6 ""
+T text 18.5,24.6 ""
+u text 18.5,26.8 ""
+v text 18.5,6.4 ""
+n text 18.5,26.4 ""
+o text 18.5,28.6 ""
+b1 bar 20.5,9 red hidden w=170 0 "exact set" ""
+b2 bar 20.5,13 green hidden w=170 0.004 "16,384 notes" "12 KB"
+L text 1.5,30.6 left ""
+
+> A hash turns ann into bits that look random. The first two pick her box: 00.
+quote split the hash into a `b`-bit register index
+then move N1 10.5,4
+then hide N1
+show B+C1
+set L "gold: picks the box"
+then show K
+then move K 5.9,10.6
+then paint R0[0] gold
+expect 1 R0 gold
+
+> After the gold bits, walk to the first 1. It is at place 1: box 00 keeps a 1.
+quote use the position of the **leftmost 1-bit** in the remaining bits as a signal
+hide K
+then show W from B
+then paint C1[0] purple
+hide W
+set L "gold: picks the box, purple: place of the first 1"
+show P1
+then move P1 5.9,10.6
+
+then move P1 R0[0]
+then set R0[0] "1"
+hide P1
+expect 1 R0 "1"
+
+> dan has box 00 too. His first 1 stands at place 3. That is larger: keep 3.
+quote Each register keeps only the *longest* run of leading zeros seen for its bucket
+set s ""
+paint R0[0] blue
+hide B+C1
+show N2
+move K 17,4
+then move N2 10.5,4
+then hide N2
+show B+C2
+then show K
+then move K 5.9,10.6
+then paint R0[0] gold
+hide K
+show W
+then move W 24,6.2
+then move W 26.2,6.2
+then paint C2[2] purple
+hide W
+show P3
+then move P3 5.9,10.6
+then set s "3 is more than 1: keep 3"
+then move P3 R0[0]
+then set R0[0] "3"
+hide P3
+expect 1 R0 "3"
+
+> bob has place 2, less than 3. Then dan comes again with 3. Nothing changes.
+quote each element only updates one register, chosen by a slice of its hash
+set s ""
+hide B+C2
+show N3
+move N2 4.2,4
+move W 21.8,6.2
+then move N3 10.5,4
+then hide N3
+show B+C3
+then show W
+then move W 24,6.2
+then paint C3[1] purple
+hide W
+show P2
+then move P2 5.9,10.6
+then set s "bob: 2 is less than 3, so 3 stays"
+then
+then hide P2+B+C3
+show N2
+move P3 26.2,6.4
+then move N2 10.5,4
+then hide N2
+show B+C2
+then show P3
+then move P3 5.9,10.6
+then set s "dan again: the same bits, so 3 again"
+expect 1 R0 "3"
+
+> fay goes to box 01, and her first 1 stands at place 4. Box 01 keeps a 4.
+quote Each register keeps only the *longest* run of leading zeros seen for its bucket
+set s ""
+hide P3+B+C2
+paint R0[0] blue
+show N4
+move W 21.8,6.2
+then move N4 10.5,4
+then hide N4
+show B1+C4
+then show K1
+then move K1 14.3,10.6
+then paint R1[0] gold
+hide K1
+show W
+then move W 28.4,6.2
+then paint C4[3] purple
+hide W
+show P4
+then move P4 14.3,10.6
+
+then move P4 R1[0]
+then set R1[0] "4"
+hide P4
+expect 1 R1 "4"
+
+> Why it counts: of 8 names, about one starts with 001. So a 3 hints at 8 names.
+quote seeing a run of `k` leading zeros before the first 1 is a `2^-k`-probability event, so observing a long run implies many distinct hashes were tried
+set s ""
+paint R1[0] blue
+move P3 R0[0]
+then show E
+then show P3
+then move P3 7,20.2
+then paint E[1] purple
+set u "8 ways to start: 1 has its first 1 at place 3"
+set o "a rough guess: one box alone can be far off"
+expect 1 E purple "001"
+
+> A real one has 16,384 boxes. Together they give 998,093 for 1,000,000 names.
+quote true cardinality 1,000,000 distinct elements
+quote b=14 (m=16,384 registers)
+quote estimate: 998,093
+quote harmonic mean
+set u ""
+set o ""
+hide E+P3+B1+C4+G+gt+R0+R1+R2+R3
+set L ""
+then show H
+set v "the first 8 of 16,384 boxes"
+then send H[0..7] M
+then set T "a formula with their mean gives 998,093"
+set n "the real number of names is 1,000,000"
+expect 8 H blue
+
+> A billion names: the notes stay at 12 KB, and an exact set needs 58.8 GB.
+quote exact set(), 1,000,000,000 distinct integer IDs
+quote 58.8 GB for a billion IDs
+quote HyperLogLog, m=16,384 registers, same 1,000,000,000 distinct IDs
+quote about 12 KB for a standard error
+hide H
+set T ""
+set n ""
+set v ""
+then show b1+b2
+set T "more and more names come"
+then fill b1 1/2
+then fill b1 1
+then set b1 "58.8 GB"
+set T "1,000,000,000 names"
+set L "each box keeps one small note, never the names"

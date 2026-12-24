@@ -117,7 +117,9 @@ synchronized void consume() throws InterruptedException {
 }
 ```
 
-Spurious wakeups: JVM/OS can wake threads without `notify()` being called. The `Object.wait()` Javadoc and JLS 17.2.1 explicitly allow this.
+Spurious wakeups: JVM/OS can wake threads without `notify()` being called. The `Object.wait()` Javadoc and JLS 17.2.1 explicitly allow this. A real `notify()` is not enough either: a woken thread must take the lock again before it goes on, and another consumer can take the item first.
+
+<!-- clip woken-but-the-box-is-empty -->
 
 ---
 

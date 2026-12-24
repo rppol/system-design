@@ -311,6 +311,8 @@ pigeons (n+1=6):   P       P       P       P       P     P
 
 64 keys (all multiples of 4) hashed by `key mod N`:
 
+<!-- clip step-of-four-misses-twelve-boxes -->
+
 ```mermaid
 xychart-beta
     title "N=16 (power of two): only 4 of 16 buckets ever used"
@@ -466,6 +468,10 @@ assert force_collision_demo(16) == (16, 0)
 
 Pigeonhole gives a **guarantee**, not a probability — it says nothing about *how soon* a collision becomes likely, only that one must eventually exist. That is a different question, answered by the **birthday paradox**: for a hash with N possible outputs, the count of keys needed for a 50% chance of *some* collision is approximately 1.1774 × √N, not N. A 32-bit hash has N = 2³² ≈ 4.3 billion possible outputs, so pigeonhole alone would need 2³² + 1 keys to *force* a collision — but the birthday approximation puts a coin-flip-odds collision at only **≈ 77,000 keys** (1.1774 × √(2³²) ≈ 77,162), five orders of magnitude sooner. This is precisely why 32-bit hashes are considered weak for content-addressed storage at scale, and why systems moved to 64-bit and 128-bit+ digests.
 
+The name comes from a room of people. With 365 equally likely birthdays, 23 people are enough for a 50.7% chance that two of them share one. Each new person meets everybody who is there already, so 23 people form 253 pairs, and each pair is a chance for a match. A match is certain only with 366 people.
+
+<!-- clip each-new-one-meets-all-before -->
+
 #### Decoding Pigeonhole vs. the Birthday Bound
 
 **What this actually says.** "Pigeonhole answers *when is a collision unavoidable* and the birthday bound answers *when does one become likely* — and the second number is the square root of the first, which is why real systems break vastly earlier than the guarantee suggests."
@@ -587,7 +593,7 @@ assert (a * inverse) % p == 1          # 5 * 8 mod 13 == 1
 
 **Read it like this.** "Modular arithmetic is clock arithmetic — only the remainder survives, so you may reduce at every step instead of at the end. Square-and-multiply exploits that by doubling the exponent each round instead of adding one, and Fermat's theorem hands you division for free when the modulus is prime."
 
-The reduce-as-you-go property is not a convenience — it is what keeps intermediate values small enough to compute at all. `7^128` has 109 digits; `7^128 mod 1,000,000,007` never exceeds 10 digits at any point.
+The reduce-as-you-go property is not a convenience — it is what keeps intermediate values small enough to compute at all. `7^128` has 109 digits; `7^128 mod 1,000,000,007` has 10 digits at most after each step, and the product before each step has 18 digits at most (in Java or C that product needs a 64-bit type).
 
 | Symbol | What it actually is |
 |--------|---------------------|
@@ -625,7 +631,7 @@ The reduce-as-you-go property is not a convenience — it is what keeps intermed
 
 **Why division needs an inverse at all.** Addition and multiplication survive the mod because remainders add and multiply consistently; division does not, because "divide, then reduce" is not even well defined on a congruence class. 6 and 19 are the same residue mod 13, yet `6 / 2 = 3` while `19 / 2` is not an integer at all — the answer depends on which representative you happened to pick. So modular arithmetic replaces "divide by a" with "multiply by the number that undoes a", and Fermat's theorem produces that number in one `pow` call whenever the modulus is prime. This is also the practical argument for prime moduli in hashing and in competitive-programming arithmetic (`1_000_000_007` is prime precisely so inverses always exist), and it is the same exponentiation primitive RSA runs on — see [cryptography_fundamentals](../cryptography_fundamentals/cryptography_fundamentals.md).
 
-**Why hash table sizes matter here**: if the table size m is a power of two, `key mod m` depends only on the low bits of `key` — if keys share structure in those bits (all even, all multiples of 4, aligned pointer addresses), severe clustering results (Section 14 makes this concrete). A **prime** table size makes `key mod m` depend on all of the key's bits, breaking that specific failure mode. Real-world hash tables solve the same problem two different ways: classic implementations choose a prime size; Java's `HashMap` instead keeps power-of-two sizes (for the speed of `hash & (n - 1)` over `hash % n`) and applies a **spreading** step first — `h ^ (h >>> 16)` since Java 8 — that mixes high bits into low bits before the mask is applied. See [arrays_strings_and_hashing](../arrays_strings_and_hashing/arrays_strings_and_hashing.md) for the full hash-table treatment, and [cryptography_fundamentals](../cryptography_fundamentals/cryptography_fundamentals.md) for where modular exponentiation and Fermat's theorem reappear inside RSA.
+**Why hash table sizes matter here**: if the table size m is a power of two, `key mod m` depends only on the low bits of `key` — if keys share structure in those bits (all even, all multiples of 4, aligned pointer addresses), severe clustering results (Section 14 makes this concrete). Keys that go up by one are the best case: they fill the buckets evenly. A **prime** table size makes `key mod m` depend on all of the key's bits, breaking that specific failure mode. Two fixes work: a prime size, or a real mixing step (a multiply, or a good hash function) before the mask. Java's `HashMap` keeps power-of-two sizes (for the speed of `hash & (n - 1)` over `hash % n`) and applies a cheap **spreading** step, `h ^ (h >>> 16)`. That step helps hashes that differ only in their high bits. It does not help small keys that step by 4: their high bits are 0, so 64 such keys still use only 4 of 16 buckets. `HashMap` accepts this and turns long buckets into trees. See [arrays_strings_and_hashing](../arrays_strings_and_hashing/arrays_strings_and_hashing.md) for the full hash-table treatment, and [cryptography_fundamentals](../cryptography_fundamentals/cryptography_fundamentals.md) for where modular exponentiation and Fermat's theorem reappear inside RSA.
 
 ### 6.7 Probability and Linearity of Expectation: Randomized Quicksort
 
@@ -708,10 +714,10 @@ def randomized_quicksort_count_comparisons(arr: list[int]) -> int:
 
 # n = 1000: exact formula 2(n+1)H_n - 4n = 10,985.9; a 2,000-trial simulated
 # average lands at ~10,955.9 -- within 0.3% of the closed-form prediction, and
-# this holds regardless of the input array's initial order.
+# this holds for any order of distinct keys.
 ```
 
-This is why randomized quicksort has no adversarial worst-case input, unlike a fixed-pivot version (see [complexity_analysis_and_big_o](../complexity_analysis_and_big_o/complexity_analysis_and_big_o.md), Section 12, Q4): the random pivot choice is independent of how the input happens to be arranged, so the expectation above holds for every input.
+This is why no order of distinct keys is bad for randomized quicksort, unlike for a fixed-pivot version (see [complexity_analysis_and_big_o](../complexity_analysis_and_big_o/complexity_analysis_and_big_o.md), Section 12, Q4): the random pivot choice is independent of how the input happens to be arranged, so the expectation above holds for every input order. Many equal keys are a different case: this code puts them all on one side, so 1,000 equal keys cost 499,500 comparisons. A three-way partition (smaller, equal, larger) fixes that.
 
 ### 6.8 Graph Theory Basics: Handshake Lemma, Trees, and Bipartiteness
 
@@ -789,15 +795,15 @@ These are the concept-level primitives; the full traversal, shortest-path, and a
 
 ## 7. Real-World Examples
 
-**Git and the SHA-1 to SHA-256 migration** — Git identifies every object by a hash of its content. In February 2017, Google and CWI Amsterdam published "SHAttered," the first practical SHA-1 collision, using roughly 2^63.1 SHA-1 evaluations. Git has supported an experimental SHA-256 object format since Git 2.29 (2020) specifically because a 160-bit digest's birthday bound (Section 6.4) offers a shrinking safety margin as compute grows cheaper.
+**Git and the SHA-1 to SHA-256 migration** — Git identifies every object by a hash of its content. In February 2017, Google and CWI Amsterdam published "SHAttered," the first practical SHA-1 collision, using roughly 2^63.1 SHA-1 evaluations. Git has a SHA-256 object format since Git 2.29 (2020), chosen with `git init --object-format=sha256`. SHA-1 is still the default in Git 2.x, and Git's `BreakingChanges` document makes SHA-256 the default for new repositories in Git 3.0. A 160-bit digest's birthday bound (Section 6.4) offers a shrinking safety margin as compute grows cheaper.
 
-**Java's `HashMap` bucket sizing** — table capacities are always powers of two (for fast `hash & (n-1)` indexing), and since Java 8 the implementation applies a supplemental spread `h ^ (h >>> 16)` to every hash code before masking, specifically to counteract the low-bit clustering pigeonhole predicts (Section 6.6) for patterned keys such as sequential IDs or aligned pointers.
+**Java's `HashMap` bucket sizing** — table capacities are always powers of two (for fast `hash & (n-1)` indexing), and since Java 8 the implementation applies a supplemental spread `h ^ (h >>> 16)` to every hash code before masking. It lets the high bits count, for hash codes that differ only there (the source names `Float` keys that hold consecutive whole numbers). Keys that share low bits, such as multiples of 4, still cluster (Section 6.6).
 
 **RSA key generation and decryption** — modular exponentiation (Section 6.6) is RSA's core operation, and Fermat's Little Theorem underlies both primality testing during key generation and the CRT-based speedup used during decryption. See [cryptography_fundamentals](../cryptography_fundamentals/cryptography_fundamentals.md) for the full RSA walkthrough.
 
-**Redis sorted sets (`ZSET`)** — implemented as a skip list, a probabilistically balanced structure where each node is promoted to the next level with fixed probability p = 0.25. The expected O(log n) height is itself a linearity-of-expectation argument over the promotion chain, the same tool used in Section 6.7.
+**Redis sorted sets (`ZSET`) up to Redis 8.10**: a large one is a skip list, a probabilistically balanced structure where each node is promoted to the next level with fixed probability p = 0.25. (Redis 8.12 uses a B+ tree instead.) The expected O(log n) height is itself a linearity-of-expectation argument over the promotion chain, the same tool used in Section 6.7.
 
-**PostgreSQL join-order enumeration** — ordering n tables in a query has n! possible join orders (Section 6.3's permutation rule). PostgreSQL's planner exhaustively searches (dynamic programming over subsets) only up to `geqo_threshold` tables (default 12); beyond that it switches to a genetic algorithm, precisely because n! makes exhaustive enumeration infeasible past a small n.
+**PostgreSQL join-order enumeration** — ordering n tables in a query has n! possible join orders (Section 6.3's permutation rule). PostgreSQL's planner exhaustively searches (dynamic programming over subsets) only below `geqo_threshold` tables (default 12, so up to 11); from there on it switches to a genetic algorithm (tables in explicit `JOIN` syntax are already planned in groups of `join_collapse_limit`, default 8), precisely because n! makes exhaustive enumeration infeasible past a small n.
 
 **Bloom filters** — size their bit array and choose their number of hash functions using a false-positive-rate formula derived from the same balls-into-bins probability reasoning as Section 6.4's birthday approximation. See [graphs_tries_and_advanced_structures](../graphs_tries_and_advanced_structures/graphs_tries_and_advanced_structures.md).
 
@@ -832,8 +838,9 @@ These are the concept-level primitives; the full traversal, shortest-path, and a
 | Strategy | Indexing cost | Distribution quality | Used by |
 |---|---|---|---|
 | Power-of-two size, raw hash | Fast (`hash & (n-1)`) | Poor if keys share low-bit structure | Naive/broken custom hash tables |
-| Power-of-two size + bit-mixing | Fast (`(h ^ (h >>> 16)) & (n-1)`) | Good | Java `HashMap` (since Java 8) |
-| Prime size, plain modulo | Slower (`hash % n`, integer division) | Good regardless of key structure | Classic textbook hash tables |
+| Power-of-two size + high-bit spread | Fast (`(h ^ (h >>> 16)) & (n-1)`) | Good if the hash codes differ in their lowest bits or from bit 16 up; still poor for small multiples of 4 | Java `HashMap` (since Java 8) |
+| Power-of-two size + full mixing | Fast (multiply or hash first, then mask) | Good regardless of key structure | Tables with a strong hash function |
+| Prime size, plain modulo | Slower (`hash % n`, integer division) | Good unless the keys step by a multiple of the prime | Classic textbook hash tables |
 
 ---
 
@@ -961,8 +968,8 @@ A `hashCode()` in Java can legally be negative, so `bucket = hashCode % numBucke
 def bucket_index(hash_code: int, num_buckets: int) -> int:
     return ((hash_code % num_buckets) + num_buckets) % num_buckets
 
-# In Java, the idiomatic fix is identical:
-#   int bucket = ((hashCode % numBuckets) + numBuckets) % numBuckets;
+# In Java, the library has this:
+#   int bucket = Math.floorMod(hashCode, numBuckets);
 # or, when numBuckets is a power of two, mask instead of mod -- this also
 # sidesteps sign entirely because & operates on bit patterns, not magnitude:
 #   int bucket = hashCode & (numBuckets - 1);
@@ -1014,7 +1021,7 @@ No, only the contrapositive (not-Q implies not-P) is logically equivalent to the
 
 **Q: Why are hash table sizes often chosen to be prime, or otherwise specially treated?**
 **Short:** A prime size stops keys that share a factor with the modulus from clustering into a fraction of the buckets while the rest sit empty.
-A prime table size prevents keys that share a common factor with the modulus from clustering into a small subset of buckets. If the table size is a power of two and keys are, say, all multiples of 4, `key mod size` only ever lands on residues that are themselves multiples of 4 — one quarter of the table, each of those buckets carrying 4x the average load while the other three quarters stay empty. Modern implementations like Java's `HashMap` instead keep power-of-two sizes for fast bitmask indexing and fix clustering with a supplemental spreading step (`h ^ (h >>> 16)`) that mixes high bits into low bits before the mask is applied.
+A prime table size prevents keys that share a common factor with the modulus from clustering into a small subset of buckets. If the table size is a power of two and keys are, say, all multiples of 4, `key mod size` only ever lands on residues that are themselves multiples of 4 — one quarter of the table, each of those buckets carrying 4x the average load while the other three quarters stay empty. Tables with a power-of-two size need a hash that mixes all bits before the mask. Java's `HashMap` only does a cheap step (`h ^ (h >>> 16)`): it brings the high bits into play, but small multiples of 4 still land in one quarter of the buckets.
 
 **Q: What are the four parts of a rigorous induction proof?**
 **Short:** Base case, inductive hypothesis, inductive step, and conclusion — skipping the explicit hypothesis is the most common way to lose credit.
@@ -1030,7 +1037,7 @@ Strong induction is required whenever the inductive step needs more than just th
 
 **Q: State the Pigeonhole Principle and give a concrete hashing example.**
 **Short:** More than n items into n containers guarantees one container holds two or more — e.g. 1,001 keys into 1,000 buckets always collide.
-The Pigeonhole Principle says that if more than n items are placed into n containers, at least one container holds more than one item. Concretely, inserting 1,001 keys into a hash table with exactly 1,000 buckets guarantees at least one bucket receives two or more keys, regardless of how good the hash function is — this is a certainty, not a probability. The generalized form is sharper: placing n items into k containers guarantees some container holds at least ceil(n/k) items, which sets the minimum capacity a shard or bucket must be provisioned for.
+The Pigeonhole Principle says that if more than n items are placed into n containers, at least one container holds more than one item. Concretely, inserting 1,001 keys into a hash table with exactly 1,000 buckets guarantees at least one bucket receives two or more keys, regardless of how good the hash function is — this is a certainty, not a probability. The generalized form is sharper: placing n items into k containers guarantees some container holds at least ceil(n/k) items, which is a floor: the fullest shard holds at least this many, and usually more.
 
 **Q: What is the difference between the Pigeonhole Principle and the Birthday Paradox?**
 **Short:** Pigeonhole guarantees a collision past the container count; the birthday bound estimates the far-earlier point one becomes likely.
@@ -1042,7 +1049,7 @@ Linearity of Expectation states that E[X + Y] = E[X] + E[Y] for any random varia
 
 **Q: How do you prove randomized quicksort runs in expected O(n log n) time?**
 **Short:** Sum, over every pair, the probability that pair is ever compared (2/(d+1)); linearity of expectation collapses the sum to Theta(n log n).
-Define an indicator variable for every pair of elements that equals 1 if that pair is ever compared, then sum their expectations using linearity of expectation. Two elements at rank distance d are compared only if one of them is chosen as a pivot before any element strictly between them, which happens with probability 2/(d+1); summing this over all pairs collapses into harmonic-number terms and evaluates to 2(n+1)H_n - 4n, which is Theta(n log n). This holds regardless of the input's initial order, which is exactly why randomized quicksort has no adversarial worst-case input, unlike a fixed-pivot version.
+Define an indicator variable for every pair of elements that equals 1 if that pair is ever compared, then sum their expectations using linearity of expectation. Two elements at rank distance d are compared only if one of them is chosen as a pivot before any element strictly between them, which happens with probability 2/(d+1); summing this over all pairs collapses into harmonic-number terms and evaluates to 2(n+1)H_n - 4n, which is Theta(n log n). This holds regardless of the input's initial order, so no order of distinct keys is a worst-case input, unlike for a fixed-pivot version. Many equal keys still need a three-way partition, because a two-way partition puts them all on one side.
 
 **Q: What is an equivalence relation, and what data structure directly implements one?**
 **Short:** A reflexive, symmetric, transitive relation that partitions a set into classes — Union-Find implements one via find and union.
@@ -1073,7 +1080,7 @@ Run a BFS or DFS that assigns alternating colors to adjacent vertices, and the g
 3. **Reach for strong induction the moment a step needs more than the immediately preceding case** — do not force a weak-induction argument that keeps needing "just one more" prior case.
 4. **Default to a sum of indicator variables plus linearity of expectation** when analyzing any randomized algorithm's expected cost, rather than attempting a joint-distribution computation.
 5. **Use pigeonhole to prove existence, the birthday approximation to estimate onset** — never conflate "a collision must exist" with "a collision is likely soon," and never let a small sample's clean run stand in for either.
-6. **Prefer a prime table size or a proven bit-mixing step** over a raw power-of-two modulus on unvetted keys.
+6. **Prefer a prime table size or a hash that mixes all bits** over a raw power-of-two modulus on unvetted keys.
 7. **Always compare full keys after a hash match** — never treat hash equality as key equality, in a cache, a hash table, or a deduplication pass.
 8. **Apply De Morgan's Laws mechanically when negating a compound condition** rather than relying on intuition, especially under review pressure.
 9. **Sketch a truth table to double-check a non-obvious logical equivalence** before trusting it in a proof or a boolean refactor.
@@ -1095,7 +1102,7 @@ sequenceDiagram
 
 Every read or write is a single hash-and-route hop with no coordination between shards, which is exactly why the sizing questions below reduce to pure counting and probability arguments.
 
-**1. The pigeonhole floor.** With M = 10,000,000 keys and N = 1,000 servers, the average load per server is M / N = 10,000 keys. By the generalized Pigeonhole Principle (Section 6.4), at least one server must hold at least ⌈M / N⌉ = 10,000 keys — this is a hard floor on capacity, not a target: no assignment scheme, however clever, can provision every server for fewer than the average and still fit all M keys.
+**1. The pigeonhole floor.** With M = 10,000,000 keys and N = 1,000 servers, the average load per server is M / N = 10,000 keys. By the generalized Pigeonhole Principle (Section 6.4), at least one server must hold at least ⌈M / N⌉ = 10,000 keys — this is a hard floor on capacity, not a target. With an even hash the load of a server varies by about 100 keys (the square root of 10,000), so the fullest of the 1,000 servers holds about 10,300. Provision for that and add room for growth. No assignment scheme, however clever, can provision every server for fewer than the average and still fit all M keys.
 
 **2. Linearity of expectation confirms the same number, under good hashing.** Model each key as an independent draw into one of N servers under a uniform (well-mixing) hash. For a fixed server j, let X_i be the indicator that key i lands on server j, so P(X_i = 1) = 1/N. By linearity of expectation, the expected load on server j is:
 
@@ -1103,7 +1110,7 @@ Every read or write is a single hash-and-route hop with no coordination between 
 E[load_j] = sum over all M keys of E[X_i] = M * (1/N) = 10,000,000 / 1,000 = 10,000
 ```
 
-This holds regardless of any dependence a specific hash function might introduce between keys — linearity does not require independence. The pigeonhole floor and the expected load coincide at 10,000 keys/server, which is reassuring: under good hashing, the "must happen somewhere" worst case and the "typically happens everywhere" expected case are the same number.
+This holds regardless of any dependence a specific hash function might introduce between keys — linearity does not require independence. The pigeonhole floor and the expected load coincide at 10,000 keys/server. Neither one is the maximum: about half of the servers hold more than the average.
 
 **3. The modulus choice is not cosmetic.** The mechanism is demonstrable at a small, fully-inspectable scale before trusting it at production scale.
 
@@ -1135,7 +1142,7 @@ assert len(counts_fixed) == 17                        # every bucket used
 assert max(counts_fixed.values()) - min(counts_fixed.values()) <= 1  # near-uniform
 ```
 
-The demonstrated overload ratio is exact and measured, not estimated: the broken scheme's 4 hot buckets each carry 16 keys against an average of 4 — a **4x** overload, with the other 12 buckets completely starved. The fixed scheme's buckets range 3-4 keys against an average of 64/17 ≈ 3.76 — a **~1.06x** spread. At production scale the same mechanism holds: N = 1,024 (power of two) is vulnerable to any key pattern sharing a factor with 1,024, while N = 1,021 (the nearest prime below it) or a bit-mixing pre-hash step (Section 6.6) removes the vulnerability without changing the number of servers.
+The demonstrated overload ratio is exact and measured, not estimated: the broken scheme's 4 hot buckets each carry 16 keys against an average of 4 — a **4x** overload, with the other 12 buckets completely starved. The fixed scheme's buckets range 3-4 keys against an average of 64/17 ≈ 3.76 — a **~1.06x** spread. At production scale the same mechanism holds. N = 1,000 can be divided by 4 as well, so raw keys that step by 4 reach only 250 of the 1,000 servers, and with N = 1,024 they reach 256. A prime N such as 997 removes the fault. A hash function that mixes all bits before the modulo (Section 6.6) removes it for any N, so the number of servers stays free.
 
 **Complexity and capacity comparison**:
 
@@ -1148,12 +1155,12 @@ The demonstrated overload ratio is exact and measured, not estimated: the broken
 ```mermaid
 xychart-beta
     title "Shard overload vs. average load, by scheme"
-    x-axis ["mod 16 (patterned keys)", "mod 17 (prime)", "pigeonhole floor"]
+    x-axis ["mod 16 (patterned keys)", "mod 17 (prime)", "average"]
     y-axis "overload ratio (x average)" 0 --> 4.5
     bar [4.00, 1.06, 1.00]
 ```
 
-The prime modulus lands within 6% of the theoretical pigeonhole floor; the power-of-two modulus on patterned keys sits 4x above it. Those two ratios are measured at Section 6.4's fully-inspectable 64-key scale; the mechanism behind them — `gcd(stride, N)` — is scale-free, so it carries unchanged to the production 10M-key deployment.
+The prime modulus is on the pigeonhole floor: with 64 keys in 17 buckets, some bucket must hold ⌈64 / 17⌉ = 4, and none holds more. The power-of-two modulus on patterned keys sits 4x above its floor of 4. Those two ratios are measured at Section 6.4's fully-inspectable 64-key scale; the mechanism behind them — `gcd(stride, N)` — is scale-free, so it carries unchanged to the production 10M-key deployment.
 
 **Discussion Q&As**:
 

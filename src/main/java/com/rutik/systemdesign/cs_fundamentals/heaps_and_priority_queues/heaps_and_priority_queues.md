@@ -14,7 +14,7 @@ A heap is like a company org-chart where the CEO is always the most (or least) i
 
 **Mental model:** Parent ≥ children (max-heap) at every level. The tree is complete so it maps perfectly onto an array with no wasted space.
 
-**Why it matters:** Top-K problems, k-way merge, Dijkstra's shortest path, median of a stream, OS CPU scheduling — all rely on the O(log n) push/pop with O(1) peek that heaps provide.
+**Why it matters:** Top-K problems, k-way merge, Dijkstra's shortest path, median of a stream — all rely on the O(log n) push/pop with O(1) peek that heaps provide.
 
 **Key insight:** Building a heap from n elements takes O(n) time, NOT O(n log n). Half the nodes are leaves and cost nothing, a quarter sit one level up and can fall at most 1, an eighth can fall at most 2 — the cost doubles as you climb but the node count halves, and summing that series gives O(n). This surprises almost every interviewer who has not internalized it.
 
@@ -59,7 +59,7 @@ flowchart LR
     D1 -->|"yes, default"| BIN("Binary Heap<br/>d=2, O(log n)")
 
     Q --> D2{"push-heavy<br/>workload?"}
-    D2 -->|"yes, e.g. Dijkstra"| DARY("d-ary Heap<br/>d=4, half the height")
+    D2 -->|"yes, e.g. Dijkstra<br/>with decrease-key"| DARY("d-ary Heap<br/>d=4, half the height")
 
     Q --> D3{"need decrease-key<br/>or delete-by-key?"}
     D3 -->|"production"| IDX("Indexed Heap<br/>heap + hashmap")
@@ -83,13 +83,13 @@ flowchart LR
 The default. Push/pop O(log n), peek O(1), build O(n). Stored in a flat array.
 
 ### d-ary Heap (d=3,4,…)
-Each node has d children, so the tree is shallower: height log_d n instead of log_2 n. That is a straight win for **sift-up**, which does one comparison per level — at d=4 the height is exactly halved (log_4 n = log_2 n / 2), so sift-up does half the comparisons. It is a loss for **sift-down**, which must find the smallest of d children at every level: (d-1) comparisons per level times log_d n levels, which at d=4 is 3/2 × log_2 n, i.e. 50% *more* comparisons than a binary heap. So d=4 pays off exactly when pushes outnumber pops (Dijkstra), and not otherwise. Arrays that fit in CPU cache favour larger d, since the d children are adjacent slots.
+Each node has d children, so the tree is shallower: height log_d n instead of log_2 n. That is a straight win for **sift-up**, which does one comparison per level — at d=4 the height is exactly halved (log_4 n = log_2 n / 2), so sift-up does half the comparisons. **Sift-down** gains almost nothing: at every level it finds the smallest of d children (d-1 comparisons) and compares it with the moving item (1 more), so d comparisons per level times log_d n levels. At d=4 that is 4 × log_2 n / 2 = 2 × log_2 n, the same as a binary heap, and for d > 4 it grows. So d=4 pays off when sift-ups outnumber pops (Dijkstra with decrease-key). A heap that is larger than the CPU cache favours larger d, since the d children are adjacent slots and there are fewer levels to load.
 
 ### Fibonacci Heap
 Amortized O(1) decrease-key and O(log n) delete-min. Theoretically optimal for Dijkstra on dense graphs. Too complex for practical use (high constant factors); covered in algorithms textbooks, not production code.
 
 ### Indexed Heap / Heap + HashMap
-Augments the heap with a `{value → index}` map so you can decrease-key in O(log n). Used in Dijkstra with lazy deletion or Prim's MST.
+Augments the heap with a `{value → index}` map so you can decrease-key in O(log n). Used in Dijkstra with decrease-key and in Prim's MST.
 
 ### Min-Heap vs Max-Heap
 Python's `heapq` functions are min-heap by default. Python 3.14 added max-heap variants: `heapify_max`, `heappush_max`, `heappop_max`, `heappushpop_max`, and `heapreplace_max`. On 3.13 and earlier, simulate a max-heap by negating values: `heapq.heappush(h, -val)`.
@@ -161,6 +161,7 @@ Read the `parent` column against the picture: indices 3 and 4 both report parent
 
 ### Sift-Down after removing root (replace with last leaf):
 
+<!-- clip last-item-takes-the-top instead -->
 ```
 Step 0: remove 1, put 4 at root
         [_, 4, 3, 2, 7, 5, 9]
@@ -211,6 +212,8 @@ The second half is the part worth internalizing. `O(log n)` is not a vague promi
 
 The index sequence `7 -> 3 -> 1 -> 0` is the whole argument: each step at least halves the index, and an integer can only be halved `log2 n` times before it hits 0. Sift-down is the mirror image — `0 -> 1 -> 3 -> 7`, each step at least doubling — so it obeys the same ceiling.
 
+<!-- clip new-item-climbs-one-branch -->
+
 **What that costs at real scale.** `floor(log2 n)` is the exact worst-case swap count; the `log2 n` column rounded up is the round number quoted in complexity tables:
 
 ```
@@ -245,8 +248,11 @@ sorted check:  1, 2, 5, 7, 8, 9   ->   (5 + 7) / 2 = 6.0
 
 The two roots are the only elements the median can depend on: everything in `lower` is ≤ its root and everything in `upper` is ≥ its root, so the boundary between the halves *is* the pair of roots.
 
+<!-- clip two-halves-meet-at-the-middle -->
+
 ### Build-Heap O(n) — Heapify from bottom up:
 
+<!-- clip half-the-tree-costs-nothing instead -->
 ```
 Start from last non-leaf = n//2, sift_down each node.
 
@@ -312,13 +318,13 @@ The pattern is the whole insight: as you climb, the per-node cost goes up by 1 b
     18                  2                   36
     19                  1  (root)           19
                  ----------           ----------
-                  1,000,000              999,987
+                  1,000,000              999,993
 
-  total work <= 999,987 swaps  ~=  n
+  total work <= 999,993 swaps  ~=  n
   n * log2(n)  =  19,931,569          <- 19.9x more than reality
 ```
 
-Nine hundred ninety-nine thousand nine hundred eighty-seven, against a million elements. The sum really does collapse to `n * 1`. The reason is that `sum over h of h/2^(h+1)` converges to `1` — the tail contributes almost nothing because the deep-falling nodes are exponentially rare.
+Nine hundred ninety-nine thousand nine hundred ninety-three, against a million elements. The sum really does collapse to `n * 1`. The reason is that `sum over h of h/2^(h+1)` converges to `1` — the tail contributes almost nothing because the deep-falling nodes are exponentially rare.
 
 **Why the contrast with `n` successive pushes is the real point.** Building by pushing one element at a time is genuinely `O(n log n)`, and not for a subtle reason: `push` sifts *up* from a leaf, and leaves are where all the nodes are, so the expensive case is the common case. `build` sifts *down* from internal nodes, and internal nodes are rare. Same data, same heap, opposite distribution of work:
 
@@ -515,9 +521,9 @@ def heap_sort(arr: List[int]) -> List[int]:
 
 ## 7. Real-World Examples
 
-**Dijkstra's shortest path:** A min-heap over `(distance, node)` makes greedy expansion O((V+E) log V) vs O(V²) with a naive array. Every GPS navigation system runs this.
+**Dijkstra's shortest path:** A min-heap over `(distance, node)` makes greedy expansion O((V+E) log V) vs O(V²) with a naive array. Large route services prepare the road graph first (contraction hierarchies), so each query settles far fewer nodes than plain Dijkstra.
 
-**OS CPU scheduling:** Linux's fair scheduling class keeps runnable tasks in a red-black tree ordered by virtual runtime and picks the next process in O(log n) — under EEVDF, the eligible task with the earliest virtual deadline. Note it is a tree rather than a heap precisely because the scheduler must also *remove* an arbitrary task when it blocks, which a bare heap cannot do without a side index.
+**OS CPU scheduling:** Linux's fair scheduling class keeps runnable tasks in a red-black tree ordered by virtual deadline and picks the next one in O(log n): under EEVDF, the eligible task with the earliest virtual deadline. Note it is a tree rather than a heap precisely because the scheduler must also *remove* an arbitrary task when it blocks, which a bare heap cannot do without a side index.
 
 **Top-K on streaming data:** Apache Flink and Kafka Streams use heap-backed priority queues to maintain top-K counts over tumbling windows without sorting full batches.
 
@@ -527,7 +533,7 @@ def heap_sort(arr: List[int]) -> List[int]:
 
 **Huffman coding (compression):** Build a priority queue of character frequencies; repeatedly merge the two lowest-frequency nodes. Result is the optimal prefix-free code used in gzip, PNG, JPEG.
 
-**Order book (trading systems):** A min-heap of ask prices and max-heap of bid prices. Match when best bid ≥ best ask. NASDAQ processes millions of orders/second using this pattern.
+**Order book (trading systems):** A min-heap of ask prices and max-heap of bid prices. Match when best bid ≥ best ask. This is the interview model: a plain heap cannot cancel an order in the middle, so real matching engines keep price levels with a FIFO queue of orders at each price (see [Order Books and Matching Engines](../../fintech/order_books_and_matching_engines/order_books_and_matching_engines.md)).
 
 ---
 
@@ -544,8 +550,8 @@ def heap_sort(arr: List[int]) -> List[int]:
 | Cache friendly | Yes (array) | Yes | No (pointers) | No |
 
 **When d-ary heap beats d=2:**
-- d=4 gives height log_4(n) = log_2(n)/2 — half as many sift-up steps, and sift-up does one comparison per step, so push comparisons are halved (sift-up dominates in Dijkstra since you push often).
-- Sift-down pays for it: finding the smallest of d children costs d-1 comparisons per level, so at d=4 it is 3/2 × log_2(n) comparisons against a binary heap's log_2(n). Still fewer cache misses than pointer-following in a BST, since the d children are contiguous slots.
+- d=4 gives height log_4(n) = log_2(n)/2 — half as many sift-up steps, and sift-up does one comparison per step, so push comparisons are halved (sift-up dominates in Dijkstra with decrease-key: up to E decrease-keys against V pops).
+- Sift-down does not get cheaper in comparisons: d per level (d-1 to find the smallest child, 1 against the moving item), so d=4 and d=2 both need 2 × log_2(n). At d=8 it is 8/3 × log_2(n). The d children are contiguous slots, so a level costs about one cache line, and d=4 has half the levels.
 
 ```mermaid
 xychart-beta
@@ -555,7 +561,7 @@ xychart-beta
     bar [20, 13, 10]
 ```
 
-*d=4's height is exactly half of d=2's (log_4(n) = log_2(n)/2, i.e. 10 vs 20 at n=1,000,000) — the concrete payoff behind "d=4 gives half as many sift-up steps" above, which is why push-heavy workloads like Dijkstra favor a larger d.*
+*d=4's height is exactly half of d=2's (log_4(n) = log_2(n)/2, i.e. 10 vs 20 at n=1,000,000) — the concrete payoff behind "d=4 gives half as many sift-up steps" above, which is why push-heavy workloads like Dijkstra with decrease-key favor a larger d.*
 
 ---
 
@@ -707,30 +713,32 @@ heapq.heappop(h)   # Works: counter breaks the tie deterministically
 
 ```python
 # A heap has no "remove this element" operation: finding it is O(n), because
-# heap order says nothing about where a non-root value lives. Use a tombstone
-# set and discard entries as they surface. (This is the standard fix, not an
-# anti-pattern — see Best Practices. Its one cost is that _removed grows
-# until the tombstoned entries are popped, so bound it in a long-lived heap.)
+# heap order says nothing about where a non-root value lives. Remember which
+# entry of each item is valid and skip the others as they surface. (This is the
+# standard fix, not an anti-pattern, see Best Practices. A removed entry keeps
+# its memory until it reaches the top.)
 import heapq
 
 class LazyHeap:
     def __init__(self):
         self._heap = []
-        self._removed = set()
+        self._valid = {}            # item -> number of its valid entry
         self._counter = 0
 
     def push(self, priority: int, item) -> None:
-        entry = (priority, self._counter, item)
-        heapq.heappush(self._heap, entry)
+        """Add item. If it is in the heap already, this replaces its priority."""
+        self._valid[item] = self._counter
+        heapq.heappush(self._heap, (priority, self._counter, item))
         self._counter += 1
 
     def remove(self, item) -> None:
-        self._removed.add(item)     # mark; clean up on pop
+        del self._valid[item]       # KeyError if absent; pop() skips the entry
 
     def pop(self):
         while self._heap:
-            priority, _, item = heapq.heappop(self._heap)
-            if item not in self._removed:
+            priority, number, item = heapq.heappop(self._heap)
+            if self._valid.get(item) == number:
+                del self._valid[item]
                 return priority, item
         raise KeyError("pop from empty heap")
 ```
@@ -745,7 +753,7 @@ class LazyHeap:
 | `java.util.PriorityQueue` | Min-heap; `Collections.reverseOrder()` for max-heap; not thread-safe |
 | `java.util.concurrent.PriorityBlockingQueue` | Thread-safe PQ; blocking `take()` |
 | C++ `std::priority_queue` | Max-heap by default; `std::greater<>` for min-heap |
-| Redis Sorted Sets (ZSET) | Skip list + hash map; O(log n) add/score/rank; functionally a PQ |
+| Redis Sorted Sets (ZSET) | B+ tree (since 8.12) or skip list (up to 8.10) + hash index; O(log n) add/rank, O(1) score; functionally a PQ |
 | `sortedcontainers.SortedList` (Python) | O(log n) add/remove/index — order-statistics tree semantics |
 
 ---
@@ -758,15 +766,15 @@ O(n). Calling heapify (sift-down from every internal node) costs O(n) because a 
 
 **Q2: Why does Python's heapq.nlargest(k, arr) use a heap instead of sorting?**
 **Short:** A size-k min-heap costs O(n log k), cheaper than sorting's O(n log n) whenever k is much smaller than n.
-For k << n, maintaining a size-k min-heap costs O(n log k) — you scan all n items but only maintain k items in the heap. Sorting costs O(n log n). When k=1 it is O(n), same as a linear scan. `nlargest` switches internally to `sorted()` when k is close to n.
+For k << n, maintaining a size-k min-heap costs O(n log k) — you scan all n items but only maintain k items in the heap. Sorting costs O(n log n). When k=1 it is O(n), same as a linear scan. `nlargest` switches internally to `sorted()` only when k ≥ n, so for k close to n call `sorted()` yourself.
 
 **Q3: How do you find the median of a streaming dataset efficiently?**
 **Short:** A max-heap for the lower half and a min-heap for the upper half, kept balanced, give O(log n) inserts and O(1) median lookups.
 Maintain two heaps: a max-heap `lower` (lower half) and min-heap `upper` (upper half). Keep sizes balanced (differ by at most 1). After each insertion, the median is either the root of `lower` (odd total) or the average of both roots (even total). Each insert is O(log n), each median query O(1).
 
 **Q4: You need to implement Dijkstra. What heap variant should you choose and why?**
-**Short:** A binary heap is fine generally; a 4-ary heap roughly halves sift-up comparisons for Dijkstra's push-heavy pattern at a costlier sift-down.
-A binary heap gives O((V+E) log V) with simple implementation — good enough for most graphs. A 4-ary heap halves the sift-up comparisons (height log_4 n = log_2 n / 2, one comparison per level), which is the operation Dijkstra does most since it pushes far more often than it pops; the price is 3 comparisons instead of 1 per sift-down level. A Fibonacci heap gives O(E + V log V) theoretically but has huge constants; only worth it for extremely dense graphs where E >> V log V.
+**Short:** A binary heap is fine generally; a 4-ary heap halves sift-up comparisons at the same sift-down cost, which helps when decrease-key outnumbers pop.
+A binary heap gives O((V+E) log V) with simple implementation — good enough for most graphs. A 4-ary heap halves the sift-up comparisons (height log_4 n = log_2 n / 2, one comparison per level), and sift-down costs the same: 4 comparisons on half as many levels, against 2. Sift-up dominates when you use decrease-key, with up to E decrease-keys for V pops. With lazy deletion each pushed entry is also popped, so the gain is smaller. A Fibonacci heap gives O(E + V log V) theoretically but has huge constants; only worth it for extremely dense graphs where E >> V log V.
 
 **Q5: What is the difference between a heap and a BST?**
 **Short:** A heap only guarantees an extreme root with O(n) arbitrary search; a BST keeps full sorted order with O(log n) search when balanced.
@@ -821,8 +829,8 @@ Maintain a min-heap of size k — note this needs one heap, not the two-heap pat
 Python's `heapq` (and Java's `PriorityQueue`) do not support decrease-key in O(log n) without additional bookkeeping. The lazy approach: simply push a new (shorter_dist, node) entry when you find a shorter path. When you pop an entry, check if the stored distance matches `dist[node]`; if not, skip it (it is stale). This adds at most E entries to the heap (one per edge relaxation) — still O((V+E) log V).
 
 **Q18: What is a d-ary heap and when does increasing d improve performance?**
-**Short:** Larger d shortens sift-up to O(log n/log d), helping push-heavy workloads like sparse-graph Dijkstra, while pop-heavy sift-down favors d=2.
-A d-ary heap gives each node d children. Height = log_d(n) so sift-up takes O(log_d n) = O(log n / log d). Sift-down examines d children per level: O(d × log_d n). Rule of thumb: if the workload is push-heavy (more sift-ups than sift-downs) — e.g., Dijkstra on sparse graphs — a 4-ary heap reduces comparisons by ~50% vs a binary heap. If the workload is pop-heavy (heapsort), stick with d=2 to keep sift-down cheap.
+**Short:** Larger d shortens sift-up to O(log n/log d), which helps push-heavy workloads; sift-down costs d × log_d n, equal at d=2 and d=4 and worse above.
+A d-ary heap gives each node d children. Height = log_d(n) so sift-up takes O(log_d n) = O(log n / log d). Sift-down examines d children per level: O(d × log_d n). Rule of thumb: if the workload is push-heavy (more sift-ups than sift-downs), such as Dijkstra with decrease-key, a 4-ary heap halves the sift-up comparisons of a binary heap. If the workload is pop-heavy (heapsort), d=2 and d=4 need the same 2 × log_2 n comparisons for each pop, and d=8 needs more.
 
 ---
 

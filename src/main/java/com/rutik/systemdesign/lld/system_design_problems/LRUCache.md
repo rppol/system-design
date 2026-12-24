@@ -104,6 +104,8 @@ most recently used    least recently used
 
 `head` holds the most-recently-used node (evicted last); `tail` holds the least-recently-used node (evicted first) — every `get`/`put` relinks the accessed node to sit just after `head`.
 
+<!-- clip use-moves-to-the-front -->
+
 ---
 
 ## Patterns Used

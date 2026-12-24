@@ -1,0 +1,131 @@
+# Hash map: how can one look skip most of the keys?
+writer cs_fundamentals-01
+page cs_fundamentals/arrays_strings_and_hashing/arrays_strings_and_hashing.md
+stage 3.6 28.6 10
+example 8 15 51 the slots of one group and its tags 0x15 and 0x51, as in the block of the page
+example 0..6 keys that were read in this example, one after the other
+K cells 2.54,6.9 grey "ann _ bob cat dan eve _ _" side=33 tall=32
+T cells 2.54,10.7 grey hidden "15 _ 3A 15 51 7F _ 02" side=33 tall=28
+R cells 2.54,14.1 orange hidden "15 15 15 15 15 15 15 15" side=33 tall=28
+G gear 0.76,18.7 purple h=32
+gt text 0.76,19.9 "hash"
+t value 1.26,17.8 orange hidden "15"
+z text 2.54,17.1 ""
+tt text 1.52,17.8 left ""
+q value 0.8,2.7 orange hidden "gus?"
+c value 0.8,2.7 orange hidden "cat?"
+d value 0.8,2.7 orange hidden "gus"
+f value 0.8,2.7 grey hidden "fay"
+N bar 2.4,22.1 teal w=130 0 "gus, no tags" "0 keys read"
+S bar 2.4,24.3 teal w=130 0 "gus, tags" ""
+l text 0.58,26.9 left "green: the same, red: not the same, gold: free slot"
+
+> A group has 8 slots, here with 6 keys. A key can lie in any slot of its group.
+quote the probe unit is a *group* of slots
+show f
+then move f 3.835,2.7
+then move f K[7]
+then hide f
+set K[7] "fay"
+expect 8 K
+
+> Look for gus with no help: each key of the group is read and compared.
+quote compares a full key at every probe
+show q
+then move q 1.245,2.7
+then paint K[0] red
+fill N 1/6
+set N "1 key read"
+then move q 1.985,2.7
+then paint K[2] red
+fill N 2/6
+set N "2 keys read"
+then move q 2.355,2.7
+then paint K[3] red
+fill N 3/6
+set N "3 keys read"
+then move q 2.725,2.7
+then paint K[4] red
+fill N 4/6
+set N "4 keys read"
+then move q 3.095,2.7
+then paint K[5] red
+fill N 5/6
+set N "5 keys read"
+then move q 3.835,2.7
+then paint K[7] red
+fill N 6/6
+set N "6 keys read"
+then paint q red
+expect 6 K red
+
+> Start again. Now each key leaves a tag in a second row: 7 bits of its hash.
+quote a full slot's byte holds 7 bits of the hash
+hide q
+paint K[0]+K[2..5]+K[7] grey
+set S "0 keys read"
+then show T from K
+then
+expect 8 T
+
+> The hash of gus gives the tag 15. It meets all 8 places at once: two are equal.
+quote A lookup compares `h2` against every control byte in the group at once
+quote compare full keys there only
+move q 0.8,2.7
+paint q orange
+then show q+d
+then move d G
+then hide d
+then show t from G
+then show R from z
+then set tt "the tag of gus"
+then
+then paint T[0]+T[3] green
+paint R[0]+R[3] green
+expect 2 T green "15"
+
+> Only these two keys are read: ann and cat. Neither one is gus.
+quote inspects two keys instead of all six
+hide R
+then move q 1.245,2.7
+then paint K[0] red
+fill S 1/6
+set S "1 key read"
+then move q 2.355,2.7
+then paint K[3] red
+fill S 2/6
+set S "2 keys read"
+expect 2 K red
+
+> A slot is free. If gus were in the map, it would be in this group: stop.
+quote the key cannot be further along its probe sequence, so a miss also ends after one group
+paint K[1]+K[6]+T[1]+T[6] gold
+then move q 3.465,2.7
+then paint q red
+expect 2 T gold
+
+> Now look for cat. It has the tag 15 too: ann is not the same, cat is.
+quote lookup key with h2 = 0x15 -> candidate slots {0, 3}; compare full keys there only
+hide q+t
+set tt ""
+paint K[1]+K[6]+T[0..1]+T[3]+T[6] grey
+paint K[0]+K[3] grey
+paint R[0]+R[3] orange
+move d 0.8,2.7
+set d "cat"
+then show c+d
+then move d G
+then hide d
+then show t from G
+then show R from z
+then set tt "the tag of cat"
+then
+then paint T[0]+T[3] green
+paint R[0]+R[3] green
+then hide R
+move c 1.245,2.7
+then paint K[0] red
+then move c 2.355,2.7
+then paint K[3]+c green
+expect 1 K green "cat"
+expect 1 K red "ann"

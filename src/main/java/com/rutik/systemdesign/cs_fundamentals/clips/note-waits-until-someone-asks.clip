@@ -1,0 +1,142 @@
+# Lazy propagation: how can one note stand for many changes?
+writer cs_fundamentals-02
+page cs_fundamentals/graphs_tries_and_advanced_structures/graphs_tries_and_advanced_structures.md
+stage 36 38.7 10
+quote Segment Tree for array [2, 3, 1, 5, 4]
+example 10 the amount that is added in this example
+example 0 1 2 3 4 5 6 the places of the array, and the count of the changed boxes
+T cells 20.0,3.5 blue "0-4|15" side=44 tall=18
+L cells 11.0,11.2 blue "0-2|6" side=44 tall=18
+R cells 29.5,11.2 blue "3-4|9" side=44 tall=18
+M cells 6.5,18.9 blue "0-1|5" side=44 tall=18
+N cells 16.5,18.9 blue "2-2|1" side=44 tall=18
+P cells 25.0,18.9 blue "3-3|5" side=44 tall=18
+Q cells 33.7,18.9 blue "4-4|4" side=44 tall=18
+X cells 3.5,26.6 blue "0-0|2" side=44 tall=18
+Z cells 10.1,26.6 blue "1-1|3" side=44 tall=18
+link T L plain
+link T R plain
+link L M plain
+link L N plain
+link R P plain
+link R Q plain
+link M X plain
+link M Z plain
+d0 cells 3.5,31.4 orange hidden "+10" side=36 tall=20
+d1 cells 10.1,31.4 orange hidden "+10" side=36 tall=20
+d2 cells 16.5,24.0 orange hidden "+10" side=36 tall=20
+note cells 15.5,11.2 gold hidden "+10" side=36 tall=20
+nm cells 15.5,11.2 gold hidden "+10" side=36 tall=20
+nn cells 15.5,11.2 gold hidden "+10" side=36 tall=20
+q value 13.9,3.5 purple hidden "0-1 = ?"
+ans value 6.5,18.9 green hidden "25"
+g text 0.8,31.4 left ""
+l1 text 0.8,34.3 left ""
+l2 text 0.8,36.1 left ""
+l3 text 0.8,37.9 left ""
+
+> A box: its places above, their sum below. Task: add 10 to each of places 0 to 2.
+quote Every internal node stores the aggregate (sum/min/max) of its subtree range
+show d0+d1+d2
+expect 3 d0+d1+d2 orange
+
+> The slow way changes these 3 numbers and all boxes above them: 6 boxes.
+quote Instead of updating all O(n) leaves for a range-add operation
+move d0 X[1,0]
+move d1 Z[1,0]
+move d2 N[1,0]
+then set X[1,0] "12"
+set Z[1,0] "13"
+set N[1,0] "11"
+paint X[1,0]+Z[1,0]+N[1,0] orange
+hide d0+d1+d2
+set l1 "slow way: 3 boxes changed"
+then send X M orange
+send Z M orange
+then set M[1,0] "25"
+paint M[1,0] orange
+set l1 "slow way: 4 boxes changed"
+then send M L orange
+send N L orange
+then set L[1,0] "36"
+paint L[1,0] orange
+set l1 "slow way: 5 boxes changed"
+then send L T orange
+then set T[1,0] "45"
+paint T[1,0] orange
+set l1 "slow way: 6 boxes changed"
+math 2 + 10 = 12
+math 3 + 10 = 13
+math 1 + 10 = 11
+math 12 + 13 = 25
+math 25 + 11 = 36
+math 36 + 9 = 45
+expect 6 T+L+M+N+X+Z orange
+
+> Start again. The range covers box 0-2: it alone gets 3 x 10, and keeps a note.
+quote attach a "pending" delta to each covered segment tree node
+set X[1,0] "2"
+set Z[1,0] "3"
+set N[1,0] "1"
+set M[1,0] "5"
+set L[1,0] "6"
+set T[1,0] "15"
+paint X[1,0]+Z[1,0]+N[1,0]+M[1,0]+L[1,0]+T[1,0] blue
+then
+then send T L orange
+then set L[1,0] "36"
+paint L[1,0] orange
+then show note from L
+then paint M[1,0]+N[1,0]+X[1,0]+Z[1,0] red
+set g "gold: a note for all places below, red: old sum"
+set l2 "with a note: 1 box changed"
+math 6 + 3 * 10 = 36
+expect 1 L orange "36"
+expect 4 M+N+X+Z red
+
+> The top grows by 30 too. The boxes below stay old: nobody reads them now.
+quote This defers work to when it is actually needed
+send L T orange
+then set T[1,0] "45"
+paint T[1,0] orange
+set l2 "with a note: 2 boxes changed"
+math 15 + 30 = 45
+math 3 * 10 = 30
+expect 4 M+N+X+Z red
+
+> Now somebody asks for the sum of places 0 to 1. The way down meets the note.
+quote When you later query or update a child of that node
+paint T[1,0]+L[1,0] blue
+show q
+then
+then move q 4.9,11.2
+expect 1 note gold "+10"
+
+> First the note moves down 1 level. 5 + 20 = 25, and 1 + 10 = 11: both are right.
+quote you first "push down" the pending delta to both children
+hide note
+show nm+nn
+then move nm 11.4,15.5
+move nn 18.3,15.1
+then set M[1,0] "25"
+paint M[1,0] orange
+move nm 10.8,18.9
+move nn N[1,0]
+then set N[1,0] "11"
+paint N[1,0] orange
+hide nn
+set l2 "with a note: 2 boxes changed, 2 more at the question"
+math 2 * 10 = 20
+math 5 + 20 = 25
+expect 2 X+Z red
+
+> The answer is 25. Places 0 and 1 stay old, and their note waits beside box 0-1.
+quote range update and range query both remain O(log n) instead of O(n)
+show ans
+then move ans 6.5,15.1
+then set q "0-1 = 25"
+paint q green
+hide ans
+set l3 "n places: about log n boxes, not n"
+expect 2 X+Z red
+expect 1 nm gold "+10"

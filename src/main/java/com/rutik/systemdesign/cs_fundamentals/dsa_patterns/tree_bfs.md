@@ -81,7 +81,7 @@ bubbled up from children, Graph Traversal once cycles enter the picture.
 
 ## 2. Mental Model & Intuition
 
-A queue holds exactly the nodes of the **current level**. Before processing,
+At the start of each round, the queue holds exactly the nodes of the **current level**. Before processing,
 record `level_size = len(queue)` — that many `popleft()` calls consume
 *exactly* this level, while any children pushed during those pops become
 *next* level's queue contents.
@@ -108,6 +108,8 @@ queue = []  -> done
 
 result = [[3], [9, 20], [15, 7]]
 ```
+
+<!-- clip the-queue-is-cut-at-each-level -->
 
 The `level_size = len(queue)` snapshot is the entire trick: it's a fixed
 boundary computed *before* any children get appended, so the inner loop
@@ -279,7 +281,7 @@ result = [[3], [9, 20], [15, 7]]
 
 | Operation | Time | Space | Why |
 |---|---|---|---|
-| `level_order` | O(n) | O(w) | Every node enqueued/dequeued exactly once; queue never holds more than one level (`w` = max nodes in any level) |
+| `level_order` | O(n) | O(w) | Every node enqueued/dequeued exactly once; the queue holds nodes of at most two neighbouring levels, so at most `2w` (`w` = max nodes in any level) |
 | `zigzag_level_order` | O(n) | O(w) | Same traversal, only the per-level append direction changes |
 | `right_side_view` | O(n) | O(w) | Same traversal; only the *last* index per level is recorded |
 | `min_depth` | O(n) worst case, often less | O(w) | Returns as soon as the first leaf is dequeued — for a tree with a shallow leaf, this terminates long before visiting all `n` nodes |
@@ -290,19 +292,19 @@ For a **complete binary tree**, the last level holds about `n/2` nodes, so
 ### Decoding `O(n)` time and `O(w)` space
 
 **In plain terms.** "Time is `O(n)` because every node enters and
-leaves the queue exactly once. Space is *not* `O(n)` — it is the size of the
-single widest level, because that is the most the queue ever holds at one
-instant."
+leaves the queue exactly once. Space follows the widest level, not `n`:
+the queue holds the rest of one level and the children found so far, so
+never more than two levels at one instant."
 
 The time bound is the easy half and interviewers rarely probe it. The space
 bound is where the follow-up lives: "what is the peak memory of your BFS?" The
-answer is not "the tree" — it is "one level of the tree", and for a balanced
-tree that widest level is the bottom one, holding about `n/2` nodes.
+answer is not "the tree" — it is "about the widest level of the tree", and for a
+balanced tree that is the bottom one, holding about `n/2` nodes.
 
 | Symbol | What it is |
 |---|---|
 | `n` | Total node count in the tree |
-| `w` | Width of the widest level — the peak queue size |
+| `w` | Width of the widest level — the peak queue size is at most `2w` |
 | `h` | Height of the tree (number of levels minus one) |
 | `O(w)` | BFS auxiliary space |
 | `O(n)` | BFS time; also BFS space in the balanced worst case, since `w ≈ n/2` |
@@ -359,13 +361,14 @@ only one root-to-leaf path on the stack:
 ```
   n = 1,000,000, balanced
 
-  BFS peak queue  =  w  =  475,713 node references
-                       at 8 bytes per reference  ~=  3.8 MB
+  BFS peak queue  =  500,000 node references  (level 19 full: 475,713,
+                       and 24,287 nodes of level 18 still wait)
+                       at 8 bytes per reference  ~=  4.0 MB
 
   DFS peak stack  =  h  =  floor(log2(1,000,000))  =  19,  so 20 frames
                        at ~100 bytes per Python frame  ~=  2 KB
 
-  ratio  =  475,713 / 20  =  23,785x more live state in BFS
+  ratio  =  500,000 / 20  =  25,000x more live entries in BFS
 ```
 
 That is the tradeoff to state out loud: BFS is the only way to get level-by-level

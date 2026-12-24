@@ -237,8 +237,10 @@ happens (on the way *up*, after each return, never on the way down).
   10    f(4) computes 4 * 6  = 24  [ ]                   returns 24           0
 
   five distinct copies of the variable n coexist at step 5: 4, 3, 2, 1, 0.
-  no multiplication has happened yet at step 5 -- all five are pending.
+  no multiplication has happened yet at step 5 -- four are pending, f(0) has none.
 ```
+
+<!-- clip open-calls-fill-the-stack -->
 
 **Why the peak depth is the number that matters, and what breaks when it grows.** Steps 1–5 cost memory
 that is not released until steps 6–10 unwind, so the peak — not the total call count — sets the space
@@ -280,6 +282,8 @@ s = "ADOBECODEBANC"    t = "ABC"
        ^       ^       shrink left: remove A → "DOBEC" — missing A — invalid
      ...                continue until minimum valid window found → "BANC"
 ```
+
+<!-- clip spare-letters-fall-off-the-left -->
 
 ### Backtracking Search Tree (Subsets of [1,2,3])
 
@@ -431,15 +435,15 @@ def permutations(nums: list[int]) -> list[list[int]]:
 
 ## 7. Real-World Examples
 
-**Linux virtual filesystem (VFS)** — `find /` traverses a directory tree recursively. The kernel's `vfs_readdir` calls back into itself for each subdirectory. The recursion depth equals the directory nesting depth (usually < 20 levels). Python's `os.walk` does the same in user space, yielding each directory level.
+**Linux virtual filesystem (VFS)** — `find /` traverses a directory tree recursively. The recursion is in `find`, in user space: the kernel call `getdents64` lists one directory (through `iterate_dir`) and never goes into a subdirectory. The depth of the walk equals the directory nesting depth (usually < 20 levels). Python's `os.walk` walks the same tree and yields each directory level.
 
 **JSON/XML parsers** — parsing a nested JSON object `{"a": {"b": {"c": 1}}}` naturally uses recursive descent. The grammar is recursive (an object can contain objects), so the parser mirrors that structure. Each recursive call handles one nesting level. Deep nesting (> 100 levels) can cause stack overflows in naive parsers — many production parsers maintain an explicit stack.
 
 **Git commit history** — `git log --graph` is a DFS traversal of the commit DAG. Each commit links to parent commits; merges have two parents. Following the chain from HEAD recursively traces all ancestors. `git rebase --onto` walks that same ancestry chain to decide which commits to rewrite.
 
-**Binary search in databases** — a B+Tree index lookup is literally binary search at each node level. "Is the key in the left subtree or the right?" is asked O(height) = O(log n) times, each cutting the search space in half. The same pattern appears in every sorted structure: skip lists, sorted arrays, LSM-tree bloom filter levels.
+**Binary search in databases** — a B+Tree index lookup does a binary search inside each node on its way down. "Which child holds the key?" is asked O(height) = O(log n) times, and each answer keeps one child out of hundreds. The same pattern appears in other sorted structures: skip lists, sorted arrays, the block index of an LSM-tree file.
 
-**React reconciliation** — React's virtual DOM diff algorithm recursively compares two component trees. It recurses into children only when the parent differs, pruning branches aggressively. The `key` prop prevents O(n²) list diffing by short-circuiting the comparison to O(n).
+**React reconciliation** — React's virtual DOM diff algorithm recursively compares two component trees. When an element keeps its type, React updates it and recurses into its children. When the type differs, it throws the old subtree away and builds a new one. The `key` prop prevents O(n²) list diffing by short-circuiting the comparison to O(n).
 
 ---
 
@@ -533,6 +537,8 @@ def factorial(n: int) -> int:
 
 ### Pitfall 2: Exponential Recursion Without Memoisation
 
+<!-- clip each-answer-worked-out-once -->
+
 ```python
 # BROKEN: O(2^n) — recomputes fib(k) exponentially many times
 def fib_naive(n: int) -> int:
@@ -549,7 +555,8 @@ def fib(n: int) -> int:
     if n <= 1:
         return n
     return fib(n - 1) + fib(n - 2)
-# fib(1000) runs in microseconds.
+# fib(400) runs in microseconds. fib(1000) from an empty cache raises RecursionError
+# at the default limit of 1,000 frames.
 ```
 
 ### Pitfall 3: Forgetting to Undo State in Backtracking
@@ -581,6 +588,8 @@ def subsets(nums: list[int]) -> list[list[int]]:
     backtrack(0)
     return result
 ```
+
+<!-- clip one-list-walks-the-tree -->
 
 ### Pitfall 4: Sliding Window — Materialising the Window Instead of Sliding Indices
 
@@ -741,6 +750,9 @@ def exist(board: list[list[str]], word: str) -> bool:
 ```
 
 **BROKEN version** — missing the undo step:
+
+<!-- clip dead-end-gives-the-cell-back -->
+
 ```python
 # BROKEN: marks cells but never unmarks them — subsequent paths cannot reuse cells
 def exist_broken(board, word):
@@ -758,19 +770,19 @@ def exist_broken(board, word):
 
 | Grid | Word length | Nodes explored | Time |
 |------|-------------|---------------|------|
-| 3×3 | 4 | ≤ 9 × 4³ = 576 | < 1ms |
+| 3×3 | 4 | ≤ 9 × 4⁴ = 2,304 | < 1ms |
 | 10×10 | 8 | ≤ 100 × 4⁸ = 6.5M | ~10ms |
 | 30×30 | 12 | ≤ 900 × 4¹² = 15B | Slow without pruning |
 
 ```mermaid
 xychart-beta
     title "Nodes Explored vs Grid and Word Size"
-    x-axis ["3×3, L=4: 576", "10×10, L=8: 6.5M", "30×30, L=12: 15B"]
+    x-axis ["3×3, L=4: 2,304", "10×10, L=8: 6.5M", "30×30, L=12: 15B"]
     y-axis "log10(nodes explored)" 0 --> 11
-    bar [2.8, 6.8, 10.2]
+    bar [3.4, 6.8, 10.2]
 ```
 
-Nodes explored grow only *linearly* with grid size (the m × n starting cells) but *exponentially* with word length, so the 4^L term is the one that decides feasibility. The bars are log10 values: 576, 6.5M and 15B stand at 2.8, 6.8 and 10.2, so each case is 3 to 4 powers of ten above the one before it.
+Nodes explored grow only *linearly* with grid size (the m × n starting cells) but *exponentially* with word length, so the 4^L term is the one that decides feasibility. The bars are log10 values: 2,304, 6.5M and 15B stand at 3.4, 6.8 and 10.2, so each case is about 3.4 powers of ten above the one before it.
 
 Pruning (early `board[r][c] != word[idx]` check) cuts the actual explored nodes to a tiny fraction of the theoretical maximum in practice.
 

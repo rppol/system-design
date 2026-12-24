@@ -1,0 +1,116 @@
+# Two walkers on one chain: how do they find where its ring starts?
+writer cs_fundamentals-12
+page cs_fundamentals/dsa_patterns/fast_and_slow_pointers.md
+stage 36 32.6 10
+example 1..8 the names of the nodes and the count of the hops of the trace
+n1 cells 2.6,12 grey "1" side=28 tall=28
+n2 cells 10.4,12 grey "2" side=28 tall=28
+n3 cells 18.2,12 grey "3" side=28 tall=28
+n4 cells 25.4,5 grey "4" side=28 tall=28
+n5 cells 32.6,12 grey "5" side=28 tall=28
+n6 cells 25.4,19 grey "6" side=28 tall=28
+S cells 2.6,8.8 blue hidden "slow" side=38 tall=20
+F cells 2.6,15.2 orange hidden "fast" side=38 tall=20
+D dot 2.6,12 gold hidden
+ts text 9,25 right hidden "hops of slow"
+tf text 9,27.8 right hidden "hops of fast"
+A cells 20.6,25 grey hidden "_ _ _ _ _ _ _ _" side=22 tall=18
+B cells 20.6,27.8 grey hidden "_ _ _ _ _ _ _ _" side=22 tall=18
+us text 9,25 right hidden "slow, from 1"
+uf text 9,27.8 right hidden "fast, from 5"
+U cells 17.2,25 grey hidden "2 3 4 5" side=34 tall=20
+V cells 17.2,27.8 grey hidden "6 3 4 5" side=34 tall=20
+l1 text 0.8,31 left ""
+
+> Each node leads to the next, and 6 leads back to 3. Where does the ring start?
+quote (cycle starts at node 3, L=2, C=4)
+then link n1 n2
+then link n2 n3
+then link n3 n4
+then link n4 n5
+then link n5 n6
+then link n6 n3
+expect 6 n1+n2+n3+n4+n5+n6 grey
+
+> Two walkers start at 1. In each step slow makes 1 hop and fast makes 2.
+quote slow=1, fast=1
+quote step1: slow=2, fast=3
+show S+F
+then show ts+tf+A+B
+then move S 10.4,8.8
+move F 10.4,15.2
+then paint A[0] blue
+paint B[0] orange
+then move F 18.2,15.2
+then paint B[1] orange
+expect 1 A blue
+expect 2 B orange
+
+> Both are in the ring now. In each step fast comes 1 node nearer: 2, then 1.
+quote step2: slow=3, fast=5
+quote step3: slow=4, fast=3 (5->6->3, wrapped once)
+quote The gap goes `2 -> 1 -> 0`
+then move S 18.2,8.8
+move F 25.4,8.2
+then paint A[1] blue
+paint B[2] orange
+then move F 32.6,15.2
+then paint B[3] orange
+then set l1 "fast needs 2 more hops to get to slow"
+then
+then move S 25.4,1.8
+move F 25.4,22.2
+then paint A[2] blue
+paint B[4] orange
+then move F 18.2,15.2
+then paint B[5] orange
+set l1 "fast needs 1 more hop to get to slow"
+expect 3 A blue
+expect 6 B orange
+
+> Next step: they meet at 5. Fast made 8 hops and slow 4: one round of 4 more.
+quote step4: slow=5, fast=5  <- MEET at node 5
+quote fast traveled 2*(L+k) = 2*4 = 8 steps total
+set l1 ""
+then move S 32.6,8.8
+move F 25.4,8.2
+then paint A[3] blue
+paint B[6] orange
+then move F 32.6,15.2
+then paint B[7] orange
+then paint n5[0] gold
+set l1 "gold: they meet"
+expect 4 A blue
+expect 8 B orange
+
+> Put slow back to 1. From now on, fast makes only 1 hop in each step too.
+quote slow = head = 1, fast = 5 (stays where it met)
+hide A+B+ts+tf
+paint n5[0] grey
+set l1 ""
+move S 2.6,8.8
+expect 1 S blue
+
+> The next 4 hops of each one end at 5. From node 3 on, the two ways are the same.
+quote L=2. slow travels L=2 steps from head (1->2->3).
+quote guaranteed to be the cycle's start
+then show us+U
+then show uf+V
+then paint U[3]+V[3] green
+then paint U[2]+V[2] green
+then paint U[1]+V[1] green
+set l1 "green: the same node in the same step"
+expect 3 U green
+expect 3 V green
+
+> So they meet at the first green node: 3. That is where the ring starts.
+quote step1: slow=2, fast=6
+quote step2: slow=3, fast=3  <- MEET at node 3 = cycle start!
+then move S 10.4,8.8
+move F 25.4,22.2
+then
+then move S 18.2,8.8
+move F 18.2,15.2
+then paint n3[0] green
+set l1 "they meet at 3: the ring starts here"
+expect 1 n3 green

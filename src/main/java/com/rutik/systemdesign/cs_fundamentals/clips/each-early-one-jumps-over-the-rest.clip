@@ -1,0 +1,79 @@
+# How many pairs are in the wrong order? A merge counts them on the way
+writer cs_fundamentals-03
+page cs_fundamentals/greedy_and_divide_and_conquer/greedy_and_divide_and_conquer.md
+stage 36 25.4 10
+example 1..6 two sorted halves with the numbers 1 to 6
+SL cells 9.5,4.5 grey "_ _ _" side=40 tall=26 "left half, sorted"
+SR cells 27.5,4.5 grey "_ _ _" side=40 tall=26 "right half, sorted"
+O cells 18.5,11.5 grey "_ _ _ _ _ _" side=40 tall=26 "merged"
+n2 cells SL[0] blue "2" side=40 tall=26
+n4 cells SL[1] blue "4" side=40 tall=26
+n6 cells SL[2] blue "6" side=40 tall=26
+n1 cells SR[0] purple "1" side=40 tall=26
+n3 cells SR[1] purple "3" side=40 tall=26
+n5 cells SR[2] purple "5" side=40 tall=26
+pl text 1.1,17.7 left "wrong pairs:"
+p21 cells 12.1,17.7 orange hidden "2,1" side=38 tall=24
+p41 cells 16.3,17.7 orange hidden "4,1" side=38 tall=24
+p61 cells 20.5,17.7 orange hidden "6,1" side=38 tall=24
+p43 cells 24.7,17.7 orange hidden "4,3" side=38 tall=24
+p63 cells 28.9,17.7 orange hidden "6,3" side=38 tall=24
+p65 cells 33.1,17.7 orange hidden "6,5" side=38 tall=24
+g text 1.1,21.3 left ""
+r text 1.1,23.7 left ""
+> A wrong pair: a larger number stands left of a smaller one. 2 before 1 is one.
+quote Count pairs (i, j) where i < j and arr[i] > arr[j].
+paint n2[0]+n1[0] orange
+then
+then paint n2[0] blue
+paint n1[0] purple
+expect 6 n1+n2+n3+n4+n5+n6
+> Merge: the smaller front number goes. 1 jumps over 2, 4 and 6: 3 wrong pairs.
+quote left[i] > right[j]: all remaining left[i:] are inversions with right[j]
+set g "gold: the smaller one jumps over these"
+then paint n2[0]+n4[0]+n6[0] gold
+then
+then move n1 O[0]
+then show p21 from n2
+then show p41 from n4
+then show p61 from n6
+then set r "3 wrong pairs so far"
+expect 3 p21+p41+p61
+> Now 2 or 3: 2 goes. It comes from the left and jumps over nothing: no new pair.
+quote if left[i] <= right[j]:
+set g ""
+paint n4[0]+n6[0] blue
+then paint n2[0] blue
+move n2 O[1]
+expect 3 p21+p41+p61+p43+p63+p65
+> 4 or 3: 3 goes, from the right. 4 and 6 still wait on the left: 2 more pairs.
+quote inversions += len(left) - i
+set g "gold: the smaller one jumps over these"
+then paint n4[0]+n6[0] gold
+then
+then move n3 O[2]
+then show p43 from n4
+then show p63 from n6
+then set r "5 wrong pairs so far"
+expect 5 p21+p41+p61+p43+p63+p65
+> 4 goes, nothing to add. Then 5 jumps over 6, the last one that waits: 1 more.
+quote inversions += len(left) - i
+set g ""
+paint n4[0]+n6[0] blue
+then paint n4[0] blue
+move n4 O[3]
+then paint n6[0] gold
+set g "gold: the smaller one jumps over these"
+then
+then move n5 O[4]
+then show p65 from n6
+then set r "6 wrong pairs"
+expect 6 p21+p41+p61+p43+p63+p65
+> 6 goes last. One merge found all 6 pairs: 3 + 2 + 1. Each jump gave its count.
+quote Piggybacks on merge sort. O(n log n).
+math 3 + 2 + 1 = 6
+then paint n6[0] blue
+set g ""
+move n6 O[5]
+then set r "6 wrong pairs, with one walk over 6 numbers"
+expect 6 p21+p41+p61+p43+p63+p65

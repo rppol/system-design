@@ -1,0 +1,118 @@
+# Pumping lemma: why can no finite machine check for as many b as a?
+writer cs_fundamentals-15
+page cs_fundamentals/theory_of_computation/theory_of_computation.md
+stage 36 34.4 10
+example 1 2 3 4 5 the four states of the machine with p = 4 and the stops of its walk, the split x = "a", y = "aaa" of the table
+s1 cells 4,12.4 grey "_" below side=36 tall=32 "start"
+s2 cells 15,12.4 grey "_" below side=36 tall=32 "state 2"
+s3 cells 9.6,4.8 grey "_" side=36 tall=32 "state 3"
+s4 cells 20.4,4.8 grey "_" side=36 tall=32 "state 4"
+Y cells 31.5,12.4 grey below "?" side=44 tall=32 "the answer"
+link s1 s2
+link s2 s3
+link s3 s4
+link s4 s2
+t1 text 9.5,11.3 "a"
+t2 text 11.2,9 "a"
+t3 text 15,3.7 "a"
+t4 text 18.8,9 "a"
+t5 text 23,11.3 "b b b b"
+D dot s1 orange hidden ""
+c text 34.9,4.8 right ""
+a1 cells 4,18.6 blue "a" side=32 tall=28
+a2 cells 8,18.6 blue "a" side=32 tall=28
+a3 cells 12,18.6 blue "a" side=32 tall=28
+a4 cells 16,18.6 blue "a" side=32 tall=28
+b1 cells 20.6,18.6 purple "b" side=32 tall=28
+b2 cells 24.6,18.6 purple "b" side=32 tall=28
+b3 cells 28.6,18.6 purple "b" side=32 tall=28
+b4 cells 32.6,18.6 purple "b" side=32 tall=28
+l1 text 1.1,25.6 left "orange dot: the machine, a dim letter is read"
+l2 text 1.1,27.6 left "right: the answer after the last letter, not a state"
+l3 text 1.1,29.6 left ""
+l4 text 1.1,31.6 left ""
+
+> The rule: some a, then as many b. Say that a machine with 4 states checks it.
+quote hidden p happens to be 4
+quote You pick `w = a⁴b⁴ = "aaaabbbb"`
+show D
+expect 4 s1+s2+s3+s4 grey
+expect 4 a1+a2+a3+a4 blue
+expect 4 b1+b2+b3+b4 purple
+
+> It reads 4 a. With the start that is 5 stops, but there are only 4 states.
+quote forces the DFA to revisit some state within its first p symbols (pigeonhole principle)
+set c "stops: 1"
+then move D s2
+dim a1
+then set c "stops: 2"
+then move D s3
+dim a2
+then set c "stops: 3"
+then move D s4
+dim a3
+then set c "stops: 4"
+then move D s2
+dim a4
+then set c "stops: 5"
+paint s2[0] gold
+set l2 "gold: the machine was here twice"
+
+> So the walk has a loop: from state 2 back to state 2. Then 4 b lead to a yes.
+quote the loop between the two visits is `y`
+paint s3[0]+s4[0] gold
+set c ""
+set l2 "gold: the loop, it takes 3 a"
+then move D 19,12.4
+dim b1
+then move D 23,12.4
+dim b2
+then move D 27,12.4
+dim b3
+then move D 31.5,9.2
+dim b4
+then set Y[0] "yes"
+paint Y[0] green
+set l3 "a a a a b b b b: yes"
+
+> Cut the loop out, with its 3 a. The word is now 1 a and 4 b.
+quote "a"      "aaa"     abbbb                  1     4    no
+set Y[0] "?"
+paint Y[0] grey
+hide D
+show a1+a2+a3+a4+b1+b2+b3+b4
+then dim s3+s4
+move a2 8,22.2
+move a3 12,22.2
+move a4 16,22.2
+then hide a2+a3+a4
+then move a1 16,18.6
+move D s1
+expect 1 a1+a2+a3+a4 blue
+expect 4 b1+b2+b3+b4 purple
+
+> The way is the same without the loop: state 2, then the 4 b. Again a yes.
+quote keeps landing back on the same state, so the string is still accepted
+show D
+then move D s2
+dim a1
+then move D 19,12.4
+dim b1
+then move D 23,12.4
+dim b2
+then move D 27,12.4
+dim b3
+then move D 31.5,9.2
+dim b4
+then set Y[0] "yes"
+paint Y[0] green
+set l4 "a b b b b: also yes"
+
+> 1 a and 4 b must be a no. Each finite machine has such a loop, so none works.
+quote which has fewer a's than b's — not in the language
+show a1+b1+b2+b3+b4
+then move a1 20.6,15.4
+then paint b2[0]+b3[0]+b4[0] red
+paint Y[0] red
+set l4 "a b b b b: also yes, but 3 b (red) have no a"
+expect 3 b1+b2+b3+b4 red

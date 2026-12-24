@@ -1,0 +1,169 @@
+# Quicksort: why is a sorted list the worst case?
+writer cs_fundamentals-02
+page cs_fundamentals/sorting_and_searching/sorting_and_searching.md
+stage 36 32.6 10
+example 0 the count at the start
+tl text 8.9,2.3 "pivot: the last one"
+tr text 28.2,2.3 ""
+L1 cells 8.9,5.1 blue "1 2 3 4 5 6 7 8" side=16 tall=19
+L2 cells 7.9,7.6 blue hidden "1 2 3 4 5 6 7" side=16 tall=19
+x2 text 7.9,5.1 ""
+L3 cells 6.9,10.1 blue hidden "1 2 3 4 5 6" side=16 tall=19
+x3 text 6.9,7.6 ""
+L4 cells 5.9,12.6 blue hidden "1 2 3 4 5" side=16 tall=19
+x4 text 5.9,10.1 ""
+L5 cells 4.9,15.1 blue hidden "1 2 3 4" side=16 tall=19
+x5 text 4.9,12.6 ""
+L6 cells 3.9,17.6 blue hidden "1 2 3" side=16 tall=19
+x6 text 3.9,15.1 ""
+L7 cells 2.9,20.1 blue hidden "1 2" side=16 tall=19
+x7 text 2.9,17.6 ""
+G1 cells 28.2,5.1 blue hidden "1 2 3 4 5 6 7 8" side=16 tall=19
+G2 cells 23.2,7.6 blue hidden "1 2 3" side=16 tall=19
+G3 cells 32.2,7.6 blue hidden "5 6 7 8" side=16 tall=19
+G4 cells 21.2,10.1 blue hidden "1" side=16 tall=19
+G5 cells 25.2,10.1 blue hidden "3" side=16 tall=19
+G6 cells 29.2,10.1 blue hidden "5" side=16 tall=19
+G7 cells 34.2,10.1 blue hidden "7 8" side=16 tall=19
+y2 text 23.2,5.1 ""
+y3 text 32.2,5.1 ""
+y4 text 21.2,7.6 ""
+y5 text 25.2,7.6 ""
+y6 text 29.2,7.6 ""
+y7 text 34.2,7.6 ""
+s cells 0.9,5.1 orange hidden "_" side=3 tall=23
+z cells 28.2,7.6 orange hidden "_" side=3 tall=23
+ll text 8.9,23.0 ""
+lr text 28.2,23.0 ""
+g text 0.8,25.2 left "gold: the pivot, green: done"
+m0 text 0.8,27.6 left ""
+m1 bar 12.3,29.6 red hidden w=96 0 "last one" ""
+m2 bar 12.3,31.6 green hidden w=96 0 "middle" ""
+
+> A sorted list, and the last number is the pivot. 7 comparisons: all are smaller.
+quote 1    1 2 3 4 5 6 7 8                8         7        far right (8)
+then paint L1[7] gold
+then show s
+then move s 14.9,5.1
+count ll 0..7 "# comparisons"
+then hide s
+then paint L1[7] green
+move s 0.9,7.6
+expect 1 L1 green "8"
+
+> So nothing is cut in half: only 8 is done, and 7 numbers are left. 6 more.
+quote Nothing is ever halved. Each partition removes exactly one element
+quote 2    1 2 3 4 5 6 7                  7         6        far right (7)
+show L2 from x2
+then paint L2[6] gold
+then show s
+then move s 12.9,7.6
+count ll 7..13 "# comparisons"
+then hide s
+then paint L2[6] green
+move s 0.9,10.1
+math 7 + 6 = 13
+expect 1 L2 green "7"
+
+> The same again: 5, 4, 3, 2 and 1. It is a stair with 7 levels.
+quote total = 7+6+5+4+3+2+1 = 28 = n(n-1)/2       recursion depth = 7 = n-1
+show L3 from x3
+then paint L3[5] gold
+then show s
+then move s 10.9,10.1
+count ll 13..18 "# comparisons"
+then hide s
+then paint L3[5] green
+move s 0.9,12.6
+then show L4 from x4
+then paint L4[4] gold
+then show s
+then move s 8.9,12.6
+count ll 18..22 "# comparisons"
+then hide s
+then paint L4[4] green
+move s 0.9,15.1
+then show L5 from x5
+then paint L5[3] gold
+then show s
+then move s 6.9,15.1
+count ll 22..25 "# comparisons"
+then hide s
+then paint L5[3] green
+move s 0.9,17.6
+then show L6 from x6
+then paint L6[2] gold
+then show s
+then move s 4.9,17.6
+count ll 25..27 "# comparisons"
+then hide s
+then paint L6[2] green
+move s 0.9,20.1
+then show L7 from x7
+then paint L7[1] gold
+then show s
+then move s 2.9,20.1
+then hide s
+then paint L7[1] green
+move s 0.9,5.1
+paint L7[0] green
+set ll "28 comparisons, 7 levels"
+math 13 + 5 = 18
+math 18 + 4 = 22
+math 22 + 3 = 25
+math 25 + 2 = 27
+
+> Start again with the pivot from the middle: 7 comparisons too, but two parts.
+quote Pivot splits roughly in half, so depth is `log n`
+example 4 the pivot from the middle of the same 8 numbers
+set tr "pivot: from the middle"
+show G1
+move s 20.2,5.1
+then paint G1[3] gold
+then show s
+then move s 36.2,5.1
+count lr 0..7 "# comparisons"
+then hide s
+then paint G1[3] green
+then show G2 from y2
+show G3 from y3
+expect 7 G2+G3 blue
+
+> Both parts get smaller at the same time: 5 more, then 1. That is only 3 levels.
+quote Healthy recursion depth.
+example 1 2 3 5 6 13 the comparisons of the parts with 3, 4 and 2 numbers: 2 + 3 = 5, then 1
+move s 20.2,7.6
+paint G2[1]+G3[1] gold
+then show s+z
+then move s 26.2,7.6
+move z 36.2,7.6
+count lr 7..12 "# comparisons"
+then hide s+z
+then paint G2[1]+G3[1] green
+then show G4 from y4
+show G5 from y5
+show G6 from y6
+show G7 from y7
+move s 32.2,10.1
+then paint G4[0]+G5[0]+G6[0] green
+paint G7[0] gold
+then show s
+then move s 36.2,10.1
+then hide s
+paint G7[0]+G7[1] green
+then set lr "13 comparisons, 3 levels"
+math 2 + 3 = 5
+math 7 + 5 = 12
+math 12 + 1 = 13
+
+> A million numbers: 500,000 million comparisons, or 20 million with good pivots.
+quote well-chosen pivot   n log2 n     =        20,000,000 comparisons
+quote degenerate pivot    n(n-1)/2     =   499,999,500,000 comparisons   (~25,000x)
+math 499999.5 + 0.5 = 500000
+math 20000000 / 1000000 = 20
+set m0 "comparisons for 1,000,000 numbers:"
+show m1+m2
+then fill m1 1
+set m1 "499,999,500,000"
+fill m2 20000000/499999500000
+set m2 "20,000,000"

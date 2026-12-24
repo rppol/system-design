@@ -1,0 +1,142 @@
+# Edit distance: how many edits turn horse into ros?
+writer cs_fundamentals-11
+page cs_fundamentals/case_studies/dynamic_programming_patterns.md
+stage 36 31.6 10
+example 0..5 the numbers of the table, worked out with the page's code for horse and ros
+D cells 15,14.3 blue "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=40 tall=26
+C cells 17.2,3.6 grey "r o s" side=40 tall=22
+R cells 3.8,15.8 grey "h|o|r|s|e" side=26 tall=26
+td text 29.4,9.2 left hidden "delete:"
+ti text 29.4,13.2 left hidden "insert:"
+tc text 29.4,17.2 left hidden "change:"
+ud text 29.4,10.8 left hidden "above"
+ui text 29.4,14.8 left hidden "left"
+uc text 29.4,18.8 left hidden "corner"
+tn text 24.8,6.8 left hidden "neighbor + 1"
+u cells 26.8,10 grey hidden "1" side=40 tall=24
+l cells 26.8,14 grey hidden "1" side=40 tall=24
+g cells 26.8,18 grey hidden "0" side=40 tall=24
+W dot 23.0,22.35 gold hidden
+Hh cells 3.8,26.4 grey hidden "h" side=36 tall=26
+Ho cells 7.8,26.4 grey hidden "o" side=36 tall=26
+Hr cells 11.8,26.4 grey hidden "r" side=36 tall=26
+Hs cells 15.8,26.4 grey hidden "s" side=36 tall=26
+He cells 19.8,26.4 grey hidden "e" side=36 tall=26
+n text 24.8,26.4 left ""
+r text 1.5,30.2 left ""
+
+> How many edits make ros out of horse? To or from an empty word: one per letter.
+quote converting word1[0..i-1] to empty string costs i
+quote converting empty string to word2[0..j-1] costs j
+quote edit_distance("horse", "ros") = 3
+then set D[0,0] "0"
+then set D[0,1] "1"
+set D[1,0] "1"
+then set D[0,2] "2"
+set D[2,0] "2"
+then set D[0,3] "3"
+set D[3,0] "3"
+then set D[4,0] "4"
+then set D[5,0] "5"
+expect 1 D "5"
+
+> h is not r. Ask three neighbors and add 1: a change costs 0 + 1, the smallest.
+quote mismatch: 1 + min of delete (up), insert (left), substitute (diagonal)
+then paint R[0] gold
+paint C[0] gold
+show td+ti+tc+tn+ud+ui+uc
+
+move u 12.8,6.8
+move l 8.4,9.8
+move g 8.4,6.8
+then show u
+then move u 26.8,10
+then set u[0] "1+1"
+then show l
+then move l 26.8,14
+then set l[0] "1+1"
+then show g
+then move g 26.8,18
+then set g[0] "0+1"
+then paint g[0] green
+set r "gold: the two letters, green: the smallest"
+then set D[1,1] "1"
+expect 1 g green "0+1"
+
+> o meets o. The same letter needs no edit: copy the number at the corner, 1.
+quote Edit Distance match: take the diagonal (no cost)
+hide u+l+g+td+ti+tc+tn+ud+ui+uc
+set r ""
+paint R[0]+C[0] grey
+move g 12.8,9.8
+paint g[0] grey
+set g[0] "1"
+then set D[1,2] "2"
+then set D[1,3] "3"
+then set D[2,1] "2"
+then paint R[1] gold
+paint C[1] gold
+then show g
+then move g 17.2,12.8
+then set D[2,2] "1"
+then hide g
+set r "gold: the two letters"
+expect 1 R gold "o"
+
+> The two rules fill all other cells. The last one says it: 3 edits.
+quote return prev[n]
+quote edit_distance("horse", "ros") = 3
+set r ""
+paint R[1]+C[1] grey
+then set D[2,3] "2"
+then set D[3,1] "2"
+then set D[3,2] "2"
+then set D[3,3] "2"
+then set D[4,1] "3"
+then set D[4,2] "3"
+then set D[4,3] "2"
+then set D[5,1] "4"
+then set D[5,2] "4"
+then set D[5,3] "3"
+then paint D[5,3] green
+expect 1 D green "3"
+
+> Which edits? Walk back. e is not s, and the 2 above is the smallest: delete e.
+quote `1 + min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1])` for Edit Distance
+show Hh+Ho+Hr+Hs+He
+show W
+set n "edits: 0"
+then move W 23.0,19.35
+then paint D[4,3] green
+paint He[0] red
+then hide He
+set n "edits: 1"
+set r "green: the way back, and letters that are right"
+expect 2 D green
+
+> s is s: keep it. r is not o, and the 1 above is the smallest: delete r.
+quote Edit Distance match: take the diagonal (no cost)
+then move W 18.6,16.35
+then paint D[3,2] green
+paint Hs[0] green
+then move W 18.6,13.35
+then paint D[2,2] green
+paint Hr[0] red
+then hide Hr
+then move Hs 11.8,26.4
+set n "edits: 2"
+expect 4 D green
+
+> o is o: keep it. h is not r, and the corner is the smallest: change h to r.
+quote substitute (diagonal)
+then move W 14.2,10.35
+then paint D[1,1] green
+paint Ho[0] green
+then move W 9.8,7.35
+then paint D[0,0] green
+set Hh[0] "r"
+paint Hh[0] green
+set n "edits: 3"
+then set r "delete e, delete r, change h to r: ros is there"
+expect 6 D green
+expect 3 Hh+Ho+Hs green

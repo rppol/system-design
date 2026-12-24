@@ -1,0 +1,155 @@
+# Kruskal: how do five cities get the cheapest roads?
+writer cs_fundamentals-02
+page cs_fundamentals/graphs_tries_and_advanced_structures/graphs_tries_and_advanced_structures.md
+stage 36 36.4 10
+quote roads = [(0,1,4), (0,2,2), (1,2,1), (1,3,5), (2,4,8), (3,4,3)]
+quote Edges chosen, in sorted-by-weight order:
+n0 cells 3.9,11.7 blue "0" side=34 tall=26
+n1 cells 14.5,3.9 purple "1" side=34 tall=26
+n2 cells 14.5,19.5 orange "2" side=34 tall=26
+n3 cells 30.5,3.9 gold "3" side=34 tall=26
+n4 cells 30.5,19.5 teal "4" side=34 tall=26
+link n2 n1 "1" plain
+link n0 n2 "2" plain
+link n3 n4 "3" plain
+link n0 n1 "4" plain
+link n1 n3 "5" plain
+link n2 n4 "8" plain
+m1 text 14.5,11.7 ""
+q1 cells 13.5,29.1 grey hidden "1" side=34 tall=22
+m2 text 9.2,15.6 ""
+q2 cells 17.5,29.1 grey hidden "2" side=34 tall=22
+m3 text 30.5,11.7 ""
+q3 cells 21.5,29.1 grey hidden "3" side=34 tall=22
+m4 text 9.2,7.8 ""
+q4 cells 25.5,29.1 grey hidden "4" side=34 tall=22
+m5 text 22.5,3.9 ""
+q5 cells 29.5,29.1 grey hidden "5" side=34 tall=22
+m8 text 22.5,19.5 ""
+q8 cells 33.5,29.1 grey hidden "8" side=34 tall=22
+ql text 0.8,29.1 left "roads by price"
+ck text 0.8,24.7 left "same colour?"
+A cells 13.5,24.7 grey hidden "_" side=34 tall=26
+B cells 17.5,24.7 grey hidden "_" side=34 tall=26
+v text 20.9,24.7 left ""
+s text 0.8,32.5 left "one colour: one group of joined cities"
+t text 0.8,34.5 left "roads taken: 0, total price: 0"
+example 0 nothing is taken at the start
+
+> 5 cities, and each is a group of its own. Sort the 6 roads by price.
+quote Sort all edges by weight
+math 3 + 3 = 6
+math 4 + 1 = 5
+then show q1 from m1
+show q2 from m2
+show q3 from m3
+show q4 from m4
+show q5 from m5
+show q8 from m8
+expect 6 q1+q2+q3+q4+q5+q8 grey
+
+> The cheapest road is 1-2 for 1. Its ends have two colours: take it, join them.
+quote (1,2,1) take   (0,2,2) take   (3,4,3) take
+paint q1[0] orange
+set A[0] "1"
+set B[0] "2"
+paint A[0] purple
+paint B[0] orange
+then show A from n1
+show B from n2
+then set v "no: take it"
+paint q1[0] green
+unlink n2 n1
+link n2 n1 "1" green plain
+then paint n2[0] purple
+set t "roads taken: 1, total price: 1"
+expect 2 n1+n2 purple
+
+> 0-2 for 2, then 3-4 for 3. Each time the colours differ: take both.
+quote (1,2,1) take   (0,2,2) take   (3,4,3) take
+hide A+B
+set v ""
+then paint q2[0] orange
+set A[0] "0"
+set B[0] "2"
+paint A[0] blue
+paint B[0] purple
+then show A from n0
+show B from n2
+then set v "no: take it"
+paint q2[0] green
+unlink n0 n2
+link n0 n2 "2" green plain
+then paint n0[0] purple
+set t "roads taken: 2, total price: 3"
+then
+then hide A+B
+set v ""
+then paint q3[0] orange
+set A[0] "3"
+set B[0] "4"
+paint A[0] gold
+paint B[0] teal
+then show A from n3
+show B from n4
+then set v "no: take it"
+paint q3[0] green
+unlink n3 n4
+link n3 n4 "3" green plain
+then paint n4[0] gold
+set t "roads taken: 3, total price: 6"
+math 1 + 2 = 3
+math 3 + 3 = 6
+expect 3 n0+n1+n2 purple
+expect 2 n3+n4 gold
+
+> 0-1 for 4: both ends have one colour. It would only close a circle: skip it.
+quote (0,1,4) SKIP — 0 and 1 are already connected through 2 (would cycle)
+hide A+B
+set v ""
+then paint q4[0] orange
+set A[0] "0"
+set B[0] "1"
+paint A[0] purple
+paint B[0] purple
+then show A from n0
+show B from n1
+then set v "yes: skip it"
+paint q4[0] red
+unlink n0 n1
+link n0 n1 "4" red plain
+
+> 1-3 for 5: two colours again, take it. 4 roads join 5 cities: stop.
+quote (1,3,5) take   -> 4 edges = n-1, stop; total = 1+2+3+5 = 11
+hide A+B
+set v ""
+then unlink n0 n1
+paint q5[0] orange
+set A[0] "1"
+set B[0] "3"
+paint A[0] purple
+paint B[0] gold
+then show A from n1
+show B from n3
+then set v "no: take it"
+paint q5[0] green
+unlink n1 n3
+link n1 n3 "5" green plain
+then paint n3[0]+n4[0] purple
+set t "roads taken: 4, total price: 11"
+math 6 + 5 = 11
+expect 5 n0+n1+n2+n3+n4 purple
+
+> Every city can reach every other one, for 11. The road for 8 was not looked at.
+quote MST complete — no need to check remaining edges
+quote 11 is provably optimal
+hide A+B
+set v ""
+set ck ""
+unlink n2 n4
+dim q8
+then send n0 n2 orange
+then send n2 n1 orange
+then send n1 n3 orange
+then send n3 n4 orange
+expect 4 q1+q2+q3+q5 green

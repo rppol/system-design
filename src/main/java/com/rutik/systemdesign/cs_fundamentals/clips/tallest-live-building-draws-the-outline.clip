@@ -1,0 +1,163 @@
+# Five buildings: where does their outline against the sky change?
+writer cs_fundamentals-14
+page cs_fundamentals/dsa_patterns/sweep_line.md
+stage 36 30.2 10
+example 5 the number of buildings in the call, and the start of the third one
+example 7 the number of points in the output
+P plot 18.5,9.1 w=300 h=128 x=0..26 y=0..16 "place" "height"
+S cells 3.5,9.1 grey "_" side=4 tall=136
+B1 curve P blue "2,0 2,10 9,10 9,0"
+B2 curve P purple "3,0 3,15 7,15 7,0"
+B3 curve P teal "5,0 5,12 12,12 12,0"
+B4 curve P orange "15,0 15,10 20,10 20,0"
+B5 curve P green "19,0 19,8 24,8 24,0"
+V1 curve P gold hidden "2,0 2,10"
+O1 curve P gold hidden "2,10 3,10"
+V2 curve P gold hidden "3,10 3,15"
+O2 curve P gold hidden "3,15 5,15"
+O3 curve P gold hidden "5,15 7,15"
+V3 curve P gold hidden "7,15 7,12"
+O4 curve P gold hidden "7,12 9,12"
+O5 curve P gold hidden "9,12 12,12"
+V4 curve P gold hidden "12,12 12,0"
+O6 curve P gold hidden "12,0 15,0"
+V5 curve P gold hidden "15,0 15,10"
+O7 curve P gold hidden "15,10 19,10"
+O8 curve P gold hidden "19,10 20,10"
+V6 curve P gold hidden "20,10 20,8"
+O9 curve P gold hidden "20,8 24,8"
+V7 curve P gold hidden "24,8 24,0"
+a1 text 2.9,3.5 right "15"
+a2 text 2.9,5.9 right "12"
+a3 text 2.9,7.5 right "10"
+a4 text 2.9,9.1 right "8"
+d1 dot P:2,10 gold hidden
+d2 dot P:3,15 gold hidden
+d3 dot P:7,12 gold hidden
+d4 dot P:12,0 gold hidden
+d5 dot P:15,10 gold hidden
+d6 dot P:20,8 gold hidden
+d7 dot P:24,0 gold hidden
+q text 1.2,17.6 left "the line is at 0"
+ti text 1.2,20 left hidden "the list, tallest first"
+h1 value 5.4,23 blue hidden "10, to 9"
+h2 value 5.4,23 purple hidden "15, to 7"
+h3 value 14,23 teal hidden "12, to 12"
+h4 value 5.4,23 orange hidden "10, to 20"
+h5 value 14,23 green hidden "8, to 24"
+t text 35.4,20 right ""
+l1 text 1.2,26.6 left ""
+l2 text 1.2,28.8 left ""
+
+> Five buildings stand in front of each other. Draw only their outline.
+quote skyline([(2,9,10), (3,7,15), (5,12,12), (15,20,10), (19,24,8)])
+
+> A line walks to the right and keeps a list. At 2 a building of height 10 starts.
+quote Buildings are pushed as `(-height, right_edge)`
+quote [[2, 10], [3, 15], [7, 12], [12, 0], [15, 10], [20, 8], [24, 0]]
+move S P:2,8
+then set q "the line is at 2"
+show ti
+show h1
+then trace V1
+then show d1
+set t "tallest: 10"
+set l1 "gold: the outline, with a point where it changes"
+set l2 "10, to 9: height 10, ends at 9"
+expect 1 d1 gold
+
+> At 3 a taller one starts: 15. The tallest changes, so draw a point.
+quote Emit a key point only when the top changed.
+move S P:3,8
+trace O1
+then set q "the line is at 3"
+move h1 14,23
+then show h2
+then set t "tallest: 15"
+trace V2
+then show d2
+expect 2 d1+d2 gold
+
+> At 5 one with 12 starts. The tallest is still 15, so no point.
+quote Emit a key point only when the top changed.
+move h1 22.8,23
+move S P:5,8
+trace O2
+then set q "the line is at 5"
+show h3
+expect 2 d1+d2 gold
+
+> At 7 the tallest ends and leaves the list. Now the 12 is first: a point.
+quote before reading the top, evict everything whose right edge is already behind the line
+move S P:7,8
+trace O3
+then set q "the line is at 7"
+then hide h2
+then move h3 5.4,23
+move h1 14,23
+then set t "tallest: 12"
+trace V3
+then show d3
+expect 3 d1+d2+d3 gold
+
+> At 9 the 10 ends. It is not the first in the list, so it can wait there.
+quote lazy deletion — cheaper than finding and removing an arbitrary heap element
+move S P:9,8
+trace O4
+then set q "the line is at 9"
+dim h1
+set l2 "faint: ended, still in the list"
+expect 3 d1+d2+d3 gold
+
+> At 12 the 12 ends. Then the old 10 is first, so it goes too. Ground: a point.
+quote first evict from the top everything whose right edge is already behind the sweep line
+move S P:12,8
+trace O5
+then set q "the line is at 12"
+then hide h3
+then move h1 5.4,23
+then hide h1
+then set t "tallest: 0"
+set l2 ""
+trace V4
+then show d4
+expect 4 d1+d2+d3+d4 gold
+
+> At 15 a 10 starts: a point. At 19 an 8 starts below it: no point.
+quote Then push if the event is a start, and read the current top.
+move S P:15,8
+trace O6
+then set q "the line is at 15"
+show h4
+then set t "tallest: 10"
+trace V5
+then show d5
+then
+then move S P:19,8
+trace O7
+then set q "the line is at 19"
+show h5
+expect 5 d1+d2+d3+d4+d5 gold
+
+> At 20 the 10 ends: 8. At 24 the 8 ends: ground. 7 points are the outline.
+quote [[2, 10], [3, 15], [7, 12], [12, 0], [15, 10], [20, 8], [24, 0]]
+move S P:20,8
+trace O8
+then set q "the line is at 20"
+then hide h4
+then move h5 5.4,23
+then set t "tallest: 8"
+trace V6
+then show d6
+then
+then move S P:24,8
+trace O9
+then set q "the line is at 24"
+then hide h5
+then set t "tallest: 0"
+trace V7
+then show d7
+then move S P:26,8
+then set q "the line is past all"
+set l2 "a point only when the tallest one changes: 7 points"
+expect 7 d1+d2+d3+d4+d5+d6+d7 gold

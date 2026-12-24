@@ -1,0 +1,155 @@
+# Merge sort: how do two sorted lists become one in a single walk?
+writer cs_fundamentals-02
+page cs_fundamentals/sorting_and_searching/sorting_and_searching.md
+stage 36 35.6 10
+example 0 1 2 3 4 5 6 the numbers of the list and the counts of the moves
+r1a cells 7.3,9.7 grey hidden "_ _" side=36 tall=28
+r1b cells 24.1,9.7 grey hidden "_ _" side=36 tall=28
+r2a cells 11.3,15.1 grey hidden "_ _ _" side=36 tall=28
+r2b cells 25.7,15.1 grey hidden "_ _ _" side=36 tall=28
+r3 cells 18.5,20.5 grey hidden "_ _ _ _ _ _" side=36 tall=28
+n5 cells 8.5,4.3 blue "5" side=36 tall=28
+n2 cells 12.5,4.3 blue "2" side=36 tall=28
+n4 cells 16.5,4.3 blue "4" side=36 tall=28
+n6 cells 20.5,4.3 purple "6" side=36 tall=28
+n1 cells 24.5,4.3 purple "1" side=36 tall=28
+n3 cells 28.5,4.3 purple "3" side=36 tall=28
+c text 0.8,24.1 left ""
+l1 text 0.8,26.5 left "orange: the two numbers that are compared"
+l2 text 0.8,28.5 left ""
+g0 cells 18.5,4.3 grey hidden "5 2 4 6 1 3" side=36 tall=28 "start"
+g1 cells 18.5,9.7 grey hidden "2 5 4 1 6 3" side=36 tall=28 "after round 1"
+g2 cells 18.5,15.1 grey hidden "2 4 5 1 3 6" side=36 tall=28 "after round 2"
+g3 text 18.5,17.9 ""
+m0 text 0.8,30.9 left ""
+m1 bar 12.3,32.9 green hidden w=100 0 "merge" ""
+m2 bar 12.3,34.9 red hidden w=100 0 "n x n" ""
+
+> Cut the list in half, again and again, until each part is one number.
+quote divide halves the list down to single numbers
+then move n5 6.1,4.3
+move n2 10.1,4.3
+move n4 14.1,4.3
+move n6 22.9,4.3
+move n1 26.9,4.3
+move n3 30.9,4.3
+then move n5 4.9,4.3
+move n2 8.9,4.3
+move n4 14.9,4.3
+move n6 22.1,4.3
+move n1 26.1,4.3
+move n3 32.1,4.3
+then move n5 4.5,4.3
+move n2 10.1,4.3
+move n4 15.7,4.3
+move n6 21.3,4.3
+move n1 26.9,4.3
+move n3 32.5,4.3
+expect 6 n1+n2+n3+n4+n5+n6
+
+> One number is in order. Merge 5 and 2, then 6 and 1: the smaller goes first.
+quote How many times you can halve `n` before hitting 1. The number of merge rounds
+show r1a+r1b
+then paint n5[0]+n2[0] orange
+set c "5 or 2: take 2"
+then
+then move n2 r1a[0]
+then paint n2[0] blue
+then set c "only 5 is left"
+move n5 r1a[1]
+then paint n5[0] blue
+then paint n6[0]+n1[0] orange
+set c "6 or 1: take 1"
+then
+then move n1 r1b[0]
+then paint n1[0] purple
+then set c "only 6 is left"
+move n6 r1b[1]
+then paint n6[0] purple
+set c ""
+
+> The part 2 5 takes in 4, and 1 6 takes in 3. Compare only the first numbers.
+quote Every one of the `n` elements is copied exactly once
+show r2a+r2b
+hide r1a+r1b
+then paint n2[0]+n4[0] orange
+set c "2 or 4: take 2"
+then
+then move n2 r2a[0]
+then paint n2[0] blue
+then paint n5[0]+n4[0] orange
+set c "5 or 4: take 4"
+then
+then move n4 r2a[1]
+then paint n4[0] blue
+then set c "only 5 is left"
+move n5 r2a[2]
+then paint n5[0] blue
+then paint n1[0]+n3[0] orange
+set c "1 or 3: take 1"
+then
+then move n1 r2b[0]
+then paint n1[0] purple
+then paint n6[0]+n3[0] orange
+set c "6 or 3: take 3"
+then
+then move n3 r2b[1]
+then paint n3[0] purple
+then set c "only 6 is left"
+move n6 r2b[2]
+then paint n6[0] purple
+set c ""
+
+> Last merge. Both parts are in order, so the smallest is one of the two heads.
+quote if left[i] <= right[j]:   # <= preserves stability
+show r3
+hide r2a+r2b
+then paint n2[0]+n1[0] orange
+set c "2 or 1: take 1"
+then
+then move n1 r3[0]
+then paint n1[0] purple
+then paint n2[0]+n3[0] orange
+set c "2 or 3: take 2"
+then
+then move n2 r3[1]
+then paint n2[0] blue
+
+> The heads are now 4 and 3: take 3. Then 4, then 5, and 6 just follows.
+quote result.append(right[j]); j += 1
+then paint n4[0]+n3[0] orange
+set c "4 or 3: take 3"
+then
+then move n3 r3[2]
+then paint n3[0] purple
+then paint n4[0]+n6[0] orange
+set c "4 or 6: take 4"
+then
+then move n4 r3[3]
+then paint n4[0] blue
+then paint n5[0]+n6[0] orange
+set c "5 or 6: take 5"
+then
+then move n5 r3[4]
+then paint n5[0] blue
+then set c "only 6 is left"
+move n6 r3[5]
+then paint n6[0] purple
+set c ""
+set l1 "last round: 6 numbers, each moved once"
+expect 6 n1+n2+n3+n4+n5+n6
+
+> A round moves each number at most once. A million numbers need 20 rounds.
+quote Rounds (`log n`) times work per round (`n`)
+quote 1,000,000          20  1,000,000     20,000,000    1,000,000,000,000
+show g0
+then show g1
+then show g2
+then set g3 "after round 3"
+set l2 "3 rounds for 6 numbers, 20 rounds for 1,000,000"
+then set m0 "work for 1,000,000 numbers:"
+show m1+m2
+then fill m1 20/1000000
+set m1 "20,000,000 moves"
+fill m2 1
+set m2 "1,000,000,000,000"

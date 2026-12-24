@@ -1,0 +1,89 @@
+# The reader has the address of an object. Why is there nothing in it?
+writer cs_fundamentals-06
+page cs_fundamentals/memory_models_and_concurrency_theory/memory_models_and_concurrency_theory.md
+stage 36 29.8 10
+W cpu 4.5,4.3 grey h=34 beside
+wt text 6.9,4.3 left "writer"
+R cpu 32.5,4.3 grey h=34 beside
+rt text 30.1,4.3 right "reader"
+O cells 7.5,20.5 grey "empty" side=112 tall=42 below "object"
+Q cells 29,20.5 grey "_" side=112 tall=42 below "address for all"
+v value 4.2,10 blue hidden "42"
+a value 10.6,10 orange hidden "address"
+G cells 12.6,13.6 gold hidden "_" side=76 tall=7
+gt text 17.2,13.6 left hidden "release"
+e value 26.4,10 red hidden "empty"
+n value 26.4,10 green hidden "42"
+t1 text 18.5,26.6 "blue: the value of the field, orange: the address"
+t2 text 18.5,28.6 ""
+
+> The writer has two jobs: put 42 into the object, then give its address to all.
+quote the singleton reference is made visible to other threads before the object's fields are fully written
+quote obj.value = 42
+show v from W
+then show a
+expect 1 v blue
+expect 1 a orange
+
+> No rule keeps the two in order, so the machine may let the address go first.
+quote the publish (`instance = obj`) is reordered ahead of the constructor's field write
+move a Q[0]
+then link Q O "" orange
+expect 1 O grey "empty"
+
+> The reader asks for the address and gets one. So it thinks the object is ready.
+quote a reader observes an `AttributeError` on a field that was never written, because it followed a published reference into a half-built object
+send R Q "address?"
+then send Q R "yes"
+
+> It follows the address into the object, but the field is still empty.
+quote The reader crashed trying to read a field that was never written
+send Q O
+then show e from O
+then paint R red
+expect 1 e red
+
+> Now the 42 lands. For this reader it comes too late.
+quote obj.value = 42                  # the "reordered" write, finally
+move v O[0]
+then set O[0] "42"
+paint O[0] blue
+hide v
+set t1 "plain writes: the reader can find an empty field"
+expect 1 O blue "42"
+
+> Start again with "release": the address must wait for all writes before it.
+quote a *release* store prevents earlier operations from being reordered after it
+unlink Q O
+hide a+e
+paint R grey
+paint O[0] grey
+set O[0] "empty"
+move v 4.2,10
+then move a 10.6,10
+then show G+gt
+then show v+a
+then move a 11.6,11.2
+then
+then move v O[0]
+then set O[0] "42"
+paint O[0] blue
+hide v
+expect 1 a orange
+expect 1 O blue "42"
+
+> The 42 is in its place, so the address may go out now.
+quote Everything the producer wrote *before* the release
+hide G+gt
+then move a Q[0]
+then link Q O "" orange
+
+> The reader takes the address with "acquire", then looks at the field: 42.
+quote an *acquire* load prevents later operations (in program order) from being reordered before it
+send R Q "acquire"
+then send Q R "yes"
+then send Q O
+then show n from O
+then paint R green
+set t2 "release and acquire: it finds the 42"
+expect 1 n green

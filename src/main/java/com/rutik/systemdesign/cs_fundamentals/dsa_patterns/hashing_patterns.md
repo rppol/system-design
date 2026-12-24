@@ -106,6 +106,8 @@ Sub-pattern 4: Set-based existence (Longest Consecutive Sequence)
   once in an inner "count forward" loop) -> O(n) overall.
 ```
 
+<!-- clip only-a-run-start-counts -->
+
 ---
 
 ## 3. The Template
@@ -360,17 +362,17 @@ def longest_consecutive_fixed(nums: list[int]) -> int:
     return best
 ```
 
-**Trigger**: `nums = list(range(10000))` (one long run of 10,000 consecutive numbers). The broken version performs roughly `10000 + 9999 + ... + 1 ≈ 5*10^7` set lookups — likely to TLE under a tight time limit, and certainly does unnecessary O(n^2) work. The fixed version performs the inner `while` loop only once (starting from `0`, since `-1 not in num_set`), doing exactly `10000` total lookups across the whole run — O(n).
+**Trigger**: `nums = list(range(10000))` (one long run of 10,000 consecutive numbers). The broken version performs roughly `10000 + 9999 + ... + 1 ≈ 5*10^7` set lookups — likely to TLE under a tight time limit, and certainly does unnecessary O(n^2) work. The fixed version runs the inner `while` loop for one number only (`0`, since `-1 not in num_set`), which takes 10,000 lookups. The test `num - 1` adds one lookup for each number, so the whole run takes about 20,000 set lookups: O(n).
 
 ```mermaid
 xychart-beta
     title "Set lookups for n = 10,000 consecutive numbers"
     x-axis ["Broken (no start check)", "Fixed (start check)"]
     y-axis "Total set lookups" 0 --> 55000000
-    bar [50000000, 10000]
+    bar [50000000, 20000]
 ```
 
-*Omitting one `if` check turns 10,000 lookups into roughly 5*10^7 — a ~5,000x blowup, entirely from re-scanning every number in the run instead of only its start.*
+*Omitting one `if` check turns 20,000 lookups into roughly 5*10^7, about 2,500 times as many, because every number in the run is walked again and not only its start.*
 
 ---
 
@@ -452,8 +454,8 @@ Given four arrays `A, B, C, D`, you want to count tuples `(a,b,c,d)` where `a+b+
 Maintain a dynamic array (`list`) for O(1) random access (`getRandom` picks `random.choice` by index) and a hashmap `value -> index_in_array`. Insert: append to the array, record its index in the hashmap, O(1). Delete: look up the index of the value to delete, swap it with the *last* element in the array (update the swapped element's index in the hashmap), pop the last element, remove from hashmap — all O(1). The hashmap is what makes "find the index of an arbitrary value" O(1) instead of O(n), enabling the swap-and-pop deletion.
 
 **Q: Why might an interviewer ask you to solve Two Sum without extra space (O(1))? Is that possible?**
-**Short:** Not in general — an unsorted array with indices preserved needs O(n) state, though sorting first (if indices aren't needed) allows O(1) extra space.
-If the array is **unsorted** and indices must be preserved, O(1) space is *not* achievable in general — you fundamentally need to remember "what have I seen" which requires O(n) state in the worst case (this is provable via an information-theoretic argument: distinguishing all possible "first occurrence" positions requires that much state). If the interviewer allows **sorting** (and doesn't need original indices), you can do it in O(1) extra space with two pointers after an O(n log n) in-place sort. Always clarify whether index preservation is required.
+**Short:** Yes, at a price in time: two nested loops keep the indices in O(n^2), and an in-place sort with two pointers takes O(n log n) but loses the indices.
+Two nested loops compare every pair, keep the original indices, and need only two counters: O(1) space, O(n^2) time. If the interviewer allows **sorting** and doesn't need the original indices, an in-place sort such as heapsort, followed by two pointers, takes O(n log n) time and O(1) extra space. The hashmap buys O(n) time with O(n) space. So the question is about this trade: ask whether the indices must survive, then name the time you pay.
 
 **Q: What's a hash collision, and how do hash tables handle it?**
 **Short:** A collision is two keys hashing to the same slot; chaining links them in a bucket while open addressing probes for the next empty slot, both O(1) amortized normally.
@@ -464,5 +466,5 @@ A collision is when two different keys hash to the same bucket/slot. Two main re
 A rolling hash is computed such that `hash(window[1:] + new_char) ` can be derived from `hash(window)` in O(1), typically via polynomial hashing: `hash = (hash - old_char * base^(k-1)) * base + new_char (mod M)`. This removes the contribution of the character leaving the window and adds the new character, all in O(1), instead of recomputing the hash of all `k` characters from scratch (O(k) per shift, O(n*k) total). This makes substring search/matching O(n + m) *on average* instead of O(n*m) — the worst case is still O(n*m), because a hash match must be confirmed by a character-by-character comparison and an adversarial input can force a false match at every position.
 
 **Q: If two objects are equal (`==`), must their hash values be equal? What happens if you violate this?**
-**Short:** Yes — equal objects must hash equal, and violating that (overriding `__eq__` without `__hash__`) can make membership checks silently return False.
-Yes — this is the **hash-equality contract**: if `a == b`, then `hash(a) == hash(b)` must hold (the converse is not required — different objects can have the same hash, a collision). Violating this (e.g., overriding `__eq__` without overriding `__hash__` in Python, or `equals()` without `hashCode()` in Java) causes silent bugs: two "equal" objects could be placed in different buckets of a `dict`/`HashMap`, so `obj in some_set` could return `False` even when an "equal" object is present — a notoriously hard-to-debug class of issue.
+**Short:** Yes. Equal objects must hash equal; if they do not (in Java, `equals()` without `hashCode()`), a membership check can return false for an object that is there.
+Yes — this is the **hash-equality contract**: if `a == b`, then `hash(a) == hash(b)` must hold (the converse is not required — different objects can have the same hash, a collision). Violating this (`equals()` without `hashCode()` in Java, or a Python `__hash__` that uses other fields than `__eq__`) causes silent bugs: two "equal" objects can land in different buckets, so a membership check can return false even when an equal object is present. Python guards the most common case: a class that defines `__eq__` and no `__hash__` gets `__hash__ = None`, so putting its objects into a set raises `TypeError`.

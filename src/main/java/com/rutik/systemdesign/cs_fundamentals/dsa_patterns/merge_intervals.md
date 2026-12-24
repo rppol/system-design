@@ -116,7 +116,7 @@ flowchart LR
     r1 --> d2{"s=1: start 5<br/>before end 10?"}
     d2 -->|"yes"| r2["new room<br/>rooms = 2"]
     r2 --> d3{"s=2: start 15<br/>before end 10?"}
-    d3 -->|"no"| r3["room freed<br/>rooms back to 1<br/>peak stays 2"]
+    d3 -->|"no"| r3["room freed: rooms = 1<br/>then 15 is before end 20:<br/>new room, rooms = 2"]
     r3 --> result(["max concurrent<br/>rooms = 2"])
 
     class raw,in,result io
@@ -125,7 +125,7 @@ flowchart LR
     class r3 base
 ```
 
-*Each start-before-end comparison either opens a new room (green) or frees one back to the pool (gold); the running `rooms` count peaks at 2, matching `intervals = [[0,30],[5,10],[15,20]]`.*
+*Each start-before-end comparison either opens a new room (green) or frees one back to the pool (gold, where the next comparison opens a room again); the running `rooms` count peaks at 2, matching `intervals = [[0,30],[5,10],[15,20]]`.*
 
 ---
 
@@ -309,6 +309,8 @@ That framing matters because it tells you exactly where to push. Shaving constan
   zero backtracking
 ```
 
+<!-- clip block-grows-until-a-gap -->
+
 **Why the sort dominates, quantified.** At LC 56's limit of `n = 10,000`: the sort costs about `n * log2(n) = 10,000 * 13.29 = 132,877` operations, while the merge scan costs `10,000`. The sort is roughly **13 times** the scan, so total work is about `142,877` and is ~93% sort. Against the brute-force "compare every pair" approach at `n^2 / 2 = 50,000,000`, the sort-then-scan approach is about **350 times cheaper**. And for Insert Interval, where the input arrives pre-sorted and the sort disappears, the cost drops from `142,877` to `10,000` — about **14 times faster** for free, purely from reading the constraints.
 
 ---
@@ -397,7 +399,7 @@ def merge_intervals_fixed(intervals: list[list[int]]) -> list[list[int]]:
 
 - **[Greedy](greedy.md)** — "maximize the number of non-overlapping intervals you can select" sorts by **end** time and greedily picks the earliest-ending compatible interval — a different sort key and a different goal (selection vs. merging) than this pattern, but operates on the same data shape.
 - **[Two Pointers](two_pointers.md)** — "Interval List Intersections" is structurally a two-pointer merge over two separate sorted interval lists.
-- **[Prefix Sum](prefix_sum.md)** — "Car Pooling" and similar "range update, point query" problems convert intervals into a delta array (`+1` at start, `-1` at `end+1`), then use prefix sums to get the value at each point — a different but related technique for counting overlaps at *every* point rather than just the *maximum* concurrency.
+- **[Prefix Sum](prefix_sum.md)** — "Car Pooling" and similar "range update, point query" problems convert intervals into a delta array (`+1` at start, `-1` at the first point past the range: `end` for Car Pooling's half-open trips), then use prefix sums to get the value at each point — a different but related technique for counting overlaps at *every* point rather than just the *maximum* concurrency.
 - **[Sweep Line](sweep_line.md)** - when the answer is a count of active intervals (peak concurrency, active at time t) and start/end no longer need to stay paired, split each interval into +1/-1 events and sweep them in sorted order.
 - **[Top-K Elements](top_k_elements.md)** — "Minimum Meeting Rooms" can alternatively be solved with a min-heap of end times: iterate sorted-by-start intervals, and if the earliest-ending room (heap top) is free (`heap[0] <= current.start`), reuse it (pop); otherwise allocate a new room (push). This is a heap-based variant of the same overlap-counting idea.
 

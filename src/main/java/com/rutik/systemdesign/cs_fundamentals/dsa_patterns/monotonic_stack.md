@@ -2,7 +2,7 @@
 
 ## Pattern Snapshot
 
-Maintain a stack whose elements are kept in strictly increasing or decreasing order by popping elements that violate the order *before* pushing a new one. Each pop represents "this element finally found its next greater/smaller element." The deque variant extends this to sliding-window min/max. **Cue**: "next greater/smaller element", "largest rectangle", "stock span", "sliding window maximum". **Typical complexity**: O(n) — each element is pushed and popped at most once.
+Maintain a stack whose elements are kept in increasing or decreasing order (equal values may stay together) by popping elements that violate the order *before* pushing a new one. Each pop represents "this element finally found its next greater/smaller element." The deque variant extends this to sliding-window min/max. **Cue**: "next greater/smaller element", "largest rectangle", "stock span", "sliding window maximum". **Typical complexity**: O(n) — each element is pushed and popped at most once.
 
 ---
 
@@ -69,29 +69,26 @@ flowchart LR
   nums = [2, 1, 2, 4, 3]
   result = [4, 2, 4, -1, -1]   (next greater for each index, -1 if none)
 
-  stack holds INDICES, and nums[stack] is kept DECREASING (top to bottom
-  is increasing -- i.e., the stack, read from bottom to top, has
-  decreasing values... let's just trace it)
+  stack holds INDICES, and nums[stack] never increases from bottom to top.
+  Pop only when the new value is STRICTLY greater than the value on top.
 
   i=0 (val=2): stack=[] -> push 0.            stack=[0] (vals: [2])
-  i=1 (val=1): nums[1]=1 < nums[stack_top]=2 -> push 1.
-               stack=[0,1] (vals: [2,1])  -- still decreasing top-to-bottom? [2,1] yes, 1<2
-  i=2 (val=2): nums[2]=2 >= nums[stack_top]=1 (nums[1]=1)
-               -> POP 1: result[1] = nums[2] = 2  (found next greater for index 1!)
-               nums[2]=2 >= nums[stack_top]=2 (nums[0]=2)? 2>=2 -> POP 0: result[0]=2
-               stack=[] -> push 2.            stack=[2] (vals: [2])
-  i=3 (val=4): nums[3]=4 >= nums[stack_top]=2 (nums[2]=2)
-               -> POP 2: result[2] = 4
+  i=1 (val=1): 1 > nums[0]=2? no  -> push 1.  stack=[0,1] (vals: [2,1])
+  i=2 (val=2): 2 > nums[1]=1? yes -> POP 1: result[1] = 2
+               2 > nums[0]=2? no  -> push 2.  stack=[0,2] (vals: [2,2])
+  i=3 (val=4): 4 > nums[2]=2? yes -> POP 2: result[2] = 4
+               4 > nums[0]=2? yes -> POP 0: result[0] = 4
                stack=[] -> push 3.            stack=[3] (vals: [4])
-  i=4 (val=3): nums[4]=3 < nums[stack_top]=4 -> push 4.
-               stack=[3,4] (vals: [4,3])
+  i=4 (val=3): 3 > nums[3]=4? no  -> push 4.  stack=[3,4] (vals: [4,3])
 
-  End of array. Remaining stack indices [3,4] have no next greater -> result stays -1.
+  End of array. Indices 3 and 4 have no next greater -> their result stays -1.
 
-  result = [2, 2, 4, -1, -1]
+  result = [4, 2, 4, -1, -1]
 ```
 
-Wait — let me double check against the expected `[4, 2, 4, -1, -1]`. At `i=0`, after popping, `result[0] = nums[2] = 2`. But the array is `[2,1,2,4,3]` — for index 0 (value 2), is there a value to its right strictly greater than 2? Yes: `4` at index 3. So `result[0]` should be `4`, not `2`. The trace above incorrectly resolved index 0 too early — **index 0's next-greater is `nums[2]=2`, but `2 >= 2` is not `2 > 2`**. This depends on whether the problem wants *strictly* greater or *greater-or-equal*. Using **strictly greater** (`nums[i] > nums[stack_top]`, i.e., pop only when strictly greater): at `i=2` (val=2), `nums[2]=2 > nums[1]=1` → pop index 1, `result[1]=2`. Then `nums[2]=2 > nums[0]=2`? **No** (`2 > 2` is False) → stop popping, push index 2. Stack is now `[0, 2]`. Continue: `i=3` (val=4): `4 > nums[2]=2` → pop 2, `result[2]=4`. `4 > nums[0]=2` → pop 0, `result[0]=4`. Push 3. `i=4` (val=3): `3 > nums[3]=4`? No → push 4. End: `result = [4, 2, 4, -1, -1]` ✓ — matches expected. **The lesson**: the strict-vs-non-strict comparison in the pop condition changes the answer — always clarify "strictly greater" vs "greater or equal" with the interviewer.
+**The comparison in the pop condition changes the answer.** With `>=` in place of `>`, the 2 at `i=2` also pops index 0, and `result[0]` becomes 2: the next greater *or equal* value. Ask the interviewer whether the problem wants "strictly greater" or "greater or equal".
+
+<!-- clip a-bigger-value-answers-the-waiting-ones -->
 
 ```
 Sliding Window Maximum -- monotonic DEQUE (decreasing values)
@@ -115,6 +112,8 @@ Sliding Window Maximum -- monotonic DEQUE (decreasing values)
 
   results = [3,3,5,5,6,7]
 ```
+
+<!-- clip the-window-keeps-only-possible-maxima -->
 
 ---
 
@@ -231,6 +230,8 @@ max_area = 10  (the rectangle of height 5, width 2, covering bars [5,6] at indic
 ```
 
 The `width` formula `i - stack[-1] - 1` captures "everything strictly between the new stack top (the previous smaller element) and the current position `i` (the next smaller element)" — exactly the maximal horizontal extent at the popped bar's height.
+
+<!-- clip a-short-bar-closes-the-tall-ones -->
 
 ---
 
@@ -429,7 +430,7 @@ Each element is **pushed exactly once** (once per iteration of the outer loop) a
 
 **Q: What's the difference between an "increasing" and "decreasing" monotonic stack, and how do you choose?**
 **Short:** A decreasing stack finds next-greater elements; an increasing stack finds next-smaller elements — choose based on which one the problem asks for.
-A **decreasing stack** (top-to-bottom values decrease, i.e., pop when a *larger* element arrives) is used to find **next greater elements** — when you pop, the new element is the popped one's "next greater". An **increasing stack** (pop when a *smaller* element arrives) finds **next smaller elements**. Choose based on what you're looking for: "next greater" → decreasing stack; "next smaller" / "largest rectangle" (which needs "next/previous *smaller*" to bound width) → increasing stack.
+A **decreasing stack** (bottom-to-top values decrease, i.e., pop when a *larger* element arrives) is used to find **next greater elements** — when you pop, the new element is the popped one's "next greater". An **increasing stack** (pop when a *smaller* element arrives) finds **next smaller elements**. Choose based on what you're looking for: "next greater" → decreasing stack; "next smaller" / "largest rectangle" (which needs "next/previous *smaller*" to bound width) → increasing stack.
 
 **Q: In "Next Greater Element," does it matter whether you scan left-to-right or right-to-left?**
 **Short:** Both directions run in O(n) — left-to-right resolves past elements' answers eagerly, right-to-left tracks candidates for the current element.

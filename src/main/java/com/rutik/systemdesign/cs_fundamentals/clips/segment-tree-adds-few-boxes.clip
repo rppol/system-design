@@ -1,0 +1,156 @@
+# A sum over a range: which numbers can you leave out?
+writer cs_fundamentals-01
+page cs_fundamentals/trees_and_binary_search_trees/trees_and_binary_search_trees.md
+stage 3.6 29.2 10
+math 3 + 5 = 8
+math 8 + 7 = 15
+math 15 + 9 = 24
+math 24 + 11 = 35
+math 8 + 27 = 35
+math 1 + 10 = 11
+math 11 + 5 = 16
+math 16 + 27 = 43
+math 10 + 5 = 15
+math 15 + 27 = 42
+math 11 - 4 = 7
+example 10 the new value in this example
+example 0..5 counts of the numbers that were added
+t05 cells 2.3,3.1 blue hidden "36" side=332 tall=26
+t02 cells 1.46,6.5 blue hidden "9" side=164 tall=26
+t35 cells 3.14,6.5 blue hidden "27" side=164 tall=26
+t01 cells 1.18,9.9 blue hidden "4" side=108 tall=26
+t22 cells 2.02,9.9 blue hidden "5" side=52 tall=26
+t34 cells 2.86,9.9 blue hidden "16" side=108 tall=26
+t55 cells 3.7,9.9 blue hidden "11" side=52 tall=26
+t00 cells 0.9,13.3 blue hidden "1" side=52 tall=26
+t11 cells 1.46,13.3 blue hidden "3" side=52 tall=26
+t33 cells 2.58,13.3 blue hidden "7" side=52 tall=26
+t44 cells 3.14,13.3 blue hidden "9" side=52 tall=26
+A cells 2.3,18.3 grey "1 3 5 7 9 11" side=52 tall=26
+p0 text 0.9,20.5 "0"
+p1 text 1.46,20.5 "1"
+p2 text 2.02,20.5 "2"
+p3 text 2.58,20.5 "3"
+p4 text 3.14,20.5 "4"
+p5 text 3.7,20.5 "5"
+g cells 2.58,21.9 purple hidden "_" side=272 tall=6
+d dot 1.28,18.3 orange hidden
+e dot 1.28,18.3 orange hidden
+S bar 2.4,23.9 teal w=110 0 "one by one" "adds 0 numbers"
+F bar 2.4,25.9 teal w=110 0 "with the boxes" ""
+r text 0.58,28.3 left "row at the bottom: six numbers in places 0 to 5"
+
+> Six numbers. Each box above them holds the sum of all numbers below it.
+quote Each node stores the sum over its index range
+quote 0-5 sum = 36
+show t00+t11+t22+t33+t44+t55
+then show t01+t34
+then show t02+t35
+then show t05
+expect 11 t05+t02+t35+t01+t22+t34+t55+t00+t11+t33+t44 blue
+
+> What is the sum of places 1 to 5? The slow way adds all five numbers.
+quote Array: [1, 3, 5, 7, 9, 11], indexed 0-5
+show g
+set r "sum of places 1 to 5: 0"
+then show d
+then paint A[1] orange
+fill S 1/5
+set S "adds 1 number"
+set r "sum of places 1 to 5: 3"
+then move d 1.84,18.3
+then paint A[2] orange
+fill S 2/5
+set S "adds 2 numbers"
+set r "sum of places 1 to 5: 8"
+then move d 2.4,18.3
+then paint A[3] orange
+fill S 3/5
+set S "adds 3 numbers"
+set r "sum of places 1 to 5: 15"
+then move d 2.96,18.3
+then paint A[4] orange
+fill S 4/5
+set S "adds 4 numbers"
+set r "sum of places 1 to 5: 24"
+then move d 3.52,18.3
+then paint A[5] orange
+fill S 5/5
+set S "adds 5 numbers"
+set r "sum of places 1 to 5: 35"
+expect 5 A orange
+
+> With the boxes: 3, then 5, then 27, which is the ready sum of three numbers.
+quote 3-5 sum = 27
+hide d
+paint A[1..5] grey
+set r "sum of places 1 to 5: 0"
+set F "adds 0 numbers"
+move e 1.28,13.3
+then show e
+then paint t11[0] orange
+fill F 1/5
+set F "adds 1 number"
+set r "sum of places 1 to 5: 3"
+then move e 1.84,9.9
+then paint t22[0] orange
+fill F 2/5
+set F "adds 2 numbers"
+set r "sum of places 1 to 5: 8"
+then move e 2.4,6.5
+then paint t35[0] orange
+fill F 3/5
+set F "adds 3 numbers"
+set r "sum of places 1 to 5: 35"
+expect 3 t11+t22+t35 orange
+
+> Place 1 changes from 3 to 10. Only the boxes above it are wrong: 4 of 11.
+quote query and update are each O(log n)
+hide e+g
+paint t11[0]+t22[0]+t35[0] blue
+set r "a change: 3 becomes 10"
+move d 1.28,18.3
+then show d
+set A[1] "10"
+paint A[1] orange
+then move d 1.28,13.3
+then set t11[0] "10"
+paint t11[0] orange
+then move d 0.72,9.9
+then set t01[0] "11"
+paint t01[0] orange
+then move d 0.72,6.5
+then set t02[0] "16"
+paint t02[0] orange
+then move d 0.72,3.1
+then set t05[0] "43"
+paint t05[0] orange
+set r "4 boxes are new, the other 7 stay"
+expect 4 t05+t02+t35+t01+t22+t34+t55+t00+t11+t33+t44 orange
+
+> The same question again: 10, 5 and the ready 27 make 42. Still three to add.
+quote Point update: O(log n). Range query: O(log n)
+hide d
+paint A[1] grey
+paint t11[0]+t01[0]+t02[0]+t05[0] blue
+set r "sum of places 1 to 5: 0"
+set F "adds 0 numbers"
+fill F 0
+show g
+move e 1.28,13.3
+then show e
+then paint t11[0] orange
+fill F 1/5
+set F "adds 1 number"
+set r "sum of places 1 to 5: 10"
+then move e 1.84,9.9
+then paint t22[0] orange
+fill F 2/5
+set F "adds 2 numbers"
+set r "sum of places 1 to 5: 15"
+then move e 2.4,6.5
+then paint t35[0] orange
+fill F 3/5
+set F "adds 3 numbers"
+set r "sum of places 1 to 5: 42"
+expect 3 t11+t22+t35 orange

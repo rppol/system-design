@@ -1,0 +1,106 @@
+# How can one letter cost less than one bit?
+writer cs_fundamentals-09
+page cs_fundamentals/information_theory_and_compression/information_theory_and_compression.md
+stage 36 38.6 10
+example 3 4 the shares of the letters, three of four and one of four, as in 6.7
+example 0.75 0.5625 0.4219 0.3164 the ends of the pieces, worked out in Python: 0.75 to the power 1, 2, 3 and 4
+example 20 the letters of the longer message
+math 3 / 8 = 0.375
+example 1 2 bits: each time that a piece is halved costs one bit
+example 0.011 0.375 in binary: 0/2 + 1/4 + 1/8
+mt text 0.7,2.4 left "message"
+m1 value 10,2.4 grey "a"
+m2 value 14,2.4 grey "a"
+m3 value 18,2.4 grey "a"
+m4 value 22,2.4 grey "b"
+la text 10,5.7 "a: three quarters"
+lb text 22,5.7 "b: a quarter"
+r0 bar 13,7.6 blue w=240 0 "" "0 to 1"
+r1 bar 10,7.6 blue hidden w=180 0 "" ""
+r2 bar 7.75,12.2 blue hidden w=135 0 "" ""
+r3 bar 6.06,16.8 blue hidden w=101 0 "" ""
+r4 bar 9.86,21.4 gold hidden w=25 0 "" ""
+k1 text 28.4,12.2 left ""
+k2 text 28.4,16.8 left ""
+k3 text 28.4,21.4 left ""
+k4 text 28.4,26 left ""
+n text 0.7,30.4 left ""
+g dot 10,26 purple hidden
+bt text 17.6,30.4 left hidden "back"
+d1 value 23,30.4 green hidden "a"
+d2 value 26.6,30.4 green hidden "a"
+d3 value 30.2,30.4 green hidden "a"
+d4 value 33.8,30.4 green hidden "b"
+H bar 22,34.4 orange hidden w=110 0 "20 letters, Huffman" ""
+A bar 22,36.8 gold hidden w=110 0 "20 letters, one number" ""
+
+> A line from 0 to 1. The likely letter a owns three quarters, b one quarter.
+quote freq = {'a': 3, 'b': 1}
+quote represents the entire message as a sub-interval of `[0, 1)`
+fill r0 3/4
+
+> The first letter is a: keep only its part. The rest of the line is out.
+quote narrowed by each symbol's probability range
+paint m1 blue
+show r1
+then move r1 10,12.2
+set r1 "0 to 0.75"
+then fill r1 3/4
+set k1 "a keeps 3/4"
+
+> Two more a. Each keeps more than half of the piece, so it costs under one bit.
+quote it can spend a *fraction* of a bit
+paint m2 blue
+show r2
+then move r2 7.75,16.8
+set r2 "0 to 0.5625"
+then fill r2 3/4
+set k2 "a keeps 3/4"
+then paint m3 blue
+show r3
+then move r3 6.06,21.4
+set r3 "0 to 0.4219"
+then fill r3 3/4
+set k3 "a keeps 3/4"
+
+> The unlikely b keeps only the last quarter. That is half of a half, so 2 bits.
+quote narrowed by each symbol's probability range
+paint m4 gold
+show r4
+fill r4 1
+then move r4 9.86,26
+set r4 "0.3164 to 0.4219"
+set k4 "b keeps 1/4"
+
+> Any number in the last piece stands for the whole message. 0.375 needs 3 bits.
+quote represents the entire message as a sub-interval of `[0, 1)`
+show g
+then set n "dot: 0.375, binary 0.011"
+expect 1 g purple
+
+> The way back: 0.375 falls through the lines. It hits a, a, a, and then b.
+quote decoded back to the exact original message
+hide g
+then move g 10,7.6
+show bt
+then show g
+then show d1
+then move g 10,12.2
+then show d2
+then move g 10,16.8
+then show d3
+then move g 10,21.4
+then show d4
+expect 4 d1+d2+d3+d4 green
+
+> Huffman pays one whole bit for each letter: 20 bits for 19 a and one b, not 7.
+quote msg = "aaaaaaaaaaaaaaaaaaab" # 19 a's, 1 b -- 20 symbols
+quote binary Huffman is *structurally* stuck at **20 bits**
+quote Measured: 7 bits total for the arithmetic-coded interval
+
+show H+A
+then fill H 1
+set H "20 bits"
+fill A 7/20
+set A "7 bits"
+expect 2 H+A

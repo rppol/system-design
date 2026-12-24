@@ -264,6 +264,8 @@ tree because each recursive call sinks the cell to `"0"` *before* fanning out
 to neighbors — that's what prevents re-visiting and what lets the outer scan
 treat the whole blob as already counted.
 
+<!-- clip each-island-is-sunk-once -->
+
 ---
 
 ## 5. Complexity
@@ -460,7 +462,7 @@ with `(1,1), (1,-1), (-1,1), (-1,-1)`.
 **Mistake**: marking a cell as visited *after* recursing into it, instead of
 *before*. This causes the same cell to be revisited by every neighbor that
 points back to it, leading to infinite recursion (or a `RecursionError`) on
-any region with a cycle (which a 2x2+ block of land always has).
+any island of two or more cells: two neighbors call each other for ever.
 
 ```python
 # BROKEN: marks visited too late
@@ -489,8 +491,7 @@ dfs_broken(0,0): grid[0][0]="1", not yet sunk
 ```
 
 Because `grid[r][c] = "0"` only happens *after* all four recursive calls
-return, every cell in a cycle keeps calling its neighbors which call it back,
-forever.
+return, two land cells side by side keep calling each other, forever.
 
 **Fix**: mark the cell visited (sink it) **immediately**, as the very first
 mutation, before any recursive call:
@@ -515,11 +516,12 @@ dfs_fixed(0,0): grid[0][0]="1" -> sink to "0" immediately
        -> dfs_fixed(2,0): out of bounds, return
        -> dfs_fixed(0,0): grid[0][0] is now "0" -> guard returns immediately
        -> dfs_fixed(1,1): grid[1][1]="1" -> sink to "0" immediately
-            -> ... (similarly terminates)
+            -> dfs_fixed(0,1): grid[0][1]="1" -> sink to "0" immediately
+                 -> all four neighbors are "0" or out of bounds, return
+            -> other neighbors: "0" or out of bounds, return
        -> dfs_fixed(1,-1): out of bounds, return
   -> dfs_fixed(-1,0): out of bounds, return
-  -> dfs_fixed(0,1): grid[0][1]="1" -> sink to "0" immediately
-       -> ... terminates similarly
+  -> dfs_fixed(0,1): grid[0][1] is already "0" (sunk by the call from (1,1)), return
   -> dfs_fixed(0,-1): out of bounds, return
 
 All 4 cells sunk to "0" in a single, terminating DFS call tree.
@@ -529,6 +531,8 @@ The same "mark before you recurse/enqueue" rule applies to BFS: mark a cell
 visited (or add it to the `visited` set) **at the moment you enqueue it**, not
 when you dequeue it — otherwise the same cell can be enqueued multiple times
 by different neighbors before it's ever processed.
+
+<!-- clip marked-late-queued-twice -->
 
 ```mermaid
 flowchart TD
@@ -645,12 +649,13 @@ lists.
 ## 11. Interview Q&A
 
 **Q: Why do graph traversals need a `visited` set but tree traversals don't?**
-**Short:** A tree has no cycles so no path revisits a node; a graph or grid can cycle, and without a visited set the traversal loops forever.
+**Short:** Edges of a tree lead only down, so no node comes twice; in a graph or grid two neighbors lead back to each other, and an unmarked traversal loops forever.
 A tree has no cycles and exactly one path from the root to any node, so a
 recursive/BFS walk can never revisit a node. A graph (and a grid, which is
-just a graph) can have cycles — e.g., a 2x2 block of land has 4 cells each
-adjacent to 2 others, forming a cycle. Without marking visited cells, a
-traversal would loop forever, which is exactly the bug in §8.
+just a graph) has edges that lead both ways, and it can have cycles. Two land
+cells side by side are enough: each one is a neighbor of the other. Without
+marking visited cells, a traversal would go back and forth forever, which is
+exactly the bug in §8.
 
 **Q: When do you use BFS vs. DFS for grid problems?**
 **Short:** Use DFS for counting components or generating a path; use BFS whenever you need the shortest unweighted distance or simultaneous multi-source spread.

@@ -1,0 +1,181 @@
+# Two's complement: why is 1011 the pattern for -5?
+writer cs_fundamentals-04
+page cs_fundamentals/number_systems_and_bit_manipulation/number_systems_and_bit_manipulation.md
+stage 36 34.6 10
+math 5 + 11 = 16
+math 16 - 5 = 11
+example 100 101 110 111 1000 1001 1010 1011 1100 1101 1110 1111 the bit patterns of the 16 places, as in the table of the page
+example 0..16 the places of a 4-bit counter, and the steps that are counted
+R ring 18.5,13.3 grey hidden r=112
+I ring 18.5,13.3 grey hidden r=80
+J ring 18.5,13.3 grey r=56
+b0 cells R:0 grey "0000" side=38 tall=19
+b1 cells R:22.5 grey "0001" side=38 tall=19
+b2 cells R:45 grey "0010" side=38 tall=19
+b3 cells R:67.5 grey "0011" side=38 tall=19
+b4 cells R:90 grey "0100" side=38 tall=19
+b5 cells R:112.5 grey "0101" side=38 tall=19
+b6 cells R:135 grey "0110" side=38 tall=19
+b7 cells R:157.5 grey "0111" side=38 tall=19
+b8 cells R:180 grey "1000" side=38 tall=19
+b9 cells R:202.5 grey "1001" side=38 tall=19
+b10 cells R:225 grey "1010" side=38 tall=19
+b11 cells R:247.5 grey "1011" side=38 tall=19
+b12 cells R:270 grey "1100" side=38 tall=19
+b13 cells R:292.5 grey "1101" side=38 tall=19
+b14 cells R:315 grey "1110" side=38 tall=19
+b15 cells R:337.5 grey "1111" side=38 tall=19
+d0 text I:0 "0"
+d1 text I:22.5 "1"
+d2 text I:45 "2"
+d3 text I:67.5 "3"
+d4 text I:90 "4"
+d5 text I:112.5 "5"
+d6 text I:135 "6"
+d7 text I:157.5 "7"
+d8 text I:180 "8"
+d9 text I:202.5 "9"
+d10 text I:225 "10"
+d11 text I:247.5 "11"
+d12 text I:270 "12"
+d13 text I:292.5 "13"
+d14 text I:315 "14"
+d15 text I:337.5 "15"
+x5 arc J:0..112.5 blue hidden
+x11 arc J:112.5..359.9 orange hidden
+D dot J:0 blue
+c text 18.5,13.3 "0 steps"
+A cells 5.7,29.3 blue hidden "0 1 0 1" side=18 tall=20 "5"
+pl text 11.2,29.3 hidden "+"
+B cells 16.7,29.3 orange hidden "1 0 1 1" side=18 tall=20 "11"
+eq text 22.2,29.3 hidden "="
+Z cells 29.7,29.3 green hidden "0 0 0 0" side=18 tall=20 "4 bits"
+K cells 24.2,29.3 red hidden "1" side=18 tall=20
+F cells 12.5,29.3 blue hidden "0 1 0 1" side=22 tall=22 "0101 is 5"
+o1 cells 23.5,29.3 gold hidden "+1" side=30 tall=20
+l1 text 1.5,32.3 left ""
+l2 text 1.5,34.2 left "blue: forward from 0"
+
+> A counter with 4 bits has 16 places in a circle. 5 steps lead to 0101.
+quote Binary:  0000 0001 0010 0011 0100 0101 0110 0111 1000 1001 1010 1011 1100 1101 1110 1111
+quote Unsigned:  0    1    2    3    4    5    6    7    8    9   10   11   12   13   14   15
+move D J:22.5
+then set c "1 step"
+then move D J:45
+then set c "2 steps"
+then move D J:67.5
+then set c "3 steps"
+then move D J:90
+then set c "4 steps"
+then move D J:112.5
+then set c "5 steps"
+then trace x5
+then paint b5[0] blue
+expect 1 b5 blue "0101"
+
+> How far is it back to 0000? 11 more steps. The counter runs over its end.
+quote then wraps back to `0`
+set c "0 steps"
+paint D orange
+set l2 "blue: forward from 0, orange: the way back to 0"
+then move D J:135
+then set c "1 step"
+then move D J:157.5
+then set c "2 steps"
+then move D J:180
+then set c "3 steps"
+then move D J:202.5
+then set c "4 steps"
+then move D J:225
+then set c "5 steps"
+then move D J:247.5
+then set c "6 steps"
+then move D J:270
+then set c "7 steps"
+then move D J:292.5
+then set c "8 steps"
+then move D J:315
+then set c "9 steps"
+then move D J:337.5
+then set c "10 steps"
+then move D J:0
+then set c "11 steps"
+then trace x11
+then paint b0[0] green
+expect 1 b0 green "0000"
+
+> In bits: 5 plus 11 is 16, a fifth bit. It has no place, so it falls away: 0.
+quote The 9th bit of an 8-bit add. Hardware simply drops it
+show A
+then show pl+B
+then show eq+Z+K
+then set l1 "the fifth bit has no place"
+then move K 24.2,31.9
+dim K
+expect 4 Z green "0"
+
+> So adding 11 takes 5 away. That is why 1011 gets a new name: -5.
+quote `-k` is just whichever bit pattern you have to *add* to `k` to make the counter roll over to zero
+hide K
+set c ""
+then move D J:247.5
+then set c "5 back"
+set d11 "-5"
+paint b11[0] orange
+set B "this is -5"
+set l1 "5 + (-5) = 0, with the plain adder"
+expect 1 b11 orange "1011"
+
+> All places on the left get such a name. Their first bit is 1: a negative number.
+quote any pattern `1xxx xxxx` is negative
+quote Signed:    0    1    2    3    4    5    6    7   -8   -7   -6   -5   -4   -3   -2   -1
+set l2 "purple: the negative numbers"
+set c ""
+move D J:337.5
+then paint b15[0] purple
+set d15 "-1"
+then move D J:315
+then paint b14[0] purple
+set d14 "-2"
+then move D J:292.5
+then paint b13[0] purple
+set d13 "-3"
+then move D J:270
+then paint b12[0] purple
+set d12 "-4"
+then move D J:247.5
+then paint b11[0] purple
+then move D J:225
+then paint b10[0] purple
+set d10 "-6"
+then move D J:202.5
+then paint b9[0] purple
+set d9 "-7"
+then move D J:180
+then paint b8[0] purple
+set d8 "-8"
+expect 8 b8+b9+b10+b11+b12+b13+b14+b15 purple
+
+> A quick way to -5: flip each bit of 5, then add 1. It is 1011 again.
+quote flip every bit of the magnitude, then add 1
+hide A+pl+B+eq+Z
+set l1 ""
+then show F
+set F "flip each bit of 0101"
+then set F[0] "1"
+paint F[0] orange
+then set F[1] "0"
+paint F[1] orange
+then set F[2] "1"
+paint F[2] orange
+then set F[3] "0"
+paint F[3] orange
+set F "1010, then 1 more"
+then show o1
+then move o1 F[3]
+then hide o1
+set F[3] "1"
+set F "1011 is -5"
+then move D J:247.5
+then set l1 "to take 5 away, add 1011: one adder does both"
+expect 4 F orange

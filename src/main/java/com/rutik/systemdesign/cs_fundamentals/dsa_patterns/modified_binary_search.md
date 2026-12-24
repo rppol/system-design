@@ -248,6 +248,8 @@ lo == hi == 4  ->  return 4
 `k = 4` is the answer: at `k = 3`, `hours = 10 > 8` (too slow); at `k = 4`,
 `hours = 8 <= 8` (just fits).
 
+<!-- clip the-guess-halves-the-speed-range -->
+
 ---
 
 ## 5. Complexity
@@ -272,7 +274,7 @@ halve that number before only one remains' — and that count is the logarithm."
 
 That reframing is why binary search feels almost free at scale. Going from a
 thousand elements to a billion — a *million-fold* increase in data — adds only
-ten more steps, because each step's power is multiplicative, not additive.
+twenty more steps, because each step's power is multiplicative, not additive.
 
 | Symbol | What it is |
 |---|---|
@@ -419,8 +421,8 @@ any equal elements. [Find First and Last Position of Element in Sorted Array (LC
 is `lower_bound(target)` and `upper_bound(target) - 1`.
 
 **2. Rotated sorted array.**
-At each step, exactly one of `[lo, mid]` or `[mid, hi]` is internally sorted
-(compare `arr[lo]` to `arr[mid]`). Decide which half is sorted, then check if
+At each step, at least one of `[lo, mid]` or `[mid, hi]` is internally sorted
+(compare `arr[lo]` to `arr[mid]`). Pick a sorted half, then check if
 the target lies within that half's range — if yes, recurse into it; if no,
 recurse into the other half. With duplicates (`arr[lo] == arr[mid] == arr[hi]`),
 you cannot tell which half is sorted — fall back to `lo += 1` (LC 81).
@@ -628,13 +630,13 @@ kind of "increasing X can only help/hurt, never both" argument, binary search
 on the answer is unsound — look for a DP formulation instead.
 
 **Q: Walk through Search in Rotated Sorted Array — how do you find which half is sorted?**
-**Short:** Whichever half has `arr[lo] <= arr[mid]` is internally sorted, and exactly one half is always guaranteed sorted absent duplicates.
+**Short:** If `arr[lo] <= arr[mid]`, the left half is sorted, else the right half is: at least one half is always sorted when there are no duplicates.
 Compare `arr[lo]` to `arr[mid]`. If `arr[lo] <= arr[mid]`, the left half
 `[lo, mid]` is internally sorted (no rotation point inside it) — check if
 `target` falls in `[arr[lo], arr[mid])`; if so, search left, else search
 right. If `arr[lo] > arr[mid]`, the rotation point is inside `[lo, mid]`, so
 the *right* half `[mid, hi]` must be sorted instead — apply the symmetric
-check. Exactly one half is always guaranteed sorted (absent duplicates),
+check. At least one half is always guaranteed sorted (absent duplicates),
 which is what keeps this O(log n).
 
 **Q: Why `mid = lo + (hi - lo) // 2` instead of `(lo + hi) // 2`?**

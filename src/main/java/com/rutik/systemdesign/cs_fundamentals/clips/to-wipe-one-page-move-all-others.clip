@@ -1,0 +1,172 @@
+# An SSD writes more than you asked for. Where do the extra writes come from?
+writer cs_fundamentals-08
+page cs_fundamentals/file_systems_and_persistent_storage/file_systems_and_persistent_storage.md
+stage 36 34.6 10
+example 0 1 2 3 4 5 6 7 8 the blocks, the pages and the counts of this small drawing with 8 pages in a block
+math 8 - 6 = 2
+math 8 - 2 = 6
+math 2 + 6 = 8
+math 7 + 1 = 8
+H value 18.9,2.8 purple "computer"
+b1 cells 18.9,8.8 blue "_ _ _ _ _ _ _ _" side=27 tall=26
+b2 cells 18.9,12.2 blue "_ _ _ _ _ _ _ _" side=27 tall=26
+b3 cells 18.9,15.6 grey "_ _ _ _ _ _ _ _" side=27 tall=26
+b4 cells 18.9,19 grey "_ _ _ _ _ _ _ _" side=27 tall=26
+n1 text 0.8,8.8 left "block 1"
+n2 text 0.8,12.2 left "block 2"
+n3 text 0.8,15.6 left "block 3"
+n4 text 0.8,19 left "block 4"
+g1 text 35.8,8.8 right ""
+g2 text 35.8,12.2 right ""
+g3 text 35.8,15.6 right ""
+W value 32.9,5.2 red hidden "wipe"
+Ba bar 17.5,23.4 purple hidden w=170 "asked for" "0"
+Bw bar 17.5,25.8 teal hidden w=170 "written" "0"
+s text 18.5,28.8 "blue: good, grey: empty"
+u text 18.5,31 ""
+v text 18.5,33 ""
+d1 dot b3[1] purple hidden
+d2 dot b3[2] purple hidden
+d3 dot b3[3] purple hidden
+d4 dot b3[4] purple hidden
+d5 dot b3[5] purple hidden
+d6 dot b3[6] purple hidden
+d7 dot b3[7] purple hidden
+d0 dot b3[0] purple hidden
+
+> One page changes. Flash cannot overwrite, so the new copy goes to an empty page.
+quote NAND flash is programmed in pages (a few KB, e.g. 4 KB) but erased only in whole blocks
+quote its FTL writes new data to an erased page
+then show d0 from H
+then hide d0
+paint b3[0] blue
+then paint b1[6] red
+set s "blue: good, grey: empty, red: dead"
+expect 1 b3 blue
+expect 1 b1 red
+
+> Seven more pages change. Each leaves a dead copy behind, and block 3 is full.
+quote Old page of LBA 7 marked invalid
+then show d1+d2+d3+d4+d5+d6+d7 from H
+then hide d1+d2+d3+d4+d5+d6+d7
+paint b3[1..7] blue
+then paint b1[0]+b1[2]+b1[3]+b1[4]+b1[7]+b2[1]+b2[4] red
+expect 8 b1+b2 red
+expect 8 b3 blue
+
+> It can only wipe a whole block. So it picks the one with the fewest good pages.
+quote Pick victim block fewest valid pages
+set u "it must keep one empty block to copy to"
+set g1 "2 good"
+then set g2 "6 good"
+then set g3 "8 good"
+then show W
+
+> First it must save the 2 good pages. Then it wipes the block.
+quote Copy live pages to active block
+quote Every page copied during garbage collection is a flash write the host never asked for.
+set u ""
+show Ba+Bw
+move d1 b4[0]
+move d2 b4[1]
+then paint d1+d2 orange
+then show d1 from b1[1]
+then hide d1
+paint b4[0] orange
+paint b1[1] red
+set g1 "1 good"
+set s "blue: good, grey: empty, red: dead, orange: copied"
+set u "orange: the SSD copied it, nobody asked"
+fill Bw 1/8
+set Bw "1 page"
+then show d2 from b1[5]
+then hide d2
+paint b4[1] orange
+paint b1[5] red
+fill Bw 2/8
+set g1 "0 good"
+set Bw "2 pages"
+then move W b1[4]
+then paint b1[0..7] grey
+then hide W
+set g1 "empty"
+expect 2 b4 orange
+expect 8 b1 grey
+
+> Now 6 new pages fit in block 4. The computer asked for 6, the flash wrote 8.
+quote Write amplification is (host writes + GC copies) / host writes.
+paint d1+d2 purple
+move d1 b4[2]
+move d2 b4[3]
+move d3 b4[4]
+move d4 b4[5]
+move d5 b4[6]
+move d6 b4[7]
+then show d1+d2+d3+d4+d5+d6 from H
+then hide d1+d2+d3+d4+d5+d6
+paint b4[2..7] blue
+fill Ba 6/8
+set Ba "6 pages"
+fill Bw 1
+set Bw "8 pages"
+expect 6 b4 blue
+expect 2 b4 orange
+
+> Start again with an almost full drive. The best block still has 7 good pages.
+quote with 7% spare, every host write costs over seven flash writes in this simulation
+set u ""
+fill Ba 0
+set Ba "0"
+fill Bw 0
+set Bw "0"
+paint b1[0..7]+b2[0..7]+b3[0..7] blue
+paint b4[0..7] grey
+then paint b1[3] red
+then set g1 "7 good"
+set g2 "8 good"
+set g3 "8 good"
+move W 32.9,5.2
+then show W
+expect 1 b1 red
+expect 23 b1+b2+b3 blue
+
+> It copies 7 pages to make room for 1. So 1 new page costs 8 writes.
+quote with 7% spare, every host write costs over seven flash writes in this simulation
+move d1 b4[0]
+move d2 b4[1]
+move d3 b4[2]
+move d4 b4[3]
+move d5 b4[4]
+move d6 b4[5]
+move d7 b4[6]
+move d0 b4[7]
+paint d1+d2+d3+d4+d5+d6+d7 orange
+set u "orange: the SSD copied it, nobody asked"
+then show d1 from b1[0]
+show d2 from b1[1]
+show d3 from b1[2]
+show d4 from b1[4]
+show d5 from b1[5]
+show d6 from b1[6]
+show d7 from b1[7]
+then hide d1+d2+d3+d4+d5+d6+d7
+paint b4[0..6] orange
+paint b1[0..7] red
+fill Bw 7/8
+set Bw "7 pages"
+set g1 "0 good"
+then move W b1[4]
+then paint b1[0..7] grey
+then hide W
+set g1 "empty"
+then show d0 from H
+then hide d0
+paint b4[7] blue
+fill Ba 1/8
+set Ba "1 page"
+fill Bw 1
+set Bw "8 pages"
+then set u "much spare room: 8 writes for 6 pages"
+set v "almost full: 8 writes for 1 page"
+expect 7 b4 orange
+expect 1 b4 blue

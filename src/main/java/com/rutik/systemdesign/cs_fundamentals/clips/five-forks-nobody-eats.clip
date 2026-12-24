@@ -1,0 +1,117 @@
+# Five people, five forks: why does nobody eat?
+writer cs_fundamentals-05
+page cs_fundamentals/deadlocks_and_synchronization/deadlocks_and_synchronization.md
+stage 3.6 3.75 100
+example 0..5 the numbers of the people and forks, and how many have eaten
+T ring 2.3,1.96 r=60
+P0 value 2.3,0.8 blue "P0"
+P1 value 1.197,1.602 blue "P1"
+P2 value 1.618,2.898 blue "P2"
+P3 value 2.982,2.898 blue "P3"
+P4 value 3.403,1.602 blue "P4"
+F0 cells 2.982,1.022 teal "0" side=26 tall=22
+F1 cells 1.618,1.022 teal "1" side=26 tall=22
+F2 cells 1.197,2.318 teal "2" side=26 tall=22
+F3 cells 2.3,3.12 teal "3" side=26 tall=22
+F4 cells 3.403,2.318 teal "4" side=26 tall=22
+n text 2.3,1.96 "ate: 0 of 5"
+r1 text 0.64,3.54 left ""
+r2 text 0.64,3.74 left ""
+lg text 0.64,4 left "square: a fork, gold: waits, green: eats or has eaten"
+
+> Five people sit at a round table, with one fork between each two of them.
+quote Five philosophers alternate with five forks around the ring
+expect 5 P0+P1+P2+P3+P4 blue
+expect 5 F0+F1+F2+F3+F4 teal
+
+> A meal takes both forks. All start at once, and each one takes the left fork.
+quote all five grab their left fork at the same instant
+move F0 2.639,0.851
+move F1 1.35,1.295
+move F2 1.374,2.658
+move F3 2.678,3.057
+move F4 3.46,1.94
+
+> Each one waits for the right fork, but a neighbour has it. The ring is closed.
+quote every philosopher ends up holding exactly one fork while waiting on a neighbor for the other
+link P0 F1 gold
+paint P0 gold
+link P1 F2 gold
+paint P1 gold
+link P2 F3 gold
+paint P2 gold
+link P3 F4 gold
+paint P3 gold
+link P4 F0 gold
+paint P4 gold
+then set r1 "left fork first: nobody eats, for ever"
+expect 5 P0+P1+P2+P3+P4 gold
+
+> Start again: the lower number first. So P4 asks for fork 0, and P0 has it.
+quote always acquire the lower-numbered fork first
+unlink P0 F1
+paint P0 blue
+unlink P1 F2
+paint P1 blue
+unlink P2 F3
+paint P2 blue
+unlink P3 F4
+paint P3 blue
+unlink P4 F0
+paint P4 blue
+then move F0 2.982,1.022
+move F1 1.618,1.022
+move F2 1.197,2.318
+move F3 2.3,3.12
+move F4 3.403,2.318
+then move F0 2.639,0.851
+move F1 1.35,1.295
+move F2 1.374,2.658
+move F3 2.678,3.057
+then link P4 F0 gold
+paint P4 gold
+expect 1 P0+P1+P2+P3+P4 gold
+
+> P4 has no fork, so fork 4 stays free. P3 takes it as the second one, and eats.
+quote The last philosopher (N=4) now picks up fork 0 before fork 4
+link P0 F1 gold
+paint P0 gold
+link P1 F2 gold
+paint P1 gold
+link P2 F3 gold
+paint P2 gold
+then move F4 3.226,2.658
+then paint P3 green
+set n "ate: 1 of 5"
+expect 1 P0+P1+P2+P3+P4 green
+expect 4 P0+P1+P2+P3+P4 gold
+
+> P3 puts both forks back. So P2 can eat, then P1, then P0, and P4 at the end.
+quote breaking the circular wait
+unlink P2 F3
+move F3 2.3,3.12
+move F4 3.403,2.318
+then move F3 1.922,3.057
+then paint P2 green
+set n "ate: 2 of 5"
+then unlink P1 F2
+move F2 1.197,2.318
+move F3 2.3,3.12
+then move F2 1.14,1.94
+then paint P1 green
+set n "ate: 3 of 5"
+then unlink P0 F1
+move F1 1.618,1.022
+move F2 1.197,2.318
+then move F1 1.961,0.851
+then paint P0 green
+set n "ate: 4 of 5"
+then unlink P4 F0
+move F0 2.982,1.022
+move F1 1.618,1.022
+then move F0 3.25,1.295
+then move F4 3.46,1.94
+then paint P4 green
+set n "ate: 5 of 5"
+then set r2 "lower number first: all five eat"
+expect 5 P0+P1+P2+P3+P4 green

@@ -100,6 +100,8 @@ XOR has three properties that combine into a powerful trick: it is
 appears in **pairs** cancels itself out (in any order, thanks to
 commutativity/associativity), leaving only the number that appears once.
 
+<!-- clip same-switch-twice-does-nothing -->
+
 ```
 nums = [4, 1, 2, 1, 2]
 binary:  100  001  010  001  010
@@ -162,6 +164,8 @@ Subtracting 1 from `n` flips the lowest set bit to 0 and flips every bit
 below it from 0 to 1. ANDing with the original `n` keeps only the bits ABOVE
 that lowest set bit — i.e., the lowest set bit (and everything below it)
 vanishes.
+
+<!-- clip borrow-clears-the-lowest-one -->
 
 ```
 n     = 0 1 0 1 1 0 0     (n = 44... example value, lowest set bit is bit 2)
@@ -427,7 +431,7 @@ isn't enough (every-other-value appears `k > 2` times):
   two has exactly one set bit, and clearing the lowest set bit yields 0
 - `n & (-n)` isolates the LOWEST set bit itself (rather than clearing it) —
   useful in Fenwick trees / Binary Indexed Trees for the "next/previous index"
-  step (see [`database_and_storage_fundamentals/`](../database_and_storage_fundamentals/database_and_storage_fundamentals.md) for index structures that use this)
+  step (see the Fenwick tree in [Graphs, Tries and Advanced Structures](../graphs_tries_and_advanced_structures/graphs_tries_and_advanced_structures.md))
 - [Power of Two (LC 231)](https://leetcode.com/problems/power-of-two/), Power of Four (LC 342)
 
 **In plain terms.** "Negating a number in two's complement leaves
@@ -447,12 +451,14 @@ the flip had just destroyed.
 | `n & (n-1)` | Clears the lowest set bit — the complement operation |
 | `n \| -n` | Everything from the lowest set bit upward, all set |
 
+<!-- clip carry-stops-at-the-lowest-one -->
+
 **Walk one example.** `n = 12`, eight-bit columns:
 
 ```
   n            =  12   ->  0000 1100
   ~n           = -13   ->  1111 0011      <- every bit flipped
-  ~n + 1 = -n  = -12   ->  1111 0100      <- the +1 ripples through the low 0s
+  ~n + 1 = -n  = -12   ->  1111 0100      <- the +1 ripples through the low 1s
                                              and stops at the first 0 it finds
   n & -n               ->  0000 0100  = 4    <- isolates the lowest set bit
 ```
@@ -726,12 +732,12 @@ applying it counts set bits in O(popcount(n)) iterations (Brian Kernighan's
 algorithm) instead of O(bit-width).
 
 **Q: What does `n & (-n)` do, and how is it different from `n & (n-1)`?**
-**Short:** `n & (-n)` isolates the lowest set bit while `n & (n-1)` clears it, because `-n` in two's complement zeroes every bit below that lowest set bit.
+**Short:** `n & (-n)` isolates the lowest set bit while `n & (n-1)` clears it, because `-n` keeps that bit, has 0s below it and has every bit above it flipped.
 `n & (-n)` ISOLATES the lowest set bit (returns a value with only that one bit
 set), whereas `n & (n-1)` CLEARS it (returns `n` with that bit removed). `-n`
-in two's complement is `~n + 1`; this flips all bits and adds 1, which has the
-effect that all bits below the lowest set bit of `n` become 0 in `-n` too,
-and ANDing with `n` leaves only that single bit. This is the core operation in
+in two's complement is `~n + 1`: the carry of the `+ 1` puts the lowest set bit
+back and leaves 0s below it, while every bit above it stays flipped. So that
+bit is the only one that is 1 in both, and ANDing leaves only it. This is the core operation in
 Fenwick tree (Binary Indexed Tree) index traversal.
 
 **Q: How do I enumerate all subsets of an `n`-element set using bit

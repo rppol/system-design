@@ -1,0 +1,125 @@
+# NFA to DFA: how does a machine that guesses lose its guesses?
+writer cs_fundamentals-15
+page cs_fundamentals/theory_of_computation/theory_of_computation.md
+stage 36 35.9 10
+example 0 1 2 3 1101 the names q0 to q3 and the sets of the table of section 6.2, for the word 1101, traced with subset_construction
+W cells 18.5,3.6 grey "1 1 0 1" side=26 tall=24 "the word"
+q0 cells 5,10.2 grey "_" side=40 tall=34 "q0"
+q1 cells 14,10.2 grey "_" side=40 tall=34 "q1"
+q2 cells 23,10.2 grey "_" side=40 tall=34 "q2"
+q3 cells 32,10.2 green "_" side=40 tall=34 "q3: yes"
+link q0 q1
+link q1 q2
+link q2 q3
+t0 text 5,13.2 "any: stay"
+t1 text 9.5,8.8 "1"
+t2 text 18.5,8.8 "any"
+t3 text 27.5,8.8 "any"
+d0 dot q0 orange hidden ""
+d1 dot q0 orange hidden ""
+d2 dot q0 orange hidden ""
+d3 dot q0 orange hidden ""
+g cells 5,18 gold hidden "_" side=58 tall=38
+A cells 5,18 blue hidden "0" side=48 tall=28
+B cells 14,18 blue hidden "0,1" side=48 tall=28
+D cells 23,18 blue hidden "0,1,2" side=48 tall=28
+H cells 32,18 green hidden "0,1,2,3" side=48 tall=28
+F cells 14,25.2 green hidden "0,1,3" side=48 tall=28
+G cells 23,25.2 green hidden "0,2,3" side=48 tall=28
+E cells 32,25.2 green hidden "0,3" side=48 tall=28
+K cells 5,25.2 blue hidden "0,2" side=48 tall=28
+l1 text 1.1,28.3 left "orange: where the machine can be"
+l2 text 1.1,30.3 left ""
+l3 text 1.1,32.3 left ""
+l4 text 1.1,34.3 left ""
+
+> Is the 3rd letter from the end a 1? This machine must guess which 1 it is.
+quote Worked example — "is the 3rd-from-last symbol a 1?"
+quote stay in `q0` freely, but on a `1` also *guess* that this is the target symbol
+show d0
+then show A from q0
+set l2 "a box below: the set of places, 0 is q0"
+expect 1 A blue "0"
+
+> Read 1. It can stay in q0 or go to q1. Keep both: the set is 0 and 1.
+quote B = {q0,q1}                    C       D       no
+paint W[0] gold
+show d1
+then move d1 q1
+then show B from q1
+then link A B "1"
+expect 1 B blue "0,1"
+
+> Read 1 again. The dot in q1 moves on, and q0 sends out a new one.
+quote D = {q0,q1,q2}
+paint W[0] grey
+paint W[1] gold
+show d2
+then move d1 q2
+move d2 q1
+then show D from q2
+then link B D "1"
+expect 1 D blue "0,1,2"
+
+> Read 0. No new guess, and the other dots move on. One reaches q3: a yes.
+quote G = {q0,q2,q3}
+paint W[1] grey
+paint W[2] gold
+then move d1 q3
+move d2 q2
+then show G from q2
+then link D G "0"
+set l3 "green: the set holds 3, so the answer is yes"
+expect 1 G green "0,2,3"
+
+> Read 1. The dot in q3 has no way on and ends. The set is 0, 1 and 3: yes.
+quote F = {q0,q1,q3}
+paint W[2] grey
+paint W[3] gold
+show d3
+then hide d1
+then move d2 q3
+move d3 q1
+then show F from q1
+then link G F "1"
+expect 1 F green "0,1,3"
+
+> Other words reach 3 more sets. The 8 sets are the 8 states of the new machine.
+quote -- exactly 2^3, matching the worst-case bound
+math 8 * 2 = 16
+example 7 16 the arrows drawn here, and one for 0 and one for 1 at each of the 8 sets
+example 8 the eight sets A to H of the table
+then show H from D
+then link D H "1"
+then show E from G
+then link G E "0"
+then show K from F
+then link F K "0"
+set l4 "7 of the 16 arrows are drawn"
+expect 8 A+B+D+E+F+G+H+K
+
+> The word 1101 again, now with the boxes. Each letter has one arrow: no guess.
+quote reachable set of NFA states
+paint W[3] grey
+hide d0+d2+d3
+dim q0+q1+q2+q3+t0+t1+t2+t3
+set l1 "gold frame: the new machine, always in one box"
+show g
+set l4 "each box has an arrow for 0 and for 1 (7 of 16 drawn)"
+then paint W[0] gold
+then move g 14,18
+then
+then paint W[0] grey
+paint W[1] gold
+then move g 23,18
+then
+then paint W[1] grey
+paint W[2] gold
+then move g 23,25.2
+then
+then paint W[2] grey
+paint W[3] gold
+then move g 14,25.2
+then set l3 "1101 ends in the box 0,1,3: it holds 3, so yes"
+expect 1 F green "0,1,3"
+expect 1 g gold

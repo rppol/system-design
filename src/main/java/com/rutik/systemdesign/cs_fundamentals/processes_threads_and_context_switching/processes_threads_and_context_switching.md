@@ -20,11 +20,11 @@ A **thread** is the OS's unit of execution. Every process has at least one threa
 
 > **One-line analogy**: A process is a separate house with its own mailbox and utilities; a thread is a person living inside the house — multiple people share the same kitchen and utilities but each has their own bedroom (stack).
 
-**Mental model**: The CPU holds one register file — one "brain" at a time. To create the illusion of concurrency, the OS freezes one task (saves its registers to the PCB/TCB in memory), loads another task's registers, and resumes it. Context switch cost: ~1–10 µs including TLB flush and cache cold-start.
+**Mental model**: The CPU holds one register file — one "brain" at a time. To create the illusion of concurrency, the OS freezes one task (saves its registers to the PCB/TCB in memory), loads another task's registers, and resumes it. Context switch cost: ~1–10 µs including the cold caches and cold TLB entries after it.
 
 **Why it matters**: The distinction between process and thread is at the heart of every concurrency question. Web servers choose between multi-process (isolation, no shared state bugs) and multi-thread (lower overhead, shared memory). Go goroutines, Java virtual threads, and Python's asyncio all reduce context-switch overhead by multiplexing many "lightweight tasks" onto few OS threads — because OS-level context switches are expensive.
 
-**Key insight**: The bottleneck in high-concurrency systems is not the computation but the context-switch overhead. A server running 10,000 OS threads spends a significant fraction of CPU time just switching between them. This is why event-driven I/O (one thread, non-blocking), goroutines (M:N scheduling), and virtual threads (JEP 444) exist — they avoid OS-level context switches for I/O-bound work.
+**Key insight**: With one OS thread for each connection, every wait and every wake-up costs a kernel context switch, and every thread keeps its own stack. A sleeping thread uses no CPU, but 10,000 threads that wait and wake many times a second spend a significant fraction of CPU time on switching. This is why event-driven I/O (one thread, non-blocking), goroutines (M:N scheduling), and virtual threads (JEP 444) exist — they avoid OS-level context switches for I/O-bound work.
 
 ---
 
@@ -50,7 +50,7 @@ A **thread** is the OS's unit of execution. Every process has at least one threa
 |--------|---------|--------|
 | Address space | Private (isolated) | Shared with siblings |
 | Creation cost | ~0.1–2 ms (fork copies page tables; cost scales with the parent's mapped size, and fork+exec of a real program lands near 1 ms) | ~10–100 µs (stack allocation) |
-| Context switch cost | ~2–10 µs (TLB flush + cache eviction) | ~0.5–2 µs (no TLB flush if same process) |
+| Context switch cost | ~2–10 µs (new page table, cold TLB and caches) | ~0.5–2 µs (same page table, TLB stays valid) |
 | Communication | IPC (expensive: pipe, socket, shared mem) | Shared memory (cheap but requires synchronisation) |
 | Fault isolation | Crash of one process doesn't kill others | Bug in one thread can corrupt all threads' memory |
 | Use case | Browser tabs (Chrome multi-process), worker processes | Web server worker threads, parallel computation |
@@ -150,6 +150,8 @@ Note: ASLR (Address Space Layout Randomisation) randomises base addresses
 
 ### Context Switch — Register Save/Restore
 
+<!-- clip one-core-swaps-two-tasks -->
+
 ```mermaid
 sequenceDiagram
     participant A as Process A<br/>(user mode)
@@ -162,16 +164,18 @@ sequenceDiagram
     CPU->>CPU: 2. Interrupt handler calls scheduler
     CPU->>CPU: 3. Scheduler selects Process B
     CPU->>CPU: 4. Save A's registers to A's TCB
-    CPU->>CPU: 5. Load B's registers from B's TCB
-    Note right of CPU: 6. Different process: switch CR3<br/>TLB flush costs ~200-300 ns per miss
+    Note right of CPU: 5. Different process: switch CR3<br/>(new page table, cold TLB)
+    CPU->>CPU: 6. Load B's registers from B's TCB
     CPU-->>B: 7. Return from interrupt
     Note over B: Running<br/>PC=0x8000, SP=0x6fff (B's saved values)
-    Note over A,B: Total switch ~1-10 µs (TLB flush + cache cold-start)<br/>Same-process thread switch ~0.5-2 µs (no TLB flush)
+    Note over A,B: Total switch ~1-10 µs (cold TLB + cold caches)<br/>Same-process thread switch ~0.5-2 µs (same page table)
 ```
 
-Steps 1–5 run entirely in the kernel and are identical whether A and B are threads in the same process or different processes; step 6 — the CR3 page-table switch — only fires between different processes, which is exactly why a same-process thread switch is roughly 5x cheaper (no TLB flush).
+The whole switch runs in the kernel, and its steps are the same for two threads of one process and for two processes, except step 5: the CR3 page-table switch comes only between different processes, which is why a same-process thread switch is up to about 5x cheaper (the TLB stays valid).
 
-**The idea behind it.** "Saving and restoring registers is the cheap, fixed part; the expensive part is the caches and TLB you *invalidated*, and you only pay that when the two tasks live in different address spaces."
+On a CPU without PCID (process-context identifiers) each CR3 write flushes the whole TLB. With PCID, Linux tags the TLB entries and keeps those of the last few processes on each core, so a process that comes back soon finds part of its entries again.
+
+**The idea behind it.** "Saving and restoring registers is the cheap, fixed part; the expensive part is the cold caches and TLB entries that the next task starts with, and the TLB part comes only when the two tasks live in different address spaces."
 
 The register save/restore is a few dozen memory writes — nanoseconds. Almost the entire microsecond-scale cost is the indirect penalty that shows up *after* the switch, in the newly-cold caches of the task you switched to.
 
@@ -180,24 +184,24 @@ The register save/restore is a few dozen memory writes — nanoseconds. Almost t
 | TCB | Task Control Block — the kernel struct where a task's registers are parked |
 | CR3 | The x86 register holding the page-table base. Writing it *is* the address-space switch |
 | TLB | Translation Lookaside Buffer — the cache of virtual-to-physical page mappings |
-| TLB miss | A lookup the TLB could not answer, forcing a page-table walk: ~200-300 ns each |
+| TLB miss | A lookup the TLB could not answer, forcing a page-table walk of up to 4 reads (5 with 5-level page tables): tens of ns when they are in the cache, ~200-300 ns when all come from RAM |
 
 **Walk one example with real numbers.** Comparing the two switch flavours from the diagram:
 
 ```
-  same-process thread switch (steps 1-5 only, no step 6):
+  same-process thread switch (all steps but step 5):
     trap + save + schedule + restore  ~= 0.5 - 2 us    <- CR3 untouched, TLB survives
 
-  cross-process switch (steps 1-6):
-    the same 0.5 - 2 us of steps 1-5
-    + CR3 write flushes the TLB -> the next task re-walks page tables
+  cross-process switch (with step 5):
+    the same 0.5 - 2 us of the other steps
+    + new CR3, cold TLB -> the next task walks the page tables again
     total                             ~= 2 - 10 us
 
   ratio at the top of each band:  10 us / 2 us = 5x more expensive
-  in TLB misses, that 8 us gap is roughly  8000 ns / 250 ns  = ~32 extra walks
+  in TLB misses, that 8 us gap is  8000 ns / 250 ns  = ~32 walks that go to RAM
 ```
 
-**Why this is the entire argument for threads over processes.** Nothing in steps 1-5 cares whether A and B share an address space — only step 6 does. So a runtime that multiplexes work onto *one* process (threads, goroutines, virtual threads) never pays step 6 at all, and a runtime that multiplexes across processes pays it on every single switch. That single CR3 write is why Chrome's per-tab isolation costs real CPU, and why an M:N scheduler that parks a task in user space (~0.1 us, Section 8) beats even the same-process kernel switch by another order of magnitude.
+**Why this is the entire argument for threads over processes.** Only step 5 depends on whether A and B share an address space. So a runtime that multiplexes work onto *one* process (threads, goroutines, virtual threads) never pays step 5 at all, and a runtime that multiplexes across processes pays it on every single switch. The cold TLB after that CR3 write is one reason why Chrome's per-tab isolation costs real CPU. An M:N scheduler that parks a task in user space (~0.1 us, Section 8) also skips the trap and the kernel scheduler, so it beats even the same-process kernel switch by up to another order of magnitude.
 
 ### Thread States
 
@@ -258,7 +262,7 @@ flowchart LR
     class N train
 ```
 
-`fork()` does not copy memory — it marks the parent's pages read-only and shares them with the child; a write from either side triggers the kernel to copy only that one page (Q7). If the child calls `exec()` immediately, as most programs do, zero pages are ever copied — the child's address space is simply replaced by the new program image, which is why fork+exec is O(1) in the common case instead of copying a full 4 GB process.
+`fork()` does not copy memory — it marks the parent's pages read-only and shares them with the child; a write from either side triggers the kernel to copy only that one page (Q7). If the child calls `exec()` immediately, as most programs do, almost no data pages are copied — the child's address space is simply replaced by the new program image, which is why fork+exec of a 4 GB process copies only its page tables (about 8 MB with 4 KB pages) and not its 4 GB.
 
 ```python
 import os
@@ -315,38 +319,40 @@ def parallel_compute(n: int) -> List[int]:
 ### Context Switch Cost Measurement
 
 ```python
-import time
+import os
 import threading
+import time
 
 
-def measure_thread_switch_overhead(n_switches: int = 100_000) -> float:
+def measure_thread_switch(n_round_trips: int = 50_000) -> float:
     """
-    Approximate thread context switch cost using a ping-pong benchmark.
-    Two threads alternate, each doing one unit of work between switches.
+    Upper bound for one thread switch, in microseconds: two threads hand a byte
+    back and forth, so each one must sleep until the other has run.
     """
-    barrier = threading.Barrier(2)
-    start_time = [0.0]
-    end_time = [0.0]
-
-    def thread_a() -> None:
-        barrier.wait()
-        start_time[0] = time.perf_counter()
-        for _ in range(n_switches // 2):
-            pass   # yield to thread_b via OS scheduler
-        end_time[0] = time.perf_counter()
+    if hasattr(os, "sched_setaffinity"):                      # Linux: stay on one core
+        os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+    b_reads, a_writes = os.pipe()
+    a_reads, b_writes = os.pipe()
 
     def thread_b() -> None:
-        barrier.wait()
-        for _ in range(n_switches // 2):
-            pass
+        for _ in range(n_round_trips):
+            os.read(b_reads, 1)
+            os.write(b_writes, b"x")
 
-    ta = threading.Thread(target=thread_a)
-    tb = threading.Thread(target=thread_b)
-    ta.start(); tb.start()
-    ta.join(); tb.join()
-    total_time = end_time[0] - start_time[0]
-    return total_time / n_switches * 1e6   # microseconds per switch
+    partner = threading.Thread(target=thread_b)
+    partner.start()
+    start = time.perf_counter()
+    for _ in range(n_round_trips):
+        os.write(a_writes, b"x")
+        os.read(a_reads, 1)                                   # sleeps until thread_b answers
+    total = time.perf_counter() - start
+    partner.join()
+    for fd in (a_reads, a_writes, b_reads, b_writes):
+        os.close(fd)
+    return total / (2 * n_round_trips) * 1e6                  # two switches in each round trip
 ```
+
+The result also contains one pipe write and one read, and in CPython the hand-over of the GIL, so the real switch costs less.
 
 ### Process Communication via Pipe
 
@@ -381,7 +387,9 @@ def pipe_example() -> str:
 
 **Go goroutines (M:N scheduling)**: Go runs typically GOMAXPROCS OS threads (default = number of CPU cores). Each OS thread runs a goroutine scheduler. When a goroutine blocks on I/O, the Go runtime parks it and runs another goroutine on the same OS thread. Goroutines have 2–8 KB stacks (vs Linux's 8 MB default per thread) — enabling hundreds of thousands of goroutines on the same hardware that would support only ~10K OS threads.
 
-**Java virtual threads (JEP 444, Java 21)**: Mounted on a carrier (platform) thread pool. When a virtual thread blocks on a blocking I/O call, the JVM unmounts it from its carrier thread (saves the virtual thread's stack to heap), and the carrier thread is free to run another virtual thread. Stack is stored in heap (grows/shrinks), not fixed at 1 MB. Enables structured concurrency with thread-per-request coding style at millions of threads.
+**Java virtual threads (JEP 444, Java 21)**: Mounted on a carrier (platform) thread pool. When a virtual thread blocks on a blocking I/O call, the JVM unmounts it from its carrier thread (saves the virtual thread's stack to heap), and the carrier thread is free to run another virtual thread. Stack is stored in heap (grows/shrinks), not fixed at 1 MB. Enables structured concurrency with thread-per-request coding style at millions of threads. A virtual thread cannot unmount while a native frame is on its stack, so such a call holds the carrier.
+
+<!-- clip waiting-thread-leaves-its-carrier -->
 
 ---
 
@@ -414,23 +422,23 @@ def pipe_example() -> str:
 
 **Use threads for I/O-bound work in most languages**: Threads block on I/O while other threads run. In Java and Go, threads/goroutines for I/O concurrency are idiomatic. In Python, use `asyncio` or `threading` for I/O-bound work (GIL releases on I/O).
 
-**Avoid creating thousands of OS threads**: Each OS thread has an 8 MB default stack reservation. 10,000 threads = 80 GB virtual address space reservation. Even with lazy physical allocation, the context-switch overhead (~1–10 µs × 10,000 threads = 10–100 ms just for scheduling overhead per second) dominates CPU time.
+**Avoid creating thousands of OS threads**: Each OS thread has an 8 MB default stack reservation. 10,000 threads = 80 GB virtual address space reservation. Physical memory is allocated lazily, but each thread that ran keeps the stack pages it touched, and each wait and wake-up is a kernel context switch (~1–10 µs). If each of 10,000 threads causes one switch a second, that is 10–100 ms of CPU time a second, and it grows with the number of wake-ups.
 
 ```
 address_space   = n_threads x stack_reservation
 scheduling_cost = n_threads x switches/sec x context_switch_cost
 ```
 
-**Stated plainly.** "Two independent budgets run out at once — address space, which is reserved per thread whether you touch it or not, and CPU time, which the scheduler burns just moving between threads before any of them does work."
+**Stated plainly.** "Two independent budgets run out at once — address space, which is reserved per thread whether you touch it or not, and CPU time, which each wait and wake-up costs before the thread does any work."
 
-The address-space number scares people first, but it is the *soft* limit (Linux only commits pages you actually touch). The scheduling number is the hard one: it is real CPU, spent every second, on nothing.
+The address-space number scares people first, but it is the *soft* limit (Linux only commits pages you actually touch). The scheduling number is real CPU. It follows the number of wake-ups, not the number of threads: a thread that sleeps is not switched.
 
 | Symbol | What it actually is |
 |--------|---------------------|
 | 8 MB | Linux's default per-thread stack *reservation* (`ulimit -s`), not its resident size |
 | virtual vs resident | Reserved address range vs pages actually backed by physical RAM |
 | ~1-10 µs | Cost of one kernel context switch, from the Section 4 table |
-| switches/sec | How often the scheduler rotates — one per thread per second is the *floor*, not the norm |
+| switches/sec | Switches per thread. One wait and wake-up makes about two: away from the thread, and back to it |
 
 **Walk one example with real numbers.** 10,000 OS threads on one machine:
 
@@ -439,15 +447,15 @@ The address-space number scares people first, but it is the *soft* limit (Linux 
                   resident RAM is far lower -- typically ~100 KB touched per thread
                   10,000 x 100 KB = ~1 GB actually resident
 
-  scheduling cost, at just ONE switch per thread per second:
+  scheduling cost, at ONE switch per thread per second:
     10,000 x  1 us =  10,000 us =  10 ms/s  =  1% of one core
     10,000 x 10 us = 100,000 us = 100 ms/s  = 10% of one core
 
-  at a more realistic 10 switches per thread per second, x10 again:
+  threads that wait and wake 5 times a second (10 switches each):
     10,000 x 10 x 5 us = 500,000 us = 500 ms/s = 50% of one core burned on switching
 ```
 
-**Why the second budget is the one that kills you.** 78 GB of *reservation* is harmless on x86-64, where user space spans 128 TiB — the kernel never allocates a page you do not touch. But the scheduling cost is charged in real CPU cycles every second, it grows linearly with thread count, and it is spent entirely on overhead. This is the exact quantity M:N runtimes eliminate: a goroutine or virtual thread switch is a user-space stack swap at ~0.1 µs, so the same 10,000 tasks cost `10,000 x 10 x 0.1 us = 10 ms/s` — 50x less, from the same table's numbers.
+**Why the second budget is the one that kills you.** 78 GB of *reservation* is harmless on x86-64, where user space spans 128 TiB — the kernel never allocates a page you do not touch. But the scheduling cost is charged in real CPU cycles, it grows with the number of wake-ups, and it is spent entirely on overhead. This is the quantity M:N runtimes reduce: a goroutine or virtual thread switch is a user-space stack swap at ~0.1 µs, so the same 10,000 tasks cost `10,000 x 10 x 0.1 us = 10 ms/s` — 50x less, from the same table's numbers.
 
 ---
 
@@ -490,7 +498,7 @@ def broken_increment(n):
 threads = [threading.Thread(target=broken_increment, args=(100_000,)) for _ in range(2)]
 for t in threads: t.start()
 for t in threads: t.join()
-print(counter)   # likely < 200,000 due to lost updates
+print(counter)   # 200,000 in one run or build, less in another: nothing makes += atomic
 ```
 
 ```python
@@ -528,22 +536,23 @@ def fixed_fork():
 
 <!-- clip the-child-exits-and-its-record-waits -->
 
-### Pitfall 4 — Stack overflow in deep recursion (stack size limit)
+### Pitfall 4 — Deep recursion hits the recursion limit or the stack size
 
 ```python
-# BROKEN: deep recursive function on default stack (8 MB)
-# Each Python frame ~200 bytes; 8MB / 200 = ~40,000 frames max
-# Default Python recursion limit: 1000 -> RecursionError much earlier
+# BROKEN: one open frame for each level
+# Default Python recursion limit: 1000 -> RecursionError
+# A C or Java thread runs out of its fixed stack instead (8 MB or 1 MB by default)
 def broken_deep_recursion(n):
     if n == 0:
         return 0
-    return 1 + broken_deep_recursion(n - 1)  # RecursionError at n=1001
+    return 1 + broken_deep_recursion(n - 1)  # RecursionError from about n=999 on
 ```
 
 ```python
-# FIX: convert to iterative, increase recursion limit with care, or use trampoline
+# FIX: convert to iterative. A higher limit helps only pure Python calls: they use
+# no C stack in CPython 3.12+, but recursion through C code still does
 import sys
-sys.setrecursionlimit(100_000)   # use cautiously; large stacks risk SIGSEGV
+sys.setrecursionlimit(100_000)
 
 def fixed_iterative(n):
     total = 0
@@ -604,12 +613,12 @@ if pid == 0:
 A process is an isolated instance of a running program with its own virtual address space, file descriptors, and security context. A thread is an execution context within a process — threads share the process's address space (code, heap, file descriptors) but each has its own stack and register state. Creating a process requires duplicating the page tables (the pages themselves are copy-on-write), costing ~0.1–2 ms depending on how much the parent has mapped; creating a thread requires only stack allocation (~10–100 µs). The key tradeoff: processes have fault isolation (one process crash doesn't kill others); threads have lower overhead and shared memory communication.
 
 **Q2: What happens during a context switch? Walk through the steps.**
-**Short:** It saves the current registers to the TCB, swaps the page-table register (flushing the TLB) only when switching processes, then loads the new context's registers and resumes at its PC.
-(1) The running process's CPU registers (all general-purpose registers, SP, PC, flags) are saved to its TCB in kernel memory. (2) If switching to a different process, the page table register (CR3 on x86) is updated to point to the new process's page table, which flushes the TLB (~200–300 ns per subsequent TLB miss). (3) The new process's registers are loaded from its TCB. (4) The CPU resumes execution at the new process's saved PC. For same-process thread switches, step 2 is skipped — no TLB flush, making it ~5× faster.
+**Short:** It saves the current registers to the TCB, changes the page-table register only when switching processes, then loads the new context's registers and resumes at its PC.
+(1) The running process's CPU registers (all general-purpose registers, SP, PC, flags) are saved to its TCB in kernel memory. (2) If switching to a different process, the page table register (CR3 on x86) is updated to point to the new process's page table. Without PCID this flushes the TLB. With PCID the entries are tagged, and only those of recent processes are still there. Each TLB miss costs a page-table walk (~200–300 ns when it goes to RAM). (3) The new process's registers are loaded from its TCB. (4) The CPU resumes execution at the new process's saved PC. For same-process thread switches, step 2 is skipped and the TLB stays valid, which makes it up to ~5× faster.
 
 **Q3: What is the cost of a context switch and why does it matter for server design?**
-**Short:** A context switch costs about 1-10 microseconds for register save/restore, TLB flush, and cache cold-start, which is why high-concurrency servers avoid one OS thread per connection.
-Direct cost: ~1–10 µs (saving/restoring registers + TLB flush + cache cold-start after switch). At 10,000 concurrent OS threads, the scheduler cycles through them hundreds of times per second — context-switch overhead can consume 10–20% of CPU time just for scheduling. This is why high-concurrency servers use event loops (single thread, non-blocking I/O), goroutines (M:N scheduling), or virtual threads — they avoid OS-level context switches for I/O-bound work, reducing per-connection cost from 1–10 µs to ~0.1 µs.
+**Short:** A context switch costs about 1-10 microseconds for register save/restore and for cold TLB entries and caches after it, which is why high-concurrency servers avoid one OS thread per connection.
+Cost: ~1–10 µs (saving and restoring registers, then cold TLB entries and caches). A sleeping thread is not switched, so the cost follows the wake-ups: 10,000 threads that wait and wake 5 times a second make about 100,000 switches a second, which is 10–20% of one core at 1–2 µs each. This is why high-concurrency servers use event loops (single thread, non-blocking I/O), goroutines (M:N scheduling), or virtual threads — they avoid OS-level context switches for I/O-bound work, reducing per-connection cost from 1–10 µs to ~0.1 µs.
 
 **Q4: What are user mode and kernel mode, and why does the distinction exist?**
 **Short:** User mode blocks privileged instructions so buggy or malicious code can't corrupt the OS or other processes; a syscall uses a dedicated fast instruction to enter kernel mode.
@@ -624,8 +633,8 @@ A zombie process has exited but its entry in the process table has not been clea
 `fork()` creates a copy of the calling process (copy-on-write virtual address space). The child is an exact duplicate. `exec()` replaces the child's address space with a new program image (new code, new data, fresh stack). Together they implement "launch a new program": fork + exec. They are separate calls because: (1) some programs need to do setup between fork and exec (redirect file descriptors, set environment variables); (2) the separation allows `fork()` alone for process isolation (run code in a sandbox without replacing the image).
 
 **Q7: What is copy-on-write (COW) in fork, and why is it important?**
-**Short:** COW marks pages read-only after `fork()` and only copies one into a private frame when either process actually writes to it, making `fork()` effectively O(1).
-After `fork()`, the parent and child initially share the same physical pages — the kernel marks all pages read-only. When either process writes to a page, the MMU raises a write-protection fault; the kernel then creates a private copy for the writing process and remaps it. COW makes `fork()` O(1) in the common case (if the child immediately calls `exec()`, no pages are copied at all — exec replaces the address space entirely). Without COW, forking a 4 GB process would require copying 4 GB of memory — prohibitively expensive.
+**Short:** COW marks pages read-only after `fork()` and copies one into a private frame only when a process writes to it, so `fork()` copies the page tables and not the memory.
+After `fork()`, the parent and child initially share the same physical pages — the kernel marks all pages read-only. When either process writes to a page, the MMU raises a write-protection fault; the kernel then creates a private copy for the writing process and remaps it. `fork()` still copies the parent's page tables, so its cost grows with the mapped memory: about 8 MB of page tables for 4 GB with 4 KB pages. If the child immediately calls `exec()`, almost no data pages are copied, because exec replaces the address space. Without COW, forking a 4 GB process would require copying 4 GB of memory — prohibitively expensive.
 
 **Q8: How does Python's GIL affect threading?**
 **Short:** The GIL lets only one thread run Python bytecode at a time, so CPU-bound threads can't parallelize; use multiprocessing, GIL-releasing C extensions, or a free-threaded build instead.
@@ -699,7 +708,7 @@ class ThreadedHandler(BaseHTTPRequestHandler):
 # BROKEN: spawn a thread per request
 # 5000 concurrent -> 5000 OS threads
 # 5000 threads * 8 MB stack = 40 GB virtual address space reservation
-# Context-switch overhead: 5000 threads * ~5 µs = 25 ms per second just for scheduling
+# Context switches: 5000 requests * 2 (sleep, wake) / 5 s = 2000 per second * ~5 µs = 10 ms per second
 # Memory overhead: 5000 TCBs + thread stacks = 300–500 MB actual RAM
 
 def broken_server():
@@ -737,38 +746,38 @@ def fixed_server() -> None:
 |--------|-------------------|-----------------|
 | OS threads | 5,000 | 1 (+ optional worker pool) |
 | Memory for concurrency | ~500 MB | ~50 MB |
-| Context switches / sec | ~50,000 | <100 |
-| Max concurrency (8 GB RAM) | ~8,000 requests | ~500,000 requests |
-| CPU utilisation (I/O bound) | 10–30% wasted on context switching | <1% overhead |
+| Context switches / sec | ~2,000 (2 for each request) | at most 2 for each wake-up of the one thread |
+| Max concurrency (8 GB RAM) | ~80,000 by RAM, less with the default thread limits | ~800,000 by RAM |
+| CPU for switching (this load) | ~1% of one core | ~1% of one core or less |
 
-**What the formula is telling you.** "5,000 threads that spend all their time asleep still cost full price — 40 GB of reserved stacks and a quarter of a core spent switching between threads that are, by construction, doing nothing."
+**What the formula is telling you.** "5,000 threads that spend all their time asleep cost almost no CPU, but they keep 5,000 stacks: 40 GB of reserved address space and about 500 MB of real RAM."
 
-Every number in the BROKEN column is driven by *concurrency* (5,000 in-flight requests), not by *work* (each request is a 5-second sleep). That mismatch is the whole case study: the threading model bills you for waiting.
+The memory in the BROKEN column is driven by *concurrency* (5,000 in-flight requests), not by *work* (each request is a 5-second sleep). That mismatch is the case study: the threading model pays a stack for each request that waits.
 
 | Symbol | What it actually is |
 |--------|---------------------|
 | 5,000 concurrent | Requests in flight at once, each parked for ~5 s in a long poll |
 | ~5 µs | One kernel context switch — midpoint of the 1-10 µs band |
-| 50,000 switches/s | The table's observed rate: ~10 switches per thread per second |
+| 2,000 switches/s | Each request sleeps once and wakes once: 5,000 x 2 / 5 s |
 | epoll | The kernel readiness interface letting ONE thread wait on 5,000 sockets |
 
-**Walk one example with real numbers.** Reconciling the two figures the BROKEN block and the table give:
+**Walk one example with real numbers.** The memory and the switching of both columns:
 
 ```
   address space:  5,000 x 8 MB   = 40,000 MB = 39 GB reserved
   resident RAM:   5,000 x ~100 KB = ~500 MB          <- the table's "~500 MB"
+  async path:     5,000 x ~10 KB  = ~50 MB           <- coroutine, request and socket objects
 
-  scheduling cost, code-comment floor (1 switch per thread per second):
-    5,000 x 5 us  =  25,000 us =  25 ms/s  = 2.5% of one core
+  switching, long poll (this case):
+    5,000 x 2 / 5 s = 2,000 switches/s  x 5 us  =  10 ms/s  =   1% of one core
 
-  scheduling cost, the table's observed 50,000 switches/s:
-    50,000 x 5 us = 250,000 us = 250 ms/s  =  25% of one core   <- inside "10-30%"
+  switching, chatty connections that wake 20 times a second:
+    5,000 x 20 x 2  = 200,000 switches/s x 5 us = 1,000 ms/s = 100% of one core
 
   useful throughput either way:  5,000 requests / 5 s block = 1,000 responses/s
-  async path: 1 thread, 1 epoll_wait, <100 switches/s -> ~0.05% of one core
 ```
 
-**Why the two overhead numbers are both right.** `25 ms/s` is the floor — what you pay if every thread is switched exactly once per second. `250 ms/s` is what actually happens, because a thread is switched every time its timer expires, its socket becomes readable, or the scheduler preempts it — roughly 10 times per second here. The async path does not reduce that cost, it *deletes the entity being switched*: 5,000 suspended coroutines are 5,000 heap objects on one thread's stack, and the kernel only ever schedules that one thread. Same 1,000 responses/s, ~500x less scheduling overhead.
+**What the event loop saves.** For a long poll it saves memory: 5,000 suspended coroutines are heap objects, and the kernel only ever schedules one thread. The CPU gain comes with the number of wake-ups. A busy event loop gets many ready sockets from one `epoll_wait()` call, so the switches do not grow with the messages, while thread-per-connection pays about two switches for each message.
 
 **Java virtual threads (alternative FIX)**:
 
@@ -794,7 +803,7 @@ server.createContext("/poll", exchange -> {
 server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
 server.start();   // non-blocking: do NOT wrap in try-with-resources, which would
                   // stop the server the instant start() returns
-// 5000 concurrent requests = 5000 virtual threads, ~5 carrier threads
+// 5000 concurrent requests = 5000 virtual threads on a few carrier threads (one per core by default)
 // Preserves thread-per-request code style; avoids callback hell
 ```
 

@@ -873,7 +873,7 @@ by an active reader. The cache decides. The timelines of 100,000 authors fit in 
 a pull costs almost nothing. The team sets the threshold at 50,000.
 
 **Step 2: size the inboxes.** 40 million readers were active in the last week. At 800 entries of 16 bytes, that is
-12.8 KB per reader and 512 GB in total. A sorted set at about 100 bytes per entry would need 3.2 TB, so the team stores a
+12.8 KB per reader and 512 GB in total. A sorted set at about 100 bytes per entry (the skiplist of Redis up to 8.10) would need 3.2 TB, so the team stores a
 packed array and updates it with a server-side script.
 
 **Step 3: size the writes.**

@@ -268,6 +268,8 @@ sequenceDiagram
 
 Thread B gets a reference to an object whose constructor hasn't finished yet. Its fields may contain default values (0, null, false). This causes `NullPointerException` or `ClassCastException` downstream — bugs that appear randomly under load.
 
+<!-- clip address-given-out-before-the-house-is-built -->
+
 ### How volatile Fixes It
 
 `volatile` provides the **happens-before** guarantee via the Java Memory Model (JMM):

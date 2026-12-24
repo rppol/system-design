@@ -1,0 +1,148 @@
+# Timing attack: how does a quick "no" give a secret key away?
+writer cs_fundamentals-07
+page cs_fundamentals/cryptography_fundamentals/cryptography_fundamentals.md
+stage 36 29 10
+example 1 2 3 4 5 6 19 the letters that one check looks at, and the length of the key in the code of the page
+A robot 3.1,3.1 red h=32 beside "attacker"
+S server 26.7,3.1 blue h=32 beside "server"
+rl text 1.4,6.3 left "upper row: the guess, lower row: the secret key"
+G cells 18.5,8.5 grey "? ? ? _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=14 tall=24
+K cells 18.5,11.3 grey "• • • • • • • • • • • • • • • • • • •" side=14 tall=24
+F1 cells 5.9,8.5 green hidden "c" side=14 tall=24
+F2 cells 7.7,8.5 green hidden "r" side=14 tall=24
+F3 cells 10.4,8.5 green hidden "e t" side=14 tall=24
+F4 cells 17.6,8.5 green hidden "u t o k e n" side=14 tall=24
+F5 cells 29.3,8.5 green hidden "u 1 2 3 4 5 6" side=14 tall=24
+m mark 2.3,11.3 gold hidden
+ml text 1.4,15.7 left "gold mark: the letter that the check looks at"
+t1 text 1.4,17.9 left "stops at the first no"
+t2 text 19.1,17.9 left "always looks at all"
+a1 bar 8.1,20.1 gold w=90 0 "a" ""
+b1 bar 8.1,22 gold w=90 0 "b" ""
+s1 bar 8.1,23.9 gold w=90 0 "s" ""
+e1 bar 8.1,25.8 gold w=90 0 "se" ""
+a2 bar 25.5,20.1 gold w=90 0 "a" ""
+s2 bar 25.5,22 gold w=90 0 "s" ""
+l1 text 1.4,28.1 left "bar: how long the no takes"
+set F4[0] "_"
+set F5[0] "_"
+
+> The server checks a key letter by letter. The first wrong letter ends the check.
+quote short-circuits on first mismatch
+quote returns early! timing varies with match length
+send A S "a..."
+then set G[0] "a"
+move m K[0]
+then show m
+fill a1 1/19
+then paint G[0] red
+set a1 "1 look"
+send S A "no"
+expect 1 G red "a"
+
+> He tries more letters. b is as quick as a, but the no for s comes later.
+quote When provided_key = "su...", comparison exits in ~100 ns (more bytes match)
+send A S "b..."
+then set G[0] "b"
+paint G[0] grey
+fill b1 1/19
+then paint G[0] red
+set b1 "1 look"
+send S A "no"
+then send A S "s..."
+then set G[0] "s"
+paint G[0] grey
+move m K[0]
+fill s1 1/19
+then paint G[0] green
+then move m K[1]
+fill s1 2/19
+then paint G[1] red
+set s1 "2 looks"
+send S A "no"
+expect 1 G green "s"
+
+> Later means: the check went on to letter two. So the first letter must be s.
+quote Attacker uses this timing difference to guess bytes one at a time
+paint s1 green
+paint G[1] grey
+then set l1 "one look more: one more right letter"
+expect 1 s1 green
+
+> Letter two in the same way: with se the no comes after look 3. So e is right.
+quote deduce the correct token byte by byte
+send A S "se..."
+then set G[1] "e"
+move m K[0]
+fill e1 1/19
+then move m K[1]
+fill e1 2/19
+then paint G[1] green
+then move m K[2]
+fill e1 3/19
+then paint G[2] red
+set e1 "3 looks"
+paint e1 green
+send S A "no"
+expect 1 G red "?"
+expect 2 G green
+
+> So it goes on: 19 letters are 19 small searches, not one huge one.
+quote target = b"secret_token_123456"
+hide m
+then show F1
+set G[2] ""
+paint G[2] grey
+then show F2
+then show F3
+then show F4
+then show F5
+then paint S red
+set l1 "19 small searches found all 19 letters"
+expect 17 F1+F2+F3+F4+F5 green
+
+> Start again with a check that never stops early. It looks at all 19 letters.
+quote always compares all bytes
+hide F1+F2+F3+F4+F5
+set l1 "bar: how long the no takes"
+paint S blue
+paint G[0..1] grey
+set G[0] "a"
+set G[1] "?"
+set G[2] "?"
+then move m K[0]
+then send A S "a..."
+then show m
+fill a2 1/19
+then move m K[4]
+fill a2 5/19
+then move m K[9]
+fill a2 10/19
+then move m K[14]
+fill a2 15/19
+then move m K[18]
+fill a2 19/19
+then send S A "no"
+set a2 "19 looks"
+expect 1 a2 gold
+
+> The s takes 19 looks too. Every no needs the same time, so it tells nothing.
+quote Takes the same time whether 0 bytes match or all but 1 match
+hide m
+move m K[0]
+set G[0] "s"
+send A S "s..."
+then show m
+fill s2 1/19
+then move m K[4]
+fill s2 5/19
+then move m K[9]
+fill s2 10/19
+then move m K[14]
+fill s2 15/19
+then move m K[18]
+fill s2 19/19
+then send S A "no"
+set s2 "19 looks"
+set l1 "equal bars: nothing to learn"
+expect 2 a2+s2 gold

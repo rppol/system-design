@@ -1,0 +1,125 @@
+# Unicode: why does a word break when a program turns it round?
+writer cs_fundamentals-07
+page cs_fundamentals/character_encoding_deep_dive/character_encoding_deep_dive.md
+stage 36 27.1 10
+example 5 4 2 the parts and the signs of café and of the thumb, counted in Python
+t1 text 1.7,1.5 left "on the screen: 4 signs"
+t2 text 1.7,7.1 left "in memory: 5 parts"
+t3 text 1.7,12.7 left ""
+t4 text 1.7,18.3 left ""
+q1 text 24.5,1.5 left ""
+q2 text 24.5,7.1 left ""
+q3 text 24.5,12.7 left ""
+q4 text 24.5,18.3 left ""
+S cells 8.2,4.1 grey "c a f é" side=30 tall=28
+T thumbs-up 27.5,4.1 orange hidden h=28 beside
+gc cells 3.1,9.7 green hidden "_" side=32 tall=34
+ga cells 6.5,9.7 green hidden "_" side=32 tall=34
+gf cells 9.9,9.7 green hidden "_" side=32 tall=34
+ge cells 15,9.7 green hidden "_" side=66 tall=34
+gt cells 27.5,9.7 green hidden "_" side=74 tall=34
+re cells 4.8,15.3 red hidden "_" side=66 tall=34
+rt cells 27.5,15.3 red hidden "_" side=74 tall=34
+pc cells 3.1,9.7 blue hidden "c" side=26 tall=26
+pa cells 6.5,9.7 blue hidden "a" side=26 tall=26
+pf cells 9.9,9.7 blue hidden "f" side=26 tall=26
+pe cells 13.3,9.7 blue hidden "e" side=26 tall=26
+pm cells 16.7,9.7 purple hidden "´" side=26 tall=26
+pt thumbs-up 25.7,9.7 gold hidden h=26 beside
+ps cells 29.3,9.7 orange hidden "_" side=24 tall=24
+rm cells 3.1,15.3 purple hidden "´" side=26 tall=26
+rl cells 6.5,15.3 blue hidden "e" side=26 tall=26
+rf cells 9.9,15.3 blue hidden "f" side=26 tall=26
+ra cells 13.3,15.3 blue hidden "a" side=26 tall=26
+rc cells 16.7,15.3 blue hidden "c" side=26 tall=26
+rs cells 25.7,15.3 orange hidden "_" side=24 tall=24
+rp thumbs-up 29.3,15.3 gold hidden h=26 beside
+kc cells 3.1,9.7 blue hidden "c" side=26 tall=26
+ka cells 6.5,9.7 blue hidden "a" side=26 tall=26
+kf cells 9.9,9.7 blue hidden "f" side=26 tall=26
+ke cells 13.3,9.7 blue hidden "e" side=26 tall=26
+km cells 16.7,9.7 purple hidden "´" side=26 tall=26
+kt thumbs-up 25.7,9.7 gold hidden h=26 beside
+ks cells 29.3,9.7 orange hidden "_" side=24 tall=24
+kE cells 4.8,20.9 blue hidden "é" side=26 tall=26
+kT thumbs-up 27.5,20.9 orange hidden h=26 beside
+l0 text 1.7,24 left "purple: the loose accent"
+lg text 1.7,26 left ""
+
+> You see 4 signs. In memory there are 5 parts: the é is an e and a loose accent.
+quote **Decomposed**: the base letter U+0065 (e) followed by the combining mark U+0301 (COMBINING ACUTE ACCENT).
+show pc from S[0]
+then show pa from S[1]
+then show pf from S[2]
+then show pe+pm from S[3]
+expect 5 pc+pa+pf+pe+pm
+
+> A simple program turns the parts round, one by one. The last part goes first.
+quote reversing by code point (the default in most languages, including Python's s[::-1])
+show rm from pm
+then show rl from pe
+then show rf from pf
+then show ra from pa
+then show rc from pc
+then set t3 "parts turned round"
+expect 5 rm+rl+rf+ra+rc
+
+> Now the accent stands first, with no letter before it. The e has lost it.
+quote U+0301 (the combining accent) now precedes "e" with nothing before it
+show re
+set lg "red: torn apart"
+then set t3 "parts turned round: é is broken"
+expect 1 re red
+
+> A thumb with a skin colour is one sign too. In memory: a thumb and a colour.
+quote thumbs-up + medium skin-tone modifier, 1 grapheme
+show T
+set q1 "1 sign"
+set l0 "purple: the loose accent, orange: the skin colour"
+then show pt+ps from T
+then set q2 "2 parts"
+expect 2 pt+ps
+
+> Turned round, the colour comes first. You see a colour box and a yellow thumb.
+quote U+1F3FD (the skin-tone modifier) now comes BEFORE U+1F44D (thumbs-up)
+quote an isolated color swatch, then a
+show rs from ps
+then show rp from pt
+then show rt
+then set q3 "2 signs"
+expect 1 rt red
+
+> The fix: first find what belongs together, and put a frame round each sign.
+quote reverse by extended grapheme cluster (UAX #29), never by byte or code point
+quote one match per extended grapheme cluster
+show gc
+set lg "red: torn apart, green: one sign, kept together"
+then show ga
+then show gf
+then show ge
+then show gt
+expect 5 gc+ga+gf+ge+gt green
+
+> Then turn the frames round, not the parts. The é and the thumb stay whole.
+quote the whole "e + accent" grapheme moves as one
+quote single grapheme, correctly unchanged
+show kc+ka+kf+ke+km+kt+ks
+then move ge 4.8,20.9
+move ke 3.1,20.9
+move km 6.5,20.9
+then hide ke+km
+show kE
+then move gf 9.9,20.9
+move kf 9.9,20.9
+then move ga 13.3,20.9
+move ka 13.3,20.9
+then move gc 16.7,20.9
+move kc 16.7,20.9
+then set t4 "signs turned round: 4 signs"
+then move gt 27.5,20.9
+move kt 25.7,20.9
+move ks 29.3,20.9
+then hide kt+ks
+show kT
+then set q4 "1 sign"
+expect 5 gc+ga+gf+ge+gt green

@@ -1,0 +1,164 @@
+# Reservoir sampling: how does an item that comes late get the same chance?
+writer cs_fundamentals-11
+page cs_fundamentals/probabilistic_and_streaming_structures/probabilistic_and_streaming_structures.md
+stage 36 33.6 10
+example 1 2 3 4 5 two seats, five items and the draws of this example
+math 1 / 2 * 1 / 2 = 0.25
+math 1 / 4 * 1 / 2 = 0.125
+math 1 / 8 = 0.125
+math 2 / 3 * 3 / 4 = 0.5
+math 1 / 2 * 4 / 5 = 0.4
+math 2 / 5 = 0.4
+S cells 28.5,3.4 grey below "_ _" side=46 tall=40 "2 seats"
+i1 value 3.4,3.4 blue "1"
+i2 value 3.4,3.4 blue hidden "2"
+i3 value 3.4,3.4 blue hidden "3"
+i4 value 3.4,3.4 blue hidden "4"
+i5 value 3.4,3.4 blue hidden "5"
+T trash 33.4,10.2 grey h=26
+tt text 33.4,11.6 "gone"
+D3 cells 7.3,9.6 grey hidden below "1 2 no" side=36 tall=24 "the draw: 3 boxes"
+D4 cells 9.2,9.6 grey hidden below "1 2 no no" side=36 tall=24 "the draw: 4 boxes"
+D5 cells 11.1,9.6 grey hidden below "1 2 no no no" side=36 tall=24 "the draw: 5 boxes"
+J dot 22.4,7.6 gold hidden
+h text 1.5,14.6 left "chance of a seat, over many runs"
+b1 bar 18,16.8 green w=200 0 "item 1" ""
+b2 bar 18,19.4 green w=200 0 "item 2" ""
+b3 bar 18,22 green w=200 0 "item 3" ""
+b4 bar 18,24.6 green w=200 0 "item 4" ""
+b5 bar 18,27.2 green w=200 0 "item 5" ""
+r text 1.5,30.2 left ""
+r2 text 1.5,32.2 left ""
+
+> Two seats, and nobody knows how many items will come. Items 1 and 2 sit down.
+quote keep the first `k` items outright
+then move i1 26.1,3.4
+then fill b1 1
+set b1 "1"
+then show i2
+then move i2 30.9,3.4
+then fill b2 1
+set b2 "1"
+expect 2 i1+i2 blue
+
+> First try: each new item gets a seat. Items 1 and 2 sink to 1/8, item 5 has 1.
+quote A sampler that favors late items would show
+then show i3
+then move i2 33.4,8.6
+then hide i2
+move i3 30.9,3.4
+then fill b1 1/2
+set b1 "1/2"
+fill b2 1/2
+set b2 "1/2"
+fill b3 1
+set b3 "1"
+then show i4
+then move i1 33.4,8.6
+then hide i1
+move i4 26.1,3.4
+then fill b1 1/4
+set b1 "1/4"
+fill b2 1/4
+set b2 "1/4"
+fill b3 1/2
+set b3 "1/2"
+fill b4 1
+set b4 "1"
+then show i5
+then move i3 33.4,8.6
+then hide i3
+move i5 30.9,3.4
+then fill b1 1/8
+set b1 "1/8"
+fill b2 1/8
+set b2 "1/8"
+fill b3 1/4
+set b3 "1/4"
+fill b4 1/2
+set b4 "1/2"
+fill b5 1
+set b5 "1"
+then set r "each new one gets in: 1/8, 1/8, 1/4, 1/2, 1"
+expect 2 i4+i5 blue
+
+> Start again with a draw. Item 3 hits box 2 of 3, takes seat 2. Now all have 2/3.
+quote draw a random integer `j` in `[0, i]` and replace `reservoir[j]` with the new item if `j < k`
+hide i4+i5
+fill b1 1
+set b1 "1"
+fill b2 1
+set b2 "1"
+fill b3 0
+set b3 ""
+fill b4 0
+set b4 ""
+fill b5 0
+set b5 ""
+move i1 26.1,3.4
+move i2 30.9,3.4
+move i3 3.4,3.4
+move i4 3.4,3.4
+move i5 3.4,3.4
+then show i1+i2
+then show i3+D3
+then move i3 12.5,3.4
+show J
+then move J 7.3,7.6
+then paint D3[1] gold
+then move i2 33.4,8.6
+then hide i2
+move i3 30.9,3.4
+then fill b1 2/3
+set b1 "2/3"
+fill b2 2/3
+set b2 "2/3"
+fill b3 2/3
+set b3 "2/3"
+expect 2 i1+i3 blue
+
+> Item 4 draws from 4 boxes, and 2 are seats. It hits a no and goes. All have 1/2.
+quote for the `i`-th item after that
+hide D3+J
+move J 22.4,7.6
+then show i4+D4
+then move i4 12.5,3.4
+show J
+then move J 11.1,7.6
+then paint D4[2] gold
+then move i4 33.4,8.6
+then hide i4
+then fill b1 1/2
+set b1 "1/2"
+fill b2 1/2
+set b2 "1/2"
+fill b3 1/2
+set b3 "1/2"
+fill b4 1/2
+set b4 "1/2"
+expect 2 i1+i3 blue
+
+> Item 5 draws from 5 boxes and hits box 1. It takes seat 1. All five have 2/5.
+quote Every item ends up with exactly `k/n` probability of being in the final sample
+hide D4+J
+move J 22.4,7.6
+then show i5+D5
+then move i5 12.5,3.4
+show J
+then move J 3.5,7.6
+then paint D5[0] gold
+then move i1 33.4,8.6
+then hide i1
+move i5 26.1,3.4
+then fill b1 2/5
+set b1 "2/5"
+fill b2 2/5
+set b2 "2/5"
+fill b3 2/5
+set b3 "2/5"
+fill b4 2/5
+set b4 "2/5"
+fill b5 2/5
+set b5 "2/5"
+then set r2 "with the draw: 2/5 for each, early or late"
+expect 2 i3+i5 blue

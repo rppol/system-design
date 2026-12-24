@@ -68,6 +68,10 @@ Understanding JVM internals is what separates engineers who can explain *why* a 
 
 The common path is 0 -> 3 -> 4; tiers 1 and 2 are queue-pressure and trivial-method shortcuts, not steps everything walks through.
 
+A hot loop does not wait for the next call of its method. After 60,000 loop turns (`Tier3BackEdgeThreshold`) the running loop moves into C1 code, and after 40,000 more (`Tier4BackEdgeThreshold`) into C2 code. This is called on-stack replacement (OSR).
+
+<!-- clip counter-swaps-the-engine -->
+
 ---
 
 ## 5. Architecture Diagrams

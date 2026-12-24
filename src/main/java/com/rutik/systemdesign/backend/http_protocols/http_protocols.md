@@ -60,7 +60,7 @@ The HTTP core is split across three June 2022 documents: RFC 9110 defines the ve
 | TLS 1.0 | MUST NOT be used (RFC 8996, 2021) | 2 RTTs | RC4, BEAST vulnerable |
 | TLS 1.1 | MUST NOT be used (RFC 8996, 2021) | 2 RTTs | Disabled by default across Chrome/Firefox/Safari/Edge during 2020 |
 | TLS 1.2 | Still widely used (RFC 5246) | 2 RTTs (or 1 with session resumption) | AES-GCM, ChaCha20 |
-| TLS 1.3 | Current standard (RFC 8446, 2018) | 1 RTT (0-RTT on resumption) | Forward secrecy required — static RSA and static DH key exchange removed |
+| TLS 1.3 | Current standard (RFC 9846, July 2026; first published in 2018) | 1 RTT (0-RTT on resumption) | Forward secrecy required — static RSA and static DH key exchange removed |
 
 ---
 

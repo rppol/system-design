@@ -1,0 +1,132 @@
+# AES-GCM: what does the same nonce, used twice, give away?
+writer cs_fundamentals-07
+page cs_fundamentals/cryptography_fundamentals/cryptography_fundamentals.md
+stage 36 26.8 10
+example 1 2 the numbers of the two nonces
+h0 text 4.8,1.5  "message"
+h1 text 13.9,1.5  "noise"
+h2 text 23,1.5  "sent"
+h3 text 31.7,1.5  "on each other"
+b00 cells 4.8,8.4 grey "_" side=83 tall=83
+b01 cells 13.9,8.4 grey "_" side=83 tall=83
+b02 cells 23,8.4 grey "_" side=83 tall=83
+b03 cells 32.1,8.4 grey "_" side=83 tall=83
+b10 cells 4.8,18.7 grey "_" side=83 tall=83
+b11 cells 13.9,18.7 grey "_" side=83 tall=83
+b12 cells 23,18.7 grey "_" side=83 tall=83
+b13 cells 32.1,18.7 grey "_" side=83 tall=83
+k1 text 13.9,3.1  ""
+k2 text 13.9,13.4  ""
+r1 text 32.1,3.1  ""
+r2 text 32.1,13.4  ""
+L cells 4.8,8.4 blue "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+T cells 4.8,18.7 orange hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+N cells 13.9,8.4 purple hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+N2 cells 13.9,18.7 purple hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+M cells 13.9,18.7 gold hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+La cells 4.8,8.4 blue hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Na cells 13.9,8.4 purple hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Ta cells 4.8,18.7 orange hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Nb cells 13.9,18.7 purple hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Tb cells 4.8,18.7 orange hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Mb cells 13.9,18.7 gold hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+C1 cells 23,8.4 teal hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+C2 cells 23,18.7 teal hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+C3 cells 23,18.7 teal hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Ca cells 23,8.4 teal hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Cb cells 23,18.7 teal hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Cc cells 23,8.4 teal hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Cd cells 23,18.7 teal hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Nc cells 13.9,8.4 purple hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+Nd cells 13.9,18.7 purple hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+E1 cells 32.1,8.4 red hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+E2 cells 32.1,18.7 green hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7
+l1 text 1.3,24.2 left ""
+l2 text 1.3,26.2 left "two lit dots on each other go out"
+hide L[1]+L[2]+L[3]+L[4]+L[5]+L[6]+L[8]+L[9]+L[10]+L[11]+L[12]+L[13]+L[15]+L[16]+L[17]+L[18]+L[19]+L[20]+L[22]+L[23]+L[24]+L[25]+L[26]+L[27]+L[29]+L[30]+L[31]+L[32]+L[33]+L[34]+L[36]+L[37]+L[38]+L[39]+L[40]+L[41]+L[47]+L[48]
+hide T[0]+T[1]+T[7]+T[8]+T[9]+T[10]+T[12]+T[13]+T[14]+T[15]+T[16]+T[17]+T[19]+T[20]+T[21]+T[22]+T[23]+T[24]+T[26]+T[27]+T[28]+T[29]+T[30]+T[31]+T[33]+T[34]+T[35]+T[36]+T[37]+T[38]+T[39]+T[40]+T[41]+T[42]+T[43]+T[44]+T[45]+T[46]+T[47]+T[48]
+hide N[2]+N[3]+N[4]+N[7]+N[8]+N[11]+N[12]+N[13]+N[15]+N[16]+N[19]+N[20]+N[21]+N[25]+N[26]+N[27]+N[31]+N[34]+N[35]+N[36]+N[37]+N[38]+N[41]+N[43]+N[45]
+hide N2[2]+N2[3]+N2[4]+N2[7]+N2[8]+N2[11]+N2[12]+N2[13]+N2[15]+N2[16]+N2[19]+N2[20]+N2[21]+N2[25]+N2[26]+N2[27]+N2[31]+N2[34]+N2[35]+N2[36]+N2[37]+N2[38]+N2[41]+N2[43]+N2[45]
+hide M[0]+M[2]+M[6]+M[9]+M[11]+M[13]+M[15]+M[16]+M[18]+M[20]+M[22]+M[23]+M[24]+M[26]+M[29]+M[31]+M[33]+M[37]+M[38]+M[39]+M[40]+M[42]+M[44]+M[47]+M[48]
+hide La[1]+La[2]+La[3]+La[4]+La[5]+La[6]+La[8]+La[9]+La[10]+La[11]+La[12]+La[13]+La[15]+La[16]+La[17]+La[18]+La[19]+La[20]+La[22]+La[23]+La[24]+La[25]+La[26]+La[27]+La[29]+La[30]+La[31]+La[32]+La[33]+La[34]+La[36]+La[37]+La[38]+La[39]+La[40]+La[41]+La[47]+La[48]
+hide Na[2]+Na[3]+Na[4]+Na[7]+Na[8]+Na[11]+Na[12]+Na[13]+Na[15]+Na[16]+Na[19]+Na[20]+Na[21]+Na[25]+Na[26]+Na[27]+Na[31]+Na[34]+Na[35]+Na[36]+Na[37]+Na[38]+Na[41]+Na[43]+Na[45]
+hide Ta[0]+Ta[1]+Ta[7]+Ta[8]+Ta[9]+Ta[10]+Ta[12]+Ta[13]+Ta[14]+Ta[15]+Ta[16]+Ta[17]+Ta[19]+Ta[20]+Ta[21]+Ta[22]+Ta[23]+Ta[24]+Ta[26]+Ta[27]+Ta[28]+Ta[29]+Ta[30]+Ta[31]+Ta[33]+Ta[34]+Ta[35]+Ta[36]+Ta[37]+Ta[38]+Ta[39]+Ta[40]+Ta[41]+Ta[42]+Ta[43]+Ta[44]+Ta[45]+Ta[46]+Ta[47]+Ta[48]
+hide Nb[2]+Nb[3]+Nb[4]+Nb[7]+Nb[8]+Nb[11]+Nb[12]+Nb[13]+Nb[15]+Nb[16]+Nb[19]+Nb[20]+Nb[21]+Nb[25]+Nb[26]+Nb[27]+Nb[31]+Nb[34]+Nb[35]+Nb[36]+Nb[37]+Nb[38]+Nb[41]+Nb[43]+Nb[45]
+hide Tb[0]+Tb[1]+Tb[7]+Tb[8]+Tb[9]+Tb[10]+Tb[12]+Tb[13]+Tb[14]+Tb[15]+Tb[16]+Tb[17]+Tb[19]+Tb[20]+Tb[21]+Tb[22]+Tb[23]+Tb[24]+Tb[26]+Tb[27]+Tb[28]+Tb[29]+Tb[30]+Tb[31]+Tb[33]+Tb[34]+Tb[35]+Tb[36]+Tb[37]+Tb[38]+Tb[39]+Tb[40]+Tb[41]+Tb[42]+Tb[43]+Tb[44]+Tb[45]+Tb[46]+Tb[47]+Tb[48]
+hide Mb[0]+Mb[2]+Mb[6]+Mb[9]+Mb[11]+Mb[13]+Mb[15]+Mb[16]+Mb[18]+Mb[20]+Mb[22]+Mb[23]+Mb[24]+Mb[26]+Mb[29]+Mb[31]+Mb[33]+Mb[37]+Mb[38]+Mb[39]+Mb[40]+Mb[42]+Mb[44]+Mb[47]+Mb[48]
+hide C1[0]+C1[2]+C1[3]+C1[4]+C1[8]+C1[11]+C1[12]+C1[13]+C1[14]+C1[15]+C1[16]+C1[19]+C1[20]+C1[25]+C1[26]+C1[27]+C1[28]+C1[31]+C1[34]+C1[36]+C1[37]+C1[38]+C1[41]+C1[42]+C1[44]+C1[46]
+hide C2[5]+C2[6]+C2[7]+C2[8]+C2[12]+C2[13]+C2[15]+C2[16]+C2[18]+C2[19]+C2[20]+C2[21]+C2[26]+C2[27]+C2[31]+C2[32]+C2[34]+C2[35]+C2[36]+C2[37]+C2[38]+C2[41]+C2[43]+C2[45]
+hide C3[0]+C3[3]+C3[4]+C3[5]+C3[9]+C3[13]+C3[15]+C3[16]+C3[20]+C3[22]+C3[23]+C3[24]+C3[25]+C3[26]+C3[29]+C3[31]+C3[32]+C3[33]+C3[37]+C3[38]+C3[39]+C3[40]+C3[42]+C3[44]+C3[47]+C3[48]
+hide Ca[0]+Ca[2]+Ca[3]+Ca[4]+Ca[8]+Ca[11]+Ca[12]+Ca[13]+Ca[14]+Ca[15]+Ca[16]+Ca[19]+Ca[20]+Ca[25]+Ca[26]+Ca[27]+Ca[28]+Ca[31]+Ca[34]+Ca[36]+Ca[37]+Ca[38]+Ca[41]+Ca[42]+Ca[44]+Ca[46]
+hide Cb[5]+Cb[6]+Cb[7]+Cb[8]+Cb[12]+Cb[13]+Cb[15]+Cb[16]+Cb[18]+Cb[19]+Cb[20]+Cb[21]+Cb[26]+Cb[27]+Cb[31]+Cb[32]+Cb[34]+Cb[35]+Cb[36]+Cb[37]+Cb[38]+Cb[41]+Cb[43]+Cb[45]
+hide Cc[0]+Cc[2]+Cc[3]+Cc[4]+Cc[8]+Cc[11]+Cc[12]+Cc[13]+Cc[14]+Cc[15]+Cc[16]+Cc[19]+Cc[20]+Cc[25]+Cc[26]+Cc[27]+Cc[28]+Cc[31]+Cc[34]+Cc[36]+Cc[37]+Cc[38]+Cc[41]+Cc[42]+Cc[44]+Cc[46]
+hide Cd[0]+Cd[3]+Cd[4]+Cd[5]+Cd[9]+Cd[13]+Cd[15]+Cd[16]+Cd[20]+Cd[22]+Cd[23]+Cd[24]+Cd[25]+Cd[26]+Cd[29]+Cd[31]+Cd[32]+Cd[33]+Cd[37]+Cd[38]+Cd[39]+Cd[40]+Cd[42]+Cd[44]+Cd[47]+Cd[48]
+hide Nc[2]+Nc[3]+Nc[4]+Nc[7]+Nc[8]+Nc[11]+Nc[12]+Nc[13]+Nc[15]+Nc[16]+Nc[19]+Nc[20]+Nc[21]+Nc[25]+Nc[26]+Nc[27]+Nc[31]+Nc[34]+Nc[35]+Nc[36]+Nc[37]+Nc[38]+Nc[41]+Nc[43]+Nc[45]
+hide Nd[2]+Nd[3]+Nd[4]+Nd[7]+Nd[8]+Nd[11]+Nd[12]+Nd[13]+Nd[15]+Nd[16]+Nd[19]+Nd[20]+Nd[21]+Nd[25]+Nd[26]+Nd[27]+Nd[31]+Nd[34]+Nd[35]+Nd[36]+Nd[37]+Nd[38]+Nd[41]+Nd[43]+Nd[45]
+hide E1[1]+E1[8]+E1[9]+E1[10]+E1[12]+E1[13]+E1[15]+E1[16]+E1[17]+E1[19]+E1[20]+E1[22]+E1[23]+E1[24]+E1[26]+E1[27]+E1[29]+E1[30]+E1[31]+E1[33]+E1[34]+E1[36]+E1[37]+E1[38]+E1[39]+E1[40]+E1[41]+E1[47]+E1[48]
+hide E2[0]+E2[1]+E2[3]+E2[4]+E2[6]+E2[7]+E2[10]+E2[13]+E2[15]+E2[16]+E2[17]+E2[18]+E2[20]+E2[21]+E2[25]+E2[26]+E2[30]+E2[31]+E2[35]+E2[37]+E2[38]+E2[42]+E2[43]+E2[44]+E2[45]
+
+> The message is a picture, an L. A key and a number, the nonce, make noise dots.
+quote AES-GCM generates a keystream: a sequence of pseudorandom bytes derived from key + nonce
+then set k1 "key + nonce 1"
+show N
+
+> Lay the noise on the picture. Two dots on one place go out. The rest is sent.
+quote then XORs this keystream with the plaintext
+show La+Na
+then move La 23,8.4
+move Na 23,8.4
+then hide La+Na
+show C1
+
+> The next message is a T. The nonce is the same, so the noise is the same too.
+quote If two different plaintexts are encrypted with the same key and same nonce, both ciphertexts are XORed with the same keystream.
+show T
+then set k2 "key + nonce 1"
+show N2 from N
+then show Ta+Nb
+then move Ta 23,18.7
+move Nb 23,18.7
+then hide Ta+Nb
+show C2
+
+> Lay this noise on itself: each dot meets its twin and goes out. Nothing is left.
+quote XORing the two ciphertexts cancels the keystream
+show Nc+Nd
+then move Nc 32.1,18.7
+move Nd 32.1,18.7
+then set r2 "two noises"
+then hide Nc+Nd
+
+> The listener lays both sent pictures on each other. Noise goes, L and T stay.
+quote C1 XOR C2 = P1 XOR P2  => attacker can recover plaintext relationships
+set r2 ""
+show Ca+Cb
+then move Ca 32.1,8.4
+move Cb 32.1,8.4
+then hide Ca+Cb
+show E1
+set r1 "same nonce"
+set l1 "same nonce: L and T can be read"
+
+> Start again: the T gets a new nonce. So its noise is another one.
+quote Generate a fresh random nonce for every encryption operation.
+hide N2+C2
+set k2 ""
+then set k2 "key + nonce 2"
+show M
+then show Tb+Mb
+then move Tb 23,18.7
+move Mb 23,18.7
+then hide Tb+Mb
+show C3
+
+> Both pictures on each other again: two different noises, so only noise is left.
+quote Requires a unique 96-bit (12-byte) nonce/IV per encryption operation with the same key
+show Cc+Cd
+then move Cc 32.1,18.7
+move Cd 32.1,18.7
+then hide Cc+Cd
+show E2
+set r2 "new nonce"
+set l2 "new nonce for each message: nothing to read"

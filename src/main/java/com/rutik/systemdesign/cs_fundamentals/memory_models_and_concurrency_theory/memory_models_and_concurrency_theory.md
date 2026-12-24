@@ -6,7 +6,7 @@
 
 ## 1. Concept Overview
 
-A multithreaded program that reads correctly, top to bottom, can still be **undefined** — not "buggy" in the ordinary sense, but a program with no agreed-upon meaning at all — the moment two threads touch the same memory without an ordering contract between them. Nothing about "the compiler ran my statements in order" or "the CPU executed my instructions in order" is true across threads by default; both are only obligated to preserve the *illusion* of program order for a single thread watching itself. A **memory model** is the specification that says which reorderings are legal and which cross-thread visibility guarantees exist — it is the only document either the compiler or the hardware ever signed, and reasoning about concurrent correctness without it is reasoning about nothing.
+A multithreaded program that reads correctly, top to bottom, can still give results that no order of its statements explains, once two threads touch the same memory without an ordering contract between them. In C, C++ and Rust such a program is **undefined**: it has no agreed meaning at all. Java gives it limited rules, but they allow stale and surprising values. Nothing about "the compiler ran my statements in order" or "the CPU executed my instructions in order" is true across threads by default; both are only obligated to preserve the *illusion* of program order for a single thread watching itself. A **memory model** is the specification that says which reorderings are legal and which cross-thread visibility guarantees exist — it is the only document either the compiler or the hardware ever signed, and reasoning about concurrent correctness without it is reasoning about nothing.
 
 This module owns **the model**: happens-before as a partial order, the DRF-SC guarantee, the SC/TSO/weak hardware hierarchy, the acquire/release/`seq_cst` ordering strengths, linearizability vs. sequential consistency vs. serializability, and the wait-free/lock-free/obstruction-free/blocking progress hierarchy. It does not own the OS-level or language-level *machinery* built on top of that model — those live in sibling modules, and this module cross-links to each rather than re-deriving it:
 
@@ -74,7 +74,7 @@ Transitive closure over these two kinds of edges is what lets a happens-before f
 
 ### DRF-SC — the one sentence that makes this usable
 
-*If every execution of a program is data-race-free (every pair of conflicting accesses to the same location is ordered by happens-before), the program behaves as if it were sequentially consistent.* This is why "synchronize correctly" is a complete answer to memory-ordering bugs: a correctly synchronized program never has to reason about reordering at all — reordering can only become observable in the presence of a data race, and a race-free program has none. The C++11, Java, and Rust memory models are all built around this same DRF-SC guarantee; it is what lets a language model promise strong, intuitive behavior for well-synchronized code while still letting compilers and hardware reorder aggressively underneath a data race (whose behavior the model then leaves undefined).
+*If every execution of a program is data-race-free (every pair of conflicting accesses to the same location is ordered by happens-before), the program behaves as if it were sequentially consistent.* This is why "synchronize correctly" is a complete answer to memory-ordering bugs: a correctly synchronized program never has to reason about reordering at all — reordering can only become observable in the presence of a data race, and a race-free program has none. The C++11, Java, and Rust memory models are all built around this same DRF-SC guarantee; it is what lets a language model promise strong, intuitive behavior for well-synchronized code while still letting compilers and hardware reorder aggressively underneath a data race. C++ and Rust leave the behavior of a race undefined. Java still has rules for it (JLS 17.4.8), but they are weak.
 
 ### Publication and safe initialization
 
@@ -86,7 +86,7 @@ These three words get used interchangeably in interviews and they are not the sa
 
 **Linearizability** (Herlihy & Wing): every operation appears to take effect instantaneously at some single point between its invocation and its response, and that point respects real-time order — if operation A finishes (in wall-clock time) before operation B starts, A's effective point must come before B's. Linearizability is a per-object, per-operation guarantee, and it **composes**: a system built from linearizable objects is itself linearizable. This is the guarantee most people mean when they say "atomic" for a register, a CAS, or a distributed key-value store's single-key operations.
 
-**Sequential consistency** (Lamport): the execution is equivalent to *some* interleaving of each thread's operations in its own program order, but that interleaving does **not** have to respect real-time order across threads. Two operations that are, by the wall clock, clearly sequential (A finishes, then B starts) can still be reordered in the "as-if" interleaving as long as each thread individually sees its own operations in the order it issued them. Sequential consistency does **not compose**: gluing two sequentially-consistent objects together does not give you a sequentially-consistent system, because the composition can pick a DIFFERENT valid interleaving for each object that, combined, is not achievable by any single global interleaving. This is exactly why TSO (§4, §5) is weaker than sequential consistency — the store-buffer litmus test in §5 is a concrete case of exactly this gap.
+**Sequential consistency** (Lamport): the execution is equivalent to *some* interleaving of each thread's operations in its own program order, but that interleaving does **not** have to respect real-time order across threads. Two operations that are, by the wall clock, clearly sequential (A finishes, then B starts) can still be reordered in the "as-if" interleaving as long as each thread individually sees its own operations in the order it issued them. Sequential consistency does **not compose**: gluing two sequentially-consistent objects together does not give you a sequentially-consistent system, because the composition can pick a DIFFERENT valid interleaving for each object that, combined, is not achievable by any single global interleaving. TSO (§4, §5) is weaker than sequential consistency for another reason: its store buffer lets a load pass an earlier store of the same core, as the litmus test in §5 shows.
 
 **Serializability** is the database sibling of these two, and answers a different question: given a set of *transactions*, each touching *multiple* objects, is there some serial (one-at-a-time) order of the transactions that produces the same result as the concurrent execution actually observed? Serializability says nothing about real time (that stronger version is **strict serializability**, the transactional analogue of linearizability) and nothing about single operations — it is inherently a multi-object, multi-statement guarantee. A database's `SERIALIZABLE` isolation level is a serializability guarantee, not a linearizability one, and the two should not be conflated. See [`database/consistency_models_and_consensus`](../../database/consistency_models_and_consensus/consistency_models_and_consensus.md) for the distributed-systems treatment of these same words — "linearizability" names the identical correctness condition there as here; a single-machine CAS and a distributed linearizable register are the same guarantee at different scale. §6 works a concrete history that shows exactly where sequential consistency and linearizability diverge.
 
@@ -103,9 +103,9 @@ Orthogonal to correctness is *progress*: given enough scheduling, does the algor
 
 | Guarantee | Promise | Can one stalled thread block others? |
 |-----------|---------|---------------------------------------|
-| Wait-free | Every thread completes in a bounded number of its own steps | No — strongest guarantee; rarely used, expensive to construct |
+| Wait-free | Every thread completes in a bounded number of its own steps | No — strongest guarantee; expensive to construct for most structures, simple for a ring with one producer and one consumer (§14) |
 | Lock-free | At all times, *some* thread in the system makes progress | No system-wide stall, but any one thread's operation can keep losing and retrying |
-| Obstruction-free | A thread makes progress if it eventually runs alone (no contention) | Yes, under real contention — weakest of the non-blocking guarantees |
+| Obstruction-free | A thread makes progress if it eventually runs alone (no contention) | No: the others can then run alone and finish. The danger is threads that keep running and disturb each other. Weakest of the non-blocking guarantees |
 | Blocking | No progress guarantee if the lock holder is delayed or dies | Yes — a stalled or crashed lock holder can stop everyone |
 
 The CAS-based lock-free stack in §10's ABA pitfall is lock-free, not wait-free: a thread whose CAS keeps losing the race retries forever in principle, but the *system* always makes progress, because every failed CAS means some other thread's operation just succeeded. §6 pins down exactly *why* CAS is the object that gets to sit at the top of the related consensus-number hierarchy.
@@ -134,7 +134,7 @@ Naming ARM as "weak" is not the whole story — ARMv8 (AArch64) added dedicated 
 - **`stlr`** (Store-Release Register) — a store that behaves as a release: no earlier memory operation in program order may be reordered after it becomes visible.
 - **`dmb ish`** (Data Memory Barrier, Inner Shareable domain) — a full two-way barrier: nothing before it may be reordered past it in either direction, scoped to the cores that share cache coherency (the "inner shareable" domain, i.e. all CPU cores in the system, as opposed to `dmb sy`'s system-wide scope that also includes non-coherent observers like some GPUs/DMA engines).
 
-The reason this matters in practice: `ldar`/`stlr` are cheaper than a full `dmb`, because they only order the one operation they're attached to, not every memory access around them. A compiler targeting C++11's `memory_order_acquire`/`memory_order_release` on AArch64 emits `ldar`/`stlr` directly; only `memory_order_seq_cst` needs the heavier `dmb`-based sequence. This is the concrete hardware reason acquire/release is the default recommendation over `seq_cst` in performance-sensitive lock-free code on ARM server fleets (AWS Graviton, Ampere Altra, Apple Silicon) — the gap between the two is a real, measurable barrier instruction, not a stylistic preference.
+The reason this matters in practice: `ldar`/`stlr` are cheaper than a full `dmb`, because they only order the one operation they're attached to, not every memory access around them. A C++11 compiler on AArch64 emits `ldar` for an acquire load and `stlr` for a release store. It emits the same two instructions for `memory_order_seq_cst`, because an `ldar` also waits for an earlier `stlr` of the same core, so no `dmb` is needed. An acquire load gains only where the compiler can use `ldapr` (ARMv8.3), which may pass an earlier `stlr` to another address. On other machines the gap is larger. On x86-64 a release store is a plain `mov`, and a `seq_cst` store needs `xchg` or `mov` plus `mfence`. On POWER a `seq_cst` store needs `hwsync`, and a release store needs only `lwsync`.
 
 ### Language-level memory models
 
@@ -142,9 +142,9 @@ Language-level memory models give the programmer three useful ordering strengths
 
 - **Relaxed** — only atomicity is guaranteed (no torn reads/writes); no ordering constraint on surrounding memory operations at all. Used for counters where the increment itself must be atomic but nothing else needs to be published.
 - **Acquire / release** — an *acquire* load prevents later operations (in program order) from being reordered before it; a *release* store prevents earlier operations from being reordered after it. A release-store paired with an acquire-load of the **same** location creates the happens-before edge that publishes everything the writer did before the release, guaranteed visible to the reader after the acquire. This is the mechanism, not a side-effect — "release publishes, acquire subscribes" is the whole pattern behind every lock-free single-writer/single-reader handoff, including the ring buffer in §14. §5's second diagram draws this edge directly.
-- **Sequential consistency (`seq_cst`)** — every `seq_cst` operation, across every thread, is additionally placed into one single global total order that all threads agree on. Strongest and most intuitive; also the most expensive on weak hardware, because it forces a full barrier where acquire/release would have been enough.
+- **Sequential consistency (`seq_cst`)** — every `seq_cst` operation, across every thread, is additionally placed into one single global total order that all threads agree on. Strongest and most intuitive; also the most expensive on x86-64 and POWER, because it needs a full barrier where acquire/release does not. On AArch64 the difference is small (see above).
 
-**The Java Memory Model and the C++11 memory model are two spellings of one idea.** Java's `volatile` read/write pair is Java's name for acquire/release on that field; a Java `synchronized` block's unlock/lock pair is Java's name for a release/acquire synchronization edge; `AtomicInteger` exposes both a relaxed-equivalent family (`lazySet`/`getPlain`) and default volatile-strength operations. C++11's `std::memory_order_relaxed` / `_acquire` / `_release` / `_seq_cst` name the identical three strengths directly. Neither model invented a new theory — both implement the same happens-before/DRF-SC contract described in §3, tuned to each language's existing vocabulary. The applied Java spelling — `volatile`, `VarHandle`, `AtomicInteger`, AQS built on top of these primitives — lives in [`java/concurrency`](../../java/concurrency/concurrency.md); this module is where the underlying model lives. Rust names the same four strengths in `std::sync::atomic::Ordering` (`Relaxed`, `Acquire`, `Release`, `AcqRel`, `SeqCst`) — a fourth spelling of the identical contract.
+**The Java Memory Model and the C++11 memory model are two spellings of one idea.** Java's `volatile` gives acquire/release on that field and more: all volatile reads and writes stand in one total order (JLS 17.4.4), so it matches C++'s `seq_cst`. The weaker pair in Java is `VarHandle.getAcquire` and `setRelease`; a Java `synchronized` block's unlock/lock pair is Java's name for a release/acquire synchronization edge; `AtomicInteger` has plain forms (`getPlain`), acquire and release forms (`getAcquire`, `setRelease`, and `lazySet`, which has the effect of `setRelease`), and volatile strength by default. C++11's `std::memory_order_relaxed` / `_acquire` / `_release` / `_seq_cst` name the identical three strengths directly. Neither model invented a new theory — both implement the same happens-before/DRF-SC contract described in §3, tuned to each language's existing vocabulary. The applied Java spelling — `volatile`, `VarHandle`, `AtomicInteger`, AQS built on top of these primitives — lives in [`java/concurrency`](../../java/concurrency/concurrency.md); this module is where the underlying model lives. Rust names the same four strengths in `std::sync::atomic::Ordering` (`Relaxed`, `Acquire`, `Release`, `AcqRel`, `SeqCst`) — a fourth spelling of the identical contract.
 
 **`memory_order_consume` and its deprecation in C++26.** C++11 also defined a fourth strength between relaxed and acquire: a *consume* load orders only the later operations that carry a data dependency on the loaded value (dereferencing the loaded pointer, indexing with it). On ARM and POWER that maps to a plain load, because the hardware already orders dependent loads, which is exactly what RCU readers need. The standard's definition of "carries a dependency" proved impossible to implement through compiler optimizations, so every compiler silently promoted consume to acquire. C++26 adopts Hans Boehm's P3475 ("Defang and deprecate `memory_order::consume`"): consume is deprecated, its dependency-ordering rules are gone, and `kill_dependency` is deprecated with it. Write `memory_order_acquire`; on ARMv8 an acquire load (`LDAR`, or `LDAPR` from ARMv8.3) costs close to a relaxed load in common cases. The Linux kernel keeps its own dependency ordering (`READ_ONCE()`, `rcu_dereference()`) outside the C++ model.
 
@@ -199,7 +199,7 @@ std::optional<int> peek() {
 
 ### Transactional memory
 
-**Hardware transactional memory (HTM)** lets a core speculatively execute a block of memory operations as an atomic unit, tracking every read and write, and abort-and-retry the whole block if another core's write conflicts with something the transaction read — no locks, and no manual ordering reasoning, if it works. Intel shipped this as **TSX** (Transactional Synchronization Extensions, adding the `RTM`/`HLE` instruction pairs) starting with Haswell in 2013. Its production history is a cautionary tale rather than a recommendation: Intel disabled it twice, for unrelated reasons: on Haswell and early Broadwell in **August 2014**, via microcode, for the **HSW136 functional erratum**; then on Skylake through Coffee Lake in **November 2019** for the **TAA (TSX Asynchronous Abort)** side-channel vulnerability (CVE-2019-11135). Intel then and removed the feature from the silicon entirely starting with 10th-generation Comet Lake and Ice Lake — so on current Intel hardware, TSX is not something you can plan around at all. IBM's POWER architecture and ARM's TME (Transactional Memory Extension) are the hardware TM instances actually shipping and supported today, on their respective platforms. **Software transactional memory (STM)** implements the same abort-and-retry contract purely in software — Haskell's `STM` monad and Clojure's `ref`/`dosync` are the best-known production uses — trading HTM's near-zero overhead for portability and no dependency on a specific CPU feature.
+**Hardware transactional memory (HTM)** lets a core speculatively execute a block of memory operations as an atomic unit, tracking every read and write, and abort-and-retry the whole block if another core's write conflicts with something the transaction read — no locks, and no manual ordering reasoning, if it works. Intel shipped this as **TSX** (Transactional Synchronization Extensions, adding the `RTM`/`HLE` instruction pairs) starting with Haswell in 2013. Its production history is a cautionary tale rather than a recommendation. In **August 2014** a microcode update turned it off on Haswell and early Broadwell for the **HSW136 functional erratum**. In **November 2019** the **TAA (TSX Asynchronous Abort)** side channel (CVE-2019-11135) became public, and operating systems got a switch to turn TSX off. Later microcode updates turn it off by default on many client processors from Skylake to Comet Lake: the processor then aborts every RTM transaction. Some Xeon processors still have it, and Sapphire Rapids even added instructions for it (`TSXLDTRK`). So a program must ask CPUID on each machine and needs a path without TSX. Other vendors went the same way. POWER8 and POWER9 have transactional memory, and Power ISA 3.1 (POWER10) removed it. Arm defined TME (Transactional Memory Extension) and later took it out of its C language extensions. **Software transactional memory (STM)** implements the same abort-and-retry contract purely in software — Haskell's `STM` monad and Clojure's `ref`/`dosync` are the best-known production uses — trading HTM's near-zero overhead for portability and no dependency on a specific CPU feature.
 
 ### Python and the free-threaded build
 
@@ -253,6 +253,8 @@ The classic "SB" (store-buffer) litmus test is the smallest program that separat
 ```
 
 This is why a program that looks race-free by inspection can still show an "impossible" result on real hardware: SC is the model most people reason in by default, TSO is what x86-64 actually gives you, and the gap between them is exactly this one reordering. A racy `x=1`/`r1=y` pair needs an explicit fence (`mfence`, or a `seq_cst` atomic in the language model) to close it — an acquire/release pair does not, because acquire/release makes no promise about a store's ordering relative to a LATER, unrelated load. §6 runs this exact litmus test as a Python harness and reports what CPython's GIL does and does not let you observe.
+
+<!-- clip both-looked-before-the-news-arrived -->
 
 ### Litmus-Test Comparison Grid — the Four Reorderings Across Hardware Models
 
@@ -310,6 +312,8 @@ flowchart LR
 ```
 
 **Caption.** The release-store of `ptr` and the acquire-load that reads that same value are the two ends of one happens-before edge (§3's synchronization-order rule). Everything the producer wrote *before* the release — every field of `obj` — is guaranteed visible to the consumer *after* the acquire, with nothing weaker required. Drop either half (a plain store instead of release, or a plain load instead of acquire) and the edge disappears; the consumer can then legally observe `obj`'s fields before they were written, which is exactly the bug §6 constructs and fixes.
+
+<!-- clip address-given-out-before-the-house-is-built -->
 
 ---
 
@@ -442,6 +446,8 @@ trials=200000
 
 A writer bumps a sequence counter odd before mutating, writes the data, bumps it even again; a reader snapshots the counter, reads the data, and re-checks the counter, retrying on any mismatch or mid-write catch:
 
+<!-- clip odd-number-means-look-again -->
+
 ```python
 class SeqlockPoint:
     def __init__(self):
@@ -481,7 +487,7 @@ inconsistent (torn) reads that ESCAPED the retry loop: 0
 invariant y == 10*x held on every one of the 4000 returned reads
 ```
 
-4,315 retries were needed to guarantee 4,000 clean reads against a contended writer — the seqlock's entire cost model in one number: readers pay in wasted retries, never in blocking, and the writer never waits on a reader at all.
+4,315 retries were needed to guarantee 4,000 clean reads against a contended writer — the seqlock's entire cost model in one number: readers pay in wasted retries, never in blocking, and the writer never waits on a reader at all. In C or Java the counter and the data also need ordering: the Linux kernel puts `smp_wmb()` on the writer side and `smp_rmb()` on the reader side.
 
 ### 4. Linearizability vs. sequential consistency, worked on a concrete history
 
@@ -500,7 +506,7 @@ The second `read` starts at t=6, a full unit *after* `write(x, 2)` already compl
 
 **Is this history sequentially consistent?** Yes. Sequential consistency only requires *some* interleaving that respects each thread's own program order — it does not have to respect real time across threads at all. Take the interleaving `write(x,1), read()->1, read()->1, write(x,2)`: P1's program order (write 1 before write 2) is preserved, P2's program order (read before read) is preserved, and both reads correctly see `x=1` at the moment they run *in this reordered interleaving* — even though, on the wall clock, `write(x,2)` had already finished before the second read started.
 
-This is the textbook demonstration of §3's claim that sequential consistency does not compose and does not respect real time: a history that is perfectly valid under SC can still violate the stronger, real-time-respecting guarantee that linearizability makes, and "was this database/register/register-of-registers SC or linearizable" is never a rhetorical question — this table is the difference, worked in full.
+This is the textbook demonstration of §3's claim that sequential consistency does not respect real time. It has only one register, so it says nothing about composition: for that you need two objects. A history that is perfectly valid under SC can still violate the stronger, real-time-respecting guarantee that linearizability makes, and "was this database/register/register-of-registers SC or linearizable" is never a rhetorical question — this table is the difference, worked in full.
 
 ### 5. Herlihy's consensus number hierarchy
 
@@ -512,7 +518,7 @@ Herlihy's 1991 result ranks concurrent objects by **consensus number**: the maxi
 | Test-and-set, fetch-and-add, atomic swap, FIFO queue | 2 | classic two-thread primitives |
 | Compare-and-swap (CAS), load-linked/store-conditional | ∞ | every mainstream lock-free structure |
 
-**Why CAS gets infinity in one sentence:** any number of threads can race a single CAS against the same expected value, exactly one wins, and every loser can read the winner's new value and retry against it — so CAS alone lets an arbitrary number of processes agree on "whoever went first," which is consensus, for any number of participants, with no other primitive required. This is the formal reason CAS is the primitive nearly every lock-free algorithm in this repo (the stack in §10, the ring buffer in §14) is actually built on, and why a hardware architecture that ships CAS (or an equivalent LL/SC pair) is universal for lock-free construction in a way `fetch-and-add` alone never can be.
+**Why CAS gets infinity in one sentence:** any number of threads can race a single CAS against the same expected value, exactly one wins, and every loser reads the winner's value and takes it as its own decision — so CAS alone lets an arbitrary number of processes agree on "whoever went first," which is consensus, for any number of participants, with no other primitive required. This is the formal reason CAS is the primitive under nearly every lock-free structure with many writers, such as the stack in §10, and why a hardware architecture that ships CAS (or an equivalent LL/SC pair) is universal for lock-free construction in a way `fetch-and-add` alone never can be. The ring buffer in §14 needs no CAS: each index has only one writer, so a load and a store are enough, and each call ends after a fixed number of steps.
 
 ---
 
@@ -530,7 +536,7 @@ Herlihy's 1991 result ranks concurrent objects by **consensus number**: the maxi
 
 **Rust's Tokio project** ships the `loom` crate (§11) specifically to exhaustively permutation-test its `bytes` buffer and `mpsc` channel implementations under the C11 memory model before every release, rather than trusting code review to catch a reordering bug.
 
-**Google Spanner and Amazon DynamoDB** are the production instances of strict serializability named in §3's table — Spanner's TrueTime API is what lets it place a real-time bound on transaction ordering across a globally distributed system; see [`database/consistency_models_and_consensus`](../../database/consistency_models_and_consensus/consistency_models_and_consensus.md) for the mechanism.
+**Google Spanner** is the production instance of strict serializability named in §3's table. Its TrueTime API is what lets it place a real-time bound on transaction ordering across a globally distributed system. Amazon DynamoDB promises less: its transactions have serializable isolation. See [`database/consistency_models_and_consensus`](../../database/consistency_models_and_consensus/consistency_models_and_consensus.md) for the mechanism.
 
 **AWS Graviton and Ampere Altra**, ARM-architecture server CPUs now running a large share of cloud workloads, forced a real industry-wide audit: x86-only-tested code that had quietly relied on TSO's near-SC behavior for years surfaced genuine, previously-latent memory-ordering bugs the first time it ran on weak-memory ARM silicon at scale — the exact failure mode named in §12's "why does x86 code break on ARM" question, playing out as an actual multi-year cloud migration story rather than a textbook warning.
 
@@ -546,7 +552,7 @@ Herlihy's 1991 result ranks concurrent objects by **consensus number**: the maxi
 
 | Guarantee | Progress promise | Typical throughput | Implementation cost |
 |-----------|-------------------|---------------------|----------------------|
-| Wait-free | every thread, bounded steps | usually the SLOWEST — needs a "helping" mechanism so no thread is ever stuck behind another | very high; rare in production |
+| Wait-free | every thread, bounded steps | usually the SLOWEST — needs a "helping" mechanism so no thread is ever stuck behind another | very high for most structures; rare in production |
 | Lock-free | system-wide progress only | fast under low contention; degrades under high contention as CAS retries pile up | moderate-to-high |
 | Obstruction-free | progress only with zero contention | fast when uncontended; needs an external contention manager to be usable at all under real load | moderate |
 | Blocking (mutex) | none if the holder stalls | usually the FASTEST in the common uncontended case — a single fast-path CAS to acquire, nothing else | lowest; the default for a reason |
@@ -608,14 +614,19 @@ packed (same cache line):   0.231 s
 padded (separate lines):    0.068 s
 ```
 
+<!-- clip two-counters-on-one-line -->
+
 Padding the two counters onto separate cache lines made the identical increment loop **roughly 3.4x faster**, with zero change to the algorithm — the entire cost was coherence traffic from two cores fighting over ownership of one cache line neither thread's logic actually shared. Java's `@jdk.internal.vm.annotation.Contended` (public API `sun.misc.Contended` before JDK 9) automates exactly this padding around a field. **Python's GIL hides this effect entirely** — the same demonstration written in Python shows no difference, because the GIL already serializes access to the underlying object at the interpreter level, long before two cores would ever race for the same cache line; that is why this measurement had to be run in C.
 
 ### Pitfall 2 — The ABA problem in a lock-free stack with node reuse
 
 A CAS-based lock-free stack looks correct because `compare_and_swap` really is atomic — the bug is that CAS only compares *identity*, and identity can repeat. Real allocators (and any pooled-object pattern) hand back the same address for a new object after an old one is freed; a CAS that read a pointer, got preempted, and resumes later cannot tell "the top is still the node I saw" from "the top is a DIFFERENT node that happens to reuse the same address."
 
+<!-- clip same-address-other-story -->
+
 ```python
 import threading
+from collections import deque
 
 class Node:
     __slots__ = ("value", "next")
@@ -628,7 +639,7 @@ class ABAStack:
     and compare_and_swap only checks node IDENTITY."""
     def __init__(self):
         self.top = None
-        self._free_list = []
+        self._free_list = deque()           # freed first, reused first
         self._cas_lock = threading.Lock()   # emulates ONE hardware CAS instruction
 
     def compare_and_swap(self, expected, new):
@@ -640,7 +651,7 @@ class ABAStack:
 
     def _alloc(self, value, nxt):
         if self._free_list:
-            n = self._free_list.pop()       # BROKEN: reused node, SAME identity
+            n = self._free_list.popleft()   # BROKEN: reused node, SAME identity
             n.value, n.next = value, nxt
             return n
         return Node(value, nxt)
@@ -656,16 +667,17 @@ class ABAStack:
                 return old_top.value
 ```
 
-**Proven broken, not asserted.** Forcing the pathological interleaving with `threading.Event` (deterministic — not a timing-dependent flake) on a stack `A(1) -> B(2) -> C(3)`: thread T1 calls `pop()`, reads `old_top = A`, reads `new_top = A.next = B`, then stalls before its CAS (exactly what a context switch or a cache-miss stall does on real hardware). Thread T2 runs to completion in the meantime: pops A, pops B (both freed), then pushes `20` and `10` — the free-list is LIFO, so the first push reuses node B's slot and the second reuses node A's slot. The stack is now `A(10) -> B(20) -> C(3)`, i.e. the *object* T1 is still holding a reference to (`A`) is back at the top, just carrying a different value now. T1 resumes and runs `compare_and_swap(A, B)`: the check `self.top is A` is TRUE — same object — so the CAS **succeeds**, when it should have failed (A had already been popped out from under T1). Actually running it:
+**Proven broken, not asserted.** Forcing the pathological interleaving with `threading.Event` (deterministic — not a timing-dependent flake) on a stack `A(1) -> B(2) -> C(3)`: thread T1 calls `pop()`, reads `old_top = A`, reads `new_top = A.next = B`, then stalls before its CAS (exactly what a context switch or a cache-miss stall does on real hardware). Thread T2 runs to completion in the meantime: pops A, pops B (both freed), then pushes `20`. The free list gives out the node that was freed first, so the push reuses node A. The stack is now `A(20) -> C(3)`, and B is free. The *object* that T1 still holds (`A`) is back at the top, but the node below it is C, not B. T1 resumes and runs `compare_and_swap(A, B)`: the check `self.top is A` is TRUE — same object — so the CAS **succeeds**, when it should have failed (A had already been popped out from under T1). Actually running it:
 
 ```
-stack contents right before T1's stale CAS runs: [10, 20, 3]
-T1's CAS succeeded (should have failed - 'a' was popped!): True
-T1's pop() returned value: 10   (T1 believes it popped the ORIGINAL node A, value 1)
-stack contents after T1's stale CAS: [20, 3]
+stack contents right before T1's stale CAS runs: [20, 3]   (free list: B)
+T1's CAS succeeded (should have failed, the node below A is not B): True
+T1's pop() returned value: 20
+stack contents after T1's stale CAS: [2, 3]   (top is B, and B is in the free list)
+after one more push(30): [30, 30, 30, 30, ...]   (B was reused, and its next is B)
 ```
 
-Two real corruptions, both observed, not hypothetical: `pop()` returns `10`, a value that was never at the top when T1 called `pop()` — T1's own linearizability is violated. And the `10` T2 just pushed is now gone from the stack entirely, silently dropped, with nobody having popped it.
+Two real corruptions, both observed, not hypothetical. The value 2 is on the stack again, although T2 popped it before. And node B is on the stack and in the free list at the same time, so the next push reuses the node that is already the top and links it to itself: a walk down the stack never ends.
 
 ```python
 # FIX: tag the top pointer with a monotonically increasing version counter.
@@ -674,7 +686,7 @@ Two real corruptions, both observed, not hypothetical: `pop()` returns `10`, a v
 class TaggedStack:
     def __init__(self):
         self._top = (None, 0)          # (node, tag)
-        self._free_list = []
+        self._free_list = deque()
         self._cas_lock = threading.Lock()
 
     def compare_and_swap(self, expected, new_node):
@@ -701,10 +713,11 @@ Re-running the identical forced interleaving against `TaggedStack`:
 
 ```
 T1's stale CAS succeeded (must be False now): False
-final stack (must be [10, 20, 3], nothing lost): [10, 20, 3]
+stack at that moment (must be [20, 3], nothing lost): [20, 3]
+T1 then retries: pop() returned 20, stack [3]
 ```
 
-T1's CAS now correctly fails — the tag has advanced four times (T2's two pops plus two pushes each bump it) even though the node object T1 is holding is identical — so T1 loops and retries `pop()` against the current top instead of corrupting the stack. Real implementations use a hardware double-width CAS (`cmpxchg16b` on x86-64) to update a pointer and a tag atomically together, or hazard pointers / epoch-based reclamation (§7's `folly` example) to avoid freeing a node while another thread might still hold a stale reference to it — both solve the same problem this tag does, at different cost.
+T1's CAS now correctly fails — the tag has advanced three times (T2's two pops and its push each bump it) even though the node object T1 is holding is identical — so T1 loops and retries `pop()` against the current top instead of corrupting the stack. Real implementations use a hardware double-width CAS (`cmpxchg16b` on x86-64) to update a pointer and a tag atomically together, or hazard pointers / epoch-based reclamation (§7's `folly` example) to avoid freeing a node while another thread might still hold a stale reference to it — both solve the same problem this tag does, at different cost.
 
 ### Pitfall 3 — Publishing before construction (the DCL bug, summarized)
 
@@ -746,7 +759,7 @@ Linearizability is a per-operation guarantee that respects real-time order — i
 
 **Q: When do you need seq_cst instead of acquire/release?**
 **Short:** Acquire/release only orders around one synchronization edge; seq_cst additionally puts every seq_cst op into one global order all threads agree on.
-seq_cst is needed whenever the correctness argument depends on every thread agreeing on ONE global order of operations, not just on a single publish/subscribe pairing. Acquire/release only orders operations relative to the specific release-store/acquire-load pair that formed the edge; it makes no promise about how that store orders against a completely unrelated later load, which is exactly the gap the store-buffer litmus test in §5 exploits. Dekker/Peterson-style mutual-exclusion algorithms, and any "both flags must be checked in one consistent global order" pattern, need seq_cst (or an explicit fence) for exactly this reason — acquire/release is not strong enough to prevent the StoreLoad reordering that breaks them. In practice: acquire/release is the default for publishing a completed object (a message queue, an initialization flag) because it is cheaper on ARM/POWER (§4's `ldar`/`stlr` vs. `dmb`), and reach for seq_cst only when the algorithm needs a single total order across independent locations.
+seq_cst is needed whenever the correctness argument depends on every thread agreeing on ONE global order of operations, not just on a single publish/subscribe pairing. Acquire/release only orders operations relative to the specific release-store/acquire-load pair that formed the edge; it makes no promise about how that store orders against a completely unrelated later load, which is exactly the gap the store-buffer litmus test in §5 exploits. Dekker/Peterson-style mutual-exclusion algorithms, and any "both flags must be checked in one consistent global order" pattern, need seq_cst (or an explicit fence) for exactly this reason — acquire/release is not strong enough to prevent the StoreLoad reordering that breaks them. In practice: acquire/release is the default for publishing a completed object (a message queue, an initialization flag) because it is cheaper on x86-64 (a plain `mov` for the store) and on POWER (`lwsync`, not `hwsync`), while on AArch64 the gap is small (§4), and reach for seq_cst only when the algorithm needs a single total order across independent locations.
 
 **Q: Why does code that works on x86 sometimes break when ported to ARM?**
 **Short:** x86-64's TSO hides most missing synchronization that ARM's weak model exposes, since ARM reorders almost everything without an explicit barrier.
@@ -754,15 +767,15 @@ x86-64 code with a real missing-synchronization bug often "works" anyway because
 
 **Q: What's the difference between lock-free and wait-free progress guarantees?**
 **Short:** Wait-free guarantees every thread finishes in bounded steps, while lock-free only guarantees the system as a whole keeps making progress.
-Wait-free is the strongest progress guarantee: every thread completes its operation in a bounded number of its own steps, regardless of what any other thread does — no thread can ever be starved. Lock-free is weaker: the system as a whole is guaranteed to make progress (some thread's operation completes) but any individual thread's CAS can keep losing the race and retry indefinitely in principle, which is exactly the retry loop in §10's stack `pop()`. Obstruction-free is weaker still — a thread only makes progress if it eventually runs with no contention at all, a guarantee that says nothing under real contention and is mostly a stepping-stone in the literature rather than a shipped design. Wait-free algorithms are rare in production because they are expensive to construct (often requiring a "helping" pattern, where a stalled thread's work gets completed by whichever thread bypasses it, which is also why §8 shows wait-free as usually the SLOWEST option, not the fastest); almost everything called "lock-free" in a real codebase — Java's `ConcurrentLinkedQueue`, most lock-free stacks and queues — is lock-free, not wait-free, and that distinction is usually the exact thing an interviewer is testing when they ask for a precise definition.
+Wait-free is the strongest progress guarantee: every thread completes its operation in a bounded number of its own steps, regardless of what any other thread does — no thread can ever be starved. Lock-free is weaker: the system as a whole is guaranteed to make progress (some thread's operation completes) but any individual thread's CAS can keep losing the race and retry indefinitely in principle, which is exactly the retry loop in §10's stack `pop()`. Obstruction-free is weaker still — a thread only makes progress if it eventually runs with no contention at all, a guarantee that says nothing under real contention and is mostly a stepping-stone in the literature rather than a shipped design. Wait-free algorithms are rare in production because they are expensive to construct (often requiring a "helping" pattern, where a stalled thread's work gets completed by whichever thread bypasses it, which is also why §8 shows wait-free as usually the SLOWEST option, not the fastest); a ring buffer with one producer and one consumer (§14) is the simple exception; almost everything called "lock-free" in a real codebase — Java's `ConcurrentLinkedQueue`, most lock-free stacks and queues — is lock-free, not wait-free, and that distinction is usually the exact thing an interviewer is testing when they ask for a precise definition.
 
 **Q: What makes CAS special enough to earn a consensus number of infinity?**
-**Short:** Any number of threads can race one CAS and every loser can retry against the winner's value, so CAS alone solves consensus for any thread count.
-Herlihy's consensus-number hierarchy ranks a plain atomic register at 1 and primitives like test-and-set or fetch-and-add at 2 — each can only solve wait-free consensus for that many processes, no more. Compare-and-swap is unbounded: any number of processes can attempt a CAS against the same expected value, exactly one succeeds, and every process that loses can read the winning value and retry its own logic against it, which is a working consensus protocol for an arbitrary number of participants using nothing but that one primitive. This is the formal reason nearly every lock-free data structure — the stack in §10, the ring buffer in §14 — is built on CAS rather than on fetch-and-add or test-and-set: those weaker primitives are provably insufficient to build a general-purpose lock-free structure for more than two threads without extra help.
+**Short:** Any number of threads can race one CAS, one wins, and every loser takes the winner's value, so CAS alone solves consensus for any thread count.
+Herlihy's consensus-number hierarchy ranks a plain atomic register at 1 and primitives like test-and-set or fetch-and-add at 2 — each can only solve wait-free consensus for that many processes, no more. Compare-and-swap is unbounded: any number of processes can attempt a CAS against the same expected value, exactly one succeeds, and every process that loses reads the winning value and decides on it, which is a working consensus protocol for an arbitrary number of participants using nothing but that one primitive. This is the formal reason nearly every lock-free data structure with many writers, such as the stack in §10, is built on CAS rather than on fetch-and-add or test-and-set: those weaker primitives are provably insufficient to build a general-purpose lock-free structure for more than two threads without extra help.
 
 **Q: What's the ABA problem, and why doesn't a plain CAS catch it?**
 **Short:** ABA is when a value changes away and back before a CAS re-checks it, so identity comparison alone wrongly reports "nothing changed."
-CAS only compares identity (or bit pattern) against an expected value — it has no memory of the history in between. If thread T1 reads a pointer A, gets preempted, and by the time it resumes another thread has popped A, pushed something else, and then happened to push a NEW node that reuses A's freed memory address, T1's later `compare_and_swap(A, ...)` sees the same address and succeeds, even though the stack's actual state changed twice in between. §10 forces this exact interleaving deterministically on a lock-free stack and shows the real corruption: a `pop()` that returns a value it never actually held, and a concurrently-pushed value that silently vanishes from the stack. The fix is always the same shape — attach something CAS can compare that a reused address can't fake: a monotonically incrementing tag alongside the pointer (double-width CAS), or defer freeing the node at all until hazard pointers / epoch-based reclamation prove no thread can still be holding a stale reference to it.
+CAS only compares identity (or bit pattern) against an expected value — it has no memory of the history in between. If thread T1 reads a pointer A and its next node B, gets preempted, and by the time it resumes another thread has popped A, popped B, and pushed a new value into a node that reuses A's freed memory address, T1's later `compare_and_swap(A, B)` sees the same address and succeeds, even though the node below A is no longer B. §10 forces this exact interleaving deterministically on a lock-free stack and shows the real corruption: a node that was popped before is back on the stack while it is also in the free list, and the next push links that node to itself. The fix is always the same shape — attach something CAS can compare that a reused address can't fake: a monotonically incrementing tag alongside the pointer (double-width CAS), or defer freeing the node at all until hazard pointers / epoch-based reclamation prove no thread can still be holding a stale reference to it.
 
 **Q: How do you actually verify a lock-free algorithm is correct, beyond code review?**
 **Short:** Run it under a race detector or exhaustive-interleaving tool — TSan, JCStress, litmus7/herd7, or a formal TLA+ spec — never review alone.
@@ -777,12 +790,12 @@ A hazard pointer is a published, per-thread "I am currently touching this node" 
 RCU (§4) has a writer build an entirely new copy of the structure, publish it with a single release-store of the root pointer, and defer freeing the old copy until every reader that could still be traversing it has finished — readers pay essentially zero synchronization cost, but a writer pays a full copy plus a wait for a "grace period," and old readers may keep seeing stale data for the duration of their traversal by design. A seqlock instead mutates the data in place behind a counter that goes odd-then-even around the write, and a reader that catches an odd counter or a counter that changed mid-read simply retries — cheaper for small, frequently-updated data (like §6's two-field point) where copying the whole structure per write would be wasteful, at the cost of readers occasionally redoing work under contention. Pick RCU for large, read-dominated structures where an occasional stale-but-consistent read is acceptable (kernel routing tables); pick a seqlock for small, hot, frequently-written values where a torn read must never escape and copy-on-write would be overkill (a shared timestamp or coordinate pair, exactly like §6's demonstration).
 
 **Q: Why was Intel's TSX effectively a dead end, and what does that teach about relying on hardware transactional memory?**
-**Short:** Intel disabled TSX by microcode on many CPUs after the TAA side-channel finding, then removed it outright from newer silicon.
-Intel shipped hardware transactional memory as TSX starting with Haswell, letting a block of memory operations run speculatively as one atomic unit with automatic abort-and-retry on conflict — no manual lock, no manual ordering reasoning, if it worked. In practice, Intel disabled TSX by default via microcode updates on a broad range of Haswell-through-Coffee-Lake parts after the TSX Asynchronous Abort (TAA) side-channel vulnerability was found, and removed the feature from the silicon entirely starting with Comet Lake/Ice Lake, so current-generation Intel hardware offers no path to it at all. The lesson generalizes past TSX specifically: HTM is real and shipping on POWER and ARM's TME today, but a design that depends on a specific vendor's hardware transactional memory feature being present and enabled is betting against that vendor's own future security and product decisions — software transactional memory (Haskell's STM, Clojure's refs) trades HTM's near-zero overhead for a portability guarantee that does not evaporate with a microcode update.
+**Short:** Microcode updates turned TSX off on many Intel CPUs, and POWER10 removed its own transactional memory, so code needs a path that works without it.
+Intel shipped hardware transactional memory as TSX starting with Haswell, letting a block of memory operations run speculatively as one atomic unit with automatic abort-and-retry on conflict — no manual lock, no manual ordering reasoning, if it worked. In practice, microcode updates turned TSX off on Haswell in 2014 for an erratum, and later updates turn it off by default on many client processors from Skylake to Comet Lake. The TSX Asynchronous Abort (TAA) side channel of 2019 gave operating systems one more reason to switch it off. Some Xeon processors such as Sapphire Rapids still have it. The lesson generalizes past TSX: Power ISA 3.1 (POWER10) removed transactional memory, and Arm took TME out of its C language extensions. A design that depends on a specific vendor's hardware transactional memory feature being present and enabled is betting against that vendor's own future security and product decisions — software transactional memory (Haskell's STM, Clojure's refs) trades HTM's near-zero overhead for a portability guarantee that does not evaporate with a microcode update.
 
 **Q: What's a data race, precisely, and how is it different from a "bug caused by bad timing"?**
-**Short:** A data race is two threads conflictingly accessing the same location with no happens-before edge between them — undefined, not merely mistimed.
-A data race is specifically two or more threads accessing the same memory location, where at least one access is a write, and there is no happens-before edge (§3) ordering the accesses relative to each other. This is a stronger and more dangerous claim than "the timing was wrong": DRF-SC only makes its guarantee for race-FREE programs, so the moment a genuine data race exists, the language memory model makes no promise about the program's behavior at all — not "it might read a stale value," but formally undefined, which in a real compiler and CPU can manifest as reads that were never any value the program ever wrote, torn reads of multi-word values, or the compiler simply assuming the race can't happen and optimizing based on that assumption (§3's loop-hoisting example). A benign-looking race that "usually returns the right answer" is not a mild bug — it is a program the memory model has no obligation to explain at all, and the fact that it worked in ten thousand test runs is not evidence.
+**Short:** A data race is two conflicting accesses to one location with no happens-before edge between them. In C, C++ and Rust it is undefined, not merely mistimed.
+A data race is specifically two or more threads accessing the same memory location, where at least one access is a write, and there is no happens-before edge (§3) ordering the accesses relative to each other. This is a stronger and more dangerous claim than "the timing was wrong": DRF-SC only makes its guarantee for race-FREE programs, so the moment a genuine data race exists, that guarantee is gone. In C, C++ and Rust the behavior is formally undefined, not "it might read a stale value," which in a real compiler and CPU can manifest as reads that were never any value the program ever wrote, torn reads of multi-word values, or the compiler simply assuming the race can't happen and optimizing based on that assumption (§3's loop-hoisting example). Java does not call it undefined: a racy read returns the default value or some value that a thread wrote to that variable (JLS 17.4.8), but it can be stale, and a plain `long` or `double` can be torn (JLS 17.7). A benign-looking race that "usually returns the right answer" is not a mild bug, and the fact that it worked in ten thousand test runs is not evidence.
 
 **Q: How does a seqlock avoid ever letting a reader observe a torn (partially written) value?**
 **Short:** A reader re-checks the sequence counter after reading; any writer activity during the read invalidates it and the reader retries.
@@ -823,7 +836,7 @@ Consume was meant to order only the operations that carry a data dependency on t
 - **Pad hot, independently-written fields to separate cache lines** whenever two threads write nearby fields at high frequency — §10's measured 3.4x is not a rare-case number for genuinely hot counters.
 - **Never publish a reference to another thread until every write the constructor performs precedes that publish by a real happens-before edge** — §3's publication principle and §12 Q17's summary of exactly what that edge prevents.
 - **Reach for RCU or a seqlock before inventing a new lock-free structure for a read-mostly workload** — both are well-understood, published patterns with known cost models (§4, §12 Q11), not novel designs to validate from scratch.
-- **Treat a data race as undefined behavior, not "probably fine"** — §12 Q13's distinction between a mistimed bug and a genuine race is not pedantry; DRF-SC's guarantee simply does not apply once a race exists.
+- **Treat a data race as a bug, not as "probably fine".** In C, C++ and Rust it is undefined behavior — §12 Q13's distinction between a mistimed bug and a genuine race is not pedantry; DRF-SC's guarantee simply does not apply once a race exists.
 
 ---
 

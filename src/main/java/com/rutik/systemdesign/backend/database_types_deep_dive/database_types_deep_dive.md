@@ -30,7 +30,7 @@ Every database is a set of engineering tradeoffs encoded in its storage engine. 
 |--------------|---------------|-------------|-----------------|----------------|
 | Relational (PostgreSQL) | B+tree heap + WAL | ACID | Vertical + read replicas | Complex queries, financial transactions |
 | Document (MongoDB) | B-tree + WiredTiger | Tunable (majority) | Sharding | Flexible schema, hierarchical data |
-| Key-Value (Redis) | In-memory skiplist/hash | Eventual (async replication) | Cluster (16384 slots) | Caching, session, leaderboards |
+| Key-Value (Redis) | In-memory hash table/B+ tree | Eventual (async replication) | Cluster (16384 slots) | Caching, session, leaderboards |
 | Key-Value (DynamoDB) | B-tree + replicated WAL per partition | Tunable (eventual/strong) | Fully managed | Serverless, known access patterns |
 | Wide-Column (Cassandra) | LSM-tree (SSTables) | Tunable (ONE to ALL) | Ring-based consistent hash | Write-heavy, time-series, IoT |
 | Time-Series (InfluxDB 3) | Parquet on object storage (columnar) | Eventual | Sharding | Metrics, monitoring, IoT telemetry |
@@ -201,12 +201,12 @@ FROM pg_statio_user_indexes;
 
 **Data structures and their encodings**:
 - String: SDS (Simple Dynamic String) — stores length + buffer; no null termination issue; O(1) length; up to 512MB
-- Hash (small): listpack (formerly ziplist) — contiguous memory, compact; switches to hashtable at `hash-max-listpack-entries=128` entries or `hash-max-listpack-value=64` bytes
+- Hash (small): listpack (formerly ziplist) — contiguous memory, compact; switches to hashtable at `hash-max-listpack-entries=512` entries or `hash-max-listpack-value=64` bytes
 - Hash (large): hashtable — separate chaining, rehashing in background (incremental rehash)
 - List: quicklist — doubly-linked list of listpack nodes (compressed intermediate nodes)
 - Set (integer): intset — sorted array of integers, compact; switches to hashtable at 512 integers
-- ZSet (small): listpack; switches to skiplist + hashtable at `zset-max-listpack-entries=128`
-- ZSet (large): skiplist (O(log n) range queries) + hashtable (O(1) score lookup)
+- ZSet (small): listpack; switches to a B+ tree + hash index above `zset-max-listpack-entries=128`
+- ZSet (large): B+ tree (O(log n) range queries) + hash index (O(1) score lookup); a skiplist + hashtable up to Redis 8.10
 - HyperLogLog: probabilistic cardinality estimation; 12KB memory for up to 2^64 unique items; error rate 0.81%
 - Bloom Filter: probabilistic membership test; false positives possible, false negatives impossible
 

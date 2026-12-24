@@ -60,6 +60,8 @@ flowchart LR
 
 <!-- clip two-pointers -->
 
+<!-- clip the-write-mark-trails-the-read-mark -->
+
 Three canonical shapes:
 
 ```
@@ -91,7 +93,7 @@ Shape 3 — Two separate sequences, merge-style
   i reaching len(s) means s is a subsequence of t.
 ```
 
-The invariant that makes two pointers correct: **monotonicity**. Moving `L` right only increases the sum/value under consideration; moving `R` left only decreases it. Because the search space is sorted (or the relation is monotonic), you can safely discard the half that *cannot* contain a better answer — this is what gives you O(n) instead of O(n^2).
+The invariant that makes two pointers correct: **monotonicity**. Moving `L` right never lowers the sum/value under consideration; moving `R` left never raises it. Because the search space is sorted (or the relation is monotonic), you can safely discard the one element that *cannot* be part of a better answer, so each comparison removes an element. This is what gives you O(n) instead of O(n^2).
 
 ---
 
@@ -147,7 +149,7 @@ def is_subsequence(s: str, t: str) -> bool:
 
 **Problem**: [3Sum (LC 15)](https://leetcode.com/problems/3sum/) — given an array, find all unique triplets that sum to zero.
 
-**Brute force**: three nested loops, O(n^3), plus a set to dedupe — too slow for n up to 3000 (n^3 = 2.7 * 10^10).
+**Brute force**: three nested loops, O(n^3), plus a set to dedupe — too slow for n up to 3000 (n^3 / 6 = 4.5 * 10^9 triples).
 
 **Key insight**: Sort the array (O(n log n)). Fix the first element `nums[i]`, then the remaining problem — "find a pair in `nums[i+1:]` that sums to `-nums[i]`" — is exactly the two-pointer pair-sum template on a sorted subarray.
 
@@ -219,7 +221,7 @@ For plain pair-sum two pointers (no outer loop), it's **O(n log n)** if a sort i
 
 ```mermaid
 xychart-beta
-    title "Two Pointers Saves a Factor of n at Every Level (n = 10)"
+    title "Each Fixed Element Adds a Factor of n (n = 10)"
     x-axis ["2Sum · O(n)", "3Sum · O(n^2)", "4Sum · O(n^3)"]
     y-axis "Approx. operations" 0 --> 1000
     bar [10, 100, 1000]
@@ -260,7 +262,7 @@ That framing matters because it locates the cost precisely. The `n^2` comes enti
 
 The two pointers start `3` apart and every step closes that gap by at least `1`, so the scan cannot run longer than the span it started with. That is the whole proof of the inner O(n).
 
-**Why the inner scan is O(n) and not O(n^2).** `left` only increases and `right` only decreases — neither can revisit an index, so between them they make at most `n` moves per scan, not `n` moves each per position. Summing one scan over every outer `i` gives `(n-1) + (n-2) + ... + 1 = n(n-1)/2`, i.e. about `n^2/2`. At LC 15's limit of `n = 3000`: the two-pointer version does about `3000^2 / 2 = 4,500,000` operations, while the O(n^3) brute force does `3000^3 = 2.7 * 10^10` — **6,000 times more work.**
+**Why the inner scan is O(n) and not O(n^2).** `left` only increases and `right` only decreases — neither can revisit an index, so between them they make at most `n` moves per scan, not `n` moves each per position. Summing one scan over every outer `i` gives `(n-1) + (n-2) + ... + 1 = n(n-1)/2`, i.e. about `n^2/2`. At LC 15's limit of `n = 3000`: the two-pointer version does about `3000^2 / 2 = 4,500,000` operations, while the O(n^3) brute force checks about `3000^3 / 6 = 4.5 * 10^9` triples — **1,000 times more work.**
 
 ---
 
@@ -361,8 +363,8 @@ def two_sum_sorted_fixed(nums: list[int], target: int) -> list[int]:
 ## 11. Interview Q&A
 
 **Q: Why does two pointers require the array to be sorted (or sortable)?**
-**Short:** Correctness depends on monotonicity — moving `left` right can only raise the sum and moving `right` left can only lower it, which needs sorted order.
-Because the algorithm's correctness depends on monotonicity: moving `left` right can only increase the candidate sum, and moving `right` left can only decrease it (never strictly, since duplicates leave it unchanged — which is exactly why the 3Sum dedup checks compare against the *adjacent* element). Without sorted order, you cannot conclude that "the current pair sum is too small, so the *only* way to increase it is to move `left`" — there could be a larger value anywhere in the array. Sorting establishes the monotonic structure that lets you discard half the remaining search space at each step, which is what gives O(n) instead of O(n^2).
+**Short:** Correctness depends on monotonicity — moving `left` right never lowers the sum and moving `right` left never raises it, which needs sorted order.
+Because the algorithm's correctness depends on monotonicity: moving `left` right never lowers the candidate sum, and moving `right` left never raises it (a duplicate leaves it unchanged, which is why the 3Sum dedup checks compare against the *adjacent* element). Without sorted order, you cannot conclude that "the current pair sum is too small, so the *only* way to increase it is to move `left`" — there could be a larger value anywhere in the array. Sorting establishes the monotonic structure that lets you discard one element at each step, which is what gives O(n) instead of O(n^2).
 
 **Q: If sorting costs O(n log n), how is two pointers ever better than a hashmap approach which is O(n)?**
 **Short:** A hashmap wins for a single pair query, but two pointers wins when data is already sorted, needs O(1) space, or requires easy triplet dedup.
@@ -406,4 +408,4 @@ The `slow`/`fast` compaction relies on duplicates being *adjacent* — `nums[fas
 
 **Q: How do you adapt the pair-sum template if the array can contain negative numbers?**
 **Short:** No adaptation is needed — the template only relies on sorted order, which preserves the same monotonic increase and decrease regardless of sign.
-No adaptation needed — the two-pointer pair-sum template relies only on the array being *sorted*, not on values being non-negative. Negative numbers are handled naturally because sorted order still gives you the monotonicity guarantee (`nums[left] + nums[right]` still increases as `left` increases, decreases as `right` decreases). Where non-negativity *does* matter is in **sliding window** problems (e.g., subarray sum < k), where a negative value would break the "shrink when too big" invariant.
+No adaptation needed — the two-pointer pair-sum template relies only on the array being *sorted*, not on values being non-negative. Negative numbers are handled naturally because sorted order still gives you the monotonicity guarantee (`nums[left] + nums[right]` never falls as `left` increases and never rises as `right` decreases). Where non-negativity *does* matter is in **sliding window** problems (e.g., subarray sum < k), where a negative value would break the "shrink when too big" invariant.

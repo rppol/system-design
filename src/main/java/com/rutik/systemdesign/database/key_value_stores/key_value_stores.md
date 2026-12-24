@@ -51,11 +51,12 @@ Set (hashtable / intset / listpack):
   Otherwise: hashtable (O(1) ops)
   Use: unique members, tags, follower/following relationships
 
-Sorted Set / ZSet (skiplist + hashtable / listpack):
+Sorted Set / ZSet (listpack / ordered index + hash index):
   Small (≤ 128 members, ≤ 64 bytes each): listpack (linear scan)
-  Large: skiplist + hashtable dual structure
-         skiplist: O(log n) for range queries (ZRANGE by index, BYSCORE, BYLEX)
-         hashtable: O(1) for member lookup (ZSCORE, ZADD update)
+  Large: B+ tree + hash index (Redis 8.12, Valkey 9.2)
+         skiplist + hashtable up to Redis 8.10 and Valkey 9.1
+         ordered index: O(log n) for range queries (ZRANGE by index, BYSCORE, BYLEX)
+         hash index: O(1) for member lookup (ZSCORE, ZADD update)
   Use: leaderboards, rate limiters (sliding window), delayed tasks
 
 HyperLogLog: probabilistic cardinality estimation
@@ -107,6 +108,8 @@ The last two lines are the whole selling point: memory is flat in the cardinalit
 accuracy is expensive. Drop to `m = 1024` and memory falls 16x to 768 bytes, but the error becomes
 `1.04 / sqrt(1024) = 3.25%` — four times worse. Redis picked `m = 16384` as the point where sub-1%
 error still fits in a cache-friendly 12KB blob.
+
+<!-- clip longest-row-of-zeros -->
 
 ### Persistence Modes
 
@@ -483,7 +486,7 @@ sequenceDiagram
 
 The redirect is transparent to the application: the client library absorbs the `MOVED` reply, updates its slot map, and retries — callers never see the extra round trip.
 
-**Skiplist internal structure (Sorted Set)**: higher levels skip more nodes, so range scans descend from the top level instead of walking every element.
+**Skiplist internal structure (large Sorted Set up to Redis 8.10 and Valkey 9.1)**: higher levels skip more nodes, so range scans descend from the top level instead of walking every element. Redis 8.12 and Valkey 9.2 use a B+ tree with the same O(log n).
 
 ```
 Level 3: → → → → [score=50] → → → → [score=90]
@@ -491,7 +494,7 @@ Level 2: → → [score=20] → [score=50] → [score=80] → [score=90]
 Level 1: [10] → [20] → [30] → [50] → [60] → [80] → [90]
 ```
 
-`ZRANGE` — by index, `BYSCORE`, or `BYLEX` — is O(log n): navigate the skiplist from the highest level down. `ZSCORE` is O(1): a parallel hashtable maps member to score without touching the skiplist at all. Each pointer also stores how many members it jumps over, and the sum of these is the rank.
+`ZRANGE` — by index, `BYSCORE`, or `BYLEX` — is O(log n): navigate the skiplist from the highest level down. `ZSCORE` is O(1): a parallel hashtable maps member to score without touching the skiplist at all. Each pointer also stores how many members it jumps over, and the sum of these is the rank. The clip shows this skiplist.
 
 <!-- clip rank-by-adding-the-jumps -->
 
@@ -580,7 +583,7 @@ set-max-intset-entries 512       # intset for sets with ≤512 integers
 set-max-listpack-entries 128     # listpack for small non-integer sets
 
 # Memory impact:
-# Listpack (small): ~30-50% less memory than hashtable/skiplist
+# Listpack (small): ~30-50% less memory than hashtable, or skiplist up to Redis 8.10
 # Keep objects small and below thresholds for best memory efficiency
 ```
 
@@ -782,9 +785,9 @@ Redlock acquires locks across N independent Redis instances. Martin Kleppmann id
 (1) Client library (or the user) computes the slot: `CRC16(key) % 16384`. Key tags (`{tag}`) hash only the tag portion. (2) The client maintains a slot-to-node mapping (downloaded from cluster on connection). (3) Client connects directly to the node owning that slot and sends the command. (4) If the slot has moved (resharding), the node responds with `MOVED <slot> <ip:port>`. (5) Client updates its slot map and retries on the correct node. (6) During live slot migration: `ASK` redirect is temporary (ask this once, don't update map). Client sends `ASKING` before the command on the destination node. Operations requiring keys on multiple slots (MGET, transactions): all keys must be in the same slot — use key tags `{user:42}session` and `{user:42}cart` to force same slot.
 
 **Q: What are the internal encodings for a Redis Sorted Set and why are two structures maintained?**
-**Short:** Small Redis sorted sets use a compact listpack, while large ones maintain both a skiplist for ranges and a hashtable for O(1) score lookups.
+**Short:** Small Redis sorted sets use a compact listpack; large ones keep an ordered index (B+ tree since 8.12, skiplist before) for ranges and a hash index for O(1) score lookups.
 
-Small sorted sets (≤128 members, ≤64 bytes each): listpack — a compact sequential byte array. Linear scan for all operations, but cache-friendly and very memory-efficient. Large sorted sets: dual structure — a skiplist for ordered operations and a hashtable for member lookups. Skiplist: O(log n) for ZADD, ZRANGE (by index, BYSCORE or BYLEX) and ZRANK — range queries navigate through level pointers. Hashtable: O(1) for ZSCORE (member → score lookup) and ZADD update (find existing score to remove from skiplist). Two structures because: range queries need ordering (skiplist), but score lookups by member name need O(1) (hashtable). The member string is stored once and both structures point to it, so the extra cost is the pointers and entries of the second structure. In return you get O(log n) for ranges and O(1) for point lookups simultaneously.
+Small sorted sets (≤128 members, ≤64 bytes each): listpack — a compact sequential byte array. Linear scan for all operations, but cache-friendly and very memory-efficient. Large sorted sets keep two indexes. An ordered index (a B+ tree since Redis 8.12, a skiplist up to 8.10) gives O(log n) for ZADD, ZRANGE (by index, BYSCORE or BYLEX) and ZRANK. A hash index gives O(1) for ZSCORE and finds the old score for a ZADD update. Two structures because range queries need an order, but a score lookup by member name needs O(1). The member string is stored once, so the extra cost is the entries of the second index. In return you get O(log n) for ranges and O(1) for point lookups simultaneously.
 
 **Q: Explain RDB snapshotting using fork and copy-on-write, and what the pause cost is.**
 **Short:** `BGSAVE` forks a child that shares all pages with the parent. The pause is the copy of the page table, about 10 ms per GB of memory on current hardware.
@@ -829,7 +832,7 @@ Redis Streams: an append-only log per key. Producers: `XADD stream-key * field v
 **Q: What is the ziplist/listpack and why does it matter for Redis memory?**
 **Short:** Listpack stores small Redis collections as a compact contiguous byte array, using far less memory than a hashtable until a size threshold is crossed.
 
-Listpack is the compact sequential byte encoding Redis uses for small hashes, sets, sorted sets, and list nodes. Stores entries consecutively in memory with no pointer overhead — a small integer entry takes 2 bytes (one encoding byte that holds a 7-bit value, plus a 1-byte back-length) vs 40+ bytes for a hashtable node. For a hash with 50 fields (≤64 bytes each), listpack uses ~3KB; a hashtable for the same data uses ~12KB — 4x more memory. The encoding automatically upgrades to hashtable/skiplist when the threshold is exceeded. This makes Redis efficient for many small objects: a session object with 10 string fields stays in listpack, dramatically reducing memory for high-cardinality session stores. Tuning: `hash-max-listpack-entries 512, hash-max-listpack-value 64` — reduce thresholds if memory is tight, increase if encoding transitions are frequent and data is just over threshold.
+Listpack is the compact sequential byte encoding Redis uses for small hashes, sets, sorted sets, and list nodes. Stores entries consecutively in memory with no pointer overhead — a small integer entry takes 2 bytes (one encoding byte that holds a 7-bit value, plus a 1-byte back-length) vs 40+ bytes for a hashtable node. For a hash with 50 fields (≤64 bytes each), listpack uses ~3KB; a hashtable for the same data uses ~12KB — 4x more memory. The encoding automatically upgrades to a hashtable or a B+ tree (a skiplist up to Redis 8.10) when the threshold is exceeded. This makes Redis efficient for many small objects: a session object with 10 string fields stays in listpack, dramatically reducing memory for high-cardinality session stores. Tuning: `hash-max-listpack-entries 512, hash-max-listpack-value 64` — reduce thresholds if memory is tight, increase if encoding transitions are frequent and data is just over threshold.
 
 **Q: How do you implement a distributed rate limiter using Redis?**
 **Short:** A Redis rate limiter uses an atomic Lua script or sorted set so the increment-and-check for a fixed or sliding window never races.
@@ -932,7 +935,7 @@ ZRANGE leaderboard:global max(0, rank-10) (rank+10) REV WITHSCORES
 # Redis counts a negative index from the end, so -3 to 17 returns nothing
 
 # Memory:
-# 50M players × ~100 bytes (skiplist + hashtable dual encoding, short member ids) = ~5GB
+# 50M players × ~100 bytes (skiplist + hashtable, Redis up to 8.10, short member ids) = ~5GB
 # Fits in a Redis Cluster shard with 8GB RAM, but with only ~3GB of headroom
 ```
 
@@ -962,12 +965,14 @@ control:
 
 **Use ~100 bytes/member for short ids and ~125 for UUID members. This is the canonical figure for
 the section** — [`in_memory_databases`](../in_memory_databases/in_memory_databases.md) derives its
-leaderboard sizing from the same constant rather than restating a different one.
+leaderboard sizing from the same constant rather than restating a different one. The derivation is for
+the skiplist of Redis up to 8.10 and Valkey up to 9.1. The B+ tree of Redis 8.12 has no node and no
+dictEntry for each member and needs less, so measure it with `MEMORY USAGE`.
 
 | Symbol | What it is |
 |--------|------------|
 | 50M | Members (players) in the sorted set |
-| ~100 bytes | Per-member cost for a short member id: skiplist node 48 + member sds 16 + dict entry 24 + bucket 11 |
+| ~100 bytes | Per-member cost for a short member id in the skiplist encoding: skiplist node 48 + member sds 16 + dict entry 24 + bucket 11 |
 | 8GB | RAM on the shard that must hold the whole sorted set — a ZSet is never split across slots |
 | 200/s, 500K/s | Write rate (`ZADD`) and read rate the same single key must absorb |
 

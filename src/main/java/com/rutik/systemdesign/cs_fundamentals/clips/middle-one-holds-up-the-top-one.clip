@@ -1,0 +1,114 @@
+# Priority inversion: how can a middle thread stop the most important one?
+writer cs_fundamentals-05
+page cs_fundamentals/cpu_scheduling_algorithms/cpu_scheduling_algorithms.md
+stage 3.6 3.8 100
+example 0..6 the time that H waits in this run, in ms
+R1 cells 1.44,1.04 grey "_" side=166 tall=42
+R5 cells 1.44,1.68 grey "_" side=166 tall=42
+R9 cells 1.44,2.32 grey "_" side=166 tall=42
+l1 text 0.64,0.72 left "rank 1: the top"
+l5 text 0.64,1.36 left "rank 5"
+l9 text 0.64,2 left "rank 10: lowest"
+CP cells 3.28,1.04 grey "_" side=120 tall=42 "CPU"
+K lock 3.28,2.26 grey h=32 "lock" "free"
+L value 1.84,2.32 orange "L"
+k key 3.62,2.26 gold h=18
+H value 1,1.04 blue hidden "H"
+M value 1.84,1.68 purple hidden "M"
+bL bar 2,2.84 orange w=200 0 "L" ""
+bM bar 2,3.04 purple w=200 0 "M" ""
+bH bar 2,3.24 blue w=200 0 "H" ""
+w text 3.96,3.24 right ""
+r1 text 0.64,3.54 left ""
+r2 text 0.64,3.74 left ""
+lg text 0.64,4 left "the key: who has the lock, bars: work done so far"
+
+> L has the lowest rank. Nobody else is there, so it runs and takes the lock.
+quote P_low (prio 10)
+quote L->>L: acquires mutex
+move L 3.12,1.04
+then move k 3.42,1.2
+set K "held by L"
+then fill bL 1/3
+expect 1 L orange
+
+> H, the most important one, comes and wants the same lock. L has it, so H waits.
+quote Note over H: blocked - waiting on L
+show H
+then move L 1.84,2.32
+move k 2.14,2.48
+then move H 3.12,1.04
+then link H K "lock?"
+send H K
+then unlink H K
+then link K H "no" red
+send K H red
+then unlink K H
+then move H 1,1.04
+set w "H waits: 0 ms"
+then move L 3.12,1.04
+move k 3.42,1.2
+
+> M comes. It does not need the lock, but it ranks above L. So it takes the CPU.
+quote M->>M: becomes ready, preempts L
+show M
+then move L 1.84,2.32
+move k 2.14,2.48
+then move M 3.12,1.04
+then fill bM 1/8
+set w "H waits: 1 ms"
+
+> M runs on and on. L cannot end its work, so the lock stays shut and H waits.
+quote H is blocked because M prevents L from releasing the mutex
+fill bM 2/8
+set w "H waits: 2 ms"
+then fill bM 3/8
+set w "H waits: 3 ms"
+then fill bM 4/8
+set w "H waits: 4 ms"
+then fill bM 5/8
+set w "H waits: 5 ms"
+then fill bM 6/8
+set w "H waits: 6 ms"
+then set r1 "no fix: H has waited 6 ms, and M still runs"
+
+> Go back to the moment when H waits. One fix: L gets the rank of H for a while.
+quote the OS temporarily boosts P_low's priority to P_high's level
+hide M
+fill bM 0
+set w "H waits: 0 ms"
+then move M 1.84,1.68
+move L 1.6,1.04
+move k 1.9,1.2
+then move L 3.12,1.04
+move k 3.42,1.2
+
+> Now M comes again. It ranks below L, so it is M that must wait.
+quote L now outranks M,<br/>M cannot preempt
+show M
+then move M 2.48,1.2
+then
+then move M 1.84,1.68
+then fill bL 2/3
+set w "H waits: 1 ms"
+then fill bL 1
+set w "H waits: 2 ms"
+
+> L is done and gives the lock back. It has rank 10 again. H runs, and M after it.
+quote releases the mutex quickly; P_low's priority is then restored
+move k 3.62,2.26
+set K "free"
+then move L 1.84,2.32
+then move H 3.12,1.04
+then move k 3.42,1.2
+set K "held by H"
+then fill bH 1
+set w "H waited: 2 ms"
+then move k 3.62,2.26
+set K "free"
+move H 1,1.04
+dim L
+then dim H
+then move M 3.12,1.04
+then fill bM 1/8
+then set r2 "with the fix: H waited 2 ms, only for L"

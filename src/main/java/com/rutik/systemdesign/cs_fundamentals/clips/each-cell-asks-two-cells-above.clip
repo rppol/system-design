@@ -1,0 +1,299 @@
+# The best things for a bag of 5 kg: how does a table find them?
+writer cs_fundamentals-03
+page cs_fundamentals/dynamic_programming/dynamic_programming.md
+stage 36 26.9 10
+D cells 24.2,10.3 grey "0 0 0 0 0 0|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _" side=34 tall=32
+h0 text 14.7,2.3 "0 kg"
+h1 text 18.5,2.3 "1 kg"
+h2 text 22.3,2.3 "2 kg"
+h3 text 26.1,2.3 "3 kg"
+h4 text 29.9,2.3 "4 kg"
+h5 text 33.7,2.3 "5 kg"
+i0 text 6.7,4.9 "no item"
+i1 value 6.7,8.5 grey "1: 2 kg, worth 3"
+i2 value 6.7,12.1 grey "2: 3 kg, worth 4"
+i3 value 6.7,15.7 grey "3: 4 kg, worth 5"
+g2 cells 16.6,4.9 purple hidden "0 0" side=34 tall=32
+g3 cells 18.5,8.5 purple hidden "0 0 3" side=34 tall=32
+g4 cells 20.4,12.1 purple hidden "0 0 3 4" side=34 tall=32
+tl text 11.7,20.1 right ""
+tt text 11.7,23.1 right ""
+tp text 19.2,23.1 ""
+L cells 22.3,4.9 purple hidden "0" side=34 tall=24
+T cells 14.7,4.9 orange hidden "0" side=34 tall=24
+R cells 27,23.1 orange hidden "3" side=34 tall=24
+V cells 27,23.1 green hidden "3" side=34 tall=24
+q text 18.5,26.1 ""
+E dot 35.2,17 gold hidden
+> Each cell: the most that a bag of this size can be worth. No item: always 0.
+quote dp[i][w] = max value using first i items with capacity w
+then paint D[0,0]+D[0,1]+D[0,2]+D[0,3]+D[0,4]+D[0,5] blue
+then
+then paint D[0,0]+D[0,1]+D[0,2]+D[0,3]+D[0,4]+D[0,5] grey
+expect 6 D "0"
+> Item 1 fits from 2 kg on. Leave it: 0. Take it: 0 + 3. The larger one wins.
+quote dp[1][2]   item 1 is (w=2, v=3), capacity 2
+quote max(0, 3) = 3
+paint i1 blue
+set q "too small for this item: copy from above"
+then show g2
+then move g2 16.6,8.5
+then set D[1,0] "0"
+set D[1,1] "0"
+hide g2
+set q ""
+set q ""
+then
+paint D[1,2] gold
+move L 22.3,4.9
+move T 14.7,4.9
+set L[0] "0"
+set T[0] "0"
+move R 27,23.1
+set R[0] "3"
+paint R[0] orange
+paint L[0] purple
+then paint D[0,2] purple
+show L
+set tl "leave it:"
+then move L 27,20.1
+then paint D[0,0] orange
+show T
+set tt "take it:"
+then move T 14,23.1
+then set tp "+ 3 ="
+then show R
+then
+move V 27,23.1
+set V[0] "3"
+then paint R[0] green
+then show V
+then move V D[1,2]
+then set D[1,2] "3"
+paint D[1,2] green
+hide V
+then set q "3, 4 and 5 kg: the same, 0 + 3"
+then set D[1,3] "3"
+then set D[1,4] "3"
+then set D[1,5] "3"
+expect 4 D "3"
+example 0..5 the bag sizes in kg
+
+> Item 2 in a 3 kg bag: leave it and keep 3, or take it: 0 + 4. Take it.
+quote dp[2][3]   item 2 is (w=3, v=4), capacity 3
+quote max(3, 4) = 4
+paint D[0,2]+D[0,0]+D[1,2] grey
+hide L+T+R
+set tl ""
+set tt ""
+set tp ""
+set q ""
+paint i1 grey
+paint i2 blue
+set q "too small for this item: copy from above"
+then show g3
+then move g3 18.5,12.1
+then set D[2,0] "0"
+set D[2,1] "0"
+set D[2,2] "3"
+hide g3
+set q ""
+set q ""
+then
+paint D[2,3] gold
+move L 26.1,8.5
+move T 14.7,8.5
+set L[0] "3"
+set T[0] "0"
+move R 27,23.1
+set R[0] "4"
+paint R[0] orange
+paint L[0] purple
+then paint D[1,3] purple
+show L
+set tl "leave it:"
+then move L 27,20.1
+then paint D[1,0] orange
+show T
+set tt "take it:"
+then move T 14,23.1
+then set tp "+ 4 ="
+then show R
+then
+move V 27,23.1
+set V[0] "4"
+then paint R[0] green
+then show V
+then move V D[2,3]
+then set D[2,3] "4"
+paint D[2,3] green
+hide V
+expect 1 D "4"
+example 1 2 3 the numbers of the three items
+
+> 5 kg bag: beside item 2, 2 kg are free. The cell for 2 kg knows their best: 3.
+quote dp[2][5]   item 2 is (w=3, v=4), capacity 5
+quote dp[1][2] + 4 = 3 + 4 = 7
+paint D[1,3]+D[1,0]+D[2,3] grey
+hide L+T+R
+set tl ""
+set tt ""
+set tp ""
+set q ""
+then set q "4 kg: the same as 3 kg, 0 + 4"
+then set D[2,4] "4"
+set q ""
+then
+paint D[2,5] gold
+move L 33.7,8.5
+move T 22.3,8.5
+set L[0] "3"
+set T[0] "3"
+move R 27,23.1
+set R[0] "7"
+paint R[0] orange
+paint L[0] purple
+then paint D[1,5] purple
+show L
+set tl "leave it:"
+then move L 27,20.1
+then paint D[1,2] orange
+show T
+set tt "take it:"
+then move T 14,23.1
+then set tp "+ 4 ="
+then show R
+then
+move V 27,23.1
+set V[0] "7"
+then paint R[0] green
+then show V
+then move V D[2,5]
+then set D[2,5] "7"
+paint D[2,5] green
+hide V
+expect 1 D "7"
+
+> Item 3 in a 4 kg bag: leave it and keep 4, or take it: 0 + 5. Take it.
+quote dp[3][4]   item 3 is (w=4, v=5), capacity 4
+quote max(4, 5) = 5
+paint D[1,5]+D[1,2]+D[2,5] grey
+hide L+T+R
+set tl ""
+set tt ""
+set tp ""
+set q ""
+paint i2 grey
+paint i3 blue
+set q "too small for this item: copy from above"
+then show g4
+then move g4 20.4,15.7
+then set D[3,0] "0"
+set D[3,1] "0"
+set D[3,2] "3"
+set D[3,3] "4"
+hide g4
+set q ""
+set q ""
+then
+paint D[3,4] gold
+move L 29.9,12.1
+move T 14.7,12.1
+set L[0] "4"
+set T[0] "0"
+move R 27,23.1
+set R[0] "5"
+paint R[0] orange
+paint L[0] purple
+then paint D[2,4] purple
+show L
+set tl "leave it:"
+then move L 27,20.1
+then paint D[2,0] orange
+show T
+set tt "take it:"
+then move T 14,23.1
+then set tp "+ 5 ="
+then show R
+then
+move V 27,23.1
+set V[0] "5"
+then paint R[0] green
+then show V
+then move V D[3,4]
+then set D[3,4] "5"
+paint D[3,4] green
+hide V
+expect 1 D "5"
+
+> 5 kg bag: 1 kg is free beside item 3, and that is worth 0. 7 wins: leave it.
+quote dp[3][5]   item 3 is (w=4, v=5), capacity 5
+quote max(7, 5) = 7
+paint D[2,4]+D[2,0]+D[3,4] grey
+hide L+T+R
+set tl ""
+set tt ""
+set tp ""
+set q ""
+set q ""
+then
+paint D[3,5] gold
+move L 33.7,12.1
+move T 18.5,12.1
+set L[0] "7"
+set T[0] "0"
+move R 27,23.1
+set R[0] "5"
+paint R[0] orange
+paint L[0] purple
+then paint D[2,5] purple
+show L
+set tl "leave it:"
+then move L 27,20.1
+then paint D[2,1] orange
+show T
+set tt "take it:"
+then move T 14,23.1
+then set tp "+ 5 ="
+then show R
+then
+move V 27,20.1
+set V[0] "7"
+then paint L[0] green
+then show V
+then move V D[3,5]
+then set D[3,5] "7"
+paint D[3,5] green
+hide V
+expect 2 D "7"
+
+> Which items? Go up from the last 7. The row above has 7 too: item 3 is out.
+quote compare dp[i][w] vs dp[i-1][w]; if equal, item i not taken
+paint D[2,5]+D[2,1]+D[3,5] grey
+hide L+T+R
+set tl ""
+set tt ""
+set tp ""
+set q ""
+paint i3 grey
+paint D[3,5] green
+then show E
+then
+then move E 35.2,13.4
+then paint D[2,5] green
+then dim i3
+expect 2 D green "7"
+
+> Above it is 3, not 7: item 2 is in. Go 3 kg to the left: item 1 is in too.
+quote achieved by items 1 and 2 (weight 2+3 = 5, value 3+4 = 7)
+paint D[3,5] grey
+then move E 35.2,9.8
+then paint D[1,5] red
+then paint i2 green
+paint D[1,5] grey
+then move E 23.8,9.8
+then paint D[1,2] green
+then move E 23.8,6.2
+then paint i1 green
+set q "in the bag: 2 kg + 3 kg = 5 kg, worth 3 + 4 = 7"
+expect 2 i1+i2 green

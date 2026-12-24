@@ -90,6 +90,8 @@ tree COLLAPSES into a chain of 6 distinct subproblems: `fib(0)..fib(5)`:
 `dp[0]=0`, `dp[1]=1`, `dp[2]=dp[1]+dp[0]=1`, `dp[3]=dp[2]+dp[1]=2`,
 `dp[4]=dp[3]+dp[2]=3`, `dp[5]=dp[4]+dp[3]=5`.
 
+<!-- clip each-answer-worked-out-once -->
+
 **The DP recipe**: (1) define `dp[state]` = the answer to the subproblem
 identified by `state`; (2) write the **recurrence** — `dp[state]` in terms of
 `dp[smaller states]`; (3) identify **base cases**; (4) decide **order of

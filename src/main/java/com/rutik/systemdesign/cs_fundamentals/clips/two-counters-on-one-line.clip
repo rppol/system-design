@@ -1,0 +1,162 @@
+# False sharing: why do two threads slow each other down with nothing in common?
+writer cs_fundamentals-07
+page cs_fundamentals/computer_architecture_and_memory_hierarchy/computer_architecture_and_memory_hierarchy.md
+stage 36 34.6 10
+example 0..8 the counter values and the eight ticks of time in the picture
+math 7 * 8 = 56
+math 2 + 2 = 4
+math 8 + 8 = 16
+C0 cpu 13,3.1 blue h=30 beside
+n0 text 10.8,2.3 right "core 0"
+w0 text 10.8,4 right "adds to a"
+C1 cpu 24,3.1 purple h=30 beside
+n1 text 26.2,2.3 left "core 1"
+w1 text 26.2,4 left "adds to b"
+k0 text 1.4,7.3 left "cache of core 0"
+K0 cells 9.5,10.1 grey "_" side=166 tall=38
+k1 text 35.6,7.3 right "cache of core 1"
+K1 cells 27.5,10.1 grey "_" side=166 tall=38
+mt text 18.5,14.1 "memory, in lines of 64 bytes. A small box is 8 bytes"
+M cells 9.5,17.1 grey "_" side=166 tall=38
+N cells 27.5,17.1 grey "_" side=166 tall=38
+L cells 9.5,17.1 grey "0 0 _ _ _ _ _ _" side=15 tall=24
+B cells 27.5,17.1 grey hidden "_ _ _ _ _ _ _ _" side=15 tall=24
+b cells 4.75,17.1 purple hidden "0" side=15 tall=24
+T0 cells 9.5,22.9 grey "_ _ _ _ _ _ _ _" side=16 tall=12 "one line, 8 ticks"
+T1 cells 27.5,22.9 grey "_ _ _ _ _ _ _ _" side=16 tall=12 "one line, 8 ticks"
+U0 cells 9.5,26.7 grey hidden "_ _ _ _ _ _ _ _" side=16 tall=12 "own line, 8 ticks"
+U1 cells 27.5,26.7 grey hidden "_ _ _ _ _ _ _ _" side=16 tall=12 "own line, 8 ticks"
+lg text 18.5,29.2 "blue: a and core 0, purple: b and core 1, gold: waits"
+r1 bar 20,31.3 gold w=130 0 "C test, one line" ""
+r2 bar 20,33.2 blue w=130 0 "own lines" ""
+paint L[0] blue
+paint L[1] purple
+
+> Core 0 adds to a, core 1 adds to b. Both need the line. Core 0 gets it first.
+quote Two threads, two counters packed in same 64-byte cache line
+quote When the CPU reads a single byte from DRAM, it fetches the entire aligned line
+move L K0
+then set L[0] "1"
+paint T0[0] blue
+paint T1[0] gold
+paint C1 gold
+expect 1 C1 gold
+
+> One line, one writer. Core 1 asks for it, and the line must leave core 0.
+quote a core that wants to write a line must first invalidate all other copies
+quote Every write by Thread 0 invalidates Core 1's copy, and vice versa.
+send C1 K0 "ask"
+then move L K1
+paint T0[1] gold
+paint T1[1] gold
+paint C0 gold
+then set L[1] "1"
+paint T1[2] purple
+paint T0[2] gold
+paint C1 purple
+expect 1 C0 gold
+
+> Core 1 never touched a. But core 0 lost the whole line, so it asks for it back.
+quote even though Thread B's variable never changed
+send C0 K1 "ask"
+then move L K0
+paint T0[3] gold
+paint T1[3] gold
+paint C1 gold
+then set L[0] "2"
+paint T0[4] blue
+paint T1[4] gold
+paint C0 blue
+set T0 "one line, 8 ticks: 2 adds"
+expect 2 T0 blue
+
+> So it goes on: 4 adds in 8 ticks. Both cores wait more than they work.
+quote This is FALSE SHARING: two logically independent variables share a cache line.
+send C1 K0
+then move L K1
+paint T0[5] gold
+paint T1[5] gold
+paint C0 gold
+then set L[1] "2"
+paint T1[6] purple
+paint T0[6] gold
+paint C1 purple
+set T1 "one line, 8 ticks: 2 adds"
+then send C0 K1
+then move L K0
+paint T0[7] gold
+paint T1[7] gold
+paint C1 gold
+expect 2 T0 blue
+expect 2 T1 purple
+expect 12 T0+T1 gold
+
+> Start again with one fix: 56 empty bytes after each number. b gets its own line.
+quote counter_a: bytes 0-7,   padding: bytes 8-63    (fills one cache line)
+quote counter_b: bytes 64-71, padding: bytes 72-127  (fills next cache line)
+move L M
+then set L[0] "0"
+set L[1] "0"
+paint C0 blue
+paint C1 purple
+show U0+U1+B
+then show b
+set L[1] ""
+paint L[1] grey
+then move b B[0]
+then set B[0] "0"
+paint B[0] purple
+hide b
+expect 7 L grey
+expect 7 B grey
+
+> Each core takes its own line and keeps it. Nobody asks, and nobody waits.
+quote Now writes to counter_a never touch counter_b's cache line.
+move L K0
+move B K1
+then set L[0] "1"
+set B[0] "1"
+paint U0[0] blue
+paint U1[0] purple
+then set L[0] "2"
+set B[0] "2"
+paint U0[1] blue
+paint U1[1] purple
+then set L[0] "3"
+set B[0] "3"
+paint U0[2] blue
+paint U1[2] purple
+then set L[0] "4"
+set B[0] "4"
+paint U0[3] blue
+paint U1[3] purple
+then set L[0] "5"
+set B[0] "5"
+paint U0[4] blue
+paint U1[4] purple
+then set L[0] "6"
+set B[0] "6"
+paint U0[5] blue
+paint U1[5] purple
+then set L[0] "7"
+set B[0] "7"
+paint U0[6] blue
+paint U1[6] purple
+then set L[0] "8"
+set B[0] "8"
+paint U0[7] blue
+paint U1[7] purple
+set U0 "own line, 8 ticks: 8 adds"
+set U1 "own line, 8 ticks: 8 adds"
+expect 8 U0 blue
+expect 8 U1 purple
+
+> 16 adds in the time of 4. A test in C needs 0.068 s instead of 0.231 s.
+page cs_fundamentals/memory_models_and_concurrency_theory/memory_models_and_concurrency_theory.md
+quote packed (same cache line):   0.231 s
+quote padded (separate lines):    0.068 s
+fill r1 1
+then set r1 "0.231 s"
+then fill r2 68/231
+then set r2 "0.068 s"
+expect 16 U0+U1

@@ -73,8 +73,8 @@ flowchart TD
     class trie,bintrie,triebt train
 ```
 
-The four purple off-ramps (`hashA`/`hashB`/`kmp`/`back`) peel off the special
-cases first; whatever survives all four checks is a genuine trie problem
+The three purple off-ramps (hashing, KMP and backtracking) peel off the other
+patterns first; whatever survives the first three checks is a genuine trie problem
 (green), and a letter grid on top of that is Word Search II's
 trie-plus-backtracking combo.
 
@@ -129,6 +129,8 @@ startsWith("ca") -> follow c-a, node EXISTS (end doesn't matter) -> True
 prefix, stored *once*. Sharing cuts the node count for dictionaries with
 overlapping prefixes, and it makes "does any word start with X" an O(L) walk
 instead of an O(n) scan over all words.
+
+<!-- clip words-share-their-start -->
 
 ---
 
@@ -312,6 +314,8 @@ child either.
 **Final result**: `["oa", "oat", "at"]` (order may vary based on traversal
 order, but all three are found).
 
+<!-- clip one-board-walk-hunts-all-words -->
+
 Note what the board's 4-directional adjacency does and does not allow: `(1,0)`
 touches only `(0,0)` and `(1,1)`, so a word like `"eat"` — needing `e`
 adjacent to `a` — is **unspellable here** even though all three letters are on
@@ -328,7 +332,7 @@ wrong.
 | `insert(word)` | O(L) | O(L) new nodes worst case (no shared prefix) | Shared prefixes mean amortized space is much less |
 | `search(word)` / `starts_with(prefix)` | O(L) | O(1) | Independent of how many words are stored |
 | Wildcard `search` (Template 2) | O(26^d · L) worst case | O(L) recursion depth | `d` = number of `.` wildcards; each branches into up to 26 children |
-| Word Search II (Template 3) | O(rows·cols · 4^max_word_len) worst case | O(total trie size) | Trie pruning (removing matched leaves) cuts dead branches early in practice |
+| Word Search II (Template 3) | O(rows·cols · 4^max_word_len) worst case | O(total trie size) | Template 3 stops at the first letter with no branch; removing each matched leaf from the trie is an extra step that cuts more dead branches |
 
 The trie's real power in Word Search II: without it, you'd run a separate
 DFS *per word* checking if it exists in the grid — `O(words · rows·cols·4^L)`.
@@ -693,7 +697,7 @@ lookups are O(1)?**
 A hashmap gives O(1) for **exact-match** lookups, but "does any key start
 with 'app'?" requires either iterating all keys (O(n·L)) or maintaining a
 separate prefix index. A trie answers "does any word start with 'app'?" in
-O(L) — just walk 4 characters from the root and check if the resulting node
+O(L) — just walk 3 characters from the root and check if the resulting node
 exists — *regardless* of how many words are stored. The hashmap's O(1) only
 applies to the exact query it was built for; prefix queries are not what
 hashing optimizes for.

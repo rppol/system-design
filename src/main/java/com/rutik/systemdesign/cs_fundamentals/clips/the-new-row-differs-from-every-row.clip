@@ -1,0 +1,94 @@
+# Halting problem: why can no program fill in this table?
+writer cs_fundamentals-15
+page cs_fundamentals/theory_of_computation/theory_of_computation.md
+stage 36 37.8 10
+example 1 2 3 4 the four programs of the table of section 6.7
+H cells 21,2.6 grey "P1 P2 P3 P4" side=48 tall=22
+R1 cells 21,5.8 blue hidden "Y N Y N" side=48 tall=26
+R2 cells 21,11.4 blue hidden "N Y Y N" side=48 tall=26
+R3 cells 21,17 blue hidden "Y Y N Y" side=48 tall=26
+R4 cells 21,22.6 blue hidden "N N Y Y" side=48 tall=26
+h text 1.1,2.6 left "on input"
+r1 text 1.1,5.8 left "P1 stops?"
+r2 text 1.1,11.4 left "P2 stops?"
+r3 text 1.1,17 left "P3 stops?"
+r4 text 1.1,22.6 left "P4 stops?"
+r5 text 1.1,25.2 left "and so on"
+S cells 21,28.6 grey hidden "_ _ _ _" side=48 tall=26
+X cells 21,28.6 purple hidden "N N Y N" side=48 tall=22
+c1 cells R1[0] gold hidden "Y" side=48 tall=22
+c2 cells R2[1] gold hidden "Y" side=48 tall=22
+c3 cells R3[2] gold hidden "N" side=48 tall=22
+c4 cells R4[3] gold hidden "Y" side=48 tall=22
+rd text 1.1,28.6 left ""
+l1 text 1.1,31.8 left "Y: it stops, N: it runs forever"
+l2 text 1.1,33.8 left ""
+l3 text 1.1,35.8 left ""
+
+> Say one program could fill a table for all programs: who stops on which input?
+quote suppose a halting decider `H(P, x)` exists
+quote whether Pi halts on input Pj
+show R1
+then show R2
+then show R3
+then show R4
+expect 16 R1+R2+R3+R4 blue
+
+> Take the diagonal: does each program stop when the input is its own text?
+quote D(Pi) := the OPPOSITE of Pi's answer on itself (flip every diagonal cell)
+show c1+c2+c3+c4
+show S
+then move c4 S[3]
+then move c3 S[2]
+then move c2 S[1]
+then move c1 S[0]
+set rd "diagonal"
+set l2 "gold: the input is the text of the program itself"
+expect 4 c1+c2+c3+c4 gold
+
+> A new program D does the opposite of each answer here. So each one turns.
+quote D(Pi) := the OPPOSITE of Pi's answer on itself (flip every diagonal cell)
+set rd "D stops?"
+set c1[0] "N"
+paint c1[0] purple
+then set c2[0] "N"
+paint c2[0] purple
+then set c3[0] "Y"
+paint c3[0] purple
+then set c4[0] "N"
+paint c4[0] purple
+set l2 "purple: D"
+expect 4 c1+c2+c3+c4 purple
+
+> Is D the same program as P4? No: on the input P4 the two answers differ.
+quote so D's row matches NO row in the table
+hide r5
+then show X
+then move X 21,25.4
+then paint R4[3]+X[3] red
+set l2 "purple: D, red: D gives the other answer here"
+expect 1 R4 red "Y"
+expect 1 X red "N"
+
+> P3, P2 and P1 are not D either: the answer on the diagonal always differs.
+quote D disagrees with P1 on input P1, with P2 on input P2, with P3 on input P3, ...
+paint X[3] purple
+then move X 21,19.8
+then show r5
+paint R3[2]+X[2] red
+then
+then paint X[2] purple
+move X 21,14.2
+then paint R2[1]+X[1] red
+then
+then paint X[1] purple
+move X 21,8.6
+then paint R1[0]+X[0] red
+expect 4 R1+R2+R3+R4 red
+
+> If a program can fill this table, D exists too, but in no row. So none can.
+quote yet D is a legitimate program
+paint X[0] purple
+then hide X
+set l3 "the table should hold all programs, but it misses D"
+expect 4 R1+R2+R3+R4 red

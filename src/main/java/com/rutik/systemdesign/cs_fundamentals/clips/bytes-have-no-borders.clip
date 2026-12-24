@@ -1,0 +1,122 @@
+# One program sends two messages. Why does the other one read something else?
+writer cs_fundamentals-10
+page cs_fundamentals/networking_fundamentals/networking_fundamentals.md
+stage 36 31 10
+example 0 1 2 500 a second, short message, and the names of the messages and reads
+math 1460 + 1460 + 1176 = 4096
+math 1460 + 1176 + 500 = 3136
+math 4096 + 4 - 1460 - 1460 = 1180
+math 1460 - 4 = 1456
+math 1456 + 1460 = 2916
+ts text 1,1.2 left "sender"
+tb text 1,7.3 left "arrived at the receiver: one row of bytes"
+t1 text 1,13.3 left "first read"
+t2 text 1,20.7 left "second read"
+MA cells 16.85,3.7 blue hidden "_" side=227 tall=26
+MB cells 33.5,3.7 purple hidden "_" side=36 tall=26
+H1 cells 3.3,3.7 gold hidden "4,096" side=39 tall=26
+H2 cells 29.9,3.7 gold hidden "500" side=28 tall=26
+a1 cells 9.4,9.8 blue hidden "1,460" side=78 tall=26
+a2 cells 17.6,9.8 blue hidden "1,460" side=78 tall=26
+a3 cells 25.05,9.8 blue hidden "1,176" side=63 tall=26
+b cells 33.5,9.8 purple hidden "500" side=36 tall=26
+v1 cells 32.9,15.8 grey hidden "_" side=58 tall=26
+v2 cells 32.9,23.2 grey hidden "_" side=58 tall=26
+n bar 17.0,18.5 green hidden w=130 0 "bytes read" "0 of 4,096"
+l1 text 18.5,26.9 "blue: message 1, purple: message 2, numbers: bytes"
+l2 text 18.5,29.1 ""
+set MA[0] "message 1: 4,096"
+set MB[0] "500"
+
+> A program sends two messages, one of 4,096 bytes and one of 500 bytes.
+quote A single send() of 4096 B may arrive as three recv() calls returning 1460, 1460, and 1176 bytes
+show MA
+then show MB
+expect 1 MA blue
+
+> TCP carries a row of bytes. It cuts message 1 in pieces. The first one arrives.
+quote TCP is a byte stream; the OS splits data across segments based on MSS
+show a1 from MA
+expect 1 a1 blue "1,460"
+
+> The reader calls recv once. It takes 1,460 bytes for the whole message 1.
+quote assumes one `recv()` == one message will silently truncate data
+move a1 9.4,15.8
+then show v1
+set v1[0] "a part"
+paint v1[0] red
+set l2 "red: not what was sent"
+expect 1 v1 red
+
+> The rest comes. The next recv takes it all: the end of message 1 and message 2.
+quote on a real network or under load it silently truncates data
+show a2 from MA
+show a3 from MA
+show b from MB
+then move a2 9.4,23.2
+move a3 16.85,23.2
+move b 22.2,23.2
+then show v2
+set v2[0] "a mix"
+paint v2[0] red
+expect 2 v1+v2 red
+
+> Start again. Now the sender writes the length in front of each message.
+quote Protocol: 4-byte big-endian length prefix, then payload
+hide a1+a2+a3+b+v1+v2
+set l2 ""
+set t1 ""
+set t2 ""
+then show H1+H2
+set l1 "gold: a length, blue: message 1, purple: message 2"
+move a1 9.4,9.8
+move a2 17.6,9.8
+move a3 25.05,9.8
+move b 33.5,9.8
+set a1[0] "1,456"
+set a3[0] "1,180"
+set v1[0] ""
+set v2[0] ""
+paint v1[0] grey
+paint v2[0] grey
+expect 2 H1+H2 gold
+
+> The reader takes 4 bytes first. Now it knows: message 1 has 4,096 bytes.
+quote Protocol: 4-byte big-endian length prefix, then payload
+move H1 3.3,9.8
+show a1 from MA
+then set t1 "message 1"
+move H1 3.3,15.8
+then show n
+expect 1 a1 blue "1,456"
+
+> It calls recv again and again, until all 4,096 bytes are there.
+quote a loop that calls recv() until all expected bytes arrive
+move a1 9.4,15.8
+then fill n 1456/4096
+set n "1,456 of 4,096"
+show a2 from MA
+then move a2 17.6,15.8
+then fill n 2916/4096
+set n "2,916 of 4,096"
+show a3 from MA
+then move a3 25.05,15.8
+then fill n 1
+set n "4,096 of 4,096"
+then show v1
+set v1[0] "whole"
+paint v1[0] green
+expect 1 v1 green "whole"
+
+> The next 4 bytes are the next length, 500. So message 2 comes out whole too.
+quote a length-prefixed framing protocol
+move H2 29.9,9.8
+show b from MB
+then set t2 "message 2"
+move H2 2.9,23.2
+then move b 6.7,23.2
+then show v2
+set v2[0] "whole"
+paint v2[0] green
+set l2 "with no length in front, it read a part, then a mix"
+expect 2 v1+v2 green "whole"

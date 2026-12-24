@@ -49,7 +49,7 @@ Key topics in this module:
 2. The query planner decides whether to use an index or a full scan.
 3. The transaction manager applies ACID rules.
 4. The buffer pool holds hot pages in RAM; dirty pages are flushed to disk.
-5. The WAL is written before any page is modified, so crashes are recoverable.
+5. The WAL reaches the disk before a changed page does, so crashes are recoverable.
 
 **Why it matters** — Every backend engineer eventually encounters a phantom read that corrupts
 inventory counts, a missing index that causes a 30-second full table scan, or a schema update
@@ -69,7 +69,8 @@ your application can tolerate losing or seeing incorrectly.
 
 **Atomicity** — A transaction is all-or-nothing. If any statement in a BEGIN/COMMIT block fails,
 the entire transaction is rolled back. The database never leaves a half-applied state. Mechanism:
-the undo log (or MVCC undo chain) allows rolling back partial writes.
+an undo log takes partial writes back (InnoDB), or new row versions stay invisible until the commit
+(PostgreSQL).
 
 **Consistency** — A transaction moves the database from one valid state to another valid state.
 Validity is defined by constraints (UNIQUE, FOREIGN KEY, CHECK), triggers, and application-level
@@ -140,11 +141,12 @@ optimistic locking.
 ```
 BEGIN;
   UPDATE accounts SET balance = balance - 100 WHERE id = 1;
-  SAVEPOINT after_debit;
   UPDATE accounts SET balance = balance + 100 WHERE id = 2;
-  -- If credit fails, roll back only the credit, keep the debit savepoint
-  ROLLBACK TO SAVEPOINT after_debit;
-  -- or COMMIT if both succeed
+  SAVEPOINT before_notice;
+  INSERT INTO notices (account_id, message) VALUES (2, 'You received 100');
+  -- Only if the notice fails: undo the notice and keep the transfer.
+  -- Never put the savepoint between debit and credit, or a commit loses the money.
+  ROLLBACK TO SAVEPOINT before_notice;
 COMMIT;
 ```
 
@@ -194,9 +196,9 @@ A B+Tree is a balanced tree where:
 - Every path from root to leaf has the same length (balanced).
 
 Key properties:
-- **Fanout** ~100–200 per node (PostgreSQL default 8 KB page, ~100 entries per internal node).
-- **Height** = ceil(log_fanout(N)). For N = 10 million rows, height = ceil(log_100(10,000,000)) ≈ 4.
-- **Lookup**: 4 page reads to find any row among 10 million.
+- **Fanout** follows from the key width: ~100 per 8 KB PostgreSQL page for a wide key, ~400 for a BIGINT.
+- **Height** = ceil(log_fanout(N)). For N = 10 million rows, height = ceil(log_100(10,000,000)) = 4, and with fanout 407 it is 3.
+- **Lookup**: 3 to 4 page reads to find any row among 10 million.
 - **Range scan**: walk the leaf linked list; sequential I/O, fast on both SSD and HDD.
 - **Insert/Delete**: O(log n) with possible node splits or merges.
 
@@ -223,15 +225,15 @@ That framing matters because fanout is the base of the logarithm that sets tree 
 
     key type                    entry size    fanout = 8150 / entry
     ------------------------------------------------------------------
-    BIGINT id  (8 B) + ptr       ~16 B        509
-    INT + small pointer          ~20 B        407
+    INT id     (4 B)              20 B        407      <- padded to 8 B, so the same as BIGINT
+    BIGINT id  (8 B)              20 B        407      <- 8 B header + 8 B key + 4 B line pointer
     composite (int, timestamp)   ~40 B        203
     wide text / composite key    ~80 B        101      <- the "~100" quoted above
 
   Same arithmetic on an InnoDB 16 KB page:
     (16384 - ~128) / 40 B = 406               <- the "~200" range widens with bigger pages
 
-  So "fanout 100-200" is not a constant of nature.
+  So the fanout is not a constant of nature.
   It is (page size) / (your key width), and YOU control the divisor.
 ```
 
@@ -301,14 +303,14 @@ directly to the heap file.
 
 Protocol:
 1. Transaction generates a log record describing the change (before image + after image).
-2. Log record is written and fsynced to the WAL file on disk **before** the data page is modified.
-3. The data page is modified in the buffer pool (in RAM).
-4. The dirty page is flushed to the heap file asynchronously (checkpoint).
+2. The data page is modified in the buffer pool (in RAM), and the record goes to the WAL buffer.
+3. At commit the WAL is fsynced to disk **before** the client gets its answer.
+4. The dirty page is written to the heap file later (checkpoint), and never **before** its log record is on disk.
 5. On crash: replay WAL records since the last checkpoint to reconstruct all committed changes.
 
 Key numbers:
 - WAL sequential write: ~0.1 ms on NVMe SSD (sequential, large buffer).
-- WAL fsync: ~0.5–1 ms on NVMe; ~5–10 ms on SATA SSD; ~10–20 ms on HDD.
+- WAL fsync: ~0.5–1 ms on NVMe; ~1–5 ms on SATA SSD; ~5–20 ms on HDD.
 - PostgreSQL WAL segment size: 16 MB by default.
 - PostgreSQL `wal_level` options: `minimal`, `replica`, `logical`.
 
@@ -354,21 +356,22 @@ flowchart TD
     class hdd frozen
 ```
 
-Latency grows roughly three orders of magnitude at each tier below the CPU caches (~100 ns DRAM vs. ~100 µs NVMe vs. ~10 ms HDD), which is why keeping the working set in the DRAM buffer pool is the single biggest lever on database performance (see §4.5).
+Latency grows by three orders of magnitude from DRAM to NVMe (~100 ns to ~100 µs) and by two more from NVMe to HDD (~10 ms), which is why keeping the working set in the DRAM buffer pool is the single biggest lever on database performance (see §4.5).
 
 ### 5.2 B+Tree Index Structure
 
 ```
-                       [Root Node]
-                    [30 | 60 | 90]         <-- internal nodes (keys only)
-                   /    |    |    \
-          [10|20|30] [40|50|60] [70|80|90] [100|110]
-               |         |          |            |
-   (Leaf nodes — keys + row pointers, doubly linked)
-   [10->r1|20->r2|30->r3] <--> [40->r4|50->r5|60->r6] <--> [70->r7|...]
+   Root (keys only)                        [40 | 70]
+                              ____________/    |    \____________
+                             /                 |                 \
+   Internal (keys only) [20 | 30]         [50 | 60]         [80 | 90]
+                        /   |   \         /   |   \         /   |   \
+   Leaves          [10 15][20 25][30 35][40 45][50 55][60 65][70 75][80 85][90 95]
+   (key + row pointer, each leaf linked to the next and the previous one)
 
-   Height = 3 here; for 10M rows with fanout 100, height ≈ 4
-   Lookup "50": root (1 read) → internal (1 read) → leaf (1 read) = 3 I/Os
+   A key in an upper node is the smallest key of the child to its right.
+   Height = 3 here; for 10M rows with fanout 100, height = 4
+   Lookup "50": root (1 read) -> internal (1 read) -> leaf (1 read) = 3 I/Os
 ```
 
 ### 5.3 Write-Ahead Log Flow
@@ -383,7 +386,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    client([Client]) -->|"UPDATE balance=900"| txn("Transaction Manager<br/>1 generate log record<br/>2 write WAL, fsync<br/>3 modify buffer page<br/>4 return OK")
+    client([Client]) -->|"UPDATE balance=900"| txn("Transaction Manager<br/>1 generate log record<br/>2 modify buffer page<br/>3 write WAL, fsync<br/>4 return OK")
     txn --> walbuf("WAL Buffer<br/>LSN 10042<br/>before=1000 after=900")
     walbuf -->|fsync| walfile("WAL File on SSD")
     walfile -.->|"checkpoint<br/>async flush"| heap("Heap File on SSD")
@@ -402,7 +405,7 @@ flowchart LR
     class consistent train
 ```
 
-The WAL buffer is fsynced to a durable WAL file *before* the transaction manager returns OK to the client; the heap file is updated only later, asynchronously, at the next checkpoint. On crash, recovery replays WAL records since the last checkpoint and undoes anything that never committed.
+The WAL buffer is fsynced to a durable WAL file *before* the transaction manager returns OK to the client; the heap file is updated only later, asynchronously, at the next checkpoint. On crash, recovery replays WAL records since the last checkpoint. InnoDB then undoes anything that never committed. PostgreSQL has no undo step: rows without a commit stay invisible until VACUUM removes them.
 
 ### 5.4 Isolation Level Anomaly Map
 
@@ -530,15 +533,15 @@ from typing import Optional
 def demo_isolation_levels() -> None:
     """
     sqlite3 does not support Read Uncommitted or Read Committed isolation natively.
-    It defaults to Serializable (via deferred/exclusive locks).
-    This function demonstrates the CONCEPT of isolation anomalies using interleaved
-    sequential operations to show what WOULD happen in a weaker-isolation database.
+    A SQLite transaction is Serializable (via shared/exclusive locks).
+    T1 below opens no transaction, so each SELECT stands alone and sees the last commit.
+    That is what two reads in one Read Committed transaction see.
 
     For a database that DOES expose Read Committed (e.g. PostgreSQL via psycopg2),
     you would set: conn.set_isolation_level(psycopg2.extensions.ISOLATION_LEVEL_READ_COMMITTED)
     """
 
-    # -- Non-Repeatable Read (conceptual simulation) --
+    # -- Non-Repeatable Read --
     # In a Read Committed database:
     #   T1 reads balance=1000
     #   T2 updates balance=900 and commits
@@ -563,7 +566,7 @@ def demo_isolation_levels() -> None:
 
         time.sleep(0.1)  # T2 commits its update during this sleep
 
-        # Second read — in a Read Committed database, would see 900 (non-repeatable)
+        # Second read: sees 900, because T1 holds no lock and no snapshot
         row = conn.execute("SELECT balance FROM accounts WHERE id = 1").fetchone()
         results["second_read"] = row[0] if row else None
         conn.close()
@@ -592,8 +595,8 @@ def demo_isolation_levels() -> None:
     print(f"  T1 second read: {results.get('second_read')}")
     print(f"  Anomaly present: {results.get('first_read') != results.get('second_read')}")
     print()
-    print("  In SQLite (serializable), the second read is blocked until T2 finishes.")
-    print("  In a Read Committed database (PostgreSQL default), second read would see 900.")
+    print("  With BEGIN before the first read, T1 keeps a shared lock: T2 waits to commit, T1 reads 1000 twice.")
+    print("  In PostgreSQL (Read Committed by default), the second read sees 900 even inside BEGIN.")
 
 
 demo_isolation_levels()
@@ -610,8 +613,8 @@ def btree_height(num_rows: int, fanout: int = 100) -> int:
     Calculate the height of a B+Tree index.
 
     fanout: average number of child pointers per internal node.
-    PostgreSQL default page = 8 KB; typical internal node holds ~100 entries.
-    InnoDB default page = 16 KB; typical internal node holds ~200 entries.
+    PostgreSQL default page = 8 KB; an internal node holds ~100 wide keys or ~400 BIGINT keys.
+    InnoDB default page = 16 KB, so about twice as many of the same keys.
 
     Height = ceil(log_fanout(num_rows))
     """
@@ -691,6 +694,8 @@ The table above reports the inverse (`height = ceil(log_fanout(N))`), but the fo
   Each extra I/O buys 200x more table.
 ```
 
+<!-- clip each-level-reaches-a-hundred-times-more -->
+
 **Why 3-4 levels is the answer for almost every real table.** Exponential capacity meets logarithmic cost: the tree's reach explodes while the read count creeps. Practically it is even better than the table suggests, because the root and the level below it are a handful of pages that live permanently in the buffer pool — so a "4 I/O" lookup on a warm index is usually 1 physical read at the leaf, with the upper levels served from memory. That is the real reason a primary-key lookup on a billion-row table costs about the same as on a thousand-row table, and why the honest answer to "will this query scale" is almost never about the index height and almost always about how many rows the query *matches*.
 
 ### 6.4 WAL write cost model
@@ -765,14 +770,14 @@ BEGIN;
 COMMIT;
 ```
 
-Both UPDATEs are atomic. If the server crashes between them, the WAL lets PostgreSQL roll back the
-partial state on restart. The FOREIGN KEY and CHECK constraints enforce Consistency.
+Both UPDATEs are atomic. If the server crashes between them, PostgreSQL replays the WAL on restart, but
+the transaction has no commit record, so no query ever sees its new row versions. The FOREIGN KEY and CHECK constraints enforce Consistency.
 
 ### 7.2 Repeatable Read in MySQL InnoDB
 
-MySQL InnoDB uses MVCC with snapshot isolation for Repeatable Read. When T1 begins a transaction,
-InnoDB records the transaction ID (trx_id). Every subsequent read in T1 sees only rows whose
-committed trx_id is less than T1's snapshot trx_id. T2's updates committed after T1 started are
+MySQL InnoDB uses MVCC with snapshot isolation for Repeatable Read. The first plain read of T1 takes
+the snapshot (`START TRANSACTION WITH CONSISTENT SNAPSHOT` takes it at once). Every later plain read
+in T1 sees only what was committed before that snapshot. T2's updates committed after it are
 invisible to T1 — no non-repeatable reads. This is implemented without read locks; T2 is never
 blocked. The snapshot overhead is the cost of traversing the undo version chain for each row.
 
@@ -898,10 +903,10 @@ No isolation level sits in the high-safety-and-high-throughput quadrant — the 
   is better than B+Tree.
 - Full-text search: use GIN/GiST (PostgreSQL) or an inverted index (Elasticsearch), not B+Tree.
 - Approximate nearest-neighbour (vector search): use HNSW or IVF indexes, not B+Tree.
-- Write-heavy columns updated on every row: each write must update the index; high fanout B+Trees
-  have relatively low write amplification, but a heavily updated column still adds overhead.
+- Write-heavy columns updated on every row: each write must update the index, and one small change
+  makes the engine write a full page again. This write amplification is the reason for LSM trees.
 
-**Stated plainly.** "Selectivity is the fraction of the table a predicate keeps, and an index only pays off while that fraction stays small — past a few percent, jumping around the heap costs more than reading the whole thing straight through."
+**Stated plainly.** "Selectivity is the fraction of the table a predicate keeps, and an index only pays off while that fraction stays small. Past some fraction, jumping around the heap costs more than reading the whole thing straight through."
 
 This is why "the index exists but the planner ignores it" is usually correct behaviour rather than a bug. The planner is not comparing index vs. no-index; it is comparing *random* page fetches against *sequential* ones.
 
@@ -913,7 +918,9 @@ This is why "the index exists but the planner ignores it" is usually correct beh
 | seq_page_cost | PostgreSQL default 1.0. Cost of reading the next page in order |
 | random_page_cost | Default 4.0 (HDD-era). Lower to ~1.1 on SSD |
 
-**Walk one example with real numbers.** 10 M-row table, 100 rows per 8 KB page = 100,000 heap pages:
+<!-- clip few-rows-jump-many-rows-read-on -->
+
+**Walk one example with a simple model.** Each matching row costs one page read. 10 M-row table, 100 rows per 8 KB page = 100,000 heap pages:
 
 ```
   SEQ SCAN cost (read everything, in order)
@@ -924,12 +931,12 @@ This is why "the index exists but the planner ignores it" is usually correct beh
   INDEX SCAN cost ~ matching_rows x (random_page_cost + cpu_tuple_cost)
     (worst case: every matching row is on a different page)
 
-    predicate               sel      rows       index cost      planner picks
+    predicate               sel      rows       index cost      cheaper in this model
     ----------------------------------------------------------------------------
     email = '..'            1e-7            1          ~4        index   (trivial)
     customer_id = 42        0.001      10,000      40,100        index   (5x cheaper)
-    status = 'shipped'      0.050     500,000   2,005,000        SEQ SCAN (10x worse)
-    is_active = true        0.500   5,000,000  20,050,000        SEQ SCAN (100x worse)
+    status = 'shipped'      0.050     500,000   2,005,000        full read (index 10x worse)
+    is_active = true        0.500   5,000,000  20,050,000        full read (index 100x worse)
 
   Break-even, solving 200,000 = N x sel x (random_page_cost + 0.01):
     random_page_cost 4.0 (HDD)  -> sel = 0.50%   (~49,900 rows)
@@ -939,7 +946,9 @@ This is why "the index exists but the planner ignores it" is usually correct beh
   On SSD, random reads got cheap, so indexes stay useful ~3.6x further out.
 ```
 
-**Why low-cardinality columns are the classic wasted index.** A boolean column has cardinality 2, so an equality predicate on it has selectivity ~0.5 by construction — five million random heap fetches where a sequential scan reads 100,000 pages in order. The index will never be chosen, yet it still costs a write on every INSERT and UPDATE. The exceptions all work by *restoring* selectivity: a partial index (`WHERE is_active = false` when only 0.1% of rows are inactive) indexes just the rare side; a composite index puts the low-cardinality column after a selective one; a covering index removes the heap fetch entirely so `random_page_cost` stops applying. This also explains Pitfall 4 below — stale statistics mean the planner's `sel` estimate is wrong, and every number in the table above is computed from that estimate, so one bad guess flips the whole decision.
+PostgreSQL itself switches much later than this model. It counts a page that it reads twice only once, and for middle amounts it has a bitmap scan, which reads the pages in order. How much later depends on the table. Take the table above with its rows in random order, no parallel workers and `work_mem` = 8 MB. With the formulas of PostgreSQL 18 (`costsize.c`), 5% of the rows cost about 115,000 with a bitmap scan and 225,000 with a full read. The full read becomes cheaper above about 40% of the rows (`random_page_cost` 4.0) or 55% (1.1). With the default `work_mem` of 4 MB the bitmap does not fit, and 40% falls to about 18%. Wider rows, sorted rows and parallel plans move the limit too, so there is no general percentage: ask `EXPLAIN`.
+
+**Why low-cardinality columns are the classic wasted index.** A boolean column has cardinality 2, so an equality predicate on it has selectivity ~0.5 by construction — 50 of the 100 rows in each page. Every page holds matching rows, so all 100,000 pages are read either way. The index saves no page, yet it still costs a write on every INSERT and UPDATE. The exceptions all work by *restoring* selectivity: a partial index (`WHERE is_active = false` when only 0.1% of rows are inactive) indexes just the rare side; a composite index puts the low-cardinality column after a selective one; a covering index removes the heap fetch entirely so `random_page_cost` stops applying. This also explains Pitfall 4 below — stale statistics mean the planner's `sel` estimate is wrong, and every number in the table above is computed from that estimate, so one bad guess flips the whole decision.
 
 ### When to denormalise
 
@@ -1152,7 +1161,7 @@ MVCC (Multi-Version Concurrency Control) keeps multiple versions of each row, on
 
 **Q: How tall is a B+Tree index on 10 million rows, and how many I/Os does a lookup take?**
 **Short:** With a fanout of about 100, a 10-million-row B+Tree is 4 levels tall, so a worst-case lookup takes 4 page reads, often only 1-2 once upper levels are cached.
-With fanout = 100 (PostgreSQL default 8 KB page), height = ceil(log_100(10,000,000)) = ceil(3.5) = 4. A single-row lookup traverses 4 levels = 4 page reads in the worst case. In practice the root and upper internal nodes are almost always in the buffer pool (hot pages), so effective I/Os are often 1–2. InnoDB with 16 KB pages has fanout ~200, so height is also 4 for 10 M rows.
+With fanout = 100 (a wide key in an 8 KB PostgreSQL page), height = ceil(log_100(10,000,000)) = ceil(3.5) = 4. With a BIGINT key the fanout is ~400 and the height is 3. A single-row lookup traverses 4 levels = 4 page reads in the worst case. In practice the root and upper internal nodes are almost always in the buffer pool (hot pages), so effective I/Os are often 1–2. InnoDB with 16 KB pages holds about twice as many keys per page, so the same wide key has fanout ~200 and height 4.
 
 **Q: What is the difference between ACID and BASE?**
 **Short:** ACID guarantees every read sees the last committed write, while BASE trades that away for availability, accepting reads that may be stale for a bounded window.
@@ -1163,8 +1172,8 @@ ACID is a set of guarantees (Atomicity, Consistency, Isolation, Durability) for 
 1NF: atomic column values; prevents repeating groups and multi-valued cells. 2NF (requires composite PK): every non-key column depends on the full primary key; prevents partial dependencies (where a column depends on only part of a composite key). 3NF: no transitive dependencies (no non-key column determines another non-key column); prevents update anomalies where changing one derived fact requires updating multiple rows.
 
 **Q: What is the Write-Ahead Log (WAL) and how does it provide durability?**
-**Short:** The WAL fsyncs a sequential record of every change before acknowledging commit, so crash recovery can replay it and its sequential writes also beat random heap writes for throughput.
-The WAL is a sequential append-only log on disk that records the intent of every database change before the change is applied to the data file. On commit, the WAL record is fsynced to disk; only then is the acknowledgement returned to the client. If the server crashes, recovery replays WAL records from the last checkpoint to reconstruct all committed changes and roll back uncommitted ones. Sequential WAL writes (~0.1–1 ms on SSD) are far faster than random heap file writes (~100–500 µs per page on NVMe), so WAL improves both durability and throughput.
+**Short:** The WAL flushes a record of every change before the commit is acknowledged, so recovery can replay it, and one log flush replaces many random page writes at commit.
+The WAL is a sequential append-only log on disk that records the intent of every database change before the change is applied to the data file. On commit, the WAL record is fsynced to disk; only then is the acknowledgement returned to the client. If the server crashes, recovery replays WAL records from the last checkpoint to reconstruct all committed changes and roll back uncommitted ones. One WAL flush (~0.5–1 ms on NVMe) covers all pages that a transaction changed, and often several commits at once, while the pages themselves are written later. So WAL improves both durability and throughput.
 
 **Q: What is two-phase commit (2PC) and what is its main weakness?**
 **Short:** 2PC's main weakness is that it blocks: if the coordinator crashes between Prepare and Commit, participants hold locks indefinitely awaiting its recovery.
@@ -1172,23 +1181,23 @@ The WAL is a sequential append-only log on disk that records the intent of every
 
 **Q: Why does PostgreSQL default to Read Committed rather than Serializable?**
 **Short:** Read Committed gives most OLTP workloads enough safety at much higher throughput, since MVCC lets readers never block writers, unlike Serializable's conflict-driven aborts.
-Serializable isolation (via Serializable Snapshot Isolation in PostgreSQL) requires tracking read sets and detecting conflicts, which causes transactions to abort and retry under contention. For most OLTP workloads, Read Committed provides enough safety with significantly higher throughput because readers never block writers (MVCC), and write-write conflicts still abort one transaction. Serializable is recommended for financial ledgers, inventory allocation, or any use case where phantom reads would cause correctness violations.
+Serializable isolation (via Serializable Snapshot Isolation in PostgreSQL) requires tracking read sets and detecting conflicts, which causes transactions to abort and retry under contention. For most OLTP workloads, Read Committed provides enough safety with significantly higher throughput because readers never block writers (MVCC), and a second writer of the same row waits for the first one and then works on the updated row. Serializable is recommended for financial ledgers, inventory allocation, or any use case where phantom reads would cause correctness violations.
 
 **Q: What is the difference between a clustered index and a secondary index?**
 **Short:** A clustered index stores the actual row data at its leaves, while a secondary index stores the primary key at its leaves and needs a second lookup to fetch the full row.
 A clustered index (InnoDB: the primary key index) stores the actual row data in the leaf nodes; the table IS the index. There can be only one clustered index per table. A secondary index stores (secondary key, primary key) in the leaf nodes; to fetch the full row, InnoDB performs a second lookup in the clustered index (bookmark lookup). PostgreSQL uses heap tables for all data and the primary key index is just another index; its "index-only scan" avoids the second lookup when all needed columns are in the index. See [../../database/indexing_deep_dive](../../database/indexing_deep_dive/indexing_deep_dive.md).
 
 **Q: How do you detect and resolve a deadlock in a relational database?**
-**Short:** A background detector finds the lock-wait cycle and aborts the cheapest transaction, so applications must catch that error and retry, ideally after ordering lock acquisition consistently.
-A deadlock occurs when T1 holds lock A and waits for lock B, while T2 holds lock B and waits for lock A — a cycle. Databases run a background deadlock detector (PostgreSQL: cycle detection in the lock graph every `deadlock_timeout` ms, default 1 s). When a cycle is detected, the database aborts the transaction with the lowest cost (fewest locks held, least work done). The application must catch the deadlock error (PostgreSQL: SQLSTATE 40P01) and retry the transaction. Prevention strategies: always acquire locks in a consistent global order; keep transactions short; use SELECT FOR UPDATE SKIP LOCKED for queue patterns.
+**Short:** The database finds the lock-wait cycle and aborts one of its transactions, so applications must catch that error and retry, and should take locks in one fixed order.
+A deadlock occurs when T1 holds lock A and waits for lock B, while T2 holds lock B and waits for lock A — a cycle. The database looks for such cycles (PostgreSQL: a transaction checks the lock graph once, after it has waited for `deadlock_timeout`, default 1 s). It then aborts one transaction of the cycle. InnoDB tries to pick the one with the fewest changed rows, and PostgreSQL gives no promise which one it is. The application must catch the deadlock error (PostgreSQL: SQLSTATE 40P01) and retry the transaction. Prevention strategies: always acquire locks in a consistent global order; keep transactions short; use SELECT FOR UPDATE SKIP LOCKED for queue patterns.
 
 **Q: What is the buffer pool and why is its hit ratio the most important database performance metric?**
 **Short:** The buffer pool caches pages in RAM (~100 ns) versus an SSD miss (~100 us), a roughly 1000x difference, making hit ratio the dominant lever on database latency.
-The buffer pool (PostgreSQL: shared_buffers; InnoDB: innodb_buffer_pool_size) is the in-memory cache of database pages. A cache hit serves a page from RAM (~100 ns); a cache miss fetches from SSD (~100 µs) — a 1000× difference. A 95% hit rate with 4-level B+Tree lookup results in ~0.2 µs expected I/O latency vs. ~400 µs all-miss. PostgreSQL recommends shared_buffers = 25–40% of RAM; InnoDB buffer pool = 70–80% of RAM. Monitor with `pg_stat_bgwriter` (PostgreSQL) or `SHOW ENGINE INNODB STATUS` (MySQL).
+The buffer pool (PostgreSQL: shared_buffers; InnoDB: innodb_buffer_pool_size) is the in-memory cache of database pages. A cache hit serves a page from RAM (~100 ns); a cache miss fetches from SSD (~100 µs) — a 1000× difference. With a 95% hit rate, a 4-level B+Tree lookup takes ~20 µs on average vs. ~400 µs all-miss, and almost all of the 20 µs comes from the 5% misses. PostgreSQL recommends shared_buffers = 25–40% of RAM; InnoDB buffer pool = 70–80% of RAM. Monitor with `blks_hit` and `blks_read` in `pg_stat_database` (PostgreSQL) or `SHOW ENGINE INNODB STATUS` (MySQL).
 
 **Q: What happens to uncommitted data during a crash, and how does the database ensure correctness?**
-**Short:** Crash recovery redoes all WAL records since the last checkpoint, then undoes any transaction that never committed, guaranteeing only committed work survives.
-The WAL records both committed and uncommitted changes. On crash recovery, the database replays all WAL records from the last checkpoint (redo pass) to reconstruct the state up to the crash point. It then scans for transactions that had not committed at the time of crash and rolls them back using the undo log (or MVCC undo version chain). This two-pass approach (redo + undo) guarantees that committed transactions are fully applied and uncommitted transactions are fully removed.
+**Short:** Recovery replays the WAL since the last checkpoint; work without a commit is then undone (InnoDB) or stays invisible (PostgreSQL), so only committed work counts.
+The WAL records both committed and uncommitted changes. On crash recovery, the database replays all WAL records from the last checkpoint (redo pass) to reconstruct the state up to the crash point. InnoDB then takes back the transactions that had not committed, with its undo log (redo + undo). PostgreSQL has no undo pass: the row versions of such a transaction stay in the table, no query sees them, and VACUUM removes them. In both cases committed transactions are fully applied and uncommitted ones have no effect.
 
 **Q: What is a phantom read in the context of an inventory system, and how do you prevent it?**
 **Short:** Two transactions reading the same "available" count before either books can both proceed and double-book a ticket; `SELECT ... FOR UPDATE` or Serializable isolation prevents it.
@@ -1309,12 +1318,13 @@ def book_ticket_broken(
     if tickets_left <= 0:
         return False  # This check is STALE — another thread may have booked already
 
-    # Step 2: Decrement and insert (write) — no atomic check
+    # Step 2: write back the value computed from the STALE read.
+    # Both threads write 0, so CHECK (tickets_left >= 0) sees nothing wrong.
     try:
         with lock:  # Only serialises at Python level, not DB transaction level
             conn.execute(
-                "UPDATE events SET tickets_left = tickets_left - 1 WHERE id = ?",
-                (event_id,)
+                "UPDATE events SET tickets_left = ? WHERE id = ?",
+                (tickets_left - 1, event_id)
             )
             conn.execute(
                 "INSERT INTO bookings (event_id, user_id) VALUES (?, ?)",

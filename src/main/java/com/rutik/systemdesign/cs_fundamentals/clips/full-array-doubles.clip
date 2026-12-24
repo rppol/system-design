@@ -1,0 +1,251 @@
+# The array is full. How does one more item fit in?
+writer cs_fundamentals-01
+page cs_fundamentals/arrays_strings_and_hashing/arrays_strings_and_hashing.md
+stage 3.6 28.6 10
+example 1..8 the numbers of eight items and the places of the arrays in this example
+math 1 + 2 + 4 = 7
+math 1 + 2 + 3 + 4 + 5 + 6 + 7 = 28
+math 1 + 2 = 3
+math 1 + 2 + 3 = 6
+math 6 + 4 = 10
+math 10 + 5 = 15
+math 15 + 6 = 21
+example 0 no copy was made at the start
+a1 cells 0.9,8 grey  "_" side=36 tall=32
+a2 cells 1.1,15.2 grey hidden "_ _" side=36 tall=32
+a4 cells 1.5,8 grey hidden "_ _ _ _" side=36 tall=32
+a8 cells 2.3,15.2 grey hidden "_ _ _ _ _ _ _ _" side=36 tall=32
+x cells 1.34,8 purple "used" side=44 tall=32
+c1 cells 0.9,8 orange hidden "1" side=36 tall=32
+c2 cells 1.1,15.2 orange hidden "1 2" side=36 tall=32
+c4 cells 1.5,8 orange hidden "1 2 3 4" side=36 tall=32
+s2 cells 1.1,15.2 grey hidden "_ _" side=36 tall=32
+s3 cells 1.3,8 grey hidden "_ _ _" side=36 tall=32
+s4 cells 1.5,15.2 grey hidden "_ _ _ _" side=36 tall=32
+s5 cells 1.7,8 grey hidden "_ _ _ _ _" side=36 tall=32
+s6 cells 1.9,15.2 grey hidden "_ _ _ _ _ _" side=36 tall=32
+s7 cells 2.1,8 grey hidden "_ _ _ _ _ _ _" side=36 tall=32
+s8 cells 2.3,15.2 grey hidden "_ _ _ _ _ _ _ _" side=36 tall=32
+s1 cells 0.9,8 grey hidden "_" side=36 tall=32
+d1 cells 0.9,8 orange hidden "1" side=36 tall=32
+d2 cells 1.1,15.2 orange hidden "1 2" side=36 tall=32
+d3 cells 1.3,8 orange hidden "1 2 3" side=36 tall=32
+d4 cells 1.5,15.2 orange hidden "1 2 3 4" side=36 tall=32
+d5 cells 1.7,8 orange hidden "1 2 3 4 5" side=36 tall=32
+d6 cells 1.9,15.2 orange hidden "1 2 3 4 5 6" side=36 tall=32
+d7 cells 2.1,8 orange hidden "1 2 3 4 5 6 7" side=36 tall=32
+n value 3.8,3.9 blue hidden "1"
+q value 3.8,3.9 blue hidden "2"
+nt text 3.76,1.5 "next item"
+D bar 2.36,20.1 orange w=140 0 "room doubles" "0 copies"
+E bar 2.36,22.5 orange w=140 0 "+1 place" "0 copies"
+l1 text 0.58,25.3 left "blue: put in, orange: copied from the old array"
+l2 text 0.58,27.3 left "gold: waits, purple: memory in use by others"
+
+> This array has one place. Item 1 goes in.
+quote allocate a larger block and copy all elements
+show n
+then move n a1[0]
+expect 1 n blue "1"
+
+> Item 2 comes. The array is full, and the memory right behind it is in use.
+quote a contiguous block of memory
+show q
+then move q 1.34,4.4
+then paint q gold
+expect 1 q gold "2"
+
+> So a new array with twice the room is made. Item 1 is copied: 1 copy.
+quote Capacity doubles at append 2 (1→2, copying 1 element)
+show a2
+then show c1 from a1
+hide n
+then move c1 a2[0]
+then set D "1 copy"
+fill D 1/28
+hide a1+x
+paint q blue
+then move q a2[1]
+move x 1.74,15.2
+then show x
+expect 1 c1 orange "1"
+expect 1 q blue "2"
+
+> Item 3: full again. A new array has 4 places: 2 copies. Item 4 costs no copy.
+quote at append 3 (2→4, copying 2 elements)
+quote appends 1 and 4 land inside existing capacity and cost 0 copies
+move n 3.8,3.9
+set n "3"
+then show n
+then move n 1.74,11.6
+then paint n gold
+then show a4
+then show c2 from a2
+hide q
+then move c2 1.1,8
+then set D "3 copies"
+fill D 3/28
+hide a2+x+c1
+paint n blue
+then move n a4[2]
+move x 2.54,8
+move q 3.8,3.9
+set q "4"
+then show q
+show x
+set a4[2] "3"
+paint a4[2] blue
+hide n
+then move q a4[3]
+expect 2 c2 orange
+expect 1 a4 blue
+expect 1 q blue "4"
+
+> Item 5: full. A new array has 8 places: 4 copies. Then 6, 7 and 8 just go in.
+quote at append 5 (4→8, copying 4 elements)
+move n 3.8,3.9
+set n "5"
+then show n
+then move n 2.54,4.4
+then paint n gold
+then show a8
+then show c4 from a4
+hide q
+then move c4 1.5,15.2
+then set D "7 copies"
+fill D 7/28
+hide a4+x+c2
+paint n blue
+then move n a8[4]
+move q 3.8,3.9
+set q "6"
+then show q
+set a8[4] "5"
+paint a8[4] blue
+hide n
+then move q a8[5]
+move n 3.8,3.9
+set n "7"
+then show n
+set a8[5] "6"
+paint a8[5] blue
+hide q
+then move n a8[6]
+move q 3.8,3.9
+set q "8"
+then show q
+then move q a8[7]
+expect 4 c4 orange
+expect 2 a8 blue
+expect 2 n+q blue
+
+> Start again. This time each new array gets only one place more than the old one.
+quote drop to a fixed `+1` growth
+hide a8+c4+n+q
+then move n 3.8,3.9
+set n "1"
+show s1
+then show n
+then move n s1[0]
+expect 1 n blue "1"
+
+> Now each new item finds a full array, so all the others are copied again.
+quote every append after the first resizes
+move q 3.8,3.9
+set q "2"
+paint q gold
+then show q
+then show s2
+show d1 from s1
+hide n
+then move d1 0.9,15.2
+then set E "1 copy"
+fill E 1/28
+hide s1
+paint q blue
+move q s2[1]
+then move n 3.8,3.9
+set n "3"
+paint n gold
+then show n
+then show s3
+show d2 from s2
+hide q
+then move d2 1.1,8
+then set E "3 copies"
+fill E 3/28
+hide s2+d1
+paint n blue
+move n s3[2]
+then move q 3.8,3.9
+set q "4"
+paint q gold
+then show q
+then show s4
+show d3 from s3
+hide n
+then move d3 1.3,15.2
+then set E "6 copies"
+fill E 6/28
+hide s3+d2
+paint q blue
+move q s4[3]
+expect 3 d3 orange
+expect 1 q blue "4"
+
+> At item 8 that makes 28 copies. With twice the room each time it was 7.
+quote so the total becomes `1+2+...+(n-1) = n(n-1)/2`
+move n 3.8,3.9
+set n "5"
+paint n gold
+then show n
+then show s5
+show d4 from s4
+hide q
+then move d4 1.5,8
+then set E "10 copies"
+fill E 10/28
+hide s4+d3
+paint n blue
+move n s5[4]
+then move q 3.8,3.9
+set q "6"
+paint q gold
+then show q
+then show s6
+show d5 from s5
+hide n
+then move d5 1.7,15.2
+then set E "15 copies"
+fill E 15/28
+hide s5+d4
+paint q blue
+move q s6[5]
+then move n 3.8,3.9
+set n "7"
+paint n gold
+then show n
+then show s7
+show d6 from s6
+hide q
+then move d6 1.9,8
+then set E "21 copies"
+fill E 21/28
+hide s6+d5
+paint n blue
+move n s7[6]
+then move q 3.8,3.9
+set q "8"
+paint q gold
+then show q
+then show s8
+show d7 from s7
+hide n
+then move d7 2.1,15.2
+then set E "28 copies"
+fill E 28/28
+hide s7+d6
+paint q blue
+move q s8[7]
+expect 7 d7 orange
+expect 1 q blue "8"

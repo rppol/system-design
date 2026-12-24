@@ -1,0 +1,168 @@
+# CFS, in Linux until 6.5: how did it share the CPU when one thread counts more?
+writer cs_fundamentals-05
+page cs_fundamentals/cpu_scheduling_algorithms/cpu_scheduling_algorithms.md
+stage 3.6 3.6 100
+example 0..15 the turns of 4 ms in this run
+math 2 * 4 * 1024 / 3121 = 2.62
+math 3 * 4 * 1024 / 3121 = 3.94
+math 4 * 4 * 1024 / 3121 = 5.25
+math 5 * 4 * 1024 / 3121 = 6.56
+math 6 * 4 * 1024 / 3121 = 7.87
+math 7 * 4 * 1024 / 3121 = 9.19
+math 8 * 4 * 1024 / 3121 = 10.50
+math 9 * 4 * 1024 / 3121 = 11.81
+math 4 + 4 = 8
+math 8 + 4 = 12
+tA text 0.62,0.76 left "A, nice 0: pays 4 for 4 ms"
+bA bar 1.47,0.94 blue w=170 0
+vA text 2.38,0.94 left "0.00"
+tB text 0.62,1.38 left "B, nice 0: pays 4 for 4 ms"
+bB bar 1.47,1.56 blue w=170 0
+vB text 2.38,1.56 left "0.00"
+tC text 0.62,2 left "C, nice -5: pays 1.31 for 4 ms"
+bC bar 1.47,2.18 orange w=170 0
+vC text 2.38,2.18 left "0.00"
+CP cells 3.72,1.56 grey "_" side=62 tall=60 "CPU"
+A value 3.08,0.94 blue "A"
+B value 3.08,1.56 blue "B"
+C value 3.08,2.18 orange "C"
+NA text 0.62,1.12 left hidden "equal bills: the first one runs"
+NB text 0.62,1.74 left hidden "equal bills: the first one runs"
+NC text 0.62,2.36 left hidden "equal bills: the first one runs"
+H cells 2.3,2.84 grey below "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=18 tall=20 "who had the CPU, in this example 4 ms each"
+r1 text 0.62,3.24 left ""
+r2 text 0.62,3.44 left ""
+r3 text 0.62,3.7 left "CFS: Linux 2007 to 6.5. Since 6.6: EEVDF"
+
+> Each thread has a bill for its CPU time. CFS ran the smallest bill next.
+quote That class was the Completely Fair Scheduler (CFS) from 2007 until Linux 6.5
+quote has been **EEVDF** (Earliest Eligible Virtual Deadline First) since 6.6
+quote CFS always dispatched the runnable thread with the smallest vruntime
+show NA
+then move A 3.72,1.56
+then fill bA 4.0000/12.5
+set vA "4.00"
+set H[0] "A"
+paint H[0] blue
+then hide NA
+then set NB "equal bills: the first one runs"
+show NB
+expect 1 H blue "A"
+
+> A paid 4 for its 4 ms. B and C had 0, so B, the first one, ran and paid 4 too.
+quote 4 ms x 1024/1024 = 4.00 ms billed   <- pays full price
+move A 3.08,0.94
+then move B 3.72,1.56
+then fill bB 4.0000/12.5
+set vB "4.00"
+set H[1] "B"
+paint H[1] blue
+then hide NB
+then set NC "smallest bill: runs next"
+show NC
+expect 1 H blue "B"
+
+> C has more weight, so its CPU time is cheaper: 1.31 for the same 4 ms.
+quote 4 ms x 1024/3121 = 1.31 ms billed   <- pays 1/3 price
+move B 3.08,1.56
+then move C 3.72,1.56
+then fill bC 1.3124/12.5
+set vC "1.31"
+set H[2] "C"
+paint H[2] orange
+expect 1 H orange "C"
+
+> So C still has the smallest bill. It runs again, until its bill is above 4.
+quote C's slow-growing bill means C is picked back up roughly 3x as often
+fill bC 2.6248/12.5
+set vC "2.62"
+set H[3] "C"
+paint H[3] orange
+then fill bC 3.9372/12.5
+set vC "3.94"
+set H[4] "C"
+paint H[4] orange
+then fill bC 5.2496/12.5
+set vC "5.25"
+set H[5] "C"
+paint H[5] orange
+then hide NC
+then set NA "equal bills: the first one runs"
+show NA
+expect 4 H orange "C"
+
+> A bill does not grow while its thread waits. So A and B get their turns too.
+quote so *every* runnable thread eventually holds the minimum vruntime
+move C 3.08,2.18
+then move A 3.72,1.56
+then fill bA 8.0000/12.5
+set vA "8.00"
+set H[6] "A"
+paint H[6] blue
+then hide NA
+then set NB "smallest bill: runs next"
+show NB
+then move A 3.08,0.94
+then move B 3.72,1.56
+then fill bB 8.0000/12.5
+set vB "8.00"
+set H[7] "B"
+paint H[7] blue
+then hide NB
+then set NC "smallest bill: runs next"
+show NC
+expect 2 H blue "A"
+
+> The same rule goes on. The bills stay close, but C gets most of the turns.
+quote nice -5 makes C's turn come around three times as often
+move B 3.08,1.56
+then move C 3.72,1.56
+then fill bC 6.5620/12.5
+set vC "6.56"
+set H[8] "C"
+paint H[8] orange
+then fill bC 7.8744/12.5
+set vC "7.87"
+set H[9] "C"
+paint H[9] orange
+then fill bC 9.1868/12.5
+set vC "9.19"
+set H[10] "C"
+paint H[10] orange
+then hide NC
+then set NA "equal bills: the first one runs"
+show NA
+then move C 3.08,2.18
+then move A 3.72,1.56
+then fill bA 12.0000/12.5
+set vA "12.00"
+set H[11] "A"
+paint H[11] blue
+then hide NA
+then set NB "smallest bill: runs next"
+show NB
+then move A 3.08,0.94
+then move B 3.72,1.56
+then fill bB 12.0000/12.5
+set vB "12.00"
+set H[12] "B"
+paint H[12] blue
+then hide NB
+then set NC "smallest bill: runs next"
+show NC
+then move B 3.08,1.56
+then move C 3.72,1.56
+then fill bC 10.4992/12.5
+set vC "10.50"
+set H[13] "C"
+paint H[13] orange
+then fill bC 11.8116/12.5
+set vC "11.81"
+set H[14] "C"
+paint H[14] orange
+then set r1 "turns: A 3, B 3, C 9 of 15"
+then set r2 "long run: A 19.8%, B 19.8%, C 60.4% of the CPU"
+expect 9 H orange "C"
+expect 3 H blue "A"
+quote A share = 1024 / 5169 = 19.8%
+quote C share = 3121 / 5169 = 60.4%
