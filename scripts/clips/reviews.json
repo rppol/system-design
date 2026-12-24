@@ -650,7 +650,7 @@
 "stale-ready-answers-for-the-old-spec": {"source":"3d4456962af4","facts":{"verdict":"right","by":"facts-87"},"picture":"4edf8a8c5880","view":{"verdict":"right","by":"view-87"}},
 "stale-scale-clamps-the-spike": {"source":"19cedb52c5c3","facts":{"verdict":"right","by":"facts-11"},"picture":"7c3cbc0b8dd7","view":{"verdict":"right","by":"view-11"}},
 "stale-set-lease": {"source":"42bb27172309","facts":{"verdict":"right","by":"facts-13"},"picture":"c21cfb365b53","view":{"verdict":"right","by":"view-13"}},
-"stalled-warp-hands-the-cycle-to-a-ready-one": {"source":"9b725455ae65","facts":{"verdict":"right","by":"facts-133"},"picture":"54335d885a00","view":{"verdict":"right","by":"view-133"}},
+"stalled-warp-hands-the-cycle-to-a-ready-one": {"source":"fab58151201c","picture":"ee0774b3b868","view":{"verdict":"right","by":"view-133"}},
 "standby-reader-moves-the-cleanup-delay": {"source":"f311dc2f7584","facts":{"verdict":"right","by":"facts-112"},"picture":"342b67b15fda","view":{"verdict":"right","by":"view-112"}},
 "startup-finds-the-model-between-renames": {"source":"517be84743e3","facts":{"verdict":"right","by":"facts-98"},"picture":"b1ddc79e195f","view":{"verdict":"right","by":"view-98"}},
 "state-crosses-the-bus-every-step": {"source":"1b447a8e5bb2","facts":{"verdict":"right","by":"facts-133"},"picture":"1b4a00fdbd45","view":{"verdict":"right","by":"view-133"}},

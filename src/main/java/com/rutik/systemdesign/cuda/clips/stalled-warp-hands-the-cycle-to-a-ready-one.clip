@@ -5,7 +5,7 @@ stage 3.6 3.72 100
 example 0 1 2 3 4 5 the numbers of the warps in this drawing
 example 100 200 300 a made-up warp that does 100 cycles of math between two loads
 example 10 the boxes of the time line in this drawing
-G gear 2.3,0.8 grey h=30 "1 of 4 schedulers"
+G gear 2.3,0.8 grey h=30 "scheduler" "1 of 4"
 M memory 3.62,0.8 grey h=30 "GPU memory"
 R text 1.0,1.0 "ready"
 P cells 2.3,2.18 grey "_" side=62 tall=62 "works"
