@@ -2,6 +2,11 @@
 
 run-again-from-the-top | the clip replay-reads-the-log (llm) shows the same idea; its marker is now in backend/durable_execution_and_workflows/durable_execution_and_workflows.md and technologies/temporal_durable_execution/temporal_durable_execution.md
 append-only-at-the-right-place | the clip lost-answer-doubles-a-piece (hld) shows the same idea, and its marker is already in backend/file_upload_and_media_handling/file_upload_and_media_handling.md at 6.4
+task-waits-thread-works-on | waiting-thread-leaves-its-carrier (backend) shows the same: the task gets off, the thread runs the next one, the task comes back; its marker is now also in cs_fundamentals/processes_threads_and_context_switching (section 7, Java virtual threads)
+old-readers-keep-the-old-page | database/clips/copy-on-write-tree shows the same mechanism step by step (copy, one pointer moves, the old reader goes on in the old version, the old pages are free when it is done), and idle-transaction-blocks-vacuum shows the reader that holds up the cleanup. No marker: the page says that RCU copies the whole structure, the clip copies one path of a tree
+sender-waits-for-the-answer | window-used-up-sender-waits (backend) shows the same idea with the same 64 KB window, its marker is on the page already (4.3)
+two-writes-wait-for-each-other | two-waits-make-forty-ms (backend) shows the same idea, its marker added to cs_fundamentals/networking_fundamentals (section 13, TCP_NODELAY)
+maybe-here-or-surely-not | hld/full-filter-says-seen-to-all shows it (bits of a link, an empty bit is a sure no, all bits set by others is a false yes) and database/lsm-read-skips-files shows no and maybe; marker full-filter-says-seen-to-all added at Pitfall 1 of the page
 lost-update-last-item | hld/clips/last-item-sold-twice.clip shows the same race and the same fix; its marker is now also in database/database_fundamentals/database_fundamentals.md (section 14)
 read-your-own-write | hld/own-write-missing-on-replica shows it (lost write, position kept, read goes to a copy at that position), and backend/removed-user-read-from-an-old-copy shows the wait at the copy; marker own-write-missing-on-replica added to database/replication_and_high_availability
 last-write-wins-clock-skew | hld/last-write-wins-clock shows the same mechanism; its marker is already in section 10 of consistency_models_and_consensus.md
