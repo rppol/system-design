@@ -1,0 +1,124 @@
+# Which push messages to send when the total harm has a limit?
+writer ml-05
+page ml/case_studies/design_notification_ranking.md
+stage 36 32.2 10
+example 16 14 11 6 10 the messages of this drawing, the ones that are sent, and one harm value, counted from the dots
+example 60 40 18 4 127 114 87 44 1 2 the sums of harm and gain over the sent dots, and the prices tried here
+P plot 18.8,10.1 w=310 h=142 x=0..11 y=0..12.4 "more harm" "more gain"
+L1 curve P gold hidden "0,0 10.9,10.9"
+L2 curve P gold hidden "0,0 6.15,12.3"
+L4 curve P gold hidden "0,0 3.07,12.28"
+t1 text P:9.0,6.5 ""
+t2 text P:6.2,13.3 ""
+t4 text P:3.2,13.3 ""
+d0 dot P:0.5,3.0 grey hidden
+d1 dot P:0.5,5.5 grey hidden
+d2 dot P:0.5,8.5 grey hidden
+d3 dot P:0.5,11.5 grey hidden
+d4 dot P:1.0,3.0 grey hidden
+d5 dot P:1.0,5.5 grey hidden
+d6 dot P:1.0,10.0 grey hidden
+d7 dot P:2.5,6.5 grey hidden
+d8 dot P:3.0,11.0 grey hidden
+d9 dot P:3.5,11.5 grey hidden
+d10 dot P:4.0,11.0 grey hidden
+d11 dot P:4.5,7.0 grey hidden
+d12 dot P:7.5,8.5 grey hidden
+d13 dot P:10,4.5 grey hidden
+d14 dot P:10,8.5 grey hidden
+d15 dot P:10,11.5 grey hidden
+tr text 1.1,20 left ""
+H bar 15.2,22.2 red hidden w=190 0 "harm" ""
+K cells 11.4,22.2 gold hidden "_" side=3 tall=18
+G bar 15.2,24.4 green hidden w=190 0 "gain" ""
+l1 text 1.1,26.8 left "grey dot: not sent"
+l2 text 1.1,28.8 left ""
+l3 text 1.1,30.8 left ""
+
+> 16 push messages wait. Each has a gain, and a harm: the user may turn push off.
+quote Each send also carries a harm: a small chance that the user disables push or unsubscribes
+show d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15
+expect 16 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15 grey
+
+> Send all 16: the harm adds up to 60, but only 18 is allowed.
+quote allow 30% of send-all harm
+math 60 * 30 / 100 = 18
+show H+G+K
+set l2 "gold mark on the harm bar: the limit, 18"
+then paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15 blue
+set l1 "blue dot: sent, grey dot: not sent"
+fill H 60/60
+set H "60"
+fill G 127/127
+set G "127"
+expect 16 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15 blue
+
+> So harm gets a price. At price 1, a message must bring more gain than harm.
+quote the price of one unit of harm, turns a global constraint into a local decision
+quote gain - lam * harm > 0.0
+trace L1
+then set t1 "price 1"
+then paint d13+d14 grey
+set tr "not sent"
+then move d13 9.6,20
+move d14 11.5,20
+fill H 40/60
+set H "40"
+fill G 114/127
+set G "114"
+expect 14 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15 blue
+
+> Price 2 turns the line: the gain must be above 2 x harm. Now the harm fits: 18.
+quote Total harm of the sent set falls as lambda rises
+set t1 ""
+hide L1
+trace L2
+then set t2 "price 2"
+then paint d11+d12+d15 grey
+then move d11 13.4,20
+move d12 15.3,20
+move d15 17.2,20
+fill H 18/60
+set H "18"
+fill G 87/127
+set G "87"
+expect 11 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15 blue
+
+> Price 4 is too high: the harm is far below the limit, and half the gain is gone.
+quote the smallest lambda whose sends fit the budget
+math 87 - 43 = 44
+set t2 ""
+hide L2
+trace L4
+then set t4 "price 4"
+then paint d4+d7+d8+d9+d10 grey
+then move d4 19.1,20
+move d7 21.0,20
+move d8 22.9,20
+move d9 24.8,20
+move d10 26.7,20
+fill H 4/60
+set H "4"
+fill G 44/127
+set G "44"
+expect 6 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15 blue
+
+> Back to price 2, the lowest price here that fits. One number sorts all messages.
+quote the smallest lambda whose sends fit the budget
+quote Each candidate is scored independently
+set t4 ""
+hide L4
+trace L2
+then set t2 "price 2"
+then move d4 P:1.0,3.0
+move d7 P:2.5,6.5
+move d8 P:3.0,11.0
+move d9 P:3.5,11.5
+move d10 P:4.0,11.0
+fill H 18/60
+set H "18"
+fill G 87/127
+set G "87"
+then paint d4+d7+d8+d9+d10 blue
+then set l3 "harm: 18 of 18 allowed, gain: 87, at price 4: 44"
+expect 11 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15 blue

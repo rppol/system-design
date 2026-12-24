@@ -56,13 +56,15 @@ Cross-read: this study reuses primitives from [imbalanced_data_and_leakage_traps
 
 **Volume:**
 - 5B content items/day uploaded (posts + comments + media). Peak ~100k items/sec.
-- Prevalence of violating content: assume ~0.5% overall, but wildly policy-dependent (spam ~1–3%; terrorism/CSAM orders of magnitude rarer). At 0.5% of 5B = **25M violating items/day** to catch — and, crucially, ~4.975B benign items/day that a careless system will false-positive on.
+- Prevalence of violating content: assume ~0.5% overall, but wildly policy-dependent (spam ~0.3%, more than half of all violations; terrorism/CSAM orders of magnitude rarer). At 0.5% of 5B = **25M violating items/day** to catch — and, crucially, ~4.975B benign items/day that a careless system will false-positive on.
 
 **The false-positive arithmetic (the key estimation the interviewer wants):**
 - Daily benign = 4.975B, daily violating = 25M. Suppose a classifier with 90% recall and a **1% false-positive rate** on benign content — a rate that sounds excellent in isolation.
 - That is **49.75M wrongful flags/day**, dwarfing the 22.5M true positives it catches. This is the base-rate trap: at low prevalence even a "great" FPR floods review and over-removes.
 - Note the two are not interchangeable. That same 1% FPR yields precision of 22.5M / (22.5M + 49.75M) = **31%**, not 99%. Confusing 1 − precision with the false-positive rate is the single most common error in this estimation; at 0.5% prevalence, hitting 99% precision requires an FPR near 0.005%, roughly 200x tighter.
 - This is why thresholds are set per policy against a review budget, not to maximize F1.
+
+<!-- clip one-percent-of-innocent-swamps-the-guilty -->
 
 **Human-review capacity (the binding constraint):**
 - Say 20,000 reviewers, ~500 decisions/reviewer/day = **10M human decisions/day**.
@@ -80,7 +82,7 @@ Cross-read: this study reuses primitives from [imbalanced_data_and_leakage_traps
 | Hash index memory | 10M reference hashes × (PDQ 256-bit + 64-bit id) | ~400 MB, so every matcher node holds a full copy |
 | Hash comparisons | 100k items/s; a PDQ match is a Hamming-distance search, done with multi-index hashing (split 256 bits into 16 chunks, exact-match any chunk, verify candidates) | a few hundred candidate checks per item instead of 10M |
 | Stage-2 GPU input | 2% of 5B = 100M items/day; at ~200 items/s per GPU for a multimodal model | ~6 GPUs at the daily mean, ~30-50 provisioned for 5x bursts and per-policy heads |
-| Review budget split | 10M decisions/day: e.g. child safety 1M (never cut), hate/harassment 4M, scams 2M, everything else 3M | each policy's threshold is solved against *its* slice (§4.6) |
+| Review budget split | 10M decisions/day: e.g. child safety 1M (never cut), hate/harassment 4M, scams 2M, everything else 2M, appeals and audits 1M | each policy's threshold is solved against *its* slice (§4.6) |
 | Audit labels for prevalence | per policy, ~3,000 stratified labels/day (§4.7) | ~30k labels/day across 10 policies, 0.3% of the review budget, to measure what the other 99.7% misses |
 | Appeals | assume 2% of 25M actions/day appealed | ~500k re-reviews/day that also come out of the review budget |
 
@@ -131,7 +133,7 @@ flowchart LR
 
 Content flows through progressively more expensive stages; a routing decision keyed on model confidence *and* policy severity sends high-confidence cases to auto-action and uncertain/high-stakes cases to a prioritized human queue, whose decisions (and appeal reversals) flow back as training labels.
 
-The same funnel in daily volumes (millions of items, illustrative split consistent with §2: 2% of uploads reach Stage 2, 10M human decisions a day):
+The same funnel in daily volumes (millions of items, illustrative split consistent with §2: 2% of uploads reach Stage 2, 9M of the 10M human decisions a day go to new items and the rest to appeals and audits):
 
 ```mermaid
 sankey-beta
@@ -139,13 +141,13 @@ Uploads,Stage 0 hash match,2
 Uploads,Stage 1 cheap filters,4998
 Stage 1 cheap filters,Allowed,4898
 Stage 1 cheap filters,Stage 2 models,100
-Stage 2 models,Allowed at Stage 2,75
+Stage 2 models,Allowed at Stage 2,76
 Stage 2 models,Auto-action,15
-Stage 2 models,Human review,10
+Stage 2 models,Human review,9
 Stage 0 hash match,Auto-action and report,2
 ```
 
-*Almost all volume exits at Stage 1, which is why its recall is monitored end to end (§9 Pitfall 4): the 4,898M items it allows are never seen by a model that could have caught them. The 10M human-review band is the thinnest flow and the one every threshold in §4.6 is solved against.*
+*Almost all volume exits at Stage 1, which is why its recall is monitored end to end (§9 Pitfall 4): the 4,898M items it allows are never seen by a model that could have caught them. The 9M human-review band is the one every threshold in §4.6 is solved against.*
 
 ```mermaid
 flowchart LR
@@ -228,7 +230,7 @@ What those configurations turn into, as an illustrative operating-point sheet (t
 | Scams | Behavioural + content models | Above t_auto | 2M | expected harm under budget (§4.6) | user reports per 10k views |
 | Spam | Cheap filter + distilled model | Yes, at high precision | 0.3M | precision ≥ 98% | appeal reversal rate |
 
-*Each row is a separate decision with a separate owner; changing one row's budget changes every other row's achievable recall, because these slices plus the policies not listed sum to the fixed 10M.*
+*Each row is a separate decision with a separate owner; changing one row's budget changes every other row's achievable recall, because these slices plus the policies not listed, appeals and audits sum to the fixed 10M.*
 
 ### 4.2 Threshold selection under a review-capacity budget
 
@@ -252,37 +254,34 @@ import numpy as np
 
 
 def choose_thresholds(scores: np.ndarray, labels: np.ndarray,
-                      policy: PolicyConfig, prevalence: float,
+                      policy: PolicyConfig,
                       daily_volume: int, review_budget: int):
     """
     Pick (t_auto, t_review) to minimize expected harm subject to the human-review
     queue not exceeding `review_budget` items/day.
 
-    - Items with score >= t_auto  -> auto-action (only if policy allows).
+    - Items with score >= t_auto  -> auto-action (human review if the policy forbids it).
     - Items with t_review <= score < t_auto -> human review.
     - Items with score < t_review -> allow.
 
-    We sweep candidate thresholds on a validation set with known labels, estimate
+    We sweep candidate thresholds on a validation set with known labels and the
+    real prevalence, estimate
     expected cost = FN*cost_fn + FP*cost_fp scaled to daily volume, and reject any
     (t_auto, t_review) whose projected review volume blows the budget.
     """
     best = None
-    grid = np.linspace(0.5, 0.999, 200)
+    grid = np.quantile(scores, np.linspace(0.90, 0.9999, 120))  # follows the scores, so t_review can go low
     for t_review in grid:
         for t_auto in grid[grid >= t_review]:
             auto = scores >= t_auto
-            review = (scores >= t_review) & (scores < t_auto)
+            if not policy.auto_action_allowed:
+                auto = np.zeros_like(auto)      # these items go to humans instead
+            review = (scores >= t_review) & ~auto
 
             # projected daily review load (fraction routed to humans * volume)
             review_load = review.mean() * daily_volume
             if review_load > review_budget:
                 continue  # infeasible: exceeds human capacity
-
-            # if the policy forbids auto-action, "auto" bucket must also be reviewed
-            if not policy.auto_action_allowed:
-                review_load += auto.mean() * daily_volume
-                if review_load > review_budget:
-                    continue
 
             # expected cost on the validation sample, scaled to daily volume
             fn = ((~auto) & (~review) & (labels == 1)).mean()   # allowed but violating
@@ -378,6 +377,11 @@ def review_priority(item, score: float, policy: PolicyConfig,
 Evaders mutate content continuously, so the training set must be *actively* refreshed with the newest evasions, and the model hardened against perturbation.
 
 ```python
+# Cyrillic letters that look Latin. Production loads the full Unicode table,
+# confusables.txt of UTS #39: NFKC does not fold look-alikes across scripts.
+CONFUSABLES = str.maketrans("аеорсухі", "aeopcyxi")
+
+
 def normalize_adversarial_text(text: str) -> str:
     """
     First line of defense against text obfuscation: canonicalize homoglyphs,
@@ -386,12 +390,14 @@ def normalize_adversarial_text(text: str) -> str:
     token models; normalization collapses these to their canonical form.
     """
     import unicodedata, re
-    text = unicodedata.normalize("NFKC", text)          # homoglyph/width fold
+    text = unicodedata.normalize("NFKC", text).lower()  # full-width and styled letters
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")  # zero-width chars
+    text = text.translate(CONFUSABLES)
     leet = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a",
                           "5": "s", "€": "e", "@": "a", "!": "i", "$": "s"})
     text = text.translate(leet)
-    text = re.sub(r"(?<=\w)\s+(?=\w)", "", text) if len(text) < 40 else text  # de-space short strings
-    return text.lower()
+    # join runs of 3 or more single letters: "h a t e" -> "hate", normal words stay apart
+    return re.sub(r"\b\w(?:\s+\w){2,}\b", lambda m: re.sub(r"\s+", "", m[0]), text)
 
 
 def mine_hard_negatives(recent_evasions, model, k: int = 5000):
@@ -512,7 +518,7 @@ What the numbers teach:
 
 - **The F1 threshold is the same for both policies**, because F1 knows nothing about costs, legal regime or the review budget. For hate speech it auto-removes ~199k benign posts a day on a policy where auto-removal is not allowed at all; that is the over-removal headline in §9.
 - **For hate speech the fix moves work to humans, not to the model:** zero wrongful auto-removals, 46k fewer misses a day, and 1.93M of the 2M reserved reviews used. The binding constraint is the budget, exactly as §2 predicted.
-- **For spam the fix removes *more* benign items (227k vs 199k) and is still right,** because a missed scam costs 2.5x a wrongful spam removal and the budgeted search trades along that ratio. "Fewer false positives" is not a universal goal; minimum expected harm under the budget is.
+- **For spam the fix removes *more* benign items (227k vs 199k) and is still right,** because a missed spam item costs 2.5x a wrongful spam removal and the budgeted search trades along that ratio. "Fewer false positives" is not a universal goal; minimum expected harm under the budget is.
 - **Most of the remaining hate-speech misses are a model problem, not a threshold problem.** 351k misses on ~2M daily violations is what a classifier with this score overlap delivers; the next lever is a better model (or more review budget), and the budgeted search tells you what each unit of either is worth.
 
 The harm weights (500, 30, 5, 2) are policy inputs from Trust & Safety and Legal, not ML hyperparameters; changing them is a governance decision that should be versioned like code. The scores fed to this search must be calibrated, or the chosen thresholds stop meaning the same thing after the next retrain; per-policy isotonic calibration and its monitoring are covered in [Model Calibration and Thresholding](cross_cutting/model_calibration_and_thresholding.md).
@@ -737,7 +743,7 @@ You cannot A/B test "stop removing child-safety content for 50% of users", so ex
 ### Incident runbooks
 1. **Evasion wave (recall collapse on a policy):** confirmed violations scoring low. Mitigate: lower t_review to flood human review temporarily; hotfix normalization rules; emergency-mine and retrain. Root-cause the new obfuscation.
 2. **Over-removal spike (appeal reversals surge):** a retrain or threshold change raised false positives. Mitigate: roll back threshold/model; audit the change on the golden set; check for a poisoned/biased label batch.
-3. **Review queue overflow:** priority queue exceeds capacity. Mitigate: raise auto-action thresholds on low-severity policies to free capacity for high-severity; add surge reviewers; never drop child-safety items.
+3. **Review queue overflow:** priority queue exceeds capacity. Mitigate: raise the review threshold (t_review) on low-severity policies, so fewer of their items enter the queue and capacity moves to high-severity ones; add surge reviewers; never drop child-safety items.
 4. **Coordinated campaign:** sudden burst of near-duplicate violating content. Mitigate: cluster by embedding + hash the variant; add to Stage-0 known-bad; rate-limit the source accounts.
 5. **Hash-list false positive:** a benign meme lands in a shared known-bad list and Stage 0 removes it at full volume within an hour. Mitigate: pull the hash from the local copy immediately (Stage 0 must support a per-hash kill switch), restore actioned items in bulk, and file the dispute through the list's feedback mechanism. Root-cause: why a single-source hash reached auto-action without a local confirmation step.
 
@@ -749,11 +755,13 @@ You cannot A/B test "stop removing child-safety content for 50% of users", so ex
 
 **Pitfall 1: Chasing accuracy / a global threshold at low prevalence.** A team reported "99.5% accuracy" on a hate-speech model. At 0.5% prevalence, a model that labels *everything benign* scores 99.5% accuracy while catching zero violations. When shipped with a single global 0.5 threshold, it simultaneously missed nuanced hate speech and false-positived on reclaimed-slur and counter-speech posts, triggering an over-removal backlash. Fix: PR-AUC per policy, prevalence audits, and per-policy cost-and-capacity thresholds (§4.2, runnable in §4.6). Accuracy is banned from the dashboard. Impact at this study's scale: the §4.6 simulation puts the F1-style single threshold at ~199k wrongful auto-removals a day on a policy that forbids auto-removal, ~6M a month, each one a potential appeal that costs review capacity a second time.
 
-**Pitfall 2: The static-model decay / adversarial treadmill.** A spam classifier deployed at 98% precision degraded to ~80% within weeks as spammers A/B-tested obfuscations against it (they can query the platform and see what gets through — the model is effectively a public oracle). The team had no retraining loop, treating moderation like a fraud-*free* classification task. Fix: continuous adversarial mining of confirmed evasions + appeal reversals, per-policy retrain cadence, and text normalization as a pre-filter. Moderation is inherently non-stationary; a model without a flywheel is already dying. Impact: at an assumed 50M spam auto-actions a day, falling from 98% to 80% precision moves wrongful removals from ~1M to ~10M a day, and the appeal queue that follows eats capacity reserved for harder policies.
+**Pitfall 2: The static-model decay / adversarial treadmill.** A spam classifier deployed at 98% precision degraded to ~80% within weeks as spammers A/B-tested obfuscations against it (they can query the platform and see what gets through — the model is effectively a public oracle). The team had no retraining loop, treating moderation like a fraud-*free* classification task. Fix: continuous adversarial mining of confirmed evasions + appeal reversals, per-policy retrain cadence, and text normalization as a pre-filter. Moderation is inherently non-stationary; a model without a flywheel is already dying. Impact: at an assumed 10M spam auto-actions a day, falling from 98% to 80% precision moves wrongful removals from ~200k to ~2M a day, and the appeal queue that follows eats capacity reserved for harder policies.
 
 **Pitfall 3: Fairness — biased toxicity models over-flagging identity terms.** A toxicity classifier learned to associate identity terms ("gay", "muslim", "black") with toxicity because its training data over-represented those terms in toxic contexts (documented publicly for early toxicity models). It then suppressed benign posts *by and about* those communities — algorithmic censorship of the groups the policy meant to protect. Fix: measure per-group false-positive rates, debias the training distribution, add counter-speech and reclaimed-language examples, and audit reversal rates by slice. See [responsible_ai_fairness_and_explainability.md](cross_cutting/responsible_ai_fairness_and_explainability.md).
 
 **Pitfall 4: Cheap-filter silently eating true positives.** To cut GPU cost, a team tightened the Stage-1 filter so fewer items reached the heavy model. Stage-2 precision looked *better* (the survivors were more obviously bad) while overall recall quietly fell — the true positives that looked benign to the cheap filter never reached the good model and were auto-allowed. Fix: monitor *end-to-end* recall via prevalence audits, not stage-local metrics; periodically sample cheap-filter "allow" decisions through the heavy model. Impact: if the tightened filter drops just 2% of the 25M daily violations before Stage 2, that is 500k violating items a day auto-allowed with no model ever looking at them, while every Stage-2 dashboard improves.
+
+<!-- clip tighter-front-filter-flatters-the-model -->
 
 **Pitfall 5: Training on noisy single-reviewer labels for subjective policies.** A harassment model was trained on single-reviewer labels; inter-annotator agreement was ~0.6. The model plateaued and inherited individual reviewers' idiosyncratic calls, producing inconsistent enforcement. Fix: multi-review ambiguous items, filter to agreed labels for training, track reviewer calibration, and treat appeal reversals as gold corrections.
 
@@ -785,7 +793,7 @@ Review-budget math (the real bottleneck):
   => Model precision is fungible with review capacity. This is the core capacity lever.
 
 Surge planning (breaking-news event → 3-5× on some policies):
-  Pre-provision reviewer surge pool; auto-raise low-severity auto-action thresholds
+  Pre-provision reviewer surge pool; auto-raise low-severity review thresholds
   to free human capacity; NEVER divert capacity away from child-safety.
 ```
 
@@ -831,7 +839,7 @@ Route by model confidence *and* policy severity against a fixed review budget. H
 
 **Q: The system is adversarial — how do you keep it from decaying?**
 **Short:** Treat it as non-stationary: normalize obfuscated input, mine confirmed evasions and appeal reversals into retraining, cluster campaign variants and gate every deploy on a red-team suite.
-Treat it as inherently non-stationary. Evaders can query the platform and observe what passes, so a static model is a public oracle they optimize against; a spam model at 98% precision can decay to ~80% in weeks. Defenses: input normalization (fold homoglyphs/leetspeak/zero-width chars before the model), continuous adversarial mining of human-confirmed evasions and appeal reversals as high-signal training data, per-policy retraining cadence, near-duplicate/campaign clustering to catch variants, and a red-team eval suite gating every deploy.
+Treat it as inherently non-stationary. Evaders can query the platform and observe what passes, so a static model is a public oracle they optimize against; a spam model at 98% precision can decay to ~80% in weeks. Defenses: input normalization (map look-alike letters, leetspeak and zero-width chars before the model), continuous adversarial mining of human-confirmed evasions and appeal reversals as high-signal training data, per-policy retraining cadence, near-duplicate/campaign clustering to catch variants, and a red-team eval suite gating every deploy.
 
 **Q: What is the binding constraint in this system, and why does it change the design?**
 **Short:** Human review capacity, about 0.2% of volume, so the ML system's job is to auto-decide easy cases and spend reviewers where they prevent the most harm; precision buys back review time.
@@ -862,13 +870,13 @@ Appeals are a high-signal corrective label source and a precision monitor. A sur
 Recognize that inter-annotator agreement can be low (~0.6 for subjective policies), so single-reviewer labels cap model quality and bake in individual bias. Send ambiguous items to multiple reviewers, train only on agreed labels for subjective policies, track per-reviewer calibration to detect drifting or biased reviewers, and treat appeal reversals as strong corrections. Do not blindly train on raw single-reviewer verdicts — you would be modeling reviewer idiosyncrasy, not policy.
 
 **Q: A breaking-news event triggers a 5× spike in borderline content on one policy. What happens?**
-**Short:** The review queue overflows first; raise auto-action thresholds on low-severity policies, add surge reviewers and hash confirmed variants, but never divert capacity from child safety.
-The review queue overflows first (compute scales more gracefully than humans). Mitigations: temporarily raise auto-action thresholds on low-severity policies to free human capacity, activate a surge reviewer pool, and cluster near-duplicate variants so one adjudication covers many items (promote confirmed variants to the Stage-0 known-bad hash store). Critically, never divert capacity away from child-safety/terrorism to absorb the surge — those operating points are fixed by law and severity.
+**Short:** The review queue overflows first; raise review thresholds on low-severity policies, add surge reviewers and hash confirmed variants, but never divert capacity from child safety.
+The review queue overflows first (compute scales more gracefully than humans). Mitigations: temporarily raise the review thresholds on low-severity policies, so that fewer of their items need a human, activate a surge reviewer pool, and cluster near-duplicate variants so one adjudication covers many items (promote confirmed variants to the Stage-0 known-bad hash store). Critically, never divert capacity away from child-safety/terrorism to absorb the surge — those operating points are fixed by law and severity.
 
 **Q: Why does the F1-optimal threshold give the same answer for spam and for hate speech, and why is that a problem?**
 **Short:** F1 depends only on the score distribution and labels, not on what a miss or a wrongful removal costs, so it ignores the cost matrix, the legal regime and the review budget that differ by policy.
 
-In the §4.6 simulation both policies get the same F1 threshold, which auto-removes ~199k benign items a day, including on hate speech, where auto-removal is not allowed. The budgeted search instead sends hate-speech candidates to the 2M-a-day review slice (zero wrongful auto-removals, 46k fewer misses) and, for spam, accepts slightly more wrongful removals because a missed scam costs 2.5x more. Say this in the interview: thresholds are a constrained optimisation over harm and capacity, and the harm weights are a governance input.
+In the §4.6 simulation both policies get the same F1 threshold, which auto-removes ~199k benign items a day, including on hate speech, where auto-removal is not allowed. The budgeted search instead sends hate-speech candidates to the 2M-a-day review slice (zero wrongful auto-removals, 46k fewer misses) and, for spam, accepts slightly more wrongful removals because a missed spam item costs 2.5x more. Say this in the interview: thresholds are a constrained optimisation over harm and capacity, and the harm weights are a governance input.
 
 **Q: How would you design the prevalence audit so it gives a tight estimate without blowing the review budget?**
 **Short:** Label a score-stratified random sample of allowed content, oversampling strata just under the threshold where misses cluster, and reweight each stratum by its size so the estimate stays unbiased.

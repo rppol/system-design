@@ -34,7 +34,7 @@ This study owns **span extraction**: tagging, alignment, long-document merge, pe
 
 **Non-functional requirements:**
 - Latency: P95 < 50ms for texts up to 512 tokens; P95 < 200ms for documents up to 4K tokens
-- Throughput: 2,000 documents/minute in batch mode
+- Throughput: 2,000 requests/minute on the synchronous API; 500K documents/hour in batch
 - Precision: ≥ 0.92 F1 on CoNLL-2003 (general); ≥ 0.88 on domain-specific eval sets
 - Availability: 99.9% uptime for the synchronous API
 - Model update cycle: weekly incremental retraining with human annotation feedback
@@ -60,7 +60,7 @@ This study owns **span extraction**: tagging, alignment, long-document merge, pe
 - Batch 500K docs/hour (139 docs/sec): 3 A10G batch workers (64 docs/batch, ~0.1 sec/batch) — 1 for load, 3 for variable document length
 
 **Storage:**
-- Annotation store: 500K labeled spans/day → 15M/month → ~3 GB/month (Postgres)
+- Annotation store: 50K labeled spans/day → 1.5M/month → ~0.3 GB/month (Postgres)
 - Model artifacts: 440 MB per BERT-base checkpoint; 20 versions retained = 9 GB
 - Active-learning queue: 50K spans/day awaiting review → <1 GB Redis ZSET
 
@@ -84,7 +84,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     txt([Text Input]) --> pre["Text Preprocessor\nsentence split + offset track"]
-    pre --> win["Sliding Window\nstride=256 · 64-tok overlap"]
+    pre --> win["Sliding Window\n512 tokens · 256 overlap"]
     win --> tok["Tokenizer\nWordPiece"]
     tok --> enc["BERT-CRF Encoder\nViterbi decode"]
     enc --> tags(["Tag Sequence\nB-PER, I-PER, O, B-ORG ..."])
@@ -127,7 +127,7 @@ The synchronous path (blue input → orange preprocessing → green BERT-CRF →
 
 **Data flow:**
 1. Text arrives via REST API or Kafka topic
-2. Preprocessor splits text into ≤ 512-token chunks with 64-token overlap
+2. Preprocessor splits text into ≤ 512-token chunks with 256-token overlap
 3. BERT-CRF runs Viterbi decoding to produce globally-optimal BIO tag sequence
 4. Span Extractor converts BIO tags to entity objects with start/end char offsets
 5. Spans below confidence threshold are queued for annotation
@@ -139,7 +139,9 @@ The synchronous path (blue input → orange preprocessing → green BERT-CRF →
 
 ### 4.1 BIO Tagging Scheme and BERT-CRF
 
-BIO tags every token as `B-TYPE` (beginning of entity), `I-TYPE` (inside entity), or `O` (outside). For 11 entity types, the label space is 2×11 + 1 = 23 tags. A plain BERT softmax head treats each token independently — it can produce `I-ORG` after `O`, which is invalid. The CRF layer adds a transition matrix that makes globally-consistent sequences more likely.
+BIO tags every token as `B-TYPE` (beginning of entity), `I-TYPE` (inside entity), or `O` (outside). For 11 entity types, the label space is 2×11 + 1 = 23 tags. A plain BERT softmax head treats each token independently — it can produce `I-ORG` after `O`, which is invalid. The CRF layer adds a score for each pair of neighbouring tags and picks the best whole row of tags. With the forbidden pairs set to a very low score, an invalid row can never win.
+
+<!-- clip best-path-beats-best-tags -->
 
 ```python
 from dataclasses import dataclass
@@ -179,9 +181,17 @@ class BERTCRFModel(nn.Module):
         self.bert = BertModel.from_pretrained(bert_model_name)
         self.dropout = nn.Dropout(dropout)
         self.classifier = nn.Linear(self.bert.config.hidden_size, num_tags)
-        # CRF layer: learns transition matrix (num_tags × num_tags)
-        # Models constraints like I-ORG cannot follow O
+        # CRF layer: learns transition matrix (num_tags × num_tags), [from, to]
         self.crf = CRF(num_tags, batch_first=True)
+        # Learning alone only makes "I-ORG after O" unlikely. Pin the forbidden
+        # pairs to a very low score, so that Viterbi can never choose them.
+        with torch.no_grad():
+            for to_tag, j in TAG2ID.items():
+                if to_tag.startswith("I-"):
+                    self.crf.start_transitions[j] = -1e4
+                    for from_tag, i in TAG2ID.items():
+                        if from_tag[2:] != to_tag[2:]:
+                            self.crf.transitions[i, j] = -1e4
 
     def forward(
         self,
@@ -202,18 +212,33 @@ class BERTCRFModel(nn.Module):
             # Viterbi decoding: returns a list of variable-length tag sequences
             mask = attention_mask.bool()
             predictions = self.crf.decode(emissions, mask=mask)
-            # Sequence-level confidence = exp(log P(best path | emissions)).
-            # pytorch-crf exposes only `forward`; `_compute_score` /
-            # `_compute_normalizer` are private and expect seq-first tensors,
-            # so go through forward(reduction="none"), which returns the
-            # per-sequence log-likelihood already normalized.
-            with torch.no_grad():
-                padded = torch.zeros_like(input_ids)
-                for i, tags in enumerate(predictions):
-                    padded[i, :len(tags)] = torch.tensor(tags, device=input_ids.device)
-                log_likelihood = self.crf(emissions, padded, mask=mask, reduction="none")
-                confidences = torch.exp(log_likelihood)  # (batch,)
-            return {"predictions": predictions, "confidences": confidences.tolist()}
+            return {"predictions": predictions, "emissions": emissions}
+
+    def _log_z(self, emissions: torch.Tensor) -> torch.Tensor:
+        """log of the summed score of all paths; emissions: (batch, seq_len, num_tags)."""
+        alpha = self.crf.start_transitions + emissions[:, 0]
+        for t in range(1, emissions.size(1)):
+            alpha = torch.logsumexp(alpha.unsqueeze(2) + self.crf.transitions, dim=1) + emissions[:, t]
+        return torch.logsumexp(alpha + self.crf.end_transitions, dim=1)
+
+    @torch.no_grad()
+    def span_confidences(self, emissions: torch.Tensor, tags: list[int],
+                         spans: list[tuple[int, int]]) -> list[float]:
+        """P(the span has these tags | text) for each (first, last) token span of one text.
+
+        Hold the tags of the span fixed, sum over all paths for the other tokens,
+        and divide by the sum over all paths. The probability of the whole path is
+        no substitute: it shrinks with each extra token (Pitfall 4).
+        """
+        if not spans:
+            return []
+        emissions = emissions.double()                       # (seq_len, num_tags), no padding
+        held = emissions.repeat(len(spans), 1, 1)
+        for n, (first, last) in enumerate(spans):
+            for t in range(first, last + 1):
+                held[n, t] = -1e9
+                held[n, t, tags[t]] = emissions[t, tags[t]]
+        return torch.exp(self._log_z(held) - self._log_z(emissions[None])).tolist()
 ```
 
 ### 4.2 Subword Alignment and Span Extraction
@@ -224,9 +249,11 @@ BERT's WordPiece tokenizer splits "Johnson" into ["John", "##son"]. The NER mode
 from transformers import BertTokenizerFast
 
 
+# uses Span and merge_max_context from §4.5
 class NERInferencePipeline:
     def __init__(self, model: BERTCRFModel, model_name: str = "bert-base-uncased",
-                 max_length: int = 512, stride: int = 256, confidence_threshold: float = 0.75):
+                 max_length: int = 512, stride: int = 256,  # stride = tokens that two windows share
+                 confidence_threshold: float = 0.75):
         self.model = model
         self.tokenizer = BertTokenizerFast.from_pretrained(model_name)
         self.max_length = max_length
@@ -247,7 +274,8 @@ class NERInferencePipeline:
             return_tensors="pt",
         )
 
-        all_spans: list[NERSpan] = []
+        found: list[tuple[NERSpan, Span]] = []
+        windows: dict[int, tuple[int, int]] = {}
         for chunk_idx in range(len(encoding["input_ids"])):
             chunk_input_ids = encoding["input_ids"][chunk_idx].unsqueeze(0)
             chunk_attention_mask = encoding["attention_mask"][chunk_idx].unsqueeze(0)
@@ -257,20 +285,26 @@ class NERInferencePipeline:
                 output = self.model(chunk_input_ids, chunk_attention_mask)
 
             predictions = output["predictions"][0]
-            seq_confidence = output["confidences"][0]
-
             spans = self._decode_bio_to_spans(
-                text, predictions, offset_mapping, chunk_attention_mask[0].tolist(),
-                seq_confidence
+                text, predictions, offset_mapping, chunk_attention_mask[0].tolist()
             )
-            all_spans.extend(spans)
+            confidences = self.model.span_confidences(
+                output["emissions"][0, :len(predictions)], predictions,
+                [(s.token_start, s.token_end) for s in spans],
+            )
+            real = [(a, b) for a, b in offset_mapping if a != b]
+            windows[chunk_idx] = (real[0][0], real[-1][1]) if real else (0, 0)
+            for s, s.confidence in zip(spans, confidences):
+                found.append((s, Span(s.start_char, s.end_char, s.entity_type,
+                                      s.confidence, chunk_idx)))
 
-        # Deduplicate overlapping spans from sliding window chunks
-        return self._deduplicate_spans(all_spans)
+        # One entity can appear in two windows: keep the copy with the most context (§4.5)
+        kept = set(merge_max_context([w for _, w in found], windows, len(text)))
+        return sorted((s for s, w in found if w in kept), key=lambda s: s.start_char)
 
     def _decode_bio_to_spans(
         self, text: str, predictions: list[int], offset_mapping: list[tuple],
-        attention_mask: list[int], seq_confidence: float
+        attention_mask: list[int]
     ) -> list[NERSpan]:
         spans: list[NERSpan] = []
         current_entity: Optional[dict] = None
@@ -281,7 +315,7 @@ class NERInferencePipeline:
             if not is_valid or char_start == char_end:
                 # Skip padding and special tokens ([CLS], [SEP])
                 if current_entity:
-                    spans.append(self._finalize_span(text, current_entity, seq_confidence))
+                    spans.append(self._finalize_span(text, current_entity))
                     current_entity = None
                 continue
 
@@ -289,7 +323,7 @@ class NERInferencePipeline:
 
             if tag.startswith("B-"):
                 if current_entity:
-                    spans.append(self._finalize_span(text, current_entity, seq_confidence))
+                    spans.append(self._finalize_span(text, current_entity))
                 current_entity = {
                     "entity_type": tag[2:],
                     "start_char": char_start,
@@ -302,37 +336,25 @@ class NERInferencePipeline:
                 current_entity["token_end"] = token_idx
             else:
                 if current_entity:
-                    spans.append(self._finalize_span(text, current_entity, seq_confidence))
+                    spans.append(self._finalize_span(text, current_entity))
                     current_entity = None
 
         if current_entity:
-            spans.append(self._finalize_span(text, current_entity, seq_confidence))
+            spans.append(self._finalize_span(text, current_entity))
 
         return spans
 
-    def _finalize_span(self, text: str, entity: dict, confidence: float) -> NERSpan:
+    def _finalize_span(self, text: str, entity: dict) -> NERSpan:
         entity_text = text[entity["start_char"]:entity["end_char"]]
         return NERSpan(
             text=entity_text,
             entity_type=entity["entity_type"],
             start_char=entity["start_char"],
             end_char=entity["end_char"],
-            confidence=confidence,
+            confidence=0.0,  # predict() fills it in from the span marginals
             token_start=entity["token_start"],
             token_end=entity["token_end"],
         )
-
-    def _deduplicate_spans(self, spans: list[NERSpan]) -> list[NERSpan]:
-        # From sliding window chunks, the same entity may appear in two chunks
-        # Keep the span with higher confidence when offsets overlap
-        spans.sort(key=lambda s: (s.start_char, -s.confidence))
-        deduped: list[NERSpan] = []
-        last_end = -1
-        for span in spans:
-            if span.start_char >= last_end:
-                deduped.append(span)
-                last_end = span.end_char
-        return deduped
 ```
 
 **Broken → fixed: plain softmax head instead of CRF**
@@ -486,14 +508,13 @@ def uncertainty_sampling_ner(
 
 ### 4.4 Nested NER
 
-Standard BIO cannot represent nested entities: "Apple [ORG] CEO [TITLE] Tim Cook [PER]" — "Tim Cook" is nested inside "Apple CEO Tim Cook". Two approaches:
+Standard BIO cannot represent nested entities: in "University of California", the whole name is an ORG and "California" inside it is a LOC. Two approaches:
 
 ```
 Standard BIO (flat, misses nesting):
-  Apple  → B-ORG
-  CEO    → O        ← loses the TITLE span
-  Tim    → B-PER
-  Cook   → I-PER
+  University  → B-ORG
+  of          → I-ORG
+  California  → I-ORG    ← one tag per token, so the LOC span is lost
 
 Span-based approach (handles nesting):
   Enumerate all spans (i, j) up to length L
@@ -510,7 +531,7 @@ def enumerate_candidate_spans(
     seq_len = token_embeddings.size(0)
     candidates = []
     for start in range(seq_len):
-        for end in range(start + 1, min(start + max_span_length + 1, seq_len)):
+        for end in range(start + 1, min(start + max_span_length, seq_len) + 1):  # end is exclusive
             # Mean pooling of the span's token embeddings
             span_repr = token_embeddings[start:end].mean(dim=0)
             candidates.append((start, end, span_repr))
@@ -519,7 +540,9 @@ def enumerate_candidate_spans(
 
 ### 4.5 Merging Spans Across Sliding Windows
 
-A 4K-token document runs through BERT as overlapping 512-token windows (§5 uses stride 256). Every entity near a window edge is predicted twice, once with too little context, and an entity that straddles an edge is predicted as two truncated halves. Pitfall 5 is what exact-match deduplication does with that: both halves survive. The rule that works is the one used for SQuAD-style long-context readers: **trust the prediction made from the window where the span has the most context on both sides**, and drop any span that touches an interior window edge, because the neighbouring window holds the complete version. That requires the overlap to be longer than the longest entity.
+A 4K-token document runs through BERT as overlapping 512-token windows (§5 uses an overlap of 256). Every entity near a window edge is predicted twice, once with too little context, and an entity that straddles an edge is predicted as two truncated halves. Pitfall 5 is what exact-match deduplication does with that: both halves survive. The rule that works is the one used for SQuAD-style long-context readers: **trust the prediction made from the window where the span has the most context on both sides**, and drop any span that touches an interior window edge, because the neighbouring window holds the complete version. That requires the overlap to be longer than the longest entity.
+
+<!-- clip window-edge-cuts-the-name -->
 
 ```python
 from __future__ import annotations
@@ -597,7 +620,7 @@ import re
 
 import numpy as np
 
-CARD_RE = re.compile(r"\b\d(?:[ -]?\d){12,18}\b")      # 13-19 digits, spaces or dashes allowed
+CARD_RE = re.compile(r"\b\d(?:[ .-]?\d){12,18}\b")     # 13-19 digits; spaces, dots or dashes allowed
 
 
 def luhn_valid(number: str) -> bool:
@@ -665,6 +688,10 @@ if __name__ == "__main__":
 
 The order reference `1234 5678 9012 3456` matches the pattern but fails the checksum, so only the card number is redacted. The price of recall targets is precision: at a 0.99 recall target the SSN threshold falls low enough that more non-SSN spans are redacted, which for redaction is the right side to err on and for a search facet would not be. Each type's threshold is refitted when the model changes and monitored per type, never as one aggregate; the method is in [Model Calibration and Thresholding](cross_cutting/model_calibration_and_thresholding.md), and the reason to treat PII misses as a governance issue, not a metric, is in [Responsible AI, Fairness and Explainability](cross_cutting/responsible_ai_fairness_and_explainability.md). Presidio (§6) packages the same two-detector shape as an open-source library.
 
+The clip shows what one bar over the scores costs, with anomalies as its example. In this pipeline each entity type gets a bar of its own.
+
+<!-- clip alert-bar-moves-precision-recall -->
+
 ---
 
 ## 5. Design Decisions & Tradeoffs
@@ -673,7 +700,7 @@ The order reference `1234 5678 9012 3456` matches the pattern but fails the chec
 |---|---|---|---|
 | Tag scheme | BIO (flat) | BIOES, span-based | BIO is simpler and sufficient for non-nested entities; BIOES adds E-/S- tags but marginal gain; span-based needed only for nested NER |
 | Sequence model | BERT-base + CRF | BERT-large, RoBERTa, BiLSTM-CRF | BERT-base hits ~92 F1 on CoNLL-2003 at 50ms (published: 92.4 test F1); BERT-large adds only 0.4 F1 (92.8) for ~3× the latency; CRF costs almost nothing and mainly buys valid sequences |
-| Long-document handling | Sliding window (stride=256) | Hierarchical BERT, Longformer | Sliding window reuses BERT-base weights; Longformer improves cross-chunk entities but requires 10× training cost |
+| Long-document handling | Sliding window (512 tokens, 256 overlap) | Hierarchical BERT, Longformer | Sliding window reuses BERT-base weights; Longformer improves cross-chunk entities but requires 10× training cost |
 | Active learning strategy | Uncertainty (min confidence) | Random, diversity (coreset) | Uncertainty reaches a given F1 on a materially smaller annotation budget than random (measure the ratio on your own corpus); coreset needed only when class imbalance is severe |
 | Subword label assignment | First subword gets word label | Average logits across subwords | First-subword convention is de facto standard; averaging adds complexity without F1 gain in practice |
 | Window merge | Drop edge-cut spans, keep max-context prediction (§4.5) | Exact-match dedupe; keep highest confidence | Confidence does not track context: a prediction 20 characters from a window edge can be confident and wrong. Context on both sides is what the model was trained with, so it decides; exact dedupe keeps truncated halves |
@@ -692,7 +719,7 @@ token-classification (softmax) head**, so do not assume a CRF is what gets you t
 | Domain (medical) NER F1, in-house | 0.831 | 0.868 | +3.7pp |
 | Inference latency (512 tok) | 38ms | 41ms | +3ms |
 | Training time | 1× | 1.1× | +10% |
-| Invalid sequences | 0.8% of outputs | 0% | critical |
+| Invalid sequences | 0.8% of outputs | 0% with the forbidden pairs pinned (§4.1) | critical |
 
 ---
 
@@ -752,7 +779,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    gold(["golden_set.json\n500 docs · 4,200 spans · IAA κ > 0.85"])
+    gold(["golden_set.json\n2,000 docs · 16,800 spans · IAA κ > 0.85"])
     gold --> f1["Entity-level F1\nseqeval strict: start+end+type"]
     gold --> brk["Entity-type breakdown\nweak types e.g. ORG vs PER"]
     gold --> dom["Per-domain score\ngeneral / medical / legal"]
@@ -814,7 +841,7 @@ Key metrics:
 **Runbook 1 — F1 drops > 3% overnight**
 - Symptom: `ner.f1_rolling_7d` drops from 0.92 to 0.89
 - Diagnosis: compare entity-type breakdown; check if new entity subtype appeared in traffic
-- Mitigation: enable higher human review rate for affected entity type (drop threshold from 0.75 → 0.60)
+- Mitigation: send more spans of the affected entity type to human review (raise its review threshold from 0.75 → 0.85: spans below it are queued)
 - Resolution: collect 500 new labeled examples for affected type; trigger targeted fine-tune
 
 **Runbook 2 — Latency spike (P95 > 200ms)**
@@ -826,7 +853,7 @@ Key metrics:
 **Runbook 3 — Active learning queue overflow**
 - Symptom: `ner.active_learning_queue_depth` > 50K
 - Diagnosis: annotation throughput < annotation arrival; model confidence dropped (new domain)
-- Mitigation: raise confidence threshold from 0.75 → 0.85 (fewer items enter queue); prioritize uncertainty-sampled items
+- Mitigation: lower the review threshold from 0.75 → 0.60 (only spans below it enter the queue, so fewer do); review the least confident items first
 - Resolution: hire temporary annotators; evaluate Prodigy active learning recipes for 2× annotation speed
 
 **Runbook 4 — Span deduplication bug after model update**
@@ -860,11 +887,11 @@ A legal-document NER system trained on a corpus where 97% of tokens are O-tags. 
 **Pitfall 3 — Annotation inconsistency in overlapping entity types**
 A financial NER system had annotators label "Goldman Sachs investment banking division" sometimes as one ORG, sometimes as ORG + DIVISION. Inter-annotator agreement (Cohen's κ) was 0.61 — below the 0.80 required for reliable training. The model learned conflicting supervision and F1 plateaued at 0.78. Fix: strict annotation guidelines with 20+ examples per ambiguous case; recheck IAA every 2K spans. Impact: 3,000 spans re-annotated; IAA rose to 0.88; F1 improved to 0.87. Affected 4 client data pipelines downstream.
 
-**Pitfall 4 — Confidence score miscalibration leads to under-annotation**
-The production pipeline used sequence-level CRF confidence (probability of the entire Viterbi path). A 500-token document containing 2 uncertain entities and 48 clearly-labeled tokens produced an overall confidence of 0.91, bypassing the annotation queue. Individual low-confidence spans were never reviewed. Fix: switch to per-span confidence using the marginal probability of the span's tag sequence (sum-product instead of Viterbi). Impact: active learning label quality improved; per-entity F1 on rare types rose 4.2% after targeted annotation. See [../cross_cutting/model_calibration_and_thresholding.md](cross_cutting/model_calibration_and_thresholding.md).
+**Pitfall 4 — Whole-path confidence sends long documents to review, not uncertain spans**
+The production pipeline used sequence-level CRF confidence (probability of the entire Viterbi path) for every span. That number is a product over all tags, so it is never above the probability of any one part and it falls with length. A document with 48 clear entities at 0.99 and 2 uncertain ones at 0.60 scored about 0.99^48 × 0.60^2 = 0.22, and a long document with no uncertain entity at all scored below the 0.75 gate too. The queue filled with long, easy documents, and nothing told the annotators which span was in doubt. Fix: switch to per-span confidence using the marginal probability of the span's tag sequence (sum-product instead of Viterbi, §4.1). Impact: active learning label quality improved; per-entity F1 on rare types rose 4.2% after targeted annotation. See [../cross_cutting/model_calibration_and_thresholding.md](cross_cutting/model_calibration_and_thresholding.md).
 
 **Pitfall 5 — Sliding window produces cross-boundary entity split**
-A company name "International Business Machines Corporation" spanning a 512-token boundary was tagged B-ORG in chunk 1 and B-ORG in chunk 2, producing two separate 2-word entities. The deduplication logic (which only removed exact duplicates) passed both to the response. Fix: extend the overlap region from 64 → 128 tokens; add a post-merge step that joins spans from adjacent chunks where the span end of chunk N matches span start of chunk N+1. Impact: ORG F1 on long documents improved from 0.83 to 0.89.
+A company name "International Business Machines Corporation" spanning a 512-token boundary was tagged B-ORG in chunk 1 and B-ORG in chunk 2, producing two separate 2-word entities. The deduplication logic (which only removed exact duplicates) passed both to the response. Fix: extend the overlap region from 64 → 256 tokens, drop spans that touch an inner window edge, and keep the copy with the most context (§4.5). Impact: ORG F1 on long documents improved from 0.83 to 0.89.
 
 **Pitfall 6 — Domain shift after product rebranding**
 A media monitoring NER system was trained when "Twitter" was the brand. After rebranding to "X Corp", entity F1 for COMPANY dropped from 0.91 to 0.74 in two weeks because "X" appeared everywhere as a pronoun/variable and the model was confused. The drift was detected via [../cross_cutting/drift_monitoring_and_retraining.md](cross_cutting/drift_monitoring_and_retraining.md) PSI monitoring. Fix: collect 200 new labeled examples covering "X Corp", "xAI", "X (formerly Twitter)"; retrain within 48 hours. Impact: 4 days before detection (PSI threshold too high for sudden shifts); threshold now tuned for rapid brand-change events.
@@ -922,21 +949,21 @@ To hit 2,000 docs/min = 33 docs/sec:
 **What per-type operating points do to the review queue (§4.6):**
 ```
 Assumption: 5M docs/day, 1.2 PII-type spans/doc on average = 6M PII spans/day
-Global threshold 0.75: assume 2% of PII spans fall in the review band 0.60-0.75
-  -> 120K spans/day to review
+Global threshold 0.75: assume 0.6% of PII spans fall in the review band 0.60-0.75
+  -> 36K of the 50K spans/day that the annotators review
 Recall-targeted thresholds push the PII review band lower (0.40-0.60) and wider:
-  assume 3.5% of PII spans -> 210K spans/day
-At $0.125/span: +90K spans x $0.125 = +$11,250/day ≈ +$4.1M/year
-That is unaffordable as-is, so split the queue:
+  assume 1% of PII spans -> 60K spans/day, more than the whole team can review
+At $0.125/span: +24K spans x $0.125 = +$3,000/day ≈ +$1.1M/year
+So split the queue:
   - pattern + Luhn hits are auto-redacted (no review); assume they are 60% of the band
-  - review only model-only PII spans in the band: ~84K spans/day ≈ $10,500/day
-  - sample 1% of the ~126K auto-redacted spans for audit: ~1.3K spans/day
-Net: ~85K reviewed spans/day against 120K before, with recall targets met.
+  - review only model-only PII spans in the band: ~24K spans/day ≈ $3,000/day
+  - sample 1% of the ~36K auto-redacted spans for audit: ~360 spans/day
+Net: ~24K reviewed spans/day against 36K before, with recall targets met.
 The point: recall targets are paid for in review volume, and a deterministic
 second detector is what keeps that bill flat.
 ```
 
-**Long-document merge cost (§4.5):** stride 256 on 512-token windows runs every token through BERT about twice, so a 4K-token document costs ceil((4,096 - 512) / 256) + 1 = 15 windows instead of 8 non-overlapping ones, and an 800-token average document costs 2. At 139 batch docs/s that is roughly 300 windows/s against ~640 windows/s per A10G, so the 3 batch GPUs in §2 still hold; size them in windows, not documents, whenever the length mix shifts.
+**Long-document merge cost (§4.5):** an overlap of 256 on 512-token windows runs every token through BERT about twice, so a 4K-token document costs ceil((4,096 - 512) / 256) + 1 = 15 windows instead of 8 non-overlapping ones, and an 800-token average document costs ceil((800 - 512) / 256) + 1 = 3. At 139 batch docs/s that is roughly 420 windows/s against ~640 windows/s per A10G, so the 3 batch GPUs in §2 still hold; size them in windows, not documents, whenever the length mix shifts.
 
 ---
 
@@ -947,20 +974,20 @@ second detector is what keeps that bill flat.
 BIO assigns every token one of three roles: B-TYPE (first token of an entity), I-TYPE (continuation), or O (non-entity). It is the standard because it is minimal (O(2K+1) tags for K entity types), handles multi-token entities naturally, and is compatible with both CRF and softmax decoding. BIOES adds Ending (E-) and Single-token (S-) tags for marginally better boundary detection but at the cost of 2K additional transitions in the CRF.
 
 **Q: Why add a CRF layer on top of BERT for NER?**
-**Short:** A CRF learns tag-transition scores and decodes the best whole sequence with Viterbi, so it never emits invalid sequences such as I-ORG after O; F1 gains vary by corpus.
-A plain softmax head treats each token's label independently and can emit globally invalid sequences (I-ORG after O). The CRF layer adds a trainable transition matrix over tag pairs and uses Viterbi decoding to find the globally-optimal label sequence given BERT's contextual emissions. The cost is 3ms additional latency and a 23×23 transition matrix (~500 parameters). The guaranteed benefit is structural — zero invalid tag sequences — while the F1 gain is corpus-dependent: near-zero on clean news text like CoNLL-2003, larger on domain corpora with ambiguous multi-token boundaries.
+**Short:** A CRF scores tag pairs and decodes the best whole sequence with Viterbi; with forbidden pairs pinned very low it never emits I-ORG after O. F1 gains vary by corpus.
+A plain softmax head treats each token's label independently and can emit globally invalid sequences (I-ORG after O). The CRF layer adds a trainable transition matrix over tag pairs and uses Viterbi decoding to find the globally-optimal label sequence given BERT's contextual emissions. The cost is 3ms additional latency and a 23×23 transition matrix (~500 parameters). Learned transitions make invalid sequences rare; pinning the forbidden pairs to a very low score rules them out (§4.1). The F1 gain is corpus-dependent: near-zero on clean news text like CoNLL-2003, larger on domain corpora with ambiguous multi-token boundaries.
 
 **Q: How do you handle BERT's 512-token limit for long documents?**
 **Short:** Run overlapping sliding windows, merge spans from the overlaps keeping the best-context prediction, or move to a long-context encoder at higher latency.
-Sliding window with stride: split the document into overlapping chunks (e.g., stride=256 means 256-token overlap between adjacent chunks). Independently run NER on each chunk, then merge results: for spans appearing in the overlap region of two chunks, keep the one with higher confidence. Overlap prevents missing entities that straddle chunk boundaries. For very long documents (5K+ tokens), Longformer or BigBird can process up to 4,096 tokens with sparse attention at 4× the latency.
+Sliding window with stride: split the document into overlapping chunks (in the Hugging Face tokenizer, `stride=256` means that adjacent chunks share 256 tokens). Independently run NER on each chunk, then merge results: drop spans cut by an inner chunk edge, and for a span seen in two chunks keep the prediction with the most context around it (§4.5). Overlap prevents missing entities that straddle chunk boundaries. For very long documents (5K+ tokens), Longformer or BigBird can process up to 4,096 tokens with sparse attention at 4× the latency.
 
 **Q: What is the subword alignment problem and how do you solve it?**
 **Short:** Word labels must map to WordPiece subwords; give the first subword the word's label and ignore or I-tag the rest, using word_ids() from the fast tokenizer.
 BERT's WordPiece splits words like "Schumacher" into ["Sch", "##um", "##acher"]. Word-level NER labels apply to the whole word, but BERT operates on subwords. The standard fix is to assign the word's label to the first subword and ignore (or assign I-TYPE to) subsequent subwords. `BertTokenizerFast` provides `word_ids()` to map each token back to its source word, enabling this alignment. Assigning the same B-label to all subwords is a common bug that teaches the CRF impossible transitions.
 
 **Q: How does uncertainty sampling for active learning work in NER?**
-**Short:** Send the documents the model is least sure about to annotators, scoring by the least confident span rather than whole-sequence probability, which hides one hard entity among many easy ones.
-Rather than annotating random documents, select documents where the model is least confident. For NER, confidence can be measured at the sequence level (CRF Viterbi path probability) or at the span level (marginal probability of the most uncertain span in the document). Span-level uncertainty is more informative because a long document with one difficult entity and 50 easy entities has high sequence-level confidence but contains genuinely novel examples. In practice, uncertainty sampling reduces annotation budget by 30–50% vs random to reach the same F1 milestone.
+**Short:** Send the documents the model is least sure about to annotators, scoring by the least confident span; whole-sequence probability falls with length and cannot say which span is in doubt.
+Rather than annotating random documents, select documents where the model is least confident. For NER, confidence can be measured at the sequence level (CRF Viterbi path probability) or at the span level (marginal probability of the most uncertain span in the document). Span-level uncertainty is more informative: the path probability is a product over all tags, so a long document of 50 easy entities can score lower than a short one with a truly difficult entity, and the sampler then picks length, not difficulty (§9 Pitfall 4). In practice, uncertainty sampling reduces annotation budget by 30–50% vs random to reach the same F1 milestone.
 
 **Q: How do you evaluate NER models and what gotchas exist?**
 **Short:** Use entity-level F1 with exact span and type match, report it per type, and never trust token accuracy, which rewards predicting O everywhere on sparse corpora.
@@ -968,11 +995,11 @@ Use entity-level F1 (via `seqeval`), not token-level accuracy. Token accuracy is
 
 **Q: When would you use a span-based model instead of BIO tagging?**
 **Short:** Use span-based scoring when entities nest or overlap, since BIO allows one label per token; cap span length because candidate spans grow quadratically.
-BIO tagging is flat: each token gets exactly one label. Span-based models enumerate all (start, end) pairs up to a maximum length, score each pair for entity type, and allow overlapping predictions. Span-based is required for nested NER (e.g., "Apple [ORG] executive [TITLE] Tim Cook [PER]" — "Tim Cook" is nested inside the longer span). The cost is O(n²) candidate spans per sentence vs O(n) for BIO, so max span length is typically capped at 10 to keep inference tractable.
+BIO tagging is flat: each token gets exactly one label. Span-based models enumerate all (start, end) pairs up to a maximum length, score each pair for entity type, and allow overlapping predictions. Span-based is required for nested NER (e.g., "University of California" is an ORG, and "California" inside it is a LOC). The cost is O(n²) candidate spans per sentence vs O(n) for BIO, so max span length is typically capped at 10 to keep inference tractable.
 
 **Q: How do you handle domain shift and entity type drift in production?**
 **Short:** Watch PSI on predicted entity-type frequencies and rolling F1 on an annotated sample, then route more spans to review, label the drifted type and retrain quickly.
-Monitor two signals: (1) PSI (Population Stability Index) on the input text's entity-type frequency distribution — a new entity class appearing frequently (e.g., "X Corp" post-Twitter rebrand) shifts the distribution; (2) rolling F1 on a held-out annotated sample. When PSI > 0.2 or F1 drops > 2%, trigger active learning: lower the confidence threshold to route more predictions to human review, collect 200–500 new examples for the drifted entity type, and retrain within 24 hours. See [../cross_cutting/drift_monitoring_and_retraining.md](cross_cutting/drift_monitoring_and_retraining.md).
+Monitor two signals: (1) PSI (Population Stability Index) on the input text's entity-type frequency distribution — a new entity class appearing frequently (e.g., "X Corp" post-Twitter rebrand) shifts the distribution; (2) rolling F1 on a held-out annotated sample. When PSI > 0.2 or F1 drops > 2%, trigger active learning: raise the review threshold, below which spans are queued, to route more predictions to human review, collect 200–500 new examples for the drifted entity type, and retrain within 24 hours. See [../cross_cutting/drift_monitoring_and_retraining.md](cross_cutting/drift_monitoring_and_retraining.md).
 
 **Q: How would you adapt this pipeline for multilingual NER?**
 **Short:** Swap in a multilingual encoder such as XLM-RoBERTa and use cross-lingual transfer, fine-tuning on high-resource languages plus a few hundred target-language examples.

@@ -5,7 +5,7 @@
 
 **Key insight:** Most NLP classification problems do not need BERT. A fine-tuned BERT adds significant infrastructure complexity and serving latency for a 5–15% accuracy improvement over a well-engineered TF-IDF + logistic regression baseline. The engineering question is not "which model achieves the best AUC?" but "which model achieves acceptable accuracy within the latency, cost, and operational budget available?"
 
-Mental model: Think of the classification pipeline as a cascade. A fast, cheap baseline handles the 70% of clear-cut cases. A more expensive BERT model handles the ambiguous 30%. An LLM with few-shot prompting handles the 5% of novel or rare categories that neither model covers well. This cascade architecture delivers near-BERT accuracy at ~20% of BERT's serving cost.
+Mental model: Think of the classification pipeline as a cascade. A fast, cheap baseline handles the 70% of clear-cut cases. The other 30% go to DistilBERT, which settles 25%. The last 5% are cases that neither model covers well: 3% go to people, and 2% (novel or rare categories) go to an LLM with few-shot prompting. Before the LLM tier, this cascade delivers near-BERT accuracy at about a sixth of the compute time of BERT-base per document (12.5 ms against 80 ms, §5 Decision 1).
 
 Why this system exists: Content moderation, support ticket routing, document tagging, compliance screening, and product categorization all require classifying text at scale. Using the cost model worked in §11 (8 extra minutes of handle time per misroute, $25/hour agents = $3.33 per mistake), a ticket routing system that goes from 85% to 90% accuracy at a 10,000-ticket/day support center avoids 500 misroutes a day — about $1,700/day, or roughly $600k/year.
 
@@ -81,7 +81,7 @@ Why this system exists: Content moderation, support ticket routing, document tag
 
 **Training data:**
 - Initial labeled set: 50k examples; grows by ~2k/day via active learning.
-- Fine-tuning DistilBERT on 50k examples: ~45 min on 1 × A100 GPU. At the p4d.24xlarge spot rate (~$13.07/hr for 8 GPUs ≈ $1.63/A100-hr) that is $1.22 per run; on-demand ($4.10/A100-hr) it is $3.08.
+- Fine-tuning DistilBERT on 50k examples: ~45 min on 1 × A100 GPU. At the p4d.24xlarge spot rate (~$13.07/hr for 8 GPUs ≈ $1.63/A100-hr) that is $1.22 per run; on-demand ($21.96/hr, or $2.74/A100-hr) it is $2.06.
 - TF-IDF + LR: 2 minutes on CPU.
 
 **Infrastructure cost** (us-east-1 on-demand, 730 hr/month):
@@ -127,20 +127,19 @@ flowchart TD
 
 Every document is tokenized once, then a confidence-gated cascade router sends it to the cheapest tier that can classify it confidently — most exit at TF-IDF+LR, ambiguous cases escalate to DistilBERT, novel categories fall through to the LLM — while the active-learning loop feeds fresh labels back into the DistilBERT tier.
 
-**Data flow:** Every document enters Tier-1. 70% exit at Tier-1 with high-confidence prediction. 25% escalate to Tier-2. 3% go to human review. 2% go to LLM Tier-3 for novel categories.
+**Data flow:** Every document enters Tier-1. 70% exit there with a high-confidence prediction. The other 30% escalate to Tier-2, which settles 25%. Of the 5% that Tier-2 cannot place, 3% go to human review and 2% (novel categories) go to the LLM. The LLM needs about 1,200 ms, so it runs after the API has answered: the caller gets the Tier-2 label marked `provisional`, and the store is updated when the LLM label arrives.
 
 ```mermaid
 sankey-beta
 Ingested,Tier-1,100
 Tier-1,Output,70
-Tier-1,Escalated,30
-Escalated,Tier-2,25
-Escalated,Human review,3
-Escalated,Tier-3 LLM,2
+Tier-1,Tier-2,30
 Tier-2,Output,25
+Tier-2,Human review,3
+Tier-2,Tier-3 LLM,2
 ```
 
-Per 100 documents, 70 resolve at the cheap Tier-1 model and only 30 escalate — 25 to DistilBERT, 3 to human review, 2 to the LLM — which is why the cascade delivers near-BERT accuracy at roughly a fifth of all-BERT serving cost.
+Per 100 documents, 70 resolve at the cheap Tier-1 model and only 30 reach DistilBERT, which settles 25 and passes 3 to human review and 2 to the LLM. That is why the cascade needs only about a sixth of the compute time of BERT-base on every document.
 
 ---
 
@@ -457,9 +456,9 @@ class DistillationLoss(nn.Module):
 
 ### 4.5 The Cascade Router — per-class thresholds, not one global cut-off
 
-**Broken approach — one global confidence threshold.** "Accept Tier-1 if `max(prob) >= 0.90`" treats every class alike. Easy, well-separated classes clear 0.90 almost always and are almost always right; a confusable class (here class 3, "billing dispute", which looks like class 1, "refund request") also clears 0.90 when the model is over-confident, and its accepted predictions are wrong far more often. The aggregate precision looks fine because the easy classes dominate the average.
+**Broken approach — one global confidence threshold.** "Accept Tier-1 if `max(prob) >= 0.90`" treats every class alike. Easy, well-separated classes clear 0.90 almost always and are almost always right; a confusable class (here class 3, "billing dispute": some refund requests, class 1, read just like it) also clears 0.90 when the model is over-confident, and its accepted predictions are wrong far more often. The aggregate precision looks fine because the easy classes dominate the average.
 
-**Correct approach — choose a threshold per class on a calibration split to hit a precision target, then verify on a separate split.** The simulation below builds an over-confident four-class Tier-1 model in numpy so the router logic can be run without a trained model.
+**Correct approach — choose a threshold per class on a calibration split to hit a precision target, then verify on a separate split.** The simulation below builds a four-class Tier-1 model in numpy that is sure, and wrong, about 12% of the refund requests, so the router logic can be run without a trained model.
 
 ```python
 from __future__ import annotations
@@ -467,11 +466,12 @@ from __future__ import annotations
 import numpy as np
 
 rng = np.random.default_rng(0)
-N, K = 6_000, 4
-true = rng.integers(0, K, N)
-margin = np.array([3.0, 2.5, 3.0, 1.2])                 # class 3 is the confusable one
+N, K = 20_000, 4
+true = rng.choice(K, N, p=[0.40, 0.30, 0.20, 0.10])      # class 3 is small
 logits = rng.normal(0.0, 1.0, (N, K))
-logits[np.arange(N), true] += margin[true]
+logits[np.arange(N), true] += 3.0
+lookalike = (true == 1) & (rng.random(N) < 0.12)         # refund requests that read like a dispute
+logits[lookalike, 3] += 5.0
 logits *= 1.8                                            # over-confident softmax
 probs = np.exp(logits) / np.exp(logits).sum(axis=1, keepdims=True)
 pred, conf = probs.argmax(axis=1), probs.max(axis=1)
@@ -489,7 +489,9 @@ def per_class_precision(accept: np.ndarray, split: np.ndarray) -> list[float]:
 
 # BROKEN: one global threshold.
 accept_global = conf >= 0.90
-print("global 0.90 precision by class:", per_class_precision(accept_global, test))
+overall = (pred == true)[accept_global & test].mean()
+print("global 0.90 precision:", round(float(overall), 3))                              # 0.96
+print("by class:", per_class_precision(accept_global, test))                           # [0.998, 0.998, 0.998, 0.713]
 
 
 def fit_thresholds(target_precision: float = 0.97, min_accepted: int = 50) -> np.ndarray:
@@ -506,12 +508,16 @@ def fit_thresholds(target_precision: float = 0.97, min_accepted: int = 50) -> np
 
 thresholds = fit_thresholds()
 accept_per_class = conf >= thresholds[pred]
-print("thresholds:", thresholds.round(3))
-print("per-class precision:", per_class_precision(accept_per_class, test))
-print("Tier-1 coverage:", round(float(accept_per_class[test].mean()), 3))
+print("thresholds:", thresholds.round(3))                                              # [0.5, 0.51, 0.595, 1.01]
+print("per-class precision:", per_class_precision(accept_per_class, test))             # [0.983, 0.977, 0.979, nan]
+print("Tier-1 coverage:", round(float(accept_per_class[test].mean()), 3))              # 0.834
 ```
 
-With the global cut-off, the easy classes come out near-perfect on the test split while class 3's accepted predictions are visibly less precise; nothing in the aggregate number reveals it. The per-class version gives easy classes a *lower* threshold (more coverage at the same precision) and gives class 3 a high one — or `1.01`, which means "always escalate", when no threshold reaches 97% with at least 50 accepted examples. That trade is the whole point of the cascade: coverage is spent where the model is reliable and withheld where it is not.
+With the global cut-off, the easy classes come out near-perfect on the test split (0.998) while only 71% of class 3's accepted predictions are right; the overall 96% does not show it. The per-class version gives easy classes a *lower* threshold, so more of their documents pass and the target still holds. For class 3 no threshold reaches 97% with at least 50 accepted examples, because the lookalikes also stand at the top of the scale, so it gets `1.01`, which means "always escalate".
+
+<!-- clip good-average-hides-a-bad-class -->
+
+That trade is the whole point of the cascade: coverage is spent where the model is reliable and withheld where it is not.
 
 In production the same routine runs per tier and per class after every retrain, on a calibration split drawn from the *most recent* labelled month, and the thresholds ship inside the model bundle so a model and its thresholds can never be deployed apart. Isotonic calibration (§4.1) makes the probabilities closer to frequencies, but thresholds are still chosen per class, because calibration fixes the average and the router needs the tail. The general method is in [Model Calibration and Thresholding](cross_cutting/model_calibration_and_thresholding.md).
 
@@ -632,7 +638,7 @@ The second ticket shows the core problem: `lf_invoice` votes BILLING and `lf_err
 | BERT-base (fine-tuned) | 0.90 | 80ms | 2h (GPU) | Low |
 | Frontier LLM (few-shot, 5 examples) | 0.85 | 1,200ms | None (inference cost) | None |
 
-The cascade (TF-IDF+LR → DistilBERT → LLM) achieves 0.89 macro F1 at 8ms average latency and < 25ms p99. This beats any single-model approach on the accuracy × latency Pareto front. See [model_selection_and_algorithm_choice](../model_selection_and_algorithm_choice/model_selection_and_algorithm_choice.md).
+The cascade (TF-IDF+LR → DistilBERT → LLM) achieves 0.89 macro F1. Every document pays 5ms for preprocessing and Tier-1, and 30% pay 25ms more for DistilBERT, so the API answers in 12.5ms on average and in about 30ms at p99. The 2% that go to the LLM (1,200ms) must not wait for it in the API call: with them, the average would be 36.5ms and p99 about 1,200ms. No single model in the table is both more accurate and faster than that. See [model_selection_and_algorithm_choice](../model_selection_and_algorithm_choice/model_selection_and_algorithm_choice.md).
 
 ```mermaid
 xychart-beta
@@ -642,11 +648,11 @@ xychart-beta
     bar [0.82, 0.88, 0.90, 0.85, 0.89]
 ```
 
-The cascade reaches 0.89 macro F1 — within 1pp of BERT-base (0.90) — at 8ms average latency, beating every single model on the accuracy-versus-latency frontier.
+The cascade reaches 0.89 macro F1 — within 1pp of BERT-base (0.90) — at 12.5ms average API latency; the one more accurate model needs 80ms.
 
 **Decision 2: Hard routing thresholds vs soft ensemble**
 
-Hard routing (if confidence > 0.90 use Tier-1 result) is simpler and more interpretable. A soft ensemble (weighted average of Tier-1 and Tier-2 outputs) would be marginally more accurate but requires both models to run for every document, negating the cost benefit of the cascade. Use hard routing with confidence thresholds tuned on a calibration set. Tune thresholds per category (rare categories may need a lower confidence threshold for Tier-1 to avoid false certainty). See [model_calibration_and_thresholding.md](cross_cutting/model_calibration_and_thresholding.md).
+Hard routing (if confidence > 0.90 use Tier-1 result) is simpler and more interpretable. A soft ensemble (weighted average of Tier-1 and Tier-2 outputs) would be marginally more accurate but requires both models to run for every document, negating the cost benefit of the cascade. Use hard routing with confidence thresholds tuned on a calibration set. Tune thresholds per category (a category that is easily confused with another needs a higher one, §4.5). See [model_calibration_and_thresholding.md](cross_cutting/model_calibration_and_thresholding.md).
 
 **Decision 3: Multi-label vs multi-class vs hierarchical**
 
@@ -718,7 +724,7 @@ A precision target (§4.5, 97% per class) is easy to explain and audit. A cost t
 ### Eval Pipeline
 - **Golden test set (frozen):** 5,000 human-labeled examples never included in training. Run evaluation on this set at every model update. Block deployment if macro F1 < 0.85 or if any single category drops > 3pp F1 from previous version.
 - **Confidence calibration check:** For each probability decile, check that actual accuracy matches predicted confidence (ECE < 0.05). See [model_calibration_and_thresholding.md](cross_cutting/model_calibration_and_thresholding.md).
-- **Human review agreement:** Sample 500 documents per week from the human review queue. Compare ML prediction to human label. ML-human agreement should be > 90% — lower agreement indicates the model's confidence thresholds are miscalibrated (routing too many borderline cases to human review).
+- **Human agreement:** Sample 500 *auto-accepted* documents per week and have people label them. Agreement should stay at the precision target (97% per class, §4.5); lower agreement means the accept thresholds are too low. The human review queue needs the opposite reading: it holds the documents the model is unsure of, so agreement is low there by design. When the model is right on more than 85% of that queue, the human threshold is too strict (§5 Decision 7).
 
 ### Observability
 - Monitor: daily prediction distribution per category. Category-level volume shift > 20% week-over-week triggers investigation (could be genuine trend or model degradation).
@@ -763,6 +769,8 @@ flowchart LR
 - **Online success metric:** misroute rate (a ticket reassigned by an agent within 24 hours) and handle time, not model F1. Run the A/B on ticket-level randomisation with the guardrails and sequential-testing rules in [Experimentation and Online Evaluation](cross_cutting/experimentation_and_online_evaluation.md).
 - **Metadata features:** if the classifier also reads structured fields (customer plan, channel, prior ticket count), training rows must join those fields as they were at ticket creation, not as they are today — a customer who upgraded to Enterprise after filing a billing complaint should not teach the model that Enterprise customers file billing complaints. Use a point-in-time join from the feature store; see [Feature Store and Point-in-Time Correctness](cross_cutting/feature_store_and_point_in_time_correctness.md).
 
+<!-- clip join-looks-only-backward -->
+
 ---
 
 ## 9. Common Pitfalls & War Stories
@@ -777,7 +785,7 @@ flowchart LR
 
 **Pitfall 5: Not versioning the tokenizer alongside the model.** A team deployed a fine-tuned BERT model and separately updated the HuggingFace library 3 months later. The new library version included a bug fix to the tokenizer that changed special token handling for inputs with unusual Unicode. The model (trained with the old tokenizer behavior) began producing degraded predictions on inputs with special characters — a 6pp F1 drop that affected 8% of documents. Fix: always serialize the tokenizer alongside the model checkpoint and validate that tokenizer version matches at serving time.
 
-**Pitfall 6: A global threshold hiding one bad class.** A telecom's ticket router accepted Tier-1 answers above 0.90 confidence and reported 96% precision on accepted tickets. "Billing dispute" and "refund request" shared most of their vocabulary; the over-confident model accepted 1,800 disputes a day as refunds at about 70% precision. Disputes routed to the refunds queue waited 2 days longer, and the regulator-tracked complaint-resolution time for the month missed its target. Impact (illustrative): 540 misroutes a day (`1,800 x 0.30`) at the $3.33 handle-time cost is ~$1,800 a day, about $650k a year, before counting the compliance finding. Fix: per-class thresholds on a calibration split (§4.5); "billing dispute" ended up always escalating to Tier-2, and the aggregate number never moved enough to show any of it.
+**Pitfall 6: A global threshold hiding one bad class.** A telecom's ticket router accepted Tier-1 answers above 0.90 confidence and reported 96% precision on accepted tickets. "Billing dispute" and "refund request" shared most of their vocabulary; the over-confident model accepted 1,800 tickets a day as disputes at about 70% precision, and the rest were refund requests. They clogged the disputes queue, which became 2 days slower, and the regulator-tracked complaint-resolution time for the month missed its target. Impact (illustrative): 540 misroutes a day (`1,800 x 0.30`) at the $3.33 handle-time cost is ~$1,800 a day, about $650k a year, before counting the compliance finding. Fix: per-class thresholds on a calibration split (§4.5); "billing dispute" ended up always escalating to Tier-2, and the aggregate number never moved enough to show any of it.
 
 **Impact summary (illustrative magnitudes):**
 
@@ -806,7 +814,8 @@ DistilBERT with dynamic batching:
   Required GPUs: ceil(150 / 2,133) = 1 GPU (with large headroom)
   Deploy 2 GPUs for HA: 2 × g4dn.xlarge × $0.526/hr × 730 = $768/month
 
-TF-IDF + LR (Tier-1): 500 docs/sec × 0.5ms = negligible
+Preprocessing + TF-IDF + LR (Tier-1): 500 docs/sec × 5ms = 2.5 cores
+  (the model itself is 0.5ms of that)
   4 CPU cores sufficient; co-locate on the same instance
 
 With ONNX export + TensorRT optimization:
@@ -815,7 +824,7 @@ With ONNX export + TensorRT optimization:
 ```
 
 **Scaling to 5,000 docs/sec (10× growth):**
-- Tier-1 CPU: 40 cores needed → 5 × r5.2xlarge.
+- Tier-1 CPU: 5,000 × 5ms = 25 cores busy; 40 cores at about 60% load → 5 × r5.2xlarge.
 - Tier-2 GPU: 1,500 docs/sec to DistilBERT → ceil(1,500 / 2,133) = 1 GPU. Scale to 3 for HA + burst.
 - Kafka: increase partition count from 12 to 120 to sustain 5,000 msg/sec.
 
@@ -847,10 +856,11 @@ At this volume the GPU tier is cheap and the LLM tier is the most expensive line
 
 Start with TF-IDF+LR. It achieves 85–90% of BERT accuracy for well-defined categories with > 1,000 examples, runs at 2ms per document vs 25ms for DistilBERT, and is trivially interpretable via feature importance. Upgrade to BERT when: semantic meaning matters more than keywords (sarcasm, negation, context-dependent polarity); categories require understanding longer dependencies in text; you have short texts where TF-IDF loses too much context (tweets, titles); or you need cross-lingual generalization. The break-even threshold is roughly when TF-IDF+LR macro F1 < 0.80 on your validation set — that's when BERT's context sensitivity begins to pay off meaningfully.
 
-**Q: Your cascade reports 96% precision on Tier-1 accepted predictions, yet one queue complains that most tickets routed to it are wrong. How?**
+**Q: Your cascade reports 96% precision on Tier-1 accepted predictions, yet one queue complains that many tickets routed to it are wrong. How?**
 **Short:** A single global confidence threshold averages over classes; easy classes hide a confusable one whose accepted predictions are far less precise.
 
 Aggregate precision is dominated by the high-volume, well-separated classes. A confusable pair (billing dispute vs refund request) shares vocabulary, and an over-confident model still clears 0.90 on many wrong answers, so one class can sit at ~70% precision while the average reads 96%. Fit a threshold per class on a recent calibration split to reach a precision target, verify on a separate split, and let a class that cannot reach the target always escalate (§4.5). Ship the thresholds inside the model bundle and report precision per class, never only the aggregate.
+
 **Q: How do you handle class imbalance in text classification?**
 **Short:** Combine class-weighted loss, augmentation of minority classes, and per-class decision thresholds; the thresholds usually give the biggest gain at zero training cost.
 

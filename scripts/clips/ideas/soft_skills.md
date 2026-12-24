@@ -157,3 +157,79 @@
 - "Over the full 65-minute window before the metric was back above 99.9%" gives the same attempt and failure totals that the postmortem assigns to 14:02 through 15:02, a 60-minute window.
 - "checkout-router had no client-side timeout on that call" conflicts with the published rewrite, which says the client inherited a 30-second library default.
 - "a SEV2 six months earlier" refers to April. The SEV1 was on August 11, about four months later.
+
+## case_studies/the_underperforming_teammate.md
+**Clips**
+
+- **the-runbook-ships-and-reviews-stall-again** (A)
+  - Heading: 8. Playbook
+  - Idea: The runbook leaves the work queue for good, but each new PR still has to get past the same overloaded reviewer.
+  - Rests on: “The runbook shipping on time doesn't cancel the review-timing slide; naming both, in the same follow-up, is harder than picking the easy half but is the only honest version.”
+  - Steps: 1. Send the runbook task and PRs to Dmitri on separate tracks. 2. Move the first two PRs through review before the one-day mark. 3. Move the runbook to the on-call shelf. 4. Hold each of the next four PRs at review past the one-day mark. 5. Carry the four late review records to the follow-up beside the completed runbook.
+  - Numbers: §4.4 gives April 19 for the runbook, under 24 hours for the first two PRs, and 2, 3, 2.5, and 3 days for the next four.
+  - Nearest: `one-launch-splits-at-two-deadlines`. This shows a recurring wait returning after a one-time task finishes.
+
+**Page faults**
+
+- “The eleven weeks from the first conversation to the escalation were handled well” gives the wrong span. April 6 to June 3 is 58 days, or 8 weeks and 2 days.
+- “Elapsed: 3 days, 5 hours.” The timestamps give 3 days, 4 hours, and 48 minutes, which rounds to the stated time. The entry is dated February 11, a day before the February 12 comment. The March 24 entry also describes an event dated April 2.
+- “Yours to mine averaged 3.4 days - the longest was PR 4021, which sat 3 days 5 hours.” The average is 81.6 hours, above the stated maximum of about 77 hours.
+- “Review-wait time above team median, across the team, Feb-Aug” is listed as “~96 engineer-hours.” Renee's nine PRs alone account for about 680 hours above the median on the stated elapsed-time measure. The page gives no conversion from elapsed wait to engineer-hours. The February to August window also extends past the April 6 conversation, though §9 calls it a cost incurred before that conversation.
+
+## case_studies/translating_a_platform_bet_to_the_cfo.md
+**Clips**
+
+- **both-platforms-bill-until-cutover** (A)
+  - Heading: 4.3 The arithmetic, shown in full
+  - Idea: The old pipeline keeps carrying traffic and charging while the new platform starts billing in parallel.
+  - Rests on: “Savings start at month 23, after cutover.”
+  - Steps: 1. Send events through the old pipelines and their costs to the ledger. 2. Add build payments on a separate track for months 1 to 18. 3. Send run payments from the new platform to the ledger while events and bills still pass through the old pipelines. 4. Move events to the new platform at the end of month 22 and stop the old bills. 5. Send the difference between the two paths to the savings ledger from month 23.
+  - Numbers: §4.3 gives 18 × $75,000 for the build, 4 × $610,000 ÷ 12 for the parallel run, and 4 × $140,000 = $560,000 in vendor bills during that run. The build and parallel run cost $1,553,333 before savings.
+  - Nearest: `one-contract-two-clocks`. This shows two systems billing at once until traffic moves. The existing clip follows cash and revenue for one contract.
+
+**Page faults**
+
+- “For 22 months Lumen pays every status-quo cost plus the build” conflicts with §4.3. Build payments stop after month 18. Months 19 to 22 add platform run costs.
+- “Every year we do not do this, the number we are walking away from compounds at roughly 20%” applies the vendor's growth rate to savings. The table gives full-year savings growth of about 24.3% from Y3 to Y4 and 23.4% from Y4 to Y5. Total status-quo cost also grows below 20% because $255,000 stays flat.
+- “waiting would cost only the ongoing $255K/year of homegrown-pipeline toil” leaves out the vendor savings. With a flat $1.4M vendor fee, the full build still saves $1.4M + $255,000 − $610,000 = $1.045M per full year after cutover.
+- “Thursday, Sep 25, 2026” gives the wrong weekday. September 25, 2026 was a Friday.
+- “The second attempt, in Q3, used the same facts and got a decision in one 30-minute meeting.” Sections 4.5 and 4.6 say the meeting ended without a priced fallback. Owen approved Phase 1 after the follow-up.
+
+## case_studies/writing_the_promotion_packet.md
+**Clips**
+
+- **one-migration-holds-the-packet** (A)
+  - Heading: The outcome, and the follow-up conversation with Diego
+  - Idea: One unfinished migration holds the promotion until the next cycle, while the committee carries forward the evidence it already accepted.
+  - Rests on: “No other changes to the packet anticipated.”
+  - Steps: 1. Send the three sections of Noor's packet to July calibration. 2. Move Scope and Ambiguity into the cleared tray. 3. Move the two completed multiplier examples into that tray while the notifications-delivery commitment stops at the completion gate. 4. Route the missing migration back to Noor. 5. Carry the cleared evidence to January and leave one slot open for the migration result.
+  - Numbers: The written decision clears two criteria and accepts two of three multiplier examples. July to January is six months.
+  - Nearest: `two-rooms-find-the-same-gap`. This shows a deferral that carries forward cleared evidence and sends back only the missing work.
+
+**Page faults**
+
+- “Around month twelve, with the library built and proven on her own team but adoption elsewhere not yet started” conflicts with §3 placing cross-team adoption in months 10 to 18. Section 4 also puts the design approval and first live release in the months 12 to 17 log, after §3 says the build and proof phase ended in month 9.
+- “Nine bullets, every one of them true, every one of them shipped.” The ninth says notifications-delivery committed to adopt next quarter. The committee says its migration had yet to start.
+- “Five managers, including Liam Foster, meet for ninety minutes to review six packets, Noor's third on the agenda.” The people table identifies Liam as a Staff engineer.
+
+## cross_functional_collaboration/cross_functional_collaboration.md
+**Clips**
+
+- **legal-finds-the-same-gap-before-or-after-build** (A)
+  - Heading: 14. Case Study
+  - Idea: The same privacy concern sends a sketch back for one change or sends a built feature back for redesign and pulls its public launch.
+  - Rests on: “The launch was pulled the week it was supposed to ship.”
+  - Steps: 1. Send the same usage-sharing sketch down two tracks. 2. Send one sketch to legal before mockups and add a gate that holds back small groups. 3. Send the other sketch through design and build, then send a launch notice to customers. 4. Send the built feature to legal and stop it at the same privacy check. 5. Pull back the launch notice and return the built feature for three weeks of redesign.
+  - Numbers: §14 places the late check in week 11 and gives three weeks of redesign. The next feature reached legal in week one. The page gives no minimum group size.
+  - Nearest: `one-objection-reroutes-the-plan`. This shows when the same finding arrives determining whether a sketch changes or finished work and a public launch get pulled back.
+
+## design_docs_rfcs_and_adrs/design_docs_rfcs_and_adrs.md
+**Clips**
+
+- **the-rejected-plan-gets-built-again** (A)
+  - Heading: 14. Case Study
+  - Idea: A rejected sharding plan returns to implementation when the team leaves no decision record that a later engineer can find.
+  - Rests on: “The two weeks of implementation work were discarded.”
+  - Steps: 1. Move the merchant-ID plan from the meeting to implementation and set the regional plan aside. 2. Clear the meeting table without filing a decision record. 3. Bring the regional plan back to a new engineer and move it through scripting and staging. 4. Send the old Slack reference to the engineer and move the duplicate work to the discard pile. 5. Replay with an ADR filed at the meeting. Send the search straight to the rejected plan's rationale and move the engineer to a different option before implementation.
+  - Numbers: §14 gives 14 months before the regional plan returned, two weeks of discarded work, and under a minute to find the ADR on a later search.
+  - Nearest: `the-repo-remembers-between-sessions`. This shows a missing rejection rationale sending the same plan back into implementation, and a later search stopping that repeat.

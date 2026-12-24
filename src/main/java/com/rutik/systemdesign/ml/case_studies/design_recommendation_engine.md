@@ -5,7 +5,7 @@
 
 **Key insight:** the two stages solve different problems and fail differently. Retrieval is a recall problem bounded by the embedding space and the ANN index: an item it misses can never be shown. Ranking is a precision problem bounded by features and the objective: it can only reorder what retrieval found. Most production regressions trace to the boundary between them: an index built from one model version queried with embeddings from another, a stale index that cannot see new uploads, or a ranker that learned clicks when the business wanted watch time.
 
-Mental model: a funnel of 10M items to 500 candidates to 10 slots, with a latency budget of 25 ms, about 20 ms and about 5 ms at each step, and a feedback loop that retrains on what the funnel chose to show.
+Mental model: a funnel of 10M items to 500 candidates to 10 slots, with a latency budget of about 25 ms, 30 ms and 5 ms for the three steps, and a feedback loop that retrains on what the funnel chose to show.
 
 Why this system exists: at 200M users and 50M daily actives, recommendations decide which of 10M videos ever get watched. A ranker that is 1% better at predicting watch time moves more viewing hours than any editorial team can. A feedback loop that only learns from what it already showed also narrows the catalog every week (§9 Failure 2).
 
@@ -26,7 +26,7 @@ Design a real-time recommendation engine for a video streaming platform. For eve
 - 200M users, 10M items
 - 1B events/day ingested (12K events/sec average, 50K peak)
 - 100ms P99 end-to-end recommendation latency
-- Recall@100 > 95% from retrieval stage
+- Recall@100 > 95% from the retrieval stage, measured against exact search
 - NDCG@10 > 0.45 after ranking
 - Cold start: new user gets genre-based popular content within session
 
@@ -48,7 +48,7 @@ Design a real-time recommendation engine for a video streaming platform. For eve
 | Daily training events | 1B events/day | ~12K/s average, 50K/s peak ingest |
 | Two-tower negatives per positive | batch 4,096 in-batch | 4,095 (a batch of 32 gives only 31, §4.4) |
 
-The ranker line is the one that sizes the serving fleet: 25M tree evaluations a second is why the ranker runs on 20 CPU nodes (§10) and why a deep ranker needs a GPU budget before it can replace LightGBM.
+The ranker line is the one that sizes the serving fleet: 25M tree evaluations a second is why the ranker needs 64 CPU nodes (§10) and why a deep ranker needs a GPU budget before it can replace LightGBM.
 
 ### Data Volume Projections
 
@@ -307,9 +307,9 @@ class TwoTowerModel(nn.Module):
         logits = torch.matmul(u_emb, i_emb.T) / self.temperature  # (B, B)
         labels = torch.arange(u_emb.size(0), device=u_emb.device)
 
-        # Popularity bias correction: subtract log(item_freq) from logits
-        # item_freq shape: (B,) — frequency of each item in training corpus
-        # Omitted here for brevity; add as: logits - log_item_freq.unsqueeze(0)
+        # Sampling-bias correction: a popular item is a negative in many batches, so
+        # subtract the log of its sampling probability, in training only (§5, §11).
+        # Omitted here for brevity; add as: logits - log_item_prob.unsqueeze(0)
 
         loss = F.cross_entropy(logits, labels)
         return loss
@@ -361,7 +361,9 @@ class FaissRetrievalIndex:
         self.nprobe = nprobe
         # IVF with PQ compression: IVF4096,PQ32
         quantizer = faiss.IndexFlatIP(dim)  # L2-normalized vecs → inner product = cosine
-        self.index = faiss.IndexIVFPQ(quantizer, dim, n_cells, pq_bytes, 8)
+        # The default metric is L2; without this argument, search returns distances
+        self.index = faiss.IndexIVFPQ(
+            quantizer, dim, n_cells, pq_bytes, 8, faiss.METRIC_INNER_PRODUCT)
         self.item_ids: np.ndarray = np.array([], dtype=np.int64)
 
     def build(self, item_embeddings: np.ndarray, item_ids: np.ndarray) -> None:
@@ -560,7 +562,7 @@ With in-batch negatives, the batch size *is* the negative sample. A small batch 
 
 ```python
 # BROKEN: batch_size=32 with in-batch negatives — only 31 negatives per positive
-# For 10M items, 31 negatives is nearly uniform random sampling
+# For 10M items, 31 random negatives almost never include a near-miss
 # Model learns nothing useful about hard negatives
 
 def train_two_tower_broken(
@@ -594,7 +596,7 @@ def train_two_tower_correct(
 ) -> None:
     """
     Gradient accumulation smooths the gradient but does NOT add negatives: each
-    micro-batch still sees only 511 in-batch negatives. Extra negatives come from hard-negative mining.
+    step still sees only the 4,095 other items of its own batch. Extra negatives come from hard-negative mining.
     """
     optimizer = torch.optim.Adam(model.parameters(), lr=3e-4)
     accum_steps = 8
@@ -602,22 +604,22 @@ def train_two_tower_correct(
 
     for epoch in range(epochs):
         for step, batch in enumerate(dataloader):
-            # batch_size=512 → 511 in-batch negatives per positive
+            # batch_size=4096 → 4,095 in-batch negatives per positive
             # Plus hard_negative_ratio=4 explicitly mined hard negatives per positive
             user_emb = model.user_tower(
                 batch["user_ids"], batch["genre_history"], batch["user_dense"]
-            )  # (512, 256)
+            )  # (4096, 256)
             item_emb_pos = model.item_tower(
                 batch["item_ids"], batch["item_genres"], batch["item_dense"]
-            )  # (512, 256)
+            )  # (4096, 256)
 
-            # In-batch negatives: full (512, 512) similarity matrix
+            # In-batch negatives: full (4096, 4096) similarity matrix
             logits_inbatch = torch.matmul(user_emb, item_emb_pos.T) / model.temperature
             labels = torch.arange(user_emb.size(0), device=user_emb.device)
             loss_inbatch = F.cross_entropy(logits_inbatch, labels)
 
             # Hard negatives: items seen by user in same session but not clicked
-            # hard_neg_emb shape: (512, 4, 256)
+            # hard_neg_emb shape: (4096, 4, 256)
             if "hard_neg_item_ids" in batch:
                 hard_neg_emb = model.item_tower(
                     batch["hard_neg_item_ids"].view(-1, *batch["hard_neg_item_ids"].shape[2:]),
@@ -725,6 +727,10 @@ def mmr_rerank_correct(
     return selected
 ```
 
+The next clip shows the effect that MMR aims at, with a DPP, a close relative: each pick lowers the worth of the items that look like it.
+
+<!-- clip pick-marks-down-its-lookalikes -->
+
 ---
 
 ## 5. Design Decisions & Tradeoffs
@@ -732,17 +738,22 @@ def mmr_rerank_correct(
 
 **Two-stage retrieval + ranking**: Exhaustive similarity search over 10M items is infeasible at 100ms. ANN retrieval narrows to 500 candidates in 25ms, then a richer LightGBM model (200 features, interaction terms) re-ranks. This candidate-generation-then-ranking split is the standard industry pattern, published most explicitly in YouTube's deep-learning recommender (Covington, Adams & Sargin, RecSys 2016).
 
-**Sampled softmax for two-tower training**: Full softmax over 10M items is prohibitive. Sample 1000 negatives per positive. Use in-batch negatives (treat other items in minibatch as negatives) — cheap and effective. Correction for popularity bias: subtract log(item_frequency) from logits.
+**Sampled softmax for two-tower training**: Full softmax over 10M items is prohibitive. Use in-batch negatives: the other 4,095 items of a 4,096 batch are the negatives of each positive, which is cheap and effective. A popular item then serves as a negative far more often than a rare one and is pushed down too hard, so subtract the log of each item's sampling probability from its logit during training.
 
-**FAISS IVF with PQ compression**: IVF (Inverted File Index) partitions embedding space into 4096 Voronoi cells. At query time, search only nprobe=64 cells. PQ (Product Quantization) compresses 256-dim float32 (1KB/vector) to 32 bytes — a 32× reduction. 10M items: 10M × 32B = 320MB in RAM vs 10.24GB uncompressed. Recall@100 is an acceptance test here, not a property of the index: 32× quantization is aggressive, and the achieved recall depends on how clustered the embedding space is. Measure recall against an exact `IndexFlatIP` on a held-out query sample before shipping the PQ index and agree the bar with the product side — 0.90-0.95 is the usual band for a candidate generator feeding a re-ranker. If PQ32 at nprobe=64 misses that bar, the levers in order of cost are OPQ pre-rotation (free at query time), a higher nprobe, and a less aggressive PQ64 code (which doubles the index to 640MB).
+<!-- clip popular-item-is-pushed-away-in-every-batch -->
+
+
+**FAISS IVF with PQ compression**: IVF (Inverted File Index) partitions embedding space into 4096 Voronoi cells. At query time, search only nprobe=64 cells. PQ (Product Quantization) compresses 256-dim float32 (1KB/vector) to 32 bytes — a 32× reduction. 10M items: 10M × 32B = 320MB in RAM vs 10.24GB uncompressed. Recall@100 is an acceptance test here, not a property of the index: 32× quantization is aggressive, and the achieved recall depends on how clustered the embedding space is. Measure recall against an exact `IndexFlatIP` on a held-out query sample before shipping the PQ index. The usual band for a candidate generator that feeds a re-ranker is 0.90 to 0.95; this design ships an index at 0.95 or better (§1) and raises an alert when it falls below 0.93 in production (§8). If PQ32 at nprobe=64 misses that bar, the levers in order of cost are OPQ pre-rotation (free at query time), a higher nprobe, and a less aggressive PQ64 code (which doubles the index to 640MB).
+
+<!-- clip nearest-point-in-the-next-cell -->
 
 **LightGBM over deep ranking**: LightGBM trains in hours (vs days for deep models), handles missing features gracefully, is interpretable (feature importance), and stays competitive on tabular ranking features. The illustrative gap used throughout this design is NDCG@10 0.47 (LightGBM) vs 0.49 (DNN) — 4% relative — bought back by an order of magnitude faster iteration. Measure the gap on your own feature set: it widens as you add sequence and embedding features, which is exactly where trees stop being competitive.
 
 **Feature store split (online/offline)**: Redis holds real-time features with 24h TTL for sub-10ms lookup. Hive holds historical features for training. Avoids training-serving skew by computing features with the same logic in both pipelines.
 
-**Negative sampling strategy**: Random negatives are too easy (item never seen by user). Use popularity-weighted sampling: P(item as negative) proportional to sqrt(item_frequency). Also use "hard negatives" — items user saw but did not click in the same session.
+**Negative sampling strategy**: Uniform random negatives are too easy. In-batch negatives come up in proportion to their popularity, so they are harder, and the log correction above removes the bias that this brings. Add "hard negatives": items the user saw but did not click in the same session (§4.4).
 
-**Score additions need calibrated scores:** the freshness boost (+0.05) and the exploration slots are added to ranker outputs. A fixed boost only means the same thing from one retrain to the next if the ranker's scores are calibrated probabilities; recalibrate after each retrain as in [Model Calibration and Thresholding](./cross_cutting/model_calibration_and_thresholding.md).
+**Score additions need calibrated scores:** the freshness boost (+0.05) is added to ranker outputs, and MMR subtracts a cosine from them. LambdaRank scores are only an order: they have no fixed scale and are not probabilities. So after each retrain, fit a map from raw score to the probability of a watch above 50% on held-out impressions (isotonic or Platt), and apply the boost and MMR to that probability. The method is in [Model Calibration and Thresholding](./cross_cutting/model_calibration_and_thresholding.md).
 
 **Creator exposure is a fairness surface:** the new-content discovery rate (§8) is a supply-side fairness metric as much as a quality one. Track exposure share by creator cohort (new, small, large) with the methods in [Responsible AI, Fairness and Explainability](./cross_cutting/responsible_ai_fairness_and_explainability.md).
 
@@ -754,7 +765,7 @@ def mmr_rerank_correct(
 | Retrieval model | Two-tower neural | ALS matrix factorization | Two-tower handles cold start via features; ALS needs interaction history |
 | ANN library | FAISS IVF+PQ | ScaNN, Hnswlib | FAISS: GPU training support, battle-tested at Meta/Google scale |
 | Ranker | LightGBM | Deep ranking (DNN) | 10x faster iteration, comparable NDCG, handles missing features natively |
-| Negative sampling | Popularity-weighted | Uniform random | Easy negatives degrade model; popularity-weighted surfaces hard negatives |
+| Negative sampling | In-batch, plus mined hard negatives | Uniform random | Uniform negatives are too easy; in-batch items come up by popularity and need no extra sampling |
 | Feature freshness | 24h TTL on Redis | Real-time computation | Sub-10ms lookup vs 30-50ms compute; 24h acceptable for most features |
 | Diversity | MMR post-processing | Diversified training objective | MMR is runtime-controllable without retraining |
 
@@ -835,7 +846,8 @@ Cadence         Trigger                                     Action
 ──────────────────────────────────────────────────────────────────────────
 Daily           Scheduled                                   LightGBM ranker retrain
 Weekly          Scheduled                                   Two-Tower fine-tune; ALS retrain
-Weekly          Scheduled                                   FAISS full index rebuild
+Daily           Scheduled                                   FAISS full index rebuild (same two-tower version)
+Daily           Scheduled                                   User embeddings rewritten to Redis (same two-tower version)
 Triggered       item_popularity_7d PSI > 0.25              LightGBM emergency retrain
 Triggered       New content discovery rate < 8%            Increase freshness boost weight
 Triggered       Watch time per session drops > 5% (7d MA)  Investigate + candidate retrain
@@ -868,7 +880,10 @@ Statistical thresholds:
 ### Incident runbooks
 
 **Runbook 1 — Retrieval Recall@100 below 93%:**
-Diagnosis: run 10,000 sampled queries against the IVF-PQ index and an exact `IndexFlatIP` and compare. If recall fell everywhere, check that the user tower and the item index come from the same model version: user embeddings from v2 against an item index built with v1 collapse recall with no error.
+Diagnosis: run 10,000 sampled queries against the IVF-PQ index and an exact `IndexFlatIP` and compare. If recall fell everywhere, check that the user tower and the item index come from the same model version: user embeddings from v2 against an item index built with v1 collapse recall with no error. The clip shows this with questions in place of users and passages in place of items.
+
+<!-- clip new-query-encoder-old-passage-map -->
+
 Mitigation: roll back to the last matched pair of user-tower and index versions.
 Resolution: ship the user tower and the item index as one versioned release artifact.
 
@@ -891,7 +906,7 @@ Resolution: enforce the 2x-index-size RAM pre-check and one-node-at-a-time rollo
 
 ### Failure 1: FAISS Index Memory Overrun During Hot Reload
 
-**What failed:** A nightly index rebuild pushed an uncompressed FAISS index (before the switch to PQ) to serving nodes with only a little more RAM headroom than the index itself. During the hot-reload (loading the new index while still serving requests off the old one), both indexes lived in RAM simultaneously — the peak is always 2× the index size, which is the number the capacity plan has to be built on. The serving node OOM-killed, restarting the process. Because 3 of 10 serving nodes failed simultaneously during the same rebuild window, 30% of traffic had no retrieval backend. Fallback returned global popularity list, degrading NDCG from 0.47 to 0.21 for 22 minutes.
+**What failed:** A nightly index rebuild pushed an uncompressed FAISS index (before the switch to PQ) to serving nodes with only a little more RAM headroom than the index itself. During the hot-reload (loading the new index while still serving requests off the old one), both indexes lived in RAM simultaneously — the peak is always 2× the index size, which is the number the capacity plan has to be built on. The serving node OOM-killed, restarting the process. Because 3 of the 10 retrieval nodes of that time failed simultaneously during the same rebuild window, 30% of traffic had no retrieval backend. Fallback returned global popularity list, degrading NDCG from 0.47 to 0.21 for 22 minutes.
 
 **Detection:** OOM alerts fired from k8s node metrics within 3 minutes. On-call received PagerDuty alert. Grafana dashboard showed FAISS retrieval error rate spiking to 30%. Time-to-detect: 3 minutes.
 
@@ -913,16 +928,18 @@ Resolution: enforce the 2x-index-size RAM pre-check and one-node-at-a-time rollo
 
 **Recovery steps:**
 1. Added exploration budget: 15% of final recommendations forcibly sampled from content matching user's genre preferences but published within the last 7 days.
-2. Added popularity-correction to item embedding training: subtract log(item_interaction_count) from similarity logits so rare items are not penalized during in-batch negative training.
+2. Dropped the item-id embedding at random in part of the training rows, so the item tower learns to place a video from its metadata alone, and a video with few interactions still gets a useful vector.
 3. Added HNSW freshness shard: new items in a separate index with forced retrieval of top-50 from freshness shard at every request.
 
 **Prevention:** Monitor new content discovery rate weekly (target: >10%). Alert if rolling 14-day average drops below 8%.
+
+<!-- clip only-shown-items-get-to-learn -->
 
 ---
 
 ### Failure 3: Redis Feature Store TTL Race Condition
 
-**What failed:** User embeddings in Redis had a 24-hour TTL. During the daily model update (new two-tower model deployed, new user embeddings generated), the Redis write job and the TTL expiry raced: some user embeddings expired during the write batch, resulting in ~2M users having no embedding in Redis for 4-8 minutes. These users received cold-start recommendations (genre popularity) instead of personalized retrieval. Session watch time for affected users dropped 28% in that window.
+**What failed:** User embeddings in Redis had a 24-hour TTL. During the daily refresh of the user embeddings (same two-tower version, §8), the Redis write job and the TTL expiry raced: some user embeddings expired during the write batch, resulting in ~2M users having no embedding in Redis for 4-8 minutes. These users received cold-start recommendations (genre popularity) instead of personalized retrieval. Session watch time for affected users dropped 28% in that window.
 
 **Detection:** Monitoring on Redis cache miss rate spiked from baseline 5% to 45% for 6 minutes. Downstream recommendation quality metrics did not alert in time (too coarse). Time-to-detect: 6 minutes (via Redis metrics), 35 minutes (via recommendation quality).
 
@@ -939,7 +956,7 @@ Resolution: enforce the 2x-index-size RAM pre-check and one-node-at-a-time rollo
 
 **What failed:** the two-tower model trained with a batch of 32, so every positive was contrasted with 31 random items (§4.4). The loss fell quickly and offline Recall@100 looked fine on easy held-out pairs.
 
-**Impact:** 31 uniform negatives out of 10M items almost never include a near-miss, so the embedding space cannot separate "similar but wrong" from "right". Moving to 511 in-batch negatives per step plus 4 mined hard negatives multiplies the negatives per positive by about 16x, which is the change that makes recall on the head of the catalog hold up online.
+**Impact:** 31 random negatives out of 10M items almost never include a near-miss, so the embedding space cannot separate "similar but wrong" from "right". Moving to 4,095 in-batch negatives per step plus 4 mined hard negatives multiplies the negatives per positive by about 130x, which is the change that makes recall on the head of the catalog hold up online.
 
 **Prevention:** treat negatives per positive as a reviewed hyperparameter, log it with every training run, and evaluate recall on hard pairs (same genre, same creator), not on random ones.
 
@@ -962,7 +979,9 @@ Data volume projections are in §2; this section sizes training and serving.
 ```
 Two-Tower Training (weekly):
   Dataset: 3B positive (user, item) pairs + in-batch negatives
-  Batch size: 4096, in-batch negatives = 4095 per positive
+  Batch size: 4096, in-batch negatives = 4095 per positive. Gather the item
+            embeddings across the 8 GPUs before the loss; without the gather, each
+            GPU sees only its own 512 rows, so 511 negatives
   Hardware: one p4d.24xlarge (8× A100 40GB, PyTorch DDP); p4d is rented whole,
             so bill the whole node even if the job uses 4 GPUs
   Duration: 18 hours per weekly retrain
@@ -991,19 +1010,22 @@ Total monthly training cost: $1,580 + $484 + $41 = ~$2,105
 FAISS Retrieval (sized for 50K recommendation req/sec peak — note this is a
   serving-side assumption, not the 50K events/sec peak ingest rate in the
   constraints; the two happen to coincide but are different quantities):
-  10 serving nodes (c5.2xlarge, 8 vCPU, 16GB RAM)
-  Each node: 5K QPS, 320MB FAISS index, nprobe=64 → 8ms latency
-  Cost: 10 × $0.34/hr = $3.40/hr = ~$2,450/month
+  Work per query: 64/4096 of 10M = ~156K codes of 32 bytes, ~1.6ms of one core
+    (planning figure, measure your own)
+  One c5.2xlarge (8 vCPU, 16GB RAM): 8 / 1.6ms = 5K QPS at full load
+  50K / 5K = 10 nodes at full load, 20 nodes with 2x headroom
+  Cost: 20 × $0.34/hr × 730 = ~$4,960/month
 
 LightGBM Ranker:
-  20 nodes (c5.2xlarge), each handling 2,500 QPS
-  200-feature inference: <5ms CPU
-  Cost: 20 × $0.34/hr = ~$4,900/month
+  500 candidates, 200 features: ~5ms of one core per request
+  One c5.2xlarge: 8 / 5ms = 1,600 QPS at full load
+  50K / 1,600 = 32 nodes at full load, 64 nodes with 2x headroom
+  Cost: 64 × $0.34/hr × 730 = ~$15,890/month
 
 Redis Feature Store (user embeddings):
   200GB active user data, 10-node Redis Cluster (r5.xlarge 32GB RAM each)
   50K GET/sec distributed across 10 nodes
-  Cost: 10 × $0.252/hr = ~$1,814/month
+  Cost: 10 × $0.252/hr × 730 = ~$1,840/month
 
 Kafka (event ingestion):
   8 partitions, 3 replicas, 12K events/sec sustained
@@ -1012,7 +1034,7 @@ Kafka (event ingestion):
         + 3 × 470 GB EBS at $0.10/GB-month = ~$140/month storage
         = ~$600/month  (both rates from the AWS Price List API, us-east-1)
 
-Total monthly serving cost: $2,450 + $4,900 + $1,814 + $600 = ~$9,764
+Total monthly serving cost: $4,960 + $15,890 + $1,840 + $600 = ~$23,290
 ```
 
 Instance rates used above (AWS on-demand, us-east-1, Linux, 730 hr/month):
@@ -1029,8 +1051,8 @@ p4d.24xlarge $21.96/hr, MSK kafka.m5.large $0.21/hr.
 New users have no watch history, so collaborative filtering is useless. Strategy: (1) Onboarding flow asking genre preferences (3-5 clicks), which seeds a genre-based embedding via the item tower. (2) During first session, use popularity-within-genre as proxy ranker. (3) After 5 interactions, enough signal exists for two-tower retrieval. New items get item-tower embedding from metadata alone; ALS score is set to the item's global average until enough interactions accumulate (warm-up threshold: 50 interactions).
 
 **Q: How do you prevent popularity bias where the model keeps recommending already-popular items?**
-**Short:** Subtract log item frequency from training logits, reserve 10-15% of slots for less-popular matching content, and give items under 7 days old a small re-ranking boost.
-Three mitigations: (1) Popularity bias correction in two-tower training — subtract log(item_frequency) from logits so rare items are not penalized. (2) Exploration budget: 10-15% of recommendations are sampled from less-popular content matching user's genre preferences. (3) Freshness boost in re-ranking: items under 7 days old receive a +0.05 score boost, encouraging new content discovery.
+**Short:** Learn from metadata so rare items get good vectors, reserve 10-15% of slots for less-popular matching content, and give items under 7 days old a small re-ranking boost.
+Three mitigations: (1) Metadata features in the item tower, with the item-id embedding dropped at random in training, so a rare item gets a useful vector. The log-frequency correction of in-batch training is not a cure here: it stops popular items from being pushed down too hard, so it raises them. (2) Exploration budget: 10-15% of recommendations are sampled from less-popular content matching user's genre preferences. (3) Freshness boost in re-ranking: items under 7 days old receive a +0.05 score boost, encouraging new content discovery.
 
 **Q: How do you evaluate recommendation quality offline vs online?**
 **Short:** Offline, track NDCG@10, retrieval Recall@100 and catalog coverage; online, A/B test on watch time per session with retention as a guardrail, since offline NDCG only partly predicts it.

@@ -1,0 +1,146 @@
+# Taxi matching: the sum of the waits is smallest. Why does one rider wait so long?
+writer ml-04
+page ml/case_studies/design_marketplace_matching.md
+stage 36 43.2 10
+example 2 4 6 7 8 10 the minutes of this drawing, made up to show the two rules
+F cells 9.6,32 gold hidden "_" side=166 tall=178
+R1 user 15.5,5.7 blue beside h=30
+R2 user 27.1,21.3 purple beside h=30
+t1 text 15.5,3.1 "rider 1"
+t2 text 29.3,21.3 left "rider 2"
+A1 car 23.5,5.7 orange hidden beside h=26
+B1 car 3.22,18.86 orange hidden beside h=26
+A2 car 23.5,5.7 orange hidden beside h=26
+B2 car 3.22,18.86 orange hidden beside h=26
+h1 text 9.6,24.3 "way 1, in minutes"
+a1 bar 10.9,26.2 blue w=80 0 "rider 1" ""
+b1 bar 10.9,27.9 purple w=80 0 "rider 2" ""
+s1 text 9.6,30 ""
+q1 text 9.6,39.7 ""
+h2 text 27.4,24.3 "way 2, in minutes"
+a2 bar 28.7,26.2 blue w=80 0 "rider 1" ""
+b2 bar 28.7,27.9 purple w=80 0 "rider 2" ""
+s2 text 27.4,30 ""
+q2 text 27.4,39.7 ""
+x1 cells 5.5,37.7 blue hidden "_" side=12 tall=12
+y1 cells 11.5,35.3 purple hidden "_" side=60 tall=60
+x2 cells 24,36.2 blue hidden "_" side=42 tall=42
+y2 cells 30.5,36.5 purple hidden "_" side=36 tall=36
+l1 text 1.1,42.3 left "orange: a car, from dot to dot: 2 minutes"
+v0 text 18.5,2.5 ""
+v1 text 18.5,5.5 ""
+v2 text 18.5,12.7 ""
+z0 bar 19.5,7.5 grey hidden w=150 0 "rule: sum" ""
+z1 bar 19.5,9.5 grey hidden w=150 0 "rule: squares" ""
+z2 bar 19.5,14.7 grey hidden w=150 0 "rule: sum" ""
+z3 bar 19.5,16.7 grey hidden w=150 0 "rule: squares" ""
+
+> 2 riders ask for a car, and 2 cars are free. Who gets which car?
+quote 400 requests, 440 drivers
+show A1+B1
+expect 2 A1+B1 orange
+
+> Way 1: rider 1 gets the near car after 2 minutes. Rider 2 waits 10.
+quote the solver happily gives a few riders very long pickups to save many short ones
+then move A1 19.5,5.7 trail
+fill a1 2/10
+move B1 7.199,19.27 trail
+fill b1 2/10
+set a1 "2"
+set b1 "2"
+then move B1 11.18,19.67 trail
+fill b1 4/10
+set b1 "4"
+then move B1 15.16,20.08 trail
+fill b1 6/10
+set b1 "6"
+then move B1 19.14,20.49 trail
+fill b1 8/10
+set b1 "8"
+then move B1 23.12,20.89 trail
+fill b1 10/10
+set b1 "10"
+
+> Start again. Way 2: the cars swap, and the riders wait 7 and 6 minutes.
+quote what you minimise changes who waits
+hide A1+B1
+then show A2+B2
+then move B2 5.949,15.94 trail
+fill a2 2/10
+move A2 24.4,9.598 trail
+fill b2 2/10
+set a2 "2"
+set b2 "2"
+then move B2 8.678,13.01 trail
+fill a2 4/10
+move A2 25.3,13.5 trail
+fill b2 4/10
+set a2 "4"
+set b2 "4"
+then move B2 11.41,10.09 trail
+fill a2 6/10
+move A2 26.2,17.39 trail
+fill b2 6/10
+set a2 "6"
+set b2 "6"
+then move B2 12.77,8.624 trail
+fill a2 7/10
+set a2 "7"
+
+> One rule: the smallest sum wins. That is way 1, and rider 2 waits 10 minutes.
+quote power=1 minimises total pickup time
+math 2 + 10 = 12
+math 7 + 6 = 13
+set s1 "sum: 2 + 10 = 12"
+then set s2 "sum: 7 + 6 = 13"
+hide A2+B2
+then show F
+show A1+B1
+set l1 "orange: a car, dot to dot: 2 minutes, gold: the pick"
+
+> Another rule: make a square of each wait. The long wait gets by far the biggest.
+quote power=2 minimises the sum of SQUARED pickup times, which punishes long waits
+math 2 ^ 2 = 4
+math 10 ^ 2 = 100
+math 7 ^ 2 = 49
+math 6 ^ 2 = 36
+hide F
+then show x1
+then show y1
+then set q1 "squares: 4 + 100 = 104"
+then show x2
+then show y2
+then set q2 "squares: 49 + 36 = 85"
+expect 4 x1+y1+x2+y2
+
+> 104 against 85: now way 2 wins. The sum is 1 minute more, but nobody waits 10.
+quote minimising the total can give a few riders very long pickups
+math 4 + 100 = 104
+math 49 + 36 = 85
+math 13 - 12 = 1
+move F 27.4,32
+hide A1+B1
+then show F
+show A2+B2
+
+> 400 riders after an event: the longest wait falls a lot, the average stays.
+quote min total: mean= 7.7 min p90= 16.9 max= 23.2
+quote min squares: mean= 7.8 min p90= 13.9 max= 16.1
+quote riders[:250] = rng.normal([2.0, 2.0], 0.5, size=(250, 2)) # event lets out
+hide A2+B2+R1+R2
+set t1 ""
+set t2 ""
+set l1 "gold: the pick"
+then set v0 "a computer run with 400 riders, 440 cars"
+set v1 "longest wait"
+show z0+z1
+then fill z0 23.2/24
+fill z1 16.1/24
+then set z0 "23.2 min"
+set z1 "16.1 min"
+then set v2 "average wait"
+show z2+z3
+then fill z2 7.7/24
+fill z3 7.8/24
+then set z2 "7.7 min"
+set z3 "7.8 min"

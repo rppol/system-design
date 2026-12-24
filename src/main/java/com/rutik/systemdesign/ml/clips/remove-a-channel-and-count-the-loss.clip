@@ -1,0 +1,281 @@
+# How much is one ad channel worth? Take it away and count the lost sales
+writer ml-04
+page ml/case_studies/design_multi_touch_attribution.md
+stage 36 42.1 10
+example 0 1 2 3 4 5 7 8 12 people of this small made-up graph, traced in Python
+example 23 31 43 46 57 86 186 percent, worked out from this graph
+S value 18.5,4.5 grey "Start"
+D value 9.7,11.1 blue "Display"
+P value 27.3,11.1 purple "Search"
+R value 18.5,17.7 teal "Retargeting"
+N cells 9.7,25.5 grey below "_" side=164 tall=44 "leaves without buying"
+C cells 27.3,25.5 green below "_" side=164 tall=44 "buys"
+ba bar 17.3,33.2 grey w=100 0 "all channels" ""
+bp bar 17.3,35.1 purple w=100 0 "no Search" ""
+bd bar 17.3,37 blue w=100 0 "no Display" ""
+br bar 17.3,38.9 teal w=100 0 "no Retargeting" ""
+h text 18.5,31.3 "how many of the 12 still buy"
+l1 text 1.1,41.4 left "one gold dot: a person"
+q0 dot 9.7,1.9 gold
+q1 dot 11.3,1.9 gold
+q2 dot 12.9,1.9 gold
+q3 dot 14.5,1.9 gold
+q4 dot 16.1,1.9 gold
+q5 dot 17.7,1.9 gold
+q6 dot 19.3,1.9 gold
+q7 dot 20.9,1.9 gold
+q8 dot 22.5,1.9 gold
+q9 dot 24.1,1.9 gold
+q10 dot 25.7,1.9 gold
+q11 dot 27.3,1.9 gold
+link S D
+link S P
+link D P
+link D R
+link D N
+link P R
+link P C
+link R N
+link R C
+
+> 12 people start. 8 see a Display ad first, the other 4 use Search first.
+quote computes a transition probability matrix over channel states
+move q0 1.5,9.5
+move q1 3.1,9.5
+move q2 4.7,9.5
+move q3 1.5,11.1
+move q4 3.1,11.1
+move q5 4.7,11.1
+move q6 1.5,12.7
+move q7 3.1,12.7
+move q8 32.3,9.5
+move q9 33.9,9.5
+move q10 35.5,9.5
+move q11 32.3,11.1
+
+> From there they walk on, from ad to ad, with the shares of past customers.
+quote The Markov model treats channels as states on the walk from Start to Conversion or Null
+then move q0 33.9,11.1
+move q1 35.5,11.1
+move q2 32.3,12.7
+move q3 33.9,12.7
+move q4 16.9,20.5
+move q5 18.5,20.5
+move q6 2.9,24.6
+move q7 4.6,24.6
+then move q0 20.5,24.6
+move q1 22.2,24.6
+move q2 20.1,20.5
+move q3 16.9,22.1
+move q8 23.9,24.6
+move q9 25.6,24.6
+move q10 18.5,22.1
+move q11 20.1,22.1
+
+> At the end 7 of the 12 buy, and 5 leave without buying.
+quote the walk from Start to Conversion or Null
+math 12 - 7 = 5
+then move q2 27.3,24.6
+move q3 6.3,24.6
+move q4 29,24.6
+move q5 8,24.6
+move q10 30.7,24.6
+move q11 9.7,24.6
+then fill ba 7/12
+then set ba "7"
+
+> Start again without Search. The 8 people who would go there now leave.
+quote when its node is deleted and its inflow is redirected to Null
+hide q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11
+then move q0 9.7,1.9
+move q1 11.3,1.9
+move q2 12.9,1.9
+move q3 14.5,1.9
+move q4 16.1,1.9
+move q5 17.7,1.9
+move q6 19.3,1.9
+move q7 20.9,1.9
+move q8 22.5,1.9
+move q9 24.1,1.9
+move q10 25.7,1.9
+move q11 27.3,1.9
+then show q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11
+then dim P
+unlink P R
+unlink P C
+then move q0 1.5,9.5
+move q1 3.1,9.5
+move q2 4.7,9.5
+move q3 1.5,11.1
+move q4 3.1,11.1
+move q5 4.7,11.1
+move q6 1.5,12.7
+move q7 3.1,12.7
+move q8 32.3,9.5
+move q9 33.9,9.5
+move q10 35.5,9.5
+move q11 32.3,11.1
+then move q0 33.9,11.1
+move q1 35.5,11.1
+move q2 32.3,12.7
+move q3 33.9,12.7
+move q4 16.9,20.5
+move q5 18.5,20.5
+move q6 2.9,24.6
+move q7 4.6,24.6
+then move q0 6.3,24.6
+move q1 8,24.6
+move q2 9.7,24.6
+move q3 11.4,24.6
+move q8 13.1,24.6
+move q9 14.8,24.6
+move q10 16.5,24.6
+move q11 2.9,26.4
+then move q4 20.5,24.6
+move q5 4.6,26.4
+set l1 "gold dot: a person, dim: taken away"
+
+> Without Search only 1 person buys, not 7. So 86% of the sales are lost.
+quote removal_effect(c) = 1 - P(conversion without c) / P(conversion with c)
+math (1 - 1 / 7) * 100 = 86
+then fill bp 1/12
+then set bp "1, loss 86%"
+
+> Now without Display: 3 people still buy. The loss is 57%.
+quote removal_effect(c) = 1 - P(conversion without c) / P(conversion with c)
+math (1 - 3 / 7) * 100 = 57
+show P
+link P R
+link P C
+hide q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11
+then move q0 9.7,1.9
+move q1 11.3,1.9
+move q2 12.9,1.9
+move q3 14.5,1.9
+move q4 16.1,1.9
+move q5 17.7,1.9
+move q6 19.3,1.9
+move q7 20.9,1.9
+move q8 22.5,1.9
+move q9 24.1,1.9
+move q10 25.7,1.9
+move q11 27.3,1.9
+then show q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11
+then dim D
+unlink D P
+unlink D R
+unlink D N
+then move q0 1.5,9.5
+move q1 3.1,9.5
+move q2 4.7,9.5
+move q3 1.5,11.1
+move q4 3.1,11.1
+move q5 4.7,11.1
+move q6 1.5,12.7
+move q7 3.1,12.7
+move q8 32.3,9.5
+move q9 33.9,9.5
+move q10 35.5,9.5
+move q11 32.3,11.1
+then move q0 2.9,24.6
+move q1 4.6,24.6
+move q2 6.3,24.6
+move q3 8,24.6
+move q4 9.7,24.6
+move q5 11.4,24.6
+move q6 13.1,24.6
+move q7 14.8,24.6
+then move q8 20.5,24.6
+move q9 22.2,24.6
+move q10 16.9,20.5
+move q11 18.5,20.5
+then move q10 23.9,24.6
+move q11 16.5,24.6
+then fill bd 3/12
+then set bd "3, loss 57%"
+
+> Now without Retargeting: 4 people still buy. The loss is 43%.
+quote removal_effect(c) = 1 - P(conversion without c) / P(conversion with c)
+math (1 - 4 / 7) * 100 = 43
+show D
+link D P
+link D R
+link D N
+hide q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11
+then move q0 9.7,1.9
+move q1 11.3,1.9
+move q2 12.9,1.9
+move q3 14.5,1.9
+move q4 16.1,1.9
+move q5 17.7,1.9
+move q6 19.3,1.9
+move q7 20.9,1.9
+move q8 22.5,1.9
+move q9 24.1,1.9
+move q10 25.7,1.9
+move q11 27.3,1.9
+then show q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11
+then dim R
+unlink R N
+unlink R C
+then move q0 1.5,9.5
+move q1 3.1,9.5
+move q2 4.7,9.5
+move q3 1.5,11.1
+move q4 3.1,11.1
+move q5 4.7,11.1
+move q6 1.5,12.7
+move q7 3.1,12.7
+move q8 32.3,9.5
+move q9 33.9,9.5
+move q10 35.5,9.5
+move q11 32.3,11.1
+then move q0 33.9,11.1
+move q1 35.5,11.1
+move q2 32.3,12.7
+move q3 33.9,12.7
+move q4 16.9,20.5
+move q5 18.5,20.5
+move q6 2.9,24.6
+move q7 4.6,24.6
+then move q0 20.5,24.6
+move q1 22.2,24.6
+move q2 20.1,20.5
+move q3 16.9,22.1
+move q8 23.9,24.6
+move q9 25.6,24.6
+move q10 18.5,22.1
+move q11 20.1,22.1
+then move q2 6.3,24.6
+move q3 8,24.6
+move q4 9.7,24.6
+move q5 11.4,24.6
+move q10 13.1,24.6
+move q11 14.8,24.6
+then fill br 4/12
+then set br "4, loss 43%"
+
+> The losses add up to 186%. Scaled to 100%, they are the credit of each channel.
+quote Normalize so attributions sum to total conversions
+math 86 + 57 + 43 = 186
+math 86 / 186 * 100 = 46
+math 57 / 186 * 100 = 31
+math 43 / 186 * 100 = 23
+math 46 + 31 + 23 = 100
+hide q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11
+show R
+link R N
+link R C
+set l1 "7 people bought with all channels"
+set h "credit for the 7 sales"
+fill ba 1
+set ba "100%"
+then name bp "Search"
+fill bp 0.46
+set bp "46%, loss 86%"
+then name bd "Display"
+fill bd 0.31
+set bd "31%, loss 57%"
+then name br "Retargeting"
+fill br 0.23
+set br "23%, loss 43%"

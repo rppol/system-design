@@ -311,6 +311,8 @@ if __name__ == "__main__":
 
 On a ring of small cliques with random long-range edges, 19 of the top 20 nodes in user 0's circle are within 15 ring steps, so the walk finds the local community even though random edges connect every node to distant ones. The parameters matter: a reset probability of 0.3 gives an average walk of about 2.3 steps, which keeps the circle local. A lower reset reaches further and drifts toward globally popular nodes. The `max_out` cap does for walks what the fan-out cap does for FoF.
 
+<!-- clip walks-that-keep-coming-home -->
+
 PPR has a cost advantage for asymmetric graphs: a follow graph has users who follow thousands of accounts, and a few thousand walks of a few steps each is far cheaper than a full two-hop expansion. Its weakness is the same as FoF's: a user with no edges has no walks.
 
 ### 4.3 GraphSAGE embeddings for retrieval and cold start
@@ -504,6 +506,7 @@ if __name__ == "__main__":
         t0 = snapshot(g)                                 # graph at the start of the window
         neg = negatives(t0, 20_000, rng)
         pos = grow(g, 20_000, rng)                        # edges formed during the window
+        neg = [(u, v) for u, v in neg if v not in g[u]]   # connected later: not a negative
         return t0, pos, neg, snapshot(g)                  # last item: graph at window end
 
     t0_a, pos_a, neg_a, t1_a = window(g)
@@ -530,11 +533,13 @@ if __name__ == "__main__":
 
 | Model | Features at | AUC |
 |---|---|---|
-| Trained on live-graph features | End of window (offline test) | 0.783 |
-| Same model | Start of window (what serving sees) | 0.673 |
-| Trained on snapshot features | Start of window | 0.678 |
+| Trained on live-graph features | End of window (offline test) | 0.785 |
+| Same model | Start of window (what serving sees) | 0.674 |
+| Trained on snapshot features | Start of window | 0.679 |
 
-The leaky model reports 0.783 offline and delivers 0.673 at serving. The 0.11 gap is the danger, more than the small loss in real quality: a team comparing models offline would pick features and architectures by a number that does not exist in production. The fix is a frozen snapshot at t0 for features and edges formed in (t0, t1] for labels, the same as-of rule described in [Feature Store and Point-in-Time Correctness](cross_cutting/feature_store_and_point_in_time_correctness.md). Negatives need the same care: a pair that was not connected at t0 but connected before training ran is a positive, not a negative.
+The leaky model reports 0.785 offline and delivers 0.674 at serving. The 0.11 gap is the danger, more than the small loss in real quality: a team comparing models offline would pick features and architectures by a number that does not exist in production. The fix is a frozen snapshot at t0 for features and edges formed in (t0, t1] for labels, the same as-of rule described in [Feature Store and Point-in-Time Correctness](cross_cutting/feature_store_and_point_in_time_correctness.md). Negatives need the same care: a pair that was not connected at t0 but connected inside the window is a positive, not a negative, so the code drops such pairs from the negatives. An edge that formed after t1 but before training ran belongs to the next window: leave the pair out.
+
+<!-- clip join-looks-only-backward -->
 
 ### 4.5 Ranking for reciprocity: P(send) x P(accept)
 
@@ -596,7 +601,11 @@ if __name__ == "__main__":
 | P(send) x P(accept) | 45,255 | 32,463 | 0.72 | 1,982 |
 | Product with inbound cap 20 | 21,706 | 19,401 | 0.89 | 15 |
 
-The product score sends fewer invites and gets 24% more accepted connections, and the most-targeted profile receives a third as many invites. The cap of 20 protects popular targets completely but costs 40% of accepted connections in this simulation, because the slots it frees go to weaker candidates. The right cap comes from the target side: the number of invites a person typically answers per day, not a global constant. Both heads feed a product, so both must be calibrated per surface; a P(accept) head that over-predicts by 2x on new users doubles their weight in every viewer's ranking (see [Model Calibration and Thresholding](cross_cutting/model_calibration_and_thresholding.md)).
+The product score sends fewer invites and gets 24% more accepted connections, and the most-targeted profile receives a third as many invites.
+
+<!-- clip famous-profile-collects-every-invite -->
+
+The cap of 20 protects popular targets completely but costs 40% of accepted connections in this simulation, because the slots it frees go to weaker candidates. The right cap comes from the target side: the number of invites a person typically answers per day, not a global constant. Both heads feed a product, so both must be calibrated per surface; a P(accept) head that over-predicts by 2x on new users doubles their weight in every viewer's ranking (see [Model Calibration and Thresholding](cross_cutting/model_calibration_and_thresholding.md)).
 
 Useful ranker features, all read as of the snapshot: Adamic-Adar and common-neighbor counts, PPR score, embedding cosine, shared school or employer with overlapping dates, the target's recent acceptance rate and pending inbound invites, the viewer's invite history, time since either side joined, and how many generators proposed the pair.
 
@@ -670,6 +679,8 @@ Differential privacy has a narrower role here than in analytics. It protects agg
 
 A standard A/B test randomizes users independently. PYMK breaks the independence assumption: a treated viewer who sends more invites raises the inbox and the connection count of control users. Some of the treatment effect leaks into control, which biases the estimate toward zero, and the "accepted connections" metric is shared by both arms. LinkedIn's ego-cluster paper (Saint-Jacques et al., 2019) proposes randomizing ego networks, a focal member plus their direct connections, as clusters, and notes that Bernoulli randomization with a two-sample t-test ignores network effects and can be badly biased.
 
+<!-- clip treated-invites-lift-the-control-arm -->
+
 Practical choices:
 - **Viewer-side metrics only for fast iteration:** invites sent and accepted per treated viewer, measured within the treated arm. Accept that the absolute effect is biased.
 - **Cluster randomization for launch decisions:** assign graph clusters (from community detection on the snapshot) or ego-clusters to arms, at the cost of statistical power.
@@ -703,7 +714,7 @@ Exclusions are re-applied online from the live edge store, so a connection made 
 Use all of them and record which source found each candidate; the source flags are ranker features and a diagnostic when one source breaks.
 
 **Decision 2: Batch precompute vs online computation.**
-Online FoF for every page view costs 40k path visits per request at 20k requests/s, about 8e8 path visits per second, plus graph replicas in every serving region. Batch precompute moves that to a daily job and leaves a cheap online rerank. The cost of batch is staleness, which the real-time sources (§4.8) cover for the cases that matter.
+Online FoF for every page view costs 40k path visits per request, about 8e8 per second at 20k requests/s. At 1e8 visits per core-second that is only about 8 cores, so the traversal itself is not the problem. The problem is around it: each request must read 200 neighbor lists spread over all shards inside a 150 ms budget, and every serving region needs a full copy of the graph in memory. Batch precompute moves that to a daily job and leaves a cheap online rerank. The cost of batch is staleness, which the real-time sources (§4.8) cover for the cases that matter.
 
 **Decision 3: One sharded graph vs single-machine replicas.**
 Twitter's 2013 design held the whole graph on each server and replicated it for fault tolerance, which removed partitioning and cross-machine walks. At 800 GB of adjacency that is no longer possible on commodity hardware, so the graph is sharded by user id. Two-hop traversals then cross shards, and the batch job is written as a shuffle (join edges with edges) rather than pointer chasing.
@@ -776,7 +787,7 @@ The product P(send) x P(accept) assumes the two events are independent given the
 ### Observability
 - Candidate count per user by source, with an alert when a source's share drops by more than 30% day over day.
 - Snapshot age at serving time. Alert at 36 hours.
-- Share of suggestions whose only signal is a contact or location (should be near zero after the gate).
+- Share of suggestions whose only signal is a contact or location above the fan-in limit of the gate (should be zero, §4.6). Track the share with a lone low-fan-in contact separately: it is normal for new users, whose first source is contact import.
 - Distribution of inbound invites per target, especially the max and the p99.9.
 - Exclusion failures: count of suggestions where the pair is already connected or blocked in the live store. Any nonzero value pages.
 
@@ -874,7 +885,7 @@ A suggestion succeeds only when both people act. Viewers click famous and attrac
 
 **Q: How do you build training labels without leakage?**
 **Short:** Freeze a graph snapshot at t0, read every feature from it, and label pairs by whether an edge formed between t0 and t1; live-graph features include the predicted edge.
-If features come from the live graph, a positive pair's degrees and common-neighbor counts include edges formed during the label window, sometimes the predicted edge itself. Offline AUC rises (0.78 versus 0.67 in §4.4) and the model learns a distribution serving never sees. Use a frozen snapshot at t0 for features, edges formed in (t0, t1] as positives, and treat any pair that connected before training ran as a positive, not a negative.
+If features come from the live graph, a positive pair's degrees and common-neighbor counts include edges formed during the label window, sometimes the predicted edge itself. Offline AUC rises (0.785 against 0.674 at serving in §4.4) and the model learns a distribution serving never sees. Use a frozen snapshot at t0 for features, edges formed in (t0, t1] as positives, and never use a pair that connected before training ran as a negative.
 
 **Q: How do you recommend people to a user who just signed up with zero connections?**
 **Short:** Use consented contact matching, shared attributes, and an inductive GNN embedding from profile features trained with neighbor dropout, then switch to graph sources after the first edges.

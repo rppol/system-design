@@ -44,7 +44,7 @@ Why this system exists: Marketing teams allocate budgets across channels (paid s
 - Lookback window: 30-day default (configurable to 7 / 14 / 30 / 90 days per channel).
 - Path data retention: 13 months (sufficient for seasonal comparison).
 - Latency on ad-hoc queries: < 5 seconds for single-campaign attribution report.
-- Accuracy: < 10% error on holdout incrementality tests for any channel.
+- Accuracy: calibrated credit within 15% of the holdout measurement for any channel (§8).
 
 **Out of scope:**
 - Media mix modeling (MMM) — separate system operating at aggregate spend/revenue level, not user-path level.
@@ -187,10 +187,10 @@ def build_conversion_paths(
             & (user_events["timestamp"] <= cutoff)
         ]
 
-        # Deduplicate: same channel within 1-hour window → keep first
-        path_events = path_events.copy()
-        path_events["hour_bucket"] = path_events["timestamp"].dt.floor("1h")
-        path_events = path_events.drop_duplicates(subset=["channel", "hour_bucket"])
+        # Deduplicate: drop a touch that follows the last touch of the same channel
+        # by less than 1 hour, so a run of repeats counts once
+        gap = path_events.groupby("channel")["timestamp"].diff()
+        path_events = path_events[~(gap < timedelta(hours=1))]
 
         touches = [
             TouchPoint(
@@ -256,6 +256,8 @@ flowchart LR
 ```
 
 The Markov model treats channels as states on the walk from Start to Conversion or Null; a channel's removal effect is the drop in reachable Conversion probability when its node is deleted and its inflow is redirected to Null. Thick arrows end in a conversion, and dotted arrows end in Null.
+
+<!-- clip remove-a-channel-and-count-the-loss -->
 
 ```python
 import numpy as np
@@ -479,7 +481,8 @@ def run_geo_holdout_validation(
     Measure true incremental conversions when `channel_to_test` is turned off
     in holdout_geos. Compare conversion rate change vs control_geos.
 
-    Expected output: incrementality = lift_holdout - lift_control.
+    Expected output: incrementality = change_control - change_holdout, positive
+    when the channel works, because the holdout has lost it.
     Compare this to Markov attribution prediction.
     """
     # Load conversion rates per geo per period
@@ -489,12 +492,12 @@ def run_geo_holdout_validation(
     post_control = _get_conversion_rate(control_geos, days=test_period_days)
 
     # Difference-in-differences estimate (per-geo arrays → scalar effect)
-    did = float(
-        np.mean(post_holdout - pre_holdout) - np.mean(post_control - pre_control)
-    )
+    change_holdout = post_holdout - pre_holdout
+    change_control = post_control - pre_control
+    did = float(np.mean(change_control) - np.mean(change_holdout))
 
-    # Statistical significance
-    _, p_value = ttest_ind(post_holdout, post_control)
+    # Test the same quantity: the per-geo changes, not the post-period levels
+    _, p_value = ttest_ind(change_control, change_holdout)
 
     return {
         "channel": channel_to_test,
@@ -513,6 +516,8 @@ def _get_conversion_rate(geos: list[str], days: int) -> np.ndarray:
 ### 4.5 The Shapley Characteristic Function — the bug that turns Shapley into linear attribution
 
 Shapley attribution is only as good as `v(S)`, the value a coalition of channels produces. The `_build_conversion_value_fn` in §4.3 defines `v(S)` as "total value of converting paths that touch at least one channel in `S`". That function is a sum of one "OR game" per converting path, and the Shapley value of an OR game splits its value equally among the channels on the path. So the Monte Carlo sampler in §4.3 converges, very expensively, to **linear attribution**. Non-converting paths never enter it, so it cannot tell a channel that raises conversion probability from one that merely appears on converting paths.
+
+<!-- clip coverage-shapley-is-an-equal-split -->
 
 The runnable simulation below has a known ground truth. Display, search and email have real causal lifts; retargeting has **zero** effect but is aimed at high-intent users, the selection pattern of real retargeting.
 
@@ -592,6 +597,8 @@ What the four rows show:
 
 Only randomization separates "retargeting causes conversions" from "retargeting is shown to people who convert". Withhold the channel from a random half of the users it would have reached, compare conversion rates, and rescale the model's credit to the measured effect.
 
+<!-- clip ad-follows-the-buyers-anyway -->
+
 ```python
 # Randomized holdout for retargeting, continuing the simulation in §4.5.
 eligible = exposed[:, 3]                                # users retargeting would reach
@@ -632,6 +639,8 @@ The bid integration in §11 looks up a user's current path (channels seen, recen
 - **Training rows must use the path as it was at the decision time.** If the daily batch path (which includes touches *after* the bid) is joined to historical bid requests, the model learns from the future: a bid placed on day 3 sees the day-7 retargeting click. Build training data by replaying events up to each bid's timestamp, the point-in-time join described in [Feature Store and Point-in-Time Correctness](cross_cutting/feature_store_and_point_in_time_correctness.md).
 - **The online path state must be updated on the same event stream the batch uses**, with the same 1-hour same-channel dedup rule as §4.1. A streaming path that dedups differently from the training path is training/serving skew with a direct budget consequence.
 
+<!-- clip join-looks-only-backward -->
+
 ---
 
 ## 5. Design Decisions & Tradeoffs
@@ -646,11 +655,11 @@ own geo tests before quoting a number to stakeholders.
 |-------|------------------------|-----------------|-------------|------------------------------|
 | Last-touch | Poor (overattributes bottom-funnel) | High | Negligible | None |
 | Linear | Poor (equal credit is rarely correct) | High | Negligible | None |
-| Markov chain | Good (typically within ~10% of holdout) | Medium | Low (minutes) | Partial (transition probabilities) |
-| Shapley (Monte Carlo) | Good (usually slightly closer than Markov) | Low | Medium (hours for >30M paths) | Full (any coalition interaction) |
+| Markov chain | Better (still too high for targeted channels until calibrated) | Medium | Low (minutes) | Partial (transition probabilities) |
+| Shapley (Monte Carlo) | Better (same limit as Markov) | Low | Medium (hours for >30M paths) | Full (any coalition interaction) |
 | LSTM conversion prediction | Best on paper | Very low | High | Full |
 
-Use Markov chain as the primary production model (fast, stable, reasonably accurate). Use Shapley for quarterly strategic allocation decisions where computation budget is available. See [model_selection_and_algorithm_choice](../model_selection_and_algorithm_choice/model_selection_and_algorithm_choice.md).
+Use Markov chain as the primary production model (fast, stable), with calibration (§4.6). Use Shapley for quarterly strategic allocation decisions where computation budget is available. See [model_selection_and_algorithm_choice](../model_selection_and_algorithm_choice/model_selection_and_algorithm_choice.md).
 
 **Decision 2: Lookback window**
 
@@ -666,7 +675,7 @@ Standard attribution models assume independence: seeing an ad in one channel doe
 
 **Decision 4: Cross-device stitching**
 
-Without identity resolution, a customer who sees an ad on mobile and converts on desktop creates two separate paths, both attributed zero (the mobile path has no conversion). This systematically underattributes mobile channels. Use deterministic stitching where possible (logged-in user ID), probabilistic graph for anonymous sessions. Accept that ~20% of paths remain unstitched — report separately rather than forcing all paths into the model.
+Without identity resolution, a customer who sees an ad on mobile and converts on desktop creates two separate paths. The mobile path ends without a conversion and gets nothing, and the desktop path takes all the credit. This systematically underattributes mobile channels. Use deterministic stitching where possible (logged-in user ID), probabilistic graph for anonymous sessions. Accept that ~20% of paths remain unstitched — report separately rather than forcing all paths into the model.
 
 **Decision 5: View-through vs click-through attribution**
 
@@ -729,7 +738,7 @@ With the conversion-probability characteristic function (§4.5) and 10-15 channe
 ## 8. Operational Playbook
 
 ### Eval Pipeline
-- **Holdout validation (quarterly):** Run geo-holdout experiments turning off one channel per quarter. Compare true incrementality to Markov attribution prediction. Model passes if relative error < 15%.
+- **Holdout validation (quarterly):** Run geo-holdout experiments turning off one channel per quarter. Compare true incrementality to the calibrated Markov credit. Model passes if relative error < 15%.
 - **Baseline comparison check:** Before each production model update, compare Markov output to last-touch for the same period. If they agree within 5%, something is wrong (Markov should diverge from last-touch for multi-touch journeys). Flag and investigate.
 - **Path sanity check:** Fraction of single-touch conversion paths should be stable (±5% week-over-week). A spike in single-touch paths suggests identity resolution failures or UTM parameter loss.
 
@@ -847,7 +856,7 @@ If `v(S)` is "value of converting paths that touch any channel in S", it is a su
 **Q: What is a removal effect in Markov attribution, and why does it approximate causal impact?**
 **Short:** It is the share of conversion probability lost when a channel's node is deleted from the transition graph; it approximates impact but still cannot see counterfactuals.
 
-The removal effect measures: if we removed all paths that include channel C, what fraction of conversions would be lost? It approximates causal impact because paths that contain channel C often contain the channel at a position that actually drove the conversion decision. The approximation is imperfect because it ignores counterfactuals — users who saw channel C and would have converted via a different path anyway. Geo holdout tests show Markov is typically within 8–15% of true incrementality, significantly better than last-touch but not perfectly causal.
+The removal effect measures: if channel C's node is deleted and everyone who would step onto it goes to Null, what fraction of the conversion probability is lost? Paths that never touch C stay as they are, so this is a change to the graph, not a deletion of users. It approximates causal impact because a channel that many converting walks must pass through costs a lot when it goes. The approximation is imperfect because it ignores counterfactuals — users who saw channel C and would have converted via a different path anyway. So Markov is usually closer to a holdout than last-touch, but it stays too high for channels aimed at likely buyers: 18% against a measured 9% for retargeting in §9 Pitfall 1.
 
 **Q: How do you handle the cold-start problem when a new channel is added?**
 **Short:** Give the new channel a prior from channels at the same funnel position and shrink toward observed transitions as data accumulates, about 100 pseudo-observations here.
@@ -862,7 +871,7 @@ SUTVA (Stable Unit Treatment Value Assumption) requires that one user's exposure
 **Q: How do you validate an attribution model if you can't run an A/B test on attribution itself?**
 **Short:** Run randomized holdouts that switch a channel off for some users or regions, compare the measured incremental conversions with the model's credit, and recalibrate on a gap.
 
-Use geo-holdout incrementality tests: randomly assign geographies to control (all channels running) vs holdout (one channel turned off). The true incremental contribution of the removed channel = conversion rate difference between control and holdout, adjusted for pre-period differences. Compare this to the Markov model's attribution for the same channel. If they diverge by > 20%, recalibrate the model. Additionally, track the "sanity test" — if your Markov model attributes 35% credit to organic search but organic search is a pure function of branded awareness, the attribution is plausible if you recently invested heavily in brand advertising.
+Use geo-holdout incrementality tests: randomly assign geographies to control (all channels running) vs holdout (one channel turned off). The true incremental contribution of the removed channel = conversion rate difference between control and holdout, adjusted for pre-period differences. Compare this to the Markov model's attribution for the same channel. If they diverge by more than 15%, the pass limit of §8, recalibrate the model. Additionally, track the "sanity test" — if your Markov model attributes 35% credit to organic search but organic search is a pure function of branded awareness, the attribution is plausible if you recently invested heavily in brand advertising.
 
 **Q: How do you handle cross-device attribution when users are not logged in?**
 **Short:** Stitch deterministically on login where possible, probabilistically above a tuned match score otherwise, and report the 15-25% unstitched paths separately.
@@ -882,12 +891,12 @@ Shapley values by definition account for interaction effects: the marginal contr
 **Q: How do you communicate attribution model uncertainty to marketing stakeholders?**
 **Short:** Give ranges, not points, show the latest holdout next to the model's number, and use the lower bound as the safe figure for reallocating budget.
 
-Report confidence intervals on attribution fractions: "Retargeting accounts for 18% ± 4% of attributed conversions." Use plain-language framing: "We're confident retargeting contributed between 14% and 22% of conversions." For budget reallocation decisions, use the lower bound of the confidence interval as the "safe" estimate. Present the holdout validation comparison: "Our model said retargeting contributes 18%; our geo holdout measured 15%. We consider the model well-calibrated within ±3pp." Avoid claiming the model is "more accurate" than last-touch without a specific holdout validation to back it up.
+Report confidence intervals on attribution fractions: "Retargeting accounts for 18% ± 4% of attributed conversions." Use plain-language framing: "We're confident retargeting contributed between 14% and 22% of conversions." For budget reallocation decisions, use the lower bound of the confidence interval as the "safe" estimate. Present the holdout validation comparison: "Our calibrated model says retargeting contributes 18%; our geo holdout measured 16%. That is inside our 15% limit." Avoid claiming the model is "more accurate" than last-touch without a specific holdout validation to back it up.
 
 **Q: How do you integrate attribution data into automated bid optimization?**
 **Short:** Keep each user's path state online, score the incremental conversion probability of one more touch at bid time, and bid that probability times order value over target ROAS.
 
-The bid optimization system (Google Ads, Meta Ads Manager) needs to know: for each user, what is the predicted conversion value of a click in this channel, given their current path? Export real-time path state to a feature store (current path channels, recency of each touch, days since first touch). For each new ad impression/bid request, look up the user's path state and compute the Markov model's incremental conversion probability given adding this channel to their existing path. Set the max bid = incremental conversion probability × expected order value × target ROAS. This requires sub-100ms response time; use a simplified Markov model with pre-computed transition probabilities in Redis.
+The bid optimization system (Google Ads, Meta Ads Manager) needs to know: for each user, what is the predicted conversion value of a click in this channel, given their current path? Export real-time path state to a feature store (current path channels, recency of each touch, days since first touch). For each new ad impression/bid request, look up the user's path state and compute the Markov model's incremental conversion probability given adding this channel to their existing path. Set the max bid = incremental conversion probability × expected order value / target ROAS. This requires sub-100ms response time; use a simplified Markov model with pre-computed transition probabilities in Redis.
 
 **Q: Even with non-converters in the model, retargeting still gets substantial credit while a holdout shows zero lift. Which is right, and what do you do?**
 **Short:** The holdout is right: retargeting is aimed at high-intent users, and path data cannot separate that targeting from causal effect; rescale its credit with a calibration factor.

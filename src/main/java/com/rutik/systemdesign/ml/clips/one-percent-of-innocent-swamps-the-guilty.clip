@@ -1,0 +1,184 @@
+# A model is wrong about 1% of the innocent posts. Why is that far too many?
+writer ml-04
+page ml/case_studies/design_harmful_content_detection.md
+stage 36 43.2 10
+example 1 9 10 20 100 1990 2000 20000 posts of this drawing, with the rates of the page
+G cells 18.5,8.7 blue "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=8 "2,000 posts"
+B cells 18.5,26.1 purple "_" side=230 tall=66
+M robot 18.5,19.8 purple h=30 beside "" ""
+t text 18.5,30.7 ""
+m2 text 18.5,32.5 ""
+h text 18.5,34.7 ""
+b1 bar 19.5,36.6 green hidden w=170 0 "" ""
+b2 bar 19.5,38.5 green hidden w=170 0 "" ""
+l1 text 1.1,40.7 left "one box: 10 posts, one dot: 1 post"
+l2 text 1.1,42.5 left ""
+r0 dot 18.5,19.8 red hidden
+r1 dot 18.5,19.8 red hidden
+r2 dot 18.5,19.8 red hidden
+r3 dot 18.5,19.8 red hidden
+r4 dot 18.5,19.8 red hidden
+r5 dot 18.5,19.8 red hidden
+r6 dot 18.5,19.8 red hidden
+r7 dot 18.5,19.8 red hidden
+r8 dot 18.5,19.8 red hidden
+i0 dot 18.5,19.8 blue hidden
+i1 dot 18.5,19.8 blue hidden
+i2 dot 18.5,19.8 blue hidden
+i3 dot 18.5,19.8 blue hidden
+i4 dot 18.5,19.8 blue hidden
+i5 dot 18.5,19.8 blue hidden
+i6 dot 18.5,19.8 blue hidden
+i7 dot 18.5,19.8 blue hidden
+i8 dot 18.5,19.8 blue hidden
+i9 dot 18.5,19.8 blue hidden
+i10 dot 18.5,19.8 blue hidden
+i11 dot 18.5,19.8 blue hidden
+i12 dot 18.5,19.8 blue hidden
+i13 dot 18.5,19.8 blue hidden
+i14 dot 18.5,19.8 blue hidden
+i15 dot 18.5,19.8 blue hidden
+i16 dot 18.5,19.8 blue hidden
+i17 dot 18.5,19.8 blue hidden
+i18 dot 18.5,19.8 blue hidden
+i19 dot 18.5,19.8 blue hidden
+
+> 2,000 posts. 10 of them break a rule: the red box. That is 0.5%.
+quote assume ~0.5% overall
+math 10 / 2000 * 100 = 0.5
+paint G[199] red
+set l2 "red: breaks a rule, blue: innocent"
+expect 1 G red
+expect 199 G blue
+
+> A model reads all posts. It flags 9 of the 10 bad ones. That sounds good.
+quote Suppose a classifier with 90% recall
+send G M
+then
+show r0+r1+r2+r3+r4+r5+r6+r7+r8 from G[199]
+then move r0 10.5,24.1
+move r1 12.5,24.1
+move r2 14.5,24.1
+move r3 16.5,24.1
+move r4 18.5,24.1
+move r5 20.5,24.1
+move r6 22.5,24.1
+move r7 24.5,24.1
+move r8 26.5,24.1
+then set t "flagged: 9 of the 10 bad posts"
+expect 9 r0+r1+r2+r3+r4+r5+r6+r7+r8 red
+
+> It also flags 1 innocent post in 100. That sounds good too.
+quote 1% false-positive rate
+show i0 from G[3]
+show i1 from G[10]
+show i2 from G[27]
+show i3 from G[34]
+show i4 from G[41]
+show i5 from G[58]
+show i6 from G[65]
+show i7 from G[72]
+show i8 from G[89]
+show i9 from G[96]
+show i10 from G[103]
+show i11 from G[110]
+show i12 from G[127]
+show i13 from G[134]
+show i14 from G[141]
+show i15 from G[158]
+show i16 from G[165]
+show i17 from G[172]
+show i18 from G[189]
+show i19 from G[196]
+then
+then move i0 9.5,26.1
+move i1 11.5,26.1
+move i2 13.5,26.1
+move i3 15.5,26.1
+move i4 17.5,26.1
+move i5 19.5,26.1
+move i6 21.5,26.1
+move i7 23.5,26.1
+move i8 25.5,26.1
+move i9 27.5,26.1
+move i10 9.5,28.1
+move i11 11.5,28.1
+move i12 13.5,28.1
+move i13 15.5,28.1
+move i14 17.5,28.1
+move i15 19.5,28.1
+move i16 21.5,28.1
+move i17 23.5,28.1
+move i18 25.5,28.1
+move i19 27.5,28.1
+then set m2 "and 20 of the 1,990 innocent ones"
+expect 20 i0+i1+i2+i3+i4+i5+i6+i7+i8+i9+i10+i11+i12+i13+i14+i15+i16+i17+i18+i19 blue
+expect 9 r0+r1+r2+r3+r4+r5+r6+r7+r8 red
+
+> But 1,990 posts are innocent, so 1% is 20 posts. Only 9 of 29 flags are right.
+quote dwarfing the 22.5M true positives it catches
+math 1990 * 0.01 = 20
+math 9 + 20 = 29
+math 9 / 29 * 100 = 31
+set h "flags that are right"
+name b1 "old model"
+show b1
+then fill b1 9/29
+then set b1 "31%"
+
+> Now a far stricter model: it flags only 1 innocent post in 20,000.
+quote hitting 99% precision requires an FPR near 0.005%
+math 1 / 20000 * 100 = 0.005
+then move i0 18.5,19.8
+move i1 18.5,19.8
+move i2 18.5,19.8
+move i3 18.5,19.8
+move i4 18.5,19.8
+move i5 18.5,19.8
+move i6 18.5,19.8
+move i7 18.5,19.8
+move i8 18.5,19.8
+move i9 18.5,19.8
+then move i0 G[3]
+move i1 G[10]
+move i2 G[27]
+move i3 G[34]
+move i4 G[41]
+move i5 G[58]
+move i6 G[65]
+move i7 G[72]
+move i8 G[89]
+move i9 G[96]
+then hide i0+i1+i2+i3+i4+i5+i6+i7+i8+i9
+then move i10 18.5,19.8
+move i11 18.5,19.8
+move i12 18.5,19.8
+move i13 18.5,19.8
+move i14 18.5,19.8
+move i15 18.5,19.8
+move i16 18.5,19.8
+move i17 18.5,19.8
+move i18 18.5,19.8
+move i19 18.5,19.8
+then move i10 G[103]
+move i11 G[110]
+move i12 G[127]
+move i13 G[134]
+move i14 G[141]
+move i15 G[158]
+move i16 G[165]
+move i17 G[172]
+move i18 G[189]
+move i19 G[196]
+then hide i10+i11+i12+i13+i14+i15+i16+i17+i18+i19
+set m2 "and almost none of the innocent ones"
+expect 9 r0+r1+r2+r3+r4+r5+r6+r7+r8 red
+
+> It still finds 9 bad posts, and almost no innocent one is hit: 99% right.
+quote hitting 99% precision requires an FPR near 0.005%
+math 1990 * 0.00005 = 0.1
+math 9 / (9 + 0.1) * 100 = 99
+name b2 "strict model"
+show b2
+then fill b2 0.99
+then set b2 "99%"

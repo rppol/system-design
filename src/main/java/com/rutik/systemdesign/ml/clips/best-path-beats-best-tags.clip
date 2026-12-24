@@ -1,0 +1,131 @@
+# Finding names in a text: why is the best tag for each word a bad row of tags?
+writer ml-04
+page ml/case_studies/design_ner_pipeline.md
+stage 36 29.6 10
+example -9 -8 0 1 2 3 4 5 6 7 8 9 11 13 14 19 20 the made-up scores of this small case, with all sums traced in Python
+h0 text 11.1,2.1 "Bank"
+h1 text 18.5,2.1 "of"
+h2 text 25.9,2.1 "Paris"
+h3 text 33.3,2.1 "opened"
+rB text 1.1,11.3 left "B: begins"
+rI text 1.1,5.7 left "I: inside"
+rO text 1.1,16.9 left "O: outside"
+c0B cells 11.1,11.3 grey hidden "4" side=34 tall=28
+c0I cells 11.1,5.7 grey hidden "1" side=34 tall=28
+c0O cells 11.1,16.9 grey hidden "5" side=34 tall=28
+c1B cells 18.5,11.3 grey hidden "0" side=34 tall=28
+c1I cells 18.5,5.7 grey hidden "4" side=34 tall=28
+c1O cells 18.5,16.9 grey hidden "2" side=34 tall=28
+c2B cells 25.9,11.3 grey hidden "3" side=34 tall=28
+c2I cells 25.9,5.7 grey hidden "5" side=34 tall=28
+c2O cells 25.9,16.9 grey hidden "1" side=34 tall=28
+c3B cells 33.3,11.3 grey hidden "0" side=34 tall=28
+c3I cells 33.3,5.7 grey hidden "1" side=34 tall=28
+c3O cells 33.3,16.9 grey hidden "6" side=34 tall=28
+m0 text 1.1,20.9 left ""
+m1 text 1.1,23 left ""
+m2 text 1.1,25.1 left ""
+m3 text 1.1,27.2 left ""
+set m0 "number in a box: how well the tag fits the word"
+
+> A model marks the names in a text. Each word gets a score for each of 3 tags.
+quote BIO tags every token as B-TYPE (beginning of entity), I-TYPE (inside entity), or O (outside)
+show c0B+c0I+c0O
+then show c1B+c1I+c1O
+then show c2B+c2I+c2O
+then show c3B+c3I+c3O
+
+> Take the best tag for each word alone: O, I, I, O. The scores add up to 20.
+quote A plain BERT softmax head treats each token independently
+math 5 + 4 + 5 + 6 = 20
+set m1 "gold: picked"
+paint c0O[0] gold
+then paint c1I[0] gold
+then paint c2I[0] gold
+then paint c3O[0] gold
+then link c0O c1I gold
+link c1I c2I gold
+link c2I c3O gold
+expect 4 c0O+c1I+c2I+c3O gold
+
+> But "I" means inside a name, and no name has begun before it. A broken row.
+quote it can produce I-ORG after O, which is invalid
+unlink c0O c1I
+then link c0O c1I red
+paint c1I[0] red
+set m2 "red: inside comes after outside"
+
+> A CRF layer also scores each step from tag to tag. O to I costs 9 points.
+quote The CRF layer adds a score for each pair of neighbouring tags and picks the best whole row of tags.
+unlink c1I c2I
+unlink c2I c3O
+paint c0O[0] grey
+paint c1I[0] grey
+paint c2I[0] grey
+paint c3O[0] grey
+set m1 ""
+set m2 "red: O to I, minus 9"
+expect 0 c0O+c1I gold
+
+> Which way to "I" at "of" is best? From O: 5 + 4 - 9 = 0. From B: 4 + 4 = 8.
+quote picks the best whole row of tags
+math 5 + 4 - 9 = 0
+math 4 + 4 = 8
+math 1 - 9 = -8
+paint c0B[0]+c0I[0]+c0O[0] teal
+set m0 "grey: how well the tag fits the word"
+set m1 "teal: the best total up to this box"
+set m2 "red: O to I, minus 9, green: the best way, kept"
+set c0I[0] "-8"
+set m3 "I at the start is like O to I: 1 - 9 = -8"
+then link c0B c1I green
+set c1I[0] "8"
+paint c1I[0] teal
+then unlink c0O c1I
+set m2 "green: the best way to a box, it is kept"
+
+> Do this for each tag, word by word. Each tag keeps only its best way.
+quote Viterbi finds globally-optimal sequence
+set m3 ""
+then link c0O c1B green
+link c0O c1O green
+then set c1B[0] "5"
+set c1O[0] "7"
+paint c1B[0] teal
+paint c1O[0] teal
+then link c1I c2B green
+link c1I c2I green
+link c1I c2O green
+then set c2B[0] "11"
+set c2I[0] "13"
+set c2O[0] "9"
+paint c2B[0] teal
+paint c2I[0] teal
+paint c2O[0] teal
+then link c2I c3B green
+link c2I c3I green
+link c2I c3O green
+then set c3B[0] "13"
+set c3I[0] "14"
+set c3O[0] "19"
+paint c3B[0] teal
+paint c3I[0] teal
+paint c3O[0] teal
+set m0 ""
+
+> The best end has 19. Walk its ways back: O, I, I, B. Now the name begins.
+quote Viterbi finds globally-optimal sequence
+math 20 - 9 = 11
+set m0 "gold: the best row, B I I O = Bank of Paris"
+paint c3O[0] gold
+then unlink c2I c3O
+link c2I c3O gold
+then paint c2I[0] gold
+then unlink c1I c2I
+link c1I c2I gold
+then paint c1I[0] gold
+then unlink c0B c1I
+link c0B c1I gold
+then paint c0B[0] gold
+then set m3 "before: O I I O, 20 - 9 = 11, a broken row"
+expect 4 c3O+c2I+c1I+c0B gold

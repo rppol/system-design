@@ -42,7 +42,7 @@ Design a production image classification system for an e-commerce platform that 
 |---|---|---|
 | Read-path load after the cache | 100K QPS x (1 - 0.40 hit rate) | 60K/s to the GPU fleet |
 | Load per GPU node | 60K / 20 nodes | 3K/s, ~37% of the assumed 8K/s per-node ceiling (§10) |
-| Batch cadence per node at peak | 3K/s / 64 per full batch | ~47 full batches/s, one every ~21 ms |
+| Batch size per node at peak | 3K/s x 5 ms queue delay | ~15 requests, up to ~200 batches/s; batches grow while the GPU is busy |
 | Raw upload storage | 1M x ~500 KB | ~500 GB/day |
 | New labelled training images | 1% of 1M uploads carry a confirmed label | ~10k/day, ~3.7M/year |
 | Latency stack (P50) | network 5 + preprocess 5 + cache 1 + batch wait 5 + GPU 15 + serialise 2 | 33 ms of the 50 ms P99 budget |
@@ -54,18 +54,18 @@ The cache line is the cheapest capacity in the system: every point of hit rate r
 ```
 Year 0 (current):
   Daily upload: 1M images × ~500KB average = 500GB/day to S3
-  Preprocessed (224×224 JPG, 40KB avg): 1M × 40KB = 40GB/day
+  Preprocessed (short side 256, aspect ratio kept, ~65KB avg): 1M × 65KB = 65GB/day
   Annotation labels (PostgreSQL): 1M × 200 bytes = 200MB/day
   Training dataset: 10M LABELED images. Note the trap — uploads are 1M/day
     (365M/year) but only the ~1% that carry a confirmed human/seller category
     label enter training, so the training set grows ~3.7M/year, not 365M/year
   S3 storage (raw, 2yr retention): 500GB × 730 = 365TB
-  S3 storage (preprocessed, 1yr): 40GB × 365 = 14.6TB
+  S3 storage (preprocessed, 1yr): 65GB × 365 = 23.7TB
   ONNX model artifact: ~47MB at FP32 (12.2M params × 4 bytes); INT8 TensorRT
     engine is ~4x smaller. Either way, negligible
 
 Year 1 (30% upload growth):
-  1.3M images/day, 650GB/day raw, 52GB/day preprocessed
+  1.3M images/day, 650GB/day raw, 85GB/day preprocessed
   Labeled intake: 1.3M/day × 365 × 1% = 4.7M → training dataset ~14.8M images
   Weekly retraining time: ~8 hours on 8× A100 (5.5 hours today, scaled by the
     1.48x larger dataset)
@@ -94,15 +94,15 @@ flowchart TD
     subgraph Data["Data Pipeline"]
         UP@{ icon: "logos:aws-s3", form: "square", label: "S3<br/>Upload", pos: "b", h: 44 }
         UP --> VAL["Validate\ncorrupt, small, NSFW"]
-        VAL --> PRE["Ray preprocess\nresize 224 + normalize"]
-        PRE --> DS[("DVC dataset\n10M + 1M/day")]
+        VAL --> PRE["Ray preprocess\nshort side to 256"]
+        PRE --> DS[("DVC dataset\n10M + 10k/day")]
     end
     subgraph Train["Training - 8x A100 DDP"]
         P1["Phase 1\nfreeze backbone, 5 ep"] --> P2["Phase 2\nunfreeze all, 20 ep"]
         P2 --> MLF[("MLflow\nbest val model")]
     end
     subgraph Export["Export and Optimize"]
-        ONX["ONNX opset 17"] --> TRT["TensorRT FP16/INT8\n8000 img/s per GPU"]
+        ONX["ONNX opset 18"] --> TRT["TensorRT FP16/INT8\n8000 img/s per GPU"]
     end
     subgraph Serve["Serving - 100K QPS, P99 under 50ms"]
         LB@{ icon: "logos:nginx", form: "square", label: "NGINX", pos: "b", h: 44 }
@@ -115,7 +115,7 @@ flowchart TD
         TS --> RESP
     end
     subgraph Mon["Monitoring and Drift"]
-        DRIFT["KS test channel mean/std\n+ confidence-drift alert"]
+        DRIFT["PSI of channel mean/std\n+ confidence-drift alert"]
     end
     DS --> P1
     MLF --> ONX
@@ -156,6 +156,8 @@ GPU inference (15ms) plus the three 5ms stages dominate; the components sum to 3
 ---
 
 ## 4. Component Deep Dives
+
+Ray stores each image with its short side at 256 and its aspect ratio kept. Training, validation and serving all cut their 224 crop from that same size, so the model never meets a squashed picture in only one of them.
 
 Training labels are joined as of the snapshot date: sellers correct categories for weeks after upload, so a training set rebuilt today must not use corrections made after its snapshot. The rule is the one in [Feature Store and Point-in-Time Correctness](./cross_cutting/feature_store_and_point_in_time_correctness.md).
 
@@ -266,8 +268,11 @@ def train_epoch(
     device: torch.device,
     use_mixup: bool = True,
     grad_accum_steps: int = 4,
+    frozen: nn.Module | None = None,
 ) -> dict[str, float]:
     model.train()
+    if frozen is not None:
+        frozen.eval()  # requires_grad=False does not stop BatchNorm from updating its statistics
     total_loss = 0.0
     correct = 0
     total = 0
@@ -324,7 +329,8 @@ def two_phase_finetune(
     print("Phase 1: training classifier head (5 epochs)")
     for epoch in range(5):
         metrics = train_epoch(
-            model, train_loader, optimizer_p1, criterion, device, use_mixup=False
+            model, train_loader, optimizer_p1, criterion, device,
+            use_mixup=False, frozen=model.features,
         )
         print(f"  Epoch {epoch+1}: loss={metrics['loss']:.4f}, "
               f"acc={metrics['accuracy']:.4f}")
@@ -384,13 +390,27 @@ import numpy as np
 import time
 
 
+class LogitsAndEmbedding(nn.Module):
+    """Serving graph with two outputs: the logits, and the 1536-d embedding
+    that new categories compare with their prototypes (§5)."""
+
+    def __init__(self, model: nn.Module) -> None:
+        super().__init__()
+        self.model = model
+
+    def forward(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        embedding = torch.flatten(self.model.avgpool(self.model.features(image)), 1)
+        return self.model.classifier(embedding), embedding
+
+
 def export_to_onnx(
     model: nn.Module,
     output_path: str = "efficientnet_b3.onnx",
-    opset_version: int = 17,
+    opset_version: int = 18,
     batch_size: int = 64,
 ) -> None:
     """Export PyTorch model to ONNX with dynamic batching support."""
+    model = LogitsAndEmbedding(model)
     model.eval()  # load-bearing: the exporter traces whatever mode it is given
     device = next(model.parameters()).device
     dummy_input = torch.randn(1, 3, 224, 224, device=device)
@@ -404,7 +424,7 @@ def export_to_onnx(
         output_path,
         opset_version=opset_version,
         input_names=["image"],
-        output_names=["logits"],
+        output_names=["logits", "embedding"],
         dynamic_shapes=({0: torch.export.Dim.DYNAMIC},),  # dynamic batch dim
     )
 
@@ -417,7 +437,7 @@ def export_to_onnx(
     session = ort.InferenceSession(output_path, providers=["CPUExecutionProvider"])
     check = torch.randn(batch_size, 3, 224, 224)
     with torch.no_grad():
-        expected = model(check.to(device)).cpu().numpy()
+        expected = model(check.to(device))[0].cpu().numpy()
     got = session.run(["logits"], {"image": check.numpy()})[0]
     max_err = float(np.abs(got - expected).max())
     if max_err > 1e-3:
@@ -461,7 +481,8 @@ name: "efficientnet_b3_trt"
 platform: "tensorrt_plan"
 max_batch_size: 64
 input  [ { name: "image"  data_type: TYPE_FP32 dims: [ 3, 224, 224 ] } ]
-output [ { name: "logits" data_type: TYPE_FP32 dims: [ 1000 ] } ]
+output [ { name: "logits"    data_type: TYPE_FP32 dims: [ 1000 ] },
+         { name: "embedding" data_type: TYPE_FP32 dims: [ 1536 ] } ]   # for prototype categories (§5)
 instance_group [ { count: 2 kind: KIND_GPU } ]
 dynamic_batching { }                 # merges BLS calls from the 4 Python instances, no added delay
 ```
@@ -531,7 +552,7 @@ class TritonPythonModel:
         """One BLS call to the TensorRT model for the whole batch."""
         req = pb_utils.InferenceRequest(
             model_name=self.trt_model,
-            requested_output_names=["logits"],
+            requested_output_names=["logits"],  # add "embedding" once a prototype category is live (§5)
             inputs=[pb_utils.Tensor("image", batch)],
         )
         resp = req.exec()
@@ -606,9 +627,17 @@ Three things in this model carry the latency SLA. (1) **One GPU call per `execut
 
 ```python
 import numpy as np
-from scipy import stats
 import redis
 import json
+
+
+def psi(baseline: np.ndarray, current: np.ndarray, bins: int = 10) -> float:
+    """Population Stability Index over the deciles of the baseline."""
+    edges = np.quantile(baseline, np.linspace(0, 1, bins + 1)[1:-1])
+    share = [np.bincount(np.searchsorted(edges, x), minlength=bins) / len(x)
+             for x in (baseline, current)]
+    b, c = np.clip(share, 1e-4, None)
+    return float(np.sum((c - b) * np.log(c / b)))
 
 
 class ImageDriftDetector:
@@ -643,24 +672,27 @@ class ImageDriftDetector:
         self.redis.rpush(key, json.dumps(stats_dict))
         self.redis.expire(key, 7200)  # 2-hour window
 
-    def check_drift(self, hour: int, alpha: float = 0.05) -> dict[str, bool]:
-        """KS test comparing current window to baseline."""
+    def check_drift(self, hour: int, max_psi: float = 0.15) -> dict[str, bool]:
+        """PSI of the current window against the baseline.
+
+        PSI measures the size of a shift. A KS p-value does not: at 10,000
+        images an hour, p < 0.05 flags shifts too small to matter.
+        """
         baseline_raw = self.redis.lrange(self.BASELINE_KEY, 0, -1)
         current_raw = self.redis.lrange(
             self.CURRENT_WINDOW_KEY.format(hour=hour), 0, -1
         )
-        if len(baseline_raw) < 100 or len(current_raw) < 100:
+        if len(baseline_raw) < 1000 or len(current_raw) < 1000:  # with 100 values PSI passes 0.15 by chance
             return {"insufficient_data": True}
 
         baseline = [json.loads(x) for x in baseline_raw]
         current = [json.loads(x) for x in current_raw]
 
         alerts = {}
-        for metric in ["r_mean", "g_mean", "b_mean", "confidence"]:
-            baseline_vals = [d[metric] for d in baseline]
-            current_vals = [d[metric] for d in current]
-            ks_stat, p_value = stats.ks_2samp(baseline_vals, current_vals)
-            alerts[f"{metric}_drift"] = p_value < alpha
+        for metric in ["r_mean", "g_mean", "b_mean", "r_std", "g_std", "b_std", "confidence"]:
+            baseline_vals = np.array([d[metric] for d in baseline])
+            current_vals = np.array([d[metric] for d in current])
+            alerts[f"{metric}_drift"] = psi(baseline_vals, current_vals) > max_psi
 
         # Confidence spike detection: low_conf_rate > 2x baseline
         baseline_low_conf = sum(1 for d in baseline if d["confidence"] < 0.5) / len(baseline)
@@ -672,11 +704,13 @@ class ImageDriftDetector:
 
 ### 4.4 Dynamic-Batching Delay — Broken Then Fixed
 
+<!-- clip batch-leaves-when-full-or-late -->
+
 ```python
 # BROKEN: Triton dynamic batcher with a 50 ms queue delay (too long)
 # The batcher sends a batch the moment it reaches max_batch_size, so the delay
 # only bites when traffic is too light to fill 64 slots:
-#   peak, 5,000 req/s per node: 64 requests arrive in 12.8 ms  -> batch sent at 12.8 ms
+#   peak, 3,000 req/s per node: 64 requests arrive in 21 ms    -> batch sent at 21 ms
 #   off-peak, 500 req/s per node: 64 requests need 128 ms     -> the 50 ms timer fires first
 # Off-peak, the oldest request in every batch waits the full 50 ms:
 #   P99 = 50 ms queue + 15 ms inference = 65 ms, over the 50 ms SLA, at the
@@ -688,7 +722,8 @@ class ImageDriftDetector:
 #
 # FIX: cap the delay at what the latency budget can spend (5 ms of the 50 ms),
 # and bound the queue so overload becomes a fast REJECT instead of a backlog.
-#   peak: unchanged, batches still fill to 64 before the timer matters
+#   peak: batches of ~15 (3,000 req/s x 5 ms) leave every 5 ms. While the GPU is
+#         busy the queue keeps growing, so batches get larger under load
 #   off-peak: batches of ~3 (500 req/s x 5 ms) leave every 5 ms, P99 ~ 20 ms
 #
 # product_classifier/config.pbtxt (FIXED):
@@ -703,7 +738,7 @@ class ImageDriftDetector:
 #   }
 #
 # Tune it with Triton's perf_analyzer at BOTH ends of the daily curve, e.g.
-#   perf_analyzer -m product_classifier --request-rate-range=500:5000:1500
+#   perf_analyzer -m product_classifier --request-rate-range=500:3000:500
 # and read p99 per rate, not one number at peak.
 # Additionally: add a health-check to verify actual P99 after config change
 
@@ -757,13 +792,13 @@ async def measure_p99_latency(
 
 **Two-phase fine-tuning**: In phase 1, only the classifier head trains (backbone frozen). This prevents catastrophic forgetting of ImageNet features and establishes a good initialization for the head in 5 epochs. Phase 2 unfreezes all layers with a much lower LR (1e-5) to gently adapt the backbone. Skipping phase 1 hurts, and the mechanism is the defensible part: a randomly initialised head emits large, arbitrarily directed gradients on the first steps, and with the backbone unfrozen those flow straight into the pretrained weights. The *magnitude* of the drop is not something to quote from folklore — no controlled ablation exists for EfficientNet on a 1,000-class product catalog, and the answer depends heavily on head initialisation and the phase-2 learning rate. Run the two-arm experiment once on your own data and record the number.
 
-**Dynamic batching in Triton Inference Server**: At 100K QPS with 20 GPU nodes, each node sees 5K RPS. Without batching, GPU utilization is <10% (each inference uses only a fraction of GPU compute). Triton's dynamic batcher holds requests in the model's scheduler queue for at most `max_queue_delay_microseconds: 5000` (5ms) and sends them together as one batch of up to `max_batch_size: 64`; it sends immediately when the batch fills, so the delay is only paid when traffic is too light to fill a batch. GPU utilization rises from 10% to 80%, reducing cost 4x. The 5ms batching delay is acceptable within the 50ms budget. Triton's dynamic batcher adds **no** delay unless you set this field (`dynamic_batching { }` alone sends the largest batch available right away), so the 5ms is a deliberate setting, not a default.
+**Dynamic batching in Triton Inference Server**: At 100K QPS with a 40% cache hit rate and 20 GPU nodes, each node sees 3K RPS. Without batching, GPU utilization is <10% (each inference uses only a fraction of GPU compute). Triton's dynamic batcher holds requests in the model's scheduler queue for at most `max_queue_delay_microseconds: 5000` (5ms) and sends them together as one batch of up to `max_batch_size: 64`; it sends immediately when the batch fills, so the delay is only paid when traffic is too light to fill a batch. GPU utilization rises from 10% to 80%, reducing cost 4x. The 5ms batching delay is acceptable within the 50ms budget. Triton's dynamic batcher adds **no** delay unless you set this field (`dynamic_batching { }` alone sends the largest batch available right away), so the 5ms is a deliberate setting, not a default.
 
 **Content-hash caching**: Identical product images are re-submitted frequently (catalog exports, seller re-uploads). A content hash of the raw image bytes as cache key catches exact duplicates. Redis with 7-day TTL, and a ~40% hit rate assumed throughout this study — reduces GPU load by 40%. (Prefer SHA-256 over MD5 for the key; MD5 collisions are constructible by an attacker who controls the uploaded bytes. See the cache-key question in §11.)
 
 **ONNX export for cross-platform serving**: PyTorch model is exported to ONNX once and served via TensorRT (NVIDIA GPUs, peak throughput), ONNX Runtime (CPU fallback, new region without GPU budget), and CoreML (edge devices via conversion). Single training produces artifacts for all platforms.
 
-**Few-shot category addition**: Adding a new category without full retraining uses prototypical networks — compute the mean embedding of 5-20 example images of the new category using the frozen backbone, store as the "prototype." At inference, classify by nearest prototype in embedding space. Accuracy is ~85% (vs 95% for trained categories) but sufficient for new category bootstrapping.
+**Few-shot category addition**: Adding a new category without full retraining uses prototypical networks — compute the mean embedding of 5-20 example images of the new category using the frozen backbone, store as the "prototype." The serving engine returns the 1536-d embedding as a second output (§4.2), so classification by nearest prototype needs no second forward pass. Accuracy is ~85% (vs 95% for trained categories) but sufficient for new category bootstrapping.
 
 **Tradeoff summary:**
 
@@ -799,10 +834,10 @@ async def measure_p99_latency(
 | Mixed Precision | BF16 (torch.autocast) | 2x training speedup, A100 native |
 | Augmentation | torchvision transforms + Mixup | Regularization, reduce overfitting |
 | Model Registry | MLflow | Versioning, metric tracking, artifact storage |
-| Export | torch.onnx.export (opset 17) | Cross-platform deployment artifact |
+| Export | torch.onnx.export (opset 18) | Cross-platform deployment artifact |
 | Inference Runtime | NVIDIA Triton Inference Server (Python backend + TensorRT backend) | Dynamic batching, BLS preprocessing, GPU serving |
 | Caching | Redis (SHA-256 key, 7-day TTL) | Duplicate image request deduplication |
-| Drift Detection | KS test + confidence monitoring | Distribution shift alerting |
+| Drift Detection | PSI + confidence monitoring | Distribution shift alerting |
 | Data Versioning | DVC (Data Version Control) | Reproducible training datasets |
 
 ---
@@ -858,7 +893,8 @@ ACCURACY_THRESHOLDS = {
 ```
 Cadence        Trigger                                       Action
 ──────────────────────────────────────────────────────────────────────────
-Nightly        Scheduled                                     Fine-tune on 1M new images
+Nightly        Scheduled                                     Fine-tune on ~10K newly labeled images
+                                                              + 500K replayed (§10)
 Weekly         Scheduled                                     Full retrain (25 epochs)
 Triggered      QA accuracy < 92% (rolling 3 days)           Emergency full retrain
 Triggered      r_channel_mean PSI > 0.15                    Alert + schedule fine-tune
@@ -924,7 +960,7 @@ Statistical threshold: 95% confidence on seller correction rate (primary)
 
 ### Failure 2: Model Export Produces Different Predictions Than PyTorch Original
 
-**What failed:** After exporting EfficientNet-B3 to ONNX (opset 17), a systematic accuracy regression was discovered: top-1 accuracy on the validation set dropped from 95.2% to 93.8% (1.4 percentage points). Root cause: the model was still in training mode when `torch.onnx.export` was called, so BatchNorm exported with per-batch statistics rather than the eval-mode running statistics, and dropout was baked in live. Constant folding — always on in the exporter — then fused those wrong BatchNorm constants into the preceding Conv2D weights, making the damage invisible in the graph.
+**What failed:** After exporting EfficientNet-B3 to ONNX (opset 18), a systematic accuracy regression was discovered: top-1 accuracy on the validation set dropped from 95.2% to 93.8% (1.4 percentage points). Root cause: the model was still in training mode when `torch.onnx.export` was called, so BatchNorm exported with per-batch statistics rather than the eval-mode running statistics, and dropout was baked in live. Constant folding — always on in the exporter — then fused those wrong BatchNorm constants into the preceding Conv2D weights, making the damage invisible in the graph.
 
 **Why `model.eval()` is load-bearing.** The `torch.export`-based exporter (`dynamo=True`, the default) traces the module in whatever mode it is actually in, and the PyTorch docs are explicit that you must "set the training mode of the model before exporting." Nothing in the export call flips the module to eval for you, so a training-mode module exports a training-mode graph and the export succeeds silently. Treat `model.eval()` as part of the export contract, not as hygiene.
 
@@ -958,7 +994,7 @@ Statistical threshold: 95% confidence on seller correction rate (primary)
 
 **What failed:** two pipeline settings, both silent. A weekly retrain used `torch.autocast(dtype=torch.float16)` without a `GradScaler`. FP16 tops out at 65,504, so large gradients overflowed to inf, small ones underflowed to 0, and the loss went to NaN partway through. Separately, the Triton queue delay was set to 50 ms (§4.4).
 
-**Impact:** the NaN run wasted the weekly 8x A100 retrain slot, and the previous week's model kept serving. The 50 ms delay was invisible at peak, when batches fill in 12.8 ms, but off-peak (500 req/s per node, 128 ms to fill 64 slots) the oldest request in every batch waited the full 50 ms, alone the size of the whole P99 budget.
+**Impact:** the NaN run wasted the weekly 8x A100 retrain slot, and the previous week's model kept serving. The 50 ms delay passed the peak-hour load test, because batches fill in 21 ms there, but off-peak (500 req/s per node, 128 ms to fill 64 slots) the oldest request in every batch waited the full 50 ms, alone the size of the whole P99 budget.
 
 **Prevention:** default to BF16 on A100 (it keeps FP32's exponent range, so no scaler is needed) or wrap FP16 in `torch.amp.GradScaler`; raise on the first NaN loss; and load-test latency at off-peak as well as peak arrival rates. Mixed-precision mechanics are in [GPU and Hardware Optimization](../gpu_and_hardware_optimization/gpu_and_hardware_optimization.md).
 
@@ -1039,15 +1075,15 @@ Total monthly serving infrastructure: ~$19,900
 
 **Q: How do you handle the 100K QPS requirement with <50ms P99?**
 **Short:** Cache exact duplicates (~40% hit rate), batch on the GPUs with Triton's 5 ms dynamic batcher at up to 64, and autoscale on GPU utilization; the stages add up to ~33 ms P50.
-Three mechanisms work together: (1) Redis caching with a content-hash key deduplicates ~40% of requests, reducing effective QPS to 60K. (2) Triton's dynamic batcher holds requests for at most `max_queue_delay_microseconds: 5000` and sends them as one batch of up to 64 (immediately if 64 arrive sooner), increasing GPU utilization from 10% to 80%. With 20 GPU nodes carrying 3K effective QPS each, the fleet absorbs the 60K post-cache load at roughly 37% of its assumed per-node ceiling. (3) Horizontal auto-scaling (K8s HPA on GPU utilization metric): scale from 20 to 40 nodes in 3 minutes if load spikes. The 50ms budget breaks down as: network 5ms + preprocessing 5ms + Redis lookup 1ms + batching wait 5ms + GPU inference 15ms + response serialization 2ms = 33ms P50, with 17ms tail latency headroom.
+Three mechanisms work together: (1) Redis caching with a content-hash key deduplicates ~40% of requests, reducing effective QPS to 60K. (2) Triton's dynamic batcher holds requests for at most `max_queue_delay_microseconds: 5000` and sends them as one batch of up to 64 (immediately if 64 arrive sooner), increasing GPU utilization from 10% to 80%. With 20 GPU nodes carrying 3K effective QPS each, the fleet absorbs the 60K post-cache load at roughly 37% of its assumed per-node ceiling. (3) Horizontal auto-scaling (K8s HPA on GPU utilization metric): scale from 20 to 40 nodes if load stays high. A new GPU node takes 6 to 8 minutes to serve, so pre-scale before known events (§9 Failure 1). The 50ms budget breaks down as: network 5ms + preprocessing 5ms + Redis lookup 1ms + batching wait 5ms + GPU inference 15ms + response serialization 2ms = 33ms P50, with 17ms tail latency headroom.
 
 **Q: How do you detect and respond to model drift in production?**
 **Short:** Track per-channel pixel statistics and the low-confidence rate hourly as label-free early warnings, and confirm with a 100-image daily human QA sample before retraining.
-Two-tier monitoring: (1) Pixel-level drift — track per-channel mean/std of incoming images hourly. KS test against the baseline distribution (collected during model launch). PSI > 0.2 or p < 0.05 triggers a Slack alert and automatic shadow deployment of a candidate retrained model. (2) Quality drift — 100 images/day are sampled and human-labeled by QA. If rolling 7-day accuracy drops below 92%, trigger emergency retraining. Confidence distribution monitoring provides an early warning signal: if the fraction of predictions with confidence <0.5 doubles, this indicates OOD (out-of-distribution) inputs before ground truth labels are even available.
+Two-tier monitoring: (1) Pixel-level drift — track per-channel mean/std of incoming images hourly. PSI against the baseline distribution (collected during model launch): above 0.15 it triggers a Slack alert and schedules a fine-tune. Skip the check below 1,000 images, because PSI then passes 0.15 by chance. (2) Quality drift — 100 images/day are sampled and human-labeled by QA. If rolling 7-day accuracy drops below 92%, trigger emergency retraining. A KS p-value is a poor alarm here: with 10,000 images an hour it flags shifts that are too small to matter. Confidence distribution monitoring provides an early warning signal: if the fraction of predictions with confidence <0.5 doubles, this indicates OOD (out-of-distribution) inputs before ground truth labels are even available.
 
 **Q: How do you add a new product category without retraining the full model?**
 **Short:** Average the frozen-backbone embeddings of 5-20 examples into a prototype and classify by nearest prototype (~85% accuracy), then train a real head once 100+ examples exist.
-Prototypical network approach: (1) Collect 5-20 representative images of the new category from the seller's catalog. (2) Pass them through the EfficientNet backbone (frozen), extract the penultimate 1536-dim embedding. (3) Compute the mean of these embeddings — this is the "prototype" for the new class. (4) At inference time for the new category, compute cosine similarity between the query image embedding and all stored prototypes; the nearest prototype determines the class. Accuracy is ~85% vs 95% for trained classes, but deployment is instant. After accumulating 100+ examples, schedule a fine-tuning run to promote the class to a full trained head.
+Prototypical network approach: (1) Collect 5-20 representative images of the new category from the seller's catalog. (2) Pass them through the EfficientNet backbone (frozen), extract the penultimate 1536-dim embedding. The serving engine must return this embedding next to the logits, or production cannot compare anything. (3) Compute the mean of these embeddings — this is the "prototype" for the new class. (4) At inference time for the new category, compute cosine similarity between the query image embedding and all stored prototypes; the nearest prototype determines the class. Accuracy is ~85% vs 95% for trained classes, but deployment is instant. After accumulating 100+ examples, schedule a fine-tuning run to promote the class to a full trained head.
 
 
 **Q: How does TensorRT INT8 quantization differ from FP16, and when should you use each?**
@@ -1060,11 +1096,11 @@ Replace the single-class CrossEntropyLoss with BCEWithLogitsLoss (binary cross-e
 
 **Q: How do you handle class imbalance in a 1,000-category classifier where some categories have 100x more examples than others?**
 **Short:** Sample categories in proportion to the square root of their size, add class-weighted loss, use prototypes for categories under 100 examples, and judge by macro-averaged accuracy.
-A product catalog typically has a power-law distribution: top 50 categories (electronics, apparel basics) have millions of examples; bottom 500 have hundreds. Three approaches: (1) Weighted sampling: during training, sample each category at a rate proportional to sqrt(category_count) rather than linearly — this gives rare categories proportionally more representation without completely ignoring popular ones. (2) Class-weighted loss: apply inverse-frequency weights to the CrossEntropyLoss. For a category with 100 images vs 100,000 images, the loss weight is 1000x higher. (3) Few-shot head for rare categories: categories with fewer than 100 examples use prototypical network (mean embedding) rather than a trained classifier head, and their head graduates to a trained head once 500 examples are accumulated. Evaluation must use per-category macro-averaged accuracy, not overall accuracy, to detect degradation in rare categories.
+A product catalog typically has a power-law distribution: top 50 categories (electronics, apparel basics) have millions of examples; bottom 500 have hundreds. Three approaches: (1) Weighted sampling: during training, sample each category at a rate proportional to sqrt(category_count) rather than linearly — this gives rare categories proportionally more representation without completely ignoring popular ones. (2) Class-weighted loss: apply inverse-frequency weights to the CrossEntropyLoss. For a category with 100 images vs 100,000 images, the loss weight is 1000x higher. (3) Few-shot head for rare categories: categories with fewer than 100 examples use prototypical network (mean embedding) rather than a trained classifier head, and they graduate to a trained head at the next fine-tune once 100 examples are accumulated. Evaluation must use per-category macro-averaged accuracy, not overall accuracy, to detect degradation in rare categories.
 
 **Q: What are the risks of using the MD5 hash of raw image bytes as a cache key?**
 **Short:** MD5 collisions can be crafted, so on attacker-supplied uploads use SHA-256 for the exact-duplicate key, and add a perceptual hash as a second cache layer for near-duplicates.
-The serious risk is that MD5 is broken, not that it is short. The birthday bound of ~2^64 only applies to *accidental* collisions; MD5's collision resistance has been defeated since 2004, and chosen-prefix collisions have been practical since 2019 at roughly 2^39 work. On a platform where any seller can upload arbitrary bytes, an attacker can deliberately craft two different images sharing an MD5 and poison the cache, so the second image is served the first one's category. Use SHA-256 for any content-addressed key on attacker-supplied data — it is not the bottleneck at 100K QPS. Beyond that, the benign risks: (1) Re-uploaded images with different metadata but same content — MD5 is correct to return the cached result since the image content is identical. (2) Pixel-identical images with different EXIF metadata — raw bytes differ, MD5 differs, cache miss even though visual content is the same. To catch near-duplicates, replace or supplement MD5 with a perceptual hash (pHash, average hash): compute DCT of the image and compare binary hash. pHash catches resized, JPEG-recompressed, and EXIF-stripped duplicates that MD5 misses. Production: use SHA-256 as the L1 key (exact duplicate, 40% hit rate) and pHash as L2 cache (near-duplicate, additional 15% hit rate), combining for 55% effective cache hit rate.
+The serious risk is that MD5 is broken, not that it is short. The birthday bound of ~2^64 only applies to *accidental* collisions; MD5's collision resistance has been defeated since 2004, and chosen-prefix collisions have been practical since 2019 at roughly 2^39 work. On a platform where any seller can upload arbitrary bytes, an attacker can deliberately craft two different images sharing an MD5 and poison the cache, so the second image is served the first one's category. Use SHA-256 for any content-addressed key on attacker-supplied data — it is not the bottleneck at 100K QPS. Beyond that, two benign cases: (1) The same file uploaded again under another name or listing: the bytes are identical, so the cached result is correct. (2) Pixel-identical images with different EXIF metadata — raw bytes differ, MD5 differs, cache miss even though visual content is the same. To catch near-duplicates, replace or supplement MD5 with a perceptual hash (pHash, average hash): compute DCT of the image and compare binary hash. pHash catches resized, JPEG-recompressed, and EXIF-stripped duplicates that MD5 misses. Production: use SHA-256 as the L1 key (exact duplicate, 40% hit rate) and pHash as L2 cache (near-duplicate, additional 15% hit rate), combining for 55% effective cache hit rate.
 
 **Q: How do you ensure reproducibility of model training across weekly retrains?**
 **Short:** Enable deterministic algorithms, seed DataLoader workers, version the dataset with DVC, pin the framework image, and checkpoint full training state so a rerun lands within 0.1%.
@@ -1075,5 +1111,5 @@ Reproducibility means: given the same training data and hyperparameters, trainin
 Three causes recur. A module exported in training mode carries batch-statistics BatchNorm and live dropout; in §9 Failure 2 that cost 1.4 points of top-1 (95.2% to 93.8%). An opset or operator difference can change numerics at the edges. INT8 calibration on images that no longer match production shifts activation ranges. The gate is mechanical: FP32 ONNX logits within 0.001 of PyTorch on 1,000 fixed images, and the compiled engine's top-1 within 0.3 points of PyTorch on 5,000 images. Run it in CI on every export, and recalibrate INT8 monthly against current traffic.
 
 **Q: How do you choose Triton's max_queue_delay for a 50 ms P99 budget?**
-**Short:** Size it for the off-peak arrival rate: the delay only binds when a batch cannot fill, so a long delay is invisible at peak and is added to every off-peak batch.
-Triton sends a batch as soon as it reaches `max_batch_size` or the oldest request has waited `max_queue_delay_microseconds`, whichever comes first. At 5,000 req/s per node, 64 requests arrive in 12.8 ms, so any delay above that never fires. At 500 req/s per node, 64 requests take 128 ms, so the timer fires every time and the oldest request pays the whole delay. Budget it from the latency stack: 50 ms P99 minus the ~28 ms of non-batching stages leaves room for a few milliseconds, which is why this design uses 5 ms. Verify with `perf_analyzer` at both the peak and the off-peak request rates, and bound the queue so overload becomes fast rejects instead of a backlog.
+**Short:** Size it for the off-peak arrival rate: the delay only binds when a batch cannot fill, so a long delay is cut short at peak and added in full to every off-peak batch.
+Triton sends a batch as soon as it reaches `max_batch_size` or the oldest request has waited `max_queue_delay_microseconds`, whichever comes first. At 3,000 req/s per node, 64 requests arrive in 21 ms, so any delay above that never fires. At 500 req/s per node, 64 requests take 128 ms, so the timer fires every time and the oldest request pays the whole delay. Budget it from the latency stack: 50 ms P99 minus the ~28 ms of non-batching stages leaves room for a few milliseconds, which is why this design uses 5 ms. The price is smaller batches, about 15 at peak and 2 or 3 off-peak, which the 2.7x GPU headroom pays for. Verify with `perf_analyzer` at both the peak and the off-peak request rates, and bound the queue so overload becomes fast rejects instead of a backlog.

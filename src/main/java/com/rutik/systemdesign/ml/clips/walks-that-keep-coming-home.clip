@@ -1,0 +1,178 @@
+# Which stranger is closest to you? Let 2,000 short walks decide
+writer ml-05
+page ml/case_studies/design_people_you_may_know.md
+stage 36 37.4 10
+example 1 2 3 5 0 10 20 2000 the visits, the ways and the 1 in 20 chance of this drawing
+example 19 17 7 15 14 11 share of the visits on this graph, from a run of circle_of_trust with reset 0.3 and with 0.05
+V cells 3.2,8.5 blue "V" side=24 tall=20
+A cells 11.5,3.6 blue "A" side=24 tall=20
+B cells 11.5,8.5 blue "B" side=24 tall=20
+C cells 11.5,13.6 blue "C" side=24 tall=20
+D cells 20,6 grey "D" side=24 tall=20
+H cells 21.5,13.6 grey "H" side=24 tall=20
+F cells 30,7.4 grey "F" side=24 tall=20
+G cells 33.2,10.2 grey "G" side=24 tall=20
+I cells 34,13.6 grey "I" side=24 tall=20
+J cells 33.2,17 grey "J" side=24 tall=20
+K cells 30,19.4 grey "K" side=24 tall=20
+e0 dot 3.2,6.6 gold hidden
+e1 dot 3.2,6.6 gold hidden
+e2 dot 3.2,6.6 gold hidden
+e3 dot 3.2,6.6 gold hidden
+w dot 3.2,6.6 gold hidden
+ht text 1.1,22 left ""
+bA bar 13.2,23.8 blue hidden w=200 0 "A" ""
+bB bar 13.2,25.5 blue hidden w=200 0 "B" ""
+bC bar 13.2,27.2 blue hidden w=200 0 "C" ""
+bD bar 13.2,28.9 grey hidden w=200 0 "D" ""
+bH bar 13.2,30.6 grey hidden w=200 0 "H" ""
+l1 text 1.1,32.9 left "blue: V and the friends of V"
+l2 text 1.1,34.8 left ""
+l3 text 1.1,36.7 left ""
+link V A plain
+link V B plain
+link V C plain
+link A D plain
+link B D plain
+link C D plain
+link C H plain
+link H F plain
+link H G plain
+link H I plain
+link H J plain
+link H K plain
+
+> Whom to suggest to V? V knows A, B and C, but not D or H. H knows many people.
+quote FoF only sees two hops and weights all mutual friends alike.
+expect 4 V+A+B+C blue
+
+> A walk steps along a line picked by chance. After each stop: 3 in 10 go home.
+quote reset: float = 0.3
+quote Personalized PageRank runs random walks from the viewer that restart with a fixed probability
+show bA+bB+bC+bD+bH
+set ht "visits so far"
+set l2 "gold dot: the walk"
+show w
+then move w 11.5,1.7
+then fill bA 1/8
+set bA "1"
+then move w 20,4.1
+then fill bD 1/8
+set bD "1"
+then move w 3.2,6.6
+
+> Two more walks. Each stop is a visit, so D has 2 by now.
+quote so nodes reached by many short paths get high visit counts
+then move w 11.5,11.7
+then fill bC 1/8
+set bC "1"
+then move w 21.5,11.7
+then fill bH 1/8
+set bH "1"
+then move w 3.2,6.6
+then move w 11.5,6.6
+then fill bB 1/8
+set bB "1"
+then move w 20,4.1
+then fill bD 2/8
+set bD "2"
+then move w 11.5,11.7
+then fill bC 2/8
+set bC "2"
+then move w 3.2,6.6
+
+> After 2,000 walks D beats H: 3 short ways lead to D, only 1 leads to H.
+quote walks: int = 2_000
+quote nodes reached by many short paths get high visit counts
+hide w
+set ht ""
+set l2 "gold dots: the short ways to D and to H"
+fill bA 0
+set bA ""
+fill bB 0
+set bB ""
+fill bC 0
+set bC ""
+fill bD 0
+set bD ""
+fill bH 0
+set bH ""
+then show e0+e1+e2
+then move e0 11.5,1.7
+move e1 11.5,6.6
+move e2 11.5,11.7
+then move e0 18.4,4.1
+move e1 20.0,4.1
+move e2 21.6,4.1
+then show e3
+then move e3 11.5,11.7
+then move e3 21.5,11.7
+then set ht "share of visits, home 3 in 10"
+fill bA 19/25
+set bA "19%"
+fill bB 19/25
+set bB "19%"
+fill bC 17/25
+set bC "17%"
+fill bD 17/25
+set bD "17%"
+fill bH 7/25
+set bH "7%"
+then paint D[0]+bD green
+set l3 "green: the first new person to suggest"
+expect 1 D+H green
+
+> With a chance of only 1 in 20 to go home, walks drift off to the popular H.
+quote A lower reset reaches further and drifts toward globally popular nodes.
+hide e0+e1+e2+e3
+set l2 "gold dot: the walk"
+then show w
+then move w 11.5,11.7
+then move w 21.5,11.7
+then move w 34,8.3
+then move w 21.5,11.7
+then move w 30,17.5
+then move w 21.5,11.7
+then hide w
+then move w 3.2,6.6
+paint D[0]+bD grey
+set l3 ""
+set ht "share of visits, home 1 in 20"
+fill bA 11/25
+set bA "11%"
+fill bB 11/25
+set bB "11%"
+fill bC 14/25
+set bC "14%"
+fill bD 15/25
+set bD "15%"
+fill bH 19/25
+set bH "19%"
+then paint H[0]+bH green
+set l3 "green: the first new person to suggest"
+expect 1 D+H green
+
+> So send walks home often. Then the list stays close to V, and D comes first.
+quote a reset probability of 0.3 gives an average walk of about 2.3 steps, which keeps the circle local
+show w
+then move w 11.5,1.7
+then move w 20,4.1
+then move w 3.2,6.6
+then hide w
+paint H[0]+bH grey
+set l3 ""
+set ht "share of visits, home 3 in 10"
+fill bA 19/25
+set bA "19%"
+fill bB 19/25
+set bB "19%"
+fill bC 17/25
+set bC "17%"
+fill bD 17/25
+set bD "17%"
+fill bH 7/25
+set bH "7%"
+then paint D[0]+bD green
+set l2 "green: the first new person to suggest"
+set l3 "home 3 in 10: D first, home 1 in 20: H first"
+expect 1 D+H green

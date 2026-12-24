@@ -1,0 +1,180 @@
+# A GPU works on requests in batches. Why are the quiet hours the slow ones?
+writer ml-04
+page ml/case_studies/design_image_classification_pipeline.md
+stage 36 37.8 10
+example 0 1 3 5 10 15 20 21 25 30 40 50 60 the clock and the requests of this drawing, from the rates of the page
+U users 3.7,4.9 grey h=32
+ra text 1.1,9.9 left ""
+B cells 19.1,5.5 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=8 tall=8 "a batch: 64 places"
+s0 cells 10.1,3.7 blue hidden "_" side=8 tall=8
+s1 cells 11.9,3.7 blue hidden "_ _" side=8 tall=8
+s3 cells 14.3,3.7 blue hidden "_ _" side=8 tall=8
+s5 cells 18.5,3.7 blue hidden "_ _ _ _ _" side=8 tall=8
+s10 cells 24.5,3.7 blue hidden "_ _ _ _ _" side=8 tall=8
+s15 cells 28.1,3.7 blue hidden "_" side=8 tall=8
+s16 cells 11.9,4.9 blue hidden "_ _ _ _" side=8 tall=8
+s20 cells 17.3,4.9 blue hidden "_ _ _ _ _" side=8 tall=8
+s25 cells 23.3,4.9 blue hidden "_ _ _ _ _" side=8 tall=8
+s30 cells 27.5,4.9 blue hidden "_ _" side=8 tall=8
+s32 cells 19.1,6.1 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=8 tall=8
+s48 cells 16.7,7.3 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=8 tall=8
+s60 cells 26.3,7.3 blue hidden "_ _ _ _" side=8 tall=8
+G graphics-card 33.5,4.9 purple h=30
+gt text 33.5,8.1 "GPU"
+K clock 13.5,13.5 grey h=28 beside "timer: 50 ms" ""
+n0 text 2.5,18.4 left "busy hour, timer 50 ms"
+w0 bar 12.5,20.1 gold w=200 0 "" ""
+g0 cells 13.9,20.1 purple hidden "_" side=58 tall=11
+v0 value 19.1,5.5 blue hidden "64"
+e0 text 28.9,20.1 left ""
+n1 text 2.5,22 left "quiet hour, timer 50 ms"
+w1 bar 12.5,23.7 gold w=200 0 "" ""
+g1 cells 25.5,23.7 purple hidden "_" side=58 tall=11
+v1 value 19.1,5.5 blue hidden "25"
+e1 text 28.9,23.7 left ""
+n2 text 2.5,25.6 left "quiet hour, timer 5 ms"
+w2 bar 12.5,27.3 gold w=200 0 "" ""
+g2 cells 7.5,27.3 purple hidden "_" side=58 tall=11
+v2 value 19.1,5.5 blue hidden "3"
+e2 text 28.9,27.3 left ""
+n3 text 2.5,29.2 left "busy hour, timer 5 ms"
+w3 bar 12.5,30.9 gold w=200 0 "" ""
+g3 cells 7.5,30.9 purple hidden "_" side=58 tall=11
+v3 value 19.1,5.5 blue hidden "15"
+e3 text 28.9,30.9 left ""
+L cells 22.5,25.1 orange "_" side=2 tall=140
+l0 text 23.1,33.1 left "limit: 50 ms"
+l1 text 1.1,35.3 left "gold: the first request waits, purple: the GPU works"
+l2 text 1.1,37.2 left "blue: a request, one dot: all requests since the last one"
+
+> A GPU is quickest with many requests at once. So a batch collects up to 64.
+quote max_batch_size: 64
+set ra "3,000 a second"
+send U B blue
+then dim s0
+then show s0
+
+> In a busy hour, 3,000 requests come each second: 64 are there after 21 ms.
+quote peak, 3,000 req/s per node: 64 requests arrive in 21 ms
+math 64 / 3000 * 1000 = 21
+then send U B blue
+fill w0 10/50
+then dim s1+s3+s5+s10+s15+s16+s20+s25
+then show s1+s3+s5+s10+s15+s16+s20+s25
+set K "first request waits: 10 ms"
+then send U B blue
+fill w0 20/50
+then dim s30+s32+s48
+then show s30+s32+s48
+set K "first request waits: 20 ms"
+then send U B blue
+fill w0 21/50
+then dim s60
+then show s60
+set K "first request waits: 21 ms"
+expect 64 s0+s1+s3+s5+s10+s15+s16+s20+s25+s30+s32+s48+s60 blue
+
+> A full batch leaves at once, so the timer never rings. 21 + 15 = 36 ms.
+quote The batcher sends a batch the moment it reaches max_batch_size
+quote P99 = 50 ms queue + 15 ms inference = 65 ms
+math 21 + 15 = 36
+then show v0
+hide s0+s1+s3+s5+s10+s15+s16+s20+s25+s30+s32+s48+s60
+then move v0 G
+then hide v0
+show g0
+then set e0 "36 ms"
+set K ""
+
+> In a quiet hour only 500 come each second. After 50 ms just 25 are there.
+quote off-peak, 500 req/s per node: 64 requests need 128 ms
+math 500 * 0.05 = 25
+set ra "500 a second"
+dim s0
+then show s0
+then send U B blue
+fill w1 10/50
+then dim s1+s3
+then show s1+s3
+set K "first request waits: 10 ms"
+then send U B blue
+fill w1 20/50
+then dim s5
+then show s5
+set K "first request waits: 20 ms"
+then send U B blue
+fill w1 30/50
+then dim s10
+then show s10
+set K "first request waits: 30 ms"
+then send U B blue
+fill w1 40/50
+then dim s15+s16
+then show s15+s16
+set K "first request waits: 40 ms"
+then send U B blue
+fill w1 50/50
+then dim s20
+then show s20
+set K "first request waits: 50 ms"
+expect 25 s0+s1+s3+s5+s10+s15+s16+s20 blue
+
+> Now the timer rings, and the batch must go. 50 + 15 = 65 ms: too late.
+quote P99 = 50 ms queue + 15 ms inference = 65 ms, over the 50 ms SLA
+then paint K gold
+send K B "now" gold
+then show v1
+hide s0+s1+s3+s5+s10+s15+s16+s20
+then move v1 G
+then hide v1
+show g1
+then set e1 "65 ms, late"
+set K ""
+paint K grey
+
+> Start again with a timer of 5 ms. It rings after 3 requests: 20 ms in all.
+quote off-peak: batches of ~3 (500 req/s x 5 ms) leave every 5 ms, P99 ~ 20 ms
+math 500 * 0.005 = 3
+math 5 + 15 = 20
+name K "timer: 5 ms"
+dim s0
+then show s0
+then send U B blue
+fill w2 5/50
+then dim s1
+then show s1
+set K "first request waits: 5 ms"
+then paint K gold
+send K B "now" gold
+then show v2
+hide s0+s1
+then move v2 G
+then hide v2
+show g2
+then set e2 "20 ms"
+set K ""
+paint K grey
+
+> The price: in the busy hour a batch now leaves with 15, not with 64.
+quote peak: batches of ~15 (3,000 req/s x 5 ms) leave every 5 ms.
+math 3000 * 0.005 = 15
+set ra "3,000 a second"
+dim s0
+then show s0
+then send U B blue
+fill w3 5/50
+then dim s1+s3+s5+s10
+then show s1+s3+s5+s10
+set K "first request waits: 5 ms"
+then paint K gold
+send K B "now" gold
+then show v3
+hide s0+s1+s3+s5+s10
+then move v3 G
+then hide v3
+show g3
+then set e3 "20 ms"
+set K ""
+paint K grey
+set n0 "busy, timer 50 ms: 64 at once"
+set n3 "busy, timer 5 ms: 15 at once"

@@ -19,8 +19,8 @@ Why this system exists: at 864M transactions a day and a 0.1% fraud rate, about 
 Design a fraud detection system for a payment platform processing 10,000 transactions per second. Every transaction must be scored in under 50ms P99. The business requires greater than 99.9% precision (false positives block legitimate transactions, destroying user trust) while catching greater than 80% of fraud (recall). The fraud base rate is 0.1% — 1 in 1,000 transactions is fraudulent, creating severe class imbalance. The system must support feedback loops: when analysts review flagged transactions, those labels flow back to retrain the model.
 
 **Functional requirements:**
-- Score every transaction that the rule engine does not resolve, and return approve, review or block with up to 3 reason codes.
-- Route the 0.40-0.85 score band to an analyst queue and capture each verdict as a label.
+- Score every transaction that the rule engine does not resolve, and return approve, review or block. Attach up to 3 reason codes to each decline.
+- Route the 0.40-0.85 score band to review: the costliest cases to an analyst queue, the rest to a step-up challenge (§11). Capture each analyst verdict as a label.
 - Ingest chargebacks and cardholder fraud reports as delayed labels; retrain at least daily.
 - Let analysts add an emergency rule that takes effect within minutes, with no model deploy.
 
@@ -50,6 +50,10 @@ Design a fraud detection system for a payment platform processing 10,000 transac
 | Online feature reads | 10K TPS x 5 Redis GETs | 50K GET/s |
 | Label completeness | card-network dispute window up to 120 days | the newest 4 months of labels are always partial |
 
+The clip shows what a model learns from the newest, half-labelled weeks. Its example cuts the training window at 60 days; this design cuts it at the full 120.
+
+<!-- clip clean-rows-turn-into-fraud-later -->
+
 Two numbers drive the design. The 6,000 scores per second on the hot path force precomputed features and a CPU tree model; a GPU deep net would fit the throughput but not the explanation requirement. The 120-day label lag means the freshest data is always partly unlabelled, so the hourly retrain cannot rely on chargebacks (§11).
 
 ### Data Volume Projections
@@ -60,7 +64,8 @@ Year 0 (current):
   Transaction event size: ~2KB (features + metadata)
   Daily raw log: 864M × 2KB = 1.73TB/day
   Label join: the Visa/Mastercard cardholder dispute window runs up to 120 days,
-    so 90 days is HOT (queryable Parquet) and days 91-120+ age into cold storage
+    so 90 days is HOT (queryable Parquet), and days 91-150 move to a cheaper tier
+    that the daily retrain can still read (§10)
   Total hot storage (90 days): 1.73TB × 90 = 156TB (Parquet on S3)
   Redis feature keys: 100M active cards × 3 windows × ~500B per key = 150GB Redis cluster
 
@@ -73,7 +78,7 @@ Year 3 (5x growth):
   50K TPS, 4.32B transactions/day, ~8.6TB/day
   Redis cluster: 12-node (750GB active feature data)
   Flink processing: 50K events/sec → requires 80 task manager slots
-  90-day S3 retention: 780TB
+  90-day hot storage: 780TB
 ```
 
 ---
@@ -97,7 +102,7 @@ flowchart TD
     FEAT --> MODEL["XGBoost model (10-15ms): fraud_probability 0.0-1.0"]
     MODEL --> ROUTE{"Threshold routing"}
     ROUTE -->|"score over 0.85"| BLK["Auto block"]
-    ROUTE -->|"0.40 to 0.85"| REV["Human review queue"]
+    ROUTE -->|"0.40 to 0.85"| REV["Review: analyst queue or step-up"]
     ROUTE -->|"score under 0.40"| APP["Auto approve"]
     REV --> DASH["Analyst dashboard: reason codes + SHAP"]
     DASH -->|"labeled feedback"| TRAIN["Training pipeline (Flink + Kafka + Spark): daily/hourly retrain to MLflow"]
@@ -112,21 +117,21 @@ flowchart TD
     class DASH base
 ```
 
-The rule engine resolves roughly 40% of transactions deterministically in sub-1ms; the remaining ~60% get windowed features and an XGBoost score that routes into auto-block, human review, or auto-approve. Analyst-confirmed labels feed the retraining loop (dotted).
+The rule engine resolves roughly 40% of transactions deterministically in sub-1ms; the remaining ~60% get windowed features and an XGBoost score that routes into auto-block, review, or auto-approve. Analyst-confirmed labels feed the retraining loop (dotted).
 
 ```mermaid
 sankey-beta
 
-Transactions,Rule engine,1000
-Rule engine,Allowlist approve,250
-Rule engine,Blocklist block,150
-Rule engine,ML model,600
-ML model,Auto approve,575
-ML model,Human review,20
-ML model,Auto block,5
+Transactions,Rule engine,10000
+Rule engine,Allowlist approve,3998
+Rule engine,Blocklist block,2
+Rule engine,ML model,6000
+ML model,Auto approve,5794
+ML model,Review band,200
+ML model,Auto block,6
 ```
 
-Representative disposition of 1,000 transactions: the rule engine clears ~40% (allow + block) and passes ~60% to the model, which auto-blocks about 0.5% and sends about 2% to human review — consistent with the score-distribution guardrails.
+Representative disposition of 10,000 transactions, of which 10 are fraud: the rule engine settles 40% (nearly all of it allowlist approvals) and passes 60% to the model. Rules and model together block 8 transactions. At 80% recall and 99.9% precision there is no room for more blocks than that. The review band takes about 2% of the traffic, consistent with the score-distribution guardrails.
 
 ```mermaid
 flowchart LR
@@ -169,7 +174,7 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 from sklearn.model_selection import StratifiedKFold
-from sklearn.metrics import precision_recall_curve, fbeta_score, confusion_matrix
+from sklearn.metrics import average_precision_score, precision_recall_curve
 from imblearn.over_sampling import SMOTE
 from imblearn.under_sampling import RandomUnderSampler
 from imblearn.pipeline import Pipeline as ImbPipeline
@@ -232,7 +237,8 @@ def train_fraud_model(
     under = RandomUnderSampler(sampling_strategy=0.5, random_state=42)
     pipeline = ImbPipeline([("smote", smote), ("under", under)])
 
-    X_res, y_res = pipeline.fit_resample(X, np.asarray(y))
+    y = np.asarray(y)
+    X_res, y_res = pipeline.fit_resample(X, y)
     y_res = np.asarray(y_res)  # fit_resample returns an ndarray when y is an ndarray
     print(f"Resampled: {np.bincount(y_res.astype(int))} (legit, fraud)")
 
@@ -257,16 +263,15 @@ def train_fraud_model(
         tree_method="hist",  # faster for large datasets
     )
 
-    # Cross-val to estimate generalization
+    # Split first, resample only the training folds. Resampling before the split
+    # puts synthetic neighbours of a validation fraud into the training folds.
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    oof_probs = np.zeros(len(X_res))
-    for fold, (train_idx, val_idx) in enumerate(cv.split(X_res, y_res)):
-        model.fit(
-            X_res.iloc[train_idx], y_res[train_idx],
-            eval_set=[(X_res.iloc[val_idx], y_res[val_idx])],
-            verbose=False,
-        )
-        oof_probs[val_idx] = model.predict_proba(X_res.iloc[val_idx])[:, 1]
+    oof_probs = np.zeros(len(X))
+    for train_idx, val_idx in cv.split(X, y):
+        X_tr, y_tr = pipeline.fit_resample(X.iloc[train_idx], y[train_idx])
+        model.fit(X_tr, y_tr)
+        oof_probs[val_idx] = model.predict_proba(X.iloc[val_idx])[:, 1]
+    print(f"Out-of-fold average precision: {average_precision_score(y, oof_probs):.3f}")
 
     # Final fit on all resampled data
     model.fit(X_res, y_res)
@@ -278,8 +283,12 @@ def find_optimal_thresholds(
     X_val: pd.DataFrame,
     y_val: np.ndarray,
     beta: float = 0.5,  # precision-weighted
+    min_precision: float = 0.999,
 ) -> dict[str, float]:
-    """Find auto-block and review thresholds using F-beta on validation set."""
+    """Auto-block: best F-beta among thresholds that hold min_precision.
+
+    F-beta alone does not enforce a precision target: its maximum can lie at 97%.
+    """
     probs = model.predict_proba(X_val)[:, 1]
     precision, recall, thresholds = precision_recall_curve(y_val, probs)
     # sklearn returns precision/recall of length n_thresholds + 1 (the trailing
@@ -295,12 +304,16 @@ def find_optimal_thresholds(
             f_beta = (1 + beta**2) * p * r / (beta**2 * p + r)
             f_scores.append(f_beta)
 
-    best_idx = int(np.argmax(f_scores))
+    allowed = np.where(precision >= min_precision, f_scores, -1.0)
+    best_idx = int(np.argmax(allowed))
+    if allowed[best_idx] < 0:
+        raise ValueError(f"no threshold reaches precision {min_precision}")
     auto_block_threshold = float(thresholds[best_idx])
 
-    # Review zone lower bound: lowest threshold that still holds recall >= 80%
+    # Review zone lower bound: highest threshold that still holds recall >= 80%
     recall_80_idx = np.where(recall >= 0.80)[0]
     review_lower = float(thresholds[recall_80_idx[-1]]) if len(recall_80_idx) else 0.3
+    review_lower = min(review_lower, auto_block_threshold)
 
     result = {
         "auto_block": auto_block_threshold,
@@ -458,7 +471,8 @@ class FraudFeatureStore:
 
 ```python
 from dataclasses import dataclass
-import numpy as np
+from queue import SimpleQueue
+import pandas as pd
 import xgboost as xgb
 import redis
 import time
@@ -469,7 +483,7 @@ class FraudScore:
     transaction_id: str
     fraud_probability: float
     decision: str  # "approve", "review", "block"
-    reason_codes: list[str]
+    reason_codes: list[str]  # rule hits only; model decisions get SHAP codes later
     latency_ms: float
 
 
@@ -487,7 +501,9 @@ class FraudScoringService:
         model: xgb.XGBClassifier,
         feature_store: "FraudFeatureStore",
         thresholds: dict[str, float],
+        explain_queue: SimpleQueue,
     ) -> None:
+        self.explain_queue = explain_queue  # a worker runs explain_decision(top_n=3)
         self.model = model
         self.feature_store = feature_store
         self.auto_block_threshold = thresholds["auto_block"]   # e.g., 0.85
@@ -514,13 +530,15 @@ class FraudScoringService:
         # Stage 3: ML scoring (10-15ms)
         fraud_prob = float(self.model.predict_proba(X)[:, 1][0])
 
-        # Stage 4: Decision + reason codes
+        # Stage 4: Decision
         if fraud_prob >= self.auto_block_threshold:
             decision = "block"
         elif fraud_prob >= self.review_lower:
             decision = "review"
         else:
             decision = "approve"
+        if decision != "approve":
+            self.explain_queue.put((tx_id, X))
 
         latency = (time.perf_counter() - start) * 1000
         return FraudScore(tx_id, fraud_prob, decision, [], latency)
@@ -531,16 +549,9 @@ class FraudScoringService:
     def _is_allowlisted(self, merchant_id: str) -> bool:
         return bool(self.feature_store.redis.sismember(self.ALLOWLIST_KEY, merchant_id))
 
-    def _build_feature_vector(self, features: dict) -> np.ndarray:
-        # Build ordered feature array matching model's expected input
-        feature_order = [
-            "tx_amount", "hour_of_day", "day_of_week",
-            "spend_velocity_1h", "spend_velocity_24h", "spend_velocity_7d",
-            "tx_count_1h", "tx_count_24h", "is_new_merchant",
-            "failed_attempts_15min", "shared_device_with_fraud",
-            "card_device_age_days",
-        ]
-        return np.array([[features.get(f, 0.0) for f in feature_order]])
+    def _build_feature_vector(self, features: dict) -> pd.DataFrame:
+        # The training function of §4.1, so serving has the same 19 columns
+        return build_fraud_features(pd.DataFrame([features]))
 ```
 
 ### 4.4 Threshold Selection on a Temporal Split — Broken Then Fixed
@@ -578,11 +589,12 @@ def optimize_threshold_broken(
     return float(thresholds[best_idx])
 
 
-# FIX: Temporal validation split — validate on the most recent month only
+# FIX: temporal validation split. Validate on the most recent month whose
+# labels are complete, so the data ends 120 days ago (see §2)
 # Training: months 1-5, Validation: month 6, Test: month 7 (held out)
 
 def optimize_threshold_correct(
-    df_with_timestamp: "pd.DataFrame",  # includes 'timestamp' and 'label' columns
+    df_with_timestamp: "pd.DataFrame",  # 'timestamp' and 'label', rows older than 120 days
     X: np.ndarray,
     y: np.ndarray,
     model: xgb.XGBClassifier,
@@ -700,7 +712,7 @@ which is worse than no check at all.
 
 **XGBoost over deep learning**: Regulatory requirements mandate explainability — each decline must include a human-readable reason code (e.g., "unusual transaction location," "high spend velocity"). XGBoost with SHAP values satisfies this. Deep models require post-hoc approximations (LIME) that can be inconsistent. XGBoost also trains in minutes, enabling hourly retraining on fresh fraud patterns.
 
-**Threshold tuning for asymmetric costs**: Blocking a legitimate transaction costs far more than missing fraud in brand terms. Use F-beta with beta=0.5 (precision-weighted) for threshold selection. Optimal threshold is typically 0.85 for auto-block, not the naive 0.5. Maintain a borderline zone (0.40-0.85) for human review rather than binary auto-decisions.
+**Threshold tuning for asymmetric costs**: Blocking a legitimate transaction costs far more than missing fraud in brand terms. Among the thresholds that hold 99.9% precision, take the one with the best F-beta at beta=0.5 (precision-weighted). Optimal threshold is typically 0.85 for auto-block, not the naive 0.5. Maintain a borderline zone (0.40-0.85) for review rather than binary auto-decisions.
 
 **Class imbalance**: 0.1% fraud rate means naive training optimizes for always predicting legitimate. Two strategies, applied in a fixed order: (1) resample — SMOTE to generate synthetic minority samples in feature space, then undersample the majority class; in `imbalanced-learn` a float `sampling_strategy` is the *minority-to-majority ratio after resampling*, so `SMOTE(0.1)` then `RandomUnderSampler(0.5)` lands at 2:1 negative to positive. (2) `scale_pos_weight` in XGBoost, computed on the **resampled** set, not the raw one. The common bug is stacking both at raw-data strength: `scale_pos_weight=999` on a set already rebalanced to 2:1 double-counts the correction and drives precision through the floor. Pick one primary lever and tune the other on the data the model actually sees.
 
@@ -715,7 +727,7 @@ which is worse than no check at all.
 | Model type | XGBoost | Neural network (MLP, Transformer) | XGBoost: interpretable SHAP values, trains in minutes, handles missing features |
 | Imbalance strategy | One primary lever: scale_pos_weight, or SMOTE capped at 1:10 with scale_pos_weight recomputed on the resampled set | Stacking both at raw-data strength | Stacking double-counts the correction and collapses precision (§9 Failure 2); resampling also distorts probabilities, so recalibrate on a temporal holdout |
 | Feature aggregation | Flink sliding windows | Lambda architecture (speed + batch) | Flink unified streaming eliminates dual-path complexity |
-| Threshold | F-beta (beta=0.5) | Fixed 0.5 or ROC-optimal | F-beta explicitly encodes business cost of false positives vs false negatives |
+| Threshold | Best F-beta (beta=0.5) that holds 99.9% precision | Fixed 0.5 or ROC-optimal | The precision floor is a requirement; F-beta alone can pick a point below it |
 | Review zone | [0.40, 0.85] | Binary approve/block | Borderline zone recovers precision without sacrificing recall |
 | Graph features | Precomputed + cached | Real-time graph traversal | Real-time graph query >50ms; precompute nightly, cache in Redis |
 
@@ -742,7 +754,7 @@ which is worse than no check at all.
 | ML Model | XGBoost | Fraud probability scoring, 10-15ms |
 | Imbalance Handling | SMOTE + RandomUnderSampler (imbalanced-learn) | Class imbalance 1:1000 |
 | Explainability | SHAP TreeExplainer | Regulatory reason codes |
-| Threshold Selection | F-beta optimization (precision-weighted) | Precision/recall tradeoff tuning |
+| Threshold Selection | Precision floor of 99.9%, then F-beta | Precision/recall tradeoff tuning |
 | Experiment Tracking | MLflow | Model versioning, threshold tracking |
 
 ---
@@ -782,7 +794,7 @@ FRAUD_FEATURE_PSI_THRESHOLDS = {
 
 # Model output monitoring
 SCORE_DISTRIBUTION_ALERTS = {
-    "fraction_auto_blocked": {"lower": 0.0005, "upper": 0.005},  # 0.05-0.5% of traffic
+    "fraction_auto_blocked": {"lower": 0.0005, "upper": 0.0015},  # 0.05-0.15%; fraud is 0.1%
     "fraction_in_review": {"lower": 0.005, "upper": 0.05},        # 0.5-5% of traffic
     "median_fraud_score": {"lower": 0.02, "upper": 0.15},         # among all transactions
 }
@@ -797,7 +809,8 @@ Daily          Scheduled                                        Full XGBoost ret
 Hourly         New confirmed fraud labels from analysts >1000   Incremental warm-start retrain
 Triggered      PSI > 0.20 on any top-5 feature                 Emergency retrain + feature audit
 Triggered      Precision drops below 99.5% on 1000-tx window   Threshold re-optimization
-Triggered      Fraud rate on auto-approved tx > 0.3% (vs 0.1%) Emergency rule addition + retrain
+Triggered      Fraud rate on auto-approved tx > 0.05%          Emergency rule addition + retrain
+               (normal: about 0.02%, the missed fifth of 0.1%)
 Triggered      New attack vector identified by analyst          Emergency feature engineering
 Weekly         Scheduled                                        Graph feature rebuild (device associations)
 Monthly        Scheduled                                        Model audit: SHAP drift, feature importance shift
@@ -818,7 +831,8 @@ A/B test (2 weeks minimum):
   Treatment: 20% of traffic scored by new model
   Control: 80% scored by production model
   Primary metrics:
-    - Precision on auto-blocked transactions (chargeback rate in blocked set)
+    - Precision on auto-blocked transactions (analyst verdicts on a random sample
+      of would-be blocks; a blocked payment can never charge back)
     - Recall: fraud rate on auto-approved transactions (delayed label, 30 days)
   Guardrails:
     - False positive rate in review queue must not increase > 5%
@@ -838,7 +852,7 @@ Resolution: confirm Redis TTLs are window + 60 minutes so keys outlive the lag; 
 **Runbook 2 — Review queue overflow (arrivals over 2x normal):**
 Symptom: queue age over 4 hours; `fraction_in_review` above its 5% guardrail.
 Diagnosis: compare feature PSI against the score shift. A shift with no feature drift points at the model or the threshold config; a shift with drift points at a real attack or a broken upstream feed.
-Mitigation: tighten queue entry to expected loss over $500 and score over 0.60 (§11), and hold (do not approve) the transactions that fall out of the queue.
+Mitigation: tighten queue entry above the normal $500 and 0.60 (§11), for example to $1,000 and 0.70, and send the transactions that fall out of the queue to step-up. Do not approve them unchecked.
 Resolution: retrain or add an emergency rule; restore normal entry rules once arrivals fall below 1.2x normal.
 
 **Runbook 3 — Proxy precision below 99.5% on a rolling 1,000-decision window:**
@@ -868,7 +882,7 @@ Resolution: add features that describe the vector, retrain with the attack-windo
 3. Flink parallelism increased from 8 to 32 workers specifically for spend velocity jobs; autoscaling enabled on Flink task managers.
 4. Redis TTL extended from window_size+10min to window_size+60min to provide buffer during consumer lag.
 
-**Prevention:** Added Kafka consumer lag as a feature-quality signal: if Flink lag > 5 minutes, automatically increase the fraud threshold from 0.85 to 0.70 (more conservative) to compensate for stale features. Alert on lag > 2 minutes.
+**Prevention:** Added Kafka consumer lag as a feature-quality signal: if Flink lag > 5 minutes, automatically lower the auto-block threshold from 0.85 to 0.70, which blocks more, to compensate for stale features. Alert on lag > 2 minutes.
 
 ---
 
@@ -876,7 +890,7 @@ Resolution: add features that describe the vector, retrain with the attack-windo
 
 **What failed:** A model retrained with SMOTE sampling_strategy=0.5 (fraud → 50% of training data) achieved F-beta=0.92 on the validation set but precision=97.5% in production (target: >99.9%). Investigation showed SMOTE was generating synthetic fraud samples that interpolated between real fraud cases, creating a dense cluster of fraud-like feature combinations in embedding space. The model learned to predict fraud for any transaction in those regions, but real legitimate transactions sometimes occupied the same feature space (e.g., a legitimate $1,500 transaction from a new merchant at 2am — common for business travelers).
 
-**Detection:** Production precision monitoring: daily false-positive rate dashboard showed precision at 97.5%, below the 99.9% target. Analyst reviews showed 60% of flagged transactions in the manual review queue were legitimate. Time-to-detect: 2 weeks after new model deploy.
+**Detection:** Production precision monitoring: daily false-positive rate dashboard showed precision at 97.5%, below the 99.9% target. Analyst verdicts on sampled blocks confirmed it: about 1 blocked transaction in 40 was legitimate. Time-to-detect: 2 weeks after new model deploy.
 
 **Recovery steps:**
 1. Rolled back to previous model (pre-SMOTE).
@@ -916,7 +930,7 @@ Resolution: add features that describe the vector, retrain with the attack-windo
 
 **What failed:** the SHAP conservation check in §4.5 compared log-odds SHAP sums with `predict_proba()`. It raised on every well-formed explanation, so no decline carried a reason code.
 
-**Impact:** about 500K decisions a day need explanations (§10). Every one of them failed until the check was fixed, a direct regulatory exposure for each declined customer.
+**Impact:** the model blocks about 500K transactions a day (§10), and each needs reason codes. Every one of them failed until the check was fixed, a direct regulatory exposure for each declined customer.
 
 **Prevention:** test the explainer against the model's raw margin in CI with a fixed set of transactions, and alert on the share of declines with no reason code.
 
@@ -930,7 +944,8 @@ Data volume projections are in §2; this section sizes compute and serving.
 
 ```
 XGBoost Fraud Model (daily retrain):
-  Dataset: 30-day rolling window × 864M tx/day × 0.3 subsampled = 7.8B training examples
+  Dataset: 30 days with complete labels (days 121 to 150 back) × 864M tx/day × 0.3 = 7.8B examples
+  Recent fraud: analyst-confirmed labels, added by the hourly warm start (§11)
   Fraud in that pool at the 0.1% base rate: ~7.8M positives
   After rebalancing to fraud:legit = 1:10, the training set is ~86M rows
     (7.8M fraud + 78M sampled legit) — NOT 15M; the negatives dominate the count
@@ -944,8 +959,9 @@ Graph Feature Precomputation (nightly):
   Cost: 10 × $0.504/hr × 3hr = $15/night = $5,475/year
 
 SHAP Explanation Precomputation (async, post-decision):
-  500K decisions/day requiring SHAP (review queue + blocks)
-  TreeExplainer: 10ms per decision → 5M ms = 83 CPU-minutes
+  ~17.8M decisions/day requiring SHAP: 17.3M in the review band (a failed step-up is a decline too)
+    + ~0.5M model blocks (6 in 10,000 of 864M)
+  TreeExplainer: 10ms per decision → 178M ms = 49 CPU-hours, a quarter of the 192 CPU-hours a day of the 2 nodes
   2 dedicated c5.xlarge for async SHAP: $0.17/hr each
   Cost: 2 × $0.17 × 24 × 365 = ~$2,978/year
 
@@ -987,19 +1003,19 @@ Total monthly serving infrastructure: ~$8,931
 
 **Q: How do you handle the class imbalance of 0.1% fraud rate?**
 **Short:** Reweight with scale_pos_weight or resample with SMOTE, never both at full strength, then pick the threshold with F-beta on a temporal holdout instead of using 0.5.
-Three-layer approach: (1) cost reweighting — on the raw 0.1% data, scale_pos_weight = 999 makes each fraud example count as 999 legitimate ones during gradient computation. (2) Resampling — SMOTE generates synthetic fraud examples by interpolating in feature space between existing fraud cases, avoiding overfit to exact training fraud rows. These two are alternatives, not additives: if you resample first, recompute scale_pos_weight on the resampled class counts, or you correct twice and precision collapses. (3) Threshold tuning: the naive 0.5 threshold is wrong for imbalanced data; use F-beta with beta=0.5 on a time-held-out validation set (not random split — fraud patterns are temporal). Target threshold is typically 0.85 for auto-block.
+Three-layer approach: (1) cost reweighting — on the raw 0.1% data, scale_pos_weight = 999 makes each fraud example count as 999 legitimate ones during gradient computation. (2) Resampling — SMOTE generates synthetic fraud examples by interpolating in feature space between existing fraud cases, avoiding overfit to exact training fraud rows. These two are alternatives, not additives: if you resample first, recompute scale_pos_weight on the resampled class counts, or you correct twice and precision collapses. (3) Threshold tuning: the naive 0.5 threshold is wrong for imbalanced data; on a time-held-out validation set (not a random split, fraud patterns are temporal), keep the thresholds that hold 99.9% precision and take the best F-beta (beta=0.5) among them. Target threshold is typically 0.85 for auto-block.
 
 **Q: How do you prevent model degradation as fraud patterns evolve (concept drift)?**
-**Short:** Watch feature PSI and the fraud rate in auto-approved traffic, retrain hourly on a rolling 30-day window, and keep an analyst rules layer that can change in minutes.
-Fraudsters adapt within days of a new model deploy. Mitigations: (1) Monitor PSI (Population Stability Index) on feature distributions — PSI > 0.2 triggers alert. (2) Monitor fraud rate on auto-approved transactions using delayed labels — under Visa and Mastercard rules a cardholder generally has up to 120 days from the transaction date to raise a dispute (longer for some fraud and recurring-billing reason codes), so chargeback labels trail the decision by months, not days. (3) Hourly model retraining on a rolling 30-day window so fresh fraud patterns quickly dominate. (4) Maintain an "emergency rules" layer that analysts can update within minutes without model retraining.
+**Short:** Watch feature PSI and the fraud rate in auto-approved traffic, retrain hourly on fresh analyst labels, and keep an analyst rules layer that can change in minutes.
+Fraudsters adapt within days of a new model deploy. Mitigations: (1) Monitor PSI (Population Stability Index) on feature distributions — PSI > 0.2 triggers alert. (2) Monitor fraud rate on auto-approved transactions using delayed labels — under Visa and Mastercard rules a cardholder generally has up to 120 days from the transaction date to raise a dispute (longer for some fraud and recurring-billing reason codes), so chargeback labels trail the decision by months, not days. (3) An hourly warm-start retrain on analyst-confirmed labels, so that new fraud patterns reach the model within hours. The daily full retrain uses the newest 30 days whose chargebacks are complete. (4) Maintain an "emergency rules" layer that analysts can update within minutes without model retraining.
 
 **Q: Why use F-beta with beta=0.5 for threshold selection rather than maximizing AUC?**
 **Short:** AUC ignores the operating point; with 999 legitimate payments per fraud, a tiny false-positive rate still blocks many good customers, so F-beta 0.5 weights precision twice as much as recall.
-AUC measures overall ranking quality but does not account for the asymmetric cost of errors. Suppose (illustrative figures — plug in your own unit economics) a wrongly blocked legitimate transaction costs $50 in support handling, churn risk and reputation, while missed fraud costs $200 in loss. Those per-event costs alone say "chase recall" — but the volume asymmetry inverts it: legitimate transactions outnumber fraudulent ones 999:1, so a false-positive rate that looks negligible still generates far more wrongful blocks than there are frauds to catch. F-beta with beta=0.5 weights precision twice as heavily as recall, directly encoding that asymmetry. AUC would sit at 0.98+ while the system produces an unacceptable absolute number of false positives.
+AUC measures overall ranking quality but does not account for the asymmetric cost of errors. Suppose (illustrative figures — plug in your own unit economics) a wrongly blocked legitimate transaction costs $50 in support handling, churn risk and reputation, while missed fraud costs $200 in loss. Those per-event costs alone say "chase recall" — but the volume asymmetry inverts it: legitimate transactions outnumber fraudulent ones 999:1, so a false-positive rate that looks negligible still generates far more wrongful blocks than there are frauds to catch. F-beta with beta=0.5 weights precision twice as heavily as recall, directly encoding that asymmetry. F-beta alone does not guarantee the 99.9% target, so apply it only to the thresholds that hold that precision. AUC would sit at 0.98+ while the system produces an unacceptable absolute number of false positives.
 
 **Q: How do you ensure the fraud score is produced in <50ms given streaming feature computation?**
 **Short:** Precompute streaming aggregates in Flink and write them to Redis so scoring is a sub-ms GET, and compute SHAP asynchronously; the hot path totals ~31 ms of the 50 ms budget.
-The critical insight is that streaming features must be precomputed, not computed on the critical path. Flink aggregates spend velocity continuously and writes results to Redis. At scoring time, the API does a Redis GET (sub-1ms), not a Flink computation. The 50ms budget is: rule engine 1ms + Redis feature fetch 5ms + model inference 15ms + network 10ms = 31ms, leaving 19ms buffer for tail latency. SHAP explanations (50-100ms) are computed asynchronously after the decision is returned.
+The critical insight is that streaming features must be precomputed, not computed on the critical path. Flink aggregates spend velocity continuously and writes results to Redis. At scoring time, the API does a Redis GET (sub-1ms), not a Flink computation. The 50ms budget is: rule engine 1ms + Redis feature fetch 5ms + model inference 15ms + network 10ms = 31ms, leaving 19ms buffer for tail latency. SHAP explanations (another 10 ms each) are computed asynchronously after the decision is returned, so they never eat into that buffer.
 
 
 **Q: How do you handle feedback delays in fraud labels, where a chargeback can be raised months after the transaction?**
@@ -1011,8 +1027,8 @@ The feedback delay creates a censoring problem: recent transactions have incompl
 Single XGBoost provides SHAP values that are exact (not approximate) because TreeExplainer computes the exact Shapley decomposition for tree models. Stacking multiple XGBoost models or adding neural components breaks this: SHAP becomes approximate (KernelSHAP, LIME) and much slower (100-1000x). The approach that preserves explainability while improving accuracy: (1) Feature engineering — add interaction features (amount_vs_velocity_ratio, country_mismatch × new_device) to a single XGBoost model rather than ensembling two models. (2) Monotonicity constraints: constrain features like spend_velocity_1h to be monotonically increasing in fraud score, which also prevents SHAP from showing counterintuitive values. (3) If a second model is required (e.g., a graph neural network for device association), use it only as a feature input (graph_fraud_score) to the XGBoost model, not as an ensemble. The XGBoost then explains the combined signal.
 
 **Q: What is the review queue economics, and how do you size it?**
-**Short:** At 2% of 10K TPS the raw review band is 17.3M items a day, far beyond analyst capacity, so only high-expected-loss, high-score items enter and the rest are auto-dispositioned.
-The review queue contains transactions with fraud score in [0.40, 0.85] where human judgment is required. Sizing: at 10K TPS, ~60% of traffic survives the rule engine and reaches the ML model, and the score-distribution guardrail puts ~2% of *total* traffic in the review zone. That is 0.02 × 10K = 200 transactions/second = 17.3M per day. Each analyst reviews 200 transactions per hour → 17.3M / 200 = 86,400 analyst-hours/day. At $40/hour fully-loaded cost, this is $3.5M/day — clearly unsustainable. The review queue must be ruthlessly prioritized: only transactions with expected loss > $500 AND fraud_score > 0.60 enter the queue (reduces queue by 85%). Automated disposition handles the rest with slightly lower precision. The threshold zone [0.40, 0.60] is auto-approved with enhanced monitoring; [0.60, 0.85] is auto-reviewed with transaction hold.
+**Short:** At 2% of 10K TPS the raw review band is 17.3M items a day, far beyond analyst capacity, so only high-expected-loss, high-score items enter and the rest get a step-up challenge.
+The review queue contains transactions with fraud score in [0.40, 0.85] where human judgment is required. Sizing: at 10K TPS, ~60% of traffic survives the rule engine and reaches the ML model, and the score-distribution guardrail puts ~2% of *total* traffic in the review zone. That is 0.02 × 10K = 200 transactions/second = 17.3M per day. Each analyst reviews 200 transactions per hour → 17.3M / 200 = 86,400 analyst-hours/day. At $40/hour fully-loaded cost, this is $3.5M/day — clearly unsustainable. The review queue must be ruthlessly prioritized: only transactions with expected loss > $500 AND fraud_score > 0.60 enter the queue, with a hold on the transaction (reduces queue by 85%). The rest of the band goes to a step-up challenge such as 3-D Secure: it is approved when the cardholder passes and declined when not.
 
 **Q: How does the system handle coordinated bot attacks targeting the scoring service itself?**
 **Short:** Return only the decision, never the score; rate-limit per card; flag machine-regular timing; blur the boundary with random overrides near the threshold; and plant canary features.
@@ -1020,7 +1036,7 @@ A coordinated attack might send millions of test transactions at low amounts to 
 
 **Q: How do you reconcile the 99.9% precision requirement with the 80% recall requirement?**
 **Short:** Split the work by zone: the auto-block band alone must reach 99.9% precision, while the review band trades precision for recall, so total recall is the sum of both zones.
-At 0.1% fraud rate with 99.9% precision and 80% recall: for every 1,000 transactions, 1 is fraud and 999 are legitimate. Catching 80% of fraud means 0.8 true positives per 1,000 transactions. Precision of 99.9% caps false positives at TP × (1 − P)/P = 0.8 × 0.001/0.999 ≈ 0.0008 per 1,000 transactions — about 1 false positive per 1,000 auto-blocked decisions, which is a false-positive rate of roughly 8 in 10 million legitimate transactions. That absolute rate, not the headline precision, is what makes the operating point hard. In practice, this precision-recall operating point is achieved via the three-zone architecture: the auto-block zone (score > 0.85) must have 99.9% precision on its own, while the review zone (0.40-0.85) has lower precision (85-95%) but higher recall. The combined system recall is: auto-block recall + review recall. This separation allows optimizing each zone independently.
+At 0.1% fraud rate with 99.9% precision and 80% recall: for every 1,000 transactions, 1 is fraud and 999 are legitimate. Catching 80% of fraud means 0.8 true positives per 1,000 transactions. Precision of 99.9% caps false positives at TP × (1 − P)/P = 0.8 × 0.001/0.999 ≈ 0.0008 per 1,000 transactions — about 1 false positive per 1,000 auto-blocked decisions, which is a false-positive rate of roughly 8 in 10 million legitimate transactions. That absolute rate, not the headline precision, is what makes the operating point hard. In practice, this precision-recall operating point is achieved via the three-zone architecture: the auto-block zone (score > 0.85) must have 99.9% precision on its own, while the review zone (0.40-0.85) has very low precision (200 reviewed transactions per 10,000 hold at most the 2 frauds that are left) and adds recall. The combined system recall is: auto-block recall + review recall. This separation allows optimizing each zone independently.
 
 **Q: Stripe replaced its XGBoost-plus-DNN ensemble with a pure DNN. Why does this design keep XGBoost?**
 **Short:** Stripe trains on network-wide data where a bigger DNN keeps improving; this design trains on one platform's data and must emit exact TreeSHAP reason codes, so one GBDT still wins.

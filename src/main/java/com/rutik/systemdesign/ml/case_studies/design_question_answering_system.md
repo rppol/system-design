@@ -56,7 +56,7 @@ This study owns the **extractive retriever-reader stack**: dense and sparse retr
 **Traffic:**
 - 16.7 questions/sec peak (1,000 questions/minute, per §1), ~5/sec average
 - Retrieval (FAISS ANN): ~8ms for 100M passages with an IVF1024 index
-- Reader (BERT-large): ~120ms for the top-20 passages × 512 tokens each in one batch = dominant latency
+- Reader (BERT-large): ~120ms for one batch of the top-20 passages at the 512-token limit = dominant latency. This is the worst case: a 100-token passage with its question is ~130 tokens, and the reader pads only to the longest row (§4.2), so a normal batch is ~2,600 tokens and takes about a quarter of that time. The sizing below uses the worst case
 
 **Compute sizing:**
 - Reader model (BERT-large extractive): 20 passages in one forward pass → ~120ms on A100
@@ -104,6 +104,8 @@ flowchart TD
     class FAISS base
     class RD mathOp
 ```
+
+The 150 ms P95 budget (§1) covers the extractive path: query encoder ~5 ms, FAISS ~8 ms, reranker, and reader. The T5 fallback adds ~350 ms (§5). It runs only when the confidence is below 0.6 and the caller accepts a paraphrased answer, and that answer has no 150 ms promise. A caller who wants a quote gets the span or "I don't know".
 
 **Multi-hop flow (sequential sub-queries chained through a bridge entity):**
 ```mermaid
@@ -344,7 +346,7 @@ for start in range(passage_start, passage_end):
 
 Get the published baselines right before designing around them. On Natural Questions, the DPR paper (Karpukhin et al. 2020, Table 2) reports BM25 at 59.1% top-20 / 73.7% top-100 and DPR at 78.4% top-20 / 85.4% top-100 — so 78% is DPR's **top-20**, not its recall@100. Note also that the paper's own BM25+DPR hybrid scored *lower* than DPR alone on NQ (76.6 / 83.8), so hybrid retrieval is not a free win on an open-domain Wikipedia corpus.
 
-Hybrid still earns its place here for a different reason: an enterprise corpus is full of exact lexical tokens (product SKUs, error codes, internal acronyms, serial numbers) that a Wikipedia-trained dense encoder embeds poorly, and BM25 matches them exactly. Treat the ~88% recall@100 in the requirements as this system's measured target on its own corpus, not as a number inherited from the DPR paper.
+Hybrid still earns its place here for a different reason: an enterprise corpus is full of exact lexical tokens (product SKUs, error codes, internal acronyms, serial numbers) that a Wikipedia-trained dense encoder embeds poorly, and BM25 matches them exactly. Treat the ≥ 85% recall@100 in the requirements (§1) as this system's target, measured on its own corpus, not as a number inherited from the DPR paper.
 
 ```python
 from elasticsearch import Elasticsearch
@@ -388,7 +390,7 @@ class HybridRetriever:
                 encoding["input_ids"], encoding["attention_mask"]
             ).cpu().numpy()
 
-        q_embedding = q_embedding / np.linalg.norm(q_embedding, axis=1, keepdims=True)
+        # DPR is trained on the raw dot product: search an inner-product index, do not normalize
         scores, indices = self.faiss_index.search(q_embedding, top_k)
         return [(int(idx), float(score)) for idx, score in zip(indices[0], scores[0]) if idx != -1]
 
@@ -436,7 +438,7 @@ class HybridRetriever:
 
 ### 4.4 Multi-Hop QA with Bridge Entity
 
-Multi-hop questions require evidence from two documents. The architecture uses a two-round retrieval: first retrieve for the original question, extract the "bridge entity" from the top answer, then retrieve again for a reformulated question containing the bridge entity.
+Multi-hop questions require evidence from two documents. The architecture uses a two-round retrieval: split the question in two, ask the first part to get the "bridge entity" (which company acquired DeepMind?), then ask the second part with that entity filled in (who founded Google?). The first round must not ask the whole question: the reader would look for the founders, not for the company.
 
 ```python
 import re
@@ -444,20 +446,16 @@ import re
 
 class MultiHopQAEngine:
     def __init__(self, retriever: HybridRetriever, reader: ExtractiveReader,
-                 ner_pipeline: object, max_hops: int = 2):
+                 max_hops: int = 2):
         self.retriever = retriever
         self.reader = reader
-        self.ner_pipeline = ner_pipeline  # NER pipeline for bridge entity extraction
         self.max_hops = max_hops
 
     def answer(self, question: str) -> dict:
-        # Classify: single-hop vs multi-hop
-        is_multi_hop = self._is_multi_hop(question)
-
-        if not is_multi_hop:
+        parts = self._split_question(question)
+        if parts is None:
             return self._single_hop_answer(question)
-
-        return self._multi_hop_answer(question)
+        return self._multi_hop_answer(*parts)
 
     def _single_hop_answer(self, question: str) -> dict:
         passages = self.retriever.retrieve(question, top_k=100)
@@ -476,17 +474,16 @@ class MultiHopQAEngine:
             "source": {"title": source.doc_title, "url": source.doc_url} if source else None,
         }
 
-    def _multi_hop_answer(self, question: str) -> dict:
-        # Round 1: answer the "which entity" sub-question
-        first_hop = self._single_hop_answer(question)
+    def _multi_hop_answer(self, first_question: str, second_template: str) -> dict:
+        # Round 1: "Which company acquired DeepMind?" gives the bridge entity
+        first_hop = self._single_hop_answer(first_question)
         bridge_entity = first_hop.get("answer", "")
 
         if not bridge_entity or first_hop["confidence"] < 0.5:
-            return first_hop  # Fall back to single-hop result
+            return {"answer": "I don't know", "confidence": 0.0, "source": None}
 
-        # Round 2: reformulate question with bridge entity
-        reformulated = self._reformulate_with_bridge(question, bridge_entity)
-        second_hop = self._single_hop_answer(reformulated)
+        # Round 2: "Who founded Google?"
+        second_hop = self._single_hop_answer(second_template.format(bridge=bridge_entity))
 
         return {
             "answer": second_hop["answer"],
@@ -496,19 +493,13 @@ class MultiHopQAEngine:
             "hops": [first_hop, second_hop],
         }
 
-    def _is_multi_hop(self, question: str) -> bool:
-        # Heuristic: questions asking "who founded the company that..." require 2 hops
-        multi_hop_patterns = [
-            r"who (founded|created|started) the (company|organization) that",
-            r"where (is|was) .+ (that|who) (founded|created)",
-            r"what (did|does) the (person|company) who .+ (do|create|found)",
-        ]
-        return any(re.search(p, question, re.IGNORECASE) for p in multi_hop_patterns)
-
-    def _reformulate_with_bridge(self, original_question: str, bridge: str) -> str:
-        # Simple template: replace the bridge clause with the extracted entity
-        # In production: use a T5 question reformulator fine-tuned on HotpotQA
-        return f"Tell me about {bridge}: {original_question}"
+    def _split_question(self, question: str) -> tuple[str, str] | None:
+        # One pattern as an example. In production: a question decomposer trained on HotpotQA
+        m = re.match(r"(who (?:founded|created|started)) the (company|organization) that (.+?)\??$",
+                     question, re.IGNORECASE)
+        if m is None:
+            return None                                   # single hop
+        return f"Which {m[2]} {m[3]}?", f"{m[1]} {{bridge}}?"
 
     def _score_to_confidence(self, score: float) -> float:
         # Sigmoid normalization; raw scores range roughly from -10 to +15
@@ -593,7 +584,11 @@ Three rules make this hold up. **Fit on one split, report on another**: isotonic
 
 ### 4.6 The Encoder-Index Contract
 
-DPR uses **two** encoders trained together: one embeds passages at indexing time, the other embeds questions at query time. Their outputs share a space only because they were trained jointly. Swap either one and dot products between the new question vectors and the old passage vectors stop meaning anything, which is Pitfall 6 (recall@100 from 87% to 34%). The fix is structural: the index carries a manifest naming the checkpoints that built it, the query service refuses to start on a mismatch, and promotion of a new pair is one atomic pointer swap.
+DPR uses **two** encoders trained together: one embeds passages at indexing time, the other embeds questions at query time. Their outputs share a space only because they were trained jointly. Train a new pair, deploy only its question encoder, and the dot products between new question vectors and old passage vectors rank the wrong passages first, which is Pitfall 6 (recall@100 from 87% to 34%).
+
+<!-- clip new-query-encoder-old-passage-map -->
+
+The fix is structural: the index carries a manifest naming the checkpoints that built it, the query service refuses to start on a mismatch, and promotion of a new pair is one atomic pointer swap.
 
 ```python
 from __future__ import annotations
@@ -678,7 +673,7 @@ if __name__ == "__main__":
         print("refused to start:", err)
 ```
 
-The demo's second call fails because the checkpoint on disk no longer hashes to the value the index was built with, which is exactly the Pitfall 6 situation caught at startup instead of after 50,000 wrong answers. Two operational consequences follow. A question-encoder retrain is never a standalone deploy; it always ships with a full re-embedding of 100M passages (§10 prices it), so retrain cadence is bounded by re-indexing cost. And the old index stays on disk until the new pair has served a canary for 24 hours, so rollback is one more `promote` call. The embedding-drift signals that tell you a re-index is due are in [Drift Monitoring and Retraining](cross_cutting/drift_monitoring_and_retraining.md).
+The demo's second call fails because the checkpoint on disk no longer hashes to the value the index was built with, which is exactly the Pitfall 6 situation caught at startup instead of after 50,000 wrong answers. Two operational consequences follow. A retrain of the pair is never a question-encoder deploy; it always ships with a full re-embedding of 100M passages (§10 prices it), so retrain cadence is bounded by re-indexing cost. The one exception is a question encoder that was fine-tuned while the passage encoder stayed frozen, as in RAG (Lewis et al., 2020): it learned to aim at the old vectors, so the old index stays valid, and the deploy needs only a new manifest with the new question checkpoint and a recall check. And the old index stays on disk until the new pair has served a canary for 24 hours, so rollback is one more `promote` call. The embedding-drift signals that tell you a re-index is due are in [Drift Monitoring and Retraining](cross_cutting/drift_monitoring_and_retraining.md).
 
 ---
 
@@ -687,7 +682,7 @@ The demo's second call fails because the checkpoint on disk no longer hashes to 
 | Decision | Choice | Alternatives | Rationale |
 |---|---|---|---|
 | Reader model | BERT-large (340M) | BERT-base, RoBERTa, T5 | The public `deepset/bert-large-uncased-whole-word-masking-squad2` card reports EM 80.9 / F1 83.9 on SQuAD 2.0 dev, several points above a comparably-trained BERT-base; T5 is abstractive (useful but slower and harder to trace) |
-| Retrieval | DPR + BM25 hybrid (RRF) | BM25 only, DPR only, ColBERT | On NQ (DPR paper, Table 2) BM25 recall@100 = 73.7%, DPR = 85.4%; on an enterprise corpus DPR misses exact SKU/error-code tokens, which is what BM25 recovers — target 88% recall@100 here and verify it on your own labels. ColBERT is stronger but stores one vector per token, so its index is far larger than a single-vector index |
+| Retrieval | DPR + BM25 hybrid (RRF) | BM25 only, DPR only, ColBERT | On NQ (DPR paper, Table 2) BM25 recall@100 = 73.7%, DPR = 85.4%; on an enterprise corpus DPR misses exact SKU/error-code tokens, which is what BM25 recovers — the target here is ≥ 85% recall@100, verified on your own labels. ColBERT is stronger but stores one vector per token, so its index is far larger than a single-vector index |
 | No-answer handling | SQuAD 2.0 null score threshold | Separate classifier | Null score from SQuAD 2.0 training is calibrated for span extraction; separate classifier adds inference cost |
 | Multi-hop strategy | Sequential 2-round retrieval | Iterative graph retrieval, reasoning chains | 2-round covers the bridge-entity questions that dominate HotpotQA-style traffic; graph/iterative retrieval improves recall further but multiplies latency by the number of rounds |
 | Passage granularity | 100-token chunks with 20-token overlap | 256-token, sentence-level | Shorter chunks raise answer recall (fewer irrelevant tokens per passage) at the cost of splitting context; 100/20 is DPR's own convention. Re-measure on your corpus — the optimum is document-structure dependent |
@@ -829,9 +824,9 @@ Key metrics:
 
 **Runbook 4 — Multi-hop QA degradation after knowledge base update**
 - Symptom: multi-hop EM drops from 71% to 58%
-- Diagnosis: bridge entity extraction depends on NER pipeline; if NER model was also updated and changed entity boundaries, bridge entity reformulation produces wrong sub-queries
-- Mitigation: pin NER model version; decouple NER and QA deployment pipelines
-- Resolution: add integration test: run 50 known multi-hop questions against golden answers; gate both NER and reader deployment on this test
+- Diagnosis: the bridge entity is the reader's answer to the first sub-question (§4.4); if the reader or the question decomposer was updated too, a span with other boundaries or a wrong split gives a wrong second sub-question
+- Mitigation: pin the reader and decomposer versions; deploy them apart from the knowledge base update
+- Resolution: add integration test: run 50 known multi-hop questions against golden answers; gate reader, decomposer, and knowledge base updates on this test
 
 **Runbook 5 — Displayed confidence no longer matches accuracy**
 - Symptom: weekly audit of 200 sampled answers shows ECE above 0.05, or precision among answered questions below the 90% target
@@ -853,7 +848,7 @@ A legal document QA system used a model fine-tuned on SQuAD 1.1 (all questions h
 An online shopping QA service rebuilt its FAISS index weekly (new product descriptions added). The rebuild took 45 minutes on a single node, during which the index was unavailable. Traffic fell back to BM25-only, which had 12% lower recall for synonym-heavy queries ("sofa" vs "couch"). Fix: dual-index deployment — new index built in the background on a separate machine; hot-swap via blue-green deployment. Index rebuild triggered no customer-visible downtime after fix. Impact: 4 Mondays of degraded search recall before fix; NPS dropped 8 points on Mondays.
 
 **Pitfall 3b — Passage freshness lag for time-sensitive QA**
-An enterprise internal knowledge-base QA system served stale passages: a policy document was updated on Monday, but the FAISS index was rebuilt only on Sundays. Employees asking QA questions about the updated policy received answers from the old version for 6 days. Fix: implement a "hot tier" delta index for documents changed in the last 24 hours (brute-force cosine search over ~10K recent passages), merged with the weekly main IVF index. See [../cross_cutting/feature_store_and_point_in_time_correctness.md](cross_cutting/feature_store_and_point_in_time_correctness.md) for the PIT correctness pattern applied to retrieval. Impact: 8% of user complaints traced to stale answers; hot-tier reduced freshness lag from 7 days to < 1 hour.
+An enterprise internal knowledge-base QA system served stale passages: a policy document was updated on Monday, but the FAISS index was rebuilt only on Sundays. Employees asking QA questions about the updated policy received answers from the old version for 6 days. Fix: implement a "hot tier" delta index for documents changed in the last 24 hours (brute-force search over ~10K recent passages), merged with the weekly main IVF index. See [../cross_cutting/feature_store_and_point_in_time_correctness.md](cross_cutting/feature_store_and_point_in_time_correctness.md) for the PIT correctness pattern applied to retrieval. Impact: 8% of user complaints traced to stale answers; hot-tier reduced freshness lag from 7 days to < 1 hour.
 
 **Pitfall 4 — Passage chunking destroys answer context**
 A healthcare QA system chunked documents at exactly 100 tokens with no overlap. A question asked "What is the recommended dose of metformin for Type 2 diabetes?" The answer "500mg twice daily" appeared at the start of chunk 8, while the context sentence "for Type 2 diabetes" appeared at the end of chunk 7. With no overlap, the reader saw "500mg twice daily" with no disease context and returned it as an answer to unrelated drug questions. Fix: 20-token overlap between adjacent chunks ensures context sentences appear in both relevant chunks. Impact: answer accuracy on dosage questions improved 14% after adding overlap; required re-indexing 2M medical documents.
@@ -862,13 +857,15 @@ A healthcare QA system chunked documents at exactly 100 tokens with no overlap. 
 An enterprise QA system was calibrated with a null score threshold of -2.0 on general English documents. After ingesting a domain-specific legal corpus, the model's confidence distribution shifted (legal language is more semantically ambiguous than news text). The pre-calibrated threshold was too permissive: the model answered 40% of unanswerable legal questions. Fix: recalibrate threshold on a domain-specific dev set (200 unanswerable + 200 answerable questions). See [../cross_cutting/model_calibration_and_thresholding.md](cross_cutting/model_calibration_and_thresholding.md). Impact: 40% spurious answer rate reduced to 11%; recalibration took 2 hours.
 
 **Pitfall 6 — DPR retriever and passage index version mismatch**
-A production QA service updated the DPR question encoder checkpoint (fine-tuned on new data) without rebuilding the passage embedding index. The new encoder produces embeddings in a slightly different vector space from the old passage encoder used to build the index. Cosine similarity between new question vectors and old passage vectors was near-random (recall@100 dropped from 87% to 34%). Fix: passage index must always be rebuilt with the same encoder checkpoint used at query time; encode and index in the same pipeline step with explicit checkpoint hash validation. Impact: 3 hours of near-0% useful answers before rollback; ~50K queries served with wrong answers.
+A production QA service updated the DPR question encoder checkpoint (fine-tuned on new data) without rebuilding the passage embedding index. The new encoder had been trained together with a new passage encoder, so it placed questions in another vector space than the one the index was built in. For most questions the nearest passages were the wrong ones (recall@100 dropped from 87% to 34%). Fix: rebuild the passage index with the passage encoder of the same trained pair; encode and index in the same pipeline step with explicit checkpoint hash validation. Impact: 3 hours of mostly wrong answers before rollback; ~50K queries served with wrong answers.
 
 **Pitfall 7 — "92% confident" answers that were right 61% of the time**
 (Illustrative composite; the mechanism is §4.5.) An internal QA tool displayed the sigmoid-of-score confidence beside every answer and answered whenever it exceeded 0.8. An audit of 500 logged answers found that answers shown at 0.85-0.95 confidence were correct 61% of the time. Employees had learned to trust the number: a support team copied 240 answers into customer replies over two months before the audit, and 38 of those replies needed formal corrections. Fix: isotonic calibration on a 3,000-question labeled split, a 90% precision target, and coverage fell from 92% to 71% of questions, which was the honest number. Lesson: a monotone score is enough to rank answers and not enough to show to a person.
 
 **Pitfall 8 — An answer cache that leaked restricted documents**
-(Illustrative composite.) The answer cache in §2 was keyed by normalized question text only. An executive asked about a reorganization, the reader answered from an HR document visible only to directors, and the cached answer was then served to 27 other employees who asked the same question over the next 4 hours. Retrieval itself was ACL-filtered; the cache sat in front of it. Fix: key the cache by question plus the user's permission-group hash, store the source document's ACL with every cached answer and re-check it on read, and cap TTL at 1 hour for documents tagged sensitive. Lesson: every cache in front of an access-controlled index is part of the access-control system. The privacy framing is in [Responsible AI, Fairness and Explainability](cross_cutting/responsible_ai_fairness_and_explainability.md).
+(Illustrative composite.) The answer cache in §2 was keyed by normalized question text only. An executive asked about a reorganization, the reader answered from an HR document visible only to directors, and the cached answer was then served to 27 other employees who asked the same question over the next 4 hours. Retrieval itself was ACL-filtered; the cache sat in front of it. Fix: key the cache by question plus the user's permission-group hash, store the source document's ACL with every cached answer and re-check it on read, and cap TTL at 1 hour for documents tagged sensitive. Lesson: every cache in front of an access-controlled index is part of the access-control system. The privacy framing is in [Responsible AI, Fairness and Explainability](cross_cutting/responsible_ai_fairness_and_explainability.md). The next clip shows the same fault with a company in place of a permission group.
+
+<!-- clip two-companies-one-cache-key -->
 
 **Pitfall 9 — The 10-passage optimization that cut recall on long documents**
 (Illustrative composite.) To halve GPU cost (§10), a team cut reader input from 20 passages to 10. Golden-set EM fell only 0.6 points, so it shipped. But the golden set was 80% short FAQ pages; on long policy manuals, where several chunks of one document compete for the top slots, EM fell 7.5 points, and that segment carried 35% of production traffic. Fix: report every regression-gate metric per document-length bucket and per source system, not only in aggregate, and dedupe chunks of the same document before taking the top 10. Lesson: a cost cut that is safe on average can be unsafe on the segment that pays for the product.
@@ -882,7 +879,8 @@ A production QA service updated the DPR question encoder checkpoint (fine-tuned 
 **Throughput formula:**
 ```
 For BERT-large on A100 (312 TFLOPS dense BF16 — 624 is the with-sparsity figure):
-  Input size: 20 passages x 512 tokens = 10,240 total tokens
+  Input size: 20 passages x 512 tokens = 10,240 total tokens (worst case, all rows
+    at the limit; 100-token passages give ~2,600 tokens and about a quarter of the time)
   Forward pass time: ~120ms (measured, batch of 20 passages)
   Throughput per GPU: 1,000ms / 120ms = 8.3 questions/sec/GPU
 
@@ -912,7 +910,7 @@ This halves GPU spend, and is only safe if recall@10 after reranking is
 still high enough — verify on the golden set before cutting reader input.
 ```
 
-**Re-indexing cost (what a question-encoder retrain really ships, §4.6):**
+**Re-indexing cost (what a retrain of the encoder pair really ships, §4.6):**
 ```
 Re-embed 100M passages with the DPR passage encoder (BERT-base, ~128 tokens each)
   Planning assumption: ~2,000 passages/s per A100 in BF16 at batch 512
@@ -953,15 +951,15 @@ The overall EM of the system is bounded by retrieval recall: if the correct pass
 
 **Q: How does DPR differ from BM25 and when does each excel?**
 **Short:** BM25 matches exact terms and wins on names, codes and identifiers; DPR matches meaning in a learned vector space and wins on paraphrased questions.
-BM25 is a sparse, lexical model — it scores passages by term frequency and inverse document frequency. It excels on questions where the answer passage contains the same words as the question (named entities, product names, serial numbers). DPR is a dense, semantic model — it embeds question and passage into a shared vector space and retrieves by cosine similarity. It excels on paraphrase matches ("how does aspirin work?" matches a passage about "acetylsalicylic acid mechanism"). On Natural Questions the published recall@100 figures are 85.4% for DPR and 73.7% for BM25 (Karpukhin et al. 2020); the same paper's hybrid was slightly worse than DPR alone there, so do not assume hybrid always wins. Hybrid pays off on corpora full of exact lexical tokens — SKUs, error codes, internal acronyms — which is the enterprise case this system targets.
+BM25 is a sparse, lexical model — it scores passages by term frequency and inverse document frequency. It excels on questions where the answer passage contains the same words as the question (named entities, product names, serial numbers). DPR is a dense, semantic model — it embeds question and passage into a shared vector space and retrieves by dot product. It excels on paraphrase matches ("how does aspirin work?" matches a passage about "acetylsalicylic acid mechanism"). On Natural Questions the published recall@100 figures are 85.4% for DPR and 73.7% for BM25 (Karpukhin et al. 2020); the same paper's hybrid was slightly worse than DPR alone there, so do not assume hybrid always wins. Hybrid pays off on corpora full of exact lexical tokens — SKUs, error codes, internal acronyms — which is the enterprise case this system targets.
 
 **Q: What is the null-score threshold in SQuAD 2.0 models and how do you tune it?**
 **Short:** The null score is the reader's no-answer score; answer only when best span minus null exceeds a threshold tuned on a domain dev set with unanswerable questions.
 SQuAD 2.0's dev set (11,873 questions) is roughly half unanswerable, so a model trained on it learns to abstain. Models trained on it output a "null score" = start_logit[CLS] + end_logit[CLS], representing the score of "no answer." A passage's answer score minus its null score is the "score differential." If the differential < threshold τ, the model returns no answer. Tune τ on a validation set of known answerable and unanswerable questions by optimizing F1 (which penalizes both false positives and false negatives). Typical τ = -2.0 on general-domain QA; recalibrate for each new domain because confidence distributions shift.
 
 **Q: How does multi-hop QA work and what are its failure modes?**
-**Short:** Retrieve for the question, extract a bridge entity, then retrieve again with it; errors compound because a wrong first-hop entity sends the second hop to the wrong evidence.
-Multi-hop QA requires evidence from two documents: e.g., "Who founded the company that acquired DeepMind?" requires knowing (1) Google acquired DeepMind and (2) Larry Page and Sergey Brin founded Google. The pipeline retrieves for the original question, extracts a bridge entity from the top answer, then constructs a second query ("who founded Google?"). Failure modes: (1) bridge entity extraction error — if round 1 returns the wrong entity, round 2 retrieves for the wrong thing; (2) question reformulation error — poor reformulation degrades retrieval for round 2; (3) error propagation — overall EM = product of per-hop EM (0.85 × 0.85 = 0.72).
+**Short:** Ask a first sub-question for the bridge entity, then retrieve again with that entity; errors compound because a wrong first-hop entity sends the second hop to the wrong evidence.
+Multi-hop QA requires evidence from two documents: e.g., "Who founded the company that acquired DeepMind?" requires knowing (1) Google acquired DeepMind and (2) Larry Page and Sergey Brin founded Google. The pipeline splits the question, asks the first part ("which company acquired DeepMind?"), takes its answer as the bridge entity, then constructs a second query ("who founded Google?"). Failure modes: (1) bridge entity extraction error — if round 1 returns the wrong entity, round 2 retrieves for the wrong thing; (2) question split error — a poor split asks round 1 or round 2 the wrong thing; (3) error propagation — overall EM = product of per-hop EM (0.85 × 0.85 = 0.72).
 
 **Q: How would you handle the long-tail of unanswerable questions without hurting answerability on known topics?**
 **Short:** Calibrate a domain-specific null threshold on a dev set mixing answerable and unanswerable questions, and use calibrated confidence to abstain rather than guess.
@@ -988,8 +986,8 @@ Extractive QA is preferable when: (1) exact traceability is required (legal, med
 Fit it: map the score diff (best span minus null) to probability-correct with isotonic regression or Platt scaling on a labeled split, then report calibration error on a separate split. A hand-tuned sigmoid ranks answers correctly but its "0.9" can be right 61% of the time (Pitfall 7), and users act on the number. Set the abstention threshold from a precision target, such as 90% for HR policy or 98% for dosage questions, accept the coverage that falls out, and refit whenever the corpus or reader changes.
 
 **Q: Why can't you retrain the DPR question encoder and deploy it on its own?**
-**Short:** Question and passage encoders share a vector space only as a trained pair, so the index must name its encoder and both must ship together through an atomic swap.
-Because the question and passage encoders share a vector space only as a trained pair, so a new question encoder against the old passage index gives near-random similarities. Pitfall 6 is the outcome: recall@100 fell from 87% to 34%. Make the index carry a manifest of the checkpoints that built it, have the query service refuse to start on a mismatch, and promote encoder plus re-embedded index together with an atomic alias swap. Re-embedding 100M passages costs about 14 A100-hours, so the real constraint is the canary window and doubled RAM, not compute.
+**Short:** The two encoders share a vector space only as a trained pair, so a newly trained pair must ship with a re-embedded index, in one atomic swap.
+Because the question and passage encoders share a vector space only as a trained pair. The question encoder of a new pair, used against the old passage index, finds mostly the wrong passages. Pitfall 6 is the outcome: recall@100 fell from 87% to 34%. Make the index carry a manifest of the checkpoints that built it, have the query service refuse to start on a mismatch, and promote encoder plus re-embedded index together with an atomic alias swap. Re-embedding 100M passages costs about 14 A100-hours, so the real constraint is the canary window and doubled RAM, not compute. The exception is a question encoder fine-tuned against a frozen passage encoder: the old index stays valid, as in RAG.
 
 **Q: How do you enforce document permissions in an enterprise QA system?**
 **Short:** Filter by the user's permission groups inside retrieval, before the reader, and key every answer cache on the permission set as well as the question.

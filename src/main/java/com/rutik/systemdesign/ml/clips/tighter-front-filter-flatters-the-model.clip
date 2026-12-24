@@ -1,0 +1,196 @@
+# The model scores better than before. Why does more harmful content get through?
+writer ml-04
+page ml/case_studies/design_harmful_content_detection.md
+stage 36 38.3 10
+example 1 4 5 6 7 9 10 12 14 15 17 24 the posts of this drawing, counted from the dots
+example 60 75 86 90 percent, worked out from the counts of this drawing
+A cells 10.5,22.7 grey below "_" side=176 tall=84 "allowed"
+F cells 28,22.7 purple below "_" side=146 tall=84 "flagged by the model"
+a1 text 1.1,1.5 left "looks harmless"
+a2 text 35.9,1.5 right "looks bad"
+M robot 26.7,14.5 purple h=30 beside "model" ""
+L cells 3.55,7.8 orange hidden "_" side=3 tall=66 "filter"
+U user 3.5,14.5 grey hidden h=32
+u text 5.7,13.3 left ""
+b1 bar 21,30.6 purple w=100 0 "flags that are right" ""
+b2 bar 21,32.7 red w=100 0 "bad posts caught" ""
+l1 text 1.1,35.5 left "one dot: a post, red: bad, blue: innocent"
+l2 text 1.1,37.4 left "orange: a cheap filter, purple: the model"
+bl0 dot 2.5,5.7 blue
+bl1 dot 4.6,5.7 blue
+bl2 dot 6.7,5.7 blue
+bl3 dot 2.5,9.9 blue
+bl4 dot 4.6,9.9 blue
+bl5 dot 6.7,9.9 blue
+bm0 dot 11.3,5.7 blue
+bm1 dot 11.3,9.9 blue
+bm2 dot 14.4,9.9 blue
+bm3 dot 15.1,7.8 blue
+bm4 dot 18.3,5.7 blue
+bh0 dot 23,9.9 blue
+bh1 dot 26.7,5.7 blue
+bh2 dot 26.7,9.9 blue
+rl0 dot 6.7,7.8 red
+rm0 dot 12.5,7.8 red
+rm1 dot 15.1,5.7 red
+rm2 dot 17.5,9.9 red
+rh0 dot 23,5.7 red
+rh1 dot 25.2,7.8 red
+rh2 dot 29.2,5.7 red
+rh3 dot 30.5,9.9 red
+rh4 dot 33,7.8 red
+rh5 dot 34.5,5.7 red
+
+> 24 posts. The 10 red ones break a rule. A cheap filter judges by the looks.
+quote keyword/regex, language ID, a distilled text classifier
+math 10 + 14 = 24
+show L
+then move L 9,7.8
+expect 10 rl0+rm0+rm1+rm2+rh0+rh1+rh2+rh3+rh4+rh5 red
+
+> What looks harmless is allowed at once. That lets 1 bad post through.
+quote the true positives that looked benign to the cheap filter
+then move bl0 4.5,20.7
+move bl1 6.5,20.7
+move bl2 8.5,20.7
+move rl0 10.5,20.7
+move bl3 12.5,20.7
+move bl4 14.5,20.7
+move bl5 16.5,20.7
+
+> A better model reads the other 17. It flags 12, and 9 of these are bad.
+quote Stage-2 precision looked better
+math 24 - 7 = 17
+then move bm0 M
+move bm1 M
+move bm2 M
+move bm3 M
+move bm4 M
+move bh0 M
+move bh1 M
+move bh2 M
+move rm0 M
+move rm1 M
+move rm2 M
+move rh0 M
+move rh1 M
+move rh2 M
+move rh3 M
+move rh4 M
+move rh5 M
+then move rm0 23,21.3
+move rm1 25,21.3
+move rm2 27,21.3
+move rh0 29,21.3
+move rh1 31,21.3
+move rh2 33,21.3
+move rh3 23,23.5
+move rh4 25,23.5
+move rh5 27,23.5
+move bm3 29,23.5
+move bm4 31,23.5
+move bh2 33,23.5
+move bm0 4.5,22.7
+move bm1 6.5,22.7
+move bm2 8.5,22.7
+move bh0 10.5,22.7
+move bh1 12.5,22.7
+
+> So 75% of its flags are right, and 9 of the 10 bad posts are caught.
+quote monitor end-to-end recall via prevalence audits, not stage-local metrics
+math 9 / 12 * 100 = 75
+math 9 / 10 * 100 = 90
+fill b1 0.75
+then set b1 "75%"
+then fill b2 0.9
+then set b2 "90%"
+
+> Start again. A stricter filter saves cost: now only 9 posts reach the model.
+quote a team tightened the Stage-1 filter so fewer items reached the heavy model
+math 24 - 15 = 9
+hide bl0+bl1+bl2+bl3+bl4+bl5+bm0+bm1+bm2+bm3+bm4+bh0+bh1+bh2+rl0+rm0+rm1+rm2+rh0+rh1+rh2+rh3+rh4+rh5
+fill b1 0
+fill b2 0
+set b1 "before: 75%"
+set b2 "before: 90%"
+then move bl0 2.5,5.7
+move bl1 4.6,5.7
+move bl2 6.7,5.7
+move bl3 2.5,9.9
+move bl4 4.6,9.9
+move bl5 6.7,9.9
+move bm0 11.3,5.7
+move bm1 11.3,9.9
+move bm2 14.4,9.9
+move bm3 15.1,7.8
+move bm4 18.3,5.7
+move bh0 23,9.9
+move bh1 26.7,5.7
+move bh2 26.7,9.9
+move rl0 6.7,7.8
+move rm0 12.5,7.8
+move rm1 15.1,5.7
+move rm2 17.5,9.9
+move rh0 23,5.7
+move rh1 25.2,7.8
+move rh2 29.2,5.7
+move rh3 30.5,9.9
+move rh4 33,7.8
+move rh5 34.5,5.7
+then show bl0+bl1+bl2+bl3+bl4+bl5+bm0+bm1+bm2+bm3+bm4+bh0+bh1+bh2+rl0+rm0+rm1+rm2+rh0+rh1+rh2+rh3+rh4+rh5
+then move L 20.6,7.8
+then move bl0 4.5,20.7
+move bm0 6.5,20.7
+move bl1 8.5,20.7
+move rl0 10.5,20.7
+move bl2 12.5,20.7
+move bm1 14.5,20.7
+move bl3 16.5,20.7
+move rm0 4.5,22.7
+move bm2 6.5,22.7
+move bl4 8.5,22.7
+move bm3 10.5,22.7
+move rm1 12.5,22.7
+move bl5 14.5,22.7
+move bm4 16.5,22.7
+move rm2 4.5,24.7
+
+> The model flags 7, and 6 are bad. So it looks better: 86% right, not 75%.
+quote Stage-2 precision looked better (the survivors were more obviously bad)
+math 6 / 7 * 100 = 86
+then move bh0 M
+move bh1 M
+move bh2 M
+move rh0 M
+move rh1 M
+move rh2 M
+move rh3 M
+move rh4 M
+move rh5 M
+then move rh0 23,21.3
+move rh1 25,21.3
+move rh2 27,21.3
+move rh3 29,21.3
+move rh4 31,21.3
+move rh5 33,21.3
+move bh2 23,23.5
+move bh0 6.5,24.7
+move bh1 8.5,24.7
+then fill b1 6/7
+then set b1 "86%, was 75%"
+
+> But 4 bad posts were allowed, and no model saw them. Only 6 of 10 are caught.
+quote the true positives that looked benign to the cheap filter never reached the good model and were auto-allowed
+math 6 / 10 * 100 = 60
+fill b2 0.6
+then set b2 "60%, was 90%"
+
+> A person checks random allowed posts: 1 of 5 is bad. The model never saw it.
+quote periodically sample cheap-filter "allow" decisions
+show U
+set u "checks 5 at random"
+then move bl1 7.3,15.7
+move bm3 9.3,15.7
+move rm0 11.3,15.7
+move bl4 13.3,15.7
+move bl5 15.3,15.7

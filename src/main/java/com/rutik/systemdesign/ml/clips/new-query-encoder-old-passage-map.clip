@@ -1,0 +1,96 @@
+# A better question encoder goes live. Why are the answers suddenly wrong?
+writer ml-05
+page ml/case_studies/design_question_answering_system.md
+stage 36 30.4 10
+example 3 4 0 12 the passages of this drawing and the nearest ones, counted from the dots
+M cells 18.3,9.4 grey "_" side=344 tall=164
+Q cells 9.6,20.4 grey "old" side=160 tall=20 below "question encoder"
+E cells 27,20.4 grey "old" side=160 tall=20 below "passage encoder"
+F1 cells 8.2,6.1 green hidden "_" side=78 tall=64
+F2 cells 28.2,6.3 red hidden "_" side=78 tall=64
+a0 dot 27,18.4 blue hidden
+a1 dot 27,18.4 blue hidden
+a2 dot 27,18.4 blue hidden
+a3 dot 27,18.4 blue hidden
+b0 dot 27,18.4 orange hidden
+b1 dot 27,18.4 orange hidden
+b2 dot 27,18.4 orange hidden
+b3 dot 27,18.4 orange hidden
+c0 dot 27,18.4 purple hidden
+c1 dot 27,18.4 purple hidden
+c2 dot 27,18.4 purple hidden
+c3 dot 27,18.4 purple hidden
+q dot 9.6,18.4 gold hidden
+r text 1.1,24.6 left ""
+l1 text 1.1,26.6 left ""
+l2 text 1.1,28.6 left ""
+
+> A passage encoder puts each passage on a map. Passages on one topic lie close.
+quote one embeds passages at indexing time, the other embeds questions at query time
+set l1 "blue: days off, orange: salary, purple: laptops"
+show a0+a1+a2+a3+b0+b1+b2+b3+c0+c1+c2+c3
+then move a0 5.7,4.6
+move a1 9.9,4.0
+move a2 10.6,7.4
+move a3 6.8,8.1
+move b0 25.7,4.8
+move b1 29.9,4.2
+move b2 30.6,7.6
+move b3 26.8,8.3
+move c0 15.7,11.6
+move c1 19.9,11.0
+move c2 20.6,14.4
+move c3 16.8,15.1
+expect 12 a0+a1+a2+a3+b0+b1+b2+b3+c0+c1+c2+c3
+
+> A question goes through its own encoder. It lands beside its answers.
+quote Their outputs share a space only because they were trained jointly.
+set l2 "gold: the question, how many days off do I get?"
+show q
+then move q 8.2,6.1
+then show F1
+then set r "frame: the 4 nearest passages, all 4 on days off"
+
+> Both encoders get a new training. But only the new question encoder goes live.
+quote deploy only its question encoder
+hide q+F1
+set r ""
+then set Q[0] "new"
+paint Q[0] teal
+then move q 9.6,18.4
+
+> The new pair has another map. The question lands among the salary passages.
+quote rank the wrong passages first
+show q
+then move q 28.2,6.3
+then show F2
+then set r "frame: the 4 nearest passages, 0 on days off"
+
+> One fix: the new passage encoder places all 12 passages again.
+quote it always ships with a full re-embedding of 100M passages
+hide q+F2
+set r ""
+then set E[0] "new"
+paint E[0] teal
+then move q 9.6,18.4
+then move a0 25.7,4.8
+move a1 29.9,4.2
+move a2 30.6,7.6
+move a3 26.8,8.3
+move b0 15.7,11.6
+move b1 19.9,11.0
+move b2 20.6,14.4
+move b3 16.8,15.1
+move c0 5.7,4.6
+move c1 9.9,4.0
+move c2 10.6,7.4
+move c3 6.8,8.1
+expect 12 a0+a1+a2+a3+b0+b1+b2+b3+c0+c1+c2+c3
+
+> Now both encoders use one map, and the question lands beside its answers.
+quote promote encoder plus re-embedded index together with an atomic alias swap
+show q
+then move q 28.2,6.3
+paint F2[0] green
+then show F2
+then set r "one encoder new: 0 of 4 right, both new: 4 of 4"

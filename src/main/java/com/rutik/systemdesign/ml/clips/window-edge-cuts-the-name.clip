@@ -1,0 +1,104 @@
+# A long text is read in windows. Why does one company come out as three?
+writer ml-04
+page ml/case_studies/design_ner_pipeline.md
+stage 36 35.2 10
+example 0 1 2 3 1000 2000 3000 4000 the windows of the code of the page, in characters
+example 5 names before and 2 after, as the two merges of the page return them
+t0 text 1.1,1.5 left "one text of 4,000 characters"
+S cells 18.5,26.3 grey "_" side=348 tall=76
+w0 cells 10,4.1 blue hidden "_" side=168 tall=17
+wt0 text 2.2,4.1 left ""
+w1 cells 18.5,6.2 purple hidden "_" side=168 tall=17
+wt1 text 10.7,6.2 left ""
+w2 cells 27,8.3 orange hidden "_" side=168 tall=17
+wt2 text 19.2,8.3 left ""
+X cells 18.51,6.2 gold hidden "_" side=4 tall=62
+Y cells 26.63,6.2 teal hidden "_" side=2 tall=62
+h text 1.1,11.5 left ""
+A cells 9,13.7 blue hidden "_" side=148 tall=20
+B cells 18.5,16.1 purple hidden "_" side=338 tall=20
+D cells 26,18.5 orange hidden "_" side=188 tall=20
+set A[0] "International Busine"
+set B[0] "International Business Machines Corporation"
+set D[0] "ss Machines Corporation"
+V cells 10,13.7 purple hidden "_" side=168 tall=20
+Z cells 10,16.1 orange hidden "_" side=168 tall=20
+Z2 cells 10,26.3 orange hidden "_" side=168 tall=20
+set Z2[0] "Watson Health: company"
+set V[0] "Watson Health: person"
+set Z[0] "Watson Health: company"
+cb1 bar 25.7,13.7 purple hidden w=90 0 "" ""
+cb2 bar 25.7,16.1 orange hidden w=90 0 "" ""
+R text 1.1,21.2 left "answer"
+l1 text 1.1,32.3 left ""
+l2 text 1.1,34.3 left ""
+
+> A model reads 2,000 characters at a time. So this text goes in as 3 windows.
+quote windows = {0: (0, 2_000), 1: (1_000, 3_000), 2: (2_000, 4_000)}
+quote A 4K-token document runs through BERT as overlapping 512-token windows
+then show w0
+set wt0 "window 0"
+then show w1
+set wt1 "window 1"
+then show w2
+set wt2 "window 2"
+
+> One company name lies at 1,980 to 2,023. The edge of two windows cuts it.
+quote the fixed merge returns (1980, 2023, ORG)
+quote an entity that straddles an edge is predicted as two truncated halves
+show X
+set l1 "gold: the company name"
+
+> Window 0 sees only the head, window 2 only the tail. Window 1 sees it all.
+quote an entity that straddles an edge is predicted as two truncated halves
+set h "each window reports a company"
+then show A
+then show D
+then show B
+expect 3 A+B+D
+
+> The program takes out exact copies. But the 3 pieces differ, so all 3 stay.
+quote Exact-match deduplication keeps both truncated halves
+set h ""
+move D 26,28.7
+then move B 18.5,26.3
+then move A 9,23.9
+then set R "answer: 3 companies"
+expect 3 A+B+D
+
+> One fix: drop each piece that touches an inner window edge. One name is left.
+quote drop any span that touches an interior window edge, because the neighbouring window holds the complete version
+paint A[0]+D[0] red
+set l2 "red: cut at an edge or seen near an edge, so it goes"
+then
+then hide A+D
+then set R "answer: 1 company"
+then move B 18.5,23.9
+expect 1 A+B+D purple
+
+> Next name: Watson Health. Window 1 calls it a person, window 2 a company.
+quote "Watson Health" 37 chars from window 1's end
+quote same text, 950 chars of context in window 2
+hide X
+then show Y
+set l1 "teal: Watson Health"
+then set h "two windows, two labels"
+show V
+then show Z
+expect 2 V+Z
+
+> Window 2 wins: it saw 950 characters before the name, window 1 only 37 after.
+quote "Watson Health" 37 chars from window 1's end
+quote same text, 950 chars of context in window 2
+quote trust the prediction made from the window where the span has the most context on both sides
+set h "characters on the shorter side of the name:"
+show cb1+cb2
+then fill cb1 37/950
+set cb1 "37"
+then fill cb2 1
+set cb2 "950"
+then paint V[0] red
+then
+then dim V
+then show Z2 from Z
+then set R "answer: 2 names, not 5 (3 pieces + 2 labels)"

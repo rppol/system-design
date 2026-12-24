@@ -1,0 +1,144 @@
+# A ticket sorter is 94% correct. Why is one queue full of wrong tickets?
+writer ml-05
+page ml/case_studies/design_nlp_classification_pipeline.md
+stage 36 33.2 10
+example 1 2 3 4 6 10 12 13 36 38 40 42 the tickets and the queues of this drawing, counted from the squares
+example 34 37 50 67 94 95 0 100 the right tickets and the shares of this drawing, from those counts
+w1 text 1.1,1.6 left "model less sure"
+w2 text 34.9,1.6 right "more sure"
+n0 text 1.1,4 left "login"
+k0 text 34.9,4 right ""
+n1 text 1.1,8.4 left "refund"
+k1 text 34.9,8.4 right ""
+n2 text 1.1,12.8 left "parcel"
+k2 text 34.9,12.8 right ""
+n3 text 1.1,17.2 left "dispute"
+k3 text 34.9,17.2 right ""
+a0 cells 12.6,6.3 red hidden "_" side=12 tall=16
+b0 cells 15.6,6.3 blue hidden "_ _" side=12 tall=16
+c0 cells 26.8,6.3 blue hidden "_ _ _ _ _ _ _ _ _ _" side=12 tall=16
+a1 cells 12.6,10.7 red hidden "_" side=12 tall=16
+b1 cells 15.6,10.7 blue hidden "_ _" side=12 tall=16
+c1 cells 26.8,10.7 blue hidden "_ _ _ _ _ _ _ _ _ _" side=12 tall=16
+a2 cells 12.6,15.1 red hidden "_" side=12 tall=16
+b2 cells 15.6,15.1 blue hidden "_ _" side=12 tall=16
+c2 cells 26.8,15.1 blue hidden "_ _ _ _ _ _ _ _ _ _" side=12 tall=16
+d0 cells 8.8,19.5 red hidden "_" side=12 tall=16
+d1 cells 11.2,19.5 blue hidden "_" side=12 tall=16
+d2 cells 13.4,19.5 red hidden "_" side=12 tall=16
+d3 cells 16.2,19.5 blue hidden "_" side=12 tall=16
+d4 cells 19.8,19.5 blue hidden "_" side=12 tall=16
+d5 cells 22.4,19.5 blue hidden "_" side=12 tall=16
+d6 cells 25,19.5 red hidden "_" side=12 tall=16
+d7 cells 27.6,19.5 blue hidden "_" side=12 tall=16
+d8 cells 30.2,19.5 blue hidden "_" side=12 tall=16
+d9 cells 33,19.5 red hidden "_" side=12 tall=16
+G cells 6.6,12.2 gold hidden "_" side=3 tall=172
+g0 cells 18,6.3 gold hidden "_" side=3 tall=22
+g1 cells 18,10.7 gold hidden "_" side=3 tall=22
+g2 cells 18,15.1 gold hidden "_" side=3 tall=22
+g3 cells 18,19.5 gold hidden "_" side=3 tall=22
+gt text 18,1.6 ""
+T bar 13.1,23.4 green hidden w=120 0 "correct" ""
+l3 text 7.1,25.4 left ""
+l1 text 1.1,27.6 left "blue: the correct queue, red: the wrong queue"
+l2 text 1.1,29.6 left ""
+m text 1.1,31.8 left ""
+
+> A model sorts tickets into 4 queues. The farther right, the surer it is.
+quote this model's probability above a threshold
+show a0+b0+c0
+then show a1+b1+c1
+then show a2+b2+c2
+then show d0+d1+d2+d3+d4+d5+d6+d7+d8+d9
+
+> One bar for all, at 0.90. Tickets right of it pass, the rest get a second look.
+quote "Accept Tier-1 if max(prob) >= 0.90" treats every class alike.
+show G
+then move G 18,12.2
+then set gt "0.90"
+dim a0+b0+a1+b1+a2+b2+d0+d1+d2+d3
+set l2 "gold: the bar, dim: does not pass"
+expect 36 c0+c1+c2+d0+d1+d2+d3+d4+d5+d6+d7+d8+d9
+
+> 36 pass, and 34 of them are in the correct queue: 94%. That looks fine.
+quote The aggregate precision looks fine because the easy classes dominate the average.
+math 34 / 36 * 100 = 94
+math 36 - 2 = 34
+show T
+then fill T 34/36
+set T "94%: 34 of 36 that pass"
+expect 2 c0+c1+c2+d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 red
+
+> Count each queue alone. Three have no fault. Of the disputes 67% are correct.
+quote while only 71% of class 3's accepted predictions are right
+math 4 / 6 * 100 = 67
+then set k0 "10 of 10 correct"
+then set k1 "10 of 10 correct"
+then set k2 "10 of 10 correct"
+then move d6 25,18.9
+move d9 33,18.9
+then move d6 25,19.5
+move d9 33,19.5
+set k3 "4 of 6 correct: 67%"
+
+> So each queue gets its own bar. The easy ones slide left: 2 more of each pass.
+quote The per-class version gives easy classes a *lower* threshold, so more of their documents pass and the target still holds.
+math 36 + 3 * 2 = 42
+math 34 + 3 * 2 = 40
+math 40 / 42 * 100 = 95
+set l3 "before, with one bar: 34 of 36"
+hide G
+set gt ""
+show g0+g1+g2+g3
+then move g0 13.7,6.3
+move g1 13.7,10.7
+move g2 13.7,15.1
+then show b0+b1+b2
+set k0 "12 of 12 correct"
+set k1 "12 of 12 correct"
+set k2 "12 of 12 correct"
+fill T 40/42
+set T "95%: 40 of 42 that pass"
+expect 42 a0+a1+a2+b0+b1+b2+c0+c1+c2+d0+d1+d2+d3+d4+d5+d6+d7+d8+d9
+
+> The bar for disputes goes right. No help: even the surest ticket is wrong.
+quote because the lookalikes also stand at the top of the scale
+math 38 / 40 * 100 = 95
+math 36 / 37 * 100 = 97
+then move g3 23.7,19.5
+then dim d4+d5
+set k3 "2 of 4 correct: 50%"
+fill T 38/40
+set T "95%: 38 of 40 that pass"
+then
+then move g3 31.6,19.5
+then dim d6+d7+d8
+set k3 "0 of 1 correct"
+fill T 36/37
+set T "97%: 36 of 37 that pass"
+expect 1 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 red
+
+> All 10 disputes and 3 others go to a better model. 36 pass, all 36 correct.
+quote "billing dispute" ended up always escalating to Tier-2
+math 4 + 6 = 10
+then move g3 35.1,19.5
+then dim d9
+set k3 "none passes"
+fill T 36/36
+set T "100%: 36 of 36 that pass"
+then set m "to a better model"
+then move d0 13.40,31.8
+move d1 15.05,31.8
+move d2 16.70,31.8
+move d3 18.35,31.8
+move d4 20.00,31.8
+move d5 21.65,31.8
+move d6 23.30,31.8
+move d7 24.95,31.8
+move d8 26.60,31.8
+move d9 28.25,31.8
+move a0 29.90,31.8
+move a1 31.55,31.8
+move a2 33.20,31.8
+expect 36 a0+a1+a2+b0+b1+b2+c0+c1+c2+d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue

@@ -1,0 +1,105 @@
+# A hit video that Ann loves is ranked below a rare one. Why?
+writer ml-05
+page ml/case_studies/design_recommendation_engine.md
+stage 36 32.8 10
+example 0 1 2 3 4 5 7 8 10 the batches of this drawing and how often H and R stand in them, counted from the letters
+h text 1.1,1.6 left "10 batches, 4 users in each. Empty box: another video"
+r0 text 1.1,4 left "Ann"
+r1 text 1.1,8 left "3 other"
+r2 text 1.1,9.8 left "users"
+c0 cells 8.40,7 grey hidden "H|_|_|_" side=24 tall=16
+paint c0[0] green
+c1 cells 11.25,7 grey hidden "_|H|_|_" side=24 tall=16
+paint c1[1] red
+c2 cells 14.10,7 grey hidden "H|_|_|_" side=24 tall=16
+paint c2[0] green
+c3 cells 16.95,7 grey hidden "_|H|_|H" side=24 tall=16
+paint c3[1] red
+paint c3[3] red
+c4 cells 19.80,7 grey hidden "R|_|H|_" side=24 tall=16
+paint c4[0] green
+paint c4[2] red
+c5 cells 22.65,7 grey hidden "H|_|_|_" side=24 tall=16
+paint c5[0] green
+c6 cells 25.50,7 grey hidden "_|H|R|_" side=24 tall=16
+paint c6[1] red
+paint c6[2] red
+c7 cells 28.35,7 grey hidden "_|_|H|H" side=24 tall=16
+paint c7[2] red
+paint c7[3] red
+c8 cells 31.20,7 grey hidden "H|_|_|_" side=24 tall=16
+paint c8[0] green
+c9 cells 34.05,7 grey hidden "_|_|H|_" side=24 tall=16
+paint c9[2] red
+an user 2.6,17.2 purple h=28
+at text 2.6,18.2 "Ann"
+H dot 20,14.4 blue "H"
+R dot 20,18.2 orange "R"
+nt text 6,20.2 left "nearer to Ann: shown to her sooner"
+kH text 1.1,22.6 left ""
+kR text 1.1,24.6 left ""
+l1 text 1.1,27 left ""
+l2 text 1.1,29 left ""
+l3 text 1.1,31.4 left ""
+
+> Each user in a batch has a video. Ann watched the hit H: H is pulled to her.
+quote In-batch negatives: (B, B) similarity matrix
+show c0
+set l1 "green: Ann's own video, it is pulled nearer"
+then move H 14,14.4
+set kH "H: pulled 1 time, pushed 0 times"
+
+> In batch 2 another user has H. For Ann this counts as wrong: H is pushed away.
+quote the other 4,095 items of a 4,096 batch are the negatives of each positive
+show c1
+set l2 "red: the video of another user, it is pushed away"
+then move H 17,14.4
+set kH "H: pulled 1 time, pushed 1 time"
+
+> Go on to batch 10. Many users watch H, so it is pushed 8 times, pulled only 4.
+quote A popular item then serves as a negative far more often than a rare one
+show c2
+then move H 13,14.4
+set kH "H: pulled 2 times, pushed 1 time"
+then show c3
+then move H 18,14.4
+set kH "H: pulled 2 times, pushed 3 times"
+then show c4
+then move H 20,14.4
+move R 10,18.2
+set kH "H: pulled 2 times, pushed 4 times"
+set kR "R: pulled 1 time, pushed 0 times"
+then show c5
+then move H 15,14.4
+set kH "H: pulled 3 times, pushed 4 times"
+then show c6
+then move H 18,14.4
+move R 13,18.2
+set kH "H: pulled 3 times, pushed 5 times"
+set kR "R: pulled 1 time, pushed 1 time"
+then show c7
+then move H 22,14.4
+set kH "H: pulled 3 times, pushed 7 times"
+then show c8
+then move H 17,14.4
+set kH "H: pulled 4 times, pushed 7 times"
+then show c9
+then move H 20,14.4
+set kH "H: pulled 4 times, pushed 8 times"
+
+> The rare R was pulled once and pushed once. So it now stands nearer than H.
+quote is pushed down too hard
+then move R 13,17.6
+then move R 13,18.2
+then set l3 "but Ann watched H 4 times and R only once"
+
+> One fix: training corrects for how often a video turns up. Pushes cancel out.
+quote subtract the log of each item's sampling probability from its logit during training
+set l3 ""
+dim c1[1]+c3[1]+c3[3]+c4[2]+c6[1]+c6[2]+c7[2]+c7[3]+c9[2]
+set l2 "dim: the pushes, they cancel out now"
+then move H 6,14.4
+then set kH "H: pulled 4 times"
+move R 10,18.2
+then set kR "R: pulled 1 time"
+then set l3 "now H comes first, as Ann's own choice says"

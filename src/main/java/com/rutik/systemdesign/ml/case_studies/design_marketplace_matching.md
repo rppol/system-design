@@ -61,7 +61,7 @@ Two results from the runnable sections set the tone for the rest of the file. Ba
 
 **Non-functional requirements:**
 - Matching latency: assignment must complete in < 3 seconds from rider request to driver assignment confirmation.
-- Scale: 10M concurrent trips globally; 50k new ride requests/minute at peak.
+- Scale: 10M rides/day globally; 50k new ride requests/minute at the global peak.
 - Match quality: 90th percentile rider wait time ≤ 8 minutes in dense urban areas.
 - Driver utilization: target ≥ 70% trip-time utilization (time driving with a passenger / total time online).
 - Supply forecasting accuracy: WAPE (volume-weighted absolute percentage error) ≤ 15% at 15-minute horizon per city. Every "MAPE" target in this file is computed volume-weighted, for the reason measured in §4.9.
@@ -77,7 +77,7 @@ Two results from the runnable sections set the tone for the rest of the file. Ba
 
 ## 2. Scale Estimation
 
-**Demand scale:** 10M rides/day globally = 417k rides/hour average; 1M rides/hour peak (rush hour, major event). 50k requests/minute peak = 833 requests/second.
+**Demand scale:** 10M rides/day globally = 417k rides/hour average. Global peak (New Year's Eve): 3M requests/hour, about 7x the average = 50k requests/minute = 833 requests/second.
 
 **Matching candidates:** each incoming ride request is evaluated against all available drivers within 5km. In a dense city: 500 available drivers within 5km at peak → 500 driver-rider pairs to score per request. At 833 requests/second: 833 × 500 = 416k pair scorings/second.
 
@@ -244,6 +244,8 @@ lgbm_ranker = lgb.LGBMRanker(
 ```
 
 ### 4.3 Assignment Optimization — Broken Then Fixed
+
+<!-- clip wait-a-little-match-together -->
 
 ```python
 import numpy as np
@@ -414,6 +416,9 @@ stadium
 - **Uniform market:** joint assignment cuts mean pickup ~21% and the worst pickup ~46%. Greedy's damage is concentrated in the last few requests of the window, which find only far drivers left.
 - **Stadium surge:** the mean barely moves (−6%), because 250 riders in one spot need drivers from far away whatever the algorithm. Minimising the *total* actually makes the p90 *worse* (16.9 vs 16.2 min): the solver happily gives a few riders very long pickups to save many short ones.
 - **The objective is the fix.** Minimising the sum of *squared* pickup times keeps the mean (7.8 min) and cuts p90 to 13.9 and the worst case from 28.7 to 16.1 minutes. Riders cancel on long waits, not on averages, so in production the edge cost is a convex function of pickup time (or the match score of §4.2 with a cancellation-risk term), never raw minutes.
+
+<!-- clip squared-wait-spares-the-unlucky-one -->
+
 - **Cost of solving:** ~35-40 ms for a 400 × 440 problem, which is why solves are partitioned per city or zone (§2) and why Runbook 1 falls back to greedy if a solve exceeds its budget.
 
 ### 4.6 Experimenting on a Shared Supply Pool: Rider-Level A/B vs Switchback (runnable)
@@ -481,6 +486,10 @@ true global effect of B on fill rate : +2.6%
 rider-level A/B estimate              : +16.9%
 switchback estimate (2 weeks, hourly) : +2.5% +/- 0.9%
 ```
+
+The clip shows the bias with four riders and a new app that adds nothing at all.
+
+<!-- clip shared-drivers-spoil-the-split -->
 
 The rider-level test reports a 16.9-point fill-rate gain for a policy whose true effect is 2.6 points: a 6.5x overstatement with a tiny p-value, because the bias is systematic, not noise. The switchback recovers +2.5% ± 0.9% from 336 city-hours. Its costs are real and should be stated in the design: far fewer units (hours, not riders) means wider intervals, so switchbacks need more calendar time; carryover from the previous period (drivers positioned by policy A start the B hour) needs a burn-in window of 5-10 minutes excluded from each period; and time-of-day effects need balanced randomisation across hours of the week. Lyft's matching paper evaluated its RL matcher with weeks of switchback experiments for exactly this reason (§6). The statistics of switchbacks, including variance estimation with carryover, are in [Experimentation and Online Evaluation](./cross_cutting/experimentation_and_online_evaluation.md).
 
@@ -743,7 +752,7 @@ Collecting requests for 500ms before solving allows batched optimal assignment, 
 
 | Component | Technology | Alternative | Rationale |
 |---|---|---|---|
-| Event streaming | Kafka | AWS Kinesis | Kafka for high-throughput GPS updates (50k msg/s); existing infra |
+| Event streaming | Kafka | AWS Kinesis | Kafka for high-throughput GPS updates (250k msg/s, §2); existing infra |
 | Demand/supply models | LightGBM | Prophet, ARIMA, TFT | Scalability to 750k series; cross-series learning |
 | Match scoring | LightGBM LambdaRank | XGBoost rank | LightGBM faster inference at 416k scorings/s |
 | Assignment optimizer | scipy.optimize.linear_sum_assignment (small N) | OR-Tools, Gurobi (large N) | scipy for N<500; OR-Tools for large-scale ILP with constraints |
@@ -821,7 +830,7 @@ Resolution: add a per-partition solve-time SLO and pre-split known venues into t
 ## 9. Common Pitfalls & War Stories
 
 **Pitfall 1 — Greedy dispatch wasting the best drivers, early-stage marketplace (2016).**
-A ride-hailing startup used greedy dispatch: assign each incoming request to the closest available driver. During a post-concert surge: the first 50 requests got the 50 closest drivers; the next 200 requests had only distant drivers available (wait time > 20 minutes). If the platform had used batched optimal assignment — holding all 250 requests for 1 second and solving jointly — it could have distributed the 50 closest drivers across the highest-priority requests (shorter destinations, higher value) and reduced average wait time by 6 minutes. The greedy algorithm maximized the quality of the first 50 matches at the cost of the remaining 200. Switchover to batched assignment improved system-wide wait time by 4 minutes during event surges.
+A ride-hailing startup used greedy dispatch: assign each incoming request to the closest available driver. During a post-concert surge: the first 50 requests got the 50 closest drivers; the next 200 requests had only distant drivers available (wait time > 20 minutes). If the platform had used batched optimal assignment — holding all 250 requests for 1 second and solving jointly — it could have chosen who gets the 50 closest drivers. The greedy algorithm maximized the quality of the first 50 matches at the cost of the remaining 200. Joint solving creates no new drivers near the venue, so the average hardly moves: about 6% in §4.5's stadium run. What it can fix is the tail: with squared pickup times, p90 falls from 16.2 to 13.9 minutes and the worst pickup from 28.7 to 16.1. Shorter average waits after an event need more supply: surge pricing and drivers positioned before the event ends (Runbook 4).
 
 **Pitfall 2 — Demand model not retrained after route changes, delivery platform (2020).**
 City transit authority added 5 new subway stations. Demand patterns shifted: areas near new stations saw 40% demand increase; areas far from stations saw 15% decrease. The demand model, trained on pre-route-change data, forecast demand using the old patterns. The surge pricing model (which consumed demand forecasts) underpriced rides in the newly popular zones (demand exceeded forecast → should surge, but didn't) and overpriced rides in declining zones (supply exceeded actual demand → shouldn't surge, but did). Estimated revenue impact: -$800k over 3 months before detection. Fix: trigger off-schedule model retrain when any structural change to the city (transit, major venue openings) is detected.
@@ -896,9 +905,8 @@ Note the earlier sizing said "16 cores each" — a c5.2xlarge has only 8 vCPU, s
 c5.4xlarge. Pricing 16-core servers at the 8-core rate is the single most common way these
 capacity tables end up wrong by 2×.
 
-At 10M rides/day × $0.50 platform take-rate contribution from improved match quality (vs greedy):
-$5M/day × 6% improvement = $300k/day attributable value. That 6% is the illustrative figure carried
-from Decision 2, so read this as an order-of-magnitude sanity check rather than a booked number.
+At 10M rides/day × $0.50 platform margin per ride (assumed) = $5M/day of margin. If the 6% better
+utilization of Decision 2 becomes 6% more completed rides, that is $300k/day. The 6% is illustrative, so read this as an order-of-magnitude sanity check rather than a booked number.
 Infrastructure cost is ~$1.5k/day, or about 0.5% of the value generated — a conclusion that survives
 being wrong by an order of magnitude on the 6%, which is the only reason it is worth stating.
 

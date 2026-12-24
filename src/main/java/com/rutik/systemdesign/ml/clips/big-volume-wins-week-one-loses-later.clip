@@ -1,0 +1,163 @@
+# Is 35 pushes a week better than 5? It depends on when you look
+writer ml-05
+page ml/case_studies/design_notification_ranking.md
+stage 36 33.4 10
+example 1 2 3 4 6 7 8 9 10 dots of 10% each: the share that still has push on, 0.996 to the power of all pushes so far
+example 53 47 40 37 the active shares of the 10-a-week and 35-a-week crowds in the page, rounded
+W text 1.1,1.6 left ""
+h1 text 1.1,3.8 left "push on"
+h2 text 19.8,3.8 left "push off"
+n0 text 1.1,6.4 left "35 pushes a week"
+a0 dot 2.2,8.4 blue
+a1 dot 3.8,8.4 blue
+a2 dot 5.4,8.4 blue
+a3 dot 7.0,8.4 blue
+a4 dot 8.6,8.4 blue
+a5 dot 10.2,8.4 blue
+a6 dot 11.8,8.4 blue
+a7 dot 13.4,8.4 blue
+a8 dot 15.0,8.4 blue
+a9 dot 16.6,8.4 blue
+B0 bar 17.1,10.5 purple hidden w=230 0 "active" ""
+n1 text 1.1,13 left "10 pushes a week"
+b0 dot 2.2,15 blue
+b1 dot 3.8,15 blue
+b2 dot 5.4,15 blue
+b3 dot 7.0,15 blue
+b4 dot 8.6,15 blue
+b5 dot 10.2,15 blue
+b6 dot 11.8,15 blue
+b7 dot 13.4,15 blue
+b8 dot 15.0,15 blue
+b9 dot 16.6,15 blue
+B1 bar 17.1,17.1 purple hidden w=230 0 "active" ""
+n2 text 1.1,19.6 left "5 pushes a week"
+c0 dot 2.2,21.6 blue
+c1 dot 3.8,21.6 blue
+c2 dot 5.4,21.6 blue
+c3 dot 7.0,21.6 blue
+c4 dot 8.6,21.6 blue
+c5 dot 10.2,21.6 blue
+c6 dot 11.8,21.6 blue
+c7 dot 13.4,21.6 blue
+c8 dot 15.0,21.6 blue
+c9 dot 16.6,21.6 blue
+B2 bar 17.1,23.700000000000003 purple hidden w=230 0 "active" ""
+l1 text 1.1,26.2 left "a dot: 10% of the crowd"
+l2 text 1.1,28.2 left ""
+l3 text 1.1,30.2 left ""
+l4 text 1.1,32.2 left ""
+
+> 3 crowds get 35, 10 or 5 pushes a week. Pushes bring people back to the app.
+quote holds randomized cohorts at fixed weekly volumes
+quote base, reach, scale, hazard = 0.30, 0.30, 5.0, 0.004
+math 0.30 * 100 = 30
+quote volumes = [2, 5, 10, 20, 35]
+show B0+B1+B2
+expect 30 a0+a1+a2+a3+a4+a5+a6+a7+a8+a9+b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+c0+c1+c2+c3+c4+c5+c6+c7+c8+c9 blue
+
+> Week 1: with 35 pushes, 60% are active. That is the most, so 35 looks best.
+quote Week 1 | 35 | 0.601 | 0.490
+quote line "10 pushes/week" [0.560, 0.532, 0.467, 0.395]
+math 0.601 * 100 = 60
+math 0.560 * 100 = 56
+math 0.490 * 100 = 49
+set W "week 1"
+then fill B0 0.601
+set B0 "60%"
+fill B1 0.56
+set B1 "56%"
+fill B2 0.49
+set B2 "49%"
+then paint B0 gold
+set l2 "gold bar: the busiest crowd of the week"
+
+> But on any push, a few users turn push off for good. More pushes, more of them.
+quote each push carries a small chance that the user disables push for good
+quote Week 4 | 20 | 0.497 | 0.479
+math 0.497 * 100 = 50
+math 0.532 * 100 = 53
+math 0.479 * 100 = 48
+set l1 "a dot: 10% of the crowd, grey: push is off for good"
+set l3 "with push off, about 30% are still active"
+set W "week 4"
+then move a9 20.4,8.4
+paint a9 grey
+move a8 22.0,8.4
+paint a8 grey
+move a7 23.6,8.4
+paint a7 grey
+move b9 20.4,15
+paint b9 grey
+move c9 20.4,21.6
+paint c9 grey
+then fill B0 0.497
+set B0 "50%"
+fill B1 0.532
+set B1 "53%"
+fill B2 0.479
+set B2 "48%"
+then paint B1 gold
+paint B0 purple
+expect 25 a0+a1+a2+a3+a4+a5+a6+a7+a8+a9+b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+c0+c1+c2+c3+c4+c5+c6+c7+c8+c9 blue
+
+> Week 12: only 2 of the 10 dots at 35 a week still get pushes. Its bar sinks.
+quote Week 12 | 10 | 0.364 | 0.451
+math 0.364 * 100 = 36
+math 0.467 * 100 = 47
+math 0.451 * 100 = 45
+set W "week 12"
+then move a6 25.2,8.4
+paint a6 grey
+move a5 26.8,8.4
+paint a5 grey
+move a4 28.4,8.4
+paint a4 grey
+move a3 30.0,8.4
+paint a3 grey
+move a2 31.6,8.4
+paint a2 grey
+move b8 22.0,15
+paint b8 grey
+move b7 23.6,15
+paint b7 grey
+move b6 25.2,15
+paint b6 grey
+move c8 22.0,21.6
+paint c8 grey
+then fill B0 0.364
+set B0 "36%"
+fill B1 0.467
+set B1 "47%"
+fill B2 0.451
+set B2 "45%"
+expect 16 a0+a1+a2+a3+a4+a5+a6+a7+a8+a9+b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+c0+c1+c2+c3+c4+c5+c6+c7+c8+c9 blue
+
+> Week 26: the order has turned round. 5 a week is best, 35 a week is worst.
+quote Week 26 | 5 | 0.308 | 0.416
+math 0.308 * 100 = 31
+math 0.395 * 100 = 40
+math 0.416 * 100 = 42
+set W "week 26"
+then move a1 33.2,8.4
+paint a1 grey
+move a0 34.8,8.4
+paint a0 grey
+move b5 26.8,15
+paint b5 grey
+move b4 28.4,15
+paint b4 grey
+move c7 23.6,21.6
+paint c7 grey
+move c6 25.2,21.6
+paint c6 grey
+then fill B0 0.308
+set B0 "31%"
+fill B1 0.395
+set B1 "40%"
+fill B2 0.416
+set B2 "42%"
+then paint B2 gold
+paint B1 purple
+expect 10 a0+a1+a2+a3+a4+a5+a6+a7+a8+a9+b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+c0+c1+c2+c3+c4+c5+c6+c7+c8+c9 blue
+then set l4 "best in week 1: 35 a week, in week 26: 5 a week"

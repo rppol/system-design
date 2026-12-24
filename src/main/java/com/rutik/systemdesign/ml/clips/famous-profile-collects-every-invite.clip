@@ -1,0 +1,108 @@
+# Friend suggestions: why not show everyone the star?
+writer ml-05
+page ml/case_studies/design_people_you_may_know.md
+stage 36 35 10
+example 10 5 3 2 0 1 the people of this drawing, their invites and new links, counted from the picture
+example 0.5 0.3 0.05 0.7 the four chances of this drawing
+S star 18,2.6 gold h=30 beside "a star, famous"
+pt text 1.1,2.6 left ""
+v0 user 2.6,10.4 grey hidden h=26
+v1 user 6.0,10.4 grey hidden h=26
+v2 user 9.4,10.4 grey hidden h=26
+v3 user 12.8,10.4 grey hidden h=26
+v4 user 16.2,10.4 grey hidden h=26
+v5 user 19.6,10.4 grey hidden h=26
+v6 user 23.0,10.4 grey hidden h=26
+v7 user 26.4,10.4 grey hidden h=26
+v8 user 29.8,10.4 grey hidden h=26
+v9 user 33.2,10.4 grey hidden h=26
+f0 user 2.6,17.6 grey hidden h=26
+f1 user 6.0,17.6 grey hidden h=26
+f2 user 9.4,17.6 grey hidden h=26
+f3 user 12.8,17.6 grey hidden h=26
+f4 user 16.2,17.6 grey hidden h=26
+f5 user 19.6,17.6 grey hidden h=26
+f6 user 23.0,17.6 grey hidden h=26
+f7 user 26.4,17.6 grey hidden h=26
+f8 user 29.8,17.6 grey hidden h=26
+f9 user 33.2,17.6 grey hidden h=26
+i0 dot 2.6,8.2 purple hidden
+i1 dot 9.4,8.2 purple hidden
+i2 dot 16.2,8.2 purple hidden
+i3 dot 23.0,8.2 purple hidden
+i4 dot 29.8,8.2 purple hidden
+j1 dot 6.0,12 purple hidden
+j4 dot 16.2,12 purple hidden
+j7 dot 26.4,12 purple hidden
+c text 1.1,20.4 left "bottom row: they share friends with the one above"
+ht text 1.1,23 left ""
+B1 bar 14,25 orange hidden w=140 0 "star" ""
+B2 bar 14,27.2 blue hidden w=140 0 "friend" ""
+l1 text 1.1,30 left ""
+l2 text 1.1,32 left ""
+l3 text 1.1,34 left ""
+
+> 10 people each get one suggestion: the star, or a friend of their friends.
+quote FoF | Friends of friends
+show v0+v1+v2+v3+v4+v5+v6+v7+v8+v9
+then show f0+f1+f2+f3+f4+f5+f6+f7+f8+f9
+expect 20 v0+v1+v2+v3+v4+v5+v6+v7+v8+v9+f0+f1+f2+f3+f4+f5+f6+f7+f8+f9
+
+> Rank by the chance to send: 0.5 for the star beats 0.3. So all 10 see the star.
+quote people click famous names
+show B1+B2
+set ht "chance to send an invite"
+then fill B1 0.5
+set B1 "0.5"
+fill B2 0.3
+set B2 "0.3"
+then paint v0+v1+v2+v3+v4+v5+v6+v7+v8+v9 orange
+set l2 "orange person: sees the star"
+expect 10 v0+v1+v2+v3+v4+v5+v6+v7+v8+v9 orange
+
+> 5 of the 10 send an invite. A star ignores strangers: all 5 wait, no new link.
+quote those targets ignore most invites from strangers
+math 10 * 0.5 = 5
+set l1 "purple dot: an invite"
+show i0+i1+i2+i3+i4
+then move i0 15.2,2.6
+move i1 13.5,2.6
+move i2 11.8,2.6
+move i3 10.1,2.6
+move i4 8.4,2.6
+then set pt "5 wait"
+expect 5 i0+i1+i2+i3+i4 purple
+
+> Now multiply by the chance of a yes. The star falls to 0.025, the friend wins.
+quote P(viewer sends invite) x P(target accepts)
+math 0.5 * 0.05 = 0.025
+math 0.3 * 0.7 = 0.21
+set ht "chance to send x chance of a yes"
+then fill B1 0.025
+set B1 "0.5 x 0.05 = 0.025"
+then fill B2 0.21
+set B2 "0.3 x 0.7 = 0.21"
+
+> Start again. Each of the 10 sees a different person. Now only 3 send an invite.
+quote The product score sends fewer invites and gets 24% more accepted connections
+math 10 * 0.3 = 3
+hide i0+i1+i2+i3+i4
+set pt ""
+then paint v0+v1+v2+v3+v4+v5+v6+v7+v8+v9 blue
+set l2 "blue person: sees the one below"
+then show j1+j4+j7
+then move j1 6.0,14.3
+move j4 16.2,14.3
+move j7 26.4,14.3
+expect 3 j1+j4+j7 purple
+
+> 2 of the 3 say yes. Fewer invites, more links, and no pile at the star.
+quote and the most-targeted profile receives a third as many invites
+math 3 * 0.7 = 2.1
+hide j1+j7
+then link v1 f1 green plain
+link v7 f7 green plain
+paint f1+f7 green
+set l3 "star: 5 invites, 0 links. Friends: 3 invites, 2 links"
+set l1 "purple dot: an invite, green line: a new link"
+expect 2 f0+f1+f2+f3+f4+f5+f6+f7+f8+f9 green

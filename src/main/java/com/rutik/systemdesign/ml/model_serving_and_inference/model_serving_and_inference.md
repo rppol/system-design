@@ -392,7 +392,7 @@ def export_to_onnx(model: nn.Module, input_dim: int, path: str) -> None:
         input_names=["features"],
         output_names=["logits"],
         dynamic_shapes={"x": {0: torch.export.Dim.DYNAMIC}},
-        opset_version=17,
+        opset_version=18,
         dynamo=True,
     )
     print(f"Exported to {path}")

@@ -91,6 +91,9 @@ A positive result on a "99% accurate" test means a 9% chance of having the disea
 arithmetic reason is visible in the two lines: there are 999 healthy people and only 1 sick
 one, so even a 1% false-positive rate produces ~10 false alarms for every true one. This is the
 base-rate fallacy, and it is the single most-asked probability question in ML interviews.
+The clip shows the same trap with posts of which 0.5% break a rule.
+
+<!-- clip one-percent-of-innocent-swamps-the-guilty -->
 
 **Why the denominator exists at all.** `P(B)` is just a normalizer that forces the posterior to
 be a valid probability. Drop it and you get `0.0099` and `0.00099` — unnormalized scores that

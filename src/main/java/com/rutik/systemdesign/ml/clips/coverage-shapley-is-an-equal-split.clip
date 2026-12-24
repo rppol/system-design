@@ -1,0 +1,161 @@
+# Shapley tries every order of three ads. Why does each ad get the same in the end?
+writer ml-04
+page ml/case_studies/design_multi_touch_attribution.md
+stage 36 40.4 10
+example 0 1 2 3 4 5 6 30 90 180 one made-up sale of 90 dollars with 3 ads, all orders traced in Python
+D value 5,2.9 blue "Display"
+S value 15,2.9 purple "Search"
+E value 24.5,2.9 teal "Email"
+Q value 33.1,2.9 gold "$90"
+link D S
+link S E
+link E Q
+T bar 22.5,6.7 gold w=160 0 "the team is worth" "0"
+n0 text 1.1,10.1 left ""
+o0D cells 11.3,10.1 blue hidden "Display" side=74 tall=20
+o0S cells 19.3,10.1 purple hidden "Search" side=74 tall=20
+o0E cells 27.3,10.1 teal hidden "Email" side=74 tall=20
+n1 text 1.1,12.6 left ""
+o1S cells 11.3,12.6 purple hidden "Search" side=74 tall=20
+o1D cells 19.3,12.6 blue hidden "Display" side=74 tall=20
+o1E cells 27.3,12.6 teal hidden "Email" side=74 tall=20
+n2 text 1.1,15.1 left ""
+O2 cells 19.3,15.1 blue hidden "_ _ _" side=76 tall=20
+paint O2[0] blue
+set O2[0] "Display 90"
+paint O2[1] teal
+set O2[1] "Email 0"
+paint O2[2] purple
+set O2[2] "Search 0"
+n3 text 1.1,17.6 left ""
+O3 cells 19.3,17.6 blue hidden "_ _ _" side=76 tall=20
+paint O3[0] purple
+set O3[0] "Search 90"
+paint O3[1] teal
+set O3[1] "Email 0"
+paint O3[2] blue
+set O3[2] "Display 0"
+n4 text 1.1,20.1 left ""
+O4 cells 19.3,20.1 blue hidden "_ _ _" side=76 tall=20
+paint O4[0] teal
+set O4[0] "Email 90"
+paint O4[1] blue
+set O4[1] "Display 0"
+paint O4[2] purple
+set O4[2] "Search 0"
+n5 text 1.1,22.6 left ""
+O5 cells 19.3,22.6 blue hidden "_ _ _" side=76 tall=20
+paint O5[0] teal
+set O5[0] "Email 90"
+paint O5[1] purple
+set O5[1] "Search 0"
+paint O5[2] blue
+set O5[2] "Display 0"
+BD cells 6.7,26.7 blue below "_" side=108 tall=28 "Display"
+tD text 6.7,31.7 ""
+BS cells 18.5,26.7 purple below "_" side=108 tall=28 "Search"
+tS text 18.5,31.7 ""
+BE cells 30.3,26.7 teal below "_" side=108 tall=28 "Email"
+tE text 30.3,31.7 ""
+k0 cells 4.3,26.7 gold hidden "90" side=38 tall=18
+k1 cells 16.1,26.7 gold hidden "90" side=38 tall=18
+k2 cells 9.1,26.7 gold hidden "90" side=38 tall=18
+k3 cells 20.9,26.7 gold hidden "90" side=38 tall=18
+k4 cells 27.9,26.7 gold hidden "90" side=38 tall=18
+k5 cells 32.7,26.7 gold hidden "90" side=38 tall=18
+zD cells 6.7,34.1 gold hidden "30" side=108 tall=18
+zS cells 18.5,34.1 gold hidden "30" side=108 tall=18
+zE cells 30.3,34.1 gold hidden "30" side=108 tall=18
+W cells 18.5,34.1 gold hidden "90" side=344 tall=18
+l1 text 1.1,37.1 left "gold: money of the sale, in dollars"
+l2 text 1.1,39.1 left ""
+
+> A buyer saw 3 ads and then bought for $90. Which ad gets how much of it?
+quote the Shapley value of an OR game splits its value equally among the channels on the path
+send D S
+then send S E
+then send E Q
+
+> Shapley lets them join a team, one by one. Display comes first: it adds $90.
+quote compute marginal contribution of adding each channel to the coalition before it
+quote total value of converting paths that touch at least one channel in S
+set l2 "the rule here: one ad of the path is enough for $90"
+set n0 "way 1"
+then show o0D
+then set o0D[0] "Display 90"
+fill T 1
+set T "$90"
+then show k0 from o0D
+
+> Search joins, then Email. The team is still worth $90, so both add 0.
+quote v(S) = total conversion value of paths that contain at least one channel in S
+then show o0S
+then set o0S[0] "Search 0"
+then show o0E
+then set o0E[0] "Email 0"
+
+> Another way, with a new team: now Search is first and adds the $90.
+quote For each sample: draw random ordering of channels
+fill T 0
+set T "0"
+set n1 "way 2"
+then show o1S
+then set o1S[0] "Search 90"
+fill T 1
+set T "$90"
+then show k1 from o1S
+then show o1D
+then set o1D[0] "Display 0"
+then show o1E
+then set o1E[0] "Email 0"
+
+> Try all 6 ways to join. The first ad takes the $90. Each ad is first twice.
+quote converges, very expensively, to linear attribution
+math 3 * 2 * 1 = 6
+fill T 0
+set T "0"
+set n2 "way 3"
+show O2
+then fill T 1
+set T "$90"
+then show k2 from O2[0]
+then fill T 0
+set T "0"
+set n3 "way 4"
+show O3
+then fill T 1
+set T "$90"
+then show k3 from O3[0]
+then fill T 0
+set T "0"
+set n4 "way 5"
+show O4
+then fill T 1
+set T "$90"
+then show k4 from O4[0]
+then fill T 0
+set T "0"
+set n5 "way 6"
+show O5
+then fill T 1
+set T "$90"
+then show k5 from O5[0]
+expect 6 k0+k1+k2+k3+k4+k5
+
+> Shapley takes the average of the 6 ways: 2 x 90 / 6 = $30 for each ad.
+quote the Shapley value of an OR game splits its value equally
+math 2 * 90 / 6 = 30
+math 90 + 90 = 180
+then set tD "180 / 6 = 30"
+then set tS "180 / 6 = 30"
+then set tE "180 / 6 = 30"
+
+> A plain split gives the same: 90 / 3 = 30. An ad that did nothing gets it too.
+quote it cannot tell a channel that raises conversion probability from one that merely appears on converting paths
+math 90 / 3 = 30
+set l2 "last row: the $90 cut in 3 equal parts"
+show W
+then
+then hide W
+show zD+zS+zE
+expect 3 zD+zS+zE gold "30"

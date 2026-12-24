@@ -1,0 +1,123 @@
+# A test of friend suggestions: why does the old model look better than it is?
+writer ml-05
+page ml/case_studies/design_people_you_may_know.md
+stage 36 28.4 10
+example 4 16 8 12 1 2 0 1.5 0.5 the groups, people, invites and links of this drawing, counted from the lines
+G0 cells 5.2,5.6 grey "_" side=80 tall=84
+G1 cells 13.9,5.6 grey "_" side=80 tall=84
+G2 cells 22.6,5.6 grey "_" side=80 tall=84
+G3 cells 31.3,5.6 grey "_" side=80 tall=84
+a0 dot 2.6,2.9 blue
+b0 dot 7.8,2.9 blue
+c0 dot 7.8,8.3 blue
+d0 dot 2.6,8.3 blue
+a1 dot 11.3,2.9 blue
+b1 dot 16.5,2.9 blue
+c1 dot 16.5,8.3 blue
+d1 dot 11.3,8.3 blue
+a2 dot 20.0,2.9 blue
+b2 dot 25.2,2.9 blue
+c2 dot 25.2,8.3 blue
+d2 dot 20.0,8.3 blue
+a3 dot 28.7,2.9 blue
+b3 dot 33.9,2.9 blue
+c3 dot 33.9,8.3 blue
+d3 dot 28.7,8.3 blue
+t0 text 1.1,12.8 left ""
+N bar 16.4,15 purple hidden w=150 0 "new model" ""
+O bar 16.4,17.2 blue hidden w=150 0 "old model" ""
+r text 1.1,19.6 left ""
+l1 text 1.1,22.4 left "blue: a person with the old model"
+l2 text 1.1,24.6 left ""
+l3 text 1.1,26.8 left ""
+
+> 16 people in 4 groups of friends. Chance picks 8 of them for a new model.
+quote A standard A/B test randomizes users independently.
+set l1 "purple: a person with the new model, blue: old model"
+then paint a0+b0+c0+c1+a2+c2+b3+d3 purple
+expect 8 a0+b0+c0+d0+a1+b1+c1+d1+a2+b2+c2+d2+a3+b3+c3+d3 purple
+
+> The new model makes each of the 8 send one invite. All 8 say yes: 8 new links.
+quote a treated viewer who sends more invites raises the inbox and the connection count of control users
+set l2 "green arrow: an invite that became a link"
+then link a0 b0 green
+link b0 c0 green
+link c0 d0 green
+link c1 b1 green
+link a2 b2 green
+link c2 a2 green
+link b3 a3 green
+link d3 b3 green
+then send a0 b0 purple
+send b0 c0 purple
+send c0 d0 purple
+send c1 b1 purple
+send a2 b2 purple
+send c2 a2 purple
+send b3 a3 purple
+send d3 b3 purple
+
+> A link counts for both ends, and 4 of the 8 end at a person with the old model.
+quote Some of the treatment effect leaks into control
+math (8 + 4) / 8 = 1.5
+math 4 / 8 = 0.5
+show N+O
+set t0 "new links per person"
+then fill N 1.5/2.5
+set N "1.5"
+then fill O 0.5/2.5
+set O "0.5"
+then set r "so the test says: 1 more link per person"
+
+> Start again. Now a whole group of friends gets the same model.
+quote Cluster randomization for launch decisions
+unlink a0 b0
+unlink b0 c0
+unlink c0 d0
+unlink c1 b1
+unlink a2 b2
+unlink c2 a2
+unlink b3 a3
+unlink d3 b3
+hide N+O
+set t0 ""
+set r ""
+set N ""
+set O ""
+fill N 0
+fill O 0
+set l2 ""
+then paint d0+b2+d2 purple
+paint c1+b3+d3 blue
+expect 8 a0+b0+c0+d0+a1+b1+c1+d1+a2+b2+c2+d2+a3+b3+c3+d3 purple
+
+> Again 8 invites, 8 new links. This time each one stays inside its half.
+quote at the cost of statistical power
+set l2 "green arrow: an invite that became a link"
+then link a0 b0 green
+link b0 c0 green
+link c0 d0 green
+link d0 a0 green
+link a2 b2 green
+link b2 c2 green
+link c2 d2 green
+link d2 a2 green
+then send a0 b0 purple
+send b0 c0 purple
+send c0 d0 purple
+send d0 a0 purple
+send a2 b2 purple
+send b2 c2 purple
+send c2 d2 purple
+send d2 a2 purple
+
+> The real gain is 2 links per person. The first test showed only half of it.
+quote user-level tests are biased toward zero
+math 16 / 8 = 2
+show N+O
+set t0 "new links per person"
+then fill N 2/2.5
+set N "2"
+set O "0"
+then set r "so this test says: 2 more links per person"
+then set l3 "split by person: 1 more link, by group: 2 more"

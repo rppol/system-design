@@ -1,0 +1,157 @@
+# Good new videos never show up in the feed. How do they get a first chance?
+writer ml-05
+page ml/case_studies/design_recommendation_engine.md
+stage 36 32.2 10
+example 0 1 2 3 4 5 the places in the feed and the days of this drawing
+example 20 14 26 30 31 36 24 17 42 28 48 54 60 41 46 51 32 40 15 45 the clicks so far of each video in this drawing
+d text 1.1,1.6 left ""
+h text 34.9,1.6 right "number: clicks so far"
+h1 text 1.1,3.6 left "in the feed"
+h2 text 1.1,17 left "not shown"
+F0 cells 13.9,10.2 grey hidden "_" side=256 tall=104
+F1 cells 13.9,8.7 grey hidden "_" side=256 tall=74
+F2 cells 13.9,14.2 gold hidden "_" side=256 tall=24
+A bar 14,6.2 blue w=150 30/75 "hit A" "30"
+B bar 14,8.7 blue w=150 26/75 "hit B" "26"
+C bar 14,11.2 blue w=150 20/75 "hit C" "20"
+D bar 14,14.2 blue w=150 14/75 "hit D" "14"
+N bar 14,19.2 orange w=150 0/75 "new N" "0"
+M bar 14,21.7 orange w=150 0/75 "new M" "0"
+u users 32.6,11.4 purple h=36
+ut text 32.6,12.6 "users"
+k0 dot 30.4,9.9 green hidden
+k1 dot 30.4,9.9 green hidden
+k2 dot 30.4,9.9 green hidden
+k3 dot 30.4,9.9 green hidden
+l1 text 1.1,26.8 left "blue: an old hit"
+l2 text 1.1,28.8 left ""
+l3 text 1.1,30.8 left ""
+
+> A feed has 4 places. The model gives them to the videos with the most clicks.
+quote A feedback loop that only learns from what it already showed
+show F0
+expect 1 F0
+
+> Users can click only what they see. So the 4 hits get clicks, N and M get none.
+quote Items: 10M videos
+set l2 "green dot: clicks"
+set d "day 1"
+show k0+k1+k2+k3
+then move k0 25.4,6.2
+move k1 25.4,8.7
+move k2 25.4,11.2
+move k3 25.4,14.2
+then hide k0+k1+k2+k3
+fill A 36/75
+set A "36"
+fill B 31/75
+set B "31"
+fill C 24/75
+set C "24"
+fill D 17/75
+set D "17"
+then move k0 30.4,9.9
+move k1 30.4,9.9
+move k2 30.4,9.9
+move k3 30.4,9.9
+
+> The model learns from the clicks and shows the same 4 again. The gap grows.
+quote also narrows the catalog every week
+set d "day 2"
+show k0+k1+k2+k3
+then move k0 25.4,6.2
+move k1 25.4,8.7
+move k2 25.4,11.2
+move k3 25.4,14.2
+then hide k0+k1+k2+k3
+fill A 42/75
+set A "42"
+fill B 36/75
+set B "36"
+fill C 28/75
+set C "28"
+fill D 20/75
+set D "20"
+then move k0 30.4,9.9
+move k1 30.4,9.9
+move k2 30.4,9.9
+move k3 30.4,9.9
+then set l3 "new videos in the feed: 0 of 4"
+
+> One fix: keep 1 of the 4 places for a new video. Now N gets its first chance.
+quote Added exploration budget: 15% of final recommendations forcibly sampled
+hide F0
+show F1+F2
+set l2 "green dot: clicks, gold frame: kept for a new video"
+set l3 ""
+then move D 14,24.2
+then move N 14,14.2
+
+> Users like N. On day 5 it has 45 clicks, more than the hit C with 40.
+quote reserve 15% of slots until 50 interactions
+set l1 "blue: an old hit, orange: a new video"
+set d "day 3"
+show k0+k1+k2+k3
+then move k0 25.4,6.2
+move k1 25.4,8.7
+move k2 25.4,11.2
+move k3 25.4,14.2
+then hide k0+k1+k2+k3
+fill A 48/75
+set A "48"
+fill B 41/75
+set B "41"
+fill C 32/75
+set C "32"
+fill N 15/75
+set N "15"
+then move k0 30.4,9.9
+move k1 30.4,9.9
+move k2 30.4,9.9
+move k3 30.4,9.9
+then set d "day 4"
+show k0+k1+k2+k3
+then move k0 25.4,6.2
+move k1 25.4,8.7
+move k2 25.4,11.2
+move k3 25.4,14.2
+then hide k0+k1+k2+k3
+fill A 54/75
+set A "54"
+fill B 46/75
+set B "46"
+fill C 36/75
+set C "36"
+fill N 30/75
+set N "30"
+then move k0 30.4,9.9
+move k1 30.4,9.9
+move k2 30.4,9.9
+move k3 30.4,9.9
+then set d "day 5"
+show k0+k1+k2+k3
+then move k0 25.4,6.2
+move k1 25.4,8.7
+move k2 25.4,11.2
+move k3 25.4,14.2
+then hide k0+k1+k2+k3
+fill A 60/75
+set A "60"
+fill B 51/75
+set B "51"
+fill C 40/75
+set C "40"
+fill N 45/75
+set N "45"
+then move k0 30.4,9.9
+move k1 30.4,9.9
+move k2 30.4,9.9
+move k3 30.4,9.9
+
+> So N gets a normal place, and the kept place goes to M, the next new video.
+quote the item graduates from forced exposure to organic retrieval competition
+then move C 14,19.2
+move N 14,11.2
+then move M 14,14.2
+then set l3 "new videos in the feed: before 0 of 4, now 2 of 4"
+expect 2 F1+F2

@@ -1,0 +1,100 @@
+# Can old logs tell how good a new ranker is?
+writer ml-05
+page ml/case_studies/design_real_time_personalization.md
+stage 36 32.8 10
+example 1 2 3 5 20 17 the groups, the squares and the 5 log rows in one square of this drawing
+h text 1.1,1.6 left "what the old ranker showed, a square: 5 log rows"
+t0 text 1.1,4.2 left "group 1"
+A0 cells 18.6,4.2 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=10 tall=18
+B0 cells 31.2,4.2 orange hidden "_" side=10 tall=18
+C0 cells 32.6,4.2 purple hidden "_" side=10 tall=18
+D0 cells 34.0,4.2 grey hidden "_" side=10 tall=18
+t1 text 1.1,6.8 left "group 2"
+A1 cells 18.6,6.8 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=10 tall=18
+B1 cells 31.2,6.8 orange hidden "_" side=10 tall=18
+C1 cells 32.6,6.8 purple hidden "_" side=10 tall=18
+D1 cells 34.0,6.8 grey hidden "_" side=10 tall=18
+t2 text 1.1,9.4 left "group 3"
+A2 cells 18.6,9.4 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=10 tall=18
+B2 cells 31.2,9.4 orange hidden "_" side=10 tall=18
+C2 cells 32.6,9.4 purple hidden "_" side=10 tall=18
+D2 cells 34.0,9.4 grey hidden "_" side=10 tall=18
+lg text 1.1,11.8 left "item A: blue, B: orange, C: purple, D: grey"
+p text 1.1,14.4 left ""
+s0 cells 32.6,4.2 purple hidden "_" side=10 tall=18
+s1 cells 31.2,6.8 orange hidden "_" side=10 tall=18
+s2 cells 18.6,9.4 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=10 tall=18
+h2 text 1.1,17 left ""
+b0 bar 12.7,19 purple hidden w=120 0 "group 1" ""
+b1 bar 12.7,21.2 orange hidden w=120 0 "group 2" ""
+b2 bar 12.7,23.4 blue hidden w=120 0 "group 3" ""
+E bar 12.7,26.4 green hidden w=120 0 "average" ""
+T bar 12.7,28.6 gold hidden w=120 0 "true" ""
+l text 1.1,31.2 left ""
+
+> The old ranker shows item A to all. By chance, 3 in 20 see B, C or D instead.
+quote the logging policy shows item 0 with probability 0.85 and each other item with 0.05
+math 0.05 * 3 * 20 = 3
+show A0+B0+C0+D0
+then show A1+B1+C1+D1
+then show A2+B2+C2+D2
+
+> A new ranker picks an item for each group. How many clicks would it get?
+quote The personalized policy's true CTR is (0.08 + 0.09 + 0.06) / 3 = 0.0767.
+set p "new ranker: C for group 1, B for group 2, A for group 3"
+then move C0 32.6,3.6
+then move C0 32.6,4.2
+move B1 31.2,6.2
+then move B1 31.2,6.8
+move A2 18.6,8.8
+then move A2 18.6,9.4
+
+> Keep only the log rows that show the new pick. Group 3 has nearly all of them.
+quote averaging rewards where its choice matches what was shown
+math 17 * 5 = 85
+dim A0+B0+D0+A1+C1+D1+B2+C2+D2
+expect 19 A0+B0+C0+D0+A1+B1+C1+D1+A2+B2+C2+D2
+show s0+s1+s2+b0+b1+b2
+set h2 "rows that count, and their clicks"
+then move s0 7.4,19
+then hide s0
+fill b0 5/100
+set b0 "5 rows, 8% click"
+then move s1 7.4,21.2
+then hide s1
+fill b1 5/100
+set b1 "5 rows, 9% click"
+then move s2 18.6,23.4
+then hide s2
+fill b2 85/100
+set b2 "85 rows, 6% click"
+
+> Group 3 clicks least but has the most rows: average 6.3%. The truth is 7.7%.
+quote so it converges to (0.05 x 0.08 + 0.05 x 0.09 + 0.85 x 0.06) / 0.95 = 0.0626
+math (5 * 8 + 5 * 9 + 85 * 6) / 95 = 6.3
+math (8 + 9 + 6) / 3 = 7.7
+show E+T
+then fill E 0.626
+set E "6.3%, too low"
+then fill T 0.767
+set T "7.7%"
+
+> One fix: a rarely shown row counts more. Shown 1 time in 20, it counts as 20.
+quote each matched event in segments 0 and 1 carries a weight of 20
+quote re-weights each match by 1 / propensity
+math 5 * 20 = 100
+math 85 / 0.85 = 100
+set E ""
+fill E 0
+then fill b0 100/100
+set b0 "5 x 20 = 100, 8% click"
+then fill b1 100/100
+set b1 "5 x 20 = 100, 9% click"
+then fill b2 100/100
+set b2 "85 / 0.85 = 100, 6% click"
+
+> Now each group counts the same, and the average meets the truth.
+quote IPS converges to 0.0767.
+then fill E 0.767
+set E "7.7%"
+then set l "average before: 6.3%, with weights: 7.7%"

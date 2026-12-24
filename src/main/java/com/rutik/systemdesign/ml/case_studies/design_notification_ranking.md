@@ -44,7 +44,7 @@ Four shared primitives carry most of the risk, and each has a cross-cutting refe
 - Transactional messages bypass the ranker. A login code must never wait for a budget.
 
 **Non-functional requirements:**
-- Decision latency: an activity notification ("your friend commented") must reach the device within 60 s p95 of the event, or the moment is lost.
+- Decision latency: an urgent notification (a direct message, a live event starting) must reach the device within 60 s p95 of the event. An activity notification ("your friend commented") has 5 minutes p95, because it first waits in the aggregation window (§4.5).
 - Throughput: 400k candidates/s at peak (sized in §2).
 - Exactly-once delivery from the user's point of view: a duplicate push is a visible defect and a disable trigger.
 - Availability 99.9% for the decision path. On failure, fall back to a conservative rule (send transactional only, hold the rest) rather than to send-all.
@@ -76,7 +76,7 @@ Four shared primitives carry most of the risk, and each has a cross-cutting refe
 
 **Logs and labels:**
 - Decision log: 12B rows/day x 150 B = 1.8 TB/day. Keep 30 days hot for training, sample the drops (keep all sends, 5% of drops) to cut that to about 250 GB/day.
-- Short labels: open within 2 h, session within 24 h. Long labels: push disabled or email unsubscribed within 28 days of the send. The long label is the expensive one, because it ties the model to a 4-week-old snapshot.
+- Short labels: open within 2 h, session within 2 h. Long labels: push disabled or email unsubscribed within 28 days of the send. The long label is the expensive one, because it ties the model to a 4-week-old snapshot.
 
 **Label windows (each one is a design choice with a cost):**
 
@@ -267,7 +267,9 @@ if __name__ == "__main__":
     print(f"  random: {incremental_visits(rng.uniform(size=len(x_new)), lift_new, budget):7.0f}")
 ```
 
-Output on this simulation: the response model earns 280 incremental visits (9% of the oracle), the uplift model earns 2,941 (96% of the oracle), and a random choice earns 1,237. The response model is worse than random, because it actively selects the users with the least to gain. Nothing in its offline metrics shows this: its AUC for predicting visits is high, since activity predicts visits well. Only an evaluation on incremental outcomes, which needs the holdout, exposes it.
+Output on this simulation: the response model earns 280 incremental visits (9% of the oracle), the uplift model earns 2,941 (96% of the oracle), and a random choice earns 1,237. The response model is worse than random, because it actively selects the users with the least to gain. Nothing in its offline metrics shows this: its AUC for predicting visits is high, since activity predicts visits well. Only an evaluation on incremental outcomes, which needs the holdout, exposes it. The next clip shows the same effect with customers who may leave and a few offers to give.
+
+<!-- clip riskiest-are-not-the-movable -->
 
 Three practical notes. The holdout must be randomized per candidate or per user-day, never chosen by a rule, or the control model learns the rule. A 10% holdout costs about 10% of the gain on that traffic, so many teams keep it at 1% to 5% and pool many days. And T-learners are noisy when the uplift is small relative to the organic rate; an X-learner, a DR-learner or a single model with a treatment-interaction feature reduces the variance. [Causal Inference and ML](../causal_inference_and_ml/causal_inference_and_ml.md) covers the estimators.
 
@@ -276,6 +278,8 @@ Three practical notes. The holdout must be randomized per candidate or per user-
 Uplift tells you the gain of a send. Each send also carries a harm: a small chance that the user disables push or unsubscribes, which costs every future send on that channel. LinkedIn's email volume work (2016) writes this as a linear program: maximize expected sessions, subject to a global session floor (a fraction close to 1 of the maximum achievable sessions, they report trying about 0.99) and a global complaint ceiling. They solve it through its dual, which gives a per-email rule: send when the expected positive outcome beats the weighted expected negative outcome by a threshold.
 
 The useful property of the dual is that one number, lambda, the price of one unit of harm, turns a global constraint into a local decision. Each candidate is scored independently, and a daily batch job re-solves lambda so the predicted total harm fits the budget.
+
+<!-- clip price-line-turns-until-harm-fits -->
 
 ```python
 from __future__ import annotations
@@ -471,6 +475,8 @@ Three pushes in the first 5 hours read as 1.61 a day later. The template score g
 
 All of these features must be read **as of the decision time** when the training set is built. A decayed counter read at training time from the live store includes the sends that happened after the decision, which leaks the outcome (a user who opened gets fewer follow-up sends). The as-of join pattern is in [Feature Store and Point-in-Time Correctness](cross_cutting/feature_store_and_point_in_time_correctness.md).
 
+<!-- clip join-looks-only-backward -->
+
 ### 4.5 Timing, channel and aggregation
 
 **Send time.** For non-urgent candidates (a recommendation, a weekly digest), the scheduler holds the candidate and delivers at the hour the user is most likely to engage. A simple and strong baseline is a per-user histogram of past session start hours, smoothed toward the cohort's histogram when the user has little history. A learned model scores P(open | hour) for the next 24 hours and picks the best slot that is not in quiet hours. Urgent candidates (a direct message, a live event starting) skip the hold.
@@ -539,9 +545,11 @@ xychart-beta
     line "5 pushes/week" [0.490, 0.479, 0.451, 0.416]
 ```
 
-The 35-per-week line starts highest and ends lowest. The 5-per-week line is the flattest, because few of its users ever disable push.
+The 35-per-week line starts highest and ends lowest. The 5-per-week line falls more slowly, because it loses users slowly: about 59% of them can still be reached after 26 weeks, against about 3% at 35 per week.
 
-A week-1 readout picks the highest volume. By week 26 that cohort is the worst of the five, because a quarter of its users can no longer be reached. The parameters are made up, but the shape is the general one, and it is why every published volume system uses long-horizon labels or long tests.
+<!-- clip big-volume-wins-week-one-loses-later -->
+
+A week-1 readout picks the highest volume. By week 26 that cohort is the worst of the five, because about 97% of its users can no longer be reached. The parameters are made up, but the shape is the general one, and it is why every published volume system uses long-horizon labels or long tests.
 
 Three mechanisms make this measurable in production:
 - **Global holdout.** 1% of users (hashed by user id, stable for 6 to 12 months) get a fixed baseline policy, for example a heuristic cap, and never see the ML system. Comparing the treated population against it gives the cumulative effect of every launch, which a sum of one-week A/B results overstates.
@@ -751,11 +759,11 @@ Use the session or task label as the uplift target, the open label only for diag
 
 **Pitfall 4: Fatigue counters read from the live store at training time.** (Illustrative composite.) The training job joined each decision to the user's current fatigue counters rather than the counters as of the decision. Users who opened a push received fewer follow-ups, so their counters at training time were lower, and the model learned "low counter means high open". Offline AUC rose by 0.04. Online, the model sent more to already-fatigued users and disables rose 12%. Fix: an as-of join on decision timestamps. Lesson: any feature the system itself changes after the decision is a leakage risk.
 
-**Pitfall 5: The time-zone bug.** (Illustrative composite; the mechanism is the §4.4 code.) Quiet hours were checked against UTC. Users in India received recommendation pushes between 03:30 and 08:00 local time for 9 days before a support ticket surfaced it. The region's disable rate was 2.7x its baseline in that period. Fix: per-user IANA time zone from the device, `zoneinfo` conversion at decision time, and a regional disable-rate alert. Lesson: a rule bug in the eligibility layer shows up only in a per-region harm metric.
+**Pitfall 5: The time-zone bug.** (Illustrative composite; the mechanism is the §4.4 code.) Quiet hours were checked against UTC. Users in India received recommendation pushes between 22:00 and 03:30 local time for 9 days before a support ticket surfaced it, because 22:00 UTC, the start of the check, is 03:30 in India. The region's disable rate was 2.7x its baseline in that period. Fix: per-user IANA time zone from the device, `zoneinfo` conversion at decision time, and a regional disable-rate alert. Lesson: a rule bug in the eligibility layer shows up only in a per-region harm metric.
 
 **Pitfall 6: Producer arbitration by quota.** (Illustrative composite.) Each of 14 producer teams owned a weekly quota. Every team spent its full quota, and total volume rose 30% in a year as teams were added. Reachability fell 4 points over the same year. Fix: a central ranker with one shared budget per user and a time-boxed exploration slot for new producers. Lesson: per-team quotas make total volume a function of the org chart.
 
-**Pitfall 7: An uncalibrated harm head that moved lambda.** (Illustrative composite.) A retrain changed the harm head's base rate by 2x on Android after a label pipeline change, while AUC was unchanged. The dual solve then raised lambda by 2x, and Android push volume fell 22% in one day with a matching drop in sessions. Fix: calibration gates per channel and platform, and a 20% daily limit on lambda movement. Lesson: when a score is multiplied by a price, its scale is part of the product.
+**Pitfall 7: An uncalibrated harm head that moved lambda.** (Illustrative composite.) A retrain changed the harm head's base rate by 2x on Android after a label pipeline change, while AUC was unchanged. The dual solve then raised lambda to bring the doubled predictions back under the budget, and Android push volume fell 22% in one day with a matching drop in sessions. Fix: calibration gates per channel and platform, and a 20% daily limit on lambda movement. Lesson: when a score is multiplied by a price, its scale is part of the product.
 
 **Pitfall 8: Stale notifications.** (Illustrative composite.) A "your friend commented" push was held for the best send time and delivered 6 hours later, after the user had already replied in the app. Stale pushes were 7% of activity sends and had a 3x higher dismiss rate. Fix: a validity recheck right before delivery and no send-time hold for activity notifications. Lesson: a notification about something the user already saw is all cost.
 
@@ -768,7 +776,8 @@ Use the session or task label as the uplift target, the open label only for diag
 ## 10. Capacity Planning
 
 ```
-Target: 400k candidates/s peak, 60 s p95 event-to-device for activity notifications
+Target: 400k candidates/s peak, event-to-device p95 of 60 s for urgent notifications
+(no window) and 5 min for activity notifications (3 min of it in the window)
 
 Decision service (CPU):
   Model inference: ~20 us/candidate/core for a 300-tree GBDT on ~150 features
@@ -781,7 +790,7 @@ User state store:
   500M users x 2 KB = 1 TB, 3 replicas = 3 TB
   Reads: 400k/s (one per candidate, batched per user where possible)
   Writes: sends 50k/s peak + opens/dismisses ~50k/s = ~100k/s
-  Idempotency keys: 50k/s x 24 h TTL = 4.3e9 keys x 40 B = ~170 GB
+  Idempotency keys: 900M sends/day x 24 h TTL = 9e8 keys x 40 B = ~36 GB
 
 Aggregation window (Little's law, L = lambda x W):
   Activity candidates: ~60% of 400k/s = 240k/s
