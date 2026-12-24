@@ -199,8 +199,10 @@ much worse failure than a slow index.
            full-page-imaged once for this checkpoint interval, split is cheap
 ```
 
-The insight is not that random keys are untidy — the *set of pages touched* differs by three orders
-of magnitude, and every downstream cost (reads, WAL, evictions) scales with that set.
+The insight is not that random keys are untidy — the *set of pages touched* differs by a factor of
+about 300, and every downstream cost (reads, WAL, evictions) scales with that set.
+
+<!-- clip random-key-splits-everywhere -->
 
 ### The two-key pattern
 
@@ -300,7 +302,7 @@ Take one checkpoint interval carrying 1,000,000 inserts into the 500M-row index 
 ```
   sequential keys: appends concentrate at the right edge
       distinct leaves touched  =  1,000,000 / 366  =  2,733
-      full-page images         =  2,733 x 8192 B   =  22.4 MB
+      full-page images        <=  2,733 x 8192 B   =  22.4 MB
 
   random keys: 1,000,000 inserts scattered over N = 2,500,000 leaf pages
       expected distinct pages  =  N x (1 - (1 - 1/N)^k)
@@ -308,8 +310,12 @@ Take one checkpoint interval carrying 1,000,000 inserts into the 500M-row index 
                                =  2,500,000 x 0.3297     =  824,200
       full-page images         =  824,200 x 8192 B       =  6.75 GB
                                                             --------
-  WAL written for FPIs, random / sequential                    302x
+  WAL written for FPIs, random / sequential           at least 302x
 ```
+
+The sequential figure is an upper bound: a leaf that a split creates after the checkpoint is logged
+as a new page, without a full-page image, so the real number of images is close to one. The 2,733
+is for the 8-byte counter. UUIDv7 keys are wider and change 1,000,000 / 262 = 3,817 leaves.
 
 Assumptions, stated so the number is reproducible: one checkpoint interval, index pages only (the
 heap adds its own images), no page reuse across the interval, uniform key distribution. The
@@ -429,7 +435,9 @@ shard) and the id never crosses the API boundary. This is the default and it sho
 **Use UUIDv7 (or ULID) when** ids must be generated before the row reaches the database — offline
 clients, event pipelines that need the id to build a payload, batch inserts that cannot afford a
 `RETURNING` round-trip per row, or multi-master/multi-region writes that must merge without
-collision. Prefer v7 over v4 unconditionally: it costs nothing extra and buys back the locality.
+collision. On one primary server, prefer v7 over v4: it has the same width and buys back the
+locality. On a range-sharded database (CockroachDB, Spanner), time order sends all new rows to one
+shard, so use v4 or a hash-sharded key there.
 
 **Use UUIDv4 when** the identifier is exposed externally *and* the creation timestamp is itself
 sensitive — a password-reset token, a share link whose age would reveal something, a public id where
@@ -524,9 +532,14 @@ investigation. A predictable identifier turned a single missing authorization ch
 The fix is two things, in this order:
 
 ```sql
-ALTER TABLE invoices
-    ADD COLUMN public_id UUID NOT NULL DEFAULT uuidv7();   -- PostgreSQL 18
-CREATE UNIQUE INDEX idx_invoices_public_id ON invoices (public_id);
+-- uuidv7() is volatile: ADD COLUMN ... DEFAULT uuidv7() would rewrite the whole table under
+-- ACCESS EXCLUSIVE. Add the column empty and give the default to new rows only.
+ALTER TABLE invoices ADD COLUMN public_id UUID;
+ALTER TABLE invoices ALTER COLUMN public_id SET DEFAULT uuidv7();   -- PostgreSQL 18
+-- fill the old rows in batches, then:
+CREATE UNIQUE INDEX CONCURRENTLY idx_invoices_public_id ON invoices (public_id);
+ALTER TABLE invoices ADD CONSTRAINT invoices_public_id_nn NOT NULL public_id NOT VALID;
+ALTER TABLE invoices VALIDATE CONSTRAINT invoices_public_id_nn;     -- scan without a write lock
 ```
 
 and an authorization check on every handler that resolves `public_id`. OWASP is explicit that
@@ -613,7 +626,7 @@ The PostgreSQL docs state that `serial` is "not a true type, but merely a notati
 **Q: Why does a UUIDv4 primary key make inserts slower as the table grows?**
 **Short:** Random keys scatter inserts across every leaf page, so nearly every insert dirties a cold page — costing a disk read, a WAL full-page image, and a buffer-pool eviction.
 
-Sequential keys append at the right-hand edge of the B-tree, so the same handful of pages absorbs thousands of inserts: they stay resident in the buffer pool and pay `full_page_writes` once per checkpoint interval. Random keys touch a fresh page almost every time. For a 500M-row index of 2.5M leaf pages taking 1M inserts in a checkpoint interval, the expected number of distinct pages touched is `N x (1 - (1 - 1/N)^k)` = 824,200, versus about 2,733 for the sequential case — a 302x difference in full-page-image volume alone. Jeremy Schneider's published PostgreSQL benchmark shows the same signature empirically, with `IO:DataFileRead` dominating UUIDv4's wait profile at 2,670 tps against UUIDv7's 3,420 tps. Crucially the gap widens with table size, so the problem is invisible in a development database.
+Sequential keys append at the right-hand edge of the B-tree, so the same handful of pages absorbs thousands of inserts: they stay resident in the buffer pool and pay `full_page_writes` once per checkpoint interval. Random keys touch a fresh page almost every time. For a 500M-row index of 2.5M leaf pages taking 1M inserts in a checkpoint interval, the expected number of distinct pages touched is `N x (1 - (1 - 1/N)^k)` = 824,200, versus about 2,733 for the sequential case — at least a 302x difference in full-page-image volume alone. Jeremy Schneider's published PostgreSQL benchmark shows the same signature empirically, with `IO:DataFileRead` dominating UUIDv4's wait profile at 2,670 tps against UUIDv7's 3,420 tps. Crucially the gap widens with table size, so the problem is invisible in a development database.
 
 **Q: How does UUIDv7 restore index locality, and what does it give up?**
 **Short:** UUIDv7 puts a 48-bit Unix millisecond timestamp in the most significant bits, so new values sort to the right edge of the index; the price is that it publishes the creation time.
@@ -663,7 +676,7 @@ Structurally they are near-twins: ULID is 48 timestamp bits plus 80 random bits,
 **Q: What breaks if you migrate a live table from a natural primary key to a surrogate one?**
 **Short:** Nothing, if you use expand-contract: add and backfill the surrogate, add parallel FK columns in children, dual-write, switch reads, then drop the old key last.
 
-The steps are: add the `BIGINT GENERATED BY DEFAULT AS IDENTITY` column and backfill it in batches so no single transaction is enormous; create a unique index on it concurrently; add a nullable parallel `parent_id` column to every child and backfill it by joining on the old natural key, again in batches; add the new foreign keys as `NOT VALID` and then `VALIDATE CONSTRAINT` so the check runs without an exclusive lock; make the application write both columns; switch reads to the new column and observe; then drop the old FKs, the old columns, and finally promote the surrogate to primary key. The order matters because each step is independently reversible — the moment you drop the old key you have lost your rollback. See the parent module's sibling [Database Migrations, Zero Downtime](../database_migrations_zero_downtime/database_migrations_zero_downtime.md) for the locking details of each DDL step.
+The steps are: add a nullable `BIGINT` column, give new rows a sequence default, and backfill the old rows in batches so no single transaction is enormous (adding it as an identity column rewrites the whole table under `ACCESS EXCLUSIVE`); create a unique index on it concurrently; add a nullable parallel `parent_id` column to every child and backfill it by joining on the old natural key, again in batches; add the new foreign keys as `NOT VALID` and then `VALIDATE CONSTRAINT` so the check runs without an exclusive lock; make the application write both columns; switch reads to the new column and observe; then drop the old FKs, the old columns, and finally promote the surrogate to primary key. The order matters because each step is independently reversible — the moment you drop the old key you have lost your rollback. See the parent module's sibling [Database Migrations, Zero Downtime](../database_migrations_zero_downtime/database_migrations_zero_downtime.md) for the locking details of each DDL step.
 
 **Q: Why do identity and sequence values have gaps, and is that a bug?**
 **Short:** Sequences allocate outside the transaction, so a rollback or crash burns the value permanently — gaps are by design and a key must never imply a count.
@@ -671,14 +684,14 @@ The steps are: add the `BIGINT GENERATED BY DEFAULT AS IDENTITY` column and back
 The PostgreSQL documentation is explicit: "A value allocated from the sequence is still 'used up' even if a row containing that value is never successfully inserted into the table column." A rolled-back transaction, a crashed backend, a failed constraint check, or a connection that cached a block of values and then closed all leave holes. This is deliberate — making sequences transactional would serialize every insert on a single lock. The practical rules that follow: `MAX(id)` is not a row count, `id` ordering is not a reliable creation ordering under concurrency (two sessions can commit out of allocation order), and any process that legally requires gapless numbering — invoice numbers in most tax jurisdictions — needs its own serialized counter table with the gap-free guarantee bought explicitly.
 
 **Q: Your ORM generates the UUID in application code rather than letting the database assign an ID. Does that change your key choice?**
-**Short:** It removes the insert round-trip that makes identity columns awkward for batch writes, which is the strongest real argument for a client-generated key — but use v7, not v4.
+**Short:** It removes the insert round-trip that makes identity columns awkward for batch writes, which is the strongest real argument for a client-generated key. On one primary use v7, not v4.
 
-Client-side generation is genuinely useful: the application can build the whole object graph, including foreign keys between new rows, before a single statement reaches the database, which turns N `INSERT ... RETURNING id` round-trips into one multi-row insert. It also lets an offline client or an event pipeline mint an id that will still be valid when the write finally lands, and it lets multiple regions or shards insert without a shared sequence. None of that requires randomness, which is the mistake people make: the ordering benefit and the client-generation benefit are independent, and UUIDv7 gives you both. If you have already committed to client-generated UUIDv4 keys, migrating the generator to v7 is a one-line application change that improves every future insert without touching existing rows.
+Client-side generation is genuinely useful: the application can build the whole object graph, including foreign keys between new rows, before a single statement reaches the database, which turns N `INSERT ... RETURNING id` round-trips into one multi-row insert. It also lets an offline client or an event pipeline mint an id that will still be valid when the write finally lands, and it lets multiple regions or shards insert without a shared sequence. None of that requires randomness, which is the mistake people make: the ordering benefit and the client-generation benefit are independent, and UUIDv7 gives you both. The exception is a database that shards by key range (CockroachDB, Spanner): there time order sends all inserts to one shard, so v4 or a hash-sharded key is right. If you have already committed to client-generated UUIDv4 keys, migrating the generator to v7 is a one-line application change that improves every future insert without touching existing rows.
 
 **Q: How would you decide between a BIGINT identity and a UUID for a brand-new service?**
 **Short:** Default to BIGINT identity and switch to UUIDv7 only when ids must be minted outside the database or must merge across independent writers.
 
-Ask three questions in order. Does anything need to know the id before the row exists — an offline client, a batch writer avoiding round-trips, an event payload built ahead of the write? Do multiple independent writers (shards, regions, a merge from an acquired system) need to insert without a shared sequence? Will rows ever be merged from separate databases? A yes to any of them argues for a 128-bit client-generated key, and then the answer is UUIDv7. If all three are no, take the BIGINT: it is half the width in every child table, needs no coordination, and never leaks a timestamp. Note that "we need to expose an id in URLs" is not on that list — that is answered by the two-key pattern, not by changing the primary key.
+Ask three questions in order. Does anything need to know the id before the row exists — an offline client, a batch writer avoiding round-trips, an event payload built ahead of the write? Do multiple independent writers (shards, regions, a merge from an acquired system) need to insert without a shared sequence? Will rows ever be merged from separate databases? A yes to any of them argues for a 128-bit client-generated key, and then the answer is UUIDv7, or UUIDv4 when the database shards by key range. If all three are no, take the BIGINT: it is half the width in every child table, needs no coordination, and never leaks a timestamp. Note that "we need to expose an id in URLs" is not on that list — that is answered by the two-key pattern, not by changing the primary key.
 
 ---
 
@@ -686,7 +699,7 @@ Ask three questions in order. Does anything need to know the id before the row e
 
 1. Default to `BIGINT GENERATED ALWAYS AS IDENTITY` for the primary key. Reach for something else only when one of the three questions in the last Q&A returns yes.
 2. Never make an externally governed value a primary key — email, national identifier, ISBN, ISO code, partner reference. Keep it as `NOT NULL UNIQUE` and get the same integrity guarantee without the cascade.
-3. If you need client-generated keys, use UUIDv7 (`uuidv7()` on PostgreSQL 18, `pg_uuidv7` on 14-17, an application library on MySQL 9.7). There is no workload where v4 beats v7 as a primary key.
+3. If you need client-generated keys, use UUIDv7 (`uuidv7()` on PostgreSQL 18, `pg_uuidv7` on 14-17, an application library on MySQL 9.7). Use v4 when the creation time is sensitive or when the database shards by key range, because time-ordered keys all land on one shard there.
 4. Store UUIDs in a native 16-byte type: `uuid` in PostgreSQL, `BINARY(16)` in MySQL. Never `CHAR(36)`.
 5. Never expose the internal key at the API boundary. Add a `public_id` with a unique index and resolve it once per request.
 6. Authorize every request that resolves a client-supplied identifier, regardless of how unguessable the identifier is.
@@ -743,19 +756,32 @@ was all the estimate needed.
 
 *Incident 3 — the ceiling.* `invoice_number INTEGER` was per-tenant, so exhaustion was never a
 concern. But the `audit_events.id SERIAL` on the same schema was global, and it hit 2,147,483,647.
-At the prevailing 10,000 events per second that ceiling was always going to arrive; widening it to
-`BIGINT` required an `ALTER TABLE ... ALTER COLUMN TYPE`, a full rewrite under `ACCESS EXCLUSIVE`.
+At about 14 events per second, five years were enough. The table kept only recent events, but a
+sequence never gives a number back when a row is deleted. Widening the column to `BIGINT`
+required an `ALTER TABLE ... ALTER COLUMN TYPE`, a full rewrite under `ACCESS EXCLUSIVE`.
 
 **The fix — two keys, expand-contract.**
 
 ```sql
--- 1. Internal surrogate, backfilled in 100k-row batches
-ALTER TABLE invoices ADD COLUMN id BIGINT GENERATED BY DEFAULT AS IDENTITY;
+-- 1. Internal surrogate. An identity column or a volatile default in ADD COLUMN rewrites all
+--    180M rows under ACCESS EXCLUSIVE, so the column starts empty and only new rows get a value.
+CREATE SEQUENCE invoices_id_seq;
+ALTER TABLE invoices ADD COLUMN id BIGINT;
+ALTER TABLE invoices ALTER COLUMN id SET DEFAULT nextval('invoices_id_seq');
+ALTER SEQUENCE invoices_id_seq OWNED BY invoices.id;
+-- ... UPDATE ... SET id = nextval('invoices_id_seq') WHERE id IS NULL, in 100k-row batches, then:
 CREATE UNIQUE INDEX CONCURRENTLY idx_invoices_id ON invoices (id);
 
 -- 2. External opaque id, time-ordered so the index stays local
-ALTER TABLE invoices ADD COLUMN public_id UUID NOT NULL DEFAULT uuidv7();
+ALTER TABLE invoices ADD COLUMN public_id UUID;
+ALTER TABLE invoices ALTER COLUMN public_id SET DEFAULT uuidv7();
+-- ... same batched backfill for the old rows, then:
 CREATE UNIQUE INDEX CONCURRENTLY idx_invoices_public_id ON invoices (public_id);
+-- both columns: NOT NULL without a scan under ACCESS EXCLUSIVE (PostgreSQL 18)
+ALTER TABLE invoices ADD CONSTRAINT invoices_id_nn NOT NULL id NOT VALID;
+ALTER TABLE invoices ADD CONSTRAINT invoices_public_id_nn NOT NULL public_id NOT VALID;
+ALTER TABLE invoices VALIDATE CONSTRAINT invoices_id_nn;
+ALTER TABLE invoices VALIDATE CONSTRAINT invoices_public_id_nn;
 
 -- 3. Parallel FK in each child, backfilled, validated without an exclusive lock
 ALTER TABLE invoice_lines ADD COLUMN invoice_id BIGINT;
@@ -794,7 +820,7 @@ The 21.6 GB is the least important outcome. What actually changed:
 - `/app/inv/inv_01JQ8M4W2K...` reveals no tenant, no ordering and no volume. The 403-versus-404 leak
   is gone too, because a nonexistent `public_id` is indistinguishable from one the caller cannot see.
 - `audit_events.id` became `BIGINT GENERATED ALWAYS AS IDENTITY` during the same expand-contract, so
-  the ceiling moved from 2.5 days of headroom to 29 million years.
+  the ceiling moved from 2.1 x 10^9 to 9.2 x 10^18 events.
 
 **Lesson**: the schema did not have one key problem, it had two, and they pull in opposite
 directions. The internal key wants to be narrow, monotonic and invisible; the external key wants to

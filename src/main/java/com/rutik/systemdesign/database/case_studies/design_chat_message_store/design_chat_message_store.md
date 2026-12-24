@@ -113,15 +113,19 @@ Reads/sec (average)                             : ~185,000 reads/sec
 Reads/sec (peak)                                : ~926,000 reads/sec
 ```
 
-**Why reads dominate the design.** At 9,260 writes/sec average, a single
-well-tuned PostgreSQL primary handles the write path comfortably — this is not
-a write-throughput problem in the way the [job queue case study](../design_job_queue_on_postgres/design_job_queue_on_postgres.md)
-is. The scaling pressure is entirely on the **read** path: 185,000-926,000
+**Split the writes by conversation.** One message writes five rows in this
+design: the message, a `sync_log` row (§4.5), and an unread counter for each of
+the three other participants (§4.4). The peak is then 46,300 x 5 = ~231,000 row
+writes/sec, plus the read marks (§4.3). That is more than one PostgreSQL primary
+should carry, so hash `conversation_id` over 8 shards: ~29,000 row writes/sec
+each. Every table below exists once per shard, and everything that belongs to
+one conversation stays on one shard. The rest of this file describes one shard.
+
+**Why reads still dominate the design.** Another 185,000-926,000
 reads/sec fan out across scroll-back, "jump to unread," search-adjacent
 context loads, and multi-device sync polls. That pressure is answered with
 **read replicas** ([`replication_and_high_availability`](../../replication_and_high_availability/replication_and_high_availability.md))
-fronted by **connection pooling** ([`connection_pool_management`](../../connection_pool_management/connection_pool_management.md)),
-not by scaling the write path.
+of each shard, fronted by **connection pooling** ([`connection_pool_management`](../../connection_pool_management/connection_pool_management.md)).
 
 **Read-receipt write amplification, sized.** This is the number that breaks a
 naive design. If every message write also inserts one read-receipt row per
@@ -142,9 +146,10 @@ average conversations, and a single busy 500-person channel alone generates
 2.5 million rows/day — more than most small SaaS databases see in total
 traffic. §4 replaces this with a **high-water-mark cursor**: one row per
 `(conversation, participant)`, *updated* (not inserted) on read, collapsing
-3.2 billion daily inserts into at most `DAU x avg conversations per user`
-updates — roughly 20M users x 15 active conversations = 300M row *updates*/day,
-each touching an existing row (no growth), which is the difference between a
+3.2 billion daily inserts into one update each time a user opens a conversation
+with new messages. If each user opens 15 active conversations once a day, that is
+20M x 15 = 300M row *updates*/day; five times a day gives 1.5B. Each
+one touches an existing row (no growth), which is the difference between a
 table that grows forever and one that stays a constant size proportional to
 `users x conversations`, not `users x messages`.
 
@@ -191,7 +196,7 @@ flowchart LR
 ```
 
 *The chat API is stateless and horizontally scaled behind the load balancer.
-Writes go synchronously to the PostgreSQL primary; the read-heavy scroll and
+Writes go through one worker per conversation (§4.1), synchronously to the PostgreSQL primary; the read-heavy scroll and
 sync-poll traffic (§2: 20:1 read:write) is served off streaming replicas.
 Attachment bytes never touch PostgreSQL — only their metadata (S3 key, size,
 content type) lives in a row, per §4. Old partitions detach off the primary
@@ -223,11 +228,9 @@ It is tempting to use a database-assigned auto-increment (`bigserial`) or a
 UUID v4. Both are wrong, for different reasons:
 
 - A **global auto-increment** (one sequence shared by every conversation)
-  becomes a single point of write contention the moment the table is
-  partitioned or sharded by conversation — every insert, regardless of which
-  conversation it belongs to, serializes on the same sequence's next-value
-  fetch. It also leaks information (message count) and cannot be generated
-  client-side for optimistic UI.
+  does not survive sharding by conversation: a sequence lives in one database,
+  so every insert on every shard needs a round trip to that one node, and no
+  shard can write while it is down. It also leaks information (message count).
 - A **UUID v4** is not sortable. Storing messages under a random UUID means
   the *only* way to get them back in order is `ORDER BY created_at`, which (a)
   requires a *second* index beyond the primary key, (b) still needs a
@@ -242,11 +245,20 @@ bits) or a ULID (Universally Unique Lexicographically Sortable Identifier).
 Discord's own engineering blog states this plainly for exactly this problem:
 *"Every ID we use is a Snowflake, making it chronologically sortable"* — see
 §6 for the full citation. The property that matters here is not global
-uniqueness (a UUID gives you that too) — it is that **the ID sorts the same
-way as `created_at`**, so `ORDER BY message_id` and `ORDER BY created_at` are
+uniqueness (a UUID gives you that too) — it is that **within one conversation the
+ID sorts in send order**, so `ORDER BY message_id` and `ORDER BY created_at` are
 interchangeable, and a single B-tree on `message_id` alone serves both
 "give me this message" and "give me messages in order" without a second
 index or a join.
+
+A Snowflake generator alone does not give that. Each server uses its own clock,
+so a message sent later through another server can get a lower ID; Twitter
+promised only ids that are "k-sorted," roughly in time order. So send all
+messages of one conversation through one worker, chosen by a hash of
+`conversation_id`. It takes the ID and commits one message after the other, and
+after a failover the next worker waits until its clock is past the last ID of
+the conversation. Without this rule a late, lower ID lands behind a read mark or
+a page cursor, and that device never shows the message as new.
 
 **The schema:**
 
@@ -289,8 +301,8 @@ In plain terms: PostgreSQL cannot enforce "no two rows share this
 `(conversation_id, message_id)`" *across* partitions with a single physical
 index, because each partition only has its own local index. So the engine
 requires the partition key (`created_at`) inside the constraint, and trusts
-the *application* — here, the Snowflake generator's embedded timestamp,
-which is by construction consistent with `created_at` — to guarantee real
+the *application* — here, the Snowflake generator, which never gives out the
+same ID twice — to guarantee real
 uniqueness. This is a real, documented limitation, not an oversight in this
 design: the actual collision-freedom guarantee comes from the Snowflake ID
 generator, and the wide primary key is the price PostgreSQL charges to let
@@ -361,8 +373,7 @@ In this output, `message_id 1005`
 appears on **both** page 1 and page 2. The new row at the top pushed every
 row down by one position, and `OFFSET 5` skips five rows from the *current*
 result set, not five rows from where the client actually stopped. In the
-opposite direction (client scrolling toward *older* history while a message
-is deleted, or the new message arriving before page 1 loads) the same
+opposite direction (a message that page 1 already showed is deleted) the same
 mechanism **skips** a row instead of duplicating one — `OFFSET` counts
 positions, and positions shift under a live table. This is the general
 version of the O(n) cost problem covered in
@@ -372,7 +383,7 @@ here the defect is correctness, not just latency.
 **Fixed — keyset (seek) pagination:**
 
 ```sql
--- PAGE 1, no cursor yet
+-- PAGE 1, no cursor yet, message 1010 is already there
 SELECT message_id, body FROM messages
  WHERE conversation_id = 1
  ORDER BY message_id DESC
@@ -389,9 +400,9 @@ SELECT message_id, body FROM messages
 (5 rows)
 ```
 
-Cursor = last `message_id` seen on the pre-1010 page 1 run = `1005`. A
-*second* new message (`1011`) arrives before page 2 loads — an even harder
-case than the OFFSET run above:
+Cursor = last `message_id` on page 1 = `1006`. A
+*second* new message (`1011`) arrives before page 2 loads, the same moment as in
+the OFFSET run above:
 
 ```sql
 INSERT INTO messages (conversation_id, message_id, sender_id, body)
@@ -400,30 +411,29 @@ VALUES (1, 1011, 101, 'msg 1011 (new, arrived mid-scroll, keyset run)');
 -- PAGE 2, cursor-based
 SELECT message_id, body FROM messages
  WHERE conversation_id = 1
-   AND message_id < 1005
+   AND message_id < 1006
  ORDER BY message_id DESC
  LIMIT 5;
 ```
 ```
  message_id |   body
 ------------+----------
+       1005 | msg 1005
        1004 | msg 1004
        1003 | msg 1003
        1002 | msg 1002
        1001 | msg 1001
-       1000 | msg 1000
 (5 rows)
 ```
 
-No overlap with page 1, and both new arrivals (`1010`, `1011`) are correctly
-excluded from page 2 because they sort *after* the cursor, not because of an
-accidental position shift. `EXPLAIN` on the same query confirms the mechanism:
+No overlap with page 1 and no gap: page 2 starts right below the cursor. The new
+arrival (`1011`) sorts *above* the cursor, so it cannot push a row onto page 2. `EXPLAIN` on the same query confirms the mechanism:
 the planner seeks directly into each partition's primary-key index rather than
 scanning and discarding:
 
 ```
 EXPLAIN (COSTS off) SELECT message_id, body FROM messages
- WHERE conversation_id = 1 AND message_id < 1005
+ WHERE conversation_id = 1 AND message_id < 1006
  ORDER BY message_id DESC LIMIT 5;
 
                              QUERY PLAN
@@ -432,15 +442,18 @@ EXPLAIN (COSTS off) SELECT message_id, body FROM messages
    ->  Merge Append
          Sort Key: messages.message_id DESC
          ->  Index Scan Backward using messages_2026_08_pkey on messages_2026_08 messages_1
-               Index Cond: ((conversation_id = 1) AND (message_id < 1005))
+               Index Cond: ((conversation_id = 1) AND (message_id < 1006))
          ->  Index Scan Backward using messages_2026_09_pkey on messages_2026_09 messages_2
-               Index Cond: ((conversation_id = 1) AND (message_id < 1005))
+               Index Cond: ((conversation_id = 1) AND (message_id < 1006))
 ```
 
 The query has no `created_at` bound, so the planner cannot prune and probes
 every partition. Each probe is a cheap index seek, but the count grows with
 retention. To prune, decode the timestamp bits of the cursor's Snowflake id and
-add `AND created_at <= :cursor_ts`, which removes every newer partition.
+add `AND created_at <= :cursor_ts + interval '1 minute'`, which removes every
+newer partition. The minute matters: `created_at` is `now()` of the database, a
+little later than the time inside the ID, so an exact bound drops messages right
+below the cursor.
 
 The cursor is not a row *position*, it is a row *identity* — the same fix as
 §4.3's read-receipt cursor and §4.4's sync cursor, which is the pattern this
@@ -547,7 +560,7 @@ negligible (3 extra row touches per message). For the 500-person channel from
 ~2.5 million counter updates/day from one channel — the same order of
 magnitude the naive per-message receipt design produced in §2, on the same
 root cause. The practical rule: use the denormalized counter for
-conversations under a size threshold (a few dozen participants, tuned per
+conversations under a size threshold (about 200 participants here, tuned per
 workload) and fall back to the computed query for large channels — the same
 size-based fork [Design WhatsApp](../../../hld/case_studies/design_whatsapp.md)
 uses between direct fan-out and a pull model for its largest groups.
@@ -559,37 +572,65 @@ across every conversation I'm in since I was last here" — not a per-conversati
 replay, because the user does not know which conversations changed. `message_id`
 being monotonic *per conversation* (§4.1) is not sufficient here: it gives no
 global ordering across conversations. The fix is a lightweight, append-only
-change log with its own globally monotonic sequence:
+change log with its own sequence, one log per shard. A sequence number is cheap
+here because each shard draws from its own local one; the device keeps one
+cursor per shard.
 
 ```sql
 CREATE TABLE sync_log (
-    global_seq       bigserial    PRIMARY KEY,
+    global_seq       bigserial    PRIMARY KEY,  -- global across the conversations of this shard
+    xid              xid8         NOT NULL DEFAULT pg_current_xact_id(),
     conversation_id  bigint       NOT NULL,
     message_id       bigint       NOT NULL,
     event_type       text         NOT NULL,   -- 'new_message' | 'edit' | 'delete'
     created_at       timestamptz  NOT NULL DEFAULT now()
 );
-CREATE INDEX ON sync_log (conversation_id, global_seq);
+CREATE INDEX ON sync_log (conversation_id, xid, global_seq);
 
--- Device sync poll: everything since the client's last-known global_seq,
+-- Device sync poll: everything since the client's last-known (xid, global_seq),
 -- restricted to conversations this user is a member of. A join filter on
 -- READ, not a fan-out write per member — deliberately mirroring the §4.3
 -- decision to filter on read rather than fan out on write.
 SELECT s.* FROM sync_log s
   JOIN conversation_participants cp
     ON cp.conversation_id = s.conversation_id AND cp.user_id = :me
- WHERE s.global_seq > :since_cursor
- ORDER BY s.global_seq
+ WHERE (s.xid, s.global_seq) > (:cursor_xid, :cursor_seq)
+   AND s.xid < pg_snapshot_xmin(pg_current_snapshot())  -- only finished transactions
+ ORDER BY s.xid, s.global_seq
  LIMIT 500;
 ```
+
+**Why the cursor needs the transaction ID.** `global_seq > :since_cursor` alone
+loses events without an error. A `bigserial` gives out its number at the
+`INSERT`, but other sessions see the row only at the `COMMIT`. Writer A takes 101
+and is still busy; writer B takes 102 and commits; the device reads 102 and moves
+its cursor there; then A commits, and 101 is below the cursor for ever. The poll
+above orders by transaction ID and stops below `pg_snapshot_xmin`, the lowest
+transaction that was still active. Every transaction below it is finished, so no
+row can appear behind the cursor later. The price is delay: one long write
+transaction holds the feed back until it ends, so set
+`transaction_timeout` (PostgreSQL 17+) on this database: it stops a busy long
+transaction too, and `idle_in_transaction_session_timeout` stops only an idle one.
+After a failover to an asynchronous replica, or a move of the shard to another
+cluster, transaction IDs do not go on from the old count, so each device must sync
+again from the start.
+
+The clip shows the lost row, and another repair: a counter row that each writer
+locks until its commit. Then the numbers appear in order, but all writers of the
+shard wait in one line, so this design uses the transaction ID.
+
+<!-- clip cursor-skips-a-late-row -->
 
 The alternative — a per-user fan-out log row for every event, like an inbox
 — was rejected for exactly the reason §4.3 and §4.4 reject fan-out at write
 time: it turns every group message into `O(participants)` writes. The shared
 log plus a join-time membership filter keeps the write path at `O(1)` per
-message and pays the cost on read instead, where it is naturally bounded by
-`LIMIT 500` and paginated with the same keyset technique as §4.2 (`global_seq`
-*is* a monotonic identity cursor, not a position).
+message and pays the cost on read instead. The index on
+`(conversation_id, xid, global_seq)` gives one range per conversation of the user, so
+a poll reads only what happened in those conversations since the cursor, and `LIMIT 500`
+bounds each reply. It is paginated with the same keyset technique as §4.2
+(`(xid, global_seq)` *is* an identity cursor, not a position). An index that starts with
+`xid` would read the events of every conversation of the shard, about 100M a day.
 
 ### 4.6 Attachments live outside the row, and why
 
@@ -630,12 +671,12 @@ that the write and read-receipt paths need.
 
 | Decision | Chosen | Rejected | Why |
 |---|---|---|---|
-| Message ID | Snowflake/ULID (time-sortable, generated at the edge) | Global `bigserial`; random UUID v4 | Global sequence = single contention point across every conversation; UUID v4 is not sortable and scatters B-tree inserts. |
-| Partition strategy | `RANGE (created_at)`, monthly | `HASH (conversation_id)`; unpartitioned | Time-range partitioning gives cheap retention (`DETACH PARTITION`, §4.6/§10) and bounds `VACUUM` cost per partition; hash-by-conversation helps write distribution but does nothing for retention. |
-| Read receipts | High-water-mark cursor, one row per `(conversation, user)` | One row per `(message, user)` | §2/§4.3: 3.2B/day vs at most `DAU x conversations` updates/day, no growth over time. |
+| Message ID | Snowflake/ULID (time-sortable, taken by the one worker of the conversation) | Global `bigserial`; random UUID v4 | A global sequence lives in one database, so every shard depends on that node; UUID v4 is not sortable and scatters B-tree inserts. |
+| Partition strategy inside a shard | `RANGE (created_at)`, monthly | `HASH (conversation_id)`; unpartitioned | Time-range partitioning gives cheap retention (`DETACH PARTITION`, §4.6/§10) and bounds `VACUUM` cost per partition; hash-by-conversation already happens one level up, across the shards (§2), and does nothing for retention. |
+| Read receipts | High-water-mark cursor, one row per `(conversation, user)` | One row per `(message, user)` | §2/§4.3: 3.2B inserts/day vs one update per opened conversation (300M/day at one visit each), no growth over time. |
 | Unread count | Hybrid: denormalized counter for small conversations, computed range-count for large channels | One approach for everything | Denormalized is O(1) read but O(participants) write; computed is always correct but O(unread) read. Neither wins everywhere. |
 | Pagination | Keyset (`message_id` cursor) | `OFFSET`/`LIMIT` | §4.2, run for real: OFFSET duplicates or skips rows under concurrent inserts; keyset does not, and is an index seek, not a scan-and-discard. |
-| Sync | Shared `sync_log` + join-time membership filter | Per-user fan-out inbox table | Same write-vs-read tradeoff as receipts and unread counts — keep the write O(1), pay on read where `LIMIT` bounds the cost. |
+| Sync | Shared `sync_log` + join-time membership filter | Per-user fan-out inbox table | Same write-vs-read tradeoff as receipts and unread counts — keep the write O(1), pay on read, where the index on `(conversation_id, xid, global_seq)` limits the work to the user's own conversations. |
 | Attachments | Metadata row + blob store/CDN | Inline `bytea` in the message row | TOAST overhead on every row touch, and OLTP connections are the wrong place to serve binary payloads. |
 
 ---
@@ -761,9 +802,10 @@ pooling's restrictions never bite this workload.
 question: is the client still on `OFFSET`/`LIMIT` pagination? §4.2's bug
 reproduces on demand and is the first thing to rule out before suspecting
 replication lag or a delete. Second: check `sync_log` gaps by comparing the
-client's `since_cursor` against `max(global_seq)` — a gap larger than the
+client's cursor against the newest `(xid, global_seq)` — a gap larger than the
 poll interval times expected message volume indicates a missed poll, not a
-storage bug.
+storage bug. Third: check that the poll still has the `pg_snapshot_xmin` limit
+(§4.5); without it, rows that commit late are lost with no gap to see.
 
 ---
 
@@ -839,29 +881,32 @@ Total messages+indexes, 1 year                     : ~72.5 TB
 Total messages+indexes, 3 years (compliance floor) : ~217 TB, ~36 monthly partitions
 ```
 
+All of this is one copy. Split over 8 shards it is ~9 TB per shard and year.
+
 **Read replica count.** From §2's peak read rate of ~926,000 reads/sec and a
 conservative single-replica ceiling of ~40,000 simple index-scan reads/sec
 (illustrative, in the range typical for a well-tuned PostgreSQL replica on
 NVMe-backed cloud storage — not a measured figure for this specific schema),
-peak load needs on the order of 23-24 read replicas, or fewer if a Redis
+peak load needs 24 read replicas, 3 for each of the 8 shards, or fewer if a Redis
 read-through cache (§3) absorbs the conversation-list/unread-badge share of
 that traffic, which is the highest-QPS, lowest-staleness-tolerance slice of
 the read path and the best candidate to cache.
 
 **Partition count and planning overhead.** Monthly partitioning over 3 years
-of retention yields 36 active partitions plus whatever the archive tier
+of retention yields 36 active partitions per shard plus whatever the archive tier
 holds before final deletion — well under the ~1,000-partition threshold
 where [`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) §10's
 "too many partitions" pitfall starts to matter. A regulated tenant needing
-7-year retention (252 partitions) is still comfortably under that ceiling.
+7-year retention (84 partitions) is still comfortably under that ceiling.
 
-**Cost shape.** At ~72.5 TB/year of hot-tier storage plus 23+ read replicas,
-the read-replica fleet is the larger recurring cost driver, not raw storage
-— cloud block storage for 72.5 TB runs a small fraction of what 23 replica
-instances cost in aggregate compute, which is the concrete argument for
-absorbing conversation-list and unread-badge reads into Redis (§3) rather
-than adding more replicas: a cache node is far cheaper than a full read
-replica per unit of QPS it removes from the fan-out.
+**Cost shape.** Each streaming replica holds a full copy of its shard. With one
+primary and 3 replicas per shard, every byte is stored 4 times: 72.5 TB x 4 =
+290 TB after one year, and 870 TB after three. At $0.08 per GB-month of block
+storage the first year alone ends at about $23,000 a month, and the figure grows
+with every month of history while the instance count stays the same. Two things
+follow. Absorb conversation-list and unread-badge reads into Redis (§3) rather
+than adding replicas, because each replica brings another full copy with it. And
+move old partitions to cold storage early, because the replicas pay for them too.
 
 ---
 
@@ -879,14 +924,13 @@ unique and sortable in one value, so a single index on the ID alone serves
 both lookup and range-ordered retrieval.
 
 **Q: Why can't a single global auto-increment sequence be the message ID?**
-**Short:** One shared sequence becomes a write bottleneck across every conversation and blocks client-side ID generation.
-Every insert across every conversation, regardless of shard or partition,
-would fetch its next value from the same sequence — a serialization point
-that grows with total system throughput, not per-conversation throughput.
-It also cannot be generated client-side for optimistic UI (the client cannot
-know the next global sequence value), forcing a round trip before a message
-can even render locally. A per-conversation or per-shard Snowflake generator
-removes both problems.
+**Short:** A sequence lives in one database, so with sharding every insert on every shard would need a round trip to that single node, and its failure would stop all writes.
+Inside one database a sequence is cheap. The trouble starts when conversations
+are spread over shards (§2): every insert on every shard would ask one node for
+its next value, which adds a network round trip and a single point of failure to
+the write path. A Snowflake generator on each worker needs no such call. It has
+one condition: ids from different workers are only roughly in time order, so all
+messages of one conversation must go through one worker (§4.1).
 
 **Q: Walk through exactly how OFFSET pagination produces a duplicate or a skipped message.**
 **Short:** OFFSET counts row positions, and a concurrent insert or delete shifts what position N means between two page requests.
@@ -895,7 +939,7 @@ result set and return the next page — it has no concept of "the row the
 client actually stopped at." If a new message is inserted at the top of a
 newest-first feed between page 1 and page 2, every existing row shifts down
 one position; `OFFSET 5` on page 2 now lands on a row that was already shown
-on page 1, producing a duplicate. If a row above the cursor is instead
+on page 1, producing a duplicate. If a row that page 1 already showed is instead
 deleted, the shift goes the other way and a row is skipped entirely. This
 reproduces on demand — see §4.2 for a run with the duplicate row in the
 output.
@@ -939,11 +983,13 @@ is no single answer that is cheap on both axes at every size.
 **Short:** A shared, globally-sequenced change log filtered by conversation membership at read time, instead of a per-recipient inbox row per event.
 The naive design writes one row per event per affected user — the same
 fan-out mistake as read receipts and unread counters. Instead, a single
-append-only `sync_log` row per event carries its own globally monotonic
+append-only `sync_log` row per event carries its transaction ID and a
 `global_seq`; a device's sync poll joins that log against the user's
-conversation memberships and filters by `global_seq > since_cursor`. The
-write path stays `O(1)` per event; the read path pays a join, bounded by
-`LIMIT`, at poll time — the same write-cheap/read-bounded trade made twice
+conversation memberships and reads the rows after its `(xid, global_seq)`
+cursor, but only below the oldest open transaction, so a row that commits late
+is not lost (§4.5). The
+write path stays `O(1)` per event; the read path pays a join, one index range for
+each conversation of the user, at poll time — the same write-cheap/read-bounded trade made twice
 already in this design.
 
 **Q: Why keep attachment bytes out of the messages table even though PostgreSQL can store large values?**

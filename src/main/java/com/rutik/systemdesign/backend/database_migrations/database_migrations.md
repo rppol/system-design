@@ -227,6 +227,8 @@ ALTER TABLE orders ALTER COLUMN status TYPE VARCHAR(20);     -- NARROWING rescan
 -- SAFER approach: expand-contract pattern
 ```
 
+<!-- clip waiting-alter-blocks-readers -->
+
 ### 6.3 gh-ost for Large Table Alterations
 
 ```mermaid

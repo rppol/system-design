@@ -1,0 +1,125 @@
+# Closed time: how can a far copy answer without asking the leader?
+writer database-07
+page database/case_studies/design_global_multiregion_oltp/design_global_multiregion_oltp.md
+stage 36 34.4 10
+W user 3.4,4.6 blue h=30
+L server 12.6,4.6 purple h=30
+F server 25,4.6 blue h=30
+U user 33.4,4.6 blue h=30
+tW text 3.4,5.7 "seller"
+tL text 12.6,5.7 "leader"
+tF text 25,5.7 "far copy"
+tU text 33.4,5.7 "reader"
+pL cells 12.6,8.5 purple "_" side=66 tall=21
+pF cells 25,8.5 blue "_" side=66 tall=21
+tt text 2,11.2 left "what the far copy knows about time"
+T bar 18.5,15.4 green w=300 0 "" ""
+N mark 25.5,15.4 grey "now"
+E mark 7,15.4 green hidden "4.2 s ago"
+G mark 29,15.4 green hidden ""
+R dot 25.5,15.4 blue hidden "read: now"
+Q dot 7,15.4 blue hidden "read: 4.2 s ago"
+X dot 29.4,15.4 orange hidden "price 7"
+g text 2,21.1 left "green: closed, no new write can come here"
+b1 bar 22.3,23.4 red w=110 0 "normal table: now" ""
+b2 bar 22.3,25.9 green w=110 0 "same, 4.2 s ago" ""
+b3 bar 22.3,28.4 green w=110 0 "GLOBAL table: now" ""
+b4 bar 22.3,30.9 orange w=110 0 "GLOBAL: write" ""
+o text 18.5,33.4 ""
+set pL[0] "price 5"
+set pF[0] "price 5"
+example 5 6 7 the price of one product
+
+> The leader takes each write. It sends the row to a copy in a far region.
+quote A follower replica in your own region already holds the data
+send W L "6" orange
+then set pL[0] "price 6"
+send L F "6" orange
+then set pF[0] "price 6"
+
+> The leader promises: no more writes before 4.2 s ago. That time is closed.
+quote A follower replica already holds the data; what it lacks is proof that it is current.
+quote The closed-timestamp mechanism gives it that proof for any past timestamp
+quote staleness: 4.2 seconds
+send L F "closed" green
+then fill T 0.1167
+then show E
+
+> For "now" a newer write can still come. So the copy asks the leader: 70 ms.
+quote The same read from ANOTHER region: routed to the home leaseholder, ~70 ms.
+math 70 / 2 = 35
+send U F "now?" blue
+then show R
+then paint R red
+send F L "now?" red
+then fill b1 0.04375
+set b1 "35 ms"
+then send L F "6" red
+then fill b1 0.0875
+set b1 "70 ms"
+send F U "6" red
+
+> A read for 4.2 s ago is in the closed part. The copy answers alone: 2 ms.
+quote served by the local ap-southeast-1 follower replica:  ~2 ms
+hide R
+then send U F "old?" blue
+then show Q
+then fill b2 0.0025
+set b2 "2 ms"
+send F U "6" green
+
+> A GLOBAL table: the leader also closes time that is still to come, 0.8 s ahead.
+quote range's leaseholder publishes a *closed timestamp* slightly in the future
+math 800 / 1000 = 0.8
+hide Q+E
+then send L F "closed" green
+then fill T 0.85
+then show G
+set g "green: closed up to 0.8 s ahead, no new write"
+
+> So "now" is closed too. Every copy can answer a read for now at once: 1 ms.
+quote because it knows no write can retroactively appear before it
+quote *any* replica serves a linearizable read locally at about 1 ms
+paint R blue
+send U F "now?" blue
+then show R
+then fill b3 0.00125
+set b3 "1 ms"
+send F U "6" green
+
+> A write may not go into the closed part. So it gets a time 0.8 s ahead.
+quote every replica agrees not to accept a write with a timestamp below it
+hide R
+send W L "7" orange
+then show X
+then send L F "7" orange
+
+> Now moves on until it reaches price 7. Only then is the write done: 800 ms.
+quote a write must wait out that future-dated window before it commits
+quote at the default 500 ms a `GLOBAL` write takes on the order of 800 ms
+example 200 400 600 points of the wait in ms
+set g "green: closed. price 7 was there before that"
+move N 26.475,15.4
+move G 29.975,15.4
+fill T 0.8825
+fill b4 1/4
+set b4 "200 ms"
+then move N 27.45,15.4
+move G 30.95,15.4
+fill T 0.915
+fill b4 2/4
+set b4 "400 ms"
+then move N 28.425,15.4
+move G 31.925,15.4
+fill T 0.9475
+fill b4 3/4
+set b4 "600 ms"
+then move N 29.4,15.4
+move G 32.9,15.4
+fill T 0.98
+fill b4 1
+set b4 "800 ms"
+then set pL[0] "price 7"
+set pF[0] "price 7"
+send L W "ok" green
+then set o "GLOBAL: reads are fast everywhere, writes wait"

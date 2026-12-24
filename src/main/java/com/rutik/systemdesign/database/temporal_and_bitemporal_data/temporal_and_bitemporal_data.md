@@ -26,7 +26,7 @@ independent clocks matter, and almost every temporal bug comes from collapsing t
 | Axis | SQL:2011 name | Other names | Who sets it | Answers |
 |---|---|---|---|---|
 | Valid time | application time | business time, effective time, actual time | the application, from business knowledge | "what was true in the world on date D?" |
-| Transaction time | system time | record time, knowledge time, as-recorded | the database, at commit | "what did the database say on date T?" |
+| Transaction time | system time | record time, knowledge time, as-recorded | the database (SQL Server: the start time of the transaction) | "what did the database say on date T?" |
 
 A table can track neither (a plain snapshot table), one, or both:
 
@@ -99,10 +99,10 @@ point query for `2026-02-15` matches exactly one of them. Closed intervals doubl
 every boundary; open-open intervals lose the boundary point. Use `[start, end)` everywhere,
 with an unbounded or far-future end for "until further notice".
 
-### 3.2 Transaction time is assigned by the system, at commit, and never edited
+### 3.2 Transaction time is assigned by the system and never edited
 
 SQL Server sets the period start to the **begin time of the transaction**, in UTC, and the
-open end to `9999-12-31`. MariaDB uses the current timestamp, and its docs show that setting
+open end to `9999-12-31`. MariaDB uses the start time of the statement, and its docs show that setting
 the `timestamp` session variable changes the value recorded. Two consequences:
 
 - **The application must not supply transaction time.** If it can, it can forge history.
@@ -112,6 +112,8 @@ the `timestamp` session variable changes the value recorded. Two consequences:
   long transaction's rows and hides the versions they replaced, even though nothing else
   could have read the new rows before 10:00:05.
   For forensic ordering, keep a commit sequence (a log position) beside the timestamp.
+
+<!-- clip row-dated-before-its-commit -->
 
 ### 3.3 Valid time is asserted, and corrections are new assertions
 
@@ -230,6 +232,8 @@ Back pay = difference over [Feb 15, Mar 15) at the later knowledge time
 *Every cell is answerable and none is ever overwritten. The upper row is closed at the
 correction's transaction time, not deleted, which is what lets payroll reconcile to the
 cheque it actually printed.*
+
+<!-- clip raise-known-one-month-late -->
 
 ### 5.2 What a correction does to rows
 
@@ -839,11 +843,12 @@ constant, with the intersection as its validity.
 ## 12. Interview Questions with Answers
 
 **Q: What is the difference between valid time and transaction time?**
-**Short:** Valid time is when a fact was true in the world and is set by the application; transaction time is when the database recorded it and is set by the system at commit.
+**Short:** Valid time is when a fact was true in the world and is set by the application; transaction time is when the database recorded it and is set by the system.
 
 Valid time (SQL:2011 application time) can be in the past or the future and can be corrected,
 because it is a claim about the world. Transaction time (system time) is a fact about the
-database and is append-only. A back-dated salary raise has a valid start of 15 February and a
+database and is append-only. Engines stamp it before the commit: SQL Server takes the start time
+of the transaction. A back-dated salary raise has a valid start of 15 February and a
 transaction start of 15 March. Confusing the two is the root of most temporal bugs: system
 time read as business time reports every back-dated change on its entry date.
 
@@ -883,7 +888,7 @@ Queries use `FOR SYSTEM_TIME` with `AS OF`, `FROM ... TO`, `BETWEEN ... AND`,
 `CONTAINED IN` or `ALL`, and the times are interpreted as UTC.
 
 **Q: Why can "as of" queries on transaction time miss rows that had committed?**
-**Short:** Engines stamp rows with the transaction begin time, so a long transaction's rows carry a timestamp earlier than their commit and earlier than rows committed before them.
+**Short:** SQL Server stamps rows with the transaction begin time, so a long transaction's rows carry a timestamp earlier than their commit and earlier than rows committed before them.
 
 A transaction that starts at 10:00:00 and commits at 10:00:05 stamps 10:00:00. A query "as of
 10:00:03" sees it as already current, although no reader could have seen it then, and the

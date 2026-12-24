@@ -133,6 +133,8 @@ Leader in us-east-1, replicas all in us-east-1 AZs
   nearest peer = another AZ at ~0.5-1 ms  ->  write floor ~1-2 ms
 ```
 
+<!-- clip raft-commit-at-second-answer -->
+
 **This is the entire argument for regional tables.** The same write, on the same engine, costs
 1-2 ms, ~12 ms or ~69 ms depending only on where its replicas are. RPO = 0 on a region loss
 rules out the 1-2 ms case, because a committed write must already sit in a second region, so
@@ -279,7 +281,7 @@ second-region voters and are left out of the picture.*
 | `sessions` | `REGIONAL BY ROW` | Same, and extremely write-heavy | same |
 | `orders`, `order_lines` | `REGIONAL BY ROW`, home = buyer's region | Written once from the buyer's region, read from anywhere | same |
 | `payment_auth` | `REGIONAL BY ROW`, home = buyer's region | Write-once, region-local | same |
-| `idempotency_keys` | `REGIONAL BY ROW` | Only ever read by the region that wrote it | same |
+| `idempotency_keys` | `REGIONAL BY ROW`, home = buyer's region | Written and read together with the order | same |
 | `inventory` | `REGIONAL BY ROW`, one row per (SKU, region) | Each region spends its own allocation of a SKU's stock; each row is linearizable and never goes below zero | same, plus a rare cross-region borrow (§4.4) |
 | `products` | **`GLOBAL`** | Read constantly everywhere, written rarely by one seller | **several hundred ms writes** (commit wait), ~1 ms reads |
 | `currencies`, `tax_rates`, `regions` | **`GLOBAL`** | Reference data; read on every order, written monthly | several hundred ms writes, ~1 ms reads |
@@ -385,6 +387,8 @@ future-dated window before it commits. The window grows with `--max-offset`, so 
 to 250 ms. That is why `GLOBAL` tables have slow writes and
 non-negotiably fast reads. It is a deliberate inversion of the usual replication tradeoff and it
 is exactly right for reference data.
+
+<!-- clip closed-time-lets-any-copy-answer -->
 
 **What `REGIONAL BY ROW` actually does.** It adds a hidden `crdb_region` column (here backed by
 the explicit `residency`/`home_region` column), partitions every index by it, and pins each
@@ -511,9 +515,11 @@ CREATE TABLE inventory_shard (
   PRIMARY KEY (sku, home_region, shard_id)
 ) LOCALITY REGIONAL BY ROW AS home_region;
 
--- For a flash-sale SKU, spread the region's allocation across the shards.
+-- For a flash-sale SKU, spread the region's allocation across the shards. 10,000 / 64
+-- leaves a rest of 16, so the first 16 shards get 157 and the other 48 get 156.
 INSERT INTO inventory_shard (sku, home_region, shard_id, available)
-SELECT 'SKU-9001', 'us-east-1', s, 10000 / 64 FROM generate_series(0, 63) AS s;
+SELECT 'SKU-9001', 'us-east-1', s, 10000 // 64 + CASE WHEN s < 10000 % 64 THEN 1 ELSE 0 END
+FROM generate_series(0, 63) AS s;
 ```
 
 ```python
@@ -578,6 +584,8 @@ that region's allocation, so no order waits on a cross-region borrow
 mid-sale. The unsold remainder flows back when the sale ends.
 ```
 
+<!-- clip hot-stock-row-split -->
+
 **Cross-region borrow.** When a region's allocation cannot cover an order, the app runs one
 transaction that decrements another region's row and increments its own. That transaction
 writes rows homed in two regions, so it pays the round trip to the donor region (~70-220 ms).
@@ -596,12 +604,13 @@ commit floor of 12-70 ms, load-balancer retries), and without idempotency a user
 
 ```sql
 CREATE TABLE idempotency_keys (
-  key          STRING PRIMARY KEY,
-  home_region  STRING NOT NULL,
+  home_region  crdb_internal_region NOT NULL,   -- the user's home region, not the region of arrival
+  key          STRING NOT NULL,
   request_hash BYTES NOT NULL,          -- same key + different body = 422, not a replay
   order_id     UUID,
   state        STRING NOT NULL,          -- 'IN_FLIGHT' | 'COMPLETED'
-  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (home_region, key)        -- the region in the key: no check in other regions
 ) LOCALITY REGIONAL BY ROW AS home_region;
 
 ALTER TABLE idempotency_keys SET (ttl_expire_after = '24 hours');
@@ -614,9 +623,11 @@ the stored `request_hash` (mismatch is a 422, not a replay), return the existing
 the state is `COMPLETED`, and reject with a 409 if another request is `IN_FLIGHT`.
 
 **The multi-region subtlety is the part that is new here.** The idempotency row is
-`REGIONAL BY ROW`, homed where the request arrived. If a retry lands in a *different* region —
-a GeoDNS flap, a client roaming — the read of that key crosses regions and costs 70 ms, but it
-is **correct**, which is the property that matters. Making it `GLOBAL` for uniform latency would
+`REGIONAL BY ROW`, homed in the user's home region like the order itself. The primary key starts
+with that region. A primary key on `key` alone would make each `INSERT` check every region for a
+duplicate. If a retry arrives in a *different* region (a GeoDNS flap, a client roaming), it still
+uses the user's home region, so it finds the same row. That read crosses regions and costs 70 ms,
+but it is **correct**, which is the property that matters. Making it `GLOBAL` for uniform latency would
 put every order's first write behind commit wait, several hundred ms, which is exactly
 backwards. Accept the rare
 slow retry.
@@ -636,6 +647,8 @@ Uncertain: read at t=100, value written at t=350,
            max-offset 500ms => uncertainty window [100, 600]
            350 is inside it  -> cannot order these two events -> RESTART
 ```
+
+<!-- clip uncertain-read-starts-again -->
 
 Three operational consequences that belong in the design:
 
@@ -679,6 +692,8 @@ SURVIVE REGION FAILURE, REGIONAL BY ROW table:
                           writes now come from another region -> ~70 ms+,
                           degraded but AVAILABLE, RPO = 0
 ```
+
+<!-- clip home-region-dies-nothing-is-lost -->
 
 **The property worth naming in an interview:** region survival charges every write exactly one
 round trip to the nearest partner region, never more, because the quorum needs only one remote
@@ -809,7 +824,7 @@ quietly.
 
 | Tool | Role in this design | Why over the alternative | Operational cost it adds |
 |---|---|---|---|
-| CockroachDB | Distributed SQL store; per-row and per-table locality, Raft replication, automatic failover | Postgres wire protocol, cloud-agnostic, the most direct expression of the locality map | Cluster ops across 6 regions, licence-key management, clock synchronization as a correctness dependency |
+| CockroachDB | Distributed SQL store; per-row and per-table locality, Raft replication, automatic failover | Postgres wire protocol, cloud-agnostic, the most direct expression of the locality map | Cluster ops across 7 regions, licence-key management, clock synchronization as a correctness dependency |
 | GeoDNS + Anycast | Routes users to their nearest app region | Without it, a user in Singapore hitting a US app tier pays the RTT twice — once to the app, once inside the database | DNS TTL tuning, health-check integration, failover testing |
 | Redis (regional) | Idempotency fast path, flash-sale admission control token bucket | Sub-millisecond, and it absorbs the 40,000/s of *attempts* the database must never see | Per-region cluster, memory sizing, failover |
 | Kafka + CockroachDB changefeeds | CDC out to search, analytics and the seller dashboard | Keeps read-heavy derived views off the OLTP quorum entirely | Broker ops, schema governance, consumer lag monitoring |
@@ -1001,8 +1016,8 @@ Reads:         1,017,000/s globally, ~90% served locally as follower or GLOBAL
 
 ```
 3-year footprint: ~43.5 TB replicated (§2 table, RF=5, 3 years of orders)
-Growth:  12e6 orders/day x 470 B/order (order + lines + auth) = 5.6 GB/day logical
-         x 5 replication = 28 GB/day  =  ~10 TB/year replicated
+Growth:  12e6 orders/day x 638 B/order (order + lines + auth) = 7.7 GB/day logical
+         x 5 replication = 38 GB/day  =  ~14 TB/year replicated
 
 Per node at 36 nodes: ~1.2 TB at year 3. Comfortable on 4 TB NVMe.
 
@@ -1019,7 +1034,7 @@ reconciliation:
 36 nodes vs the 21 that traffic-based sizing alone would give
   -> ~71% more compute, bought by region survival and the residency requirement
 
-Egress: 28 GB/day of replication is small. The significant cross-region
+Egress: 38 GB/day of replication is small. The significant cross-region
 egress is READ traffic when leases drift -- so leaseholder locality is a
 COST metric, not only a latency one.
 

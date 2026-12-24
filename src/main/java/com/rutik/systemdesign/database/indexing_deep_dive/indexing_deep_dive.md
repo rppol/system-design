@@ -871,6 +871,8 @@ GIN index updates are expensive: each row that changes must update the posting l
 
 UUID v4 is random — inserts go to random B+tree leaf pages, causing constant cache misses (each insert fetches a different page). At scale, the index cannot fit in the buffer pool, so every insert causes a disk read. Solutions: (1) Use a time-ordered identifier — UUID v7 or ULID — so new inserts land at the end of the index and only the last few pages need to be in cache. PostgreSQL 18 ships `uuidv7()` natively (alongside the explicit `uuidv4()` alias), so this no longer needs an extension. (2) Use a sequence or BIGSERIAL primary key for internal use, expose UUID externally. (3) Use hash partitioning on UUID — each partition's index is smaller and can fit in cache. (4) Increase `shared_buffers` / buffer pool so the index fits — only viable for small tables.
 
+<!-- clip random-key-splits-everywhere -->
+
 **Q: What is the difference between REINDEX and REINDEX CONCURRENTLY?**
 **Short:** Plain REINDEX blocks writes to the table and every read that uses the index for the whole rebuild, while REINDEX CONCURRENTLY takes longer but keeps both flowing.
 

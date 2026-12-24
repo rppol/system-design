@@ -380,8 +380,9 @@ sample re-append            = assume ~25M samples/s               -> ~96 s
 total                       ~ 100 s per ingester
 ```
 
-The same ingester after a churn incident that tripled its series to 15M takes three times as long,
-and if 15M series do not fit in memory it never finishes replaying. §9 has that incident.
+After a churn incident that tripled the series to 15M, the sample count is the same, so replay takes
+about 106 s (10 s for the series). What triples is the memory: 60 GB, not 20 GB. If that does not
+fit, the ingester never finishes replaying. §9 has that incident.
 
 **Out-of-order samples.** The head expects each series to be appended in time order. A sample
 older than the newest sample already in its series is out of order. Mimir handles these with a
@@ -405,6 +406,8 @@ the one in Facebook's Gorilla paper (VLDB 2015):
   leading and trailing zeros and only the middle "meaningful" bits are stored. Gorilla reports that
   "roughly 51% of all values are compressed to a single bit since the current and previous values
   are identical".
+
+<!-- clip gap-of-gaps-is-zero -->
 
 The codec below is executable as written. It uses a fixed linear-congruential generator instead
 of `random`, so the printed output is reproducible.
@@ -505,15 +508,15 @@ for name, s in [("counter", counter), ("gauge", gauge), ("noisy float", noisy)]:
     w = encode(s)
     print(f"{name:12s} {w.nbits / 8:6.0f} B  {w.nbits / 8 / N:.2f} B/sample")
 
-# counter         886 B  1.85 B/sample
-# gauge           528 B  1.10 B/sample
-# noisy float    3274 B  6.82 B/sample
+# counter         846 B  1.76 B/sample
+# gauge           504 B  1.05 B/sample
+# noisy float    3307 B  6.89 B/sample
 ```
 
-Three results, three lessons. A request counter that grows by small integers costs about 1.85
+Three results, three lessons. A request counter that grows by small integers costs about 1.76
 bytes per sample, because consecutive values differ in only a few mantissa bits. A memory gauge
-that changes on 30% of scrapes costs 1.10 bytes. A latency gauge exported as a raw float with ten
-significant digits of noise costs **6.82 bytes**, nearly 4x the counter, because the XOR of two
+that changes on 30% of scrapes costs 1.05 bytes. A latency gauge exported as a raw float with ten
+significant digits of noise costs **6.89 bytes**, nearly 4x the counter, because the XOR of two
 unrelated floats has almost no leading or trailing zeros. The documented "1-2 bytes per sample"
 is a property of typical data, not of the codec, which is why the platform steers teams toward
 histograms (a few counters per bucket) and away from raw latency gauges.
@@ -523,7 +526,7 @@ xychart-beta
     title "Bytes per sample by series shape (2h chunk, 480 samples)"
     x-axis ["gauge", "counter", "noisy float", "naive row"]
     y-axis "bytes per sample" 0 --> 25
-    bar [1.10, 1.85, 6.82, 24]
+    bar [1.05, 1.76, 6.89, 24]
 ```
 *The same codec spans a 6x range on realistic data; the 24-byte naive row is the
 `(int64, int64, float64)` baseline from §2.*
@@ -648,6 +651,8 @@ flowchart LR
 *Compaction ladder used here: 2h, 12h, 24h. Vertical compaction removes replica copies; each
 horizontal step leaves chunk bytes unchanged and shrinks the index, because a long-lived series
 appears once per block rather than once per 2-hour slice.*
+
+<!-- clip copies-merge-then-hours-merge -->
 
 **Very large tenants: split and merge.** A 64M-series tenant produces a 24-hour block whose index
 alone is several gigabytes, and a single compaction job on it runs for hours. Mimir's
@@ -871,8 +876,9 @@ The platform-level view of the same systems is in
 1. Identify the tenant with the steepest rise in series created per second.
 2. List the label names with the most new values in the last hour for that tenant (Mimir's
    cardinality analysis API, or the head statistics endpoint).
-3. If one label explains the rise (a pod hash, a build id, a request path), drop it at the agent
-   with a relabel rule and roll out the agent config.
+3. If one label explains the rise (a build id, a request path), drop it at the agent with a relabel
+   rule and roll out the agent config. If new pods explain it, sum the per-pod series at the agent
+   (§9). To drop only the pod hash saves no series.
 4. Lower the tenant's max active series to the pre-incident level plus 20%, so new series are
    rejected with 400 instead of growing memory.
 5. Do not restart ingesters to "free memory". Each restart replays the bloated WAL and costs read
@@ -904,21 +910,28 @@ restore-drill discipline is in
 
 Figures in this section are illustrative, sized to the assumptions in §1.
 
-**A rolling-deploy churn storm.** *Symptom:* ingester memory climbs 40% in 25 minutes with no
-change in samples per second. *Root cause:* a platform team moved 3,000 services to 10-minute
+**A rolling-deploy churn storm.** *Symptom:* ingester memory climbs from 20 GB to 60 GB in 25
+minutes with no change in samples per second. *Root cause:* a platform team moved 3,000 services to 10-minute
 canary rollouts, and every new pod brought new `pod` and `pod_template_hash` values for about 300
-series each. *Fix:* drop `pod_template_hash` at the agent, aggregate per-pod series to
-per-deployment with recording rules, and cap active series per tenant. *Impact:* 22 of 90
-ingesters were OOM-killed; each took about 6 minutes to replay a WAL holding 3x its normal series;
+series each. *Fix:* the agent adds the per-pod series up into
+one series per deployment before it sends them, and active series are capped per tenant. For a
+counter the agent takes the rate of each pod first and then the sum (vmagent stream aggregation, or a
+recording rule in a local Prometheus that sends only the result), because a sum of raw counters falls
+when a pod goes and `rate()` reads that as a reset. To drop only
+`pod_template_hash` is not enough, because the `pod` name is new too. *Impact:* 22 of 90
+ingesters were OOM-killed; each took about 2 minutes to replay a WAL holding 3x its normal series, and some ran
+out of memory again;
 read quorum was lost for 14 minutes and the rule engine missed two evaluation cycles for 40% of
 rules.
 
-**The handover gap.** *Symptom:* every 30-day dashboard showed a flat gap at roughly 12 to 14 hours
-ago, only on some queries. *Root cause:* ingesters kept uploaded blocks locally for 6 hours, queriers
-asked ingesters only for the last 12 hours, and store-gateways discovered new blocks only after the
-next bucket-index refresh, so a 2-hour band was visible to neither side. *Fix:* keep blocks on
-ingesters at least as long as the querier's ingester window plus the discovery delay. *Impact:* 2
-hours of data invisible for about 45 minutes per day until the windows were aligned.
+<!-- clip new-pods-new-series -->
+
+**The handover gap.** *Symptom:* every dashboard that looked back more than 10 hours showed a gap from
+10 to 12 hours ago. *Root cause:* ingesters kept uploaded blocks locally for 10 hours, but queriers
+asked the store-gateways only for data older than 12 hours, so a 2-hour band was visible to neither
+side. *Fix:* keep blocks on ingesters longer than that 12-hour limit, plus the time that
+store-gateways need to discover a new block: 13 hours in this design. *Impact:* 2 hours of data were
+missing from each such query until the windows were aligned.
 
 **A compactor out of disk for five days.** *Symptom:* query p99 rose from 1.2 s to 14 s over a week
 with no traffic change. *Root cause:* the largest tenant's 24-hour job needed 1.4 TB of scratch disk
@@ -1020,7 +1033,7 @@ is one reason to stamp samples at scrape time.
 **Short:** When consecutive values are unrelated, as in a noisy float gauge, the XOR has few zero bits and each sample costs 6 to 8 bytes.
 
 XOR compression stores only the meaningful middle bits of the XOR of two consecutive floats.
-Repeated values cost 1 bit and slow counters a dozen or so bits; the codec in §4.3 measured 6.82
+Repeated values cost 1 bit and slow counters a dozen or so bits; the codec in §4.3 measured 6.89
 bytes per sample for a latency gauge with random noise in the low digits. The fix is in the data,
 not the codec: export latency as a histogram of counters, and round gauges to the precision anyone
 reads.
@@ -1088,8 +1101,9 @@ Start without it; adopt it when ingester-driven read errors are the top incident
 **Short:** A restarting ingester serves nothing until replay finishes, and replay time scales with the series and samples in its head.
 
 During replay every series record is re-created in memory and reinserted into postings, and every
-sample record is re-appended. With 5M series that is about 100 seconds; after a churn storm with
-15M series it is three times longer, or it never finishes if memory runs out. During replay that
+sample record is re-appended. With 5M series that is about 100 seconds. A churn storm that leaves
+15M series adds only seconds, but it needs three times the memory, and replay never finishes if
+memory runs out. During replay that
 ingester is missing from every read quorum it belongs to, so rollouts go one zone at a time.
 
 **Q: How do the TSDB layer and the HLD metrics design divide the work?**

@@ -1,0 +1,168 @@
+# The pool is empty and the database does nothing: who holds the connections?
+writer database-11
+page database/connection_pool_management/connection_pool_management.md
+stage 3.6 3.6 100
+example 1 2 3 4 5 the numbers of the requests, and a pool of 3 connections in this drawing
+example 0 20 the clock starts at nothing
+A app-window 0.82,1.4 blue h=30 "requests" ""
+C cells 1.86,1.44 grey "_|_|_" side=36 tall=34 "pool: 3 connections"
+D database 3.6,1.02 blue h=32 "database" ""
+Y credit-card 3.6,2.3 purple h=32 "payment" "30 s"
+W cells 1.86,2.6 grey hidden "_ _ _" side=34 tall=28 "call it, hold no connection"
+we text 2.45,2.6 ""
+dt text 3.6,1.62 ""
+tt text 0.58,3.06 left "time"
+T bar 1.7,3.06 grey w=150 0 "" "0 s"
+o1 text 0.58,3.32 left ""
+o2 text 0.58,3.52 left ""
+lg text 0.58,3.76 left "blue: works. orange: waits. red: failed. green: done"
+b dot 2.12,1.06 blue hidden
+a cells 1.24,1.32 blue hidden "A" side=22 tall=20
+r1 cells 1.24,1.32 blue hidden "1" side=22 tall=20
+r2 cells 1.24,1.32 blue hidden "2" side=22 tall=20
+r3 cells 1.24,1.32 blue hidden "3" side=22 tall=20
+r4 cells 1.24,1.32 blue hidden "4" side=22 tall=20
+r5 cells 1.24,1.32 blue hidden "5" side=22 tall=20
+
+> A request borrows a connection, writes a row and gives the connection back.
+quote A connection pool maintains a pre-established set of connections that are checked out, used, and returned
+show a
+then move a C[0]
+move b 2.12,1.06
+then show b
+then move b 3.36,1.06
+then hide b
+then paint a[0] green
+move a 1.24,1.32
+then hide a
+
+> Request 1 writes, then calls a payment service. It keeps its connection.
+quote application code calls an external payment API with a 30s timeout while holding a DB connection
+show r1
+then move r1 C[0]
+move b 2.12,1.06
+then show b
+then move b 3.36,1.06
+then hide b
+then link C[0] Y
+paint r1[0] orange
+expect 1 r1 orange
+
+> Requests 2 and 3 do the same. The pool is empty, and the database has no work.
+quote held by code that is not talking to the database at all
+show r2
+then move r2 C[1]
+move b 2.12,1.44
+then show b
+then move b 3.36,1.06
+then hide b
+then link C[1] Y
+paint r2[0] orange
+then show r3
+then move r3 C[2]
+move b 2.12,1.82
+then show b
+then move b 3.36,1.06
+then hide b
+then link C[2] Y
+paint r3[0] orange
+then set dt "idle"
+paint D grey
+expect 3 r1+r2+r3 orange
+
+> Requests 4 and 5 need only the database. They wait 10 s and fail.
+quote `connection-timeout = 10000` (fail fast
+math 10000 / 1000 = 10
+show r4
+then move r4 1.4,2.05
+then paint r4[0] orange
+show r5
+then move r5 1.14,2.05
+then paint r5[0] orange
+then fill T 10/30
+count T 0..10 "# s"
+then paint r4[0]+r5[0] red
+then set o1 "call inside the transaction: 3 of 3 held, 2 fail"
+expect 2 r4+r5 red
+expect 3 r1+r2+r3 orange
+
+> Start again. Request 1 writes, commits and gives the connection back first.
+quote External API calls moved outside `@Transactional` boundary
+hide r1+r2+r3+r4+r5
+unlink C[0] Y
+unlink C[1] Y
+unlink C[2] Y
+fill T 0
+set T "0 s"
+set dt ""
+paint D blue
+then show W
+move r1 1.24,1.32
+paint r1[0] blue
+move r2 1.24,1.32
+paint r2[0] blue
+move r3 1.24,1.32
+paint r3[0] blue
+move r4 1.24,1.32
+paint r4[0] blue
+move r5 1.24,1.32
+paint r5[0] blue
+then show r1
+then move r1 C[0]
+move b 2.12,1.06
+then show b
+then move b 3.36,1.06
+then hide b
+then move r1 W[2]
+then link we Y
+paint r1[0] orange
+
+> 2 and 3 do the same. All three wait for the payment without a connection.
+quote External API calls moved outside `@Transactional` boundary
+show r2
+then move r2 C[1]
+move b 2.12,1.44
+then show b
+then move b 3.36,1.06
+then hide b
+then move r2 W[1]
+then paint r2[0] orange
+then show r3
+then move r3 C[2]
+move b 2.12,1.82
+then show b
+then move b 3.36,1.06
+then hide b
+then move r3 W[0]
+then paint r3[0] orange
+expect 3 r1+r2+r3 orange
+
+> The pool is free: 4 and 5 are done at once. The calls still take up to 30 s.
+quote only the application fix shrinks `W`
+quote external payment API with a 30s timeout
+show r4
+then move r4 C[0]
+move b 2.12,1.06
+then show b
+then move b 3.36,1.06
+then hide b
+then move r4 1.4,2.05
+paint r4[0] green
+show r5
+then move r5 C[1]
+move b 2.12,1.44
+then show b
+then move b 3.36,1.06
+then hide b
+then move r5 1.14,2.05
+paint r5[0] green
+then fill T 10/30
+count T 0..10 "# s"
+then fill T 20/30
+count T 10..20 "# s"
+then fill T 1
+count T 20..30 "# s"
+then paint r1[0]+r2[0]+r3[0] green
+unlink we Y
+set o2 "call after the commit: 0 of 3 held, none fails"
+expect 5 r1+r2+r3+r4+r5 green

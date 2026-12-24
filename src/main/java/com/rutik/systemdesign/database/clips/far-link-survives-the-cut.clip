@@ -1,0 +1,266 @@
+# DiskANN: how a few far links save most of the disk reads
+writer database-12
+page database/vector_databases/disk_ann_and_filtered_search.md
+stage 36 28.4 10
+example 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 fourteen points on a line, linked with the rule of the page
+P plot 18.5,8.9 w=305.5 h=1 x=0..13 y=0..1
+ch curve P "0.00,0.0 0.08,3.4 0.17,6.1 0.25,8.2 0.33,9.8 0.42,10.7 0.50,11.0 0.58,10.7 0.67,9.8 0.75,8.2 0.83,6.1 0.92,3.4 1.00,0.0 1.00,0.0 1.08,3.4 1.17,6.1 1.25,8.2 1.33,9.8 1.42,10.7 1.50,11.0 1.58,10.7 1.67,9.8 1.75,8.2 1.83,6.1 1.92,3.4 2.00,0.0 2.00,0.0 2.08,3.4 2.17,6.1 2.25,8.2 2.33,9.8 2.42,10.7 2.50,11.0 2.58,10.7 2.67,9.8 2.75,8.2 2.83,6.1 2.92,3.4 3.00,0.0 3.00,0.0 3.08,3.4 3.17,6.1 3.25,8.2 3.33,9.8 3.42,10.7 3.50,11.0 3.58,10.7 3.67,9.8 3.75,8.2 3.83,6.1 3.92,3.4 4.00,0.0 4.00,0.0 4.08,3.4 4.17,6.1 4.25,8.2 4.33,9.8 4.42,10.7 4.50,11.0 4.58,10.7 4.67,9.8 4.75,8.2 4.83,6.1 4.92,3.4 5.00,0.0 5.00,0.0 5.08,3.4 5.17,6.1 5.25,8.2 5.33,9.8 5.42,10.7 5.50,11.0 5.58,10.7 5.67,9.8 5.75,8.2 5.83,6.1 5.92,3.4 6.00,0.0 6.00,0.0 6.08,3.4 6.17,6.1 6.25,8.2 6.33,9.8 6.42,10.7 6.50,11.0 6.58,10.7 6.67,9.8 6.75,8.2 6.83,6.1 6.92,3.4 7.00,0.0 7.00,0.0 7.08,3.4 7.17,6.1 7.25,8.2 7.33,9.8 7.42,10.7 7.50,11.0 7.58,10.7 7.67,9.8 7.75,8.2 7.83,6.1 7.92,3.4 8.00,0.0 8.00,0.0 8.08,3.4 8.17,6.1 8.25,8.2 8.33,9.8 8.42,10.7 8.50,11.0 8.58,10.7 8.67,9.8 8.75,8.2 8.83,6.1 8.92,3.4 9.00,0.0 9.00,0.0 9.08,3.4 9.17,6.1 9.25,8.2 9.33,9.8 9.42,10.7 9.50,11.0 9.58,10.7 9.67,9.8 9.75,8.2 9.83,6.1 9.92,3.4 10.00,0.0 10.00,0.0 10.08,3.4 10.17,6.1 10.25,8.2 10.33,9.8 10.42,10.7 10.50,11.0 10.58,10.7 10.67,9.8 10.75,8.2 10.83,6.1 10.92,3.4 11.00,0.0 11.00,0.0 11.08,3.4 11.17,6.1 11.25,8.2 11.33,9.8 11.42,10.7 11.50,11.0 11.58,10.7 11.67,9.8 11.75,8.2 11.83,6.1 11.92,3.4 12.00,0.0 12.00,0.0 12.08,3.4 12.17,6.1 12.25,8.2 12.33,9.8 12.42,10.7 12.50,11.0 12.58,10.7 12.67,9.8 12.75,8.2 12.83,6.1 12.92,3.4 13.00,0.0" grey hidden
+g1 curve P "0.00,0.0 0.08,3.7 0.17,6.7 0.25,9.0 0.33,10.7 0.42,11.7 0.50,12.0 0.58,11.7 0.67,10.7 0.75,9.0 0.83,6.7 0.92,3.7 1.00,0.0" green hidden
+g3 curve P "0.00,0.0 0.25,9.8 0.50,17.8 0.75,24.0 1.00,28.4 1.25,31.1 1.50,32.0 1.75,31.1 2.00,28.4 2.25,24.0 2.50,17.8 2.75,9.8 3.00,0.0" green hidden
+g7 curve P "0.00,0.0 0.58,17.1 1.17,31.1 1.75,42.0 2.33,49.8 2.92,54.4 3.50,56.0 4.08,54.4 4.67,49.8 5.25,42.0 5.83,31.1 6.42,17.1 7.00,0.0" green hidden
+h8 curve P "7.00,0.0 7.08,3.7 7.17,6.7 7.25,9.0 7.33,10.7 7.42,11.7 7.50,12.0 7.58,11.7 7.67,10.7 7.75,9.0 7.83,6.7 7.92,3.7 8.00,0.0" green hidden
+h10 curve P "7.00,0.0 7.25,9.8 7.50,17.8 7.75,24.0 8.00,28.4 8.25,31.1 8.50,32.0 8.75,31.1 9.00,28.4 9.25,24.0 9.50,17.8 9.75,9.8 10.00,0.0" green hidden
+j11 curve P "10.00,0.0 10.08,3.7 10.17,6.7 10.25,9.0 10.33,10.7 10.42,11.7 10.50,12.0 10.58,11.7 10.67,10.7 10.75,9.0 10.83,6.7 10.92,3.7 11.00,0.0" green hidden
+j13 curve P "10.00,0.0 10.25,9.8 10.50,17.8 10.75,24.0 11.00,28.4 11.25,31.1 11.50,32.0 11.75,31.1 12.00,28.4 12.25,24.0 12.50,17.8 12.75,9.8 13.00,0.0" green hidden
+N cells 18.5,9.9 grey "0 1 2 3 4 5 6 7 8 9 10 11 12 13" side=19.5 tall=20
+tp text 18.5,1.4 "14 points on the disk, each with its links"
+S mark N[0] orange hidden "search"
+G text 34.2,6 hidden "goal"
+hd text 1.5,15.6 left hidden "distance to the point that is checked"
+a bar 19.2,17.7 blue hidden w=182 0 "from 0" ""
+b bar 19.2,19.7 orange hidden w=182 0 "from 1" ""
+v text 18.5,21.8 ""
+r1 bar 18,23.9 0 gold w=150 "short links" ""
+r2 bar 18,25.8 0 gold w=150 "with far links" ""
+lg text 18.5,27.8 "gold: read from the disk, one read for each hop"
+
+> A search walks along links. The links are on the disk, so each hop is one read.
+quote To open a node costs one SSD read, which returns its neighbor list
+trace ch
+show S+G
+then move S N[1]
+then paint N[1] gold
+fill r1 1/13
+
+> Links go to the next point only. So from 0 to 13 the search reads 13 times.
+quote a search has to walk through every point on the way
+quote At alpha = 1 each point links only to its two direct neighbors
+move S N[2]
+then paint N[2] gold
+fill r1 2/13
+then move S N[3]
+then paint N[3] gold
+fill r1 3/13
+then move S N[4]
+then paint N[4] gold
+fill r1 4/13
+then move S N[5]
+then paint N[5] gold
+fill r1 5/13
+then move S N[6]
+then paint N[6] gold
+fill r1 6/13
+then move S N[7]
+then paint N[7] gold
+fill r1 7/13
+then move S N[8]
+then paint N[8] gold
+fill r1 8/13
+then move S N[9]
+then paint N[9] gold
+fill r1 9/13
+then move S N[10]
+then paint N[10] gold
+fill r1 10/13
+then move S N[11]
+then paint N[11] gold
+fill r1 11/13
+then move S N[12]
+then paint N[12] gold
+fill r1 12/13
+then move S N[13]
+then paint N[13] gold
+fill r1 13/13
+then set r1 "13 disk reads"
+expect 13 N gold
+
+> Which links does point 0 keep? First it takes the nearest point: 1.
+quote walk the candidates from nearest to farthest
+hide ch+S+G
+paint N[0] purple
+paint N[1..13] blue
+set lg "blue: may get a link of 0, green: link, red: dropped"
+then move S N[0]
+trace g1
+then paint N[1] green
+expect 12 N blue
+
+> Strict rule: drop a point that is nearer to 1 than to 0. Point 2: 1 against 2.
+quote the discard test is exactly "closer to p than to node,"
+math 2 - 1 = 1
+show hd+a+b
+then fill a 2/13
+set a "2"
+then fill b 1/13
+set b "1"
+then paint N[2] red
+set v "2 is nearer to 1: dropped"
+expect 1 N red
+
+> 3 to 13 are nearer to 1 as well. All go, and only one short link is left.
+quote It leaves mostly short edges, so a search needs many hops.
+math 13 - 1 = 12
+set a ""
+set b ""
+set v ""
+
+fill a 3/13
+fill b 2/13
+then paint N[3] red
+then fill a 4/13
+fill b 3/13
+then paint N[4] red
+then fill a 5/13
+fill b 4/13
+then paint N[5] red
+then fill a 6/13
+fill b 5/13
+then paint N[6] red
+then fill a 7/13
+fill b 6/13
+then paint N[7] red
+then fill a 8/13
+fill b 7/13
+then paint N[8] red
+then fill a 9/13
+fill b 8/13
+then paint N[9] red
+then fill a 10/13
+fill b 9/13
+then paint N[10] red
+then fill a 11/13
+fill b 10/13
+then paint N[11] red
+then fill a 12/13
+fill b 11/13
+then paint N[12] red
+then fill a 13/13
+fill b 12/13
+set a "13"
+set b "12"
+then paint N[13] red
+set v "one link is left"
+expect 12 N red
+
+> Start again, looser: the way from 1 counts double. Point 2: 2 against 2: out.
+quote discard p' only if p is at least alpha times closer to p' than the node itself is
+quote At alpha = 2, the value of the paper's tests
+math 2 * 1 = 2
+paint N[2..13] blue
+set v ""
+set a ""
+set b ""
+name b "from 1, x 2"
+fill a 2/13
+fill b 1/13
+then set a "2"
+fill b 2/13
+set b "2 x 1 = 2"
+then paint N[2] red
+set v "2 is twice as near to 1: dropped"
+expect 11 N blue
+
+> Point 3: 3 from 0, but 2 x 2 = 4 from 1. It stays, and so do 4 to 13.
+quote so candidates survive that a stricter rule would have thrown away
+math 2 * 2 = 4
+math 2 * 3 = 6
+math 2 * 4 = 8
+set v ""
+set a ""
+set b ""
+fill a 3/13
+fill b 2/13
+then set a "3"
+fill b 4/13
+set b "2 x 2 = 4"
+then set v "3 is not twice as near to 1: it stays"
+then fill a 4/13
+fill b 6/13
+set a "4"
+set b "2 x 3 = 6"
+then fill a 5/13
+fill b 8/13
+set a "5"
+set b "2 x 4 = 8"
+set v "4 to 13: the gap grows, all stay"
+expect 11 N blue
+
+> The nearest one left is 3: a link. Now 3 drops 4, 5 and 6, but not 7.
+quote keep a candidate p, and discard any remaining candidate p'
+math 2 * 4 = 8
+set v ""
+set a ""
+set b ""
+trace g3
+then paint N[3] green
+name b "from 3, x 2"
+then fill a 4/13
+fill b 2/13
+then paint N[4] red
+fill a 5/13
+fill b 4/13
+then paint N[5] red
+fill a 6/13
+fill b 6/13
+then paint N[6] red
+fill a 7/13
+fill b 8/13
+set a "7"
+set b "2 x 4 = 8"
+then set v "7 stays"
+expect 7 N blue
+
+> The next one left is 7: a far link. It drops 8 to 13. Now 0 has three links.
+quote point 0 keeps links to points 1, 3 and 7
+math 2 * 6 = 12
+set v ""
+set a ""
+set b ""
+trace g7
+then paint N[7] green
+name b "from 7, x 2"
+
+then fill a 8/13
+fill b 2/13
+then paint N[8] red
+then fill a 9/13
+fill b 4/13
+then paint N[9] red
+then fill a 10/13
+fill b 6/13
+then paint N[10] red
+then fill a 11/13
+fill b 8/13
+then paint N[11] red
+then fill a 12/13
+fill b 10/13
+then paint N[12] red
+then fill a 13/13
+fill b 12/13
+set a "13"
+set b "2 x 6 = 12"
+then paint N[13] red
+set v "links of 0: 1, 3 and 7"
+expect 3 N green
+
+> 7 and 10 choose their links like this too. Now the search needs 3 reads, not 13.
+quote each link covers about half of the remaining way
+quote because every opened node is an SSD read
+hide hd+a+b
+set tp "only links to the right are drawn"
+set v ""
+paint N[0..13] grey
+set lg "gold: read from the disk, one read for each hop"
+trace h8+h10+j11+j13
+show S+G
+then move S N[7]
+then paint N[7] gold
+fill r2 1/13
+then move S N[10]
+then paint N[10] gold
+fill r2 2/13
+then move S N[13]
+then paint N[13] gold
+fill r2 3/13
+set r2 "3 disk reads"
+expect 3 N gold

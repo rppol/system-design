@@ -114,7 +114,7 @@ dim_customer with loyalty_tier as a type-2 attribute:
 dim_customer with loyalty_tier moved to a mini-dimension (type 4):
   new versions/day  = 25M x 0.1%          = 25K rows/day
   rows after 1 year = 25M + 25K x 365     = 34M rows
-  mini-dimension    = 5 tiers x 4 segments x 10 age bands = 200 profile rows
+  mini-dimension    = 5 tiers x 10 age bands = 50 profile rows
 ```
 
 ```mermaid
@@ -565,9 +565,24 @@ rows must be restated." The standard handling has three steps:
 1. Insert a placeholder version for customer 9 with attributes set to `'Unknown'` and
    `valid_from` at the earliest fact timestamp, so the fact load never drops a row.
 2. When the real record arrives, update the placeholder in place as a type-1 correction, because
-   the placeholder never represented a real state of the customer.
+   the placeholder never represented a real state of the customer. This update runs before
+   `load_dim_customer()`. Without the update that function does one of two wrong things. If
+   `updated_at` is later than the first order, it closes the placeholder and adds a version. If not,
+   it changes nothing. In both cases the old orders stay on `'Unknown'`.
 3. Count placeholders as a data-quality metric; a placeholder older than 24 hours is a broken
    upstream feed, not a late one.
+
+```sql
+-- Step 2. valid_from stays at the earliest fact, and the hash now equals the source.
+UPDATE dim_customer d
+   SET country  = s.country,
+       segment  = s.segment,
+       row_hash = md5(row(s.country, s.segment)::text)
+  FROM stg_customer s
+ WHERE d.customer_id = s.customer_id
+   AND d.is_current
+   AND d.segment = 'Unknown';
+```
 
 ### 4.4 Incremental facts, lookback windows and safe backfills
 
@@ -602,6 +617,8 @@ February that lands in March is processed in March. And the 3-day lookback means
 crashed after merging half its batch is repaired by the next run, because the merge on
 `(order_id, line_no)` is idempotent. `on_schema_change = 'fail'` stops a source column rename from
 silently producing nulls.
+
+<!-- clip load-date-finds-the-late-order -->
 
 **Backfills restate history without breaking readers.** A backfill is required when the logic
 changes: a new allocation rule, a corrected currency conversion, a new type-2 attribute. Three
@@ -779,7 +796,7 @@ the retention period. The compliance mechanics are in
 
 | Decision | Choice | Alternative | Why this choice |
 |---|---|---|---|
-| Modelling style | Kimball star with conformed dimensions | Data Vault (hubs, links, satellites) | 40 sources is a small integration problem; the star is directly queryable and is what the semantic layer compiles against |
+| Modelling style | Kimball star with conformed dimensions | Data Vault (hubs, links, satellites) | A handful of owned sources is a small integration problem; the star is directly queryable and is what the semantic layer compiles against |
 | History | Type-2 dimensions via snapshots, mini-dimension for volatile attributes | Type 2 on everything | Keeps `dim_customer` at 34M rows a year instead of 573M |
 | Fact-to-dimension join | Surrogate key captured at load | Range join at query time | One equality join per query; validity logic lives in one load |
 | Header amounts | Allocated to line grain | Separate header-grain fact | One additive fact for most metrics; header fact kept for order-level counts |
@@ -1021,7 +1038,7 @@ named dimensions.
 **Short:** Track history only for attributes that need it, and split volatile ones into a mini-dimension whose key sits on the fact row.
 
 A loyalty tier recomputed nightly for 6% of 25M customers adds 1.5M versions a day as a type-2
-attribute. Moving it to a mini-dimension of a few hundred profile combinations keeps the base
+attribute. Moving it to a mini-dimension of a few dozen profile combinations keeps the base
 dimension at about 25K new versions a day. Prices and other per-event values go on the fact row,
 not on the dimension.
 

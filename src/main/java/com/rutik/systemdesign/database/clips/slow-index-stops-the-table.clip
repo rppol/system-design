@@ -1,0 +1,160 @@
+# A small index: why does it stop the writes to a big table?
+writer database-07
+page database/dynamodb_deep_dive/dynamodb_deep_dive.md
+stage 36 31 10
+A app-window 2.8,9.6 blue h=28
+at text 2.8,12.4 "app"
+TF cells 14.6,9.4 grey "_" "table" side=62 tall=128
+QF cells 23,9.4 grey "_" "waits" side=56 tall=128
+IF cells 31.6,9.4 grey "_" "index" side=62 tall=128
+tb bar 18,19.2 blue w=100 0 "table" "0 of 5,000"
+ib bar 18,21.6 gold w=100 0 "index" "0 of 500"
+rb bar 18,24 red w=100 0 "refused" "0 of 3,000"
+g text 18.5,28.6 "one box: 500 writes on their way. red: refused"
+o text 18.5,26.6 ""
+a0 cells 7.6,4.6 blue hidden "_" side=15 tall=15
+a1 cells 7.6,6.5 blue hidden "_" side=15 tall=15
+a2 cells 7.6,8.4 blue hidden "_" side=15 tall=15
+a3 cells 7.6,10.3 blue hidden "_" side=15 tall=15
+a4 cells 7.6,12.2 blue hidden "_" side=15 tall=15
+a5 cells 7.6,14.1 blue hidden "_" side=15 tall=15
+b0 cells 7.6,4.6 blue hidden "_" side=15 tall=15
+b1 cells 7.6,6.5 blue hidden "_" side=15 tall=15
+b2 cells 7.6,8.4 blue hidden "_" side=15 tall=15
+b3 cells 7.6,10.3 blue hidden "_" side=15 tall=15
+b4 cells 7.6,12.2 blue hidden "_" side=15 tall=15
+b5 cells 7.6,14.1 blue hidden "_" side=15 tall=15
+c0 cells 7.6,4.6 blue hidden "_" side=15 tall=15
+c1 cells 7.6,6.5 blue hidden "_" side=15 tall=15
+c2 cells 7.6,8.4 blue hidden "_" side=15 tall=15
+c3 cells 7.6,10.3 blue hidden "_" side=15 tall=15
+c4 cells 7.6,12.2 blue hidden "_" side=15 tall=15
+c5 cells 7.6,14.1 blue hidden "_" side=15 tall=15
+r0 cells 7.6,4.6 blue hidden "_" side=15 tall=15
+r1 cells 7.6,6.5 blue hidden "_" side=15 tall=15
+r2 cells 7.6,8.4 blue hidden "_" side=15 tall=15
+r3 cells 7.6,10.3 blue hidden "_" side=15 tall=15
+r4 cells 7.6,12.2 blue hidden "_" side=15 tall=15
+r5 cells 7.6,14.1 blue hidden "_" side=15 tall=15
+
+example 0 no writes yet
+
+> Each write goes to the table, then to its index. At 500 a second both keep up.
+quote A provisioned table at 5,000 WCU gets a GSI at 500 WCU
+quote every table write that adds, removes or changes an indexed item consumes the index's write units
+show a0
+then move a0 14.6,9.4
+fill tb 1/10
+set tb "500 of 5,000"
+then move a0 23,9.4
+then move a0 31.6,9.4
+fill ib 1
+set ib "500 of 500"
+
+> A big update sends 3,000 a second. That is no problem for the table.
+quote A bulk status update drives 3,000 index writes/s
+math 3,000 / 500 = 6
+hide a0
+move a0 7.6,4.6
+fill ib 0
+set ib "0 of 500"
+then show a0+a1+a2+a3+a4+a5
+then move a0 14.6,4.6
+move a1 14.6,6.5
+move a2 14.6,8.4
+move a3 14.6,10.3
+move a4 14.6,12.2
+move a5 14.6,14.1
+fill tb 6/10
+set tb "3,000 of 5,000"
+expect 6 a0+a1+a2+a3+a4+a5 blue
+
+> The index takes one box a second. The other five must wait.
+quote If the index cannot keep up
+math 6 - 1 = 5
+move a0 23,9.4
+move a1 22,5.6
+move a2 22,7.5
+move a3 22,9.4
+move a4 22,11.3
+move a5 22,13.2
+then move a0 31.6,9.4
+fill ib 1
+set ib "500 of 500"
+expect 6 a0+a1+a2+a3+a4+a5 blue
+
+> The next second brings six more, and one goes on. Now ten boxes wait.
+quote DynamoDB throttles table writes that the index cannot absorb
+math 5 + 6 - 1 = 10
+hide a0
+show b0+b1+b2+b3+b4+b5
+then move b0 14.6,4.6
+move b1 14.6,6.5
+move b2 14.6,8.4
+move b3 14.6,10.3
+move b4 14.6,12.2
+move b5 14.6,14.1
+then move a1 31.6,9.4
+then move b0 22,5.6
+move b1 24,5.6
+move b2 24,7.5
+move b3 24,9.4
+move b4 24,11.3
+move b5 24,13.2
+set o "ten boxes wait: the index falls behind"
+expect 10 a2+a3+a4+a5+b0+b1+b2+b3+b4+b5 blue
+
+> So DynamoDB refuses new writes to the table. It has room, the index has not.
+quote DynamoDB throttles the base-table writes rather than let the index fall unboundedly behind
+math 3,000 - 500 = 2,500
+hide a1
+set o ""
+show c0+c1+c2+c3+c4+c5
+then move a2 31.6,9.4
+then move c0 14.6,4.6
+move c1 9.9,6.5
+move c2 9.9,8.4
+move c3 9.9,10.3
+move c4 9.9,12.2
+move c5 9.9,14.1
+fill tb 1/10
+set tb "500 of 5,000"
+then paint c1[0]+c2[0]+c3[0]+c4[0]+c5[0] red
+then move c0 22,7.5
+move c1 7.6,6.5
+move c2 7.6,8.4
+move c3 7.6,10.3
+move c4 7.6,12.2
+move c5 7.6,14.1
+fill rb 5/6
+set rb "2,500 of 3,000"
+expect 5 c0+c1+c2+c3+c4+c5 red
+
+> Start again. Give the index as much as these writes need: now all six pass.
+quote Fix: provision each GSI's write capacity at least equal to the table's write rate
+hide a2+a3+a4+a5+b0+b1+b2+b3+b4+b5+c0+c1+c2+c3+c4+c5
+fill tb 0
+fill ib 0
+fill rb 0
+set tb "0 of 5,000"
+set ib "0 of 3,000"
+set rb "0 of 3,000"
+then show r0+r1+r2+r3+r4+r5
+then move r0 14.6,4.6
+move r1 14.6,6.5
+move r2 14.6,8.4
+move r3 14.6,10.3
+move r4 14.6,12.2
+move r5 14.6,14.1
+fill tb 6/10
+set tb "3,000 of 5,000"
+then move r0 31.6,4.6
+move r1 31.6,6.5
+move r2 31.6,8.4
+move r3 31.6,10.3
+move r4 31.6,12.2
+move r5 31.6,14.1
+fill ib 1
+set ib "3,000 of 3,000"
+then set o "refused now: 0, before: 2,500"
+expect 6 r0+r1+r2+r3+r4+r5 blue

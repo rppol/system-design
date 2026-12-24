@@ -574,6 +574,8 @@ GSI capacity matters more than it looks: "If you perform heavy write activity on
 global secondary index on that table has insufficient write capacity, the write activity on the table
 will be throttled." A hot GSI partition key throttles **order placement**, not only the dashboard.
 
+<!-- clip slow-index-stops-the-table -->
+
 **The queues.** `FULFIL#<warehouse>` and `PENDING#<minute>` collect every order for one warehouse or
 one minute. At a 6,000 orders/s peak, one minute bucket receives 6,000 writes per second. Both keys
 carry an 8-way shard suffix, so readers query 8 keys and the busiest one takes about 750 WRU/s.

@@ -1,0 +1,148 @@
+# New keys in time order or random keys: why does one fill the log?
+writer database-06
+page database/schema_design_and_normalization/surrogate_vs_natural_keys.md
+stage 3.6 3.05 100
+example 10 20 30 40 50 60 70 80 the first key of each page in this drawing
+example 81 82 83 84 85 37 72 14 58 23 the new keys of this drawing
+example 1 2 3 4 5 pages of this drawing
+hd text 0.62,0.62 left "keys in time order: a counter or UUIDv7"
+A app-window 0.84,1.08 blue h=28 "new rows" ""
+D cells 2.6,1.08 grey "10 20 30 40 50 60 70 80" side=31 tall=24 "the index on disk: 8 of its pages, first key of each"
+M cells 2.36,1.91 grey "_ _ _" side=66 tall=70 "memory: room for 3 pages"
+lt text 0.62,2.57 left "log"
+ct text 3.26,2.57 left ""
+b1 text 0.62,2.9 left ""
+b2 text 0.62,3.12 left ""
+B1 bar 1.72,2.9 grey hidden w=84 1/302 "" ""
+B2 bar 1.72,3.12 grey hidden w=84 0 "" ""
+lg text 0.62,3.37 left "orange: a new key, purple: a page copied to the log"
+p80 cells 3.825,1.08 blue hidden "80" side=40 tall=22
+p30 cells 2.075,1.08 blue hidden "30" side=40 tall=22
+p70 cells 3.475,1.08 blue hidden "70" side=40 tall=22
+p10 cells 1.375,1.08 blue hidden "10" side=40 tall=22
+p50 cells 2.775,1.08 blue hidden "50" side=40 tall=22
+p20 cells 1.725,1.08 blue hidden "20" side=40 tall=22
+k81 cells 0.84,1.5 orange hidden "81" side=19 tall=18
+k82 cells 0.84,1.5 orange hidden "82" side=19 tall=18
+k83 cells 0.84,1.5 orange hidden "83" side=19 tall=18
+k84 cells 0.84,1.5 orange hidden "84" side=19 tall=18
+k85 cells 0.84,1.5 orange hidden "85" side=19 tall=18
+k37 cells 0.84,1.5 orange hidden "37" side=19 tall=18
+k72 cells 0.84,1.5 orange hidden "72" side=19 tall=18
+k14 cells 0.84,1.5 orange hidden "14" side=19 tall=18
+k58 cells 0.84,1.5 orange hidden "58" side=19 tall=18
+k23 cells 0.84,1.5 orange hidden "23" side=19 tall=18
+c80 cells 1.66,1.71 purple hidden "80" side=36 tall=22
+c30 cells 1.66,1.71 purple hidden "30" side=36 tall=22
+c70 cells 2.36,1.71 purple hidden "70" side=36 tall=22
+c10 cells 3.06,1.71 purple hidden "10" side=36 tall=22
+c50 cells 1.66,1.71 purple hidden "50" side=36 tall=22
+c20 cells 2.36,1.71 purple hidden "20" side=36 tall=22
+n2 cells 1.66,1.93 grey hidden "_" side=6 tall=22
+n3 cells 1.87,1.93 grey hidden "_" side=6 tall=22
+n4 cells 1.45,2.12 grey hidden "_" side=6 tall=22
+n5 cells 1.66,2.12 grey hidden "_" side=6 tall=22
+
+> An index keeps its keys in order, in pages. The new key 81 fits the last page.
+quote sequential appends
+show k81 from A
+then show p80
+then move p80 1.66,1.71
+then move k81 1.45,1.93
+expect 1 k81 orange
+
+> After a checkpoint, the first change of a page copies all its 8 KB to the log.
+quote writes the entire 8 KB page into the WAL on the first modification of that page after a checkpoint
+then show c80
+then move c80 1.12,2.57
+then set ct "1 full page"
+expect 1 c80 purple
+
+> 82 to 85 go to the same page. It is in memory, so the log gets 4 small notes.
+quote all ten append at the right-hand edge: page already resident
+show k82 from A
+then move k82 1.66,1.93
+then show n2
+then move n2 1.38,2.57
+then show k83 from A
+then move k83 1.87,1.93
+then show n3
+then move n3 1.48,2.57
+then show k84 from A
+then move k84 1.45,2.12
+then show n4
+then move n4 1.58,2.57
+then show k85 from A
+then move k85 1.66,2.12
+then show n5
+then move n5 1.68,2.57
+expect 1 c80 purple
+
+> Start again with random keys, like UUIDv4. 37 belongs in a page in the middle.
+quote Random keys scatter inserts across every leaf page
+hide k81+k82+k83+k84+k85+p80+c80+n2+n3+n4+n5
+set ct ""
+set hd "random keys: UUIDv4"
+then show k37 from A
+then show p30
+then move p30 1.66,1.71
+then move k37 1.66,2.02
+then show c30
+then move c30 1.12,2.57
+then set ct "1 full page"
+
+> 72 and 14 go to other pages. Each one is read from disk and copied to the log.
+quote each insert dirties a page that was not in shared_buffers, costs a read to fault it in
+show k72 from A
+then show p70
+then move p70 2.36,1.71
+then move k72 2.36,2.02
+then show c70
+then move c70 1.54,2.57
+then set ct "2 full pages"
+then show k14 from A
+then show p10
+then move p10 3.06,1.71
+then move k14 3.06,2.02
+then show c10
+then move c10 1.96,2.57
+then set ct "3 full pages"
+expect 3 c30+c70+c10 purple
+
+> The memory is full. So 58 and 23 push two pages out and bring in two new ones.
+quote costing a disk read, a WAL full-page image, and a buffer-pool eviction
+move p30 2.075,1.08
+move k37 2.075,1.22
+then hide p30+k37
+then show k58 from A
+then show p50
+then move p50 1.66,1.71
+then move k58 1.66,2.02
+then show c50
+then move c50 2.38,2.57
+then set ct "4 full pages"
+then move p70 3.475,1.08
+move k72 3.475,1.22
+then hide p70+k72
+then show k23 from A
+then show p20
+then move p20 2.36,1.71
+then move k23 2.36,2.02
+then show c20
+then move c20 2.8,2.57
+then set ct "5 full pages"
+expect 5 c30+c70+c10+c50+c20 purple
+
+> A million rows change 2,733 pages with a counter, but 824,200 with random keys.
+quote Take one checkpoint interval carrying 1,000,000 inserts
+quote distinct leaves touched  =  1,000,000 / 366  =  2,733
+quote 2,500,000 x 0.3297     =  824,200
+set hd "above: 5 random keys, below: a million rows"
+set b1 "counter"
+show B1
+then set B1 "2,733 pages changed"
+then set b2 "random"
+show B2
+then fill B2 1
+then set B2 "824,200 pages changed"
+

@@ -39,13 +39,16 @@ Time-series data has predictable patterns: values arrive in chronological order,
 
 **XOR compression (Gorilla algorithm, Facebook 2015)**:
 ```
-Floating-point values often differ only in a few bits.
-(32-bit floats shown for width; Gorilla XORs 64-bit doubles, same idea)
-22.1 in IEEE 754: 0 10000011 01100001100110011001101
-22.3 in IEEE 754: 0 10000011 01100100110011001100110
+Readings that are close or equal share most of their 64 bits.
+IEEE 754 doubles in hex, one digit = 4 bits:
+22.0:  4036 0000 0000 0000
+22.5:  4036 8000 0000 0000
+XOR:   0000 8000 0000 0000   16 leading zeros, 1 bit that differs, 47 trailing zeros
+→ Store only the non-zero portion and its place: 14 bits, not 64
 
-XOR: 0 00000000 00000101010101010101011 (many leading zeros)
-→ Store only the non-zero portion with leading/trailing zero counts
+22.5 again:    XOR = 0       → 1 bit
+22.1 to 22.3:  XOR = 0000 5555 5555 5557, 17 leading zeros, a window of 47 bits
+→ 60 bits, almost nothing saved: 22.1 and 22.3 have no short binary form
 
 Result: ~1.37 bytes per data point (timestamp + value, vs 16 bytes raw)
 Gorilla paper: 12x compression on real Facebook production metrics
@@ -56,6 +59,8 @@ Meaningful bits         = 64 - leading zeros - trailing zeros  <- the window tha
 stored bits (XOR != 0)  = 2 + 5 + 6 + Meaningful bits          <- control, leading, length, payload
 stored bits (XOR == 0)  = 1                                    <- exact repeat, control bit only
 ```
+
+<!-- clip xor-keeps-only-changed-bits -->
 
 **What this actually says.** "1.37 bytes per point" reads: "consecutive readings of the same physical
 quantity are nearly identical, so XOR cancels almost every bit of the value, delta-of-delta cancels
@@ -78,9 +83,10 @@ series).
 ```
   75.200001 XOR 75.200002
     sign + exponent identical             -> 12 leading zero bits, cancelled
-    high mantissa identical               -> ~36 more leading zeros
-    surviving window                      -> about 16 meaningful bits
-    stored: 2 control bits + 5-bit leading count + 6-bit length + 16 bits = 29 bits
+    high mantissa identical               -> 25 more leading zeros, 37 in total
+    end of the mantissa identical         -> 3 trailing zeros
+    the 5-bit leading count stops at 31   -> window = 64 - 31 - 3 = 30 bits
+    stored: 2 control bits + 5-bit leading count + 6-bit length + 30 bits = 43 bits
     a repeated value (XOR == 0)           -> 1 control bit, nothing else
 
   timestamps on a fixed interval: delta-of-delta = 0  -> 1 bit each
@@ -99,6 +105,8 @@ series).
 is bytes. Misquoting it as "1.37 bits per value" overstates the compression by about 8x. On a
 regular scrape interval the timestamp costs about 1 bit, so nearly all of the ~11 bits per point are
 the XOR-encoded value; series with noisy, high-precision floats cost more than that.
+
+<!-- clip gap-of-gaps-is-zero -->
 
 **Dictionary encoding**: For string columns with low cardinality (host names, metric names), map values to small integers. 1000 unique hosts → 10-bit integer per row vs 20-50 byte string.
 
@@ -345,7 +353,7 @@ histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))
 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)
 
 # Alert: when error rate exceeds 1% for 5 minutes:
-# In alertmanager:
+# In a Prometheus rule file (Alertmanager only groups and sends the alerts):
 expr: sum(rate(http_requests_total{status=~"5.."}[5m])) /
       sum(rate(http_requests_total[5m])) > 0.01
 for: 5m
@@ -549,7 +557,7 @@ Result: read only relevant data blocks, not entire table
 
 -- ClickHouse (column store):
 -- Reads ONLY the timestamp and temperature columns
--- Compressed with DoubleDelta/Gorilla + ZSTD: effectively ~2-4 bytes/row
+-- Compressed with DoubleDelta/Gorilla + ZSTD: effectively ~2-4 bytes per row and column
 -- IO: reads 2 columns = 6 bytes × 1B rows (compressed) ≈ 6GB before decompression
 -- Vectorized CPU operations on arrays (SIMD)
 -- Result: ClickHouse query: ~3 seconds vs PostgreSQL: ~300 seconds
@@ -615,7 +623,7 @@ issued, and 6x is CPU work done on arrays instead of tuples. It also predicts wh
 ### Downsampling and Retention
 
 ```sql
--- Problem: 1B rows/day at raw resolution = 365B rows/year = petabytes
+-- Problem: 1B rows/day at raw resolution = 365B rows/year = 36.5 TB at 100 bytes/row
 -- Solution: downsample old data, drop raw data after retention period
 
 -- TimescaleDB: continuous aggregate + retention:
@@ -840,7 +848,7 @@ Best Practices "keep tag cardinality below 10,000 per tag" rule encodes. And not
 rule guarding a *product*: three tags each just inside 10,000 still multiply out to 10^12 series.
 
 **Pitfall 2: ClickHouse ORDER BY chosen incorrectly**
-A ClickHouse table with `ORDER BY ts` (time only). Query pattern: `WHERE device_id = 42 AND ts > now() - 1h`. ClickHouse reads all granules for the time range — all devices. Fix: `ORDER BY (device_id, ts)` — device_id as leading key allows skipping granules for other devices. Primary key selectivity: highest-cardinality, most-filtered field should be first in ORDER BY.
+A ClickHouse table with `ORDER BY ts` (time only). Query pattern: `WHERE device_id = 42 AND ts > now() - 1h`. ClickHouse reads all granules for the time range — all devices. Fix: `ORDER BY (device_id, ts)` — device_id as leading key allows skipping granules for other devices. Order the key by the columns that the queries filter on. When they filter on several, put the column with fewer distinct values first, so that a filter on a later column can still skip granules.
 
 **Pitfall 3: Prometheus storage filling up without long-term solution**
 Prometheus default retention is 15 days. Teams forget to configure Thanos/Cortex/VictoriaMetrics for long-term storage. When the 15-day window fills: old data is dropped silently. Capacity alert: configure `--storage.tsdb.retention.size=50GB` to limit by size, not just time. For compliance or SLA reporting requiring 90 days of metrics: set up Thanos sidecar or VictoriaMetrics remote write immediately. `[3.0]` Point the `remote_write` config at Remote-Write 2.0 (`protobuf_message: io.prometheus.write.v2.Request`) once the receiving backend supports it; there is no automatic fallback, so a backend that only speaks 1.0 rejects the writes. The payload-size and CPU savings compound with retention length, since a longer-lived long-term store is shipped proportionally more data.
@@ -883,7 +891,7 @@ ClickHouse achieves 10-100x compression through three layers: (1) Columnar stora
 **Q: What is the Gorilla XOR compression algorithm and how does it work?**
 **Short:** Gorilla XORs consecutive floats and delta-of-delta encodes timestamps, compressing typical metrics to about 1.37 bytes per point.
 
-Gorilla (Facebook 2015) compresses floating-point time-series values using XOR between consecutive readings. IEEE 754 doubles representing similar physical values (e.g., server CPU = 75.2%, 75.3%, 75.4%) differ only in their mantissa bits — the exponent and sign bits are the same. XOR of consecutive values produces a result with many leading zero bits (same exponent/sign) and a small non-zero portion. Gorilla stores: (1) First value in full (64 bits). (2) For each subsequent value: if XOR=0 (same value), store 1 control bit. If XOR differs in the same bit range as the previous XOR, store 2 control bits + the non-zero bits. Otherwise, store the leading zero count + length + non-zero bits. Timestamps get delta-of-delta encoding, so a fixed scrape interval costs about 1 bit per timestamp. Result: typical metrics compress to about 1.37 bytes per point (timestamp plus value) against 16 bytes raw, the paper's 12x. Real numbers like 75.200001, 75.200002 share 48+ bits in XOR — stored in 16 bits or less.
+Gorilla (Facebook 2015) compresses floating-point time-series values using XOR between consecutive readings. IEEE 754 doubles representing similar physical values (e.g., server CPU = 75.2%, 75.3%, 75.4%) differ only in their mantissa bits — the exponent and sign bits are the same. XOR of consecutive values produces a result with many leading zero bits (same exponent/sign) and a small non-zero portion. Gorilla stores: (1) First value in full (64 bits). (2) For each subsequent value: if XOR=0 (same value), store 1 control bit. If XOR differs in the same bit range as the previous XOR, store 2 control bits + the non-zero bits. Otherwise, store the leading zero count + length + non-zero bits. Timestamps get delta-of-delta encoding, so a fixed scrape interval costs about 1 bit per timestamp. Result: typical metrics compress to about 1.37 bytes per point (timestamp plus value) against 16 bytes raw, the paper's 12x. Two doubles like 75.200001 and 75.200002 share their first 37 bits and cost 43 bits. The low average comes from exact repeats, which cost one bit, and from values such as 24 and 15.5, whose XOR ends in 48 zeros.
 
 **Q: When would you choose TimescaleDB over InfluxDB?**
 **Short:** Choose TimescaleDB for SQL and relational joins; choose InfluxDB for a pure metrics workload with the Telegraf ecosystem.
@@ -952,9 +960,9 @@ Druid: purpose-built for interactive OLAP on streaming data. Excels at: ingestin
 Without downsampling: 1M metrics at 15-second intervals = 4M data points/minute = 5.76B/day. After 1 year: 2.1 trillion data points. Even with compression, this is unmanageable. Downsampling: compute aggregates at coarser time intervals and discard the original high-resolution data after a retention period. Example: raw data retained for 7 days (1-second resolution), hourly aggregates for 90 days, daily aggregates for 3 years. Query routing: Grafana queries the appropriate resolution dataset based on the time range of the dashboard. For a 1-year dashboard view, querying daily aggregates rather than raw data speeds up the query by 86,400x while losing precision that's invisible at yearly granularity. Implementation: TimescaleDB continuous aggregates, ClickHouse materialized views, Prometheus recording rules + Thanos compaction.
 
 **Q: How does ClickHouse's sparse primary index work, and why does column order in ORDER BY matter?**
-**Short:** ClickHouse's sparse index only accelerates queries filtering on the leading ORDER BY column, one mark per granule.
+**Short:** One mark per granule: a filter on the first ORDER BY column gets a binary search, and a later column skips granules only when the columns before it have few distinct values.
 
-ClickHouse's MergeTree engine stores one index mark per granule of rows, 8192 rows by default, rather than one entry per row. This makes the primary index thousands of times smaller than a traditional B+tree covering every row individually, small enough to keep entirely in memory. A query filtering on the leading column of `ORDER BY` can binary-search the sparse index marks to find the right granule range and skip everything else, but a filter on a column that is not first in `ORDER BY` gains none of this benefit and forces a scan of every granule. This is exactly the mechanism behind the module's own pitfall: a table with `ORDER BY ts` alone must scan all granules across all devices for a `WHERE device_id = 42` filter, while `ORDER BY (device_id, ts)` lets the same query skip straight to that device's granules. Put the highest-selectivity, most-frequently-filtered column first in `ORDER BY`, since only the leading columns of a composite key benefit from the sparse index's binary search.
+ClickHouse's MergeTree engine stores one index mark per granule of rows, 8192 rows by default, rather than one entry per row. This makes the primary index thousands of times smaller than a traditional B+tree covering every row individually, small enough to keep entirely in memory. A query filtering on the leading column of `ORDER BY` can binary-search the sparse index marks to find the right granule range and skip everything else, but a filter on a later column cannot use binary search. ClickHouse then uses a generic exclusion search, which skips granules only when the columns before it have few distinct values. This is exactly the mechanism behind the module's own pitfall: a table with `ORDER BY ts` alone must scan all granules across all devices for a `WHERE device_id = 42` filter, while `ORDER BY (device_id, ts)` lets the same query skip straight to that device's granules. Put the columns that most queries filter on into `ORDER BY`, and order them from few distinct values to many when queries filter on several of them.
 
 **Q: How does TimescaleDB's native columnar compression work internally?**
 **Short:** TimescaleDB compresses each chunk by segmenting and reordering rows into columnar arrays for delta-friendly encoding.
@@ -1017,7 +1025,7 @@ InfluxDB 1.x/2.x's TSM engine has to know, in memory, which files hold which ser
 
 **Scenario**: A manufacturing company monitors 100,000 industrial machines. Each machine emits 50 sensor readings (temperature, pressure, vibration, current, voltage...) every second = 5M readings/second total. Requirements: 90-day real-time retention, 3-year downsampled retention, sub-second dashboard queries, anomaly detection alerts.
 
-**Architecture: ClickHouse + TimescaleDB hybrid**:
+**Architecture: ClickHouse with one raw table and two aggregate views**:
 
 ```sql
 -- ClickHouse: raw metrics (90-day hot/warm)
@@ -1036,6 +1044,7 @@ CREATE MATERIALIZED VIEW machine_metrics_1min
 ENGINE = AggregatingMergeTree()
 PARTITION BY toYYYYMM(minute)
 ORDER BY (machine_id, sensor_type, minute)
+TTL toDateTime(minute) + INTERVAL 90 DAY DELETE
 AS SELECT
     machine_id,
     sensor_type,
@@ -1046,6 +1055,9 @@ AS SELECT
     stddevPopState(value) AS stddev_val
 FROM machine_metrics
 GROUP BY machine_id, sensor_type, minute;
+
+-- 3-year retention: a second view, machine_metrics_1hour, with toStartOfHour(ts)
+-- AS hour and TTL toDateTime(hour) + INTERVAL 3 YEAR DELETE.
 ```
 
 **Write pipeline**: 5M readings/second → Kafka → ClickHouse Kafka table engine (consumes directly, no separate consumer needed).
@@ -1053,7 +1065,7 @@ GROUP BY machine_id, sensor_type, minute;
 **Results**:
 - Compression: 5M readings/sec × 16 bytes raw = 80MB/sec raw → 2-4MB/sec compressed (40:1 ratio)
 - 90-day raw retention: 80MB/sec × 7.8M sec ≈ 600TB raw → 15TB compressed
-- Sub-second queries on 1-minute aggregates covering all 100K machines across 90 days
+- Sub-second dashboard queries for one machine across 90 days of 1-minute aggregates (50 sensors × 129,600 minutes = 6.5M rows); fleet-wide queries use the hourly view
 - Anomaly detection: Kafka Streams computes z-scores in real-time → alert when value > 3 std devs from historical mean
 
 **What the formula is telling you.** Every line in the results block is one chain:

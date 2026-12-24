@@ -1,0 +1,185 @@
+# Move to a new database: how long can you still go back?
+writer database-12
+page database/case_studies/design_monolith_to_polyglot_migration/design_monolith_to_polyglot_migration.md
+stage 2 38.8 10
+example 1 2 3 4 5 6 7 8 the orders of this example
+example 0 1 5 10 25 50 100 the read shares of the page
+U users 1.5,2.9 grey h=34 beside "customers"
+R gateway 1.5,11.1 grey h=34 beside "router" ""
+O logos:mysql 0.8333,18.3 blue h=40 "MySQL" ""
+P logos:postgresql 2.1667,18.3 blue h=40 "PostgreSQL" ""
+C value 1.5,22.6 grey hidden "check"
+A cells 0.9889,26.3 blue below "1 2 3 _ _ _ _ _" side=17 tall=18 "orders"
+B cells 2.0111,26.3 blue below "_ _ _ _ _ _ _ _" side=17 tall=18 "orders"
+rP bar 1.6389,30.5 0 blue w=140 "reads that moved" "0%"
+wt bar 1.6389,32.4 0 gold w=140 "wait 48 hours" ""
+wb text 1.5,34.6 "way back: not needed yet"
+lg text 1.5,36.5 "blue: read, orange: write, purple: copied change"
+l2 text 1.5,38.3 "check green: all equal, red: an order differs"
+w dot 1.5,5.4 orange hidden
+link U R
+link R O
+
+> An app moves to PostgreSQL. At first MySQL takes all reads and all writes.
+quote PostgreSQL** (orders, users
+quote MySQL is still authoritative for writes throughout Phase 2
+send U R blue
+then send R O blue
+then show w
+then move w 1.5,8.8
+then move w 1.3111,12.7
+then move w 1.0,15.8
+then hide w
+set A[3] "4"
+then move w 1.5,5.4
+expect 1 A "4"
+
+> A copy fills PostgreSQL. A stream then brings each new change. No traffic yet.
+quote Bulk-copy history with mydumper and pgloader while Debezium streams new binlog changes
+link O P
+then send O P purple
+then set B[0] "1"
+set B[1] "2"
+set B[2] "3"
+set B[3] "4"
+then show w
+then move w 1.5,8.8
+then move w 1.3111,12.7
+then move w 1.0,15.8
+then hide w
+set A[4] "5"
+then send O P purple
+move w 1.5,5.4
+then set B[4] "5"
+expect 1 B "5"
+
+> A check compares both. All is equal, so 1% of the reads may go to PostgreSQL.
+quote Gradually increase: 0% -> 1% -> 5% -> 10% -> 25% -> 50% -> 100%
+show C
+then link O C
+link P C
+then send O C purple
+send P C purple
+then paint C green
+link C R
+then send C R green
+then link R P
+fill rP 1/100
+set rP "1%"
+set wb "way back: set the share to 0%, under 30 seconds"
+then send R P blue
+quote Under 30 seconds (Redis flag propagation)
+
+> The next step comes only after 48 hours with green checks: 5%, then 10%.
+quote a minimum soak of 48 hours with all dashboards green before the next step
+fill wt 1
+send O C purple
+send P C purple
+then fill rP 5/100
+set rP "5%"
+send R P blue
+then fill wt 0
+then fill wt 1
+then fill rP 10/100
+set rP "10%"
+
+> At 25% the check finds an order that differs. The router goes back to 10%.
+quote any red metric reverts one step, not to zero, unless a rollback trigger fires
+then fill wt 0
+then fill wt 1
+then fill rP 25/100
+set rP "25%"
+then send O C purple
+send P C purple
+then paint C red
+paint B[2] red
+set B[2] "?"
+then send C R red
+then fill rP 10/100
+set rP "10%"
+fill wt 0
+expect 1 C red
+
+> No order is lost: MySQL still has all writes. After a repair, on to 100%.
+quote None — MySQL is still authoritative for writes throughout Phase 2
+send O P purple
+then set B[2] "3"
+paint B[2] blue
+then paint C green
+then fill wt 0
+then fill wt 1
+then fill rP 25/100
+set rP "25%"
+then fill wt 0
+then fill wt 1
+then fill rP 50/100
+set rP "50%"
+then fill wt 0
+then fill wt 1
+then fill rP 100/100
+set rP "100%"
+send R P blue
+
+> 14 days later: new writes wait at the router until the stream runs empty.
+quote read traffic must be at 100% on the new store for 14 consecutive days
+quote Wait until the lag is **zero**
+name wt "14 days"
+fill wt 0
+then fill wt 1
+then show w
+then move w 1.5,8.8
+then move w 1.3111,12.7
+then move w 1.0,15.8
+then hide w
+set A[5] "6"
+then set O "read-only"
+move w 1.5,5.4
+then show w
+then move w 1.5,8.8
+then send O P purple
+then set B[5] "6"
+expect 1 B "6"
+
+> The stream turns round and the writes move. Only the stream writes to MySQL.
+quote A PostgreSQL source connector tails the WAL, and a JDBC sink connector applies changes back into MySQL
+unlink O P
+unlink R O
+set O "stream only"
+then link P O
+set wb "way back: let the stream run empty, then switch"
+then move w 1.6889,12.7
+then move w 2.0,15.8
+then hide w
+set B[6] "7"
+then send P O purple
+move w 1.5,5.4
+then set A[6] "7"
+expect 1 A "7"
+
+> For 4 weeks MySQL still gets every change. So it could take over again.
+quote so MySQL stays current for rollback purposes
+name wt "4 weeks"
+fill wt 0
+then show w
+then move w 1.5,8.8
+then move w 1.6889,12.7
+then move w 2.0,15.8
+then hide w
+set B[7] "8"
+fill wt 1
+then send P O purple
+then set A[7] "8"
+expect 1 A "8"
+
+> Then MySQL is switched off. This is the one step with no way back.
+quote Decommissioning MySQL after the 4-week window is the point of no return
+unlink P O
+unlink O C
+unlink P C
+unlink C R
+hide C
+then fail O
+set O "switched off"
+dim A
+then send R O "back?" red lost
+set wb "way back: none"

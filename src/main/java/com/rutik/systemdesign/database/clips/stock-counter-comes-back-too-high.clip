@@ -1,0 +1,185 @@
+# The fast stock counter: how can sold units come back?
+writer database-11
+page database/case_studies/design_ecommerce_catalog/design_ecommerce_catalog.md
+stage 3.6 3.16 100
+example 1 2 3 4 5 6 7 a small stock of 5 units and its orders in this drawing
+example 0 empty at the start
+R cells 1.4,1.12 grey "_ _ _ _ _" side=28 tall=28 "counter in Redis: 5"
+P cells 3.24,1.12 grey "_ _ _ _ _" side=28 tall=28 "copy in PostgreSQL: 5"
+S cells 2.02,2.12 grey "_ _ _ _ _" side=28 tall=28 "sold: 0 of 5"
+B user 0.82,2.14 blue h=30 "buyers"
+tt text 0.58,2.62 left "time since the last copy"
+T bar 2.76,2.62 grey w=110 0 "" "0 s"
+o1 text 0.58,2.86 left ""
+o2 text 0.58,3.06 left ""
+lg text 0.58,3.32 left "1 box: 1 unit. green: for sale. blue: sold. red: sold twice"
+r1 cells R[0] green "_" side=20 tall=18
+r2 cells R[1] green "_" side=20 tall=18
+r3 cells R[2] green "_" side=20 tall=18
+r4 cells R[3] green "_" side=20 tall=18
+r5 cells R[4] green "_" side=20 tall=18
+p1 cells P[0] green "_" side=20 tall=18
+p2 cells P[1] green "_" side=20 tall=18
+p3 cells P[2] green "_" side=20 tall=18
+p4 cells P[3] green "_" side=20 tall=18
+p5 cells P[4] green "_" side=20 tall=18
+n1 cells P[0] green hidden "_" side=20 tall=18
+n2 cells P[1] green hidden "_" side=20 tall=18
+n3 cells P[2] green hidden "_" side=20 tall=18
+n4 cells P[3] green hidden "_" side=20 tall=18
+o dot 0.98,1.86 blue hidden
+c cells 1.9,1.42 grey hidden "4" side=20 tall=20
+L lock 2.28,1.2 orange hidden h=24
+z value 1.4,1.12 red hidden "lost"
+
+> A shop has 5 units. A sale takes one from the fast counter in Redis.
+quote Success: decrement
+quote Redis atomic DECR is sub-millisecond
+show o
+then move o 1.78,1.34
+then hide o
+then move r5 S[0]
+paint r5[0] blue
+set R "counter in Redis: 4"
+then set S "sold: 1 of 5"
+expect 4 r1+r2+r3+r4 green
+expect 1 r5 blue
+
+> Every 5 seconds a job copies the counter to PostgreSQL. Both say 4 now.
+quote Sync to PostgreSQL (async, every 5 seconds)
+quote Background job reads the live counter and copies it down
+fill T 1
+count T 0..5 "# s"
+then show c
+then move c 2.72,1.42
+then hide c+p5
+set P "copy in PostgreSQL: 4"
+expect 4 p1+p2+p3+p4 green
+
+> Two more units are sold. The next copy is not due, so PostgreSQL still says 4.
+quote with its 5-second sync window
+fill T 0
+set T "0 s"
+then move o 0.98,1.86
+then show o
+then move o 1.7,1.34
+then hide o
+then move r4 S[1]
+paint r4[0] blue
+set R "counter in Redis: 3"
+then set S "sold: 2 of 5"
+fill T 1/5
+set T "1 s"
+then move o 0.98,1.86
+then show o
+then move o 1.4,1.34
+then hide o
+then move r3 S[2]
+paint r3[0] blue
+set R "counter in Redis: 2"
+then set S "sold: 3 of 5"
+fill T 2/5
+set T "2 s"
+expect 2 r1+r2 green
+expect 3 r3+r4+r5 blue
+expect 4 p1+p2+p3+p4 green
+
+> Redis fails and the counter is lost. The new one starts with the old copy: 4.
+quote a lost counter comes back too high and sold units go on
+quote Fallback on cache miss: read from PostgreSQL, populate Redis
+hide r1+r2
+show z
+set R "counter in Redis: lost"
+then
+then hide z
+then show n1+n2+n3+n4
+then move n1 R[0]
+move n2 R[1]
+move n3 R[2]
+move n4 R[3]
+then set R "counter in Redis: 4"
+expect 4 n1+n2+n3+n4 green
+expect 3 r3+r4+r5 blue
+
+> So the shop sells 4 more. That makes 7 orders for 5 units: 2 are sold twice.
+quote resetting the counter upward mid-sale
+math 3 + 4 = 7
+math 7 - 5 = 2
+move o 0.98,1.86
+then show o
+then move o 1.6,1.34
+then hide o
+then move n4 S[3]
+paint n4[0] blue
+set R "counter in Redis: 3"
+then set S "sold: 4 of 5"
+then move n3 S[4]
+paint n3[0] blue
+set R "counter in Redis: 2"
+then set S "sold: 5 of 5"
+then move n2 3,2.12
+paint n2[0] red
+set R "counter in Redis: 1"
+then set S "sold: 6 of 5"
+then move n1 3.3,2.12
+paint n1[0] red
+set R "counter in Redis: 0"
+then set S "sold: 7 of 5"
+then set o1 "counter and copy: 7 orders for 5 units"
+expect 2 n1+n2 red
+expect 5 r3+r4+r5+n3+n4 blue
+
+> Start again, with one number only: each order locks the row in PostgreSQL.
+quote `strict_inventory=true` SKUs pay 5-10ms of `SELECT ... FOR UPDATE` latency
+hide R+n1+n2+n3+n4+r3+r4+r5+tt+T
+set P "row in PostgreSQL: 5"
+set S "sold: 0 of 5"
+then show p5
+then move o 0.98,1.86
+then show o
+then move o 2.2,1.4
+then hide o
+show L
+then
+then move p5 S[0]
+paint p5[0] blue
+set P "row in PostgreSQL: 4"
+hide L
+then set S "sold: 1 of 5"
+then move o 0.98,1.86
+then show o
+then move o 2.2,1.4
+then hide o
+show L
+then
+then move p4 S[1]
+paint p4[0] blue
+set P "row in PostgreSQL: 3"
+hide L
+then set S "sold: 2 of 5"
+expect 2 p4+p5 blue
+expect 3 p1+p2+p3 green
+
+> The next orders see the true number. Order 6 finds 0 and is refused.
+quote verify quantity > 0
+quote for a hard zero-oversell guarantee
+move p3 S[2]
+paint p3[0] blue
+set P "row in PostgreSQL: 2"
+then set S "sold: 3 of 5"
+then move p2 S[3]
+paint p2[0] blue
+set P "row in PostgreSQL: 1"
+then set S "sold: 4 of 5"
+then move p1 S[4]
+paint p1[0] blue
+set P "row in PostgreSQL: 0"
+then set S "sold: 5 of 5"
+then move o 0.98,1.86
+then show o
+then move o 2.2,1.12
+then paint o red
+set o "refused"
+then move o 1.14,1.72
+then set o2 "one locked row: 5 orders for 5 units"
+expect 5 p1+p2+p3+p4+p5 blue

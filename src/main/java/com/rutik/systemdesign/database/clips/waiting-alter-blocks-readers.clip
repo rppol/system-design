@@ -1,0 +1,133 @@
+# A schema change that takes milliseconds: how does it stop a whole site?
+writer database-06
+page database/database_migrations_zero_downtime/database_migrations_zero_downtime.md
+stage 3.6 2.7 100
+example 1 4 reads in the line of this drawing
+example 0 2 5 10 15 20 seconds on the wait bar in this drawing
+A app-window 0.82,0.85 blue h=30 "app" ""
+M gear 2.55,0.85 purple h=30 "migration" ""
+T cells 3.4,1.4 grey "_" side=104 tall=80 "table: users"
+gt text 1.55,1.77 "the line for the lock, in order"
+L cells 0.82,1.5 blue hidden "report" side=62 tall=22
+r1 cells 0.82,1.5 blue hidden "read" side=38 tall=20
+r2 cells 0.82,1.5 blue hidden "read" side=38 tall=20
+q1 cells 0.82,1.5 blue hidden "read" side=38 tall=20
+q2 cells 0.82,1.5 blue hidden "read" side=38 tall=20
+q3 cells 0.82,1.5 blue hidden "read" side=38 tall=20
+q4 cells 0.82,1.5 blue hidden "read" side=38 tall=20
+D1 cells 2.55,1.26 purple hidden "ALTER" side=48 tall=20
+D2 cells 2.55,1.26 purple hidden "ALTER" side=48 tall=20
+W bar 1.81,2.19 orange w=240 0 "" "0 s"
+wn text 0.64,2.04 left "the ALTER waits"
+lm mark 1.24,2.17 red hidden "limit: 5 s"
+o1 text 0.59,2.76 left ""
+o2 text 0.59,2.92 left ""
+lg text 0.59,3.1 left "blue: read, purple: ALTER, orange: waits, red: gives up"
+
+> A report reads a table for a long time. Other reads can share it, so they pass.
+quote waits behind a long-running SELECT
+show L from A
+then move L 2.75,1.5
+then move L 3.4,1.21
+then show r1 from A
+then move r1 3.4,1.54
+then move r1 3.4,2.07
+then hide r1
+then show r2 from A
+then move r2 3.4,1.54
+then move r2 3.4,2.07
+then hide r2
+expect 1 L blue
+
+> A migration sends an ALTER. It needs the table alone, so it must wait.
+quote `ALTER TABLE` requests an AccessExclusiveLock
+show D1
+then move D1 2.55,1.5
+then paint D1[0] orange
+expect 1 D1 orange "ALTER"
+
+> A new read comes. It could share the table, but it may not pass the ALTER.
+quote all new queries on that table, even plain reads, wait behind the waiting DDL
+fill W 5/20
+count W 0..5 "# s"
+show q1 from A
+then move q1 2.07,1.5
+then paint q1[0] orange
+expect 1 q1 orange
+
+> Each later read must stand in the line too. Nobody gets in any more.
+quote turning a "fast" migration into a full table outage
+fill W 10/20
+count W 5..10 "# s"
+show q2 from A
+then move q2 1.65,1.5
+then paint q2[0] orange
+then fill W 15/20
+count W 10..15 "# s"
+show q3 from A
+then move q3 1.23,1.5
+then paint q3[0] orange
+then fill W 20/20
+count W 15..20 "# s"
+show q4 from A
+then move q4 0.81,1.5
+then paint q4[0] orange
+then set o1 "no limit: 4 reads wait after 20 s, and more come"
+expect 4 q1+q2+q3+q4 orange
+
+> Start again, now with a limit for the wait: lock_timeout is 5 s.
+quote Setting `lock_timeout` to a few seconds (commonly 5s)
+hide q1+q2+q3+q4+D1
+fill W 0
+set W "0 s"
+then move q1 0.82,1.5
+move q2 0.82,1.5
+move q3 0.82,1.5
+move q4 0.82,1.5
+paint q1[0] blue
+paint q2[0] blue
+paint q3[0] blue
+paint q4[0] blue
+then show lm
+then show D2
+then move D2 2.55,1.5
+then paint D2[0] orange
+
+> The first read waits again. After 5 s the ALTER gives up and leaves the line.
+quote With `lock_timeout = '5s'` the ALTER aborts after 5 seconds
+fill W 2/20
+count W 0..2 "# s"
+show q1 from A
+then move q1 2.07,1.5
+then paint q1[0] orange
+then fill W 5/20
+count W 2..5 "# s"
+then paint D2[0] red
+then move D2 2.55,1.26
+then paint q1[0] blue
+then move q1 3.4,1.54
+then move q1 3.4,2.07
+then hide q1
+then set o2 "limit of 5 s: 1 read waits, then the line is free"
+
+> The ALTER tries again later. Now the report is done and the table is free.
+quote you retry in a loop with backoff until it wins a quiet moment
+move L 3.4,2.07
+then hide L
+fill W 0
+set W "0 s"
+then paint D2[0] purple
+then move D2 2.55,1.5
+then move D2 3.4,1.4
+
+> The change itself takes milliseconds. Then the ALTER leaves and reads go in.
+quote PostgreSQL 11+: INSTANT for columns with non-volatile defaults
+set T "users + phone"
+then move D2 3.4,2.07
+then hide D2
+then show q2 from A
+then move q2 3.4,1.54
+then show q3 from A
+then move q3 2.75,1.5
+then move q3 3.4,1.21
+expect 2 q2+q3 blue

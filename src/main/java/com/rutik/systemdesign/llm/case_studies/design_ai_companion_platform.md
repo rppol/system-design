@@ -785,7 +785,7 @@ See also: [Multi-Region Topology](./cross_cutting/multi_region_llm_topology.md),
 | Llama Guard 4 (12B, multimodal, INT8) | LLM-based safety classification | 15 ms | 260 classifications/sec per H100 | Run on separate GPU pool from main inference |
 | OpenAI Moderation API (`omni-moderation-latest`) | Fallback safety check; ensemble with Llama Guard | 80-200 ms | Free to use — the endpoint carries no token charge; throughput is bounded by your account's rate-limit tier, not by a separate free plan | Used for high-stakes audit path, not hot path; accepts text and images |
 | Perspective API (Google) | Toxicity scoring for user-generated character definitions | 50-100 ms | 1 QPS per project (free); custom quota enterprise | Used at character creation time, not inference time |
-| Pinecone / pgvector | Jailbreak corpus embeddings for similarity search | 5-10 ms | 10K QPS per index | 50K jailbreak embeddings at 1,536 dim = 290 MB index |
+| Pinecone / pgvector | Jailbreak corpus embeddings for similarity search | 5-10 ms | 10K QPS per index | 50K jailbreak embeddings at 1,536 dim = 410 MB index in pgvector (one vector per 8 KB page) |
 
 See also: [Streaming at Scale](./cross_cutting/streaming_at_scale.md)
 

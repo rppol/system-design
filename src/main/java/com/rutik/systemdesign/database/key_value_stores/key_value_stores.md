@@ -95,7 +95,8 @@ is a deliberate stopping point, not an arbitrary one.
                  98304 / 8                 = 12288 bytes  = 12 KB
 
   counting 1,000,000,000 unique visitors:
-    estimate lands within 1e9 x 0.008125   = +/- 8,125,000 of the true count
+    one standard error = 1e9 x 0.008125   = 8,125,000
+    about 68% of estimates are within +/- 8,125,000 of the true count, 95% within +/- 16,250,000
     memory used                            = 12288 bytes -- identical to counting 100
 ```
 
@@ -115,8 +116,8 @@ offers both.
 
 **RDB (Redis Database) — Snapshots**: a periodic point-in-time dump written by a forked child.
 `fork()` gives the child a frozen view of every memory page without copying; the kernel only copies
-a page (copy-on-write) once the parent writes to it, so cost scales with how much the dataset
-changes during the snapshot, not its total size. You lose everything written since the last
+a page (copy-on-write) once the parent writes to it, so the extra memory grows with how much the dataset
+changes during the snapshot, not with its total size. You lose everything written since the last
 snapshot.
 
 ```mermaid
@@ -148,7 +149,9 @@ flowchart LR
     class CW frozen
 ```
 
-If every page gets touched before the child finishes writing, total memory temporarily doubles — the mechanism behind Pitfall 1's multi-second fork pause on large datasets.
+If every page gets touched before the child finishes writing, total memory temporarily doubles. These page copies come after the fork. The fork pause itself is the copy of the page table, about 10 ms per GB.
+
+<!-- clip copy-page-only-on-write -->
 
 **AOF (Append-Only File)**: every write command is appended to a log and replayed on restart. The
 durability knob is how often that log is `fsync`ed — `always`, `everysec` (the usual production
@@ -180,7 +183,7 @@ flowchart TD
     SG["3 Sentinels<br/>quorum monitor"] --> PR(["Primary<br/>writes"])
     SG --> R1(["Replica 1<br/>reads"])
     SG --> R2(["Replica 2<br/>reads"])
-    SG -.->|"primary down,<br/>quorum agrees"| FO["Promote replica<br/>to primary"]
+    SG -.->|"quorum: it is down<br/>majority: go"| FO["Promote replica<br/>to primary"]
     FO --> UC["Update config<br/>for all clients"]
     UC --> OR["Old primary<br/>rejoins as replica"]
 
@@ -191,7 +194,7 @@ flowchart TD
     class OR frozen
 ```
 
-Three or more Sentinels monitor the primary and both replicas; once a majority (quorum) agrees the primary is down, they promote a replica, push the new config to clients, and the old primary rejoins as a replica once it recovers. Use Sentinel when you need HA but don't need horizontal scale.
+Three or more Sentinels monitor the primary and both replicas; once `quorum` of them (a configured number) agree that the primary is down, it is marked as failed. The failover itself needs the votes of a majority of all Sentinels, whatever the quorum is. The elected Sentinel promotes a replica and publishes the new address to clients, and the old primary rejoins as a replica once it recovers. Use Sentinel when you need HA but don't need horizontal scale.
 
 ### Redis Cluster (horizontal scale + HA)
 
@@ -236,7 +239,7 @@ bounded set of slots instead of re-hashing every key in the cluster.
 |--------|------------|
 | `CRC16(key)` | A 16-bit checksum of the key bytes. Cheap, deterministic, uniform enough for bucketing |
 | `mod 16384` | Folds the checksum into a slot number in `[0, 16383]`. `16384 = 2^14` |
-| slot | The unit of ownership. A node owns a contiguous set of slots, never individual keys |
+| slot | The unit of ownership. A node owns a set of slots, never individual keys |
 | `{tag}` | Key-tag braces: only the text inside them is hashed, forcing co-location |
 
 **Walk one example.** Slot ownership across 3 primaries, then the cost of adding a fourth:
@@ -248,7 +251,7 @@ bounded set of slots instead of re-hashing every key in the cluster.
     Node 3  slots     10923 - 16383   = 5461 slots
     total             5461 + 5462 + 5461 = 16384   (checks out)
 
-  key "user:42:cart"  ->  CRC16(...) mod 16384 = 7890  ->  Node 2 owns it
+  key "user:122319:cart"  ->  CRC16(...) mod 16384 = 7890  ->  Node 2 owns it
 
   now scale 3 -> 4 primaries:
     new share          16384 / 4 = 4096 slots each   (exact this time)
@@ -261,6 +264,8 @@ their node. Compare naive `hash(key) mod N` with no slot layer: a key only stays
 `h mod 3 == h mod 4`, which holds for exactly 3 of the 12 residues mod 12 — so 25% stay and **75% of
 every key in the cluster relocates**. The fixed 16,384-slot layer is what turns a rehash-everything
 event into a bounded slot migration.
+
+<!-- clip fixed-slots-change-owner -->
 
 ### Eviction Policies
 
@@ -399,16 +404,16 @@ Because there are no joins, related entities that are read together are stored i
   PK              SK                          other attributes        GSI1PK          GSI1SK
   -------------   -------------------------   ---------------------   -------------   ----------
   CUSTOMER#42     PROFILE                     name, email, tier
-  CUSTOMER#42     ORDER#2026-10-01#9001       total, status           STATUS#OPEN     2026-10-01
-  CUSTOMER#42     ORDER#2026-10-14#9017       total, status           STATUS#SHIPPED  2026-10-14
+  CUSTOMER#42     ORDER#2026-10-01#9001       total, status           STATUS#OPEN#3   2026-10-01
+  CUSTOMER#42     ORDER#2026-10-14#9017       total, status           STATUS#SHIPPED#7 2026-10-14
   CUSTOMER#42     ORDER#2026-10-14#9017#L1    sku, qty, price
   PRODUCT#77      PROFILE                     title, price
 
   Query PK = CUSTOMER#42 AND begins_with(SK, "ORDER#2026-10")   -> both October orders + lines
-  Query GSI1 PK = STATUS#OPEN                                    -> open orders across customers
+  Query GSI1 PK = STATUS#OPEN#0 .. STATUS#OPEN#9, merged          -> open orders across customers
 ```
 
-The base table answers "everything about customer 42"; the overloaded GSI (`GSI1PK`, `GSI1SK` hold different meanings per item type) answers a second access pattern without a second table. The model is fixed by the list of access patterns written down first, and a new pattern later usually means a new GSI or a backfill. Single-table design pays off when access patterns are known and latency-critical; a team that needs ad hoc queries or analytics is better served by multiple tables plus an export to S3 for analysis.
+The base table answers "everything about customer 42"; the overloaded GSI (`GSI1PK`, `GSI1SK` hold different meanings per item type) answers a second access pattern without a second table. The status key carries a suffix from 0 to 9, because one `STATUS#OPEN` key would put every open order on one partition (Pitfall 6). The model is fixed by the list of access patterns written down first, and a new pattern later usually means a new GSI or a backfill. Single-table design pays off when access patterns are known and latency-critical; a team that needs ad hoc queries or analytics is better served by multiple tables plus an export to S3 for analysis.
 
 #### GSI vs LSI
 
@@ -464,7 +469,7 @@ sequenceDiagram
     participant C as Client Library
     participant A as Node A - stale map
 
-    Note over C: key "user:42:cart"<br/>CRC16(key) % 16384 = 7890
+    Note over C: key "user:122319:cart"<br/>CRC16(key) % 16384 = 7890
     C->>B: command (slot map: node2 owns 7890)
     B-->>C: result
 
@@ -486,7 +491,9 @@ Level 2: → → [score=20] → [score=50] → [score=80] → [score=90]
 Level 1: [10] → [20] → [30] → [50] → [60] → [80] → [90]
 ```
 
-`ZRANGE` — by index, `BYSCORE`, or `BYLEX` — is O(log n): navigate the skiplist from the highest level down. `ZSCORE` is O(1): a parallel hashtable maps member to score without touching the skiplist at all.
+`ZRANGE` — by index, `BYSCORE`, or `BYLEX` — is O(log n): navigate the skiplist from the highest level down. `ZSCORE` is O(1): a parallel hashtable maps member to score without touching the skiplist at all. Each pointer also stores how many members it jumps over, and the sum of these is the rank.
+
+<!-- clip rank-by-adding-the-jumps -->
 
 **In plain terms.** `O(log n)` on a skiplist says: "each level up keeps only a fraction of the nodes
 below it — one in four, at Redis's 1/4 promotion probability — so the hops to reach any score grow
@@ -671,8 +678,8 @@ EXEC
 
 ## 10. Common Pitfalls
 
-**Pitfall 1: Large key-value pairs causing fork pause**
-A Redis instance stores Python pickle objects averaging 5MB each (session data). The `BGSAVE` fork causes a 3-second pause on a 20GB dataset — every 60 seconds. Fix: use a more efficient serialization (protobuf, msgpack), split large objects across smaller keys, or disable RDB and rely only on AOF with `appendfsync everysec`.
+**Pitfall 1: Fork pause on every snapshot**
+A Redis instance with a 20GB dataset runs on an old Xen virtual machine and snapshots every 60 seconds. Each `BGSAVE` fork stops all commands for about 5 seconds, because `fork()` copies the page table and this host needs about 240 ms per GB. The same dataset takes about 200 ms on current hardware at 10 ms per GB. The size of the values does not matter, only the memory that Redis holds. Fix: read `latest_fork_usec`, move to a host with fast forks, snapshot less often or on a replica, or split the data over more instances so that each fork is smaller. AOF alone does not remove the pause, because an AOF rewrite forks too.
 
 **Pitfall 2: Hot key in Redis Cluster**
 A Redis Cluster with 6 shards. One product (viral product ID 42) receives 500K GETs/second — all on the same slot (same Redis node). That node: 100% CPU, 200ms latency. Other nodes: idle. Fix: (1) Local in-process cache (Caffeine/Guava) for ultra-hot keys — reads never hit Redis. (2) Read from replicas: in Cluster mode the client sends `READONLY` on its replica connections so the replica serves reads for slots it mirrors instead of replying `MOVED`; accept the replication lag that comes with it. (3) Key sharding: `GET product:42:shard:{random 0-9}` — 10 copies across different slots, read a random copy.
@@ -733,6 +740,8 @@ MULTI/EXEC queues commands but doesn't execute them until EXEC — you cannot re
 **Pitfall 6: A DynamoDB GSI throttling the base table**
 A team adds a GSI on `status` to a provisioned 5,000 WCU orders table and gives the index 500 WCU because "it is only read by a dashboard". A bulk status update then drives 3,000 index writes/s. The GSI cannot absorb them, and DynamoDB throttles the writes to the base table that touch the index, so checkout starts failing with `ProvisionedThroughputExceededException` while the table's own metrics show headroom. A low-cardinality key makes it worse: every `status = OPEN` write lands on one GSI partition key, and with a date sort key (a monotonic pattern split for heat will not split) that key throttles near the 1,000 WCU per-partition limit no matter how much is provisioned. Fix: give the GSI write capacity at least equal to the share of base writes it receives (or use on-demand), and shard low-cardinality index keys (`STATUS#OPEN#0..9`).
 
+<!-- clip slow-index-stops-the-table -->
+
 ---
 
 ## 11. Technologies & Tools
@@ -775,12 +784,12 @@ Redlock acquires locks across N independent Redis instances. Martin Kleppmann id
 **Q: What are the internal encodings for a Redis Sorted Set and why are two structures maintained?**
 **Short:** Small Redis sorted sets use a compact listpack, while large ones maintain both a skiplist for ranges and a hashtable for O(1) score lookups.
 
-Small sorted sets (≤128 members, ≤64 bytes each): listpack — a compact sequential byte array. Linear scan for all operations, but cache-friendly and very memory-efficient. Large sorted sets: dual structure — a skiplist for ordered operations and a hashtable for member lookups. Skiplist: O(log n) for ZADD, ZRANGE (by index, BYSCORE or BYLEX) and ZRANK — range queries navigate through level pointers. Hashtable: O(1) for ZSCORE (member → score lookup) and ZADD update (find existing score to remove from skiplist). Two structures because: range queries need ordering (skiplist), but score lookups by member name need O(1) (hashtable). Maintaining both doubles memory overhead vs a single structure but provides O(log n) for ranges and O(1) for point lookups simultaneously.
+Small sorted sets (≤128 members, ≤64 bytes each): listpack — a compact sequential byte array. Linear scan for all operations, but cache-friendly and very memory-efficient. Large sorted sets: dual structure — a skiplist for ordered operations and a hashtable for member lookups. Skiplist: O(log n) for ZADD, ZRANGE (by index, BYSCORE or BYLEX) and ZRANK — range queries navigate through level pointers. Hashtable: O(1) for ZSCORE (member → score lookup) and ZADD update (find existing score to remove from skiplist). Two structures because: range queries need ordering (skiplist), but score lookups by member name need O(1) (hashtable). The member string is stored once and both structures point to it, so the extra cost is the pointers and entries of the second structure. In return you get O(log n) for ranges and O(1) for point lookups simultaneously.
 
 **Q: Explain RDB snapshotting using fork and copy-on-write, and what the pause cost is.**
-**Short:** RDB snapshotting forks a child process that shares memory via copy-on-write, so the fork pause scales with page table size, not dataset size.
+**Short:** `BGSAVE` forks a child that shares all pages with the parent. The pause is the copy of the page table, about 10 ms per GB of memory on current hardware.
 
-`BGSAVE` (or triggered by `save` configuration): Redis calls `fork()`. The kernel creates a child process that shares all memory pages with the parent — no immediate copy. The child writes the snapshot to a `.rdb` file while the parent continues serving requests. Copy-on-Write (CoW): when the parent modifies a page (e.g., updating a key), the kernel copies that page for the child before the parent modifies it. The child sees the original. Cost: (1) Fork itself: proportional to the page table size, not the data size — a 24GB instance needs a 48MB page table (24GB / 4KB pages x 8 bytes per entry) and that is what gets copied. Redis publishes measured fork times of roughly 9-13ms per GB on physical hardware and modern HVM EC2, about 23ms/GB on KVM, and 240-420ms per GB on older Xen VMs. So a 10GB dataset is a ~100ms pause on decent hardware and multiple seconds on old Xen — check `latest_fork_usec` in `INFO` rather than assuming. (2) Memory: in the worst case (all pages modified during fork), total memory temporarily doubles. (3) I/O: child writes entire dataset to disk — throughput impact during snapshot.
+`BGSAVE` (or triggered by `save` configuration): Redis calls `fork()`. The kernel creates a child process that shares all memory pages with the parent — no immediate copy. The child writes the snapshot to a `.rdb` file while the parent continues serving requests. Copy-on-Write (CoW): when the parent modifies a page (e.g., updating a key), the kernel first copies that page, and the parent changes its copy. The child sees the original. Cost: (1) Fork itself: proportional to the page table, which is a small part of the data: a 24GB instance needs a 48MB page table (24GB / 4KB pages x 8 bytes per entry) and that is what gets copied. Redis publishes measured fork times of roughly 9-13ms per GB on physical hardware and modern HVM EC2, about 23ms/GB on KVM, and 240-420ms per GB on older Xen VMs. So a 10GB dataset is a ~100ms pause on decent hardware and multiple seconds on old Xen — check `latest_fork_usec` in `INFO` rather than assuming. (2) Memory: in the worst case (all pages modified during fork), total memory temporarily doubles. (3) I/O: child writes entire dataset to disk — throughput impact during snapshot.
 
 **Q: How does Redis handle pub/sub and what are its limitations vs Streams?**
 **Short:** Redis Pub/Sub is fire-and-forget with no persistence or acknowledgment, while Streams add a persistent log, consumer groups, and backpressure.
@@ -854,7 +863,7 @@ Token bucket: more complex — the read-refill-write cycle has to be one atomic 
 **Q: What is the difference between Redis Sentinel and Redis Cluster?**
 **Short:** Redis Sentinel provides HA failover for a single unsharded dataset, while Redis Cluster adds horizontal scaling across multiple sharded primaries.
 
-Redis Sentinel: HA solution for a single-primary/multi-replica setup. Sentinel processes (minimum 3) monitor the primary; if a majority agrees it's down, they promote a replica to primary. No horizontal scale — all data on one shard. Use for: datasets that fit on one server, simple HA, maximum key compatibility. Redis Cluster: horizontal scaling — data split across multiple shards (each a primary + replicas). Provides both HA (replica promotion) and scale. Limitations: multi-key operations require all keys on same slot (use key tags), no databases 1-15 (only db0), some commands not supported in cluster mode. Use for: datasets exceeding single-server capacity, write throughput beyond single-server limits.
+Redis Sentinel: HA solution for a single-primary/multi-replica setup. Sentinel processes (minimum 3) monitor the primary; once `quorum` of them agree that it is down, and a majority of all Sentinels votes for the failover, one promotes a replica to primary. No horizontal scale — all data on one shard. Use for: datasets that fit on one server, simple HA, maximum key compatibility. Redis Cluster: horizontal scaling — data split across multiple shards (each a primary + replicas). Provides both HA (replica promotion) and scale. Limitations: multi-key operations require all keys on same slot (use key tags), no databases 1-15 (only db0), some commands not supported in cluster mode. Use for: datasets exceeding single-server capacity, write throughput beyond single-server limits.
 
 **Q: When do you use a GSI instead of an LSI in DynamoDB?**
 **Short:** Use a GSI for any new key, added any time with its own capacity but only eventual consistency; an LSI keeps the partition key, must exist at table creation, and caps each key at 10 GB.
@@ -918,8 +927,9 @@ ZREVRANK leaderboard:global player:42
 
 # Players within ±10 of rank (O(log n + 20)):
 rank = ZREVRANK leaderboard:global player:42
-ZRANGE leaderboard:global (rank-10) (rank+10) REV WITHSCORES
-# Returns 21 players with scores centered on the player
+ZRANGE leaderboard:global max(0, rank-10) (rank+10) REV WITHSCORES
+# Returns up to 21 players around the player. The max() matters for the ten best:
+# Redis counts a negative index from the end, so -3 to 17 returns nothing
 
 # Memory:
 # 50M players × ~100 bytes (skiplist + hashtable dual encoding, short member ids) = ~5GB
@@ -929,8 +939,9 @@ ZRANGE leaderboard:global (rank-10) (rank+10) REV WITHSCORES
 **The idea behind it.** The sizing line reads: "a sorted set costs roughly a fixed number of bytes
 per member, so capacity planning is one multiplication, not a simulation." The per-member constant
 is what you have to defend in an interview, and the number people guess is always far too low: the
-raw score plus a pointer is 16 bytes, but a `skiplist`-encoded ZSet stores every member **twice**,
-once in the skiplist for ordering and once in a hashtable for O(1) score lookup. Derive it rather
+raw score plus a pointer is 16 bytes, but a `skiplist`-encoded ZSet keeps every member in **two structures**,
+a skiplist for ordering and a hashtable for O(1) score lookup. Both point to one copy of the
+member string. Derive the constant rather
 than quoting it — the constant moves with the member-string length, which is the only input you
 control:
 
@@ -985,7 +996,7 @@ read traffic without the cache would need the same key-sharding fix.
 **Regional leaderboards** (daily, weekly, monthly with TTL):
 ```bash
 ZADD leaderboard:daily:20240715 <score> <player_id>
-EXPIRE leaderboard:daily:20240715 86400  # Expires at end of day
+EXPIREAT leaderboard:daily:20240715 1721088000  # Midnight UTC after July 15. EXPIRE 86400 on each update would move the end each time
 
 # Update all affected leaderboards atomically via Lua:
 EVAL <script> 3 leaderboard:global leaderboard:daily:... leaderboard:weekly:...

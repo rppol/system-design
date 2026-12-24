@@ -870,6 +870,8 @@ public class OrderService {
 }
 ```
 
+<!-- clip slow-call-holds-the-connection -->
+
 ### Pitfall 7: Virtual Threads Move the Queue, They Do Not Remove It
 
 On a Boot 4.2 / Java 25 baseline, `spring.threads.virtual.enabled=true` is a one-line

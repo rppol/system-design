@@ -1,0 +1,95 @@
+# Two writers, one table, no lock: what happens to the second one?
+writer database-09
+page database/lakehouse_and_table_formats/lakehouse_and_table_formats.md
+stage 36 29.6 10
+example 0 1 2 3 4 5 the snapshots S0 to S3 of the page and five files in this example
+C value 18.5,2.4 gold "catalog"
+A server 3.6,11.6 orange h=30
+al text 3.6,13.3 "A"
+B server 33.4,11.6 teal h=30
+bl text 33.4,13.3 "B"
+S0 cells 18.5,11 blue "1 2 3" side=22 tall=20 "list S0"
+S1 cells 7.5,18 orange hidden "1 2 3 4" side=22 tall=20 "list S1"
+S2 cells 29.5,18 teal hidden "1 2 3 5" side=22 tall=20 "list S2"
+S3 cells 28.2,18 teal hidden "1 2 3 4 5" side=22 tall=20 "list S3"
+X1 cells 7.5,18 orange hidden "1 2a 3" side=26 tall=20 "list S1"
+X2 cells 29.5,18 teal hidden "1 2b 3" side=26 tall=20 "list S2"
+F cells 18.5,24 blue "1 2 3" side=30 tall=22
+f4 cells 7.5,24 orange hidden "4" side=30 tall=22
+f5 cells 29.5,24 teal hidden "5" side=30 tall=22
+fa cells 7.5,24 orange hidden "2a" side=30 tall=22
+fb cells 29.5,24 teal hidden "2b" side=30 tall=22
+ft text 18.5,26.2 "files in the store"
+s text 18.5,28.6 ""
+pa text 7.5,14.4 ""
+pb text 28.2,14.4 ""
+link C S0 gold
+
+> The catalog points at list S0: files 1, 2 and 3. Writers A and B both read it.
+quote read current snapshot S0                read current snapshot S0
+send S0 A blue
+send S0 B blue
+expect 3 S0 blue
+
+> Each one writes a new file and a new list. There is no lock, so nobody waits.
+quote There is no lock. Two writers proceed in parallel and the loser retries
+show f4 from A
+show f5 from B
+then show S1 from pa
+show S2 from pb
+expect 4 S1 orange
+
+> A is first. It asks: from S0 to S1? The catalog is at S0, so the pointer moves.
+quote CAS: catalog S0 -> S1  [OK]
+send A C "S0 to S1?" orange
+then send C A "yes" green
+unlink C S0
+link C S1 gold
+
+> B asks: from S0 to S2? No: the catalog is at S1 now, and S2 has no file 4.
+quote CAS: catalog S0 -> S2  [FAILS: ref is S1]
+send B C "S0 to S2?" teal
+then send C B "no" red
+then paint S2[0..3] red
+expect 4 S2 red
+
+> B reads S1. It has one more file and nothing is gone. So B adds its 5 to it: S3.
+quote pure append  -> yes, always. rebase, retry.
+hide S2
+send S1 B orange
+then show S3 from pb
+expect 5 S3 teal
+
+> B asks again: from S1 to S3? Yes. File 5 was not written a second time.
+quote CAS: catalog S1 -> S3  [OK]
+send B C "S1 to S3?" teal
+then send C B "yes" green
+unlink C S1
+link C S3 gold
+set s "both writes are in the table: 5 files"
+
+> Start again. Now both rewrite file 2. A is first once more, B gets a no.
+quote updates and deletes conflict when they touch the same data files
+set s ""
+unlink C S3
+hide S1+S3+f4+f5
+then link C S0 gold
+show fa from A
+show fb from B
+then show X1 from pa
+show X2 from pb
+then send A C "S0 to S1?" orange
+then send C A "yes" green
+unlink C S0
+link C X1 gold
+then send B C "S0 to S2?" teal
+then send C B "no" red
+expect 3 X1 orange
+
+> B reads S1: A has replaced file 2. So the work of B no longer fits, and B stops.
+quote yes -> genuine conflict, abort
+send X1 B orange
+then paint X2[1] red
+then paint B red
+set s "only new files: try again. Red, the same file: stop."
+expect 1 X2 red

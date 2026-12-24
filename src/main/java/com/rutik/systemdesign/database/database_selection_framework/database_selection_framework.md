@@ -163,8 +163,8 @@ Graph traversal (find all friends of friends within 3 hops):
   PostgreSQL recursive CTE (O(log N) per hop via index, acceptable for small graphs)
 
 Vector similarity (semantic search, recommendation):
-  pgvector (< 10M vectors, integrated with PostgreSQL)
-  Pinecone/Weaviate/Qdrant (> 10M vectors, dedicated infrastructure)
+  pgvector (HNSW index fits in RAM: about 82 GB for 10M vectors of 1536 dimensions)
+  Pinecone/Weaviate/Qdrant (more than about 50M vectors, dedicated infrastructure)
 
 Time-series (sensor readings, metrics, logs):
   TimescaleDB (SQL + time compression), InfluxDB (DevOps metrics), ClickHouse (analytics)
@@ -635,7 +635,7 @@ In 2025 Databricks agreed to acquire Neon (announced 2025-05-14) and Snowflake a
 **Q: When would you add vector search to an existing system?**
 **Short:** Vector search is worth adding once semantic similarity, recommendations, or deduplication are needed, starting with pgvector first.
 
-Add vector search when: (1) Users need semantic search (find documents similar in meaning, not just keyword matches). (2) Recommendation system requires similarity search over embeddings. (3) Deduplication requires finding near-duplicate records. Implementation path: (1) Start with pgvector (PostgreSQL extension) if your data is already in PostgreSQL and vectors are < 5–10M (ivfflat or hnsw index handles this). No additional infrastructure. (2) Migrate to a dedicated vector database (Pinecone, Qdrant, Weaviate) when: dataset exceeds pgvector's practical scale, multi-modal search is required (text + images), or query patterns (filtering + vector search, multi-tenant isolation) exceed pgvector's capabilities. The pgvector-to-dedicated-vector-DB migration is straightforward (same vectors, same embedding model, just different index store).
+Add vector search when: (1) Users need semantic search (find documents similar in meaning, not just keyword matches). (2) Recommendation system requires similarity search over embeddings. (3) Deduplication requires finding near-duplicate records. Implementation path: (1) Start with pgvector (PostgreSQL extension) if your data is already in PostgreSQL and the HNSW index fits in RAM (about 82 GB for 10M vectors of 1536 dimensions). No additional infrastructure. (2) Migrate to a dedicated vector database (Pinecone, Qdrant, Weaviate) when: dataset exceeds pgvector's practical scale, multi-modal search is required (text + images), or query patterns (filtering + vector search, multi-tenant isolation) exceed pgvector's capabilities. The pgvector-to-dedicated-vector-DB migration is straightforward (same vectors, same embedding model, just different index store).
 
 **Q: How do you handle a team disagreeing on database selection?**
 **Short:** Resolving a database selection disagreement means agreeing on requirements first, then running a time-boxed proof of concept instead of debating.

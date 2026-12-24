@@ -1,0 +1,115 @@
+# XOR of two readings: how does a number of 64 bits shrink to one bit?
+writer database-07
+page database/time_series_databases/time_series_databases.md
+stage 36 36.4 10
+A cells 18.5,4.4 blue "4 0 3 6 0 0 0 0 0 0 0 0 0 0 0 0" "the reading before: 22.0" side=17 tall=22
+B cells 18.5,9.8 purple hidden "4 0 3 6 8 0 0 0 0 0 0 0 0 0 0 0" "the next reading: 22.5" side=17 tall=22
+A2 cells 18.5,4.4 blue hidden "4 0 3 6 8 0 0 0 0 0 0 0 0 0 0 0" "the reading before: 22.5" side=17 tall=22
+A3 cells 18.5,4.4 blue hidden "4 0 3 6 1 9 9 9 9 9 9 9 9 9 9 a" "the reading before: 22.1" side=17 tall=22
+B3 cells 18.5,9.8 purple hidden "4 0 3 6 4 c c c c c c c c c c d" "the next reading: 22.3" side=17 tall=22
+X cells 18.5,15.2 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" "XOR: 0 where both are the same" side=17 tall=22
+X2 cells 18.5,15.2 grey hidden "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" "XOR: 0 where both are the same" side=17 tall=22
+X3 cells 18.5,15.2 grey hidden "0 0 0 0 5 5 5 5 5 5 5 5 5 5 5 7" "XOR: 0 where both are the same" side=17 tall=22
+paint X3[4..15] orange
+M mark 2.7,15.2 gold hidden ""
+sl text 2,20.4 left "stored"
+p0 cells 9.8,20.4 grey hidden "kind" "2 bits" below side=44 tall=22
+p1 cells 5.8,15.2 grey hidden "_" "5 bits" below side=70 tall=22
+p3 cells 11.6,15.2 grey hidden "_" "6 bits" below side=66 tall=22
+p2 cells 11.6,15.2 orange hidden "1" "1 bit" below side=34 tall=22
+q cells 18.5,15.2 green hidden "0" "1 bit" below side=34 tall=22
+r cells 23.5,15.2 orange hidden "_" "47 bits" below side=66 tall=22
+set p1[0] "16 zeros"
+set p3[0] "length 1"
+set r[0] "5...7"
+b1 bar 19.5,26.6 green w=130 0 "22.0 to 22.5" ""
+b2 bar 19.5,29 green w=130 0 "22.5 to 22.5" ""
+b3 bar 19.5,31.4 red w=130 0 "22.1 to 22.3" ""
+bt text 2,24.4 left "bits stored, of 64"
+o text 18.5,33.6 ""
+g text 18.5,35.7 "one box: 4 bits, written as 0 to f. orange: differs"
+quote 22.1 to 22.3:  XOR = 0000 5555 5555 5557, 17 leading zeros, a window of 47 bits
+
+> A sensor writes each reading as 64 bits. First 22.0, then 22.5.
+quote 22.0:  4036 0000 0000 0000
+quote 22.5:  4036 8000 0000 0000
+math 16 * 4 = 64
+example 3 8 1 9 7 single digits of the hex forms of 22.0, 22.5, 22.1 and 22.3
+show B from A
+
+> XOR compares them bit by bit: the same gives 0. Only one bit differs.
+quote XOR:   0000 8000 0000 0000   16 leading zeros, 1 bit that differs, 47 trailing zeros
+show M
+then move M X[3]
+then set X[0..3] "0"
+then move M X[4]
+then set X[4] "8"
+paint X[4] orange
+then move M X[15]
+then set X[5..15] "0"
+then hide M
+expect 1 X orange "8"
+
+> The 16 zeros in front are not stored, nor the zeros behind. A count is enough.
+quote Leading / trailing zeros | Bits both values share at each end. Stored as counts, not bits
+dim X[0..3]
+show p1
+then move p1 15.9,20.4
+then dim X[5..15]
+show p3
+then move p3 23.1,20.4
+
+> Then comes the one bit that differs. So the reading takes 14 bits, not 64.
+quote Store only the non-zero portion and its place: 14 bits, not 64
+quote stored bits (XOR != 0)  = 2 + 5 + 6 + Meaningful bits
+math 2 + 5 + 6 + 1 = 14
+dim X[4]
+show p2
+then move p2 28.5,20.4
+show p0
+then fill b1 14/64
+set b1 "14 bits"
+
+> The next reading is 22.5 again. All boxes give 0, so one bit is enough.
+quote 22.5 again:    XOR = 0       → 1 bit
+hide A+B+X+p0+p1+p2+p3
+move M 2.7,15.2
+then show A2
+then show B from A2
+then show M
+then move M X[15]
+then show X2
+hide M
+then show q
+dim X2
+then move q 9.3,20.4
+then fill b2 1/64
+set b2 "1 bit"
+
+> 22.1 and 22.3 have no short form in bits. Most boxes differ: 60 bits.
+quote 60 bits, almost nothing saved: 22.1 and 22.3 have no short binary form
+math 2 + 5 + 6 + 47 = 60
+hide A2+B+X2+q
+move M 2.7,15.2
+move p1 5.8,15.2
+move p3 11.6,15.2
+set p1[0] "17 zeros"
+set p3[0] "length 47"
+then show A3
+then show B3 from A3
+then show M
+then move M X[15]
+then show X3
+hide M
+then dim X3[0..3]
+show p1
+then move p1 15.9,20.4
+then show p3
+then move p3 23.1,20.4
+then show r
+then move r 30.5,20.4
+show p0
+then fill b3 60/64
+set b3 "60 bits"
+then set o "average reading with its time: 1.37 bytes"
+quote Result: ~1.37 bytes per data point (timestamp + value, vs 16 bytes raw)

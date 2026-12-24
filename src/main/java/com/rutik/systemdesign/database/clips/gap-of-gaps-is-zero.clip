@@ -1,0 +1,121 @@
+# Time stamps: how does a number of 64 bits become a single bit?
+writer database-07
+page database/case_studies/design_metrics_platform/design_metrics_platform.md
+stage 36 35.8 10
+K clock 3.6,4.2 blue h=28
+kt text 6,2.8 left "a reading every 15 s"
+rT text 1.6,7 left "time, s"
+rG text 1.6,12.5 left "gap"
+rC text 1.6,18 left "change"
+rB text 1.6,22.6 left "bits"
+T cells 22.3,7 blue "0 _ _ _ _ _" side=42 tall=20
+G cells 22.3,12.5 purple "_ _ _ _ _ _" side=42 tall=20
+C cells 22.3,18 grey "_ _ _ _ _ _" side=42 tall=20
+B cells 22.3,22.6 grey "_ _ _ _ _ _" side=42 tall=20
+ht text 1.6,26 left "bits for these stamps"
+b1 bar 19,28.4 blue w=140 0 "each in full" ""
+b2 bar 19,30.8 green w=140 0 "gap of gaps" ""
+o text 18.5,34.8 ""
+g text 18.5,32.8 "green: one bit, orange: more bits"
+hide G[0]+C[0]
+example 15 30 45 61 75 the seconds of the stamps after the first one
+example 64 128 192 256 320 384 the bits of one to six full stamps
+example 14 the gap after the late reading
+
+> A server is read every 15 s. Each time stamp in full is a number of 64 bits.
+quote target scraped every 15 seconds has delta 15 every time
+quote store the first timestamp
+fill b1 1/6
+then set T[1] "15"
+fill b1 2/6
+then set T[2] "30"
+fill b1 3/6
+then set T[3] "45"
+fill b1 4/6
+then set b1 "256"
+
+> Only the first one is stored in full. For the others take the gap: 15, 15, 15.
+quote for each sample the *delta of the delta*
+set B[0] "64"
+paint B[0] orange
+fill b2 64/384
+set b2 "64"
+then send T[0]+T[1] G[1]
+then set G[1] "15"
+then send T[1]+T[2] G[2]
+then set G[2] "15"
+then send T[2]+T[3] G[3]
+then set G[3] "15"
+
+> Then take the change of the gap: 0 and 0. A change of 0 costs one bit.
+quote so the delta-of-delta is 0 and costs one bit
+quote a one-second jitter costs a 2-bit prefix plus 7 bits
+math 2 + 7 = 9
+math 64 + 9 = 73
+math 73 + 1 + 1 = 75
+send G[1] C[1]
+then set C[1] "15"
+set B[1] "9"
+paint B[1] orange
+fill b2 73/384
+then send G[1]+G[2] C[2]
+then set C[2] "0"
+set B[2] "1"
+paint B[2] green
+then send G[2]+G[3] C[3]
+then set C[3] "0"
+set B[3] "1"
+paint B[3] green
+fill b2 75/384
+set b2 "75"
+expect 2 B green "1"
+
+> One reading comes 1 s late. The gap is 16, the change is 1: that costs 9 bits.
+quote a one-second jitter costs a 2-bit prefix plus 7 bits
+math 61 - 45 = 16
+math 75 + 9 = 84
+then set T[4] "61"
+fill b1 5/6
+then set b1 "320"
+send T[3]+T[4] G[4]
+then set G[4] "16"
+then send G[3]+G[4] C[4]
+then set C[4] "+1"
+set B[4] "9"
+paint B[4] orange
+fill b2 84/384
+set b2 "84"
+expect 3 B orange
+
+> The next one is on time again. The gap is 14, the change is -2: 9 bits more.
+quote a one-second jitter costs a 2-bit prefix plus 7 bits
+math 84 + 9 = 93
+math 14 - 16 = -2
+then set T[5] "75"
+fill b1 1
+then set b1 "384"
+then send T[4]+T[5] G[5]
+then set G[5] "14"
+then send G[4]+G[5] C[5]
+then set C[5] "-2"
+set B[5] "9"
+paint B[5] orange
+fill b2 93/384
+set b2 "93"
+expect 2 B green "1"
+
+> Two hours on time are 480 stamps: 551 bits in all. In full they are 30,720.
+quote N = 480  # 2 hours at 15 s
+quote about 96% of all time stamps can be compressed to a single bit
+math 480 * 64 = 30,720
+math 64 + 9 + 478 = 551
+fill b1 0
+fill b2 0
+set b1 ""
+set b2 ""
+set ht "bits for 480 stamps"
+then fill b2 551/30720
+set b2 "551"
+then fill b1 1
+then set b1 "30,720"
+then set o "Gorilla paper: 96% of all stamps take one bit"

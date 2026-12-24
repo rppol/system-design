@@ -1,0 +1,112 @@
+# Money per type: why read four columns that nobody asked for?
+writer database-09
+page database/analytical_databases_and_olap/analytical_databases_and_olap.md
+stage 36 37 10
+example 0 1 2 3 4 20 30 50 10 four sales with six columns in this example, nothing read at the start
+h0 text 5,3.1 "id"
+h1 text 10.4,3.1 "day"
+h2 text 15.8,3.1 "user"
+h3 text 21.2,3.1 "type"
+h4 text 26.6,3.1 "amount"
+h5 text 32,3.1 "page"
+F0 cells 18.5,5.5 grey "_" side=336 tall=25
+F1 cells 18.5,8.3 grey "_" side=336 tall=25
+F2 cells 18.5,11.1 grey "_" side=336 tall=25
+F3 cells 18.5,13.9 grey "_" side=336 tall=25
+G0 cells 5,9.7 grey hidden "_" side=51 tall=110
+G1 cells 10.4,9.7 grey hidden "_" side=51 tall=110
+G2 cells 15.8,9.7 grey hidden "_" side=51 tall=110
+G3 cells 21.2,9.7 grey hidden "_" side=51 tall=110
+G4 cells 26.6,9.7 grey hidden "_" side=51 tall=110
+G5 cells 32,9.7 grey hidden "_" side=51 tall=110
+R0 cells 18.5,5.5 blue "1 Mon ann buy 20 /tea" side=50 tall=19
+R1 cells 18.5,8.3 blue "2 Mon ben buy 30 /jam" side=50 tall=19
+R2 cells 18.5,11.1 blue "3 Tue cat gift 50 /tea" side=50 tall=19
+R3 cells 18.5,13.9 blue "4 Tue dan gift 10 /oat" side=50 tall=19
+C0 cells 5,9.7 blue hidden "1|2|3|4" side=43 tall=20
+C1 cells 10.4,9.7 blue hidden "Mon|Mon|Tue|Tue" side=43 tall=20
+C2 cells 15.8,9.7 blue hidden "ann|ben|cat|dan" side=43 tall=20
+C3 cells 21.2,9.7 blue hidden "buy|buy|gift|gift" side=43 tall=20
+C4 cells 26.6,9.7 blue hidden "20|30|50|10" side=43 tall=20
+C5 cells 32,9.7 blue hidden "/tea|/jam|/tea|/oat" side=43 tall=20
+dt text 18.5,1.2 "on disk: each row in one piece"
+M cells 18.5,23.1 grey "_" side=336 tall=104
+m0 cells 18.5,19.9 grey hidden "1 Mon ann buy 20 /tea" side=50 tall=18
+m1 cells 18.5,22.1 grey hidden "2 Mon ben buy 30 /jam" side=50 tall=18
+m2 cells 18.5,24.3 grey hidden "3 Tue cat gift 50 /tea" side=50 tall=18
+m3 cells 18.5,26.5 grey hidden "4 Tue dan gift 10 /oat" side=50 tall=18
+paint m0[3..4] gold
+paint m1[3..4] gold
+paint m2[3..4] gold
+paint m3[3..4] gold
+c3 cells 21.2,23.2 gold hidden "buy|buy|gift|gift" side=50 tall=18
+c4 cells 26.6,23.2 gold hidden "20|30|50|10" side=50 tall=18
+mt text 18.5,29.4 "read into memory"
+B1 bar 17,32 0 orange w=130 "by row" "0 of 24 cells"
+B2 bar 17,34.4 0 green w=130 "by column" "0 of 24 cells"
+s text 18.5,36.6 "gold: what the query needs"
+
+> A sales table: 4 rows, 6 columns. How much money came in for each type?
+quote Query: SELECT event_type, sum(amount) FROM t GROUP BY event_type
+math 4 * 6 = 24
+expect 24 R0+R1+R2+R3 blue
+
+> A row store keeps each row in one piece. To get two values it reads all six.
+quote every byte read
+show m0 from R0
+then fill B1 6/24
+set B1 "6 of 24 cells"
+expect 2 m0 gold
+
+> So it goes for each row. All 24 cells come into memory, and only 8 are used.
+quote every byte read
+math 4 * 2 = 8
+math 6 + 6 = 12
+math 12 + 6 = 18
+show m1 from R1
+then fill B1 12/24
+set B1 "12 of 24 cells"
+then show m2 from R2
+then fill B1 18/24
+set B1 "18 of 24 cells"
+then show m3 from R3
+then fill B1 24/24
+set B1 "24 of 24 cells"
+set s "gold: needed. The answer: buy 50, gift 60"
+math 20 + 30 = 50
+math 50 + 10 = 60
+expect 8 m0+m1+m2+m3 gold
+
+> Store the same table another way: the values of one column lie together.
+quote each column its own compressed stream
+hide m0+m1+m2+m3
+set s "gold: what the query needs"
+hide R0+R1+R2+R3+F0+F1+F2+F3
+set dt ""
+then show G0+G1+G2+G3+G4+G5
+show C0+C1+C2+C3+C4+C5
+set dt "on disk: the values of each column together"
+expect 24 C0+C1+C2+C3+C4+C5 blue
+
+> Now the query opens two columns, type and amount. The other four stay closed.
+quote a column store never opens the columns a query does not reference
+dim C0+C1+C2+C5
+then show c3 from C3
+then fill B2 4/24
+set B2 "4 of 24 cells"
+then show c4 from C4
+then fill B2 8/24
+set B2 "8 of 24 cells"
+set s "gold: needed. The same answer: buy 50, gift 60"
+expect 8 c3+c4 gold
+
+> A big table: 1 billion rows of 400 bytes, 12 columns. The query needs two.
+quote Table: 12 columns, 400 bytes/row, 1,000,000,000 rows
+quote Logical bytes of the 2 needed columns = (2 + 8) x 1e9   = 10 GB
+quote Bytes touched = 400 x 1e9                     = 400 GB
+set s "2 columns need 10 of the 400 bytes: 40 times less"
+math 2 + 8 = 10
+math 400 / 10 = 40
+set B1 "400 GB"
+fill B2 1/40
+set B2 "10 GB"

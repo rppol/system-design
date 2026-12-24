@@ -189,7 +189,7 @@ on-demand to provisioned at any time.
 | Conflict | Last writer wins per item by internal timestamp | Concurrent writes to the same item fail with `ReplicatedWriteConflictException` |
 | Strong read | Latest only if the item was last written in this Region | Always the latest version |
 | RPO | Replication delay, usually seconds | Zero |
-| Restrictions | None of note | No TTL, no LSIs, table must be empty when converted, cannot add or remove a single replica |
+| Restrictions | None of note | No transactions, no TTL, no LSIs, table must be empty when converted, cannot add or remove a single replica |
 
 Global Tables carry a 99.999% availability SLA against 99.99% for a single-Region table.
 
@@ -810,6 +810,8 @@ WCU "because a dashboard reads it". A bulk status update drives 3,000 index writ
 keep up. Fix: provision each GSI's write capacity at least equal to the table's write rate for
 the items it projects, or run the table on demand.
 
+<!-- clip slow-index-stops-the-table -->
+
 **Pitfall 3: "the filter makes it cheap".** A `Query` on `CUST#42` with
 `FilterExpression: status = "OPEN"` reads 1,000 items of 2 KB to return 5. That is two 1 MB
 pages and about 250 eventually consistent read units for 10 KB of results. Fix: a sparse GSI
@@ -919,7 +921,7 @@ MREC replicates asynchronously, typically within a second, and resolves concurre
 **Q: What does multi-Region strong consistency buy, and what does it cost?**
 **Short:** MRSC gives RPO zero and current strong reads in every Region, at the price of cross-Region latency on writes and exactly three Regions.
 
-An MRSC write is replicated synchronously to at least one other Region before it succeeds, so a Region failure loses no acknowledged data and a strongly consistent read anywhere returns the latest version. It must span exactly three Regions, as three replicas or two replicas plus a DynamoDB-managed witness that serves no reads or writes. It is created from an empty table, cannot gain or lose a single replica, and does not support TTL or LSIs. Write and strong-read latency include a cross-Region round trip that depends on the Region trio, so measure it before committing.
+An MRSC write is replicated synchronously to at least one other Region before it succeeds, so a Region failure loses no acknowledged data and a strongly consistent read anywhere returns the latest version. It must span exactly three Regions, as three replicas or two replicas plus a DynamoDB-managed witness that serves no reads or writes. It is created from an empty table, cannot gain or lose a single replica, and does not support transactions, TTL or LSIs. Write and strong-read latency include a cross-Region round trip that depends on the Region trio, so measure it before committing.
 
 **Q: How is DynamoDB different from the Dynamo paper?**
 **Short:** Dynamo used a hash ring, sloppy quorums and vector clocks, while DynamoDB uses leader-based Multi-Paxos replication groups per partition with no client-side conflict resolution.
@@ -1017,7 +1019,7 @@ AWS's summary attributes the event to a race condition in DynamoDB's DNS automat
 
 **Situation.** A marketplace stores orders in one provisioned table, `orders`, at 6,000 WCU and
 9,000 RCU with autoscaling. Items average 0.8 KB. GSI1 (`GSI1PK = SELLER#id`, `GSI1SK =
-date#order`) serves the seller order inbox, provisioned at 1,500 WCU. Normal peak: 2,400 order
+date#order`) serves the seller order inbox, provisioned at 3,000 WCU. Normal peak: 2,400 order
 writes/s across 40,000 sellers. (Illustrative figures.)
 
 **Incident.** A flash sale by one seller sends 2,800 orders/s for 20 minutes. Symptoms: order
@@ -1030,8 +1032,8 @@ error rate reaches 31%. The table was at 47% of its provisioned WCU.
    against a 1,000 write units/s partition ceiling.
 2. Base-table writes throttle because GSI1 cannot absorb them; the table's own partitions are
    not hot.
-3. GSI1 was also under-provisioned: 1,500 WCU for a table writing 2,400 projected items/s at
-   normal peak.
+3. GSI1 also had too little room: 3,000 WCU cover the normal peak of 2,400 projected items/s, but
+   not a sale on top of it.
 
 The original write path:
 
@@ -1103,12 +1105,12 @@ the idempotency token on the checkout path only.
 |---|---|---|
 | Peak writes on the hottest GSI1 key | 2,800/s on one key | 350/s per shard, 8 shards |
 | Headroom to the 1,000 WCU partition ceiling | Negative | 65% |
-| GSI1 provisioned WCU | 1,500 | 6,000 (autoscaling, matches table) |
+| GSI1 provisioned WCU | 3,000 | 6,000 (autoscaling, matches table) |
 | Seller inbox read | 1 `Query` | 8 parallel `Query` for large sellers, 1 for others |
 | Inbox p99 for large sellers | 18 ms | 31 ms |
-| GSI1 provisioned WCU cost per month | $711.75 | $2,847.00 |
+| GSI1 provisioned WCU cost per month | $1,423.50 | $2,847.00 |
 
-The extra $2,135.25 a month for GSI1 capacity was the price of not throttling checkout; the
+The extra $1,423.50 a month for GSI1 capacity was the price of not throttling checkout; the
 sharding was free except for the fan-out read on the few sellers flagged as large.
 
 **What the team changed in its process.** The access-pattern sheet gained a column "peak writes

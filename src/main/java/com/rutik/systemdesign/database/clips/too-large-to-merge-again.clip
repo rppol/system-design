@@ -1,0 +1,141 @@
+# Elasticsearch: why does a deleted document stay on disk after a force merge?
+writer database-08
+page database/elasticsearch_internals/elasticsearch_internals.md
+stage 3.6 4.7 76
+example 2 4 8 one square is 2 GB in this drawing
+example 21 15 19 22 52 54 84 squares and sizes of the large segment in this drawing
+FA cells 1.2,1.4 grey "_" side=70 tall=36 below "segment"
+FB cells 2.2,1.4 grey "_" side=70 tall=36 below "segment"
+FC cells 1.7,2.7 grey hidden "_" side=70 tall=36 below "new segment"
+a1 cells 1.04,1.4 blue "_" side=24 tall=22
+a2 cells 1.36,1.4 blue "_" side=24 tall=22
+b1 cells 2.04,1.4 blue "_" side=24 tall=22
+b2 cells 2.36,1.4 blue "_" side=24 tall=22
+G gear 3.62,3.02 green h=30 "merge"
+A app-window 3.5,0.9 blue h=26 beside "app"
+x1 value 3.05,0.9 red hidden "delete"
+x2 value 3.05,0.9 red hidden "delete"
+lt text 0.62,0.72 left hidden "one segment, 42 GB"
+L cells 1.72,1.5 blue hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=26 tall=24
+W cells 1.72,3 blue hidden "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _" side=24 tall=24 below "again one segment, 30 GB"
+nt text 3.62,2.4 hidden "new, small"
+n1 cells 3.36,1.75 blue hidden "_" side=22 tall=20
+n2 cells 3.62,1.75 blue hidden "_" side=22 tall=20
+n3 cells 3.88,1.75 blue hidden "_" side=22 tall=20
+n4 cells 3.36,2.05 blue hidden "_" side=22 tall=20
+n5 cells 3.62,2.05 blue hidden "_" side=22 tall=20
+n6 cells 3.88,2.05 blue hidden "_" side=22 tall=20
+D bar 1.92,3.95 blue w=130 8/84 "" "8 GB"
+dt text 0.62,3.95 left "disk"
+r1 text 0.62,4.3 left ""
+r2 text 0.62,4.6 left ""
+r3 text 0.62,4.9 left "a square: 2 GB of documents, red: deleted"
+
+> An index is a set of files, the segments. A delete only marks a document in one.
+quote It clears one bit in the segment's `.liv` bitset
+then show x1
+then move x1 1.36,0.96
+then hide x1
+paint a2[0] red
+then show x2
+then move x2 2.36,0.96
+then hide x2
+paint b2[0] red
+expect 2 a2+b2 red
+
+> A merge copies the live ones to a new segment. Then the old two go: disk freed.
+quote continuously picks groups of similarly sized segments and rewrites them into one
+show FC
+then send G FC
+fill D 12/84
+set D "12 GB"
+then move a1 1.54,2.7
+move b1 1.86,2.7
+then hide FA+FB+a2+b2
+fill D 4/84
+set D "4 GB"
+then set r1 "small segments: a merge of 4 GB frees 4 GB"
+math 8 - 4 = 4
+math 8 + 4 = 12
+expect 2 a1+b1 blue
+
+> A force merge puts the whole shard into one segment, here 42 GB.
+quote On a 42 GB shard that is a 42 GB segment
+math 21 * 2 = 42
+hide FC+a1+b1
+then show L from FC
+show lt
+fill D 42/84
+set D "42 GB"
+expect 21 L blue
+
+> Updates go on. Each writes a new copy and marks the old one in the big file.
+quote An **update** is `delete + index`.
+math 5 * 2 = 10
+math 42 + 10 = 52
+example 44 46 48 50 GB on disk after each update
+show nt
+then show n1 from A
+paint L[3] red
+fill D 44/84
+set D "44 GB"
+then show n2 from A
+paint L[9] red
+fill D 46/84
+set D "46 GB"
+then show n3 from A
+paint L[12] red
+fill D 48/84
+set D "48 GB"
+then show n4 from A
+paint L[18] red
+fill D 50/84
+set D "50 GB"
+then show n5 from A
+paint L[5] red
+fill D 52/84
+set D "52 GB"
+expect 5 L red
+
+> The merge looks: far above 5 GB, and 5 of all 26 squares are dead: 19%. Skipped.
+quote more than 20% of the whole shard, are deleted
+math 21 + 5 = 26
+math 5 / 26 = 0.19
+then send L G "19%" red
+then paint G red
+name G "skips it"
+expect 5 L red
+
+> One more: 6 of 27 are 22%, over the limit of 20%. Now the merge may take it.
+quote normal merges skip it until more than 20% of its documents
+math 6 / 27 = 0.22
+math 42 + 12 = 54
+paint G green
+name G "merge"
+then show n6 from A
+paint L[15] red
+fill D 54/84
+set D "54 GB"
+then send L G "22%" green
+then paint G gold
+name G "takes it"
+expect 6 L red
+
+> It copies all 30 GB of live data in one go. For a while both files need disk.
+quote this one merge reads and writes all of its live data, about 30 GB, to free the rest
+math 21 - 6 = 15
+math 15 * 2 = 30
+math 54 + 30 = 84
+math 84 - 42 = 42
+math 6 * 2 = 12
+then show W from L
+fill D 84/84
+set D "84 GB"
+then
+then hide L+lt
+fill D 42/84
+set D "42 GB"
+then paint G green
+name G "merge"
+set r2 "one large: a merge of 30 GB frees 12 GB"
+expect 15 W blue

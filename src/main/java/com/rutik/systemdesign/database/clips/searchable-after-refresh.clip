@@ -1,0 +1,89 @@
+# Elasticsearch said OK. Why does the search not find the new document?
+writer database-08
+page database/search_engines/search_engines.md
+stage 3.6 4.4 80
+example 0 1 the results of the search in this drawing
+W app-window 1.15,0.92 blue h=30 "writer"
+Q app-window 2.86,0.92 blue h=30 "search"
+M1 cells 1.98,2.1 grey "_" side=92 tall=46 below "buffer in memory"
+M2 cells 3.32,2.1 grey "_" side=138 tall=46
+D1 cells 1.15,3.16 grey "_" side=92 tall=46 below "log on disk"
+D2 cells 3.32,3.16 grey "_" side=138 tall=46
+t2 text 4,2.5 right "segments"
+u2 text 4,2.67 right "in memory"
+t4 text 4,3.56 right "segments on disk"
+k text 0.6,4 left "time to the refresh"
+T bar 2.7,4 blue w=100 0 "" "0 of 1 s"
+r1 text 0.6,4.33 left ""
+r2 text 0.6,4.62 left "orange: not found yet, green: can be found, purple: log"
+d cells 1.6,1.36 orange hidden "doc" side=38 tall=24
+l cells 1.15,1.42 purple hidden "doc" side=38 tall=24
+e cells 1.15,3.16 orange hidden "doc" side=38 tall=24
+q1 value 2.86,1.4 blue hidden "doc?"
+q2 value 2.86,1.4 blue hidden "doc?"
+q3 value 2.86,1.4 blue hidden "doc?"
+
+> A new document goes into a buffer in memory, and into a log on the disk.
+quote the translog is fsynced per request by default
+then show d
+show l
+then move d 1.98,2.1
+move l 1.15,3.16
+then send D1 W "OK" green
+expect 1 d orange
+expect 1 l purple
+
+> A search comes at once. It looks only in the segments, so it finds nothing.
+quote hadn't been refreshed into a searchable segment yet
+then show q1
+then move q1 2.86,1.96
+then hide q1
+then send M2 Q "0 results" red
+expect 1 d orange
+
+> Once a second comes a refresh: the buffer is now a segment. Still in memory.
+quote Refresh (default every 1 second) makes new writes searchable by opening a segment that still sits in the page cache
+fill T 1
+set T "1 of 1 s"
+then move d 2.86,2.1
+then paint d[0] green
+expect 1 d green
+
+> The same search again: now it finds the document.
+quote After refresh, new documents are searchable.
+then show q2
+then move q2 2.86,1.6
+then hide q2
+then send M2 Q "1 result" green
+then set r1 "refresh: it can be found"
+expect 1 d green
+
+> The machine stops. All in memory is lost, the new segment too. The log stays.
+quote Refresh does NOT fsync to disk
+paint M1[0] red
+paint M2[0] red
+then hide d
+then set r1 ""
+expect 1 l purple
+
+> After the start, Elasticsearch reads the log and puts the document back.
+quote On crash recovery: Elasticsearch replays the translog to reconstruct any unflushed operations.
+paint M1[0] grey
+paint M2[0] grey
+fill T 0
+set T "0 of 1 s"
+then show e
+then move e 1.15,2.1
+then move e 1.98,2.1
+then fill T 1
+set T "1 of 1 s"
+then move e 2.86,2.1
+then paint e[0] green
+expect 1 e green
+
+> Later a flush writes the segments to the disk. So the log can be emptied.
+quote Flush is a Lucene commit: it fsyncs the segments and trims the translog
+then move e 2.86,3.16
+then hide l
+then set r1 "log: safe at once. refresh: can be found, up to 1 s later"
+expect 1 e green

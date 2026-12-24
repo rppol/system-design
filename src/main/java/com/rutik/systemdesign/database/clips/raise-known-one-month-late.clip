@@ -1,0 +1,133 @@
+# A raise is known one month late. What was the right pay in February?
+writer database-10
+page database/temporal_and_bitemporal_data/temporal_and_bitemporal_data.md
+stage 36 33 10
+h1 text 22.4,1.4 "when it was true"
+c1 text 14.4,4 "to Feb 14"
+c2 text 22.4,4 "Feb 15-28"
+c3 text 30.4,4 "March on"
+h2 text 1,4 left "known on"
+r1 text 1,7.2 left "Jan 1"
+r2 text 1,10.2 left "Feb 25"
+r3 text 1,13.2 left "Mar 15"
+r4 text 1,16.2 left "today"
+G cells 22.4,11.7 grey "_ _ _|_ _ _|_ _ _|_ _ _" side=76 tall=26
+N dot 8.4,7.2 purple ""
+l0 cells 23,20.4 blue hidden "6,000" side=76 tall=26
+L envelope 3.4,20.4 blue hidden h=26 beside ""
+tl text 5.6,20.4 left ""
+l1 cells 23,20.4 orange hidden "6,500" side=76 tall=26
+l2 cells 23,20.4 orange hidden "6,500" side=76 tall=26
+P user 3,24.4 grey h=24 beside ""
+t1 text 5.2,24.4 left "Feb 25, as known on Feb 25:"
+t2 text 5.2,27.8 left "Feb 25, as known today:"
+b1 cells 30.4,24.4 grey "?" side=76 tall=24
+b2 cells 30.4,27.8 grey "?" side=76 tall=24
+q1 cells b1[0] gold hidden "?" side=40 tall=22
+q2 cells b2[0] gold hidden "?" side=40 tall=22
+a1 cells G[1,1] blue hidden "6,000" side=76 tall=26
+a2 cells G[3,1] orange hidden "6,500" side=76 tall=26
+lg text 18,31.4 "blue: 6,000 a month, orange: 6,500, dot: the day now"
+
+> Sally gets 6,000 a month from January 1 on. The table knows it from that day.
+quote Feb 14    Feb 28
+quote pays Sally her monthly salary of $6,000
+quote 2026-01-01: Sally hired at 6,000.00 a month
+show L
+set tl "contract, from Jan 1:"
+show l0
+then move l0 G[0,0]
+then hide l0
+set G[0,0] "6,000"
+paint G[0,0] blue
+then set G[0,1] "6,000"
+paint G[0,1] blue
+then set G[0,2] "6,000"
+paint G[0,2] blue
+then hide L
+set tl ""
+expect 3 G blue "6,000"
+
+> On February 25 nothing has changed. The table still says 6,000 for all months.
+quote Payroll runs on 25 February
+move N 8.4,10.2
+then set G[1,0] "6,000"
+paint G[1,0] blue
+then set G[1,1] "6,000"
+paint G[1,1] blue
+then set G[1,2] "6,000"
+paint G[1,2] blue
+
+> Payroll asks the table for the pay on February 25. It gets 6,000 and pays it.
+quote That is what payroll used, what the cheque said
+paint P gold
+then show q1
+then move q1 G[1,1]
+then hide q1
+then show a1
+then move a1 b1[0]
+then hide a1
+set b1[0] "6,000"
+paint b1[0] blue
+paint P grey
+
+> On March 15 a letter comes: her pay is 6,500, and that since February 15.
+quote On 15 March, HR sends a letter: Sally got a raise to $6,500 effective 15 February
+move N 8.4,13.2
+move q1 b1[0]
+move a1 G[1,1]
+paint L orange
+then show L
+set tl "letter, from Feb 15:"
+then show l1
+
+> The new pay goes into new boxes. The old answers stay as they were.
+quote A correction never erases a rectangle.
+set G[2,0] "6,000"
+paint G[2,0] blue
+then move l1 G[2,1]
+then hide l1
+set G[2,1] "6,500"
+paint G[2,1] orange
+show l2
+then move l2 G[2,2]
+then hide l2
+set G[2,2] "6,500"
+paint G[2,2] orange
+set tl "letter: 6,500 from Feb 15"
+expect 7 G blue "6,000"
+expect 2 G orange "6,500"
+
+> Today we ask again for February 25. As known today, the right pay was 6,500.
+quote what was owed
+move N 8.4,16.2
+then set G[3,0] "6,000"
+paint G[3,0] blue
+set G[3,1] "6,500"
+paint G[3,1] orange
+set G[3,2] "6,500"
+paint G[3,2] orange
+paint P gold
+then show q2
+then move q2 G[3,1]
+then hide q2
+then show a2
+then move a2 b2[0]
+then hide a2
+set b2[0] "6,500"
+paint b2[0] orange
+
+> As known on February 25 it is still 6,000. So she is owed the difference.
+quote Every cell is answerable and none is ever overwritten
+quote Back pay = difference
+set b1[0] "?"
+paint b1[0] grey
+then show q1
+then move q1 G[1,1]
+then hide q1
+then show a1
+then move a1 b1[0]
+then hide a1
+set b1[0] "6,000"
+paint b1[0] blue
+paint P grey

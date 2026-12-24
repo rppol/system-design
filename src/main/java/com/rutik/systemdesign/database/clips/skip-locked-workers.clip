@@ -1,0 +1,145 @@
+# Workers on a job table: why do two words make it 12 times faster?
+writer database-06
+page database/case_studies/design_job_queue_on_postgres/design_job_queue_on_postgres.md
+stage 3.6 3 100
+example 12 the 12.8 of the page, rounded down
+example 0 5 10 the time bar in ms
+example 1 2 3 4 5 6 7 8 the jobs and the workers of this drawing, 4 workers for the 10 of the page
+J cells 2.3,1 grey "1 2 3 4 5 6 7 8" side=36 tall=30 "table: jobs that wait, the oldest is first"
+H cells 2.3,2.5 grey "_ _ _ _" side=76 tall=30
+ht text 2.3,2.77 "blue: works, orange: waits for the lock, green: done"
+tt text 0.62,2.98 left "time"
+T bar 2,2.98 grey w=200 0 "" "0 ms"
+b1 text 0.62,2.98 left ""
+b2 text 0.62,3.16 left ""
+B1 bar 2.5,2.98 orange hidden w=130 0 "" ""
+B2 bar 2.5,3.16 green hidden w=130 0 "" ""
+o1 text 0.62,3.18 left ""
+o2 text 0.62,3.34 left ""
+w1 cells 1.1,2.5 grey "W1" side=34 tall=20
+w2 cells 1.9,2.5 grey "W2" side=34 tall=20
+w3 cells 2.7,2.5 grey "W3" side=34 tall=20
+w4 cells 3.5,2.5 grey "W4" side=34 tall=20
+
+> Four workers take jobs from a table. All of them ask for the oldest job: job 1.
+quote targets the same lowest-id pending row first
+move w1 0.9,1.4
+then move w2 0.9,1.64
+then move w3 0.9,1.88
+then move w4 0.9,2.12
+
+> Worker 1 locks the row of job 1 and works for 5 ms. The others wait for it.
+quote every other worker blocks waiting for that exact row's lock
+quote each simulated job doing a 5ms unit of work
+paint J[0] blue
+paint w1[0] blue
+then paint w2[0] orange
+paint w3[0] orange
+paint w4[0] orange
+then fill T 5/10
+count T 0..5 "# ms"
+then paint J[0] green
+paint w1[0] grey
+expect 3 w2+w3+w4 orange
+
+> Job 1 is done. The line moves on to job 2: again one works and three wait.
+quote so on. Ten workers doing 5ms
+move w1 1.74,1.4
+then move w2 1.3,1.4
+move w3 1.3,1.64
+move w4 1.3,1.88
+then move w1 1.3,2.12
+paint w1[0] orange
+then paint J[1] blue
+paint w2[0] blue
+then fill T 10/10
+count T 5..10 "# ms"
+then paint J[1] green
+paint w2[0] grey
+then set o1 "in one line: 2 jobs done after 10 ms"
+expect 2 J green
+
+> Start again with SKIP LOCKED. Worker 2 meets the lock and takes the next job.
+quote are skipped. ... Skipping locked rows
+fill T 0
+set T "0 ms"
+paint J[0..1] grey
+paint w1[0] grey
+move w1 1.1,2.5
+paint w2[0] grey
+move w2 1.9,2.5
+paint w3[0] grey
+move w3 2.7,2.5
+paint w4[0] grey
+move w4 3.5,2.5
+then move w1 0.9,1.4
+then paint J[0] blue
+paint w1[0] blue
+then move w2 0.9,1.64
+then move w2 1.3,1.64
+then move w2 1.3,1.4
+then paint J[1] blue
+paint w2[0] blue
+expect 2 J blue
+
+> Worker 3 steps over 2 locked rows, and worker 4 over 3. All four work at once.
+quote rather than each finding a different row
+move w3 0.9,1.64
+then move w3 1.7,1.64
+then move w3 1.7,1.4
+then paint J[2] blue
+paint w3[0] blue
+then move w4 0.9,1.64
+then move w4 2.1,1.64
+then move w4 2.1,1.4
+then paint J[3] blue
+paint w4[0] blue
+expect 4 J blue
+
+> After 5 ms, 4 jobs are done, and nobody waited. The next 4 start right away.
+quote almost no time was spent waiting on a lock at all
+fill T 5/10
+count T 0..5 "# ms"
+then paint J[0..3] green
+paint w1[0] grey
+paint w2[0] grey
+paint w3[0] grey
+paint w4[0] grey
+then move w4 3.7,1.4
+move w3 3.3,1.4
+move w2 2.9,1.4
+move w1 2.5,1.4
+then paint J[4..7] blue
+paint w1[0] blue
+paint w2[0] blue
+paint w3[0] blue
+paint w4[0] blue
+then fill T 10/10
+count T 5..10 "# ms"
+then paint J[4..7] green
+paint w1[0] grey
+paint w2[0] grey
+paint w3[0] grey
+paint w4[0] grey
+then set o2 "SKIP LOCKED: 8 jobs done after 10 ms"
+expect 8 J green
+
+> Measured with 10 workers: 112.7 jobs a second in one line, 1,448.4 side by side.
+quote FOR UPDATE (no SKIP LOCKED) : 112.7  claims/sec
+quote FOR UPDATE SKIP LOCKED      : 1,448.4 claims/sec
+hide T+tt
+move w1 1.1,2.5
+move w2 1.9,2.5
+move w3 2.7,2.5
+move w4 3.5,2.5
+set o1 ""
+set o2 ""
+then set b1 "in one line"
+show B1
+then fill B1 112.7/1448.4
+set B1 "112.7"
+then set b2 "SKIP LOCKED"
+show B2
+then fill B2 1
+set B2 "1,448.4"
+then set o2 "jobs a second with 10 workers and 5 ms for each job"

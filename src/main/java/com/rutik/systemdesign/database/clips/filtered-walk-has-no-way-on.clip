@@ -1,0 +1,132 @@
+# A filter on a vector graph: why does the search stop at once?
+writer database-11
+page database/vector_databases/disk_ann_and_filtered_search.md
+stage 3.6 2.9 100
+example 5 18 3 the points and the steps of this small graph
+G plot 2.3,2 hidden w=360 h=300 x=0..360 y=0..300 "" ""
+h0 curve G grey "32.0,272.0 86.0,280.0 152.0,273.0 205.0,279.0 269.0,272.0 321.0,278.0"
+h1 curve G grey "26.0,220.0 93.0,217.0 145.0,223.0 210.0,216.0 263.0,224.0 325.0,218.0"
+h2 curve G grey "33.0,167.0 87.0,161.0 150.0,166.0 203.0,161.0 269.0,164.0 323.0,160.0"
+v0 curve G grey "32.0,272.0 26.0,220.0 33.0,167.0"
+v1 curve G grey "86.0,280.0 93.0,217.0 87.0,161.0"
+v2 curve G grey "152.0,273.0 145.0,223.0 150.0,166.0"
+v3 curve G grey "205.0,279.0 210.0,216.0 203.0,161.0"
+v4 curve G grey "269.0,272.0 263.0,224.0 269.0,164.0"
+v5 curve G grey "321.0,278.0 325.0,218.0 323.0,160.0"
+x0 curve G red hidden "26.0,220.0 32.0,272.0"
+x1 curve G red hidden "26.0,220.0 93.0,217.0"
+x2 curve G red hidden "26.0,220.0 33.0,167.0"
+e0 curve G green hidden "26.0,220.0 37.9,228.2 49.8,234.7 61.7,239.4 73.6,242.3 85.5,243.5 97.4,242.9 109.3,240.6 121.2,236.5 133.1,230.6 145.0,223.0"
+e1 curve G green hidden "145.0,223.0 156.8,231.0 168.6,237.3 180.4,241.8 192.2,244.5 204.0,245.5 215.8,244.7 227.6,242.2 239.4,237.9 251.2,231.8 263.0,224.0"
+e9 curve G green hidden "145.0,223.0 151.0,225.0 157.0,227.8 163.0,231.4 169.0,235.8 175.0,241.0 181.0,247.0 187.0,253.8 193.0,261.4 199.0,269.8 205.0,279.0"
+z0 curve G purple hidden "26.0,220.0 93.0,217.0 145.0,223.0"
+z1 curve G purple hidden "145.0,223.0 210.0,216.0 263.0,224.0"
+y0 curve G purple hidden "26.0,220.0 32.0,272.0 86.0,280.0"
+y1 curve G purple hidden "26.0,220.0 33.0,167.0 87.0,161.0"
+y2 curve G purple hidden "145.0,223.0 152.0,273.0 205.0,279.0"
+p00 dot 0.820,0.780 blue
+p10 dot 1.360,0.700 blue
+p20 dot 2.020,0.770 blue
+p30 dot 2.550,0.710 blue
+p40 dot 3.190,0.780 blue
+p50 dot 3.710,0.720 blue
+p01 dot 0.760,1.300 blue
+p11 dot 1.430,1.330 blue
+p21 dot 1.950,1.270 blue
+p31 dot 2.600,1.340 blue
+p41 dot 3.130,1.260 blue
+p51 dot 3.750,1.320 blue
+p02 dot 0.830,1.830 blue
+p12 dot 1.370,1.890 blue
+p22 dot 2.000,1.840 blue
+p32 dot 2.530,1.890 blue
+p42 dot 3.190,1.860 blue
+p52 dot 3.730,1.900 blue
+Q cells 3.530,1.560 purple "Q" side=17 tall=17
+W dot 0.760,1.300 gold hidden
+c text 0.58,2.3 left ""
+a1 text 0.58,2.5 left ""
+a2 text 0.58,2.68 left ""
+a3 text 0.58,2.86 left ""
+b1 bar 2.2,2.5 red hidden w=120 0 "" ""
+b2 bar 2.2,2.68 green hidden w=120 0 "" ""
+b3 bar 2.2,2.86 purple hidden w=120 0 "" ""
+lg text 0.58,3.1 left "gold: the search. blue: may be a result. grey: filtered out"
+
+> Each point is linked to near points. The search walks along links toward Q.
+quote HNSW's recall guarantee assumes the search can walk to any node from any entry point
+show W
+then move W 1.430,1.330
+then move W 1.950,1.270
+then move W 2.600,1.340
+then move W 3.130,1.260
+then move W 3.750,1.320
+then set c "no filter: the nearest point is found in 5 steps"
+example 5 the steps of the walk with no filter
+
+> Now a filter leaves 5 of 18 points. The links stay as they were made for all.
+quote A metadata filter removes nodes from *eligibility* without removing their *edges*
+hide W
+paint p00+p10+p20+p40+p50+p11+p31+p51+p02+p22+p32+p42+p52 grey
+set c ""
+then move W 0.760,1.300
+then show W
+expect 13 p00+p10+p20+p40+p50+p11+p31+p51+p02+p22+p32+p42+p52 grey
+expect 5 p01+p21+p30+p41+p12 blue
+math 18 - 5 = 13
+
+> It may only enter blue points, but each link from here ends at a grey one.
+quote When the filter runs *during* the walk and only matching nodes may be entered, the
+quote walk can run out of links
+trace x0
+then trace x1
+then trace x2
+then set c "the search stops here, with no error"
+
+> One fix, when the index is built: extra links between points of the same kind.
+quote Qdrant's filterable HNSW (extra edges at INDEX time)
+hide x0+x1+x2
+set c ""
+then trace e0+e1+e9
+
+> Now the walk has a way on, and it finds the blue point that is nearest to Q.
+quote filter keeps 1% of the corpus  ->  99.8% recall
+follow W e0
+then follow W e1
+then set c "found the nearest blue point"
+
+> Another fix, in the query: look past a grey neighbour, at its own neighbours.
+quote it looks at that neighbor's neighbors
+quote ACORN-style second-hop expansion (extra hops at QUERY time, no index change)
+hide e0+e1+e9+W
+set c ""
+then move W 0.760,1.300
+then show W
+then trace z0+y0+y1
+then
+then hide y0+y1
+move W 1.950,1.270
+then trace z1+y2
+then
+then hide y2
+move W 3.130,1.260
+then set c "found too, with more points looked at"
+
+> Qdrant's test: 1% of a million points pass. How many true results come back?
+quote Qdrant measured the second case on one million vectors.
+quote plain graph, no repair  ->   0.1% recall  @ 1.6 ms
+quote filter keeps 1% of the corpus  ->  99.8% recall  @ 1.0 ms
+quote filter keeps 1% of the corpus  ->  67.7% recall  @ 4.7 ms
+set c "found: share of the true results, and the time"
+then set a1 "plain graph"
+show b1
+then fill b1 0.1/100
+then set b1 "0.1%, 1.6 ms"
+then set a2 "extra links"
+show b2
+then fill b2 99.8/100
+then set b2 "99.8%, 1.0 ms"
+then set a3 "look past grey"
+show b3
+then fill b3 67.7/100
+then set b3 "67.7%, 4.7 ms"

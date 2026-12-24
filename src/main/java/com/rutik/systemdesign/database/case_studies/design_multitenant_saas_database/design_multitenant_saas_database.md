@@ -467,6 +467,8 @@ ALTER TABLE tenant_abc123.contacts
 -- track search_path per client. Otherwise run SET LOCAL search_path in each transaction.
 ```
 
+<!-- clip setting-stays-on-the-connection -->
+
 ### 4.7 Database-per-Tenant (Enterprise Tier)
 
 ```sql

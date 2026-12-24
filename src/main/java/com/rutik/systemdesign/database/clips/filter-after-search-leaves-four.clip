@@ -1,0 +1,130 @@
+# Vector search for one customer: 10 rows asked for, why do only 4 come back?
+writer database-11
+page database/vector_databases/vector_databases.md
+stage 3.6 2.98 100
+example 0 1 8 100 20 the rows of this drawing: 100 rows in the list, 10 of them of tenant 1, and 20 in an index of its own
+G plot 2.3,2 hidden w=360 h=300 x=0..360 y=0..300 "" ""
+gt text 0.58,0.66 left "all rows, the nearest to the query first"
+R0 cells 2.3,0.88 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=13 tall=13
+R1 cells 2.3,1.07 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=13 tall=13
+R2 cells 2.3,1.26 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=13 tall=13
+R3 cells 2.3,1.45 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=13 tall=13
+R4 cells 2.3,1.64 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=13 tall=13
+g0 curve G gold hidden "4,271.5 356,271.5 356,233.5 4,233.5 4,271.5"
+g1 curve G gold hidden "4,271.5 356,271.5 356,195.5 4,195.5 4,271.5"
+g2 curve G gold hidden "4,271.5 356,271.5 356,176.5 4,176.5 4,271.5"
+U cells 2.3,1.07 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=13 tall=13 "an index with the rows of tenant 1 only"
+g3 curve G gold hidden "9.5,252.5 180.5,252.5 180.5,233.5 9.5,233.5 9.5,252.5"
+F gate 2.3,2.08 grey h=24
+ft text 2.5,1.96 left "filter: tenant 1"
+T cells 2.3,2.4 grey "_ _ _ _ _ _ _ _ _ _" side=22 tall=22
+tt text 0.98,2.2 left "result: 0 of 10 rows"
+n0 cells 1.705,0.88 blue "_" side=13 tall=13
+n1 cells 3.065,0.88 blue "_" side=13 tall=13
+n2 cells 1.195,1.07 blue "_" side=13 tall=13
+n3 cells 3.745,1.07 blue "_" side=13 tall=13
+n4 cells 0.855,1.26 blue "_" side=13 tall=13
+n5 cells 3.575,1.26 blue "_" side=13 tall=13
+n6 cells 1.705,1.45 blue "_" side=13 tall=13
+n7 cells 2.725,1.45 blue "_" side=13 tall=13
+n8 cells 1.535,1.64 blue "_" side=13 tall=13
+n9 cells 3.575,1.64 blue "_" side=13 tall=13
+a1 text 0.58,2.72 left ""
+a2 text 0.58,2.9 left ""
+a3 text 0.58,3.08 left ""
+lg text 0.58,3.3 left "blue: tenant 1. grey: others. gold: taken by the index"
+
+> 1 row in 10 belongs to tenant 1. An index scan takes the 40 nearest rows first.
+quote so a tenant holding 10% of rows keeps ~4 of the 40
+trace g0
+expect 10 n0+n1+n2+n3+n4+n5+n6+n7+n8+n9 blue
+
+> The filter comes after that and drops the other tenants: 4 rows, and no error.
+quote scans off: HNSW before 1.0
+quote returns 4 rows
+quote the filter is applied AFTER the
+quote The index returns its candidates, THEN
+dim R0+R1
+move n0 2.3,1.92
+move n1 2.3,1.92
+move n2 2.3,1.92
+move n3 2.3,1.92
+then move n0 T[0]
+move n1 T[1]
+move n2 T[2]
+move n3 T[3]
+then set tt "result: 4 of 10 rows"
+set a1 "one scan (HNSW before pgvector 1.0): 4 of 10"
+expect 4 n0+n1+n2+n3 blue
+
+> With an iterative scan the index goes on: 40 more rows bring 4 more results.
+quote Iterative index scans: keep scanning until LIMIT is met.
+hide g0
+then trace g1
+then dim R2+R3
+then move n4 2.3,1.92
+move n5 2.3,1.92
+move n6 2.3,1.92
+move n7 2.3,1.92
+then move n4 T[4]
+move n5 T[5]
+move n6 T[6]
+move n7 T[7]
+then set tt "result: 8 of 10 rows"
+expect 8 n0+n1+n2+n3+n4+n5+n6+n7 blue
+
+> It stops at the tenth row. For that it had to look at 100 rows, not at 40.
+quote keep scanning until LIMIT is met
+hide g1
+then trace g2
+then dim R4
+then move n8 2.3,1.92
+move n9 2.3,1.92
+then move n8 T[8]
+move n9 T[9]
+then set tt "result: 10 of 10 rows"
+then set a2 "iterative scan (default since 1.0): 10 of 10"
+expect 10 n0+n1+n2+n3+n4+n5+n6+n7+n8+n9 blue
+
+> Another way: an index for tenant 1 alone. Each row in it passes the filter.
+quote Partial index per high-value tenant: the filter becomes free
+hide g2+R0+R1+R2+R3+R4+gt
+hide n0+n1+n2+n3+n4+n5+n6+n7+n8+n9
+set tt "result: 0 of 10 rows"
+then show U
+move n0 0.685,1.07
+move n1 0.855,1.07
+move n2 1.025,1.07
+move n3 1.195,1.07
+move n4 1.365,1.07
+move n5 1.535,1.07
+move n6 1.705,1.07
+move n7 1.875,1.07
+move n8 2.045,1.07
+move n9 2.215,1.07
+then show n0+n1+n2+n3+n4+n5+n6+n7+n8+n9
+then trace g3
+then move n0 2.3,1.92
+move n1 2.3,1.92
+move n2 2.3,1.92
+move n3 2.3,1.92
+move n4 2.3,1.92
+move n5 2.3,1.92
+move n6 2.3,1.92
+move n7 2.3,1.92
+move n8 2.3,1.92
+move n9 2.3,1.92
+then move n0 T[0]
+move n1 T[1]
+move n2 T[2]
+move n3 T[3]
+move n4 T[4]
+move n5 T[5]
+move n6 T[6]
+move n7 T[7]
+move n8 T[8]
+move n9 T[9]
+then set tt "result: 10 of 10 rows"
+then set a3 "own index: 10 of 10, no row of others is read"
+expect 20 U blue
+expect 10 n0+n1+n2+n3+n4+n5+n6+n7+n8+n9 blue

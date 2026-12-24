@@ -1,0 +1,184 @@
+# One user, three inserts. Why does the hourly table count three users?
+writer database-10
+page database/case_studies/design_realtime_analytics_platform/design_realtime_analytics_platform.md
+stage 36 34.4 10
+B0 cells 6.6,4.6 grey hidden "_" side=96 tall=26
+t0 text 6.6,2 ""
+P0 cells 6.6,12 grey "_|_" side=96 tall=22
+m0 cells 6.6,12 orange hidden "_|_" side=96 tall=22
+B1 cells 18,4.6 grey hidden "_" side=96 tall=26
+t1 text 18,2 ""
+P1 cells 18,12 grey "_|_" side=96 tall=22
+m1 cells 18,12 orange hidden "_|_" side=96 tall=22
+B2 cells 29.4,4.6 grey hidden "_" side=96 tall=26
+t2 text 29.4,2 ""
+P2 cells 29.4,12 grey "_|_" side=96 tall=22
+m2 cells 29.4,12 orange hidden "_|_" side=96 tall=22
+G gear 25.4,17.8 grey h=28 beside ""
+tg text 27.4,17.8 left "merge"
+R cells 18,23.4 grey "_|_" side=130 tall=22
+w1 text 18,28.2 ""
+w2 text 18,30.2 ""
+lg text 18,32.8 "orange: hourly row of one insert, red: wrong, green: right"
+example 1 2 3 the inserts and their counts in this drawing
+example 4 5 2 the new insert, with two events
+set m0[0,0] "1 user"
+set m0[1,0] "1 event"
+set m1[0,0] "1 user"
+set m1[1,0] "1 event"
+set m2[0,0] "1 user"
+set m2[1,0] "1 event"
+
+> User A is active three times in one hour. Each event comes in its own insert.
+quote one user seen in three
+show B0
+set t0 "insert 1"
+set B0[0] "user A"
+then show B1
+set t1 "insert 2"
+set B1[0] "user A"
+then show B2
+set t2 "insert 3"
+set B2[0] "user A"
+
+> The hourly table looks at each insert alone. So it writes 1 user three times.
+quote A materialized view runs on each insert block
+quote yields three partial rows of unique_users = 1
+show m0 from B0
+then hide m0
+set P0[0,0] "1 user"
+set P0[1,0] "1 event"
+paint P0[0..1] orange
+then show m1 from B1
+then hide m1
+set P1[0,0] "1 user"
+set P1[1,0] "1 event"
+paint P1[0..1] orange
+then show m2 from B2
+then hide m2
+set P2[0,0] "1 user"
+set P2[1,0] "1 event"
+paint P2[0..1] orange
+expect 3 P0+P1+P2 orange "1 user"
+
+> A merge adds the rows: 3 users. But all three were A. Only the events are right.
+quote SummingMergeTree adds numbers on merge
+quote merge sums them to 3
+paint G gold
+show m0 from P0
+set P0[0,0] ""
+set P0[1,0] ""
+paint P0[0..1] grey
+then move m0 18,17.8
+then hide m0
+set R[0,0] "1 user"
+set R[1,0] "1 event"
+paint R[0..1] blue
+then show m1 from P1
+set P1[0,0] ""
+set P1[1,0] ""
+paint P1[0..1] grey
+then move m1 18,17.8
+then hide m1
+set R[0,0] "2 users"
+set R[1,0] "2 events"
+then show m2 from P2
+set P2[0,0] ""
+set P2[1,0] ""
+paint P2[0..1] grey
+then move m2 18,17.8
+then hide m2
+set R[0,0] "3 users"
+set R[1,0] "3 events"
+paint G grey
+then paint R[0,0] red
+paint R[1,0] green
+set w1 "adding numbers: 3 users, wrong"
+
+> Start again. Now each row keeps the set of its users and not their number.
+quote AggregatingMergeTree stores the sketch itself
+set R[0,0] ""
+set R[1,0] ""
+paint R[0..1] grey
+move m0 6.6,12
+set m0[0,0] "set: A"
+move m1 18,12
+set m1[0,0] "set: A"
+move m2 29.4,12
+set m2[0,0] "set: A"
+then show m0 from B0
+then hide m0
+set P0[0,0] "set: A"
+set P0[1,0] "1 event"
+paint P0[0..1] orange
+then show m1 from B1
+then hide m1
+set P1[0,0] "set: A"
+set P1[1,0] "1 event"
+paint P1[0..1] orange
+then show m2 from B2
+then hide m2
+set P2[0,0] "set: A"
+set P2[1,0] "1 event"
+paint P2[0..1] orange
+expect 3 P0+P1+P2 orange "set: A"
+
+> This merge joins the sets. A and A is still A, so the set has one user.
+quote uniqCombinedMerge() unions the three partials back to the true 1
+paint G gold
+show m0 from P0
+set P0[0,0] ""
+set P0[1,0] ""
+paint P0[0..1] grey
+then move m0 18,17.8
+then hide m0
+set R[0,0] "set: A"
+set R[1,0] "1 event"
+paint R[0..1] blue
+then show m1 from P1
+set P1[0,0] ""
+set P1[1,0] ""
+paint P1[0..1] grey
+then move m1 18,17.8
+then hide m1
+set R[0,0] "set: A"
+set R[1,0] "2 events"
+then show m2 from P2
+set P2[0,0] ""
+set P2[1,0] ""
+paint P2[0..1] grey
+then move m2 18,17.8
+then hide m2
+set R[0,0] "set: A"
+set R[1,0] "3 events"
+paint G grey
+then set R[0,0] "set: A = 1 user"
+paint R[0..1] green
+
+> A new insert has A and B. The set has A already, so only B is new: 2 users.
+quote unions the three partials
+hide B0
+set t0 ""
+hide B2
+set t2 ""
+move m1 18,12
+set m1[0,0] "set: A, B"
+set m1[1,0] "2 events"
+set B1[0] "users A, B"
+set t1 "insert 4"
+then show m1 from B1
+then hide m1
+set P1[0,0] "set: A, B"
+set P1[1,0] "2 events"
+paint P1[0..1] orange
+then show m1 from P1
+set P1[0,0] ""
+set P1[1,0] ""
+paint P1[0..1] grey
+paint G gold
+then move m1 18,17.8
+then hide m1
+set R[0,0] "set: A, B = 2 users"
+set R[1,0] "5 events"
+paint G grey
+then set w2 "joining sets: 1 user, then 2, right"

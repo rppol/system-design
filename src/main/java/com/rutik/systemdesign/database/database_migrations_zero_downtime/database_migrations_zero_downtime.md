@@ -639,6 +639,8 @@ Renaming a table causes immediate breakage for any query using the old name. Zer
 
 Backfill in primary-key-ordered batches of roughly 1,000-10,000 rows, committing after each batch with a short sleep between them, never as one giant UPDATE. A single 500M-row UPDATE holds one enormous transaction: it blocks vacuum from cleaning dead tuples for its whole duration, produces a dead tuple for every row updated (potentially doubling table size through bloat), inflates the WAL, and can stall replicas. Batching by id range (`WHERE id BETWEEN cursor AND cursor + batch_size`) with a `pg_sleep(0.01)` throttle keeps each transaction short, lets autovacuum keep pace, and bounds replication lag. Monitor `pg_stat_user_tables.n_dead_tup` during the run, and size batches so each one completes in well under a second.
 
+<!-- clip one-big-update-or-small-batches -->
+
 **Q: Why does gh-ost use binlog streaming instead of triggers like pt-online-schema-change?**
 **Short:** gh-ost reads the binlog asynchronously and can pause under load, while pt-online-schema-change's synchronous triggers cannot be throttled.
 
@@ -653,6 +655,8 @@ A failed CREATE INDEX CONCURRENTLY leaves behind an INVALID index that queries n
 **Short:** lock_timeout stops a stuck ALTER TABLE from queuing behind a long transaction and blocking every other query on that table.
 
 Setting `lock_timeout` to a few seconds (commonly 5s) makes DDL give up quickly instead of queueing behind a long transaction while every other query queues behind the DDL. The failure mode without it: `ALTER TABLE` requests an AccessExclusiveLock and waits behind a long-running SELECT or an idle-in-transaction session — and PostgreSQL's lock queue means all new queries on that table, even plain reads, wait behind the waiting DDL, turning a "fast" migration into a full table outage. With `lock_timeout = '5s'` the ALTER aborts after 5 seconds and you retry in a loop with backoff until it wins a quiet moment. Pair it with `statement_timeout` as a backstop for runaway statements, but raise or disable that for `CREATE INDEX CONCURRENTLY`, which legitimately runs for hours. Bake both settings into your migration tool's session defaults so no author forgets them.
+
+<!-- clip waiting-alter-blocks-readers -->
 
 **Q: How does logical replication enable a blue-green cutover for risky schema changes?**
 **Short:** Logical replication lets a green database with a different schema stay synced from blue, turning a risky migration into a reversible cutover.

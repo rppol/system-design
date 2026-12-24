@@ -1,0 +1,99 @@
+# Add files to a table: how does no reader ever see half of them?
+writer database-09
+page database/lakehouse_and_table_formats/lakehouse_and_table_formats.md
+stage 36 33.4 10
+example 1 2 3 4 5 five files and two readers in this example
+A user 4,6 purple hidden h=30
+al text 4,1.6 hidden "reader 1"
+B user 32,6 teal hidden h=30
+bl text 32,1.6 hidden "reader 2"
+C value 18,3 gold hidden "catalog"
+L8 cells 7,12 blue hidden "1 2 3" side=24 tall=20 "list v8"
+L9 cells 19,12 orange hidden "1 2 3 4 5" side=24 tall=20 "list v9"
+F cells 9.5,20 blue "1 2 3" side=36 tall=26
+n4 cells 18.1,20 orange hidden "4" side=36 tall=26
+n5 cells 22.7,20 orange hidden "5" side=36 tall=26
+ft text 9.5,22.6 "files in the store"
+W server 33,19.4 orange h=32
+wl text 33,20.7 "writer"
+t1 text 2,26.4 left ""
+t2 text 2,29 left ""
+r0 cells 21,26.4 red hidden "1 2 3 4" side=24 tall=20
+r1 cells 19.6,26.4 purple hidden "1 2 3" side=24 tall=20
+r2 cells 22.4,29 teal hidden "1 2 3 4 5" side=24 tall=20
+s text 18.5,32 ""
+
+> A table is a folder with files 1, 2 and 3. A writer adds 4, and 5 comes next.
+quote "table" in a data lake was "the set of files under this prefix"
+show n4 from W
+expect 3 F blue
+
+> A reader lists the folder now and gets file 4. File 5 comes too late for it.
+quote A reader listing the prefix mid-write saw a half-written table.
+show A+al
+then send A F purple
+then set t1 "reader 1 reads"
+show r0 from F
+then show n5 from W
+set s "red: only half of the new data"
+expect 4 r0 red
+
+> Start again with a catalog. It points at a list, v8, that names files 1, 2, 3.
+quote load table -> current metadata pointer = v8
+quote A table is a pointer to a list of files.
+hide A+al+r0+n4+n5
+set t1 ""
+set s ""
+then show C+L8
+then link C L8 gold
+expect 3 L8 blue
+
+> Reader 1 asks the catalog, gets v8, and opens only the files that v8 names.
+quote A reader resolves the ref once, then reads an immutable commit
+show A+al
+then send A C purple
+then send C L8 purple
+then send L8 F purple
+then set t1 "reader 1 reads"
+show r1 from F
+expect 3 r1 purple
+
+> The writer adds files 4 and 5. No list names them, so no reader looks at them.
+quote against files no reader can see
+paint n4[0]+n5[0] grey
+then show n4 from W
+then show n5 from W
+set s "grey: in the store, but in no list"
+expect 2 n4+n5 grey
+
+> Then it writes a new list, v9, with all five names. The catalog is still at v8.
+quote PUT v9.metadata.json (snapshot 9 is current)
+quote A crash before the swap leaves orphaned files, never a partial table.
+show L9 from W
+then set s "if the writer stops here, the table is still v8"
+expect 5 L9 orange
+
+> Last, the pointer moves to v9. In that moment both new files are in the table.
+quote CAS pointer v8 -> v9
+quote all new files become visible in one instant
+set s ""
+send W C orange
+then unlink C L8
+link C L9 gold
+then paint n4[0]+n5[0] orange
+expect 2 n4+n5 orange
+
+> Reader 2 gets v9 and all five files. Reader 1 keeps v8 and its three.
+quote concurrent commits do not affect it mid-scan
+quote A reader resolves the current snapshot id once and reads only that immutable manifest tree
+show B+bl
+then send B C teal
+then send C L9 teal
+then send L9 F teal
+send L9 n4 teal
+send L9 n5 teal
+then set t2 "reader 2 reads"
+show r2 from F
+set s "three files or five, never four"
+expect 3 r1 purple
+expect 5 r2 teal

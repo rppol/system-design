@@ -879,8 +879,8 @@ about 1 KB each. (Illustrative figures.)
 2. The balancer moves a range off shard 4 every few minutes, and migration traffic competes with
    ingest.
 3. During a nightly re-tagging job (10 million updates), the oplog window on shard 4 falls to
-   about 36 minutes. A secondary taken down for a 2-hour OS patch comes back too stale and starts a 1.6
-   TB initial sync.
+   about 36 minutes. A secondary taken down for a 2-hour OS patch comes back too stale and starts an
+   initial sync of its 525 GB.
 4. On Monday the search-indexer, down since Saturday because of an expired credential, cannot
    resume its change stream.
 
@@ -905,6 +905,7 @@ const cs = db.events.watch([], { resumeAfter: lastToken });   // fails after a l
 ```javascript
 // FIX 1: reshard on a compound key that spreads devices and keeps per-device order
 // storage check first: ((1.8 TB data + 0.3 TB indexes) x 2) / 4 shards = 1.05 TB free per shard
+// each shard holds 525 GB plus a 50 GB oplog on 2 TB, so about 1.4 TB is free
 db.adminCommand({
   reshardCollection: "app.events",
   key: { deviceId: "hashed", ts: 1 }
@@ -940,7 +941,7 @@ GB on a heavy day, so disk alarms were set at 70%.
 | Insert CPU, hottest shard | 95% | 41% (all four within 6 points) |
 | Insert p99 | 180 ms | 14 ms |
 | Range migrations per day | about 400 | about 6 |
-| Oplog window during nightly job | 36 minutes | 3.5 hours (24 h floor while consumer lags) |
+| Oplog window during nightly job | 36 minutes | 24 hours, the retention floor (300 GB alone hold about 14 hours: the load is spread over four shards, 6 MB/s each) |
 | Secondary maintenance requiring initial sync | 1 in 3 | 0 |
 | Change-stream outages needing full reindex | 1 per month | 0 (alarm at 50% of window) |
 

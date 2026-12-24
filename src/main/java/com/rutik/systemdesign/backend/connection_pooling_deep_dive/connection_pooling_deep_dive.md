@@ -99,6 +99,8 @@ Defaults above are from the HikariCP 7.x README and `HikariConfig` source. `keep
 
 Transaction mode with PgBouncer multiplexes many application connections to a small number of PostgreSQL connections — critical for applications with thousands of connection pool threads.
 
+<!-- clip many-clients-one-server-connection -->
+
 **What transaction mode actually breaks.** PgBouncer's own feature matrix marks these as never available under transaction pooling: `SET`/`RESET`, `LISTEN`, `WITH HOLD` cursors, `PREPARE`/`DEALLOCATE`, `PRESERVE ROWS`/`DELETE ROWS` temp tables, the `LOAD` statement, and session-level advisory locks. One exception is worth knowing: since PgBouncer 1.21, *protocol-level* named prepared statements (what pgjdbc issues from the `prepareThreshold` execution on, the fifth by default) are tracked and do work in transaction and statement mode when `max_prepared_statements` is non-zero — its default is 200. SQL-level `PREPARE` is still unsupported. `default_pool_size` defaults to 20 server connections per user/database pair.
 
 ---
@@ -460,6 +462,8 @@ The failure mode is a race, not a leak: if both sides expire the connection at t
 The 29-minute value in section 6.1 is deliberately more conservative than the `- 30,000` floor: 60 seconds of margin also covers clock skew between the application host and the proxy, and one missed `keepaliveTime` probe at 60,000 ms. Note the ordering constraint that follows — `keepaliveTime` must be well under `maxLifetime`, or a connection is retired before it is ever probed.
 
 **Holding connections across external service calls**: A `@Transactional` method that calls an external HTTP API holds a database connection for the entire duration of the HTTP call. If the external call is slow (500ms), 10 active requests hold all 10 pool connections while waiting for HTTP — blocking all other database operations. Fix: minimize the code inside @Transactional to only the database operations; perform external calls outside the transaction.
+
+<!-- clip slow-call-holds-the-connection -->
 
 ```
 throughput  = P / T_hold

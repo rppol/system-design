@@ -1,0 +1,104 @@
+# Metric blocks: what does a merge save when the data stays the same?
+writer database-07
+page database/case_studies/design_metrics_platform/design_metrics_platform.md
+stage 36 33 10
+SA server 2.6,4.6 blue h=24
+SB server 2.6,10 blue h=24
+SC server 2.6,15.4 blue h=24
+D1 cells 20.1,4 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=22 tall=20
+D2 cells 20.1,9.4 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=22 tall=20
+D3 cells 20.1,14.8 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=22 tall=20
+DA cells 12.3,4 blue hidden "_" side=152 tall=20
+DB cells 27.9,4 blue hidden "_" side=152 tall=20
+DW cells 20.1,4 blue hidden "_" side=308 tall=20
+N2 cells 20.1,11.7 gold hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=22 tall=12
+N3 cells 20.1,17.1 gold hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=22 tall=12
+n0 cells 5.8,6.3 gold hidden "_" side=22 tall=12
+n1 cells 8.4,6.3 gold hidden "_" side=22 tall=12
+n2 cells 11,6.3 gold hidden "_" side=22 tall=12
+n3 cells 13.6,6.3 gold hidden "_" side=22 tall=12
+n4 cells 16.2,6.3 gold hidden "_" side=22 tall=12
+n5 cells 18.8,6.3 gold hidden "_" side=22 tall=12
+n6 cells 21.4,6.3 gold hidden "_" side=22 tall=12
+n7 cells 24,6.3 gold hidden "_" side=22 tall=12
+n8 cells 26.6,6.3 gold hidden "_" side=22 tall=12
+n9 cells 29.2,6.3 gold hidden "_" side=22 tall=12
+n10 cells 31.8,6.3 gold hidden "_" side=22 tall=12
+n11 cells 34.4,6.3 gold hidden "_" side=22 tall=12
+nw cells 6.13,6.3 gold hidden "_" side=28.6 tall=12
+Q user 33,14.6 blue hidden h=28
+qt text 31,14.4 right ""
+dt text 18.5,19.4 ""
+ht text 2,21.6 left "lists of names for one day"
+b1 bar 21.5,23.8 gold w=120 0 "3 copies" ""
+b2 bar 21.5,26.2 gold w=120 0 "one copy, 12 blocks" ""
+b3 bar 21.5,28.6 gold w=120 0 "one copy, one block" ""
+g text 18.5,30.7 "one column: 2 hours. blue: readings"
+g2 text 18.5,32.4 "gold: the list with the name of each series"
+
+> Three servers hold the same readings. Each uploads a day as 12 blocks.
+quote Each ingester cuts a block every 2 hours and uploads it.
+quote object storage holds three copies of every chunk and three copies of every index
+math 24 / 2 = 12
+quote raw index uploaded/day    = 18 GB x 12 slices x 3 replicas  = 648 GB/day
+quote 3.9 TB/day  (pre-dedup)
+show D1
+show n0+n1+n2+n3+n4+n5+n6+n7+n8+n9+n10+n11
+then show D2
+show N2
+then show D3
+show N3
+then fill b1 1
+set b1 "648 GB"
+set dt "readings: 3.9 TB a day"
+expect 36 D1+D2+D3 blue
+
+> First merge down: the three copies of the same 2 hours become one block.
+quote Vertical compaction (merging the three replica copies) is a 3x saving on everything.
+quote after vertical compaction = 18 GB x 12 slices               = 216 GB/day
+quote chunk bytes/day (one copy) = 8.64e11 x 1.5 B   = 1.30 TB/day
+move D2 20.1,4
+move N2 20.1,6.3
+then hide D2+N2
+move D3 20.1,4
+move N3 20.1,6.3
+then hide D3+N3
+set dt "readings: 1.3 TB a day"
+fill b2 216/648
+then set b2 "216 GB"
+expect 12 D1 blue
+
+> Then merge along: 6 blocks make 12 hours. The readings just stand side by side.
+quote h2 --> h12(["12h block<br/>6 x 2h"])
+quote leaves chunk bytes the same
+hide D1
+show DA+DB
+expect 2 DA+DB blue
+
+> But the 6 lists hold the same names. They fall into one, each name stays once.
+quote because a series that lives all day appears once in a 24-hour index instead of twelve times
+move n1+n2+n3+n4+n5 n0
+move n7+n8+n9+n10+n11 n6
+then hide n1+n2+n3+n4+n5+n7+n8+n9+n10+n11
+expect 2 n0+n1+n2+n3+n4+n5+n6+n7+n8+n9+n10+n11 gold
+
+> The halves make one day. The readings keep their size, the list is 9x smaller.
+quote h12 --> h24(["24h block<br/>2 x 12h"])
+quote shrinks the index by about 9x
+quote = 195M x 120 B                    = 23 GB/day
+hide DA+DB
+show DW
+move n6 n0
+then hide n6+n0
+show nw
+fill b3 23/648
+then set b3 "23 GB"
+expect 1 nw gold
+
+> A question about the day now reads one short list, where it read 12 or 36.
+quote Because the read path is dominated by index lookups
+math 12 * 3 = 36
+hide SA+SB+SC
+show Q
+set qt "user"
+then send Q nw

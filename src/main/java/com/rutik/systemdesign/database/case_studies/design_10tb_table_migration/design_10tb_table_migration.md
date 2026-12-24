@@ -180,11 +180,13 @@ actually survive. §4.6 makes this the entire argument for why the broken approa
 New id_bigint column: 8 bytes/row x 1.9B rows                  ≈  15 GB
 New unique index on id_bigint (comparable density to the
   existing int4 primary key index, wider key)                  ≈  40-45 GB
+Second unique index on the old int4 column, for a Phase 3
+  rollback (§4.5)                                              ≈  40-45 GB
 Temporary total overhead during migration (before old
-  int4 column is dropped in Phase 4)                            ≈  55-60 GB
+  int4 column is dropped in Phase 4)                            ≈  95-105 GB
 ```
 
-60 GB of temporary overhead against a 10 TB table and 512 GB of RAM is entirely
+About 100 GB of temporary overhead against a 10 TB table and 512 GB of RAM is entirely
 affordable — the constraint on this migration was never disk space, it was replication
 lag and lock duration, which is why §4 spends almost no time on storage and almost all of
 it on the backfill's pacing.
@@ -424,6 +426,10 @@ without ever holding a long-lived exclusive lock:
 -- Built concurrently: no lock that blocks reads or writes
 CREATE UNIQUE INDEX CONCURRENTLY idx_orders_id_bigint ON orders (id_bigint);
 
+-- The way back for Phase 3: a second unique index on the OLD column. It stays with
+-- the column through the rename, so a rollback waits for no index build.
+CREATE UNIQUE INDEX CONCURRENTLY idx_orders_id_int ON orders (id);
+
 -- Metadata-only add, skips the scan
 ALTER TABLE orders ADD CONSTRAINT orders_id_bigint_not_null
   CHECK (id_bigint IS NOT NULL) NOT VALID;
@@ -432,7 +438,7 @@ ALTER TABLE orders ADD CONSTRAINT orders_id_bigint_not_null
 ALTER TABLE orders VALIDATE CONSTRAINT orders_id_bigint_not_null;
 ```
 
-*Rollback:* drop the index, the constraint, and (if abandoning entirely) fall back to
+*Rollback:* drop the two indexes, the constraint, and (if abandoning entirely) fall back to
 Phase 1's rollback. The original `id` column and its primary key are untouched throughout
 this entire phase — nothing the application reads has changed yet.
 
@@ -440,6 +446,14 @@ this entire phase — nothing the application reads has changed yet.
 explicit transaction:
 
 ```sql
+-- Keeps the old column filled after the cutover, so the swap can go the other way.
+CREATE OR REPLACE FUNCTION orders_keep_old_id() RETURNS trigger AS $$
+BEGIN
+  NEW.id_int_old := NEW.id;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 SET lock_timeout = '2s';  -- abort and retry instead of queuing checkout behind us (§8)
 BEGIN;
   ALTER TABLE orders RENAME COLUMN id TO id_int_old;
@@ -452,10 +466,12 @@ BEGIN;
   ALTER TABLE orders DROP CONSTRAINT orders_pkey;
   ALTER TABLE orders ADD CONSTRAINT orders_pkey PRIMARY KEY USING INDEX idx_orders_id_bigint;
   ALTER TABLE orders ALTER COLUMN id_int_old DROP DEFAULT;   -- else every insert calls nextval twice
-  ALTER TABLE orders ALTER COLUMN id_int_old DROP NOT NULL;  -- new rows leave it NULL
+  -- id_int_old keeps its NOT NULL: a reverse swap then needs no scan
   ALTER TABLE order_items ADD CONSTRAINT order_items_order_id_fkey
     FOREIGN KEY (order_id) REFERENCES orders (id) NOT VALID;          -- one per child
   DROP TRIGGER orders_dual_write_id_trigger ON orders;
+  CREATE TRIGGER orders_keep_old_id_trigger BEFORE INSERT ON orders
+    FOR EACH ROW EXECUTE FUNCTION orders_keep_old_id();
 COMMIT;
 ```
 
@@ -466,8 +482,14 @@ The explicit `SET NOT NULL` matters: `ADD PRIMARY KEY USING INDEX` runs `SET NOT
 itself on a column that is not yet marked `NOT NULL`, and the documentation warns that this
 needs a full table scan. Run first, `SET NOT NULL` uses the validated `CHECK` from Phase 2
 and skips the scan. The foreign-key lines are the subject of §4.7.
-*Rollback:* before the application is deployed to treat `id` as a `bigint`, this
-transaction can be reversed by renaming the columns back — still cheap. **The moment new
+*Rollback:* before the application is deployed to treat `id` as a `bigint`, this step can be
+reversed with the same transaction in the other direction, and that one is metadata-only too.
+Three preparations make this true, because a rename alone is not enough. The trigger
+`orders_keep_old_id_trigger` copies `id` into `id_int_old`, so no order made after the cutover
+lacks an old id. `id_int_old` keeps its `NOT NULL`, so `ADD PRIMARY KEY USING INDEX` scans
+nothing. And `idx_orders_id_int` exists since Phase 2, so there is no index build on 1.9 billion
+rows while the rollback waits. The reverse transaction also drops this trigger and creates the
+Phase 1 trigger again. **The moment new
 application code that assumes a 64-bit `id` is deployed and serving traffic, this stops
 being a database-only rollback**; reverting means a second coordinated migration and app
 deploy, not a single `ROLLBACK`. That is the point of no return for Phase 3, and it should
@@ -477,8 +499,16 @@ be called out explicitly in the runbook (§8), not discovered mid-incident.
 traffic with no rollback triggered):
 
 ```sql
-ALTER TABLE orders DROP COLUMN id_int_old;  -- metadata-only; does not shrink the file
+BEGIN;
+  DROP TRIGGER orders_keep_old_id_trigger ON orders;  -- first: it writes to the column
+  ALTER TABLE orders DROP COLUMN id_int_old;  -- metadata-only; drops idx_orders_id_int too
+COMMIT;
+DROP FUNCTION orders_keep_old_id();
 ```
+
+This phase has a deadline: the trigger copies `id` into an `integer` column, so every insert
+fails with `integer out of range` once the ids pass 2,147,483,647. If the ids come near that value
+before the two weeks are over, run Phase 4 early and give up the way back.
 
 Dropping a column never returns disk space — the file does not shrink, per the same
 mechanic covered in
@@ -506,7 +536,7 @@ What this actually does on a 1.9-billion-row table:
   transaction might need to see.
 - **Bloats the table by roughly its heap size.** 1.9 billion new row versions land inside a
   10 TB table before the old versions are eligible for cleanup — a worst case of nearly
-  doubling the table's footprint mid-run.
+  doubling the heap mid-run.
 - **Blocks autovacuum on this table for the transaction's entire duration**, per the same
   xmin-horizon mechanic
   [`database_performance_tuning`](../../database_performance_tuning/database_performance_tuning.md)
@@ -515,8 +545,8 @@ What this actually does on a 1.9-billion-row table:
 - **Pins the WAL.** The §2 estimate for this exact statement is roughly 5.7 TB of WAL
   generated as a single unbroken burst *(illustrative)* — nowhere near steady-state, and
   enough to overrun `max_wal_size`, blow through the checkpoint interval repeatedly, and
-  detach the replica, whose `replay_lag` climbs unbounded because there is no commit
-  boundary to catch up to until the whole statement finishes or is killed.
+  detach the replica, whose `replay_lag` climbs because the WAL arrives faster than it can
+  be replayed. A physical replica replays each record as it arrives, before the commit.
 - **All-or-nothing.** If it is killed at hour 6 of an estimated 10-hour run — because it
   finally trips `statement_timeout`, or because an on-call engineer sees the replica has
   fallen 40 minutes behind and panics — the entire transaction rolls back and every byte
@@ -525,9 +555,11 @@ What this actually does on a 1.9-billion-row table:
 **Fixed.** The chunked, lag-adaptive backfill from §4.4: 5,000-row keyset batches, each
 committed independently, throttled by observed `replay_lag` rather than a fixed sleep.
 Killing it at any point loses at most one in-flight batch, not the whole run; autovacuum
-runs freely between batches because no single transaction stays open past a few
-milliseconds; and the WAL is delivered as the ~6 MB/sec steady trickle from §2 instead of
+can clean up between batches because no single transaction stays open past a few
+seconds (5,000 rows at 2,000 rows/sec is 2.5 seconds); and the WAL is delivered as the ~6 MB/sec steady trickle from §2 instead of
 a burst that outruns the replica.
+
+<!-- clip one-big-update-or-small-batches -->
 
 ### 4.7 The Six Foreign Keys and the Sequence Type
 
@@ -596,7 +628,7 @@ The lock modes and their conflict table are in
 | Trigger-based dual-write vs. logical-replication-based | `BEFORE INSERT OR UPDATE` trigger | Publication/subscription shadowing the column | Same-instance, same-transaction correctness is simpler and cheaper with a trigger — no extra replication slot, no second lag budget to manage. Logical replication is the right tool when the target is a *different* instance or engine, which is why the polyglot case study uses Debezium/CDC instead |
 | Fixed-interval throttle vs. lag-adaptive throttle | Lag-adaptive (§4.4) | Static `pg_sleep` between batches | A downstream reporting replica and fraud consumer both have a hard 5-second lag budget; a fixed sleep either wastes time when lag has margin or lets lag spike unbounded during a traffic surge. Adaptive throttling reacts to the thing actually being protected |
 | Row-count verification vs. checksum sampling | Both, checksum on a random sample (§4.6-adjacent, detailed in §9) | Row count only | Matching counts on both sides proves nothing about per-row correctness — a trigger bug that writes the wrong value into `id_bigint` for a subset of rows produces an identical count. `orders` is financially adjacent enough to warrant the extra verification cost |
-| Two-week bake period before Phase 4 cleanup | Two weeks | Immediate cleanup after cutover | Keeping `id_int_old` around costs storage, not correctness, and is the cheapest possible insurance against a bug surfacing after cutover that only Phase 3's easy rollback (before this point, impossible after) could otherwise fix |
+| Two-week bake period before Phase 4 cleanup | Two weeks | Immediate cleanup after cutover | Keeping `id_int_old` filled costs storage and one more index per insert. For that price the old key stays complete: the Phase 3 rollback is quick until the app reads 64-bit ids, and a planned second migration stays possible after that (§4.5). After Phase 4 neither is |
 
 ---
 
@@ -675,10 +707,12 @@ it is cited here, not re-derived, as the precedent for "throttle on the real sig
 2. **Before Phase 2 starts in earnest:** confirm the Phase 1 trigger has been live and
    error-free for at least one full day of production traffic.
 3. **Before Phase 3 (cutover):** backfill 100% complete, `VALIDATE CONSTRAINT` succeeded,
+   `idx_orders_id_bigint` and `idx_orders_id_int` are both valid (`pg_index.indisvalid`),
    and the §9 checksum sample passes on a fresh ~95,000-row sample taken *after* the
    backfill's last batch. Application code that will read `id` as a `bigint` is deployed
    but feature-flagged off until the cutover transaction commits.
-4. **Before Phase 4:** two-week bake period elapsed with zero rollback triggers and zero
+4. **Before Phase 4:** two-week bake period elapsed (or the ids near the `int4` ceiling, see
+   §4.5) with zero rollback triggers and zero
    `id`-related error-budget consumption.
 
 **Alert thresholds during the backfill**
@@ -750,6 +784,8 @@ gives for all DDL: `SET lock_timeout` to a few seconds, retry with backoff, and 
 first attempt, query `pg_stat_activity` for sessions in `idle in transaction` state on
 `orders`.
 
+<!-- clip waiting-alter-blocks-readers -->
+
 **Verification beyond row counts.** A row count matching on both `id` and `id_bigint`
 proves completeness, not correctness — a trigger bug that, say, truncates or
 off-by-one'd a subset of values during a brief deploy window produces an identical count
@@ -774,7 +810,7 @@ WHERE id_bigint IS DISTINCT FROM id::bigint;
 ## 10. Capacity Planning
 
 **Temporary overhead during the migration**, from §2's illustrative estimate: roughly
-55-60 GB for the new column plus its index, against a 10 TB table and 512 GB of RAM —
+95-105 GB for the new column, its index and the rollback index, against a 10 TB table and 512 GB of RAM —
 never the binding constraint. The binding constraints are the two throttled resources:
 replication lag (§4.4) and the write-path lock budget (§8's alert thresholds).
 
@@ -789,8 +825,9 @@ that margin.
 assumed steady-state throttle, the six child-column backfills (§4.7) run one after another
 under the same lag controller, and the two-week Phase 4 bake period from §8, for a total
 migration program on the order of four to six weeks end to end. The parent cutover and every
-child column must finish inside the 48 days of id headroom; the bake period does not count
-against that deadline. That is the same order of magnitude as Buildkite's 8.5 TB migration
+child column must finish inside the 48 days of id headroom; Phase 4 must too, because the
+rollback trigger writes to an `integer` column (§4.5). 11 days of backfill plus 14 days of bake
+leave 23 of the 48 days for the child columns. That is the same order of magnitude as Buildkite's 8.5 TB migration
 and GitLab's months-scale examples (§6).
 
 **Post-cleanup physical reclaim.** Dropping `id_int_old` in Phase 4 does not shrink the
@@ -897,7 +934,8 @@ The sequence and the child foreign-key columns (§4.7). `serial` created `orders
 runs. The six referencing columns such as `order_items.order_id` are also `integer`, and the
 first child row for order 2,147,483,648 fails with `integer out of range`. Each child column
 needs the same shadow-column migration, finished before the parent sequence reaches the
-ceiling. Check `pg_sequences` and `information_schema.columns` for every referencing column
+ceiling. The rollback trigger of §4.5 is a third such object while it exists, because it copies
+the id into an `integer` column, so Phase 4 must drop it in time. Check `pg_sequences` and `information_schema.columns` for every referencing column
 as a Phase 3 gate.
 
 **Q: Why must the cutover drop and re-add the foreign keys by name instead of using

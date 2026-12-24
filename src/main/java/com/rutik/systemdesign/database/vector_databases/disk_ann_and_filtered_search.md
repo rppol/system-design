@@ -47,7 +47,7 @@ in-filter — that every vector engine picks among when a `WHERE` clause meets a
 | Principle | What it means here |
 |---|---|
 | **Random access is what disk punishes, not data volume** | A B-tree or a sequential scan tolerates disk because access is patterned; a graph walk jumps to an arbitrary neighbor at every hop, which is exactly the access pattern spinning disk — and even NVMe SSD — pays a per-seek IOPS cost for. DiskANN's entire design exists to bound *hops*, not to avoid disk. |
-| **Cheap-filter-then-expensive-confirm, applied to storage tiers** | The parent module's rescore pattern (binary-quantized candidates, full-precision re-rank) reappears here at a coarser grain: a **compressed** copy of every vector stays resident in RAM for ranking, and only the **short list** pays the cost of a full-precision read — except now that read comes from SSD, not from a nearby cache line. |
+| **Cheap-filter-then-expensive-confirm, applied to storage tiers** | The parent module's rescore pattern (binary-quantized candidates, full-precision re-rank) reappears here at a coarser grain: a **compressed** copy of every vector stays resident in RAM for ranking, and only the **nodes that the search opens** pay the cost of a full-precision read, except now that read comes from SSD, not from a nearby cache line. |
 | **A graph's connectivity is a property of the WHOLE graph, not any one query** | HNSW's recall guarantee assumes the search can walk to any node from any entry point. A metadata filter removes nodes from *eligibility* without removing their *edges*, so the graph a filtered query actually needs may not be connected at all — this is the single fact that explains every filtering failure mode in §4 and §6. |
 | **Selectivity is the variable that decides the right strategy, not the query itself** | The same filtered query — "vectors similar to X where tenant = 42" — wants a different execution strategy depending on whether tenant 42 owns 0.001% or 40% of the corpus. No filtering strategy in this file is universally right; each wins at a different selectivity band, worked out precisely in §6. |
 
@@ -71,30 +71,38 @@ and a large graph diameter — exactly wrong for a search that must terminate in
 Vamana's construction instead runs a greedy search to gather a candidate neighbor set for each
 node, then prunes that set with **RobustPrune**: walk the candidates from nearest to farthest,
 keep a candidate `p`, and discard any remaining candidate `p'` for which `alpha * dist(p, p') <=
-dist(node, p')` — i.e., discard `p'` only if `p` is *not too much closer* to `p'` than the node
-itself is. At `alpha = 1` this is the ordinary diversity rule found in NSG and similar graphs:
+dist(node, p')`, i.e., discard `p'` only if `p` is at least `alpha` times closer to `p'` than the
+node itself is. At `alpha = 1` this is the ordinary diversity rule found in NSG and similar graphs:
 keep the closest point in every direction, discard anything a kept point already dominates.
 Raising `alpha` above 1 relaxes that domination test, so a candidate a *little* dominated by a
 kept neighbor is retained anyway — and because pruning happens over the *whole* candidate set,
 not just the locally nearest ones, some of the survivors are geometrically distant. Those survivors
 are the graph's long-range "highway" edges, the same shape HNSW gets from its sparse upper layers,
-but produced here in a single flat graph rather than a layer hierarchy.
+but produced here in a single flat graph rather than a layer hierarchy. Points on a line show the
+effect. At `alpha = 1` each point links only to its two direct neighbors, and a search has to walk
+through every point on the way. At `alpha = 2`, the value of the paper's tests, point 0 keeps links
+to points 1, 3 and 7, and each link covers about half of the remaining way.
+
+<!-- clip far-link-survives-the-cut -->
 
 **Two-pass construction.** Vamana builds the graph in two passes over the dataset — where HNSW
 and the related NSG algorithm build in one — first with `alpha = 1` to establish a well-connected
 base graph quickly, then a second pass with a larger `alpha` that admits the long-range edges the
-first pass's stricter pruning discarded. This is a deliberate build-time-for-query-time trade:
-Vamana's construction cost runs roughly double a comparable single-pass graph algorithm's, in
-exchange for a flatter, shorter-diameter graph that a disk-bound search can afford to walk.
+first pass's stricter pruning discarded. The paper found that the second pass gives better graphs,
+and that a first pass with the larger `alpha` is slower because it makes more edges. Two passes do
+not mean twice the build time of the others: on the one-million-vector DEEP1M set the paper
+measured 149 s for Vamana, 219 s for HNSW and 480 s for NSG.
 
 **The two-tier memory layout is what turns the graph into a disk index.** DiskANN keeps two
 copies of every vector: a heavily compressed (typically product-quantized) copy resident in RAM
 for every node in the graph, used only to *rank* candidates during the beam search, and the
-full-precision vector on SSD, read only for the small number of candidates that survive to the
-final re-ranking step. The beam search itself walks the graph using the compressed distances —
-cheap, RAM-speed, approximate — and only pays an SSD read when a node is a serious re-ranking
-candidate, which is what keeps the search **SSD-IOPS-bound** rather than throughput-bound: the
-cost model is "number of hops × one random read," not "gigabytes scanned."
+full-precision vector on SSD, in the same sector as the node's list of neighbors. The beam search
+ranks each neighbor it sees by the compressed distance (cheap, RAM-speed, approximate) and opens
+only the best ones. To open a node costs one SSD read, which returns its neighbor list and its
+full-precision vector together, so the final re-ranking needs no further reads. The search is
+**SSD-IOPS-bound** rather than throughput-bound: the cost model is "number of opened nodes x one
+random read," not "gigabytes scanned." A beam opens a few nodes at once (2 to 8), because a few
+random reads in parallel take almost the same time as one.
 
 ### 4.2 StreamingDiskANN and pgvectorscale
 
@@ -103,7 +111,8 @@ survive a production write path. Timescale (now Tiger Data)'s **pgvectorscale** 
 Postgres ships **StreamingDiskANN**, described in the project's own README as "a new index type
 ... inspired by the DiskANN algorithm, based on research from Microsoft," engineered to keep
 DiskANN's disk-resident memory profile while accepting inserts, updates, and deletes as an
-ordinary Postgres index does — the project's release notes report **upsert performance improved
+ordinary Postgres index does. Unlike the paper's layout, its default layout keeps only compressed
+vectors in the index and reads the full vectors from the table for the re-ranking. The project's release notes report **upsert performance improved
 more than 100x, and more than 500x in some update/delete scenarios**, over the extension's earlier
 releases, though the README does not publish the underlying streaming-graph-maintenance algorithm
 in the detail the original Vamana paper gives for static construction. As of the extension's
@@ -154,14 +163,14 @@ documentation states MRL support.
 |---|---|---|---|
 | **Post-filter** | Run ANN search first, unaware of the filter; apply the filter to whatever the graph walk returned | Cheapest per candidate examined, since the graph walk is unchanged | Returns fewer rows than `LIMIT` asked for whenever the filter is selective — the graph's `ef` candidates were drawn from the whole corpus, and only a `selectivity`-sized fraction of them survive |
 | **Pre-filter** | Resolve the filter into a candidate set first (a bitmap, an allow-list from an inverted index), then search only within it — by brute force, or by restricting graph traversal to that set | Correct by construction: every candidate examined already passes the filter | Cost scales with the size of the *filtered set*, not the answer size — a broad filter (99% of the corpus) pays almost the full unfiltered cost twice: build the allow-list, then search inside it |
-| **In-filter / filtered traversal** | Evaluate the predicate *during* the graph walk itself — either by wiring extra edges between same-value nodes at index time (Qdrant's filterable HNSW), or by expanding to neighbors-of-neighbors at query time when direct neighbors fail the filter (ACORN-style predicate-agnostic traversal) | Pays a real but bounded cost — extra edges (index-time) or extra hops (query-time) — in exchange for staying inside a single graph traversal | Extra-edges approaches need a per-value index and can still leave rare *combinations* of filters disconnected; hop-expansion approaches pay 2-4x latency at the strictest selectivities |
+| **In-filter / filtered traversal** | Evaluate the predicate *during* the graph walk itself — either by wiring extra edges between same-value nodes at index time (Qdrant's filterable HNSW), or by expanding to neighbors-of-neighbors at query time when direct neighbors fail the filter (ACORN-style predicate-agnostic traversal) | Pays a real but bounded cost — extra edges (index-time) or extra hops (query-time) — in exchange for staying inside a single graph traversal | Extra-edges approaches need a per-value index and can still leave rare *combinations* of filters disconnected; hop-expansion approaches pay 2x-3x the latency of the plain graph (§6.4) |
 
 **The taxonomy is the file's spine — everything downstream picks among these three.**
 StreamingDiskANN's label filtering (§4.2, §6.3) is in-filter traversal applied to a disk-resident
 graph. pgvector's default HNSW behaviour (parent module, and the case study's §4.2) is
-post-filter, compensated by `hnsw.iterative_scan` — which is really pre-filter's allow-list logic
-run adaptively: keep pulling more post-filter candidates until enough survive, rather than
-computing the allow-list up front. Turbopuffer and LanceDB (§7) each pick their own point on this
+post-filter, compensated by `hnsw.iterative_scan`, which is post-filtering in rounds: when too few
+candidates pass the filter, the scan goes on and pulls more, until enough survive or a scan limit
+is reached. There is no allow-list. Turbopuffer and LanceDB (§7) each pick their own point on this
 spectrum, shaped by their underlying index structure.
 
 ```mermaid
@@ -220,33 +229,29 @@ exact threshold with real tenant-count numbers (§4.4 there) and is not repeated
 rather than throughput-bound:**
 
 ```
-  RAM (small, fast)                          SSD (large, one seek per hop)
-  +----------------------------+             +----------------------------------+
-  | compressed vector, node A  |  beam walk   | full-precision vector, node A    |
-  | compressed vector, node B  |------------->| full-precision vector, node B    |
-  | compressed vector, node C  |  ranks all   | full-precision vector, node C    |
-  | ...                        |  N nodes     | ...                              |
-  | compressed vector, node N  |  cheaply     | full-precision vector, node N    |
-  +----------------------------+             +----------------------------------+
-        |                                                    ^
-        | beam search picks a short list                     |
-        | of candidates using compressed                     |  ONE random read per
-        | (approximate) distances only                       |  surviving candidate,
-        v                                                     |  not per node visited
-  +----------------------------+                              |
-  | candidate shortlist        |------------------------------+
-  | (tens of nodes, not        |
-  |  thousands)                |
-  +----------------------------+
-        |
-        v  re-rank shortlist against EXACT distances read from SSD
-  +----------------------------+
-  | final top-k, exact-ranked  |
-  +----------------------------+
+  RAM (small, fast)                          SSD (large, one read per opened node)
+  +----------------------------+             +------------------------------------------+
+  | compressed vector, node A  |  open the   | node A: full vector + ids of neighbors   |
+  | compressed vector, node B  |  best node  | node B: full vector + ids of neighbors   |
+  | compressed vector, node C  |------------>| node C: full vector + ids of neighbors   |
+  | ...                        |             | ...                                      |
+  | compressed vector, node N  |             | node N: full vector + ids of neighbors   |
+  +----------------------------+             +------------------------------------------+
+        ^                                                    |
+        |  ids of the neighbors: rank them                   |  ONE random read returns the
+        |  with the compressed vectors in RAM,               |  neighbor ids and the full
+        |  then open the best one next                       |  vector of that node
+        +----------------------------------------------------+
+                                                             |
+                                                             v
+                             +------------------------------------------+
+                             | exact distances of all opened nodes      |
+                             | -> final top-k, no further SSD reads     |
+                             +------------------------------------------+
 
-  Every node in the graph costs a RAM lookup during the walk.
-  Only the shortlist that survives to re-ranking costs an SSD read.
-  That gap -- millions of RAM lookups, tens of SSD reads -- is the whole design.
+  Every neighbor that the walk sees costs a RAM lookup.
+  Only a node that the walk opens costs an SSD read.
+  Thousands of RAM lookups and tens to hundreds of SSD reads: that gap is the design.
 ```
 
 **The quantization + Matryoshka byte-budget ladder, both levers on the same 1,536-dim vector:**
@@ -326,26 +331,30 @@ Run the same arithmetic at 3,072 dimensions — `text-embedding-3-large`'s full 
 concrete, ordinary cloud instance, to see how much the model choice alone moves the wall.
 
 ```
-  Instance: AWS r6i.2xlarge -- 8 vCPU, 64 GiB RAM (a common "medium" Postgres box)
+  Instance: AWS r6i.2xlarge -- 8 vCPU, 64 GiB RAM (a common "medium" database box)
   64 GiB = 68,719,476,736 bytes
 
-  Reserve ~20% for OS, WAL buffers, connections, and everything else Postgres
+  Reserve ~20% for OS, WAL buffers, connections, and everything else the server
   needs beside the index -- a conservative planning number, not a measured one:
     usable for the index  = 68,719,476,736 x 0.80 = 54,975,581,389 bytes
 
   Per-vector cost at 3072 dims, HNSW M=16 (same shape as the parent's M=16 table):
     raw vector   : 3072 x 4 bytes            = 12,288 bytes
-    graph edges  : 16 x 8 bytes (node ids)   =    128 bytes
-    total                                       12,416 bytes/vector
+    graph edges  : 2 x 16 x 8 bytes (ids)    =    256 bytes  (layer 0 holds 2 x M)
+    total                                       12,544 bytes/vector
 
   Vectors that fit before the wall:
-    54,975,581,389 / 12,416 = 4,428,873 vectors  ~= 4.4M vectors
+    54,975,581,389 / 12,544 = 4,382,619 vectors  ~= 4.4M vectors
 
   Compare to the parent's 1536-dim, 1M-vector example on the SAME instance class:
-    at 1536 dims (6,272 bytes/vector) the same 64 GiB holds roughly 8.8M vectors,
-    about 2x (1.98x): halving the dimensions halves the raw vector bytes, and
-    the fixed 128-byte edge list keeps the ratio just under 2.
+    at 1536 dims (6,400 bytes/vector) the same 64 GiB holds roughly 8.6M vectors,
+    about 2x (1.96x): halving the dimensions halves the raw vector bytes, and
+    the fixed 256-byte edge list keeps the ratio just under 2.
 ```
+
+These are the sizes of a graph in memory, as in hnswlib. pgvector indexes `vector` up to 2,000
+dimensions and `halfvec` up to 4,000, and stores one `vector(1536)` or one `halfvec(3072)` per
+8 KB page, so about 6.7M of either fit here.
 
 **The number that matters is not "4.4M vectors," it is the ratio.** Choosing the 3,072-dimension
 model over the 1,536-dimension one on identical hardware cuts the RAM-resident corpus size in
@@ -374,9 +383,9 @@ def robust_prune(node, candidates, alpha, R):
     while candidates and len(kept) < R:
         p = candidates.pop(0)          # closest remaining candidate
         kept.append(p)                 # always keep the closest survivor
-        # Discard any remaining candidate that p "dominates": p is not much
-        # farther from it than `node` itself is, so routing through p is
-        # nearly as good as a direct edge -- the direct edge is redundant.
+        # Discard any remaining candidate that p "dominates": p is at least
+        # alpha times closer to it than `node` is, so the way through p
+        # is good enough -- the direct edge is redundant.
         candidates = [
             p2 for p2 in candidates
             if alpha * dist(p, p2) > dist(node, p2)
@@ -385,7 +394,7 @@ def robust_prune(node, candidates, alpha, R):
 ```
 
 At `alpha = 1`, the discard test is exactly "closer to `p` than to `node`," the strict local
-diversity rule — this collapses toward a plain kNN graph and produces short, high-diameter paths.
+diversity rule of NSG. It leaves mostly short edges, so a search needs many hops.
 Raising `alpha` past 1 makes the test harder to satisfy, so candidates survive that a stricter
 rule would have thrown away purely for being "close enough" to an already-kept point — and some
 of those survivors are geometrically distant from `node` entirely. That is the mechanism, not a
@@ -406,25 +415,24 @@ edges the construction algorithm was willing to draw in the first place.
 
 ### 6.4 The overfiltering trap and its fix, at concrete selectivity numbers
 
-The exact mechanism is documented at length for pgvector in the parent module and the
-cross-referenced case study; here is the same failure mode measured by Qdrant against their own
-filterable-HNSW alternative, because the numbers make the crossover in §6.5 concrete rather than
-theoretical.
+A filter can break a graph search in two ways. When the filter runs *after* the search (pgvector,
+documented in the parent module and the case study), the walk uses every link, but few of its `ef`
+candidates pass. When the filter runs *during* the walk and only matching nodes may be entered, the
+walk can run out of links. Qdrant measured the second case on one million vectors.
 
 ```
-BROKEN: post-filtering a plain HNSW graph, hnsw_ef=64, k requested.
+BROKEN: filtered walk on a plain HNSW graph, hnsw_ef=64, recall@10.
 
   Filter keeps 20% of the corpus:
-    plain graph, post-filter only  ->  62.9% recall  @ 1.6 ms
-    (roughly 1 in 5 of the ef=64 candidates the walk found actually qualify --
-     recall suffers but the query does not collapse)
+    plain graph, no repair  ->  62.9% recall  @ 1.6 ms
+    (a node has about 21 links on the bottom layer, so about 4 of them lead to
+     a matching node -- recall suffers but the query does not collapse)
 
   Filter keeps 1% of the corpus:
-    plain graph, post-filter only  ->   0.1% recall  @ 1.6 ms
-    (at m=16, filtering out 99% of the corpus leaves under one live edge per
-     node on average -- the walk strands itself before it reaches anything
-     that would pass the filter; the query returns almost nothing, at the
-     SAME latency as a query that worked fine, with no error)
+    plain graph, no repair  ->   0.1% recall  @ 1.6 ms
+    (filtering out 99% of the corpus leaves about 0.2 live links per node --
+     the walk strands itself before it reaches the true nearest matches, at
+     the SAME latency as a query that worked fine, with no error)
 ```
 
 ```
@@ -442,8 +450,10 @@ FIXED, two different mechanisms for the same problem:
      was not known ahead of time and no dedicated edge set was ever built for it)
 ```
 
+<!-- clip filtered-walk-has-no-way-on -->
+
 **The numbers themselves are the lesson.** A filter selective enough to keep only 1% of a corpus
-does not degrade a post-filtered HNSW query gracefully — it collapses it from working (62.9%
+does not degrade a filtered walk on a plain graph gracefully. It collapses it from working (62.9%
 recall at 20% selectivity) to nearly useless (0.1% recall at 1%), and the query's *latency* gives
 no hint anything went wrong. Both fixes exist because neither is free: wiring extra edges is an
 index-time cost you pay once for a query pattern you can predict; expanding hops at query time is
@@ -489,10 +499,9 @@ At `ef = 50` (a faster, lower-recall setting) the same corpus gives `s* = sqrt(5
 0.00224`, about 0.22% — a lower `ef` narrows the band where brute-force wins, because a smaller
 candidate list is cheaper for the graph walk to gather in the first place. **This is a simplified
 cost model** — it counts raw distance computations and ignores per-hop traversal overhead, disk
-I/O, and SIMD-level constant factors that differ hugely between a graph walk and a linear scan —
-but its *shape* matches the measured Qdrant numbers in §6.4: recall collapses catastrophically
-right around the 1% selectivity mark, which sits just above this derivation's ~0.45% crossover
-for a comparable `ef`. The practical rule it implies: **when a filter is known to be this
+I/O, and SIMD-level constant factors that differ hugely between a graph walk and a linear scan. It
+also says nothing about recall: a walk that applies the filter at each hop (§6.4) can strand at a
+selectivity where this model still favors the graph. The practical rule it implies: **when a filter is known to be this
 selective ahead of time, do not send it through a post-filtered ANN path at all** — either
 pre-filter into an allow-list and brute-force that (§4.4), or partition the data so the filter
 disappears entirely (§4.5, §6.6).
@@ -526,7 +535,7 @@ that trade stops paying for itself.
   updated locally without the tombstone problem §6.6 describes for graphs. Turbopuffer's own
   published numbers: a cold first query against a 1M-document namespace reads from object storage
   directly (`p50 = 874ms`); a cached, warm query against the same namespace runs at `p50 = 14ms`
-  — a two-order-of-magnitude gap that is the direct cost of the object-storage-as-source-of-truth
+  — a gap of about 62x that is the direct cost of the object-storage-as-source-of-truth
   design. Filters run against an inverted index built over filterable attributes, evaluated
   alongside vector search rather than as a separate post-hoc pass.
 - **pgvectorscale in a Postgres-native RAG platform** — a team already running Postgres for
@@ -552,10 +561,10 @@ that trade stops paying for itself.
 
 | Approach | Query cost shape | Build/index cost | Update cost | Recall under selective filter | Best for |
 |---|---|---|---|---|---|
-| HNSW, RAM-resident (parent module) | O(log N), RAM-speed | Fast-ish, one pass | Cheap insert, tombstone delete | Poor unfiltered (post-filter default) | Corpus fits in RAM, filters are broad or predictable |
-| DiskANN / Vamana, disk-resident | O(hops), 1 SSD read/hop | ~2x a one-pass graph algorithm (two passes) | Not supported by the base algorithm | N/A — base DiskANN has no native filter support | Corpus far exceeds RAM, updates are rare or batched |
-| StreamingDiskANN (pgvectorscale) | O(hops), 1 SSD read/hop | Similar shape to DiskANN, plus Postgres index-build overhead | Designed for it — 100x-500x upsert gains over earlier releases per vendor | Good — label filtering is in-filter traversal | Postgres-native workloads that outgrow HNSW's RAM ceiling |
-| Post-filter (any graph) | Cheapest per candidate | No extra build cost | No extra cost | Collapses below ~1% selectivity (§6.4, §6.5) | Broad filters, or filters unknown until query time and rarely very selective |
+| HNSW, RAM-resident (parent module) | O(log N), RAM-speed | Fast-ish, one pass | Cheap insert, tombstone delete | Poor (post-filter default) | Corpus fits in RAM, filters are broad or predictable |
+| DiskANN / Vamana, disk-resident | O(hops), 1 SSD read/opened node | Two passes, 149 s against 219 s for HNSW in the paper's DEEP1M test | Not supported by the base algorithm | N/A — base DiskANN has no native filter support | Corpus far exceeds RAM, updates are rare or batched |
+| StreamingDiskANN (pgvectorscale) | O(hops), 1 SSD read/opened node, plus 1 table read for each rescored row (`diskann.query_rescore`, default 50) | Similar shape to DiskANN, plus Postgres index-build overhead | Designed for it — 100x-500x upsert gains over earlier releases per vendor | Good — label filtering is in-filter traversal | Postgres-native workloads that outgrow HNSW's RAM ceiling |
+| Post-filter (any graph) | Cheapest per candidate | No extra build cost | No extra cost | Fewer rows than `LIMIT` once `ef` x selectivity falls below `LIMIT` | Broad filters, or filters unknown until query time and rarely very selective |
 | Pre-filter (allow-list) | Scales with filtered-set size | No extra build cost | No extra cost | Correct by construction | Very selective filters, especially below the §6.5 crossover |
 | In-filter, extra edges (Qdrant filterable HNSW) | Near plain-graph cost | 4.4x-5.6x slower build (measured, §6.4) | Rebuild cost if the indexed field's cardinality shifts | Excellent for indexed single-field filters | Known, stable, high-frequency filter fields |
 | In-filter, hop expansion (ACORN-style) | 2x-3x plain-graph latency | No extra build cost | No extra cost | Good even for unpredictable filter combinations | Ad hoc, combinatorial, or rarely-repeated filters |
@@ -663,10 +672,11 @@ scheduled inside, and the first sign is a missed SLA, not a build failure.
 
 The ANN search runs first, unaware of the filter, and returns its `ef`-sized candidate list drawn
 from the whole graph. The filter is then applied to that fixed-size list, so if the filter keeps
-only a small fraction of the corpus, that same small fraction of the candidates survives —
-measured by Qdrant at 1% selectivity, a plain post-filtered HNSW query's recall collapsed from
-"working" to roughly 0.1%. Nothing about the query errors or warns; it simply returns fewer rows
+only a small fraction of the corpus, about the same small fraction of the candidates survives: with
+`ef = 64` and a filter that keeps 1%, that is less than one row on average. Nothing about the query errors or warns; it simply returns fewer rows
 than requested, indistinguishable at the API layer from "there were only that many matches."
+
+<!-- clip filter-after-search-leaves-four -->
 
 **Q: Why can't you fix a filtered-query recall problem just by raising HNSW's M (connections per node)?**
 **Short:** More edges make the unfiltered graph richer, but a selective filter still prunes most of them away regardless of M.
@@ -679,13 +689,13 @@ has to change *which* edges exist (extra edges between same-value nodes, Qdrant'
 neither is achieved by simply making the unfiltered graph denser.
 
 **Q: Why does HNSW hit a hard memory wall that a disk-resident index like DiskANN avoids?**
-**Short:** HNSW keeps every vector and every graph edge resident in RAM; DiskANN keeps only compressed vectors in RAM and reads full vectors from SSD.
+**Short:** HNSW keeps every vector and every graph edge resident in RAM; DiskANN keeps only compressed vectors there, with the graph and the full vectors on SSD.
 
 HNSW's search and construction both assume random access to any node's full vector and edge list
 at RAM latency, which caps the index at whatever fits in the node's memory. DiskANN instead keeps
 a compressed copy of every vector in RAM for cheap approximate ranking during the beam search, and
-reads the full-precision vector from SSD only for the small shortlist that survives to
-re-ranking — so the resident memory footprint is bounded by the compressed copies, not by the
+keeps the graph and the full-precision vectors on SSD, where it reads one sector for each node that
+the search opens. So the resident memory footprint is bounded by the compressed copies, not by the
 full corpus, and the index can be far larger than RAM without the search collapsing into random
 page faults.
 
@@ -696,8 +706,8 @@ A one-bit-per-dimension code discards magnitude entirely, so distances computed 
 rough approximation good enough to narrow a huge candidate pool down to a short list, not good
 enough to be the final answer. In a disk-resident design this shows up explicitly as the two-tier
 layout in §4.1: the compressed (often binary or PQ) copy stays in RAM purely to pick which
-candidates are worth an SSD read, and the SSD read against the full-precision vector is what
-actually decides the final ranking — skip that read and the binary-quantized ranking ships as the
+nodes are worth an SSD read, and the full-precision vectors from those reads are what
+actually decides the final ranking — skip that step and the binary-quantized ranking ships as the
 answer, at whatever recall loss the compression alone produces.
 
 **Q: When does brute-force scanning a filtered subset beat searching an ANN graph and then filtering?**
@@ -715,21 +725,22 @@ should route to brute-force or to the index at all.
 **Short:** Alpha relaxes RobustPrune's diversity test, letting some geometrically distant candidates survive as long-range graph edges.
 
 RobustPrune keeps the closest remaining candidate at each step and discards any other candidate
-that the kept one "dominates" — is not much closer to than the node itself is. At `alpha = 1`
+that the kept one "dominates": a candidate that is at least `alpha` times closer to the kept one
+than to the node itself. At `alpha = 1`
 that test is strict and produces short, locally clustered edges; raising `alpha` above 1 makes
 domination harder to satisfy, so some farther candidates survive the prune anyway. Those survivors
 become the graph's long-range highway edges, the mechanism that keeps the graph's diameter — and
 therefore its hop count — small enough for a disk-resident search to afford.
 
-**Q: Why does DiskANN's beam search need only about one SSD read per surviving candidate, not per node visited?**
-**Short:** The beam search ranks every visited node using RAM-resident compressed vectors, and only reads SSD for the final shortlist.
+**Q: Which parts of a DiskANN search read from SSD, and which parts stay in RAM?**
+**Short:** It ranks every neighbor it sees with compressed vectors in RAM, and reads one SSD sector for each node that it opens.
 
-Every node the walk touches costs a cheap RAM lookup against its compressed copy, which is enough
-to decide whether the node is worth keeping as a candidate. Only the nodes that survive to the
-re-ranking shortlist — typically tens, not thousands — trigger a full-precision read from SSD.
-That split is what turns a graph search that could otherwise cost one random disk seek per hop
-into one that costs a random seek only for the small fraction of hops that actually mattered to
-the final answer.
+The links of the graph are on SSD, so the search must read a node before it can walk on from it.
+That one read returns the list of neighbors and the full-precision vector, because both are in the
+same sector. The neighbors are then ranked with their compressed vectors in RAM, and only the best
+ones are opened next. The final re-ranking uses the full vectors that came with these reads, so it
+adds no reads of its own. The cost is therefore the number of opened nodes, which is why Vamana adds
+long-range edges to keep that number small. Reading 2 to 8 nodes in parallel shortens the wait.
 
 **Q: What is the practical difference between pre-filtering and in-filter (filtered) graph traversal?**
 **Short:** Pre-filtering computes an eligible set before searching; in-filter traversal evaluates the predicate while walking the graph itself.
@@ -824,15 +835,16 @@ A centroid-based structure has no equivalent edge-repair problem, because removi
 cluster's membership list is a local operation — which is why a workload with a genuinely high
 churn rate is a case for reconsidering the graph-index choice entirely, not for tuning around it.
 
-**Q: Why does Vamana's construction cost roughly twice a single-pass graph algorithm's build cost?**
-**Short:** Vamana runs two full passes over the dataset, first with alpha equal to one, then again with a larger alpha to add long-range edges.
+**Q: Why does Vamana make two passes over the dataset when it builds the graph?**
+**Short:** The first pass with alpha equal to one builds a base graph fast, and the second pass with a larger alpha adds the long-range edges.
 
-HNSW and the related NSG algorithm each build their graph in a single pass; Vamana deliberately
-runs two, because the first pass's strict `alpha = 1` pruning produces a well-connected but
-short-range, high-diameter graph, and only the second pass's relaxed pruning admits the long-range
-edges that keep the graph's diameter — and therefore its search hop count — small. That doubled
-build cost is a direct trade for the property a disk-resident search actually needs: a shorter
-path length is worth more than a shorter build time when every hop is a disk seek.
+The strict pruning of the first pass (`alpha = 1`) leaves mostly short edges, and the relaxed pruning
+of the second pass admits the long-range edges that keep the search hop count small. The DiskANN
+paper found that a second pass gives better graphs, and that two passes with the larger `alpha` take
+longer, because the first one then makes a graph with more edges. HNSW and NSG build in one pass,
+but this does not make them faster: on the DEEP1M set the paper measured 149 s for Vamana, 219 s for
+HNSW and 480 s for NSG. The property that a disk-resident search needs is the shorter path, because
+every opened node is an SSD read.
 
 ---
 
@@ -892,9 +904,10 @@ so licensing filters are answered by in-filter traversal built into the graph it
 post-filtered — a deliberate choice, because §6.5's crossover math at this corpus size makes any
 selective post-filter path a near-certain overfiltering failure. The cost model alone does not
 show this: `s* = sqrt(200/800,000,000) = 0.05%`, so by raw distance count a post-filter is
-cheaper for almost every license type. Recall is the problem. §6.4 measured recall near 0.1% for
-a plain post-filtered walk at 1% selectivity, and a license type that holds 1% of this catalog
-is 8M images that such a walk would mostly miss. `in_stock`, which changes far more often than
+cheaper for almost every license type. The rows are the problem: with `ef = 200`, a license
+type that holds 1% of this catalog leaves about 2 rows of a candidate list, although 8M images
+match. A filtered walk on a plain graph is no way out, because §6.4 shows recall near 0.1% for it
+at 1% selectivity. `in_stock`, which changes far more often than
 `license_type` and is closer to boolean, is left as a cheap post-filter with a generous
 oversampling factor rather than baked into the graph, since re-labeling it constantly would defeat
 the purpose of an index-time filter.

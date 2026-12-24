@@ -1,0 +1,125 @@
+# PgBouncer: how can four clients share one database connection?
+writer database-11
+page database/connection_pool_management/connection_pool_management.md
+stage 36 33.5 10
+example 1 2 3 4 the numbers of the clients and of the time slots in this drawing
+K1 app-window 2.4,6.4 grey h=24 beside "client 1"
+K2 app-window 2.4,11.6 grey h=24 beside "client 2"
+K3 app-window 2.4,16.8 grey h=24 beside "client 3"
+K4 app-window 2.4,22 grey h=24 beside "client 4"
+P server 15.6,15.5 gold h=34
+pt text 14.9,18 "PgBouncer"
+ht text 35.8,1.4 right "connections to the database, one box: one moment"
+tt text 20.4,3.4 left "time"
+M dot 24.9,3.4 gold hidden
+e1 text 23,6.4 ""
+e2 text 23,11.6 ""
+e3 text 23,16.8 ""
+e4 text 23,22 ""
+e text 23,14.2 ""
+C1 cells 28.8,6.4 grey hidden "_ _ _ _" side=26 tall=26
+C2 cells 28.8,11.6 grey hidden "_ _ _ _" side=26 tall=26
+C3 cells 28.8,16.8 grey hidden "_ _ _ _" side=26 tall=26
+C4 cells 28.8,22 grey hidden "_ _ _ _" side=26 tall=26
+C cells 28.8,14.2 grey hidden "_ _ _ _" side=26 tall=26
+f value 26,11 green hidden "free"
+w1 cells 10.8,6.4 blue hidden "1" side=20 tall=20
+w2 cells 10.8,11.6 blue hidden "2" side=20 tall=20
+w3 cells 10.8,16.8 blue hidden "3" side=20 tall=20
+w4 cells 10.8,22 blue hidden "4" side=20 tall=20
+r1 text 0.9,26.6 left ""
+r2 text 0.9,28.8 left ""
+lg text 0.9,31 left "blue: a transaction with its client number. orange: waits"
+
+> Session mode: each client gets a connection and keeps it until it logs out.
+quote Session pooling holds a server connection for the client's entire session
+link K1 P
+link K2 P
+link K3 P
+link K4 P
+then show C1 from P
+link P e1
+then show C2 from P
+link P e2
+then show C3 from P
+link P e3
+then show C4 from P
+link P e4
+
+> Time runs. Each client has one short transaction. The other boxes stay empty.
+quote if 100 clients connect but only 10 are active, 90 server connections sit wasted
+show M
+then show w1
+then move w1 15.6,14.2
+then move w1 C1[0]
+then move M 27.5,3.4
+show w2
+then move w2 15.6,14.2
+then move w2 C2[1]
+then move M 30.1,3.4
+show w3+w4
+then move w3 C3[2]
+move w4 C4[2]
+then move M 32.7,3.4
+then set r1 "session mode: 4 connections, 4 of 16 boxes used"
+math 4 * 4 = 16
+expect 4 w1+w2+w3+w4 blue
+
+> Start again: transaction mode. Client 1 borrows the only connection.
+quote Transaction pooling borrows a server connection only for the duration of one transaction
+hide w1+w2+w3+w4+M
+unlink P e1
+unlink P e2
+unlink P e3
+unlink P e4
+hide C1+C2+C3+C4
+move w1 10.8,6.4
+move w2 10.8,11.6
+move w3 10.8,16.8
+move w4 10.8,22
+move M 24.9,3.4
+then show C from P
+link P e
+then show M
+show w1
+then move w1 15.6,14.2
+then move w1 C[0]
+expect 1 w1 blue
+
+> Client 1 commits, so the connection is free. Client 2 gets the same one.
+quote Client 1 borrows a server connection, executes its transaction, and returns it; Client 2 immediately gets that same connection for its own transaction
+show f
+then move f 17.4,11
+then hide f
+then move M 27.5,3.4
+show w2
+then move w2 15.6,14.2
+then move w2 C[1]
+expect 2 w1+w2 blue
+
+> Clients 3 and 4 come together. Client 3 is first, so client 4 waits.
+quote 100 clients can share 10 server connections if transactions are short
+move f 26,11
+then show f
+then move f 17.4,11
+then hide f
+then move M 30.1,3.4
+show w3+w4
+then move w3 15.6,14.2
+then move w3 C[2]
+move w4 15.6,21
+then paint w4[0] orange
+expect 1 w4 orange
+
+> Client 3 commits, and client 4 goes in. One connection did the work of four.
+quote returns it; Client 2 immediately gets that same connection
+move f 26,11
+then show f
+then move f 17.4,11
+then hide f
+then move M 32.7,3.4
+move w4 15.6,14.2
+then paint w4[0] blue
+move w4 C[3]
+then set r2 "transaction mode: 1 connection, 4 of 4 boxes used"
+expect 4 w1+w2+w3+w4 blue

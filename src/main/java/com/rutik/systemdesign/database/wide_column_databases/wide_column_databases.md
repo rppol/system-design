@@ -40,7 +40,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph ring["Token ring · 6 nodes · RF=3 · num_tokens=16/node"]
+    subgraph ring["Token ring · 6 nodes · RF=3 · 1 of 16 ranges per node"]
         direction LR
         n1(["Node1<br/>0-17"]) --> n2(["Node2<br/>17-34"]) --> n3(["Node3<br/>34-51"]) --> n4(["Node4<br/>51-68"]) --> n5(["Node5<br/>68-85"]) --> n6(["Node6<br/>85-99"])
     end
@@ -804,7 +804,9 @@ Two efforts aim past Paxos-based LWT in the Cassandra-compatible family:
 A chat application stores all messages in `(conversation_id)` partition. After 3 years, popular conversations have 10M messages → multi-gigabyte partitions → OOM during compaction, slow reads. Fix: bucket the partition key: `(conversation_id, month)` where month = YYYYMM. Each partition holds one month of messages. Old months can be TTL-expired or moved to cold storage.
 
 **Pitfall 2: Tombstone explosion from time-series deletions**
-An IoT platform sends DELETE for each sensor reading older than 30 days (instead of using TTL). 10M deletes/day → 300M tombstones/month. Read latency degrades from 2ms to 2 seconds as reads scan tombstones. Fix: switch to `INSERT INTO ... USING TTL 2592000` (30 days in seconds). Use TWCS compaction — entire SSTables expire and are dropped without tombstone scanning.
+An IoT platform sends DELETE for each sensor reading older than 30 days (instead of using TTL). 10M deletes/day → 300M tombstones/month. Read latency degrades from 2ms to 2 seconds as reads scan tombstones. Fix: switch to `INSERT INTO ... USING TTL 2592000` (30 days in seconds). Use TWCS compaction: entire SSTables expire and are dropped without tombstone scanning. An SSTable can go when its newest row is past the TTL plus `gc_grace_seconds`, so lower `gc_grace_seconds` on a table that has only TTL data and no DELETE. Three hours still covers the default hint window.
+
+<!-- clip old-files-drop-whole -->
 
 ```
 tombstones per period  = Delete rate x period length
@@ -844,8 +846,9 @@ count is your delete rate multiplied by 10 days, no matter how fast compaction r
                                                        TombstoneOverwhelmingException
 
   the TTL fix (USING TTL 2592000, plus TWCS)
-    expired rows are dropped with the whole SSTable when its time window closes
-    tombstones read during a query:  0
+    expired rows are dropped with the whole SSTable once its newest row is past
+    the TTL plus gc_grace_seconds
+    tombstones read by a query for live hours:  0
 ```
 
 **Why `gc_grace_seconds` exists at all.** Drop a tombstone too early and a replica that was offline
@@ -855,7 +858,7 @@ to buy read performance is trading correctness for latency; the real fix is neve
 tombstones, which is exactly what TTL plus TWCS does.
 
 **Pitfall 3: Using Cassandra like a relational database**
-Development team writes `SELECT * FROM orders WHERE status = 'pending' ALLOW FILTERING`. Works fine in dev (1000 rows). In production (100M rows): scans all partitions on all nodes, takes 30+ seconds, saturates network. Fix: redesign table with status as partition key component, or maintain a separate `orders_by_status` table.
+Development team writes `SELECT * FROM orders WHERE status = 'pending' ALLOW FILTERING`. Works fine in dev (1000 rows). In production (100M rows): scans all partitions on all nodes, takes 30+ seconds, saturates network. Fix: maintain a separate `orders_by_status` table with the key `((status, order_date, bucket), order_id)`. `status` alone has only a few values, so all pending orders would sit in one partition.
 
 **Pitfall 4: Multi-DC replication without LOCAL_QUORUM**
 Using `QUORUM` in a multi-DC deployment: QUORUM requires ⌊RF/2⌋+1 nodes where RF is the sum over all DCs (3 + 3 = 6, so 4 of 6), so at least one ack must come from another datacenter. A cross-DC read/write adds 50-300ms latency. Fix: use `LOCAL_QUORUM` — requires quorum within the local datacenter only. Use `EACH_QUORUM` only when all DCs must have the latest data (rare use case).
@@ -915,7 +918,7 @@ Simple consistent hashing: each node owns one contiguous token range. Node addit
 **Q: What is the difference between STCS, LCS, and TWCS compaction strategies?**
 **Short:** STCS favors low write amplification, LCS favors low space amplification and reads, TWCS drops SSTables by time window.
 
-STCS (Size-Tiered): merges SSTables of similar sizes. Low write amplification — SSTables are merged infrequently and only with similar-sized peers. Space amplification: up to 2x (multiple overlapping SSTables with different versions of same row). Best for: write-heavy workloads where reads are infrequent. LCS (Leveled): organizes SSTables in size levels (similar to RocksDB LCS). Each level is a sorted, non-overlapping set. Low space amplification (1.1x). Higher write amplification (10-30x). Consistent read performance (fewer SSTables to check). Best for: read-heavy workloads, mixed OLTP. TWCS (Time Window): designed for time-series with TTL. Groups SSTables by time window (e.g., 1 hour). Compacts within windows but not across windows. When a time window's TTL expires, the entire SSTable is dropped — no tombstone scanning. Best for: IoT, time-series, any data with uniform TTL. Cassandra 5.0 adds a fourth option, UCS (Unified Compaction Strategy): one tunable, density-based strategy that can be configured to behave like leveled or tiered and adjusts automatically as the cluster grows, so most tables no longer need STCS/LCS/TWCS hand-picked — TWCS remains the explicit right choice for a pure time-series TTL table where whole-SSTable expiry is the entire point.
+STCS (Size-Tiered): merges SSTables of similar sizes. Low write amplification — SSTables are merged infrequently and only with similar-sized peers. Space amplification: up to 2x (multiple overlapping SSTables with different versions of same row). Best for: write-heavy workloads where reads are infrequent. LCS (Leveled): organizes SSTables in size levels (similar to RocksDB LCS). Each level is a sorted, non-overlapping set. Low space amplification (1.1x). Higher write amplification (10-30x). Consistent read performance (fewer SSTables to check). Best for: read-heavy workloads, mixed OLTP. TWCS (Time Window): designed for time-series with TTL. Groups SSTables by time window (e.g., 1 hour). Compacts within windows but not across windows. When every row of a window is past its TTL plus `gc_grace_seconds`, the entire SSTable is dropped with no tombstone scanning. Best for: IoT, time-series, any data with uniform TTL. Cassandra 5.0 adds a fourth option, UCS (Unified Compaction Strategy): one tunable, density-based strategy that can be configured to behave like leveled or tiered and adjusts automatically as the cluster grows, so most tables no longer need STCS/LCS/TWCS hand-picked — TWCS remains the explicit right choice for a pure time-series TTL table where whole-SSTable expiry is the entire point.
 
 **Q: What is the replication factor and how does it interact with consistency levels?**
 **Short:** Strong consistency holds when write plus read consistency levels exceed the replication factor (W + R > RF).
@@ -1025,7 +1028,7 @@ CREATE TABLE sensor_readings (
     ts TIMESTAMP,
     sensor_type TEXT,
     value DOUBLE,
-    PRIMARY KEY (device_id, ts)
+    PRIMARY KEY (device_id, ts, sensor_type)
 );
 -- Problem: after 24 hours, each device has 1440 readings × 4 sensor types = 5760 rows
 -- After 1 year: 5760 × 365 = 2M rows per device → partition too large
@@ -1042,6 +1045,7 @@ CREATE TABLE sensor_readings (
     PRIMARY KEY ((device_id, hour_bucket), ts, sensor_type)
 ) WITH CLUSTERING ORDER BY (ts DESC, sensor_type ASC)
   AND default_time_to_live = 86400  -- 24-hour retention
+  AND gc_grace_seconds = 10800      -- 3 hours: only TTL data, no DELETE
   AND compaction = {
     'class': 'TimeWindowCompactionStrategy',
     'compaction_window_unit': 'HOURS',
@@ -1080,4 +1084,4 @@ xychart-beta
 ```
 Without bucketing, a single device's partition grows unbounded — the same 5,760 rows/day compounds past 2M rows within a year; bucketing by `(device_id, hour_bucket)` caps every partition at 240 rows no matter how long the device stays online.
 
-**Result**: Partition size: 240 rows, ~30KB max (~125 B per row). TWCS compaction efficiently expires 1-hour windows when their TTL passes — no tombstone accumulation. 24-hour data volumes: 10M devices × 1440 readings × 4 types = 57.6B rows/day = 666,667 rows/s, distributed evenly across all nodes. Write throughput: 666,667 rows/s × RF=3 = 2.0M replica writes/s; at ~70K writes/s per 16-core node that is a 30-node cluster, written at LOCAL_QUORUM. Storage: 57.6B rows × 125 B = 7.2 TB/day logical, × RF=3 = 21.6 TB, ~720 GB per node with 24-hour TTL. Read latency: < 5ms for 6-hour range queries (6 or 7 hour buckets in a small `IN`).
+**Result**: Partition size: 240 rows, ~30KB max (~125 B per row). TWCS drops each 1-hour SSTable when its rows are past the TTL plus `gc_grace_seconds`, so no tombstones pile up. 24-hour data volumes: 10M devices × 1440 readings × 4 types = 57.6B rows/day = 666,667 rows/s, distributed evenly across all nodes. Write throughput: 666,667 rows/s × RF=3 = 2.0M replica writes/s; at ~70K writes/s per 16-core node that is a 30-node cluster, written at LOCAL_QUORUM. Storage: 57.6B rows × 125 B = 7.2 TB/day logical, × RF=3 = 21.6 TB for 24 hours. A file stays 24 + 3 + 1 = 28 hours, so the disks hold ~25.2 TB, ~840 GB per node. Read latency: < 5ms for 6-hour range queries (6 or 7 hour buckets in a small `IN`).

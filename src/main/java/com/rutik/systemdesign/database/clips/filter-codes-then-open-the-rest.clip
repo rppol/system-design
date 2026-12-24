@@ -1,0 +1,136 @@
+# What did users in India spend? Open 4 values in place of 16
+writer database-09
+page database/analytical_databases_and_olap/analytical_databases_and_olap.md
+stage 36 36 10
+example 0 1 2 3 4 5 6 7 8 15 40 30 10 55 25 20 35 the codes, the rows and the amounts of this example
+wt text 8.5,1.3 "the query wants"
+q0 value 8.5,4.1 purple "IN"
+D cells 26.5,4.7 grey "US BR IN|1 2 3" side=40 tall=20 "dictionary"
+q value 8.5,4.1 purple hidden "IN"
+ct text 16,8.1 "country, stored as a code"
+K cells 18.5,10.1 blue "1 3 2 1 1 3 2 1" side=36 tall=20
+z cells 4.5,12.8 purple hidden "3" side=20 tall=20
+S cells 18.5,12.8 green "1 2 3 4 5 6 7 8" side=36 tall=20
+st text 16.5,12.8 hidden "rows that match"
+ut text 16.5,16.9 "user"
+U cells 18.5,19 grey "_ _ _ _ _ _ _ _" side=36 tall=20
+at text 16.5,22.9 "amount"
+A cells 18.5,25 grey "_ _ _ _ _ _ _ _" side=36 tall=20
+b1 bar 18.5,28.6 0 orange w=120 "open first" "0 of 16 opened"
+b2 bar 18.5,31 0 gold w=120 "codes first" "0 of 16 opened"
+s text 18.5,33.4 "grey: packed, gold: opened"
+r text 18.5,35.3 ""
+hide S[0..7]
+
+> Three packed columns of 8 rows. What did users in India (IN) spend?
+quote SELECT user_id, sum(amount) FROM t WHERE country = 'IN' GROUP BY user_id
+expect 8 K blue
+
+> One way: open user and amount for every row first. That is 16 values.
+quote You pay to decode `user_id` and `amount` for every row the predicate *might* match
+math 2 * 8 = 16
+math 4 + 4 = 8
+math 8 + 4 = 12
+paint U[0..1]+A[0..1] gold
+set U[0] "ana"
+set A[0] "15"
+set U[1] "bob"
+set A[1] "40"
+fill b1 4/16
+set b1 "4 of 16 opened"
+then paint U[2..3]+A[2..3] gold
+set U[2] "cem"
+set A[2] "30"
+set U[3] "dan"
+set A[3] "10"
+fill b1 8/16
+set b1 "8 of 16 opened"
+then paint U[4..5]+A[4..5] gold
+set U[4] "eva"
+set A[4] "55"
+set U[5] "fay"
+set A[5] "25"
+fill b1 12/16
+set b1 "12 of 16 opened"
+then paint U[6..7]+A[6..7] gold
+set U[6] "gus"
+set A[6] "20"
+set U[7] "hal"
+set A[7] "35"
+fill b1 16/16
+set b1 "16 of 16 opened"
+expect 16 U+A gold
+
+> Then check the country. Only rows 2 and 6 have a 3: 12 were opened for nothing.
+quote Early materialization reconstructs whole rows as soon as a predicate matches
+math 16 - 4 = 12
+paint D[2]+D[5] purple
+then paint K[1]+K[5] green
+then paint U[0]+U[2..4]+U[6..7]+A[0]+A[2..4]+A[6..7] red
+set s "green: a 3, gold: opened, red: for nothing"
+expect 12 U+A red
+
+> Start again, now country first. The dictionary turns IN into the code 3.
+quote comparing `country` to `'IN'` becomes comparing an `int16` to a constant
+set U[0] ""
+set A[0] ""
+set U[1] ""
+set A[1] ""
+set U[2] ""
+set A[2] ""
+set U[3] ""
+set A[3] ""
+set U[4] ""
+set A[4] ""
+set U[5] ""
+set A[5] ""
+set U[6] ""
+set A[6] ""
+set U[7] ""
+set A[7] ""
+paint U[0..7]+A[0..7] grey
+paint K[1]+K[5] blue
+paint D[2]+D[5] grey
+set s "grey: packed, gold: opened"
+then show q
+then move q 20.6,4.1
+then hide q
+paint D[2] purple
+then paint D[5] purple
+then show z from D[5]
+
+> The 3 goes along the country column. Rows 2 and 6 match. No row is opened yet.
+quote producing a selection vector (a bitmap or list of row positions)
+move z S[1]
+then paint K[1] green
+then move z S[2]
+show S[1]
+then move z S[3]
+then move z S[4]
+then move z S[5]
+then paint K[5] green
+then move z S[6]
+show S[5]
+then move z S[7]
+then hide z
+show st
+expect 2 S green
+
+> Now open user and amount in these two rows only. The rest stays packed.
+quote and only then decodes `user_id` and `amount` at those positions
+send S[1] U[1] green
+send S[5] U[5] green
+then paint U[1]+U[5] gold
+set U[1] "bob"
+set U[5] "fay"
+fill b2 2/16
+set b2 "2 of 16 opened"
+then send U[1] A[1] green
+send U[5] A[5] green
+then paint A[1]+A[5] gold
+set A[1] "40"
+set A[5] "25"
+fill b2 4/16
+set b2 "4 of 16 opened"
+then set r "India: bob 40, fay 25"
+expect 4 U+A gold

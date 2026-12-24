@@ -1,0 +1,100 @@
+# Two posts in one millisecond: why does one vanish from the feed?
+writer database-06
+page database/case_studies/design_social_media_feed_storage/design_social_media_feed_storage.md
+stage 3.6 2.6 100
+example 10 15 02 02.123 02.410 123 410 the clock times in this drawing
+example 1 2 posts and rows of this drawing
+F gear 1.12,0.84 grey h=30 "fan-out" ""
+U user 0.9,2.4 grey h=30 "reader" ""
+tt text 3.04,0.68 "feed of one user, newest first"
+H1 cells 2.65,0.92 gold "time" side=100 tall=20
+H2 cells 3.54,0.92 grey "post-id" side=60 tall=20
+K cells 2.65,1.24 grey "10:15:02.410" side=100 tall=24
+P cells 3.54,1.24 grey "X" side=60 tall=24
+ka cells 1.13,1.56 blue hidden "10:15:02.123" side=96 tall=22
+pa cells 1.9,1.56 blue hidden "A" side=40 tall=22
+kb cells 1.13,1.56 purple hidden "10:15:02.123" side=96 tall=22
+pb cells 1.9,1.56 purple hidden "B" side=40 tall=22
+ra cells 3.54,1.56 blue hidden "A" side=40 tall=22
+rb cells 3.54,1.56 purple hidden "B" side=40 tall=22
+cm text 1.62,1.84 ""
+pk text 2,1.56 ""
+o1 text 0.62,2.82 left ""
+o2 text 0.62,2.98 left ""
+lg text 3.06,2.22 "gold: the key of a row, red: lost"
+
+> A feed is a list of rows. The key is the time. A has a new time: a new row.
+quote The naive schema anyone writes first keys the feed purely by user and time
+show ka from F
+show pa from F
+then move ka 2.65,1.56
+move pa 3.54,1.56
+expect 1 pa blue
+
+> B comes in the same millisecond. So it has the same key as the row of A.
+quote Any second write to the *same* `(user_id, created_at)` pair is not an insert
+show kb from F
+show pb from F
+then paint ka[0] gold
+paint kb[0] gold
+set cm "same time, so the same key"
+
+> The same key means the same row: B replaces A. Cassandra still answers "ok".
+quote zero error, zero warning, and no way to detect it after the fact
+move kb 2.65,1.56
+move pb 3.54,1.56
+move pa 3.54,1.88
+paint pa[0] red
+then
+then hide ka+pa
+paint kb[0] purple
+set cm ""
+then send pk F "ok" green
+then show rb
+then move rb 1.38,2.48
+then set o1 "key is the time: 1 of 2 posts is kept"
+
+> Start again. Now the key of a row is the time and the post id together.
+quote post_id joins the clustering key, making every post its own row
+hide kb+pb+rb
+paint H2[0] gold
+then move kb 1.13,1.56
+move pb 1.9,1.56
+move ka 1.13,1.56
+move pa 1.9,1.56
+move rb 3.54,1.88
+paint ka[0] blue
+paint pa[0] blue
+then show ka from F
+show pa from F
+then move ka 2.65,1.56
+move pa 3.54,1.56
+
+> B has the same time but another id. This is a new key, so B gets its own row.
+quote two posts arriving in the same millisecond become two distinct rows
+show kb from F
+show pb from F
+then paint ka[0] gold
+paint kb[0] gold
+set cm "same time"
+then paint pa[0] gold
+paint pb[0] gold
+set cm "same time, other id: a new key"
+then set cm ""
+paint ka[0] blue
+paint pa[0] blue
+paint kb[0] purple
+paint pb[0] purple
+move kb 2.65,1.88
+move pb 3.54,1.88
+expect 1 pa blue
+expect 1 pb purple
+
+> The reader gets both posts. No post pushes another one out of the feed.
+quote eliminates the data loss entirely
+show ra
+show rb
+then move ra 1.38,2.48
+move rb 1.82,2.48
+then set o2 "key is the time and the id: 2 of 2 posts are kept"
+expect 2 ra+rb

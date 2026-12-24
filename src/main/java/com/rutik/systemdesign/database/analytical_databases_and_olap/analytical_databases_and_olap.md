@@ -139,6 +139,8 @@ the other columns. It is also what makes dictionary encoding *free at query time
 `country` to `'IN'` becomes comparing an `int16` to a constant, and the string is never
 materialized at all.
 
+<!-- clip filter-codes-then-open-the-rest -->
+
 ### 3.4 Pushdown — predicate, projection, aggregate
 
 Three things get pushed as close to the bytes as possible:
@@ -175,10 +177,11 @@ The trade is explicit: you cannot ask "does row X exist" cheaply — you can onl
 granule that *would* contain it and then decompress and scan those 8192 rows. That is the
 wrong trade for a point lookup and the right trade for an aggregate over a range.
 
-**The rule that follows:** a predicate helps only if it is a **prefix** of the sort key. With
-`ORDER BY (org_id, event_type, timestamp)`, a filter on `org_id` skips granules; a filter on
-`timestamp` alone does not (every granule's timestamp range overlaps), and you need a
-partition, a secondary skipping index, or a different table to make it fast.
+**The rule that follows:** a predicate helps most when it is a **prefix** of the sort key. With
+`ORDER BY (org_id, event_type, timestamp)`, a filter on `org_id` skips granules by binary search. A
+filter on `timestamp` alone skips only granules that lie inside one run of the same `org_id` and
+`event_type`. With many small tenants there are few of these, and you need a partition, a secondary
+skipping index, or a different table to make it fast.
 
 ### 3.6 Denormalization is the default, not a smell
 
@@ -369,16 +372,18 @@ COLUMN-MAJOR (each column its own compressed stream)
   id         |............................|   NOT READ
   ts         |....................|          NOT READ
   user       |..............................| NOT READ
-  ...        (9 more columns)                NOT READ
+  ...        (7 more columns)                NOT READ
 
   Logical bytes of the 2 needed columns = (2 + 8) x 1e9   = 10 GB
-  After encoding + LZ4 (dict ~30x, bit-pack ~4x)          ~ 0.6 GB
+  After encoding (dict 2 / 30, bit-pack 8 / 4)            ~ 2.1 GB
 
-  400 GB  ->  0.6 GB  =  ~660x less I/O for this query
+  400 GB  ->  2.1 GB  =  ~190x less I/O for this query
 ```
 
-*The 660x is not compression alone — 40x of it is simply not opening ten columns. That is why
-projection pushdown, not the compressor, is the headline number.*
+*The 190x is not compression alone: 40x of it is simply not opening ten columns, and the
+encodings add about 5x. That is why projection pushdown, not the compressor, is the headline number.*
+
+<!-- clip read-only-the-needed-columns -->
 
 ### 5.3 MergeTree: parts, merges, and the part-count cliff
 
@@ -426,21 +431,24 @@ primary.idx (one mark per granule, resident in RAM)
   mark  0 : org_id = A   ts = 09:00
   mark  1 : org_id = A   ts = 09:07
   mark  2 : org_id = A   ts = 09:15
-  mark  3 : org_id = B   ts = 08:40     <-- first granule that can contain B
+  mark  3 : org_id = B   ts = 08:40     <-- first mark with B, but granule 2 can end in B
   mark  4 : org_id = B   ts = 09:02
   mark  5 : org_id = C   ts = 07:55     <-- first granule past B
   mark  6 : org_id = C   ts = 08:30
 
-  Binary search the marks -> read granules [3, 5) only.
-  Rows decompressed = 2 x 8192 = 16,384   (not 7 x 8192 = 57,344)
+  A mark is the FIRST row of its granule, so B can start inside granule 2.
+  Binary search the marks -> read granules [2, 5) only.
+  Rows decompressed = 3 x 8192 = 24,576   (not 7 x 8192 = 57,344)
 
 Now the same table, query: WHERE ts BETWEEN '09:00' AND '09:10'
-  mark 0 (09:00) mark 1 (09:07) mark 3 (08:40) mark 4 (09:02) ... all overlap.
-  Rows decompressed = ALL of them.  The sort key's second column
-  is only ordered WITHIN one org_id, so it prunes nothing globally.
+  ts is ordered only WITHIN one org_id. A granule can be skipped only when its
+  mark and the next mark have the same org_id and the range between them misses.
+  Granule 5 (C 07:55 to C 08:30) is skipped. The other 6 of 7 can hold a match.
+  Rows decompressed = 6 x 8192 = 49,152
 ```
 
-*A predicate prunes only when it constrains a **prefix** of the sort key. This single diagram
+*A predicate prunes well when it constrains a **prefix** of the sort key. On a later column,
+pruning works only where the columns before it stay the same over many granules. This diagram
 explains most "why is my ClickHouse query slow" tickets.*
 
 ---
@@ -506,15 +514,18 @@ for event in stream:
 # Symptom: DB::Exception: Too many parts (3000). Merges are processing
 # significantly slower than inserts.
 
-# FIXED — batch by size AND by time, so a quiet period still flushes.
+# FIXED — batch by size AND by time. poll() returns None after 100 ms without
+# an event, so the time check also runs in a quiet period.
 BATCH_ROWS = 100_000
 BATCH_SECONDS = 1.0
 
 buf, last_flush = [], time.monotonic()
-for event in stream:
-    buf.append((event.org, event.type, event.ts, event.amount))
+while True:
+    event = stream.poll(timeout=0.1)
+    if event is not None:
+        buf.append((event.org, event.type, event.ts, event.amount))
     now = time.monotonic()
-    if len(buf) >= BATCH_ROWS or (buf and now - last_flush >= BATCH_SECONDS):
+    if buf and (len(buf) >= BATCH_ROWS or now - last_flush >= BATCH_SECONDS):
         client.execute(
             "INSERT INTO events (org_id, event_type, ts, amount) VALUES", buf
         )
@@ -523,6 +534,8 @@ for event in stream:
 
 Note the `or` — batching on size alone stalls forever when traffic drops, and batching on
 time alone produces a part per interval no matter how tiny. Both conditions, always.
+
+<!-- clip one-part-for-each-insert -->
 
 If you cannot batch in the application (many independent producers), the alternatives in
 increasing order of operational weight are: server-side asynchronous inserts (`async_insert`,
@@ -964,11 +977,12 @@ consuming in batches is the version that also gives you replay. This is the LSM 
 failure mode wearing a columnar hat — the same shape as Cassandra's pending-compaction cliff.
 
 **Q: Your ClickHouse query filters on `timestamp` and still scans the whole table. Why?**
-**Short:** A predicate only prunes granules when it constrains a prefix of the ORDER BY key; a trailing column is sorted only within each leading-column run.
+**Short:** Pruning works best on a prefix of the ORDER BY key; a later column is sorted only within each run of the columns before it.
 
 With `ORDER BY (org_id, event_type, ts)`, rows are globally sorted by `org_id` first. Within
-one org and event type they are sorted by `ts`, but across the table every granule's timestamp
-range overlaps every other's, so the sparse primary index cannot eliminate any of them. The
+one org and event type they are sorted by `ts`. The sparse primary index can skip a granule for a
+`ts` filter only when the whole granule belongs to one org and one event type. When runs are shorter
+than a granule, almost no granule qualifies and the engine scans the table. The
 sort key is the only access path — there is no secondary B-tree to add. The three real fixes
 are: add `PARTITION BY toYYYYMM(ts)` so partition pruning does the coarse work (and gives you
 instant retention drops), add a data-skipping index such as `minmax` on `ts` if the data
@@ -1238,11 +1252,14 @@ team had already added six indexes, a read replica, and a nightly rollup table.
 
 **What was actually wrong.** The dashboard query was
 `SELECT event_name, count(*), count(DISTINCT user_id) FROM events WHERE org_id = ? AND ts > now() - interval '30 days' GROUP BY event_name`.
-Even with a perfect `(org_id, ts)` index, PostgreSQL had to fetch every matching heap tuple —
+With the `(org_id, ts)` index, PostgreSQL had to fetch every matching heap tuple —
 around 1.2 million rows for a mid-sized tenant — read all 14 columns of each 380-byte row, and
 build a hash aggregate. `EXPLAIN (ANALYZE, BUFFERS)` showed 1.1 million shared block reads for a
-result of 40 rows. There was no index that fixed this, because the problem was not finding the
-rows; it was that finding them meant reading 450 MB to produce 2 KB.
+result of 40 rows. The problem was not finding the rows. They lay on 1.1 million pages of 8 KB, so
+the query read about 9 GB to use 450 MB of rows and produce 2 KB. An index on `(org_id, ts)` that
+includes `event_name` and `user_id` would answer this one query without the table rows for pages that
+VACUUM has marked all-visible, but it
+would have to grow with each filter that the product adds.
 
 **Why the nightly rollup did not save it.** It answered exactly one query shape. Every time
 product added a filter — by plan tier, by country, by feature flag — a new rollup was needed, and

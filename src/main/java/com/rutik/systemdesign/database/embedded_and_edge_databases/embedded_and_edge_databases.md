@@ -156,7 +156,7 @@ broken→fixed pair in §10.
 |---|---|---|---|
 | `OFF` (0) | No `fsync` calls by SQLite at all | Yes | **No** — recent commits can vanish, and in rare cases the file can be corrupted |
 | `NORMAL` (1) | `fsync`s at critical moments; in WAL mode this is the recommended pairing | Yes | Only the most recent transaction(s) since the last WAL checkpoint can be lost — the database itself stays consistent |
-| `FULL` (2) | `fsync`s before every critical write, including every commit | Yes | Yes — the default outside WAL mode, and the safest setting anywhere |
+| `FULL` (2) | `fsync`s before every critical write, including every commit | Yes | Yes — the default in every journal mode |
 | `EXTRA` (3) | `FULL` plus a sync of the directory after the rollback journal is deleted in `DELETE` mode | Yes | Yes — marginal extra safety, irrelevant in WAL mode |
 
 The pairing that matters in practice: **`journal_mode = WAL` + `synchronous = NORMAL`** is
@@ -260,9 +260,11 @@ write copies an entire root-to-leaf path (typically 3–4 pages) rather than one
    the memory mapping — and therefore the database — can ever grow to for that environment handle;
    there is no automatic growth. Writing past it returns `MDB_MAP_FULL` ("Environment mapsize
    limit reached"), and setting a mapsize smaller than the space already in use is silently
-   clamped up to the current size rather than honored. The fix is operational, not a retry: reopen
-   the environment with a larger `mapsize` (and if another process grew it concurrently, an
-   in-flight transaction on an older mapping sees `MDB_MAP_RESIZED` and must restart).
+   clamped up to the current size rather than honored. The fix is operational, not a retry: call
+   `mdb_env_set_mapsize()` again with a larger size at a moment when this process has no active
+   transaction (LMDB does not check that for you). Another process that reads data beyond its own
+   mapping gets `MDB_MAP_RESIZED` from `mdb_txn_begin()` and adopts the new size with
+   `mdb_env_set_mapsize(env, 0)`.
 2. **Long-lived read transactions pin old pages and make the file grow.** Because a reader holds
    a pointer to a specific historical root, LMDB cannot reclaim any page that transaction might
    still reach — even pages a writer has long since copy-on-written away — until that reader
@@ -447,6 +449,8 @@ cost is a short window where the UI shows a value the server may still reject.
   server rejects B if qty would go < 0        nobody can reject; qty can go negative
 ```
 
+<!-- clip two-offline-sales-of-one-item -->
+
 ### 4.9 SQLite at the edge: Cloudflare D1, Durable Objects, and read replicas
 
 - **Durable Objects with SQLite storage.** Each Durable Object is a single-threaded actor with
@@ -532,18 +536,20 @@ sequenceDiagram
 
     W->>WAL: append changed pages
     Note over W,WAL: writer never touches the main file directly
-    R->>WAL: check WAL for pages newer than my snapshot
-    R->>DB: read pages WAL doesn't have
+    R->>WAL: look for the page, only up to my end mark
+    R->>DB: read pages with no copy before my mark
     Note over R: sees consistent pre-commit snapshot
     W->>WAL: COMMIT record appended
     Note over W: commit is durable the instant this record syncs
     W-->>R: next reader that starts now sees the new data
-    WAL->>DB: checkpoint copies WAL pages back<br/>only past every open reader's mark
+    WAL->>DB: checkpoint copies WAL pages back<br/>only up to the oldest open reader's mark
 ```
 
 A reader never blocks the writer and the writer never blocks a reader because they touch
 different files; the only thing that can stall is the *checkpoint*, which must wait for every
 reader still pointed at old WAL content to finish before reclaiming that space.
+
+<!-- clip reader-stays-at-its-mark -->
 
 **LMDB — memory-mapped copy-on-write B+tree:**
 
@@ -705,9 +711,11 @@ request handler) is what silently grows the file toward `MDB_MAP_FULL`.
 A single-writer file has a hard throughput ceiling: **max writes/sec ≈ 1 / (fsync latency +
 per-write CPU work)**. On typical NVMe, an `fsync` costs roughly 0.1–1 ms; on network-attached or
 cloud-network-block storage it is commonly 5–20 ms or worse. Take a SQLite WAL-mode service
-committing one row per write with `synchronous = NORMAL` on local NVMe at ~0.3 ms per commit
-group: the ceiling is on the order of `1 / 0.0003 ≈ 3,000` single-row commits/sec from *one*
-writer, before any application logic. Two changes move that ceiling in opposite directions:
+committing one row per write with `synchronous = FULL`, one `fsync` per commit, on local NVMe at
+~0.3 ms each: the ceiling is on the order of `1 / 0.0003 ≈ 3,000` single-row commits/sec from *one*
+writer, before any application logic. `synchronous = NORMAL` syncs only at checkpoints, so it lifts
+that ceiling at the price of the last commits on a power loss. Two more changes move it in opposite
+directions:
 batching multiple rows into one transaction amortizes the fsync across all of them (10 rows per
 commit roughly multiplies the ceiling by up to 10x, since the fsync — not the row count — is the
 bottleneck); moving the same file onto network storage can cut it by 10–50x, because the fsync
@@ -862,10 +870,11 @@ client-server database's job, not a network-mounted SQLite file's.
 `mdb_env_set_mapsize()` was set once, at deploy time, to "comfortably larger than today's data,"
 and months later normal growth crosses it. Every write after that point returns `MDB_MAP_FULL`
 ("Environment mapsize limit reached") — not a graceful degradation, a hard write failure across
-the whole environment until an operator reopens it with a larger mapsize. The fix is process, not
+the whole environment until the process sets a larger mapsize. The fix is process, not
 code: monitor database size against the configured mapsize with real alerting headroom (not "when
 it's full"), and size the ceiling for multi-year growth rather than current usage, since raising
-it later requires a restart with the environment closed.
+it later needs a moment with no active transaction in the process, which a busy service has to
+arrange on purpose.
 
 **Pitfall 4 — `PRAGMA synchronous = OFF` silently losing committed data on power loss.**
 A team disables `synchronous` for a write-throughput win, tests it locally (where power never
@@ -884,7 +893,11 @@ versa), and the result is a backup that looks fine until it's restored and query
 subtly wrong or the file fails an integrity check. Fix: use the **Online Backup API**
 (`sqlite3_backup_init`/`step`/`finish`), or `VACUUM INTO 'backup.db'`, both of which take a
 transactionally consistent snapshot regardless of concurrent activity — never `cp`/`rsync` a
-database file that any process might have open.
+database file that any process might have open. If another connection writes while an online backup
+runs, SQLite notices it and usually starts the copy again from the first page, so the result is one
+state of the database and never a mix of two.
+
+<!-- clip copy-of-a-file-in-use -->
 
 **Pitfall 6 — the embedded file was the only copy, and the process became unrestartable.**
 A service stored its only durable state as a SQLite/LMDB file on local, non-replicated disk with
@@ -1147,7 +1160,7 @@ whether the data matters.
    open.** SQLite's Online Backup API or `VACUUM INTO`; for LMDB, `mdb_copy`/`mdb_env_copy` rather
    than copying the mmap'd file directly.
 5. **Size an LMDB `mapsize` for multi-year growth, and alert on headroom, not on full.** Raising
-   it later requires reopening the environment; discovering the ceiling via a production
+   it later needs a pause of all transactions in the process; discovering the ceiling via a production
    `MDB_MAP_FULL` is the expensive way to learn the number.
 6. **Close every LMDB (and any MVCC-based) read transaction as soon as the read is done.** A
    transaction left open — deliberately or via a bug — silently blocks page reclamation and grows
@@ -1188,7 +1201,7 @@ a limitation here because there was only ever going to be one writer (this devic
 **Sizing arithmetic.** Each device logs roughly one scan event every 4 seconds during an active
 shift (900 scans/hour), 10 active hours/day, each event ~200 bytes of structured data:
 `900 × 10 × 200 bytes ≈ 1.8 MB/day` per device. A device holds up to 14 days of unsynced data as a
-buffer against connectivity gaps: `1.8 MB × 14 ≈ 25 MB` — trivially small for the SBO's onboard
+buffer against connectivity gaps: `1.8 MB × 14 ≈ 25 MB` — trivially small for the SBC's onboard
 storage, and small enough that even `synchronous = FULL` (maximum safety, since these are
 battery-powered devices where an unclean power loss is a real, frequent event, not an edge case)
 costs nothing at this write rate — the single-writer fsync ceiling from §6.5 is nowhere close to

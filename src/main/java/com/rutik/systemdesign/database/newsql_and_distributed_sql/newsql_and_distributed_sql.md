@@ -46,7 +46,7 @@ Mental model: NewSQL = distributed Raft consensus + SQL planner + MVCC, stacked 
 
 **Automatic sharding**: Data is split into ranges or tablets; the database auto-splits hot ranges and migrates them for load balancing. Developers do not manage shards manually.
 
-**External consistency (linearizability)**: Even across nodes and data centers, if transaction T1 commits before T2 starts (in wall-clock time), T2 will always observe T1's writes.
+**External consistency (strict serializability)**: Even across nodes and data centers, if transaction T1 commits before T2 starts (in wall-clock time), T2 will always observe T1's writes. Spanner gives this guarantee. CockroachDB gives serializable transactions and linearizable access to a single key, but it does not promise real-time order between two transactions that share no key.
 
 **A distributed transaction is two-phase commit whose participants are consensus groups.** Plain
 2PC blocks when the coordinator dies after participants vote yes. Here the coordinator's decision
@@ -179,13 +179,16 @@ sequenceDiagram
     L->>P: acquire write lock
     P-->>L: lock acquired
     L->>L: choose T = TT.now().latest
-    Note over L: commit-wait until<br/>TT.now().earliest passes T<br/>(epsilon approx 1-7ms)
-    L->>P: commit log entry at T
-    P-->>L: quorum ack
+    par replicate
+        L->>P: commit log entry at T
+        P-->>L: quorum ack
+    and commit-wait
+        Note over L: wait until<br/>TT.now().earliest passes T<br/>(about 2 x epsilon)
+    end
     L-->>C: success
 ```
 
-Spanner never contacts another datacenter to validate this timestamp. It commit-waits out the clock uncertainty (epsilon, about 1-7 ms of GPS and atomic-clock drift) instead of a cross-region round trip, which is how it reaches external consistency without a central timestamp oracle.
+Spanner never contacts another datacenter to validate this timestamp. It commit-waits out the clock uncertainty (epsilon, about 1-7 ms of GPS and atomic-clock drift) instead of a cross-region round trip, which is how it reaches external consistency without a central timestamp oracle. The wait runs at the same time as the Paxos replication, so only the longer of the two counts.
 
 ```
 TrueTime interval: [earliest, latest]
@@ -221,7 +224,7 @@ with ε = 3 ms, so each interval is 6 ms wide. Times are milliseconds on an imag
     real time 100.0   TT.now() = [97.0, 103.0]   picks T1 = 103.0 (latest)
     commit-wait until TT.now().earliest > 103.0
     real time 106.0   TT.now() = [103.0, 109.0]  earliest = 103.0, not yet
-    real time 109.1   TT.now() = [106.1, 112.1]  earliest > 103.0 -> ACK client
+    real time 106.1   TT.now() = [103.1, 109.1]  earliest > 103.0 -> ACK client
 
   T2 on leader B, starts after that ACK
     real time 110.0   TT.now() = [107.0, 113.0]  picks T2 = 113.0
@@ -229,11 +232,12 @@ with ε = 3 ms, so each interval is 6 ms wide. Times are milliseconds on an imag
   ordering check:  T2 = 113.0  >  T1 = 103.0    external consistency holds
 ```
 
-Leader B never asked leader A anything. The ACK could not physically reach the client
-before real time 109.1, and any timestamp B picks after that is at least
-`109.1 - 6.0 = 103.1 > 103.0`. Delete the commit-wait and T1 would ACK at real time
+Leader B never asked leader A anything. The ACK does not leave before real time
+106.0, which is a wait of 2ε = 6 ms. By then real time is past 103.0 for certain, and B
+always picks the late end of its interval, which is never before real time. So T2 is above
+103.0. Delete the commit-wait and T1 would ACK at real time
 100.0; a T2 starting at 100.5 could legally pick `TT.now().latest = 103.5` — still
-greater — but a T2 on a leader whose clock skews low could pick 101.0 and then read a
+greater — but a T2 on a leader with a smaller ε could pick 101.0 and then read a
 snapshot that does not contain T1. The wait is what makes the bound unconditional.
 
 Note what ε buys and costs: it is why Spanner's single-region write latency (~5ms in the
@@ -379,6 +383,8 @@ flowchart LR
 ```
 
 A `BIGSERIAL` key always routes the next insert to the range holding the current max key — one hot node regardless of cluster size — while a random UUID or CockroachDB's `USING HASH WITH (bucket_count = 8)` spreads inserts evenly across N buckets on N different nodes. A time-ordered ULID or UUIDv7 does not: its timestamp prefix sends new keys to the last range.
+
+<!-- clip newest-ids-hit-one-shard -->
 
 ```sql
 -- PROBLEMATIC: All inserts hit the same node (max key range leader)
@@ -583,7 +589,7 @@ TiDB stores data in TiKV (row-oriented, RocksDB-backed, Raft-replicated) for OLT
 **Q: What is the CAP position of Spanner and CockroachDB, and what does that mean in practice?**
 **Short:** Spanner and CockroachDB are both CP systems, so a network partition halts writes to the affected region or range rather than risking divergence.
 
-Both are CP systems: they choose consistency over availability during a network partition. In practice, this means: if a region is partitioned, writes to that region's data halt rather than proceeding with potentially conflicting writes that would create divergence. For Spanner, a zone outage causes that zone's data to become unavailable for writes (the Paxos majority is gone). For CockroachDB, a range's Raft group needs a quorum (2 of 3 replicas); if 2 replicas are unreachable, that range's writes block. Applications using these systems need retry logic and circuit breakers for partition scenarios.
+Both are CP systems: they choose consistency over availability during a network partition. In practice, this means: if a region is partitioned, writes to that region's data halt rather than proceeding with potentially conflicting writes that would create divergence. A Spanner base regional configuration has three read-write replicas in three zones, so one zone outage leaves two of three, still a majority, and writes go on. Writes stop only when a second replica is unreachable too. For CockroachDB, a range's Raft group needs a quorum (2 of 3 replicas); if 2 replicas are unreachable, that range's writes block. Applications using these systems need retry logic and circuit breakers for partition scenarios.
 
 **Q: How does Spanner handle schema changes across a globally distributed table?**
 **Short:** Spanner rolls out schema changes gradually across all splits with old and new versions coexisting, which can take hours on billion-row tables.
@@ -715,14 +721,15 @@ CREATE INDEX ON payments (payer_id, created_at DESC);
 - Circuit breaker wraps the payment API; if a region's CRDB nodes are unreachable (losing quorum), the circuit opens and queues payments locally with eventual settlement
 
 **Results**:
-- NA latency: 150ms → 3ms (Raft local to region)
 - EU latency: 150ms → 3ms (Raft local to region)
+- APAC latency: 250ms → 3ms (Raft local to region)
+- NA latency: a few ms before and after, because the old primary was already in us-east-1
 - Write throughput: 30K TPS → 90K TPS (3x, 3 independent regional write paths)
 - Operational cost: +40% higher than PostgreSQL (more nodes, CockroachDB licensing)
 - Trade-off accepted: cross-region payments (5% of volume) are async, which simplified settlement reconciliation
 
 **Put simply.** "Throughput tripled because there are now three independent write paths
-instead of one, and latency fell 50x because the round trip stopped crossing an ocean."
+instead of one, and EU latency fell 50x because the round trip stopped crossing an ocean."
 Both results come from the same structural change — moving the Raft leader to where the
 user is — and neither required a faster machine.
 

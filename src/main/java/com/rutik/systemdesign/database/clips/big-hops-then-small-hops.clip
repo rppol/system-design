@@ -1,0 +1,143 @@
+# HNSW: how does a search find near points without a look at all of them?
+writer database-11
+page database/vector_databases/vector_databases.md
+stage 3.6 2.96 100
+example 24 5 2 3 the points on the three levels and the length of the list in this drawing
+example 0 1 4 6 7 8 the points that were compared so far
+G plot 2.3,1.98 hidden w=360 h=296 x=0..360 y=0..296 "" ""
+c0 curve G grey "28.0,143.0 41.2,125.0 54.4,143.0 67.6,125.0 80.8,143.0 94.0,125.0 107.2,143.0 120.4,125.0 133.6,143.0 146.8,125.0 160.0,143.0 173.2,125.0 186.4,143.0 199.6,125.0 212.8,143.0 226.0,125.0 239.2,143.0 252.4,125.0 265.6,143.0 278.8,125.0 292.0,143.0 305.2,125.0 318.4,143.0 331.6,125.0"
+c1 curve G grey hidden "28.0,198.0 94.0,198.0 146.8,198.0 212.8,198.0 278.8,198.0"
+c2 curve G grey hidden "28.0,260.0 212.8,260.0"
+l2 text 0.58,0.64 left "top level"
+l1 text 0.58,1.25 left "middle level"
+l0 text 0.58,1.83 left "bottom level: all points"
+b0 dot 0.78,2.03 grey
+b1 dot 0.912,2.21 grey
+b2 dot 1.044,2.03 grey
+b3 dot 1.176,2.21 grey
+b4 dot 1.308,2.03 grey
+b5 dot 1.44,2.21 grey
+b6 dot 1.572,2.03 grey
+b7 dot 1.704,2.21 grey
+b8 dot 1.836,2.03 grey
+b9 dot 1.968,2.21 grey
+b10 dot 2.1,2.03 grey
+b11 dot 2.232,2.21 grey
+b12 dot 2.364,2.03 grey
+b13 dot 2.496,2.21 grey
+b14 dot 2.628,2.03 grey
+b15 dot 2.76,2.21 grey
+b16 dot 2.892,2.03 grey
+b17 dot 3.024,2.21 grey
+b18 dot 3.156,2.03 grey
+b19 dot 3.288,2.21 grey
+b20 dot 3.42,2.03 grey
+b21 dot 3.552,2.21 grey
+b22 dot 3.684,2.03 grey
+b23 dot 3.816,2.21 grey
+m0 dot 0.78,1.48 grey hidden
+m5 dot 1.44,1.48 grey hidden
+m9 dot 1.968,1.48 grey hidden
+m14 dot 2.628,1.48 grey hidden
+m19 dot 3.288,1.48 grey hidden
+t0 dot 0.78,0.86 grey hidden
+t14 dot 2.628,0.86 grey hidden
+A text 0.78,1.03 hidden "A"
+B text 2.628,1.03 hidden "B"
+q2 cells 2.72,0.6599999999999999 purple hidden "Q" side=16 tall=17
+q1 cells 2.72,1.28 purple hidden "Q" side=16 tall=17
+q0 cells 2.72,1.83 purple hidden "Q" side=16 tall=17
+W dot 0.78,0.86 gold hidden
+T cells 3.1,2.7 grey "_ _ _" side=26 tall=26 "the 3 nearest so far"
+c text 0.58,2.66 left "compared: 0 of 24"
+g14 dot 2.628,2.03 green hidden
+g13 dot 2.496,2.21 green hidden
+g15 dot 2.76,2.21 green hidden
+g16 dot 2.892,2.03 green hidden
+r text 0.58,2.86 left ""
+lg text 0.58,3.1 left "gold: the search is here. blue: compared. green: in the list"
+
+> Near points have a near meaning. A few points are also on the levels above.
+quote higher layers have fewer nodes and longer connections
+quote Layer 0 (bottom): contains ALL nodes, most densely connected
+show m0 from b0
+show m5 from b5
+show m9 from b9
+show m14 from b14
+show m19 from b19
+then trace c1
+then show t0 from m0
+show t14 from m14
+then trace c2
+show A+B
+
+> The query Q starts at A, on the top level. One long link brings it near: to B.
+quote Search starts at the top layer (few nodes) and greedily navigates toward the query vector.
+show q2
+then show W
+paint t0 blue
+set c "compared: 1 of 24"
+then move W 2.628,0.86
+then paint t14 blue
+set c "compared: 2 of 24"
+
+> No link here leads nearer to Q. So the search goes down one level, still at B.
+quote the algorithm moves to the current best neighbor, then descends to the next layer
+hide q2
+then move W 2.628,1.48
+show q1
+then paint m14 blue
+
+> Here B has two new neighbours. Both are farther from Q, so it goes down again.
+quote At each layer, the algorithm moves to the current best neighbor
+move W 1.968,1.48
+then paint m9 blue
+set c "compared: 3 of 24"
+then move W 2.628,1.48
+then move W 3.288,1.48
+then paint m19 blue
+set c "compared: 4 of 24"
+then move W 2.628,1.48
+then hide q1
+then move W 2.628,2.03
+show q0
+then paint b14 blue
+show g14
+then move g14 T[0]
+
+> On the bottom level the links are short. It compares the neighbours of B.
+quote lower layers have more nodes and shorter connections
+quote fine-grained navigation within the relevant region
+move W 2.496,2.21
+then paint b13 blue
+set c "compared: 5 of 24"
+show g13
+then move g13 T[1]
+then move W 2.628,2.03
+then move W 2.76,2.21
+then paint b15 blue
+set c "compared: 6 of 24"
+show g15
+then move g15 T[2]
+expect 3 g13+g14+g15 green
+
+> A neighbour of a neighbour is nearer, so it takes a place in the list.
+quote At L0: explore ef candidates, return the closest k
+move W 2.892,2.03
+then paint b16 blue
+set c "compared: 7 of 24"
+then hide g13
+then show g16
+then move g16 T[1]
+expect 3 g14+g15+g16 green
+
+> The next one is farther than all in the list. It stops: 8 of 24 were compared.
+quote At L0: explore ef candidates, return the closest k
+move W 3.024,2.21
+then paint b17 blue
+set c "compared: 8 of 24"
+then hide W
+then paint b14+b15+b16 green
+then set r "found: the 3 nearest"
+expect 3 b14+b15+b16 green
+expect 2 b13+b17 blue

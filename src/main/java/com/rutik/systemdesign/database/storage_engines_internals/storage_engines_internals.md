@@ -246,6 +246,8 @@ salary column: [100000, 90000, 120000, ...]
 - Vectorized operations (SIMD on column arrays)
 - Poor for point lookups (must reconstruct row across columns)
 
+<!-- clip read-only-the-needed-columns -->
+
 Compression ratios: columnar typically achieves 5-20x compression vs row storage on mixed data, and reaches the 10-100x quoted in Section 12 only on the columns these encodings suit best — long runs of a low-cardinality value, or monotonic timestamps and IDs that delta-encode to a few bits each.
 
 ### Copy-on-Write (CoW) Trees

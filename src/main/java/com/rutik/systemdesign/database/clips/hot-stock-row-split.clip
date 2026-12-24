@@ -1,0 +1,183 @@
+# One item, thousands of buyers: how does the stock stop being one long line?
+writer database-06
+page database/case_studies/design_global_multiregion_oltp/design_global_multiregion_oltp.md
+stage 3.6 2.8 100
+math 1000 / 12 = 83
+math 10000 / 64 = 156
+example 0 1 2 5 7 8 12 24 orders and time of this drawing, 12 ms for each lock
+example 9,999 9,998 the stock after each order of one piece
+A app-window 0.84,0.9 blue h=30 "orders" ""
+R cells 3.4,1.46 grey "10,000" side=90 tall=60 "stock: one row"
+G cells 3.22,1.5 grey hidden "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _" side=15 tall=15 "64 rows, ~156 in each"
+tt text 0.62,2.44 left "time"
+T bar 1.64,2.44 grey w=140 0 "" "0 ms"
+o1 text 0.62,2.66 left ""
+o2 text 0.62,2.83 left ""
+b1 text 0.62,2.66 left ""
+b2 text 0.62,2.83 left ""
+B1 bar 1.9,2.66 orange hidden w=120 0 "" ""
+B2 bar 1.9,2.83 green hidden w=120 0 "" ""
+lg text 0.62,3.09 left "orange: waits, blue: has a lock, green: done, red: empty"
+k0 cells 0.84,1.46 grey hidden "_" side=12 tall=12
+k1 cells 0.84,1.46 grey hidden "_" side=12 tall=12
+k2 cells 0.84,1.46 grey hidden "_" side=12 tall=12
+k3 cells 0.84,1.46 grey hidden "_" side=12 tall=12
+k4 cells 0.84,1.46 grey hidden "_" side=12 tall=12
+k5 cells 0.84,1.46 grey hidden "_" side=12 tall=12
+k6 cells 0.84,1.46 grey hidden "_" side=12 tall=12
+k7 cells 0.84,1.46 grey hidden "_" side=12 tall=12
+
+> All orders for one item take their piece from one row. Order 1 locks the row.
+quote Every one of those orders wants to write the same `inventory` allocation row
+show k0 from A
+then move k0 3.15,1.68
+then paint R[0] blue
+paint k0[0] blue
+then show k1 from A
+then move k1 2.72,1.68
+then paint k1[0] orange
+then show k2 from A
+then move k2 2.5,1.68
+then paint k2[0] orange
+then show k3 from A
+then move k3 2.28,1.68
+then paint k3[0] orange
+then show k4 from A
+then move k4 2.06,1.68
+then paint k4[0] orange
+then show k5 from A
+then move k5 1.84,1.68
+then paint k5[0] orange
+then show k6 from A
+then move k6 1.62,1.68
+then paint k6[0] orange
+then show k7 from A
+then move k7 1.4,1.68
+then paint k7[0] orange
+expect 7 k1+k2+k3+k4+k5+k6+k7 orange
+
+> It keeps the lock for 12 ms, until its commit is safe. Then the next goes in.
+quote its commit needs one round trip to the nearest partner region, ~12 ms
+fill T 12/24
+count T 0..12 "# ms"
+then set R[0] "9,999"
+paint k0[0] green
+move k0 3.6,1.68
+then hide k0
+move k1 3.15,1.68
+move k2 2.72,1.68
+move k3 2.5,1.68
+move k4 2.28,1.68
+move k5 2.06,1.68
+move k6 1.84,1.68
+move k7 1.62,1.68
+paint k1[0] blue
+then fill T 24/24
+count T 12..24 "# ms"
+then set R[0] "9,998"
+paint k1[0] green
+move k1 3.6,1.68
+then hide k1
+move k2 3.15,1.68
+move k3 2.72,1.68
+move k4 2.5,1.68
+move k5 2.28,1.68
+move k6 2.06,1.68
+move k7 1.84,1.68
+paint k2[0] blue
+then set o1 "one row: 2 orders in 24 ms, 5 wait"
+
+> Start again. Split the stock into 64 rows. Each row gets a part of the pieces.
+quote Split a region's allocation of a SKU into N shards. Contention drops by a factor of N.
+hide k2+k3+k4+k5+k6+k7
+paint R[0] grey
+set R[0] "10,000"
+fill T 0
+set T "0 ms"
+then move k0 0.66,1.42
+move k1 0.84,1.42
+move k2 1.02,1.42
+move k3 1.2,1.42
+move k4 0.66,1.6
+move k5 0.84,1.6
+move k6 1.02,1.6
+move k7 1.2,1.6
+paint k0[0] grey
+paint k1[0] grey
+paint k2[0] grey
+paint k3[0] grey
+paint k4[0] grey
+paint k5[0] grey
+paint k6[0] grey
+paint k7[0] grey
+hide R
+then show G from R
+
+> Each order picks a row by chance. So 8 orders can hold 8 locks at one time.
+quote pick a random shard
+then show k0 from A
+show k1 from A
+show k2 from A
+show k3 from A
+show k4 from A
+show k5 from A
+show k6 from A
+show k7 from A
+then move k0 G[0,5]
+move k1 G[1,1]
+move k2 G[2,6]
+move k3 G[3,3]
+move k4 G[4,0]
+move k5 G[5,7]
+move k6 G[6,2]
+move k7 G[7,4]
+then paint k0[0] blue
+paint k1[0] blue
+paint k2[0] blue
+paint k3[0] blue
+paint k4[0] blue
+paint k5[0] blue
+paint k6[0] blue
+paint k7[0] blue
+then fill T 12/24
+count T 0..12 "# ms"
+then paint k0[0] green
+paint k1[0] green
+paint k2[0] green
+paint k3[0] green
+paint k4[0] green
+paint k5[0] green
+paint k6[0] green
+paint k7[0] green
+then set o2 "64 rows: 8 orders in 12 ms, nobody waits"
+
+> Later one row is empty. An order tries another row before it says "sold out".
+quote times against OTHER shards before declaring out-of-stock
+hide k1+k2+k3+k4+k5+k6+k7+k0
+hide T+tt
+set G "64 rows, one is sold out"
+paint G[2,2] red
+then move k0 0.84,1.46
+paint k0[0] grey
+then show k0 from A
+then move k0 G[2,2]
+then
+then move k0 G[5,4]
+then paint k0[0] blue
+then paint k0[0] green
+expect 1 k0 green
+expect 1 G red
+
+> One row sells about 80 a second. 64 rows sell about 5,300, for the same item.
+quote 1 row,  ~12 ms serialized commit   ->  ~80 writes/s
+quote 64 shards, each ~12 ms             ->  ~5,300 writes/s
+set o1 ""
+set o2 ""
+then set b1 "one row"
+show B1
+then fill B1 80/5300
+set B1 "80 a second"
+then set b2 "64 rows"
+show B2
+then fill B2 1
+then set B2 "5,300 a second"

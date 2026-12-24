@@ -1,0 +1,171 @@
+# One thread per partition: why does one shared total stop them all?
+writer database-08
+page database/in_memory_databases/in_memory_databases.md
+stage 3.6 4.4 80
+l0 text 1,0.62 "partition 0"
+l1 text 2.3,0.62 "partition 1"
+l2 text 3.6,0.62 "partition 2"
+example 0 1 2 3 the three partitions of this drawing, 2 orders wait for each
+example 4 6 orders and time steps of this drawing
+G0 gear 1,2.04 green h=30
+G1 gear 2.3,2.04 green h=30
+G2 gear 3.6,2.04 green h=30
+P0 cells 1,2.85 grey "_" side=88 tall=84
+P1 cells 2.3,2.85 grey "_" side=88 tall=84
+P2 cells 3.6,2.85 grey "_" side=88 tall=84
+o00 cells 1,1.34 blue hidden "order" side=72 tall=22
+o01 cells 1,0.98 blue hidden "order" side=72 tall=22
+o10 cells 2.3,1.34 blue hidden "order" side=72 tall=22
+o11 cells 2.3,0.98 blue hidden "order" side=72 tall=22
+o20 cells 3.6,1.34 blue hidden "order" side=72 tall=22
+o21 cells 3.6,0.98 blue hidden "order" side=72 tall=22
+c0 cells 1,3.17 gold hidden "total=0" side=72 tall=22
+c1 cells 2.3,3.17 gold hidden "total=0" side=72 tall=22
+c2 cells 3.6,3.17 gold hidden "total=0" side=72 tall=22
+tt text 0.6,3.94 left "time"
+T bar 1.6,3.94 blue w=100 0 "" "0 steps"
+r1 text 0.6,4.3 left ""
+r2 text 0.6,4.6 left ""
+Q app-window 3.72,4.2 blue hidden h=26 "report"
+u1 cells 2.3,3.17 gold hidden "+1" side=28 tall=20
+u2 cells 3.6,3.17 gold hidden "+1" side=28 tall=20
+v0 cells 1,3.58 gold hidden "2" side=24 tall=20
+v1 cells 2.3,3.58 gold hidden "2" side=24 tall=20
+v2 cells 3.6,3.58 gold hidden "2" side=24 tall=20
+
+> Each partition owns its rows and has one worker. Each order waits at its owner.
+quote assigning each table partition to a single execution thread
+then show o00+o01+o10+o11+o20+o21
+expect 6 o00+o01+o10+o11+o20+o21 blue
+
+> One worker takes one order after the other, so no locks. All three run at once.
+quote no locks, latches, or data races are ever possible on that partition's data
+math 2 * 3 = 6
+then move o00 1,1.86
+move o10 2.3,1.86
+move o20 3.6,1.86
+move o01 1,1.34
+move o11 2.3,1.34
+move o21 3.6,1.34
+then move o00 1,2.53
+move o10 2.3,2.53
+move o20 3.6,2.53
+fill T 1/2
+set T "1 step"
+then move o01 1,1.86
+move o11 2.3,1.86
+move o21 3.6,1.86
+then move o01 1,2.83
+move o11 2.3,2.83
+move o21 3.6,2.83
+fill T 2/2
+set T "2 steps"
+then set r1 "no total: 6 orders in 2 steps"
+expect 6 o00+o01+o10+o11+o20+o21 blue
+
+> Start again. Now each order also adds 1 to a total, and it is in partition 0.
+quote updating a global counter in every transaction (e.g., total_orders)
+hide o00+o01+o10+o11+o20+o21
+fill T 0
+set T "0 steps"
+then move o00 1,1.34
+move o01 1,0.98
+move o10 2.3,1.34
+move o11 2.3,0.98
+move o20 3.6,1.34
+move o21 3.6,0.98
+then show o00+o01+o10+o11+o20+o21
+then show c0
+expect 1 c0 gold
+
+> An order at partition 1 needs partition 0 too. So the database holds all three.
+quote A multi-partition procedure runs on all partitions and holds every queue until it is done
+paint G1 red
+set r2 "red worker: held"
+send G1 G0 "hold" red
+send G1 G2 "hold" red
+then paint G0+G2 red
+then move o10 2.3,2.53
+then show u1
+then move u1 1.5,3.17
+then hide u1
+fill T 1/2
+set T "1 step"
+set c0[0] "total=1"
+expect 1 c0 gold "total=1"
+
+> Then the next order holds all three. 4 still wait, after the same 2 steps.
+quote Throughput collapses.
+math 6 - 2 = 4
+paint G0+G1+G2 green
+move o11 2.3,1.34
+then move o20 3.6,1.86
+then paint G0+G1+G2 red
+then move o20 3.6,2.53
+then show u2
+then move u2 1.5,3.17
+then hide u2
+set c0[0] "total=2"
+fill T 2/2
+set T "2 steps"
+then paint G0+G1+G2 green
+move o21 3.6,1.34
+then set r1 "one total: 2 orders in 2 steps"
+expect 1 c0 gold "total=2"
+
+> Start again with a total in each partition. No order needs a second partition.
+quote shard counters across partitions (e.g., counter per partition)
+set r2 ""
+hide o00+o01+o10+o11+o20+o21
+fill T 0
+set T "0 steps"
+then move o00 1,1.34
+move o01 1,0.98
+move o10 2.3,1.34
+move o11 2.3,0.98
+move o20 3.6,1.34
+move o21 3.6,0.98
+set c0[0] "total=0"
+then show o00+o01+o10+o11+o20+o21
+show c1+c2
+then move o00 1,1.86
+move o10 2.3,1.86
+move o20 3.6,1.86
+move o01 1,1.34
+move o11 2.3,1.34
+move o21 3.6,1.34
+then move o00 1,2.53
+move o10 2.3,2.53
+move o20 3.6,2.53
+fill T 1/2
+set T "1 step"
+then set c0[0] "total=1"
+set c1[0] "total=1"
+set c2[0] "total=1"
+then move o01 1,1.86
+move o11 2.3,1.86
+move o21 3.6,1.86
+then move o01 1,2.83
+move o11 2.3,2.83
+move o21 3.6,2.83
+fill T 2/2
+set T "2 steps"
+then set c0[0] "total=2"
+set c1[0] "total=2"
+set c2[0] "total=2"
+then set r2 "a total in each: 6 orders in 2 steps"
+expect 3 c0+c1+c2 gold
+
+> A report asks all three and adds: 2 + 2 + 2 = 6. Only this rare read holds all.
+quote sum at read time
+math 2 + 2 + 2 = 6
+then show Q
+then paint G0+G1+G2 red
+then show v0+v1+v2
+then move v0 3.4,4.14
+move v1 3.56,4.02
+move v2 3.72,3.9
+then hide v0+v1+v2
+name Q "sum: 6"
+then paint G0+G1+G2 green
+expect 3 c0+c1+c2 gold

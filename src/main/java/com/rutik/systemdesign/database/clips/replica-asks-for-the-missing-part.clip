@@ -1,0 +1,193 @@
+# Redis replica back after a short break: a few writes, or all 40 GB again?
+writer database-08
+page database/redis_internals/redis_internals.md
+stage 3.6 3.9 82
+example 0 1 2 3 4 5 6 7 8 9 the numbers of the writes in this drawing, the backlog has room for 4 or 8
+P server 0.9,1 blue h=36 "primary" "has 0"
+R server 3.7,1 blue h=36 "replica" "has 0"
+dn text 2.3,0.72 red hidden "link down"
+A cells 1.5,2.45 grey "_ _ _ _" side=36 tall=36
+B cells 2.3,2.45 grey hidden "_ _ _ _ _ _ _ _" side=36 tall=36
+bt text 0.66,3.0 left "backlog: room for 4 writes"
+r1 text 0.66,3.4 left ""
+r2 text 0.66,3.7 left ""
+r3 text 0.66,4 left "orange: a write, green: asked for, red: 5 was here"
+D cells 1.6,1 purple hidden "40GB" side=52 tall=34
+k1 cells 1.42,1.7 orange hidden "1" side=28 tall=24
+k2 cells 1.42,1.7 orange hidden "2" side=28 tall=24
+k3 cells 1.42,1.7 orange hidden "3" side=28 tall=24
+k4 cells 1.42,1.7 orange hidden "4" side=28 tall=24
+k5 cells 1.42,1.7 orange hidden "5" side=28 tall=24
+k6 cells 1.42,1.7 orange hidden "6" side=28 tall=24
+k7 cells 1.42,1.7 orange hidden "7" side=28 tall=24
+k8 cells 1.42,1.7 orange hidden "8" side=28 tall=24
+k9 cells 1.42,1.7 orange hidden "9" side=28 tall=24
+d1 cells 1.42,0.96 orange hidden "1" side=28 tall=24
+d2 cells 1.42,0.96 orange hidden "2" side=28 tall=24
+d3 cells A[2] orange hidden "3" side=28 tall=24
+d4 cells A[3] orange hidden "4" side=28 tall=24
+d5 cells B[4] orange hidden "5" side=28 tall=24
+d6 cells B[5] orange hidden "6" side=28 tall=24
+d7 cells B[6] orange hidden "7" side=28 tall=24
+d8 cells B[7] orange hidden "8" side=28 tall=24
+d9 cells B[0] orange hidden "9" side=28 tall=24
+link P R
+
+> The primary sends each write to its replica. A copy goes to the backlog.
+quote a fixed-size circular buffer of recently propagated bytes
+then show k1
+set P "has 1"
+then move k1 A[0]
+then show d1
+then move d1 3.28,0.96
+then hide d1
+set R "has 1"
+then show k2
+set P "has 1 to 2"
+then move k2 A[1]
+then show d2
+then move d2 3.28,0.96
+then hide d2
+set R "has 1 to 2"
+expect 2 k1+k2 orange
+
+> The link breaks. Writes 3 and 4 reach the backlog, but not the replica.
+quote A replica reconnects with `PSYNC <replid> <offset>`
+unlink P R
+show dn
+paint R grey
+then show k3
+set P "has 1 to 3"
+then move k3 A[2]
+then show k4
+set P "has 1 to 4"
+then move k4 A[3]
+expect 4 k1+k2+k3+k4 orange
+
+> The replica is back and asks for 3. It is still there, so it gets only 3 and 4.
+quote streams only the delta. Cheap: no fork, no snapshot.
+hide dn
+link P R
+paint R blue
+then send R P "from 3"
+then paint k3[0]+k4[0] green
+then show d3
+then move d3 3.28,0.96
+then hide d3
+set R "has 1 to 3"
+then show d4
+then move d4 3.28,0.96
+then hide d4
+set R "has 1 to 4"
+then paint k3[0]+k4[0] orange
+expect 4 k1+k2+k3+k4 orange
+
+> A longer break: 5 to 9 come. The backlog is full, so new writes cover old ones.
+quote if it has fallen out it gets `+FULLRESYNC`
+unlink P R
+show dn
+paint R grey
+then show k5
+set P "has 1 to 5"
+then move k5 A[0]
+then hide k1
+then show k6
+set P "has 1 to 6"
+then move k6 A[1]
+then hide k2
+then show k7
+set P "has 1 to 7"
+then move k7 A[2]
+then hide k3
+then show k8
+set P "has 1 to 8"
+then move k8 A[3]
+then hide k4
+then show k9
+set P "has 1 to 9"
+then move k9 A[0]
+then hide k5
+expect 4 k6+k7+k8+k9 orange
+
+> It asks for 5, but 9 lies over it. So the primary must copy all its data again.
+quote Two forks in 5 seconds on a 40 GB dataset
+hide dn
+link P R
+paint R blue
+then send R P "from 5" red
+then paint k9[0] red
+then show D
+then move D 3,1 
+then hide D
+set R "has 1 to 9"
+then set r1 "room for 4: all 40 GB sent again"
+expect 3 k6+k7+k8 orange
+
+> At 20 MB/s the default 1 MB backlog holds 50 ms. Start again with a larger one.
+quote a primary pushing 20 MB/s holds 50 milliseconds of history
+quote `repl-backlog-size` defaults to 1 MB
+math 1 / 20 = 0.05
+then hide k6+k7+k8+k9
+hide A
+set R "has 1 to 4"
+set P "has 1 to 4"
+then show B
+set bt "a larger backlog: room for 8 writes"
+paint k9[0] orange
+move k5+k6+k7+k8+k9 1.42,1.7
+then show k1+k2+k3+k4
+expect 4 k1+k2+k3+k4 orange
+
+> The same break again. 5 to 9 fit, and only 1 is covered.
+quote write bytes per second times the outage you want to tolerate
+unlink P R
+show dn
+paint R grey
+then show k5
+set P "has 1 to 5"
+then move k5 B[4]
+then show k6
+set P "has 1 to 6"
+then move k6 B[5]
+then show k7
+set P "has 1 to 7"
+then move k7 B[6]
+then show k8
+set P "has 1 to 8"
+then move k8 B[7]
+then show k9
+set P "has 1 to 9"
+then move k9 B[0]
+then hide k1
+expect 8 k2+k3+k4+k5+k6+k7+k8+k9 orange
+
+> The replica asks for 5 and gets 5 writes. No full copy, no fork.
+quote gets `+CONTINUE` and only the delta
+math 9 - 4 = 5
+hide dn
+link P R
+paint R blue
+then send R P "from 5"
+then paint k5[0]+k6[0]+k7[0]+k8[0]+k9[0] green
+then show d5
+then move d5 3.28,0.96
+then hide d5
+set R "has 1 to 5"
+then show d6
+then move d6 3.28,0.96
+then hide d6
+set R "has 1 to 6"
+then show d7
+then move d7 3.28,0.96
+then hide d7
+set R "has 1 to 7"
+then show d8
+then move d8 3.28,0.96
+then hide d8
+set R "has 1 to 8"
+then show d9
+then move d9 3.28,0.96
+then hide d9
+set R "has 1 to 9"
+then set r2 "room for 8: only 5 writes sent"
+expect 5 k5+k6+k7+k8+k9 green

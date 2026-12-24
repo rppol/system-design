@@ -1,0 +1,115 @@
+# Clocks differ: why does a read start again for one new value?
+writer database-07
+page database/case_studies/design_global_multiregion_oltp/design_global_multiregion_oltp.md
+stage 36 31 10
+rt text 2,3 left "the read returns price"
+R cells 20.5,3 grey "_" side=60 tall=38
+B cells 16.5625,9.4 gold hidden "_ _" side=93 tall=40
+bt text 16.56,6.3 ""
+P plot 18.5,13 w=310 h=10 x=0..800 y=0..1
+v5 value 4.55,9.4 blue "5"
+v6 value 16.56,9.4 blue hidden "6"
+v7 value 30.125,9.4 blue "7"
+v8 value 20.44,9.4 blue hidden "8"
+c5 value 4.55,9.4 green hidden "5"
+c6 value 16.56,9.4 green hidden "6"
+s5 text 4.55,14.8 "40"
+s6 text 16.56,14.8 ""
+s7 text 30.125,14.8 "700"
+s8 text 20.44,14.8 ""
+x text 34.2,16.6 right "stamps in ms"
+M mark 6.875,14 purple "read at 100"
+G dot 6.49,13.5 orange hidden
+H dot 16.56,13.5 green hidden
+S1 server 4,22.8 orange hidden h=30
+a1 text 6.4,21.4 left ""
+a2 text 6.4,23.4 left ""
+S2 server 21,22.8 green hidden h=30
+d1 text 23.4,21.4 left ""
+d2 text 23.4,23.4 left ""
+o text 18.5,27 ""
+q text 18.5,29 ""
+example 5 6 7 8 prices of one product
+
+> A read at 100 wants the last price from before 100. That is 5. The 7 is later.
+quote Normal: read at t=100, value written at t=40 -> definitely before. Return it.
+quote Normal: read at t=100, value written at t=700 -> definitely after. Ignore it.
+show c5
+then move c5 R[0]
+paint v5 green
+then dim v7
+
+> But clocks can be 500 ms apart. So each stamp from 100 to 600 is in doubt.
+quote no two clocks agree
+quote max-offset 500ms => uncertainty window [100, 600]
+show v6
+set s6 "350"
+then show B
+set bt "in doubt: 100 to 600"
+
+> The 6 has the stamp 350. A fast clock can give it to a write from time 90.
+quote it cannot tell whether the write happened before or after the read
+math 350 - 90 = 260
+show S1
+set a1 "true time: 90"
+then set a2 "its clock: 350"
+then show G
+then move G 16.56,13.5
+then set o "clock 260 ms fast: 6 is older than the read"
+
+> A good clock at 350 gives the same stamp. The read cannot tell which one it was.
+quote 350 is inside it -> cannot order these two events -> RESTART
+show S2
+set d1 "true time: 350"
+set d2 "its clock: 350"
+hide G
+then show H from S2
+then set q "good clock: 6 is newer than the read"
+then paint v6 red
+hide c5
+set R[0] "?"
+paint R[0] red
+
+> So the read starts again, just after 350. Now 6 is before it and counts.
+quote it throws `ReadWithinUncertaintyIntervalError` and restarts at a higher timestamp
+hide H
+move c5 4.55,9.4
+set o ""
+set q ""
+set M ""
+move M 16.8,14
+then set M "read after 350"
+hide B[0]
+then paint v6 green
+show c6
+set R[0] ""
+paint R[0] grey
+then move c6 R[0]
+then set bt "in doubt: 350 to 600"
+
+> Clocks at most 250 ms apart leave less in doubt. An 8 at 450 is surely after.
+quote Lower `--max-offset` to 250 ms
+quote It halves the uncertainty window and therefore the restart rate
+math 100 + 250 = 350
+example 450 the stamp of one more price
+hide c6+v6+B+S1+S2
+set bt ""
+set s6 ""
+set a1 ""
+set a2 ""
+set d1 ""
+set d2 ""
+set M ""
+move M 6.875,14
+then set M "read at 100"
+show B[0]
+then show B
+hide B[1]
+then show c5
+then move c5 R[0]
+then set bt "in doubt: 100 to 350"
+then show v8
+set s8 "450"
+then dim v8
+set o "250 ms: 5 is the answer, no new start"
+then set q "500 ms: 450 is in doubt too, start again"

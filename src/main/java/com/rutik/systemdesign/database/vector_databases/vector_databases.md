@@ -1,10 +1,13 @@
 # Vector Databases
 
-> **Version anchor — December 2026.** **pgvector 0.8.x** is the current extension line
-> (0.8.0, November 2024, added **iterative index scans** — `hnsw.iterative_scan` /
-> `ivfflat.iterative_scan`, the fix for the classic overfiltering problem where a
-> filtered ANN query returns fewer rows than `LIMIT` asked for — plus the `sparsevec`
-> type for BM25/SPLADE-style embeddings). Patch to **0.8.7** (1 October 2026) or later:
+> **Version anchor — December 2026.** **pgvector 1.0.0** (8 December 2026) is the current
+> release. It turns **iterative index scans** on by default for HNSW
+> (`hnsw.iterative_scan = strict_order`), the fix for the overfiltering problem where a
+> filtered ANN query returns fewer rows than `LIMIT` asked for, and it sets the default of
+> `ivfflat.probes` to `sqrt(lists)`. IVFFlat iterative scans stay off by default. The HNSW
+> default can slow a query that filters by distance (`WHERE embedding <-> $1 < 5`): put that
+> filter outside a materialized CTE before you upgrade. On the 0.8
+> line, run **0.8.7** (1 October 2026):
 > 0.8.2 (February 2026) fixed a parallel-HNSW build buffer overflow, CVE-2026-3172; 0.8.3
 > (June 2026) fixed possible index corruption during HNSW vacuuming; 0.8.6 and 0.8.7 fixed
 > IVFFlat index-build buffer overflows.
@@ -103,7 +106,7 @@ Cosine Similarity: measures angle between vectors (ignores magnitude)
 Dot Product: similar to cosine but magnitude matters
   sim(a, b) = a · b = Σ(aᵢ × bᵢ)
   Use: when embeddings are normalized to unit length (dot product = cosine similarity)
-       OpenAI recommends dot product for normalized embeddings (fastest computation)
+       and you want the cheapest computation (no division)
 
 Euclidean Distance (L2): straight-line distance in vector space
   dist(a, b) = √(Σ(aᵢ - bᵢ)²)
@@ -111,7 +114,8 @@ Euclidean Distance (L2): straight-line distance in vector space
   Smaller = more similar (opposite convention to similarity scores)
 
 Note: for normalized vectors (||v|| = 1), cosine similarity = dot product
-      OpenAI embeddings are normalized → use dot product (avoids division)
+      OpenAI recommends cosine; its embeddings are normalized, so a dot product
+      gives the same order and avoids the division
 ```
 
 **Read it like this.** "Cosine similarity asks one question only: are these two arrows
@@ -167,7 +171,8 @@ Construction (index building):
 For each new vector:
   1. Randomly select max layer for this vector (exponential distribution, most go to L0)
   2. Enter from top layer, find nearest neighbor (ef_construction candidate set)
-  3. For each layer from top to bottom: connect to M nearest neighbors (M=16 default)
+  3. For each layer from top to bottom: connect to M nearest neighbors (M=16 default);
+     on layer 0 a node may hold up to 2 x M links
 
 Search (query):
   1. Enter at top layer, greedily navigate to the nearest neighbor
@@ -196,7 +201,7 @@ variable you can raise for one slow-but-accurate query and drop again.
 
 | Symbol | What it is |
 |--------|------------|
-| `M` | Edges stored per node per layer, default 16. This is the `O(N x M)` memory term |
+| `M` | Edges stored per node per layer, default 16, and up to `2 x M` on layer 0, where every node is. This is the `O(N x M)` memory term |
 | `ef_construction` | Candidate list size while *building*: pgvector default 64, hnswlib 200. Better graph, slower build |
 | `ef` | Candidate list size while *searching*: pgvector `hnsw.ef_search` default 40. Bigger = higher recall, slower query |
 | `N` | Vector count. Appears as `log N` in query time — the "highway layers" payoff |
@@ -205,18 +210,23 @@ variable you can raise for one slow-but-accurate query and drop again.
 **Walk one example.** 1M vectors at 1536 dims, edges stored as 8-byte node IDs:
 
 ```
-  raw vector payload : 1536 x 4        = 6144 bytes/vector -> 6.144 GB
-  graph edges, M=16  :   16 x 8        =  128 bytes/vector -> 0.128 GB
-  total                                   6272 bytes/vector -> 6.272 GB
+  raw vector payload   : 1536 x 4      = 6144 bytes/vector -> 6.144 GB
+  layer 0 edges, M=16  : 2 x 16 x 8    =  256 bytes/vector -> 0.256 GB
+  total                                   6400 bytes/vector -> 6.400 GB
 
-  M =  16  ->  6.272 GB   graph is  2.08% of the payload
-  M =  32  ->  6.400 GB   graph is  4.17% of the payload
-  M =  64  ->  6.656 GB   graph is  8.33% of the payload
+  M =  16  ->  6.400 GB   graph is  4.17% of the payload
+  M =  32  ->  6.656 GB   graph is  8.33% of the payload
+  M =  64  ->  7.168 GB   graph is 16.67% of the payload
+
+  The upper layers add little: with M=16 about one node in 16 is on layer 1.
 ```
 
-The lesson interviewers want: at 1536 dims the graph is *noise* next to the vectors. Even
-quadrupling `M` from 16 to 64 adds 6.1% to total memory. On 384-dim vectors the same M=16
-graph is 8.33% of a 1536-byte payload — the smaller the embedding, the more the graph
+This is the graph in memory. On disk pgvector fits one such vector on an 8 KB page, so its
+index takes about 8.2 GB per million.
+
+The lesson interviewers want: at 1536 dims the graph is small next to the vectors. Even
+quadrupling `M` from 16 to 64 adds 12% to total memory. On 384-dim vectors the same M=16
+graph is 16.7% of a 1536-byte payload — the smaller the embedding, the more the graph
 matters. "HNSW uses a lot of memory" is really "HNSW keeps every raw vector resident."
 
 **Why `ef` cannot be smaller than `k`.** `ef` is the size of the candidate frontier; the
@@ -332,6 +342,8 @@ for much tighter clusters — which is the recipe the file's `nlist=1000-4000` r
 
 With `nlist=4000` and `nprobe=32`, only 32 of 4000 clusters are ever linear-scanned — every other centroid's cluster (purple, skipped entirely) plays no part in the answer, which is why nprobe=1 gives the "fastest, lowest recall" behavior above and nprobe=32 lands at the "~95% recall" balance point.
 
+<!-- clip nearest-point-in-the-next-cell -->
+
 ### Product Quantization (PQ) — Compression
 
 ```
@@ -409,8 +421,10 @@ simpler ones give most of the win with a one-line schema change and no codebook 
 | binary (1 bit) | 0.125 | 192 B | large alone, small after rescore | keep only the sign of each coordinate |
 | PQ, M=96 | — | 96 B | 5-15% | replace 16 dims at a time with a learned prototype ID |
 
-Scalar quantization keeps every dimension and rounds it; PQ throws dimensions away and
-substitutes a lookalike. That is why scalar degrades gracefully and PQ has a recall floor.
+Scalar quantization rounds each dimension by itself. PQ rounds 16 dimensions together: all
+16 decide which prototype is nearest, and only the ID of that prototype is stored. The
+rounding step of PQ is much coarser, which is why scalar degrades gracefully and PQ has a
+recall floor.
 
 In pgvector all three are types or expressions rather than index options:
 
@@ -430,6 +444,8 @@ Hamming distance (fast, and 192 bytes each stays resident), then re-rank exactly
 shortlist against the full-precision vectors. This is the same two-stage shape as IVF+PQ's
 rescore, and the reason a 32x compression can be nearly free in recall while the same
 compression applied without rescoring is not.
+
+<!-- clip rough-list-then-exact-order -->
 
 **Visualizing PQ compression: splitting then quantizing a vector**
 
@@ -489,8 +505,8 @@ WITH (lists = 100);
 -- lists = number of clusters (default 100). pgvector's own guidance is
 --   rows/1000 for up to 1M rows, and sqrt(rows) above 1M -- note the two are
 --   the other way round from the intuition that sqrt always applies
--- After building: SET ivfflat.probes = 10 (default 1) for better recall;
---   sqrt(lists) is the recommended starting point
+-- ivfflat.probes = clusters searched per query. The default is sqrt(lists), here 10
+--   (before pgvector 1.0 it was 1); raise it for better recall
 
 -- HNSW index (better recall, slower to build, more memory):
 CREATE INDEX idx_documents_embedding_hnsw
@@ -502,7 +518,7 @@ WITH (m = 16, ef_construction = 64);
 -- Query: semantic search
 SELECT id, content, 1 - (embedding <=> $1) AS similarity
 FROM documents
-WHERE tenant_id = $2  -- Pre-filter by tenant
+WHERE tenant_id = $2  -- With an ANN index this is checked after the index scan (section 6)
 ORDER BY embedding <=> $1  -- <=> = cosine distance operator
 LIMIT 10;
 
@@ -516,7 +532,7 @@ LIMIT 10;
 
 | Database | Architecture | Best For | Max Scale |
 |----------|-------------|---------|-----------|
-| pgvector | PostgreSQL extension | SQL integration, ACID, < 10M vectors | 100M+ with IVFFlat |
+| pgvector | PostgreSQL extension | SQL integration, ACID, HNSW index that fits in RAM | about 50M with HNSW, 100M+ with IVFFlat |
 | Pinecone | Managed, proprietary | Serverless, no-ops | Billions |
 | Weaviate | Open-source, modular | Multi-modal, GraphQL | Billions (distributed) |
 | Qdrant | Rust-based, open-source | High performance, filtering | Billions (distributed) |
@@ -558,7 +574,7 @@ S3 Vectors, one 10M-vector index
 break-even with the instance: ~3.9M queries/month, about 1.5 sustained QPS
 ```
 
-At a few hundred thousand queries a month the object tier costs a few dollars where the in-memory node costs hundreds. Above about 1.5 sustained queries per second on this 10M-vector index the in-memory node is cheaper, and at 100 QPS S3 Vectors costs about 65 times as much. Because data processed scales with the size of the index queried, many small indexes are far cheaper to query than one large one: a query against a 100K-vector tenant index costs about $1.53 per million in data processed. The latency also stays at around 100 ms at best. The pattern that follows is tiering: keep the hot tenants or the recent window in an in-memory index (OpenSearch, Qdrant, pgvector) and the long tail in S3 Vectors. AWS ships two wired versions of this: Bedrock Knowledge Bases can use an S3 vector index as its store, and OpenSearch Service can keep vector data in S3 Vectors and serve hybrid search over it.
+At 300,000 queries a month the object tier costs about $26 ($24 for queries, $2.40 for storage) where the in-memory node costs about $313. Above about 1.5 sustained queries per second on this 10M-vector index the in-memory node is cheaper, and at 100 QPS S3 Vectors costs about 65 times as much. Because data processed scales with the size of the index queried, many small indexes are far cheaper to query than one large one: a query against a 100K-vector tenant index costs about $1.53 per million in data processed. The latency also stays at around 100 ms at best. The pattern that follows is tiering: keep the hot tenants or the recent window in an in-memory index (OpenSearch, Qdrant, pgvector) and the long tail in S3 Vectors. AWS ships two wired versions of this: Bedrock Knowledge Bases can use an S3 vector index as its store, and OpenSearch Service can keep vector data in S3 Vectors and serve hybrid search over it.
 
 What it does not give you: no hybrid BM25 scoring inside S3 Vectors itself, no transactions with your relational rows, and a write ceiling of 2,500 vectors per second per index, so a 100M-vector backfill into one index takes at least 100M / 2,500 = 40,000 s, about 11 hours. Spread a large backfill across several indexes.
 
@@ -628,6 +644,8 @@ flowchart TD
 ```
 
 Fewer nodes survive at each higher layer, so the search greedily hops the top layer's long "highway" edges (reaching G in one jump) before descending into Layer 0's dense connections, where it explores ef=50 candidates and returns the top-k closest to Q.
+
+<!-- clip big-hops-then-small-hops -->
 
 **RAG pipeline using a vector database for retrieval:**
 
@@ -733,7 +751,8 @@ client.query_points(
 -- with an approximate index (HNSW or IVFFlat), the filter is applied AFTER the
 -- index is scanned, not before. The index returns its candidates, THEN
 -- tenant_id is checked, so a tenant holding 10% of rows keeps ~4 of the 40
--- candidates hnsw.ef_search returns by default, and your LIMIT 10 silently
+-- candidates hnsw.ef_search returns by default. With one scan only (iterative
+-- scans off: HNSW before 1.0, IVFFlat in every version), your LIMIT 10 silently
 -- returns 4 rows.
 SELECT id, content, embedding <=> $query_vector AS distance
 FROM documents
@@ -742,9 +761,11 @@ ORDER BY embedding <=> $query_vector
 LIMIT 10;
 
 -- Three real fixes, in order of preference:
--- 1. Iterative index scans (pgvector 0.8.0+): keep scanning until LIMIT is met
+-- 1. Iterative index scans: keep scanning until LIMIT is met. The default for HNSW
+--    since pgvector 1.0; set it yourself on 0.8
 SET hnsw.iterative_scan = strict_order;   -- or relaxed_order for better recall
-SET hnsw.max_scan_tuples = 20000;         -- bound the work
+SET hnsw.max_scan_tuples = 20000;         -- bound the work: a very rare tenant can
+                                          -- still get fewer than 10 rows
 -- 2. Partial index per high-value tenant: the filter becomes free
 CREATE INDEX ON documents USING hnsw (embedding vector_cosine_ops)
   WHERE tenant_id = 42;
@@ -775,6 +796,8 @@ client.query_points(
 -- traversal rather than after it
 ```
 
+<!-- clip filter-after-search-leaves-four -->
+
 ---
 
 ## 7. Real-World Examples
@@ -802,14 +825,14 @@ client.query_points(
 ## 9. When to Use / When NOT to Use
 
 **Use pgvector when**:
-- Vectors < 10M (HNSW) or < 100M (IVFFlat with tuning)
+- The HNSW index fits in RAM. pgvector stores one 1536-dimension vector per 8 KB page: 10M vectors need about 82 GB, 50M about 410 GB (half of that with `halfvec`); IVFFlat with tuning goes to about 100M
 - Need to join with relational data (users, products, permissions)
 - ACID compliance required (vector + metadata atomicity)
 - Team already uses PostgreSQL
 - Cost-sensitive (no additional infrastructure)
 
 **Use dedicated vector database (Pinecone, Qdrant, Weaviate) when**:
-- Vectors > 50M
+- More than about 50M vectors in one HNSW index, or any size that no single server can hold in RAM
 - Team wants managed service (no ops overhead)
 - Need advanced features (multi-modal, automatic embedding, graph+vector)
 - Performance is critical at scale
@@ -841,18 +864,20 @@ needs before choosing.
 **Pitfall 1: Using wrong similarity metric for the model**
 OpenAI embeddings are normalized to unit length. Using Euclidean distance (L2) instead of cosine similarity: technically equivalent for normalized vectors, but if the implementation doesn't normalize, L2 gives wrong results. Always check the embedding model documentation. OpenAI recommends cosine similarity; `<=>` in pgvector = cosine distance.
 
-**Pitfall 2: Not setting ivfflat.probes for recall**
+**Pitfall 2: One probe on an IVF index**
 ```sql
--- Default: ivfflat.probes = 1 (searches only 1 cluster)
+-- ivfflat.probes = 1 searches only 1 cluster. It is the default before pgvector 1.0,
+-- and some teams set it for speed; FAISS nprobe also starts at 1
 -- For 100 clusters (lists=100): probes=1 means 1% of vectors searched
 -- Recall at probes=1: ~70% (poor)
 -- Fix:
 SET ivfflat.probes = 10;  -- Search 10% of clusters, recall ~95%
--- Set per-session or globally: ALTER SYSTEM SET ivfflat.probes = 10;
+-- pgvector 1.0 picks sqrt(lists) = 10 here by itself
+-- Set per-session or for one database: ALTER DATABASE mydb SET ivfflat.probes = 10;
 ```
 
-**Pitfall 3: HNSW index build OOM**
-HNSW index build requires all vectors in memory simultaneously (at M connections per node). For 10M vectors at 1536 dimensions: 10M × (6KB data + 16 connections × 8 bytes) ≈ 61GB RAM just for index build. Fix: use IVFFlat (can build incrementally) or increase server RAM. In pgvector, HNSW build memory can be reduced with `maintenance_work_mem`.
+**Pitfall 3: HNSW index build outgrows its memory**
+An HNSW build is fast while the graph with its vectors fits in memory. For 10M vectors at 1536 dimensions that is 10M × (6,144 bytes data + 32 links × 8 bytes) = 64 GB. An in-memory library such as hnswlib needs all of it and fails without it. pgvector builds in up to `maintenance_work_mem`; when the graph no longer fits, it writes the graph to disk and goes on with a notice: "Building will take significantly more time." Fix: raise `maintenance_work_mem` as far as the server allows (too high a value takes the memory that the server needs), store `halfvec`, or use IVFFlat, which needs much less build memory.
 
 **Pitfall 4: No chunking strategy for long documents**
 Embedding models have token limits (8192 tokens for OpenAI's text-embedding-3 models). Long documents must be chunked. Naive fixed-size chunking splits mid-sentence → poor embeddings. Fix: semantic chunking (split at paragraph or sentence boundaries), sliding window chunking (chunks with 20% overlap to preserve context across boundaries).
@@ -895,12 +920,12 @@ ANN (Approximate Nearest Neighbor) algorithms sacrifice some recall (percentage 
 **Q: How do you handle multi-tenancy in a vector database?**
 **Short:** Vector database multi-tenancy uses separate namespaces, metadata filtering, or a hybrid depending on tenant scale.
 
-Three approaches: (1) Namespace/collection isolation: each tenant gets a separate namespace or collection. Best for: strong isolation, different schemas per tenant, enterprise customers. Cost: cannot do cross-tenant queries, many collections have overhead. (2) Metadata filtering: single collection with `tenant_id` metadata field. Queries add `WHERE tenant_id = X` pre-filter. Best for: many small tenants, shared infrastructure. Risk: filter effectiveness depends on index structure — a post-filtering engine applies the condition to whatever the ANN scan already returned, so a selective filter can leave you with far fewer rows than you asked for. Check which your engine does before relying on it: Qdrant applies filters during graph traversal with a filterable index, while pgvector post-filters and needs `hnsw.iterative_scan` (0.8.0+), a partial index, or table partitioning to compensate. (3) Hybrid: shared collection for small tenants, dedicated collections for large enterprise tenants. Each approach has operational trade-offs.
+Three approaches: (1) Namespace/collection isolation: each tenant gets a separate namespace or collection. Best for: strong isolation, different schemas per tenant, enterprise customers. Cost: cannot do cross-tenant queries, many collections have overhead. (2) Metadata filtering: single collection with `tenant_id` metadata field. Queries add `WHERE tenant_id = X` pre-filter. Best for: many small tenants, shared infrastructure. Risk: filter effectiveness depends on index structure — a post-filtering engine applies the condition to whatever the ANN scan already returned, so a selective filter can leave you with far fewer rows than you asked for. Check which your engine does before relying on it: Qdrant applies filters during graph traversal with a filterable index, while pgvector post-filters and compensates with `hnsw.iterative_scan` (on by default since 1.0, off on 0.8), a partial index, or table partitioning. (3) Hybrid: shared collection for small tenants, dedicated collections for large enterprise tenants. Each approach has operational trade-offs.
 
 **Q: When would you use pgvector vs a dedicated vector database?**
-**Short:** Use pgvector when vectors must join relational data transactionally; use a dedicated DB past roughly 100M vectors.
+**Short:** Use pgvector when vectors must join relational data transactionally; use a dedicated DB past roughly 50M vectors, when one HNSW index no longer fits in the RAM of one server.
 
-Use pgvector when the vectors need to be queried alongside relational data that already lives in PostgreSQL. The decisive case is a query like "find similar products to X that are also in stock and available in the user's region" — one SQL statement in pgvector, versus a vector query plus a second lookup and an application-side intersection with a dedicated vector DB. In detail: (1) Vectors are joinable to relational data (products, users, documents). (2) Transactional writes: embedding a document and its metadata atomically. (3) Compliance requirements favor single database system. (4) Scale is under 10M vectors for HNSW (scalable to 100M+ with IVFFlat and tuning). (5) Team is PostgreSQL-only and doesn't want to operate another database. Use dedicated vector DB when: (1) > 100M vectors on a single node. (2) Need managed service, auto-scaling, zero-ops. (3) Need features like multi-modal search, automatic embedding, advanced similarity functions. (4) Performance at extreme scale is critical.
+Use pgvector when the vectors need to be queried alongside relational data that already lives in PostgreSQL. The decisive case is a query like "find similar products to X that are also in stock and available in the user's region" — one SQL statement in pgvector, versus a vector query plus a second lookup and an application-side intersection with a dedicated vector DB. In detail: (1) Vectors are joinable to relational data (products, users, documents). (2) Transactional writes: embedding a document and its metadata atomically. (3) Compliance requirements favor single database system. (4) The HNSW index fits in RAM: about 82 GB for 10M vectors at 1536 dimensions, about 410 GB for 50M (IVFFlat with tuning goes to about 100M). (5) Team is PostgreSQL-only and doesn't want to operate another database. Use dedicated vector DB when: (1) More than about 50M vectors in one index. (2) Need managed service, auto-scaling, zero-ops. (3) Need features like multi-modal search, automatic embedding, advanced similarity functions. (4) Performance at extreme scale is critical.
 
 **Q: Where does Amazon S3 Vectors fit next to an in-memory vector database, and where does it lose?**
 **Short:** S3 Vectors is a cheap object-storage tier for large, rarely queried corpora at 100 ms to 1 s per query; above a few sustained QPS on a large index, or for single-digit-ms targets, in-memory wins.
@@ -928,9 +953,9 @@ Product Quantization (PQ) compresses high-dimensional vectors into compact codes
 Key metrics for RAG retrieval: (1) Recall@K: percentage of queries where the relevant document appears in the top K results. For RAG, recall@5 or recall@10 matters most. (2) MRR (Mean Reciprocal Rank): 1/rank of the first relevant result, averaged across queries. (3) NDCG@K (Normalized Discounted Cumulative Gain): accounts for graded relevance and position. Evaluation approach: create a test set of (query, relevant_document) pairs from your domain. Run retrieval, measure recall@5, MRR@10. Compare embedding models on this test set. Also measure: embedding latency (query embedding time), index build time, memory per vector, and query throughput. BEIR and MTEB are public benchmarks, but domain-specific evaluation on your own data is essential for production decisions.
 
 **Q: How do scalar and binary quantization differ from product quantization, and when do you reach for each?**
-**Short:** Scalar and binary quantization keep every dimension at lower precision, unlike PQ which discards dimensions entirely.
+**Short:** Scalar and binary quantization round each dimension by itself; PQ replaces a whole group of dimensions with the ID of one learned prototype, which is smaller and coarser.
 
-Scalar quantization keeps every dimension and stores it in fewer bits, while product quantization discards dimensions and replaces groups of them with a learned prototype ID. That difference sets their failure modes: half precision (`halfvec`, 2 bytes per dimension) and int8 scalar quantization (1 byte) degrade gracefully because each coordinate is still individually represented, so they need no training step, no codebook, and cost almost nothing in recall — halving a 1536-dim vector from 6144 to 3072 bytes is usually free. PQ compresses far harder (96 bytes at M=96, a 64x ratio) but has an irreducible recall floor of roughly 5-15%, because the original coordinates no longer exist anywhere in the index. Binary quantization sits at the extreme: one bit per dimension, 192 bytes for a 1536-dim vector, keeping only each coordinate's sign. Alone it loses too much, but as a first-stage filter followed by an exact rescore of a few hundred candidates against the full-precision vectors, it is close to free. Reach for half precision first since it is a type change with no downside, add binary-plus-rescore when the index must fit in RAM at hundreds of millions of vectors, and reserve PQ for when even that is not small enough.
+Scalar quantization stores each dimension in fewer bits, while product quantization takes a group of dimensions together and stores only the ID of the nearest learned prototype for that group. That difference sets their failure modes: half precision (`halfvec`, 2 bytes per dimension) and int8 scalar quantization (1 byte) degrade gracefully because each coordinate is still individually represented, so they need no training step, no codebook, and cost almost nothing in recall — halving a 1536-dim vector from 6144 to 3072 bytes is usually free. PQ compresses far harder (96 bytes at M=96, a 64x ratio) but has an irreducible recall floor of roughly 5-15%, because the original coordinates no longer exist anywhere in the index. Binary quantization sits at the extreme: one bit per dimension, 192 bytes for a 1536-dim vector, keeping only each coordinate's sign. Alone it loses too much, but as a first-stage filter followed by an exact rescore of a few hundred candidates against the full-precision vectors, it is close to free. Reach for half precision first since it is a type change with no downside, add binary-plus-rescore when the index must fit in RAM at hundreds of millions of vectors, and reserve PQ for when even that is not small enough.
 
 **Q: What is the "lost in the middle" problem for RAG and how does vector search help?**
 **Short:** Vector search eases "lost in the middle" by feeding the LLM only a few precisely relevant chunks, not whole documents.
@@ -957,30 +982,30 @@ For unit-normalized vectors (||v|| = 1, where the vector has been divided by its
 
 Similarity scores become meaningless, because each embedding model defines its own vector space and coordinates from two different models are not comparable. A query embedded with model A lands at coordinates that have no geometric relationship to documents embedded with model B — nearest-neighbor search still returns results, but the "closest" vectors are effectively arbitrary, which makes this failure mode dangerously silent. It commonly appears during embedding model upgrades, when new queries switch to the new model while the index still holds vectors from the old one. Re-embed every stored document with the new model before switching the query side, and treat the embedding model name as part of the collection's schema so a mismatch is impossible to introduce accidentally.
 
-**Q: Why does pgvector's IVFFlat index return poor recall out of the box, and what is the fix?**
-**Short:** pgvector's default ivfflat.probes of 1 searches only one cluster, silently capping recall around 70%.
+**Q: Why does an IVF index with one probe return poor recall, and what is the fix?**
+**Short:** With one probe the query searches only the nearest cluster, so close vectors just over its border are never examined and recall stays around 70%; search about sqrt(lists) clusters.
 
-pgvector's `ivfflat.probes` defaults to 1, meaning each query searches only a single cluster out of all the lists the index was built with. With lists=100, probes=1 scans just 1% of the vectors, yielding roughly 70% recall — true nearest neighbors sitting in an adjacent cluster are simply never examined. Engineers often benchmark with the default, conclude vector search "doesn't work," and never realize a one-line session setting was the problem. Set `ivfflat.probes = 10` (or roughly sqrt(lists) as a starting point) via `SET` per session or `ALTER SYSTEM` globally, which lifts recall to around 95%, and tune upward from there against an offline recall benchmark on your own data.
+`ivfflat.probes` (`nprobe` in FAISS) is the number of clusters that a query opens. With lists=100, probes=1 scans just 1% of the vectors, yielding roughly 70% recall — true nearest neighbors sitting in an adjacent cluster are simply never examined. One probe is the default on pgvector before 1.0 and in FAISS, so engineers benchmark with it, conclude vector search "doesn't work," and never realize a one-line setting was the problem. pgvector 1.0 uses `sqrt(lists)` by default, 10 clusters here, which lifts recall to around 95%. Tune upward from there with `SET ivfflat.probes` per session or `ALTER DATABASE ... SET` against an offline recall benchmark on your own data.
 
 **Q: How should long documents be chunked before embedding, and what goes wrong with naive chunking?**
 **Short:** Naive fixed-size chunking severs sentences mid-thought; semantic or overlapping chunking keeps each chunk coherent.
 
 Documents longer than the embedding model's token limit must be split into chunks, and naive fixed-size chunking that cuts mid-sentence produces embeddings of broken fragments that retrieve poorly. Models cap input length — OpenAI's text-embedding-3 models accept 8,192 tokens — so a long contract or manual cannot be embedded whole; but slicing at arbitrary byte offsets severs sentences and separates statements from their context, so the resulting vectors represent incoherent text. Better strategies: semantic chunking that splits at paragraph or sentence boundaries so each chunk is a self-contained thought, and sliding-window chunking with roughly 20% overlap so information near a boundary appears intact in at least one chunk. Match chunk size to both the embedding model's context window and the granularity of answers users need, since retrieval returns whole chunks.
 
-**Q: Why can building an HNSW index exhaust memory, and what are the options when it does?**
-**Short:** Building an HNSW index holds every vector and its graph edges in memory at once, which can exhaust RAM.
+**Q: What happens when an HNSW build needs more memory than it has, and what are the options?**
+**Short:** An in-memory library fails, while pgvector moves the graph to disk and goes on much more slowly; raise maintenance_work_mem, store halfvec, or build IVFFlat.
 
-HNSW construction holds every vector plus its graph edges in memory simultaneously, so build-time memory far exceeds what the raw vectors alone suggest. For 10M vectors at 1536 dimensions, the vectors are about 6KB each and the M=16 connections add roughly 128 bytes per node — around 61GB of RAM for the build, enough to OOM a modestly sized database server. The failure is specific to index construction: query-time memory is not the problem, which surprises teams whose instance comfortably serves the data until they run CREATE INDEX. Options: switch to IVFFlat, which builds incrementally without holding the whole graph; raise `maintenance_work_mem` in pgvector and provision RAM for the build; or build on a large temporary instance and restore the index to the serving instance.
+Each new vector is linked to its nearest neighbors, so the build reads random parts of the graph and is fast only while the graph with its vectors is in memory. For 10M vectors at 1536 dimensions, the vectors are about 6 KB each and up to 32 links on layer 0 add 256 bytes per node, about 64 GB. hnswlib holds all of that in RAM and fails when it cannot. pgvector keeps the graph in `maintenance_work_mem`; when it no longer fits, a notice says that building will take significantly more time and the build goes on with the graph on disk. Options: raise `maintenance_work_mem` for this session, but not so far that the server itself runs out of memory; store `halfvec`, which halves the vectors; add parallel workers; or use IVFFlat, which builds faster and with less memory, for lower query performance.
 
 ---
 
 ## 13. Best Practices
 
 1. Use the same embedding model for all vectors in a collection — mixing models destroys similarity.
-2. Set `ivfflat.probes = sqrt(lists)` as a starting point for balanced recall/speed.
-3. Use HNSW for production with < 10M vectors and high recall requirements.
+2. Start from `ivfflat.probes = sqrt(lists)` for balanced recall/speed (the default since pgvector 1.0).
+3. Use HNSW for production with high recall requirements, as long as its index fits in RAM.
 4. Use IVFFlat for initial prototyping and larger datasets (faster build).
-5. Do not assume metadata filters are applied before the ANN search — in pgvector they are applied after it, so enable iterative index scans or use a partial index / partition per tenant.
+5. Do not assume metadata filters are applied before the ANN search — in pgvector they are applied after it, so keep iterative index scans on (default since 1.0 for HNSW) or use a partial index / partition per tenant.
 6. Normalize embeddings before storing if using dot product similarity (pgvector: embedding / ||embedding||).
 7. Monitor recall with offline evaluation before and after index parameter changes.
 8. For RAG: use hybrid search (dense + sparse) for production — pure vector search misses exact keyword matches.
@@ -1008,7 +1033,8 @@ CREATE TABLE legal_documents (
     doc_type    TEXT
 );
 
--- HNSW index (50M vectors — requires tuning):
+-- HNSW index. 50M vectors x 8 KB (one per page) = 410 GB, and the server needs that much RAM
+-- to serve it fast; embedding halfvec(1536) puts two on a page, about 205 GB:
 CREATE INDEX idx_legal_hnsw ON legal_documents
 USING hnsw (embedding vector_cosine_ops)
 WITH (m = 16, ef_construction = 128);
@@ -1018,7 +1044,8 @@ CREATE INDEX idx_legal_fts ON legal_documents USING GIN (full_text_search);
 
 -- The vector CTE asks for 50 rows after a jurisdiction filter. Default
 -- hnsw.ef_search = 40 caps the scan below that, and the filter runs after it,
--- so raise ef_search and let pgvector 0.8+ keep scanning until 50 rows pass.
+-- so raise ef_search and let pgvector keep scanning until 50 rows pass (the
+-- second line is the default since 1.0, and needed on 0.8).
 SET hnsw.ef_search = 100;
 SET hnsw.iterative_scan = strict_order;
 

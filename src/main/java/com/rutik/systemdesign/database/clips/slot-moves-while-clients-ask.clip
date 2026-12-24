@@ -1,0 +1,105 @@
+# Redis Cluster moves a slot of keys. How does a client find a key meanwhile?
+writer database-08
+page database/redis_internals/redis_internals.md
+stage 3.6 4.25 80
+example 1 2 3 4 the keys of this slot in the drawing
+C app-window 2.3,0.92 blue h=32 beside "client" "map: slot is on A"
+A server 1.1,2.2 blue h=34 "node A" "owns the slot"
+B server 3.5,2.2 grey h=34 "node B" " "
+S cells 1.1,3.34 grey "_ _|_ _" side=50 tall=32 below "slot 7890 on A"
+T cells 3.5,3.34 grey hidden "_ _|_ _" side=50 tall=32 below "slot 7890 on B"
+k1 cells S[0] orange "k1" side=38 tall=22
+k2 cells S[1] orange "k2" side=38 tall=22
+k3 cells S[2] orange "k3" side=38 tall=22
+k4 cells S[3] orange "k4" side=38 tall=22
+q1 value 2.05,1.36 blue hidden "GET k1"
+q2 value 2.05,1.36 blue hidden "GET k3"
+q3 value 2.05,1.36 blue hidden "GET k1"
+q4 value 2.55,1.36 blue hidden "ASKING"
+q5 value 2.55,1.36 blue hidden "GET k1"
+q6 value 2.05,1.36 blue hidden "GET k3"
+q7 value 2.55,1.36 blue hidden "GET k3"
+r1 text 0.6,4.32 left ""
+r2 text 0.6,4.6 left ""
+
+> Slot 7890 is on node A. The client has this in its map, so it asks A for k1.
+quote CLUSTER SETSLOT 7890
+then show q1
+then move q1 1.35,1.8
+then hide q1
+then paint k1[0] green
+send A C "value" green
+expect 1 k1 green
+
+> The slot moves to B. Up to Redis 8.2, the keys go over in small groups.
+quote This is the path on Redis 8.2 and older
+quote Move the keys in batches.
+paint k1[0] orange
+show T
+set B "receives it"
+then move k1 T[0]
+move k2 T[1]
+expect 4 k1+k2+k3+k4 orange
+
+> In the middle of the move the client asks A for k3. It is still there: fine.
+quote Update the cached slot map, retry
+then show q2
+then move q2 1.35,1.8
+then hide q2
+then paint k3[0] green
+send A C "value" green
+expect 1 k3 green
+
+> It asks A for k1. That key has gone, so A says: ASK B, for this one key.
+quote This *one key* has already moved; the slot has not
+paint k3[0] orange
+then show q3
+then move q3 1.35,1.8
+then hide q3
+paint S[0] red
+then send A C "ASK B" orange
+then set r1 "ASK: one key, the map stays"
+expect 1 S red
+
+> The client says ASKING, so B answers, though it does not own the slot yet.
+quote Send `ASKING`, then the command, to that node only
+quote the destination does not yet own the slot
+paint S[0] grey
+then show q4
+then move q4 3.2,1.8
+then hide q4
+then show q5
+then move q5 3.2,1.8
+then hide q5
+then paint k1[0] green
+send B C "value" green
+expect 1 k1 green
+
+> The last keys go over. Now B owns the slot, but the map still says A.
+quote 3. Assign ownership.
+paint k1[0] orange
+move k3 T[2]
+move k4 T[3]
+then hide S
+paint B blue
+set B "owns the slot"
+paint A grey
+set A " "
+
+> The client asks A for k3. A says MOVED: the whole slot is on B now.
+quote Ownership has changed, permanently
+then show q6
+then move q6 1.35,1.8
+then hide q6
+then send A C "MOVED B" orange
+then set C "map: slot is on B"
+then set r2 "MOVED: the whole slot, the map changes"
+
+> With the new map it asks B at once, for this key and for all others.
+quote Update the cached slot map, retry
+then show q7
+then move q7 3.2,1.8
+then hide q7
+then paint k3[0] green
+send B C "value" green
+expect 1 k3 green

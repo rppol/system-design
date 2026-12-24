@@ -1,0 +1,113 @@
+# The history shows a price that nobody saw at that time. Where does it come from?
+writer database-10
+page database/temporal_and_bitemporal_data/temporal_and_bitemporal_data.md
+stage 36 35 10
+k0 text 6,1.6 "10:00:00"
+k3 text 18,1.6 "10:00:03"
+k5 text 26,1.6 "10:00:05"
+Z bar 18,4 purple w=240 0 "time" ""
+L bar 16,7 orange w=200 0 "change" ""
+R user 18,11 grey hidden h=24 beside ""
+tr text 1,11 left ""
+b1 cells 31,11 grey hidden "_" side=60 tall=24
+h1 text 10.2,14.8 "price"
+h2 text 19,14.8 "start time"
+h3 text 27.8,14.8 ""
+T cells 19,18.6 blue "5 09:00:00 _|_ _ _" side=84 tall=26
+w cells 10.2,9.4 orange hidden "6" side=84 tall=26
+t2 text 1,25 left ""
+b2 cells 31,25 grey hidden "_" side=60 tall=24
+t3 text 1,28.6 left ""
+b3 cells 31,28.6 grey hidden "_" side=60 tall=24
+q cells 22,25 gold hidden "10:00:03" side=76 tall=22
+n8 cells 29,7 blue hidden "8" side=34 tall=22
+q7 cells 22,28.6 gold hidden "7" side=40 tall=22
+a5 cells T[0] blue hidden "5" side=60 tall=24
+a6 cells T[3] blue hidden "6" side=60 tall=24
+a7 cells T[0] blue hidden "5" side=60 tall=24
+lg text 18,32.6 "orange: not committed yet, red: nobody saw it"
+example 5 6 the old and the new price
+example 9 09 00 the start time of the old row
+example 7 8 the commit numbers of this drawing
+paint T[3..5] grey
+
+> The price is 5. At 10:00:00 a long change starts and writes 6, with no commit.
+quote A transaction that starts at 10:00:00 and commits at 10:00:05
+fill L 0.03
+show w
+then move w T[3]
+then hide w
+set T[3] "6"
+paint T[3..5] orange
+set T[4] "10:00:00"
+expect 3 T orange
+
+> At 10:00:03 a reader asks for the price. The 6 has no commit, so it gets 5.
+quote even though nothing else could have read the new rows before 10:00:05
+fill Z 3/6
+fill L 3/5
+then show R
+set tr "read at 10:00:03:"
+show b1
+then send R T[0]
+then show a5
+then move a5 b1[0]
+then hide a5
+set b1[0] "5"
+paint b1[0] blue
+
+> At 10:00:05 the change commits. Its row keeps the start time, 10:00:00.
+quote stamps its rows 10:00:00
+fill Z 5/6
+fill L 1
+then set L "commit"
+paint L blue
+paint T[3..5] blue
+expect 6 T blue
+
+> Later somebody asks: what was the price at 10:00:03? Row 2 began before that.
+quote "As of 10:00:03" therefore already shows the long transaction's rows
+example 2 the second row of this drawing
+fill Z 1
+set t2 "later: price at 10:00:03?"
+show b2
+then show q
+then move q T[4]
+then hide q
+paint T[3..5] gold
+
+> So the history answers 6. But at 10:00:03 the reader saw 5, and nobody saw a 6.
+quote and hides the versions they replaced
+show a6
+then move a6 b2[0]
+then hide a6
+set b2[0] "6"
+paint b2[0] red
+paint T[3..5] blue
+
+> One fix: each commit also gets a number, in the order of the commits.
+quote keep a commit sequence (a log position) beside the timestamp
+set L "commit 8"
+set T[2] "7"
+then show n8
+then move n8 25.8,11
+then move n8 T[5]
+then hide n8
+set T[5] "8"
+set h3 "commit"
+
+> The reader came after commit 7 and before 8. Asked that way, the answer is 5.
+quote For forensic ordering, keep a commit sequence
+set t3 "later: price after commit 7?"
+show b3
+then show q7
+then move q7 T[2]
+then hide q7
+paint T[0..2] gold
+then show a7
+then move a7 22,28.6
+then move a7 b3[0]
+then hide a7
+set b3[0] "5"
+paint b3[0] green
+paint T[0..2] blue

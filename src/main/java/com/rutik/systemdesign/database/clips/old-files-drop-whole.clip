@@ -1,0 +1,138 @@
+# Old rows: why is it better to drop a file than to delete each row?
+writer database-07
+page database/wide_column_databases/wide_column_databases.md
+stage 36 29.6 10
+S app-window 18.5,4 blue h=30 "" ""
+st text 20.6,2.6 left "app"
+A cells 18.5,9.6 green "_ _ _ _ _ _ _ _ _ _" side=28 tall=30
+a0 text 4.1,8.4 ""
+a1 text 7.3,8.4 ""
+a2 text 10.5,8.4 ""
+a3 text 13.7,8.4 ""
+a4 text 16.9,8.4 ""
+w0 text 5.85,8.2 ""
+w1 text 13.55,8.2 ""
+w2 text 22.9,8.2 ""
+M mark 3.7,9.6 purple hidden ""
+ol text 18.5,17.4 "oldest rows on the left, newest on the right"
+G cells 18.5,9.6 grey hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=7 tall=34
+Y cells 2.55,9.6 gold hidden "_" "file 1" side=7 tall=34
+Z cells 3.65,9.6 gold hidden "_" "file 2" side=7 tall=34
+X trash 3.1,17 grey hidden h=26 "" ""
+R mark 18.6,9.6 purple hidden "read"
+ct text 18.5,15.4 ""
+h text 2,19.8 left "marks that the read walks over"
+b1 bar 19.5,22 red w=130 0 "one DELETE a row" ""
+b2 bar 19.5,24.4 red w=130 0 "one file an hour" ""
+g1 text 18.5,26.8 "red box: 2,000 marks, green box: rows that live"
+g2 text 18.5,28.8 ""
+math 5 * 2,000 = 10,000
+example 2,000 4,000 6,000 8,000 the marks after each of the five red boxes
+
+> For each old row the app sends a DELETE. That removes nothing, it writes a mark.
+quote An IoT platform sends DELETE for each sensor reading older than 30 days
+send S a0 red
+then paint A[0] red
+send S a1 red
+then paint A[1] red
+send S a2 red
+then paint A[2] red
+send S a3 red
+then paint A[3] red
+send S a4 red
+then paint A[4] red
+expect 5 A red
+quote A marker row recording "this was deleted at timestamp T".
+quote gc_grace_seconds` | 864,000 (10 days)
+quote a DELETE in Cassandra is a *write*, and it stays readable for 10 days minimum
+then set ct "each mark stays 10 days"
+
+> A read from the old end walks over 10,000 marks before it finds 10 rows.
+quote a query returning 10 live rows may scan 10,000 tombstones first
+set ct ""
+show M
+then move M A[0]
+fill b1 1/5
+set b1 "2,000"
+then move M A[1]
+fill b1 2/5
+set b1 "4,000"
+then move M A[2]
+fill b1 3/5
+set b1 "6,000"
+then move M A[3]
+fill b1 4/5
+set b1 "8,000"
+then move M A[4]
+fill b1 1
+set b1 "10,000"
+then move M A[5]
+set M "10 rows"
+
+> Start again. Each row gets an end time, and all rows of one hour share a file.
+quote default_time_to_live = 86400  -- 24-hour retention
+quote Compacts within windows but not across windows.
+hide A+M+ol
+then show G
+set ct "hour 0"
+set g2 "narrow box: the file of one hour, grey: to come"
+then send S w0 green
+then paint G[0..6] green
+set ct "hour 7"
+then send S w1 green
+then paint G[7..13] green
+set ct "hour 14"
+then send S w2 green
+then paint G[14..23] green
+set ct "hour 24"
+example 7 14 21 hours on the clock while the files fill
+expect 24 G green
+
+> After 24 hours a row is too old. Its file must wait 3 more hours before it goes.
+quote AND gc_grace_seconds = 10800      -- 3 hours: only TTL data, no DELETE
+quote A file stays 24 + 3 + 1 = 28 hours
+math 4 - 1 = 3
+math 1 + 1 = 2
+paint G[24] green
+set ct "hour 25"
+then paint G[0] gold
+then paint G[25] green
+set ct "hour 26"
+then paint G[1] gold
+then paint G[26] green
+set ct "hour 27"
+then paint G[2] gold
+then paint G[27] green
+set ct "hour 28"
+then paint G[3] gold
+set g2 "gold: older than 24 hours, waits 3 more"
+example 25 26 27 29 hours on the clock
+expect 4 G gold
+
+> At hour 28 the newest row of file 1 has waited too. The whole file goes at once.
+quote entire SSTables expire and are dropped without tombstone scanning
+show X
+show Y
+hide G[0]
+then move Y X
+then hide Y
+expect 3 G gold
+
+> One hour later the next file goes, and a new one comes. No row needs a mark.
+quote the entire SSTable is dropped with no tombstone scanning
+paint G[28] green
+set ct "hour 29"
+then paint G[4] gold
+show Z
+hide G[1]
+then move Z X
+then hide Z
+expect 3 G gold
+
+> A read asks only for hours that still live. It finds its rows and no marks.
+quote tombstones read by a query for live hours:  0
+show R
+then move R G[28]
+then set R "10 rows"
+set b2 "0"
+set g2 "gold: old rows, they leave as a whole file"

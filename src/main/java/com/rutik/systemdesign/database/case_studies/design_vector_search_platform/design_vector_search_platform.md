@@ -32,8 +32,8 @@ for a selective filter, returns nothing at all while reporting success. Filtered
 
 - **Enterprise document search and RAG retrieval** over customer-uploaded corpora: PDFs, wikis,
   tickets, code, chat transcripts.
-- **12,000 tenant organizations**, from a 200-document startup to a 40-million-document
-  enterprise. Strict isolation: no query may ever return another tenant's chunk.
+- **12,000 tenant organizations**, from a 200-document startup to a 4.4-million-document
+  enterprise (40 million chunks at about 9 chunks per document). Strict isolation: no query may ever return another tenant's chunk.
 - **200 million chunks total** at launch, growing 15% per quarter.
 - **Hybrid retrieval**: lexical (BM25) and dense (embedding) results fused into one ranking.
 - **Metadata filtering** on every query: tenant, document collection, ACL group, date range,
@@ -49,7 +49,7 @@ for a selective filter, returns nothing at all while reporting success. Filtered
 - **Recall@50 ≥ 95%** measured against exact search on a held-out query set.
 - **3,000 queries/second** at peak, with a long tail: the top 200 tenants generate 70% of it.
 - Cost per tenant must scale sub-linearly — a 200-document tenant must not cost what a
-  40-million-document tenant costs.
+  4.4-million-document tenant costs.
 - Index rebuilds must not take the platform offline.
 
 ### Explicit non-goals
@@ -123,6 +123,10 @@ Now apply the quantization ladder to the same 200M vectors:
   It is also the option that CANNOT be used alone -- see §4.5.
 ```
 
+The +HNSW column is for a graph in memory. pgvector keeps its index in 8 KB pages, two
+`halfvec(1536)` to a page with their links, so 4,096 bytes per vector: 200M would take 819 GB
+there before the metadata.
+
 **The whole cost argument of this platform lives in that table**, and every row is a recall
 tradeoff rather than a free win.
 
@@ -130,8 +134,8 @@ tradeoff rather than a free win.
 
 ```
 Peak:      3,000 QPS
-Skew:      top 200 tenants = 70%  ->  2,100 QPS across ~5.5M chunks of hot data
-           remaining 11,800 tenants = 900 QPS across ~194M chunks
+Skew:      top 200 tenants = 70%  ->  2,100 QPS across ~100M chunks (the large tier of §3)
+           remaining 11,800 tenants = 900 QPS across ~100M chunks
 
 Per-query work at ef_search = 100, HNSW:
   ~100-300 distance computations per layer descent, x ~4 layers
@@ -155,7 +159,8 @@ A 16-vCPU node, leaving 4 cores for ingest and housekeeping:
 ```
 Growth: 15%/quarter on 200M = 30M chunks/quarter = ~3.9 chunks/s average
 
-Bulk onboarding, a 40M-document enterprise arriving at once:
+Bulk onboarding, a 40M-document enterprise arriving at once (nine times the
+largest tenant of §1):
   40M docs x ~9 chunks/doc = 360M chunks -- 1.8x the current corpus
   embedding: 360e6 x 420 tokens = 151 billion tokens
              at $0.02 per 1M tokens (1,536-dim small model) = $3,024
@@ -223,10 +228,10 @@ flowchart LR
     Router --> ES2
     VStore2@{ icon: "logos:postgresql", form: "square", label: "Vector store<br/>tiered", pos: "b", h: 44 }
     ES2@{ icon: "logos:elasticsearch", form: "square", label: "BM25 index", pos: "b", h: 44 }
-    VStore2 --> RRF("RRF fusion<br/>1/(60+rank)")
+    VStore2 --> Rescore("Rescore<br/>full-precision")
+    Rescore --> RRF("RRF fusion<br/>1/(60+rank)")
     ES2 --> RRF
-    RRF --> Rescore("Rescore<br/>full-precision")
-    Rescore --> Rerank(["Cross-encoder<br/>rerank<br/>top 8"])
+    RRF --> Rerank(["Cross-encoder<br/>rerank<br/>top 8"])
     end
 
     class Upload,Q,Rerank io
@@ -241,15 +246,15 @@ against full-precision vectors before fusion.*
 
 ### The tiering decision — the architecture's spine
 
-Twelve thousand tenants with a 200,000x size spread cannot all live in one index shape. The
+Twelve thousand tenants with a 20,000x size spread cannot all live in one index shape. The
 platform runs **three tiers**, and a tenant moves between them automatically on a size
 threshold:
 
 | Tier | Tenant size | Storage | Index | Isolation | Cost driver |
 |---|---|---|---|---|---|
-| **Small** | < 50,000 chunks (9,100 tenants, ~4% of corpus) | shared Postgres + pgvector | HNSW, `halfvec`, partitioned by tenant | partial index per tenant | shared, near-zero marginal |
-| **Medium** | 50,000 - 5,000,000 chunks (2,700 tenants, ~46%) | shared dedicated vector store | filterable HNSW, int8 quantized | payload index on `tenant_id` | shared, sub-linear |
-| **Large** | > 5,000,000 chunks (200 tenants, ~50%) | dedicated collection/namespace | HNSW or disk-resident graph, binary + rescore | physical collection | dedicated, linear |
+| **Small** | < 10,000 chunks (9,100 tenants, ~4% of corpus) | shared Postgres + pgvector | HNSW, `halfvec`, 64 hash partitions on `tenant_id` | partition pruning + row-level security | shared, near-zero marginal |
+| **Medium** | 10,000 - 200,000 chunks (2,700 tenants, ~46%) | shared dedicated vector store | filterable HNSW, int8 quantized | payload index on `tenant_id` | shared, sub-linear |
+| **Large** | > 200,000 chunks (200 tenants, ~50%) | dedicated collection/namespace | HNSW or disk-resident graph, binary + rescore | physical collection | dedicated, linear |
 
 **Why three and not one.** A dedicated collection per tenant is unaffordable at 12,000 (§5.3); a
 single shared index fails the large tenants, whose 40M-chunk filter selects 20% of the index and
@@ -301,7 +306,7 @@ Postgres beside their own relational data, which removes an entire class of cons
 a chunk and its ACL row commit in the same transaction. HNSW, IVF and pgvector index mechanics are in [Vector Databases](../../vector_databases/vector_databases.md).
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS vector;   -- pgvector 0.8.7
+CREATE EXTENSION IF NOT EXISTS vector;   -- pgvector 1.0.0
 
 CREATE TABLE chunks (
   id           BIGSERIAL PRIMARY KEY,
@@ -351,7 +356,8 @@ may be triggerable by tenant activity, this is not a theoretical exposure.
 
 **Where the tier ends.** Not a vector count but the RAM the graph and vectors occupy relative to
 `shared_buffers` and the page cache: a 128 GB node holds roughly 15 million `halfvec(1536)`
-vectors plus graph and payload before queries start hitting disk with random I/O and p95 degrades
+vectors (two per 8 KB index page, so about 61 GB) plus the table rows, the other indexes and the
+connections before queries start hitting disk with random I/O and p95 degrades
 by an order of magnitude. **Promote before that point** — the degradation is cliff-shaped.
 
 ### 4.2 The overfiltering trap — the bug that returns nothing and reports success
@@ -361,6 +367,7 @@ regularly. The post-filter, pre-filter and filter-aware strategies are compared 
 
 ```sql
 -- BROKEN. Looks obviously correct. Returns 3 rows when you asked for 50.
+SET hnsw.iterative_scan = off;               -- the default before pgvector 1.0
 SET hnsw.ef_search = 100;
 
 SELECT id, body, embedding <=> $1 AS distance
@@ -380,7 +387,7 @@ survive**. The query returns 3 rows, no error, no warning — and to the applica
 indistinguishable from "there were only 3 relevant chunks".
 
 ```sql
--- FIXED, option A: iterative index scan (pgvector 0.8.0+).
+-- FIXED, option A: iterative index scan (pgvector 0.8.0+, on by default for HNSW since 1.0).
 -- The scanner resumes the graph walk and pulls MORE candidates until it has
 -- enough post-filter rows or hits its bound.
 SET hnsw.ef_search = 100;
@@ -396,8 +403,11 @@ LIMIT 50;
 
 ```sql
 -- FIXED, option B: make the filter part of the physical layout so it costs nothing.
--- Hash partitioning by tenant_id already does this for tenant_id.
--- For a high-value tenant's hot collection, a partial index does it for the rest:
+-- Hash partitioning by tenant_id does only a part of this: a partition still holds
+-- about 142 tenants, so an average tenant is 0.7% of it, and ef_search = 100 alone
+-- leaves less than one row. Keep option A on. For an average tenant (880 chunks) the
+-- B-tree index on tenant_id and an exact sort are the better plan anyway.
+-- For a high-value tenant's hot collection, a partial index does the whole job:
 CREATE INDEX ON chunks_p13 USING hnsw (embedding halfvec_cosine_ops)
   WITH (m = 16, ef_construction = 64)
   WHERE tenant_id = 4711 AND collection = 'engineering-wiki';
@@ -413,7 +423,7 @@ or *after* it, and the difference is invisible until a selective filter exposes 
 | **Qdrant** | filterable HNSW — a payload index extends the graph so filter conditions are checked *during* traversal, single pass; the planner falls back to a plain payload scan when the filter is very selective | the strongest answer for this workload; no overfiltering by construction |
 | **Weaviate, Milvus** | pre-filter into an allow-list from an inverted/attribute index, consulted during traversal | good; the allow-list must be built first, which costs on very large filters |
 | **Elasticsearch** | pre-filter integrated into the `knn` search | good; the filter and BM25 share the same index |
-| **pgvector** | post-filter, with `iterative_scan` to compensate | works with the settings above; the *default* behaviour is the trap |
+| **pgvector** | post-filter, with `iterative_scan` to compensate | works with the settings above; iterative scan off (the default before 1.0) is the trap |
 
 ### 4.3 Hybrid retrieval and reciprocal rank fusion
 
@@ -504,9 +514,11 @@ client.create_collection(
 
 **Why the small tier is not simply "filter by tenant_id in one giant index".** With 9,100 tenants
 in one index a tenant filter selects roughly 0.01% of the vectors — the §4.2 worst case, where the
-graph walk must pull tens of thousands of candidates to find 50 belonging to the right tenant.
-Hash partitioning fixes it physically: the query touches one partition's graph, where every
-candidate is already 1-of-142 tenants. **Partitioning converts a filtering problem into a routing
+graph walk must pull about 455,000 candidates to find 50 belonging to the right tenant.
+Hash partitioning makes that 64 times smaller: the query touches one partition's graph, where the
+tenant is 1 of about 142, so about 7,100 candidates are enough. That is inside the 20,000 of
+`hnsw.max_scan_tuples`, and the iterative scan does the rest (§4.2). A narrow collection filter on
+top needs the B-tree path of §4.2: for a tenth of the tenant it would take about 71,000 candidates. **Partitioning converts a filtering problem into a routing
 problem**, the general move whenever a filter is selective and known in advance (see [Sharding & Partitioning](../../sharding_and_partitioning/sharding_and_partitioning.md)).
 
 **Why the large tier does not use filters at all.** A 40-million-chunk tenant *is* the index:
@@ -540,6 +552,8 @@ Result: ~32x memory reduction with recall within ~1 point of exact,
         candidate set -- phase 2 fixes the ordering.
 ```
 
+<!-- clip rough-list-then-exact-order -->
+
 This pattern is now standard rather than exotic. Elasticsearch ships it as **BBQ** (Better Binary
 Quantization) — tech preview in **8.16**, GA in **8.18 and 9.0** (Lucene 10), and the
 **default for dense vectors of 384 dimensions or more in 9.1**, with rescoring integral rather
@@ -548,7 +562,8 @@ than optional. Qdrant exposes the same shape through an explicit `oversampling` 
 binary quantization **only** with rescoring enabled.
 
 **The design decision here:** the large tier uses binary + rescore, because it is 50% of the
-corpus and the memory saving is $10,000+/month. The medium tier uses int8, which needs no
+corpus and the memory saving is about $5,950/month (100M vectors, two copies: $6,140 for float32
+against $190 for the binary codes). The medium tier uses int8, which needs no
 rescore infrastructure. The small tier uses `halfvec`, because at that size the savings do not
 justify any additional moving part.
 
@@ -594,10 +609,22 @@ The 5-second revocation requirement makes this worse, because it forbids the obv
 
 # 1. CORRECTNESS, immediately. A revocation list checked at query time.
 #    Sub-millisecond, applies within one Redis round trip of the revoke call.
-revoked = redis.smembers(f"revoked:{tenant_id}")          # small, TTL 24h
-hits = [h for h in vector_store.search(vec, filter=filt, limit=120)
-        if h.id not in revoked][:50]
-# Over-fetch 120 to absorb the ones the revocation list removes.
+def revoke(tenant_id: int, chunk_ids: list[str]) -> None:
+    redis.sadd(f"revoked:{tenant_id}", *chunk_ids)        # hidden from now on
+    delete_queue.publish(tenant_id, chunk_ids)
+    # The worker deletes the chunks in the vector store AND in the BM25 index,
+    # and removes them from the list only after both have confirmed that a search no longer
+    # finds them (Elasticsearch: refresh=wait_for on the delete). No TTL, and the Redis
+    # needs maxmemory-policy noeviction:
+    # an entry that goes before the delete brings the document back.
+
+def drop_revoked(tenant_id: int, hits: list) -> list:
+    revoked = redis.smembers(f"revoked:{tenant_id}")
+    return [h for h in hits if h.id not in revoked]
+
+# In retrieve(), on BOTH arms and before the fusion. Each arm fetches 120
+# in place of 100, to absorb the ones that the list removes.
+dense, lexical = drop_revoked(tenant, dense), drop_revoked(tenant, lexical)
 
 # 2. PERFORMANCE, eventually. Track the tombstone ratio; rebuild when it crosses.
 def maybe_rebuild(collection: str) -> None:
@@ -724,7 +751,7 @@ sync, and the discipline that **the filter must be applied identically to both a
 
 | Tool | Role in this design | Why over the alternative | Operational cost it adds |
 |---|---|---|---|
-| PostgreSQL + pgvector 0.8.7 | Small tier: vectors beside relational data | One transaction for chunk + ACL + metadata; no second system for 9,100 tenants | HNSW build memory, `ef_search` tuning per query class, patching discipline (CVE-2026-3172) |
+| PostgreSQL + pgvector 1.0.0 | Small tier: vectors beside relational data | One transaction for chunk + ACL + metadata; no second system for 9,100 tenants | HNSW build memory, `ef_search` tuning per query class, patching discipline (CVE-2026-3172) |
 | Qdrant | Medium and large tiers | Filterable HNSW checks predicates *during* traversal, which is exactly this workload's hard problem | A second stateful system: snapshots, replication, capacity planning |
 | pgvectorscale | Evaluated for the medium tier | StreamingDiskANN pushes past the RAM ceiling on Postgres | Rejected here on index build time (11 h vs 3.3 h in the vendor's own benchmark) versus rebuild-window requirements |
 | Elasticsearch | BM25 arm of hybrid retrieval | Mature lexical scoring, native `rrf` retriever, filters shared with the dense arm | Cluster ops, shard sizing, index lifecycle |
@@ -768,8 +795,8 @@ sync, and the discipline that **the filter must be applied identically to both a
 
 1. Check the result-count histogram. If the mass has shifted below `k`, it is overfiltering, not
    a relevance regression.
-2. Confirm `hnsw.iterative_scan` is set on the query path — a connection-pool configuration
-   change or a new service can silently drop a session GUC.
+2. Confirm `hnsw.iterative_scan` is not off on the query path (it is on by default for HNSW since
+   pgvector 1.0). A database upgraded from 0.8 can still carry an old `off` in its settings.
 3. Measure the filter's selectivity: `SELECT count(*) FROM chunks WHERE <the filter>` against
    the partition size. Below ~1% and the filter needs to be structural (partition or partial
    index), not applied after the fact.
@@ -845,8 +872,9 @@ insert.
 
 **Pitfall 6 — the index build that will not fit.** HNSW construction needs the vectors and the
 growing graph in memory simultaneously. *Concretely:* 10 million 1,536-dimension float32 vectors
-is 61 GB before graph edges, and a build on a 64 GB node either OOMs or swaps into uselessness.
-On Postgres the lever is `maintenance_work_mem`; the structural fix is to partition so no single
+is 61 GB before graph edges, and an in-memory build on a 64 GB node either OOMs or swaps into
+uselessness. pgvector does not fail: when the graph no longer fits in `maintenance_work_mem`, it
+goes on with the graph on disk, much more slowly. The structural fix is to partition so no single
 build is ever whole-corpus. The **3-11 hours** for 50M vectors (§2) sets the rebuild window and
 therefore the tombstone threshold.
 
@@ -878,11 +906,11 @@ parallel index build read memory from unrelated relations. Patch to 0.8.2, or se
 
 ```
 SMALL TIER  -- 9,100 tenants, 8M chunks, halfvec(1536)
-  vectors:  8e6 x 3,072 B                        = 24.6 GB
-  HNSW:     8e6 x 144 B                          =  1.2 GB
+  pgvector HNSW index, vectors and links:
+            8e6 x 4,096 B (two per 8 KB page)    = 32.8 GB
   payload:  8e6 x 120 B                          =  1.0 GB
   heap + other indexes, on disk (hot part cached) ~ 40 GB
-  -> 2 x r7g.2xlarge (64 GB) primary + replica.  Comfortable, room to grow.
+  -> 2 x r7g.2xlarge (64 GB) primary + replica.  The index takes about half.
 
 MEDIUM TIER -- 2,700 tenants, 92M chunks, int8
   vectors:  92e6 x 1,536 B                       = 141 GB
@@ -920,19 +948,20 @@ Storage:
 Embedding API:
   steady state 3.9 chunks/s x 420 tokens x 86,400 x 30
     = 4.2 billion tokens/month at $0.02/1M  ~    $85/month
-  query embeddings: 3,000 QPS x ~12 tokens  ~ negligible
+  query embeddings: ~1,000 QPS on average (a third of the peak) x ~12 tokens
+    = 31 billion tokens/month               ~   $620/month
 
 Elasticsearch (BM25 arm), ~120 GB index     ~ $1,100/month
 Redis, Kafka, app tier                      ~   $900/month
                                             ------------------
-  TOTAL                                     ~ $6,140/month for 200M chunks
-                                            = $0.031 per 1,000 chunks/month
+  TOTAL                                     ~ $6,760/month for 200M chunks
+                                            = $0.034 per 1,000 chunks/month
 
 COUNTERFACTUAL -- the same platform on float32, no quantization, no tiering:
   1.28 TB resident x RF=2 = 2.56 TB @ $5/GB  ~$12,800/month for vectors alone
-  plus the same $2,300 of everything else    ~$15,100/month
+  plus the same $2,900 of everything else    ~$15,700/month
 
-  The quantization and tiering work is worth ~$9,000/month, or ~60%,
+  The quantization and tiering work is worth ~$8,900/month, or ~57%,
   and it costs one rescore path and one promotion job.
 ```
 
@@ -940,9 +969,11 @@ COUNTERFACTUAL -- the same platform on float32, no quantization, no tiering:
 
 ```
 5x growth at the current tier mix:
-  small   40M  halfvec ->  123 GB      medium 460M int8   -> 707 GB
+  small   40M  halfvec ->  164 GB (pgvector index, graph included)
+  medium 460M  int8    ->  707 GB
   large  500M  binary  ->   96 GB (+3.1 TB NVMe for rescore)
-  + graph and payload  -> ~1,190 GB resident, RF=2 = 2.38 TB  ~$11,900/month
+  + graph of the medium and large tier (138 GB) and payload (120 GB)
+                       -> ~1,225 GB resident, RF=2 = 2.45 TB  ~$12,250/month
 
 Two levers, in order of preference:
   1. Medium tier int8 -> binary + rescore: 707 GB -> 88 GB, saves ~$6,200/month.
@@ -1041,19 +1072,19 @@ so implementations mark it deleted and filter it at search time — leaving "tom
 cost traversal and return nothing. At a 1% delete rate that is fine; at 30% it degrades recall
 and latency with no configuration change to blame, reading as a relevance problem and being a
 maintenance one. So: **correctness immediately** via a revocation set checked at query time (a
-Redis membership test, with the retrieval over-fetching to absorb removals), which is what makes
+Redis membership test on both arms, with the retrieval over-fetching to absorb removals), which is what makes
 a 5-second compliance SLA achievable without touching the index; and **performance eventually**
 by tracking the tombstone ratio and rebuilding at ~20% into a shadow index with an atomic alias
 swap. Updates are deletes plus inserts, so debouncing re-embedding per document is a cheap
 order-of-magnitude improvement.
 
-**Q: How do you do multi-tenancy across 12,000 tenants with a 200,000x size spread?**
+**Q: How do you do multi-tenancy across 12,000 tenants with a 20,000x size spread?**
 With three
 mechanisms, not one, because the right isolation genuinely changes with size. For the 9,100 small
 tenants, a shared table hash-partitioned by `tenant_id` plus row-level security: partitioning
 turns the filtering problem into a **routing** problem, so a query touches one partition's graph
-where the tenant is 1-of-142 rather than 1-of-9,100 — the difference between working and
-overfiltering. For the middle 2,700, a shared collection with `tenant_id` as an **indexed payload
+where the tenant is 1 of about 142 rather than 1 of 9,100. That is still only 0.7% of the graph, so
+pgvector's iterative scan has to stay on. For the middle 2,700, a shared collection with `tenant_id` as an **indexed payload
 field** so the filter participates in the graph walk. For the 200 largest, a **dedicated
 collection** each — a 40-million-chunk tenant *is* the index, there is nothing to filter against,
 and the rebuild blast radius should be one customer. Dedicated collections for all 12,000 is the
@@ -1097,7 +1128,7 @@ small-model pricing and weeks of provisioned throughput — the bottleneck is th
 rate limit, not indexing. And version the model in the index metadata so a mismatched query is
 refused rather than answered.
 
-**Q: You have a $6,000/month budget and a corpus growing 5x. What do you change first?**
+**Q: You have a $7,000/month budget and a corpus growing 5x. What do you change first?**
 Nothing
 architectural — two compression levers, in order. First, move the medium tier from int8 to binary
 plus rescore: at 460 million chunks that is 707 GB down to 88 GB, roughly $6,200 a month saved,

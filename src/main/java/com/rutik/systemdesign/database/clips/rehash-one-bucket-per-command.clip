@@ -1,0 +1,123 @@
+# Redis: how does a hash table grow while clients wait for answers?
+writer database-08
+page database/redis_internals/redis_internals.md
+stage 3.6 3.55 100
+example 1 2 3 4 8 the buckets and the keys of this drawing
+A app-window 0.84,0.92 blue h=30 "apps"
+G gear 3.72,0.92 green h=30 "Redis"
+T cells 2.3,1.86 grey "_ _ _ _" side=74 tall=36 "old table: 4 buckets"
+N cells 2.3,2.78 grey hidden "_ _ _ _ _ _ _ _" side=37 tall=36 below "new table: 8 buckets"
+ka cells T[0] blue "a" side=28 tall=22
+kb cells T[1] blue "b" side=28 tall=22
+kc cells T[2] blue "c" side=28 tall=22
+kd cells T[3] blue "d" side=28 tall=22
+ke cells 3.05,0.92 blue hidden "e" side=28 tall=22
+q1 value 1.35,0.92 orange hidden "GET b"
+q2 value 1.35,0.92 orange hidden "GET a"
+q3 value 1.35,0.92 orange hidden "SET e"
+g1 value 1.35,0.92 orange hidden "GET b"
+g2 value 1.35,0.92 orange hidden "SET e"
+g3 value 1.35,0.92 orange hidden "GET b"
+g4 value 1.35,0.92 orange hidden "GET a"
+b1 text 0.62,3.45 left ""
+b2 text 0.62,3.75 left ""
+B1 bar 2.62,3.45 red hidden w=100 0 "" ""
+B2 bar 2.62,3.75 green hidden w=100 0 "" ""
+
+> 4 buckets hold 4 keys: full. So Redis makes a new table with 8, still empty.
+quote Redis allocates `ht[1]` at twice the size
+math 4 * 2 = 8
+then show N
+expect 8 N grey
+
+> Move all keys in one go? Then each command waits until the last key is over.
+quote Growing a 10 GB keyspace in one blocking `memcpy` would be a multi-second stall
+paint G red
+name G "busy"
+show q1
+then move q1 3.16,0.92
+then show q2
+then move q2 2.5,0.92
+then show q3
+then move q3 1.84,0.92
+then set b1 "all in one go: wait"
+show B1
+then move ka N[4]
+fill B1 1/4
+set B1 "1 move"
+then move kb N[1]
+fill B1 2/4
+set B1 "2 moves"
+then move kc N[6]
+fill B1 3/4
+set B1 "3 moves"
+then move kd N[3]
+fill B1 4/4
+set B1 "4 moves"
+then paint G green
+name G "Redis"
+then hide q1+q2+q3
+then send G A "3 answers" green
+example 3 the commands that wait in this drawing
+
+> Go back. Redis moves one bucket for each command. GET b moves b, then reads it.
+quote A lookup first moves one bucket, and if its own bucket
+move ka T[0]
+move kb T[1]
+move kc T[2]
+move kd T[3]
+then show g1
+then move g1 3.16,0.92
+set b2 "one per command: wait"
+show B2
+then move kb N[1]
+fill B2 1/4
+set B2 "1 move"
+then paint kb[0] gold
+hide g1
+then send G A "value of b" green
+
+> SET e: its old bucket holds a, so a moves. The new key goes to the new table.
+quote New keys go only into `ht[1]`, so `ht[0]`
+paint kb[0] blue
+fill B2 0
+set B2 "0 moves"
+show g2
+then move g2 3.16,0.92
+then move ka N[4]
+fill B2 1/4
+set B2 "1 move"
+then hide g2
+show ke
+then move ke N[0]
+then send G A "ok" green
+expect 1 ke blue
+
+> GET b again: b is in the new table already. So this command moves c for it.
+quote it skips `ht[0]` when `rehashidx` has passed that bucket
+fill B2 0
+set B2 "0 moves"
+show g3
+then move g3 3.16,0.92
+then move kc N[6]
+fill B2 1/4
+set B2 "1 move"
+then paint kb[0] gold
+hide g3
+then send G A "value of b" green
+
+> GET a moves d, the last one. The old table is empty now, so Redis frees it.
+quote Each dictionary operation moves one bucket forward
+paint kb[0] blue
+fill B2 0
+set B2 "0 moves"
+show g4
+then move g4 3.16,0.92
+then move kd N[3]
+fill B2 1/4
+set B2 "1 move"
+then paint ka[0] gold
+hide g4
+then send G A "value of a" green
+then hide T
+expect 5 ka+kb+kc+kd+ke

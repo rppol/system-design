@@ -1,0 +1,84 @@
+# One order, two parcels: how does a join double the money?
+writer database-09
+page database/data_warehouse_modeling/data_warehouse_modeling.md
+stage 36 25 10
+example 1 2 the two parcels of order B
+O cells 9,4.4 blue "300 B" side=34 tall=20 "orders: amount, order"
+H cells 26,5.6 purple "B 1 2|B 2 1" side=34 tall=20 "order, parcel, pieces"
+P cells 26,10.6 purple hidden "B all 3" side=34 tall=20
+pt text 19.4,10.6 right ""
+jt text 18.5,19.8 "after the join"
+a1 cells 12.6,17.8 blue hidden "300 B" side=34 tall=20
+b1 cells 22.5,17.8 purple hidden "B 1 2" side=34 tall=20
+a2 cells 12.6,15.4 blue hidden "300 B" side=34 tall=20
+b2 cells 22.5,15.4 purple hidden "B 2 1" side=34 tall=20
+b3 cells 22.5,17.8 purple hidden "B all 3" side=34 tall=20
+sm text 2.9,14.6 "money"
+sp text 34.1,14.6 "pieces"
+M cells 2.9,16.6 grey "_" side=38 tall=22
+N cells 34.1,16.6 grey "_" side=38 tall=22
+s text 18.5,22.2 ""
+r text 18.5,24.2 ""
+
+> Order B is worth 300 and left in two parcels. A report wants money and pieces.
+quote fact_shipment_line VALUES ('B', 'S1', 2), ('B', 'S2', 1)
+math 30000 / 100 = 300
+
+> The join puts each parcel beside its order. Parcel 1 meets order B: one row.
+quote JOIN   fact_shipment_line s USING (order_id)
+show b1 from H[1]
+show a1 from O
+expect 2 a1 blue
+
+> Parcel 2 belongs to order B too. So the order comes once more, with its 300.
+quote order B has two shipments, so its revenue row is repeated twice
+show b2 from H[4]
+show a2 from O
+then paint a2[0] red
+expect 1 a2 red "300"
+
+> Now add up both rows. 3 pieces is right, but the money is 600: counted twice.
+quote -- B | 60000 | 3     <- revenue doubled
+math 60000 / 100 = 600
+math 2 + 1 = 3
+send a1[0] M blue
+send b1[2] N purple
+then set M[0] "300"
+set N[0] "2"
+then send a2[0] M red
+send b2[2] N purple
+then set M[0] "600"
+set N[0] "3"
+paint M[0] red
+paint N[0] green
+set s "red: the second 300 is no new money"
+expect 1 M red "600"
+
+> Start again. Add up the parcels of each order first: one row with 3 pieces.
+quote Aggregate each fact to the shared grain, then join.
+hide a1+a2+b1+b2
+paint a2[0] blue
+set M[0] ""
+set N[0] ""
+paint M[0]+N[0] grey
+set s ""
+then show P from H
+set pt "one row for each order:"
+expect 3 P purple
+
+> Now one order meets one row. The 300 comes in only once.
+quote -- B | 30000 | 3
+show b3 from P
+show a1 from O
+expect 2 a1 blue
+
+> The money is 300 and the pieces are 3. Both are right.
+quote -- B | 30000 | 3
+send a1[0] M blue
+send b3[2] N purple
+then set M[0] "300"
+set N[0] "3"
+paint M[0]+N[0] green
+then set s "add up first, then join: 300"
+set r "join first, then add up: 600"
+expect 2 M+N green

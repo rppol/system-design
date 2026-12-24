@@ -68,6 +68,8 @@ Schema-per-tenant, single shared pool:
 
 265 connections fits behind PgBouncer in transaction mode (maps thousands of logical → ~50 server connections). One catch for this design: a session-level `SET search_path` does not survive transaction pooling, because the next transaction can land on a different server connection while the setting stays behind for whoever gets that one. Behind transaction mode, set the schema per transaction (`SET LOCAL search_path` inside it) or run this pool in session mode. Rule of thumb: `pool_size = (DB_cores × 2) + spindle_count`. For an 8-core DB: ~17 active connections saturate throughput.
 
+<!-- clip setting-stays-on-the-connection -->
+
 ### App instance memory
 
 ```

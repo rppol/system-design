@@ -150,13 +150,13 @@ per key: 50 × 16-byte post IDs (800B) + key + Redis object overhead (~200B)  �
 3,000,000 keys × 1 KB  ≈  3 GB
 ```
 
-The like-counter keys (`post:likes:{post_id}`, 24h TTL) dominate Redis memory instead: at 300M posts/day and a 24-hour TTL, the steady-state key count equals one day's post volume:
+The like-counter keys (`post:likes:{post_id}`, likes since the last nightly sync) dominate Redis memory instead. The sync takes each key out once a night (about 1.4 hours for all keys, §4.6), and most likes go to posts of the last day, so at 300M posts/day the key count is about one day's post volume:
 
 ```
 300,000,000 keys × ~90 bytes/key (key string + int value + object overhead)  ≈  27 GB
 ```
 
-Trending Sorted Sets are bounded (top-N per category, continuously pruned by `ZREMRANGEBYSCORE`) and contribute negligibly. **Total Redis working set ≈ 30–35 GB** — small enough to run as a Redis Cluster of 6 primary shards (≈6GB each) with one replica per shard, comfortably fitting on mid-sized memory-optimized instances (sizing detail in §10). See `../../key_value_stores/key_value_stores.md` for Redis Cluster resharding mechanics and `../../database_caching_patterns/database_caching_patterns.md` for the cache-aside pattern used here.
+Trending Sorted Sets are cut to the best 10,000 members every 5 minutes (`ZREMRANGEBYRANK`, §4.5). Between two cuts a set grows by at most one member for each like: at 30,000 likes/s that is up to 9 million members in 5 minutes, at ~100 bytes about 900 MB. Most likes go to the same hot posts, so the real number is far lower. **Total Redis working set ≈ 30–35 GB** — small enough to run as a Redis Cluster of 6 primary shards (≈6GB each) with one replica per shard, comfortably fitting on mid-sized memory-optimized instances (sizing detail in §10). See `../../key_value_stores/key_value_stores.md` for Redis Cluster resharding mechanics and `../../database_caching_patterns/database_caching_patterns.md` for the cache-aside pattern used here.
 
 ### PostgreSQL storage (posts, follows — source of truth)
 
@@ -167,9 +167,9 @@ Trending Sorted Sets are bounded (top-N per category, continuously pruned by `ZR
 | `id`, `author_id` | 16 + 16 = 32 (2 UUIDs) |
 | `content` | ~280 bytes average (short-form text, TOASTed transparently past ~2KB) |
 | `media_urls` | ~120 bytes average (0-4 URLs, mostly empty or one URL) |
-| `created_at`, `is_deleted` | 8 + 1 = 9 |
+| `created_at`, `is_deleted`, `like_count` | 8 + 1 + 8 = 17 |
 | row header + alignment padding (PostgreSQL's ~24-byte tuple header plus null bitmap) | ~30 |
-| **Total per row** | **≈ 470 bytes, ~500 with index overhead amortized** |
+| **Total per row** | **≈ 480 bytes, ~500 with index overhead amortized** |
 
 ```
 300,000,000 posts/day × 500 bytes/row  =  150 GB/day
@@ -297,6 +297,7 @@ CREATE TABLE posts (
     media_urls  TEXT[],
     created_at  TIMESTAMPTZ DEFAULT now(),
     is_deleted  BOOLEAN DEFAULT FALSE,
+    like_count  BIGINT NOT NULL DEFAULT 0,   -- total up to the last nightly sync
     -- The partition key must appear in every unique constraint, so the key is
     -- (id, created_at); `id UUID PRIMARY KEY` alone is rejected at CREATE TABLE
     PRIMARY KEY (id, created_at)
@@ -323,7 +324,7 @@ CREATE TABLE social.user_feed_broken (
   AND default_time_to_live = 2592000;
 ```
 
-**What goes wrong, quantified:** Cassandra's clustering key is `(user_id, created_at)`. Any second write to the *same* `(user_id, created_at)` pair is not an insert — it's an upsert that overwrites the first row's `post_id` and `author_id` cells, keeping only the later write's timestamp winner (Cassandra resolves cell conflicts by last-write-wins on the cell's internal timestamp). Millisecond-collisions are not rare at this scale: at a fan-out rate of 1.75M writes/s spread across users who each follow ~500 people, any user who follows two accounts that post within the same millisecond — a routine event during a breaking-news moment, when many followees post near-simultaneously — silently loses one of the two posts from their feed with **zero error, zero warning, and no way to detect it after the fact**, because the losing write's row is gone, not merely hidden. At the 3,500 posts/s average rate feeding into ~500-follower fan-out, back-of-envelope collision math (birthday-paradox on a 1ms bucket at this write density) puts the loss rate in the range of hundreds of silently dropped feed entries per second platform-wide — small as a fraction of total writes, but a real, unbounded stream of missing posts that no monitoring dashboard would surface, because nothing ever throws.
+**What goes wrong, quantified:** Cassandra's clustering key is `(user_id, created_at)`. Any second write to the *same* `(user_id, created_at)` pair is not an insert — it's an upsert that overwrites the first row's `post_id` and `author_id` cells, keeping only the later write's timestamp winner (Cassandra resolves cell conflicts by last-write-wins on the cell's internal timestamp). Millisecond-collisions are not rare at this scale: at a fan-out rate of 1.75M writes/s spread across users who each follow ~500 people, any user who follows two accounts that post within the same millisecond — a routine event during a breaking-news moment, when many followees post near-simultaneously — silently loses one of the two posts from their feed with **zero error, zero warning, and no way to detect it after the fact**, because the losing write's row is gone, not merely hidden. At the 3,500 posts/s average rate feeding into ~500-follower fan-out, one feed gets 1,750,000 / 500,000,000 = 0.0035 writes per second. The chance of two writes in the same millisecond of the same feed is (0.0035 / 1,000)^2 / 2, and over 1,000 milliseconds and 500M feeds that gives about 3 lost feed entries per second platform-wide, or about 260,000 per day. Bursts, when many followees post at once, raise the number. It is small as a fraction of total writes, but no monitoring dashboard would surface it, because nothing ever throws.
 
 ```sql
 -- FIXED: post_id joins the clustering key, making every post its own row
@@ -370,6 +371,8 @@ LIMIT 50;
 
 With `post_id` in the clustering key, two posts arriving in the same millisecond become two distinct rows instead of one row overwriting the other — the fix costs 16 bytes of extra clustering key per row (already accounted for in the §2 sizing) and eliminates the data loss entirely.
 
+<!-- clip two-posts-one-key -->
+
 ### 4.3 A second BROKEN pattern: the unbounded partition
 
 `default_time_to_live` bounds the *age* of rows, not their *count*. A user who follows an unusually large number of very active accounts (or is targeted by a bot-follow swarm — see §9) can accumulate a feed partition that grows past Cassandra's practical partition-size guidance of roughly 100MB / 100K rows before 30-day TTL catches up and starts expiring the oldest entries. A read against an oversized partition forces the coordinator node to scan a much larger row set to satisfy `LIMIT 50`, and — worse — every SSTable holding a slice of that partition must be touched, which is where compaction backlog and tombstone density (§4.4) turn a single hot partition into elevated cluster-wide read latency, not just a slow query for that one user.
@@ -412,6 +415,8 @@ Trending posts (decay-based scoring):
 Score = (likes + 2×comments + 3×shares) × decay(age)
         -- the parentheses matter: without them, precedence applies the decay to
         -- the shares term alone and likes/comments never age out
+likes   = the shown total: posts.like_count + the Redis value (see "Like counts" below)
+        -- not the Redis value alone: the nightly sync takes it back to 0
 decay(age) = e^(-age_hours / 6)
         -- 6 is the TIME CONSTANT, not the half-life: decay(6) = e^-1 = 0.37.
         -- The half-life is 6·ln2 ≈ 4.2 hours.
@@ -419,19 +424,23 @@ decay(age) = e^(-age_hours / 6)
 Redis Sorted Sets:
   Key: trending:global
   Members: post_id
-  Score: above formula, updated on each like/comment/share event
+  Score: above formula, written on each like/comment/share event, and again
+         for every member by a re-score job every 5 minutes
 
-  ZADD trending:global <score> <post_id>   -- update on engagement event
+  ZADD trending:global <score> <post_id>   -- on engagement event and in the re-score job
   ZRANGE trending:global 0 9 REV           -- top 10 trending posts
+  ZREMRANGEBYRANK trending:global 0 -10001 -- keep the best 10,000, first step of the re-score job
   ZREMRANGEBYSCORE trending:global 0 <threshold>  -- cleanup old low-score posts
 
 Per-category trending:
   trending:tech, trending:sports, trending:music, ...
   Same structure; posts tagged with category
 
-Like counts (approximate, Redis INCR):
+Like counts (approximate, Redis INCR), as likes since the last nightly sync:
   INCR post:likes:{post_id}
-  EXPIRE post:likes:{post_id} 86400  -- 24-hour TTL; sync to PostgreSQL nightly
+  EXPIRE post:likes:{post_id} 172800  -- 48 hours, longer than the time between two syncs
+  Nightly: GETDEL the key and add its value to posts.like_count in PostgreSQL
+  Shown total = posts.like_count + the Redis value
 
 Follower-specific trending (N personalized leaderboards):
   Not practical for 500M users; use global trending as proxy for feed discovery
@@ -445,7 +454,7 @@ xychart-beta
     line [1.0, 0.37, 0.14, 0.05, 0.02, 0.01]
 ```
 
-The decay multiplier applied to likes, comments, and shares falls to about a third by hour 6 and under 5% by hour 18, so old posts naturally drop out of contention — `ZREMRANGEBYSCORE` only has to sweep the near-zero tail rather than actively rank every post by age.
+The decay multiplier applied to likes, comments, and shares falls to about a third by hour 6 and under 5% by hour 18, so an old post drops out of contention as soon as its score is written again. Redis keeps the last score that it got and never lowers it by itself: a post with no new likes would keep its peak score for ever. That is why a re-score job runs every 5 minutes. It first cuts each set to the best 10,000 members, because every liked post enters the set and a sweep by score alone leaves far too many. Then it writes the decayed score of these members again, and `ZREMRANGEBYSCORE` sweeps the near-zero tail. A post that was cut comes back with its full score on its next like.
 
 ### 4.6 Service Implementation
 
@@ -522,7 +531,7 @@ public class FanOutService {
 
 Fan-out is safely re-runnable: because `(user_id, created_at, post_id)` is the full clustering key (§4.2's fix), replaying a fan-out batch after a worker crash mid-batch is an idempotent upsert of the same rows, not a duplicate — this is what makes the §8 runbook's "let the queue drain, don't skip" guidance safe.
 
-**Engagement Service** — like/comment counters and the nightly reconciliation job.
+**Engagement Service** — like/comment counters and the nightly sync job. Redis holds only the likes since the last sync, and the job adds them to the total in PostgreSQL. A job that wrote the Redis value over the total would lose likes: the key of a quiet post expires, the next like starts it again at 1, and the total would become 1.
 
 ```java
 @Service
@@ -531,8 +540,8 @@ public class EngagementService {
     public void likePost(UUID userId, UUID postId) {
         // Fast path: Redis INCR (atomic, sub-millisecond)
         String likeKey = "post:likes:" + postId;
-        long newLikeCount = redis.opsForValue().increment(likeKey);
-        redis.expire(likeKey, Duration.ofDays(1));
+        redis.opsForValue().increment(likeKey);
+        redis.expire(likeKey, Duration.ofDays(2));
 
         // Update trending score (async)
         double score = computeTrendingScore(postId);
@@ -548,21 +557,57 @@ public class EngagementService {
     // five-field Unix form throws IllegalArgumentException at context startup.
     @Scheduled(cron = "0 0 2 * * *")   // 02:00 daily
     public void syncLikeCounts() {
+        // One worker for each of the 6 Redis primaries: their keys do not overlap
+        redisPrimaries().forEach(node -> syncExecutor.submit(() -> syncNode(node)));
+    }
+
+    private void syncNode(StringRedisTemplate node) {
         // Never KEYS in production: it is O(N) over the entire keyspace and
         // blocks the single-threaded server for the whole scan. With 300M posts
         // a day that is a self-inflicted outage. SCAN is cursor-based and
         // yields between batches.
         ScanOptions opts = ScanOptions.scanOptions().match("post:likes:*").count(1000).build();
-        try (Cursor<String> cursor = redis.scan(opts)) {
+        try (Cursor<String> cursor = node.scan(opts)) {
             while (cursor.hasNext()) {
-                String key = cursor.next();
-                Long count = redis.opsForValue().get(key);
-                postRepo.updateLikeCount(extractPostId(key), count);
+                List<String> keys = take(cursor, 1_000);
+                // One round trip for 1,000 GETDEL. A like that comes after its
+                // GETDEL starts a new count. A key that SCAN gives twice is null here.
+                List<Object> counts = node.executePipelined((RedisCallback<Object>) c -> {
+                    keys.forEach(k -> c.stringCommands().getDel(k.getBytes(UTF_8)));
+                    return null;
+                });
+                Map<UUID, Long> deltas = withoutNulls(keys, counts);
+                try {
+                    postRepo.addLikes(deltas);         // one UPDATE for the batch, below
+                } catch (DataAccessException e) {
+                    putBack(node, deltas);             // INCRBY + EXPIRE 48 h for each key
+                    failedBatches.increment();         // else a failed night looks like a good one
+                }
             }
         }
     }
 }
 ```
+
+```sql
+-- postRepo.addLikes: 1,000 posts in one statement and one commit
+UPDATE posts p
+   SET like_count = p.like_count + d.n
+  FROM unnest(?::uuid[], ?::bigint[]) AS d(id, n)
+ WHERE p.id = d.id;
+```
+
+**How long the sync takes** (illustrative, with 100 ms for one batch of `GETDEL` pipeline plus `UPDATE`):
+
+```
+one key at a time, 1 ms each:  300,000,000 x 1 ms                  = 300,000 s = 3.5 days
+batches of 1,000, 6 workers:   300,000,000 / 1,000                 = 300,000 batches
+                               300,000 x 100 ms / 6 workers        = 5,000 s = 1.4 hours
+```
+
+One key at a time never ends inside the 48-hour TTL, so keys would expire before the job reads them. With batches, a like waits at most 24 h + 1.4 h = 25.4 hours for the job. That leaves 22.6 hours: a night that fails must run again on the same day, so the job needs an alert.
+
+**What a crash loses.** Between `GETDEL` and the commit, a count exists only in the memory of the worker. A failed `UPDATE` puts it back. If the worker itself dies, the likes of its batch since the last sync are lost, for at most 1,000 posts per worker. The design accepts this, as it accepts double counts (§1). In the same moment the shown total is too low until the commit.
 
 ### 4.7 Celebrity merge — batched `IN` query, not N sequential queries
 
@@ -572,21 +617,22 @@ The §11 discussion of a user following 1000 celebrities depends on batching the
 -- BROKEN pattern: N sequential round-trips for N followed celebrities
 -- 1000 followed celebrities = 1000 network round-trips before the feed can render
 SELECT post_id, created_at FROM social.celebrity_posts
-WHERE author_id = ? AND created_at > ? LIMIT 10;   -- issued once per celebrity
+WHERE author_id = ? AND created_at < ? LIMIT 10;   -- issued once per celebrity
 
 -- FIXED: batch into IN-clause queries, 50 celebrity IDs per round-trip
 -- Cassandra executes an IN query as a coordinator-side scatter across the
 -- relevant partitions, still one client round-trip per batch
 SELECT author_id, post_id, created_at FROM social.celebrity_posts
 WHERE author_id IN (?, ?, ?, /* ... up to 50 ids ... */)
-  AND created_at > ?
-LIMIT 10;
+  AND created_at < ?          -- the page cursor: only posts older than the last one shown
+PER PARTITION LIMIT 10;       -- 10 for each celebrity; a plain LIMIT 10 gives 10 for all 50
+-- More than 10 posts of one celebrity between two pages: the older ones are not shown. Accepted.
 -- 1000 celebrities / 50 per batch = 20 round-trips instead of 1000,
 -- issued concurrently rather than sequentially (Java code below)
 ```
 
 ```java
-public List<FeedEntry> fetchCelebrityPosts(List<UUID> celebrityIds, Instant since) {
+public List<FeedEntry> fetchCelebrityPosts(List<UUID> celebrityIds, Instant before) {
     // Partition into batches of 50 (Cassandra IN-clause practical limit —
     // larger IN lists fan out to more coordinator-side partition reads and
     // start to erode the latency win over just issuing more small batches)
@@ -597,7 +643,7 @@ public List<FeedEntry> fetchCelebrityPosts(List<UUID> celebrityIds, Instant sinc
     // by follow count
     List<CompletableFuture<List<FeedEntry>>> futures = batches.stream()
         .map(batch -> CompletableFuture.supplyAsync(
-            () -> celebrityPostsRepo.findByAuthorIdIn(batch, since),
+            () -> celebrityPostsRepo.findByAuthorIdIn(batch, before),
             celebrityFetchExecutor))
         .collect(toList());
 
@@ -672,9 +718,9 @@ quadrantChart
     "Follower of 1000 celebrities": [0.1, 0.85]
 ```
 
-Fan-out-on-write is cheap for regular users but would push a celebrity's 10M followers into the bottom-right "write-heavy, avoided" cell; switching celebrities to fan-out-on-read moves them to the low-write left edge at the cost of elevated read cost, which climbs into the top-left "read-heavy" corner for a user following 1000 celebrities — the scenario the caching and batching mitigations in §4 exist to solve. Nothing in this design sits in the top-right quadrant, which is the point.
+Fan-out-on-write is cheap for regular users but would push a celebrity's 100M followers into the bottom-right "write-heavy, avoided" cell; switching celebrities to fan-out-on-read moves them to the low-write left edge at the cost of elevated read cost, which climbs into the top-left "read-heavy" corner for a user following 1000 celebrities — the scenario the caching and batching mitigations in §4 exist to solve. Nothing in this design sits in the top-right quadrant, which is the point.
 
-The 10K threshold is configurable at runtime (a per-user flag flipped by the follower-count trigger, not a schema constant), and a user who crosses it keeps their existing fan-out-on-write feed entries — only *new* posts switch to fan-out-on-read, so the migration drains gradually rather than requiring a backfill or a write-path outage.
+The 10K threshold is a constant in the generated column `is_celebrity` (§4.1), so a new value is a schema migration: `ALTER COLUMN is_celebrity SET EXPRESSION` (PostgreSQL 17+) rewrites the `users` table. A user who crosses the threshold keeps their existing fan-out-on-write feed entries — only *new* posts switch to fan-out-on-read, so the migration drains gradually rather than requiring a backfill or a write-path outage.
 
 ### Consistency level: `LOCAL_QUORUM`, not `QUORUM`
 
@@ -718,7 +764,7 @@ Feed writes and reads use `LOCAL_QUORUM` (2 of 3 replicas, same datacenter) rath
 |---|---|---|---|
 | **Cassandra** | Feed storage (`user_feed`, `celebrity_posts`) | Leaderless writes scale linearly with nodes; native TTL + TWCS match the time-series access pattern | Repair scheduling (§8), tombstone/compaction tuning, JVM GC tuning, multi-DC operational complexity |
 | **PostgreSQL** | Source of truth: `users`, `follows`, `posts` | Strong consistency and relational integrity for data that must never be "eventually" correct (who owns a post, who follows whom) | Vertical scaling ceiling; requires read replicas and connection pooling (`../../connection_pool_management/connection_pool_management.md`) at this DAU |
-| **Redis (Cluster)** | Feed cache, like counters, trending Sorted Sets | Sub-millisecond `INCR`/`ZADD`/`ZRANGE`; cache-aside pattern absorbs the read:write ratio without touching Cassandra | Memory sizing discipline (§2's 30-35GB working set can grow unbounded without TTLs); cache-stampede risk on hot keys (§9) |
+| **Redis (Cluster)** | Feed cache, like counters, trending Sorted Sets | Sub-millisecond `INCR`/`ZADD`/`ZRANGE`; cache-aside pattern absorbs the read:write ratio without touching Cassandra | Memory sizing discipline (§2's 30-35GB working set can grow unbounded without TTLs); cache-stampede risk when many entries end together (§9) |
 | **Kafka** | Event bus: `PostCreated` outbox, engagement events into the trending pipeline | Durable, ordered, replayable event log decouples the post-write path from fan-out and trending, so a slow downstream consumer never blocks a post from saving | Consumer-lag monitoring, partition-count planning for the trending topic, retention tuning |
 | **TWCS (Time Window Compaction Strategy)** | Cassandra compaction for `user_feed` | Drops whole expired time windows cheaply instead of merging tombstones across size-tiered SSTables (§4.4) | Requires the write pattern to actually be time-ordered — misconfiguring window size against actual TTL causes SSTable sprawl |
 | **NetworkTopologyStrategy, multi-DC** | Cassandra replication across `us-east`/`eu-west` | `LOCAL_QUORUM` reads/writes stay intra-region for latency, with async cross-region replication for durability | Requires `nodetool repair` discipline across DCs (§8) and careful consistency-level choice per query (§5) |
@@ -739,7 +785,8 @@ Feed writes and reads use `LOCAL_QUORUM` (2 of 3 replicas, same datacenter) rath
 | Cassandra compaction pending tasks (`nodetool compactionstats`) | count | warn at > 100 pending per node, sustained |
 | Cassandra `user_feed` p99 read latency | ms | page at > 50ms (well under the 200ms end-to-end budget, leaving headroom for the celebrity-merge step) |
 | Redis feed-cache hit rate | % | warn at < 85% — indicates either TTL misconfiguration or a traffic-pattern shift widening the working set past §2's sizing |
-| Redis memory used vs. `maxmemory` | % | page at > 90% — approaching eviction of like-counter keys before their natural 24h expiry |
+| Like sync (`syncLikeCounts`) run time | hours | page when `failedBatches` rises or a run takes > 4 h (normal is ~1.4 h, and a failed night must run again within 22 h, §4.6) |
+| Redis memory used vs. `maxmemory` | % | page at > 90% — approaching eviction of like-counter keys before the nightly sync reads them |
 | Celebrity-threshold crossing rate | accounts/day crossing 10K followers | informational — feeds capacity planning for the fan-out-on-read merge path |
 
 ### Repair schedule
@@ -757,19 +804,19 @@ Feed writes and reads use `LOCAL_QUORUM` (2 of 3 replicas, same datacenter) rath
 
 1. **Detect:** the tombstones-scanned-per-read p99 alert (§8 dashboard) crosses the 1,000 warn threshold, or client-facing errors report `TombstoneOverwhelmingException` for specific partitions.
 2. **Identify the affected partitions:** `nodetool tablehistograms social user_feed` shows the tombstone-per-read distribution; cross-reference against `nodetool tablestats` for the largest partitions to find which users are affected (usually the bot-swarm pattern from §9, or a repair-window miss from the same section).
-3. **Immediate mitigation:** trigger an out-of-schedule `nodetool repair` scoped to the affected token ranges rather than the whole cluster (a full-cluster repair mid-incident competes for the same I/O that's already degraded) — this is the fastest path to letting compaction actually purge the backlog of tombstones once they're past `gc_grace_seconds`.
+3. **Immediate mitigation:** with `only_purge_repaired_tombstones` on, trigger an out-of-schedule `nodetool repair` scoped to the affected token ranges rather than the whole cluster (a full-cluster repair mid-incident competes for the same I/O that's already degraded) — this lets compaction purge the tombstones that are past `gc_grace_seconds`. With the option off, repair does not remove tombstones: check `nodetool compactionstats` for a backlog instead, and compact the affected SSTables.
 4. **Verify:** re-run `nodetool tablehistograms` after repair + the next compaction cycle completes; confirm the tombstone-per-read p99 has dropped back under the warn threshold before closing.
 5. **Root-cause:** determine whether this was a missed repair-schedule SLA (§8's repair schedule) or a genuine hot-partition growth pattern (§4.3/§9) — the fix differs: a missed SLA is a process fix, a growth pattern needs the per-partition row-count metric wired into capacity planning (§10).
 
 ### Rollout / rollback
 
-Schema changes to `user_feed` (e.g., adding a column) roll out as an additive `ALTER TABLE` — Cassandra's schema changes are non-blocking and propagate via gossip, but must be applied identically cluster-wide before any node writes the new column, or replicas diverge on schema. Fan-out service deploys are rolling, stateless, and behind a feature flag on the celebrity-threshold value so a bad threshold change can be reverted without a redeploy.
+Schema changes to `user_feed` (e.g., adding a column) roll out as an additive `ALTER TABLE` — Cassandra's schema changes are non-blocking and propagate via gossip, but must be applied identically cluster-wide before any node writes the new column, or replicas diverge on schema. Fan-out service deploys are rolling and stateless. A new celebrity threshold is not a deploy: it changes the generated column (§4.1), so it runs as a planned PostgreSQL migration and needs a second one to go back.
 
 ### Backup / restore posture
 
 - **PostgreSQL** (source of truth for posts/users/follows): continuous WAL archiving with PITR; **RPO ≈ 5 minutes** (WAL shipping interval), **RTO ≈ 30 minutes** (restore + replay).
 - **Cassandra** (`user_feed`, derived/rebuildable data): snapshotted nightly via `nodetool snapshot`, but the *real* recovery path for a lost feed partition is **re-derivation from PostgreSQL** — fan-out can be replayed from the `posts` and `follows` tables for any user, so Cassandra backups exist for fast recovery, not as the only copy. **RPO ≈ 0** (rebuildable from source of truth), **RTO ≈ hours** for a full-cluster rebuild via replay, minutes for a single-partition rebuild.
-- **Redis** (cache + counters): no backup — the feed cache is disposable by design (cache-aside), and like counters sync nightly to PostgreSQL (§4's `syncLikeCounts` job), so worst-case loss is one day of un-synced like deltas, not data that cannot be reconstructed.
+- **Redis** (cache + counters): no backup — the feed cache is disposable by design (cache-aside), and like counters sync nightly to PostgreSQL (§4's `syncLikeCounts` job), so worst-case loss is about 25 hours of un-synced like deltas, not data that cannot be reconstructed.
 
 ---
 
@@ -777,8 +824,8 @@ Schema changes to `user_feed` (e.g., adding a column) roll out as an additive `A
 
 **1. Tombstone read failures from an under-scheduled repair.**
 - *Symptom:* feed reads for a growing set of users start throwing `TombstoneOverwhelmingException`; on-call first sees it as a spike in feed-load 5xx errors, not as a Cassandra-side alert.
-- *Root cause:* a cluster that misses its repair window for longer than `gc_grace_seconds` lets tombstone density climb unchecked on a heavily-written, TTL'd partition until reads cross the 100,000-tombstone-scanned threshold.
-- *Fix:* emergency out-of-schedule `nodetool repair` scoped to the affected token ranges (the §8 tombstone runbook), followed by tightening the regular repair cadence back under the `gc_grace_seconds` margin.
+- *Root cause:* someone had set `only_purge_repaired_tombstones` on the table (the DDL in §4.2 leaves it off), so compaction may purge a tombstone only after a repair. When repair falls behind, tombstone density climbs on a heavily-written, TTL'd partition until reads cross the 100,000-tombstone-scanned threshold. With the default (off), compaction purges a tombstone after `gc_grace_seconds` with or without a repair, and a missed repair shows as war story 5 instead.
+- *Fix:* emergency out-of-schedule `nodetool repair` scoped to the affected token ranges (the §8 tombstone runbook), followed by switching the option off again, or by tightening the regular repair cadence back under the `gc_grace_seconds` margin.
 - *Impact:* an incident of this shape on a comparably-sized TTL'd Cassandra table has been observed to take p99 read latency on the affected table from ~15ms to full read failures for the hottest partitions, for the 60-90 minutes it takes an emergency repair to run against the affected token ranges.
 
 **2. A hot partition from a bot-follow swarm.**
@@ -805,11 +852,11 @@ Schema changes to `user_feed` (e.g., adding a column) roll out as an additive `A
 - *Fix:* treat the repair schedule as a hard operational SLA (§8), not best-effort maintenance; alert specifically on any node whose time-since-last-repair approaches the `gc_grace_seconds` margin.
 - *Impact:* a visible, trust-damaging bug — a user sees content they explicitly deleted reappear, with no clear reason why, until support traces it back to the missed repair window.
 
-**6. Cache stampede on Redis feed-cache expiry for a high-traffic account.**
-- *Symptom:* a burst of near-simultaneous duplicate Cassandra reads for the same partition, correlated with a popular account's cache-entry TTL boundary.
-- *Root cause:* many followers' concurrent feed requests share the same 60-second cache TTL, so the cache entries expire in sync and all of them miss cache at once, stampeding through to Cassandra together.
-- *Fix:* jitter the TTL (55-65s instead of a flat 60s) so expiries desynchronize; see `../../database_caching_patterns/database_caching_patterns.md` for the general stampede-prevention patterns (request coalescing, probabilistic early expiration) applicable here.
-- *Impact:* an un-jittered stampede on a popular account's feed can multiply Cassandra read load for that partition several-fold for the fraction of a second it takes the first refreshing request to repopulate the cache — small in isolation, but repeatable every TTL cycle for the platform's most-followed accounts.
+**6. Cache stampede on Redis feed-cache expiry after a mass push notification.**
+- *Symptom:* Cassandra read load shows a peak that comes back every 60 seconds after a large push notification or a Redis restart.
+- *Root cause:* the cache key is `feed:{user_id}:{cursor}`, one entry per reader. Followers of one account share no entry, but all readers who open the app in the same second fill their entries in the same second. A flat 60-second TTL then ends all of these entries together, and the readers who refresh miss the cache at once.
+- *Fix:* jitter the TTL (55-65s instead of a flat 60s) so expiries desynchronize; see `../../database_caching_patterns/database_caching_patterns.md` for the general stampede-prevention patterns (request coalescing, probabilistic early expiration).
+- *Impact:* the load spreads over many `user_id` partitions, so no single node is hot. The whole cluster gets the extra reads of one cohort in one second, again on each TTL cycle, until the readers drift apart.
 
 ---
 
@@ -833,7 +880,7 @@ Monthly cost estimate (illustrative list-price arithmetic, not a vendor quote): 
 | Replicas (1 per shard) | same | 6 | 48 GB |
 | **Total** | | **12 nodes** | **96 GB provisioned against ~35GB working set (§2)** |
 
-The ~3x headroom over the derived 35GB working set covers peak-traffic key-count growth and avoids eviction pressure on the like-counter keys before their natural 24h TTL.
+The ~3x headroom over the derived 35GB working set covers peak-traffic key-count growth and avoids eviction pressure on the like-counter keys before the nightly sync reads them.
 
 ### PostgreSQL (posts, users, follows)
 
@@ -868,16 +915,16 @@ Feed writes are 3,500 posts/second × average 500 followers = 1.75M Cassandra wr
 Fan-out on write pushes the post ID into every follower's feed partition immediately at post time, trading O(followers) write cost for an O(1) read; fan-out on read stores the post once and merges it into feeds at query time, trading O(1) write cost for O(followees) read cost. The switch point is wherever fan-out-on-write's cost becomes prohibitive: §2 shows a 100M-follower account would need ~1,000 seconds to fully propagate one post under naive fan-out, competing with the platform's entire 1.75M writes/s regular fan-out load — so this design switches accounts to fan-out-on-read at a 10K-follower threshold, chosen as a defensible per-post Cassandra write budget rather than an arbitrary number.
 
 **Q: How do you handle a user who follows 1000 celebrities?**
-Naively, that's 1000 Cassandra queries against `celebrity_posts` merged in-process on every feed load — too slow for the 200ms P99 budget. The mitigations are layered: cap celebrity follows counted toward feed computation (UI allows following more, but feed merge only considers the top N by engagement or recency), batch the celebrity fetches into parallel `IN`-clause queries (e.g., 10 batches of 50), cache the merged celebrity feed per user in Redis with the same 60s TTL as the regular feed cache, and for consistently high-engagement users, pre-compute the celebrity-feed merge asynchronously so it's already warm in Redis before the user requests it.
+Naively, that's 1000 Cassandra queries against `celebrity_posts` merged in-process on every feed load — too slow for the 200ms P99 budget. The mitigations are layered: cap celebrity follows counted toward feed computation (UI allows following more, but feed merge only considers the top N by engagement or recency), batch the celebrity fetches into parallel `IN`-clause queries (20 batches of 50, §4.7), cache the merged celebrity feed per user in Redis with the same 60s TTL as the regular feed cache, and for consistently high-engagement users, pre-compute the celebrity-feed merge asynchronously so it's already warm in Redis before the user requests it.
 
 **Q: How do you design for viral posts that outlive the 30-day feed TTL?**
-The TTL only controls feed *visibility*, not the post's existence — PostgreSQL's `posts` table has no TTL and remains the permanent source of truth. A post that goes viral and later ages out of feeds is still reachable via direct URL, profile browsing, and — critically — via the trending pipeline, whose Redis Sorted Set has no TTL of its own (scores simply decay toward zero per the `e^(-age_hours/6)` function in §4, and low-score entries are periodically swept with `ZREMRANGEBYSCORE`). The 30-day feed cutoff is a deliberate product choice to keep the home feed recency-focused; historical/viral discovery is intentionally routed through other surfaces.
+The TTL only controls feed *visibility*, not the post's existence — PostgreSQL's `posts` table has no TTL and remains the permanent source of truth. A post that goes viral and later ages out of feeds is still reachable via direct URL, profile browsing, and — critically — via the trending pipeline, whose Redis Sorted Set has no TTL of its own (a re-score job writes the decayed score again every 5 minutes per the `e^(-age_hours/6)` function in §4, and low-score entries are swept with `ZREMRANGEBYSCORE`). The 30-day feed cutoff is a deliberate product choice to keep the home feed recency-focused; historical/viral discovery is intentionally routed through other surfaces.
 
 **Q: Walk through the BROKEN `PRIMARY KEY (user_id, created_at)` schema — what exactly breaks, and why doesn't Cassandra error out?**
 Cassandra treats a write to an existing clustering-key value as an upsert, not a conflict — there is no unique-constraint violation to throw, because uniqueness by clustering key is *defined behavior*, not a bug in the engine. With `(user_id, created_at)` as the full key, two posts landing in the same millisecond for the same user resolve as one write overwriting the other's `post_id`/`author_id` cells via last-write-wins on cell timestamp; the loser simply vanishes from the row with no error surfaced anywhere. The fix adds `post_id` to the clustering key — `(user_id, created_at, post_id)` — so two same-millisecond posts become two distinct rows instead of one row written twice. This is the single most common Cassandra time-series schema mistake because it looks correct in every manual test (where two writes are never truly simultaneous) and only manifests under real concurrent load.
 
 **Q: What are Cassandra tombstones, and why do they matter specifically for a TTL'd table like this one?**
-A tombstone is the marker Cassandra writes in place of a deleted or TTL-expired row/cell — the data isn't erased immediately, because a replica that was unreachable at delete time needs to receive that tombstone (typically via `nodetool repair`) before compaction can safely purge it, or the old data could resurrect on that replica. `gc_grace_seconds` (default 10 days) is how long a tombstone must live before it's eligible for removal, which is why repair must run at least that often. For a feed table where every row carries a 30-day TTL, tombstone generation is constant and proportional to write volume — a read that has to skip past more than `tombstone_warn_threshold` (1,000) tombstones logs a warning, and crossing `tombstone_failure_threshold` (100,000) aborts the query with `TombstoneOverwhelmingException` rather than let one pathological read degrade the whole coordinator. TWCS compaction is the mitigation: because writes are naturally time-ordered, whole daily SSTable windows expire and drop together instead of requiring per-row tombstone merging.
+A tombstone is the marker Cassandra writes in place of a deleted or TTL-expired row/cell — the data isn't erased immediately, because a replica that was unreachable at delete time needs to receive that tombstone (typically via `nodetool repair`) before compaction purges it, or the old data could resurrect on that replica. `gc_grace_seconds` (default 10 days) is how long a tombstone must live before it's eligible for removal, which is why repair must run at least that often. For a feed table where every row carries a 30-day TTL, tombstone generation is constant and proportional to write volume — a read that has to skip past more than `tombstone_warn_threshold` (1,000) tombstones logs a warning, and crossing `tombstone_failure_threshold` (100,000) aborts the query with `TombstoneOverwhelmingException` rather than let one pathological read degrade the whole coordinator. TWCS compaction is the mitigation: because writes are naturally time-ordered, whole daily SSTable windows expire and drop together instead of requiring per-row tombstone merging.
 
 **Q: `LOCAL_QUORUM` vs `QUORUM` for a multi-region feed cluster — which do you pick, and what does it cost you?**
 `LOCAL_QUORUM` (2 of 3 replicas within the request's own datacenter) is the right default for both reads and writes on the hot path, because `QUORUM` (a majority across all 6 replicas spanning us-east and eu-west) forces every operation to wait on a cross-region round trip — roughly 70-100ms of added latency on every write, which a fan-out batch of hundreds of writes would multiply into a real problem against the 200ms P99 feed-load budget. The cost of `LOCAL_QUORUM` is a bounded staleness window: a post written and acknowledged in us-east may not yet be visible to an `LOCAL_QUORUM` read in eu-west until asynchronous cross-region replication catches up (typically sub-second under normal conditions, longer during a region-level incident). For this workload — a social feed where "your feed is a few hundred milliseconds behind in the other region during normal operation" is imperceptible — that tradeoff is the right one; it would not be for the `follows` or `posts` ownership data if that lived in Cassandra, which is one more reason those stay in PostgreSQL.
@@ -886,7 +933,7 @@ A tombstone is the marker Cassandra writes in place of a deleted or TTL-expired 
 Following someone doesn't retroactively fan out that person's past posts by default in a pure fan-out-on-write design — the new follower's `user_feed` partition only starts accumulating rows from posts created *after* the follow. To backfill recent history, a synchronous or near-synchronous job queries the followee's recent posts (from `posts` in PostgreSQL, or `celebrity_posts` if they're above threshold) at follow-time and inserts the last N (e.g., last 30 days, matching the feed TTL) into the new follower's partition — bounded work proportional to the followee's post rate, not to the whole platform's, so it's cheap to do inline without a queue.
 
 **Q: Why Redis Sorted Sets specifically for trending, instead of recomputing top-N from PostgreSQL?**
-A Sorted Set gives O(log N) score updates (`ZADD` on every engagement event) and O(K) retrieval of the top K members (`ZRANGE ... REV`) — both operations Redis is purpose-built for, versus PostgreSQL, where maintaining a continuously-updated top-N ranking would mean either an expensive `ORDER BY score DESC LIMIT K` scan on every read against a hot, constantly-mutating table, or a materialized-view refresh cycle that trades staleness for the same cost problem. The scoring function's exponential decay (§4) also means old high-scoring posts naturally fall out of contention over hours without an explicit sweep — `ZREMRANGEBYSCORE` only needs to periodically clear the near-zero tail rather than actively re-rank the whole set.
+A Sorted Set gives O(log N) score updates (`ZADD` on every engagement event) and O(K) retrieval of the top K members (`ZRANGE ... REV`) — both operations Redis is purpose-built for, versus PostgreSQL, where maintaining a continuously-updated top-N ranking would mean either an expensive `ORDER BY score DESC LIMIT K` scan on every read against a hot, constantly-mutating table, or a materialized-view refresh cycle that trades staleness for the same cost problem. The exponential decay (§4) needs one more part, because a Sorted Set keeps the last score written: a job reads the members every 5 minutes and writes their decayed scores with `ZADD`. The job first cuts each set to the best 10,000 members with `ZREMRANGEBYRANK`, so this is cheap, and `ZREMRANGEBYSCORE` then clears the near-zero tail.
 
 **Q: Why does the fixed `user_feed` schema use `PRIMARY KEY (user_id, created_at, post_id)` instead of `PRIMARY KEY (post_id)` with a secondary index on `user_id`?**
 A secondary index on `user_id` would scatter one user's feed entries across every node that happens to own each indexed row, turning "read user X's feed" into a scatter-gather query across the whole cluster instead of a single-partition read — the opposite of what a 200ms P99 budget at 3,500-50,000 reads/s needs. Partitioning by `user_id` directly is a deliberate denormalization: the same post fans out into many physical rows (one per follower), trading storage (§2's 870TB) for the guarantee that every feed read touches exactly one partition on one node. This is the general Cassandra modeling principle of "model around your queries, not your entities" — the query (`WHERE user_id = ?`) dictates the partition key, not the natural primary key of the underlying object.
@@ -895,7 +942,7 @@ A secondary index on `user_id` would scatter one user's feed entries across ever
 A generated column keeps the celebrity determination consistent regardless of which code path updates `follower_count` — a batch job, an admin tool, or the normal follow/unfollow path all update the same underlying column, and the database recomputes `is_celebrity` transactionally alongside it, so there's no window where application code forgot to recheck the threshold after a bulk update. The cost is a small write-time computation on every `follower_count` change (cheap, a single comparison) versus the alternative of every caller needing to know and apply the 10K threshold correctly — a classic case of pushing an invariant into the schema instead of trusting every caller to enforce it.
 
 **Q: What would change if likes needed to be exactly-once instead of approximate?**
-The Redis `INCR`-based counter in §4 is explicitly approximate — a client retry after a timeout can double-increment, and the nightly PostgreSQL sync (`syncLikeCounts`) just persists whatever Redis currently holds, propagating any double-count. Exactly-once would require either an idempotency key per like (a `likes(user_id, post_id)` uniqueness constraint in PostgreSQL checked before the Redis increment, turning a lock-free `INCR` into a conditional write with contention on hot posts) or a CRDT-style approach (a Redis Hash keyed by `user_id` per post, counted by cardinality rather than summed by increment, trading O(1) memory per like for guaranteed idempotency). Both cost real throughput on the hottest posts — which is precisely why the requirements in §1 explicitly scoped like counts as "approximate acceptable" rather than assume exactly-once for free.
+The Redis `INCR`-based counter in §4 is explicitly approximate — a client retry after a timeout can double-increment, and the nightly PostgreSQL sync (`syncLikeCounts`) adds whatever Redis holds to the total, propagating any double-count, and a worker that dies in the middle of a batch loses its likes (§4.6). Exactly-once would require either an idempotency key per like (a `likes(user_id, post_id)` uniqueness constraint in PostgreSQL checked before the Redis increment, turning a lock-free `INCR` into a conditional write with contention on hot posts) or a CRDT-style approach (a Redis Hash keyed by `user_id` per post, counted by cardinality rather than summed by increment, trading O(1) memory per like for guaranteed idempotency). Both cost real throughput on the hottest posts — which is precisely why the requirements in §1 explicitly scoped like counts as "approximate acceptable" rather than assume exactly-once for free.
 
 **Q: What would change if you ran this on ScyllaDB instead of Cassandra?**
 The schema and partitioning strategy would port essentially unchanged — ScyllaDB is CQL/Cassandra-API-compatible by design, which is exactly why Discord's multi-trillion-message migration (§6) was a data-layer swap rather than an application rewrite. What changes is the operational profile: ScyllaDB's shard-per-core, C++ architecture eliminates JVM garbage-collection pause tail latency, which is the dominant source of Cassandra's p99/p999 read-latency variance under heavy compaction or repair load — directly relevant here given §4.4's tombstone-driven compaction pressure. The practical effect for this case study would likely be a lower node count for the same §2 storage footprint (Scylla's per-node throughput ceiling tends to be higher), at the cost of a smaller operational talent pool and fewer third-party tooling integrations than the more established Cassandra ecosystem.

@@ -161,7 +161,7 @@ and vary only how many times "database" appears:
 ```
 
 That is the saturation curve doing its job. The second mention of "database" is worth almost
-four times as much as the eightieth through hundredth combined, and the factor is
+four times as much as mentions 21 through 100 combined, and the factor is
 mathematically pinned below `k1 + 1 = 2.2` forever. Keyword stuffing cannot buy rank.
 
 Now fix `TF = 5` and vary only document length:
@@ -283,7 +283,7 @@ stateDiagram-v2
 
     [*] --> Hot
     Hot --> Warm: rollover, then min_age 7d<br/>force merge, shrink
-    Warm --> Cold: min_age 30d<br/>replicas=0
+    Warm --> Cold: min_age 30d<br/>full copy, snapshot in S3
     Cold --> Frozen: min_age 60d<br/>partial snapshot in S3
     Frozen --> Deleted: min_age 90d
     Deleted --> [*]
@@ -307,8 +307,8 @@ Warm tier: SSDs, searchable but no new writes
   Shrink: reduce shard count to save resources
 
 Cold tier: cheaper storage, searchable but slower
-  Allocate replicas=0 (lower overhead, less critical)
-  Mount as a full-copy searchable snapshot; the snapshot in object storage is the redundancy
+  Mount as a full-copy searchable snapshot, with no replicas. The snapshot in object
+  storage is the redundancy, so a lost node costs a restore and no data
 
 Frozen tier: object storage (S3, GCS)
   Index cached in local cache on access, unloaded after
@@ -321,7 +321,8 @@ PUT _ilm/policy/logs_policy {
     "phases": {
       "hot":  { "actions": { "rollover": { "max_primary_shard_size": "50gb", "max_age": "7d" } } },
       "warm": { "min_age": "7d", "actions": { "forcemerge": { "max_num_segments": 1 } } },
-      "cold": { "min_age": "30d", "actions": { "allocate": { "number_of_replicas": 0 } } },
+      "cold": { "min_age": "30d",
+                "actions": { "searchable_snapshot": { "snapshot_repository": "s3-repo" } } },
       "frozen": { "min_age": "60d",
                   "actions": { "searchable_snapshot": { "snapshot_repository": "s3-repo" } } },
       "delete": { "min_age": "90d", "actions": { "delete": {} } }
@@ -451,6 +452,8 @@ flowchart LR
 
 Each acknowledged write is already durable, because the translog is fsynced per request by default (`index.translog.durability: request`). Refresh (default every 1 second) makes new writes searchable by opening a segment that still sits in the page cache. Flush is a Lucene commit: it fsyncs the segments and trims the translog, and it runs in the background when the translog grows past `index.translog.flush_threshold_size` (default 10 GB). A later merge consolidates the small segments into fewer, larger ones.
 
+<!-- clip searchable-after-refresh -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics
@@ -468,18 +471,20 @@ POST /my-index/_forcemerge?max_num_segments=1
 → Merges ALL segments into ONE large segment
 → Maximum search performance (one segment = one sequential scan)
 → Expensive I/O during merge; should only run on warm/cold tiers
-→ NEVER on an index still receiving writes, and the damage is permanent, not
-  temporary: a merged segment above index.merge.policy.max_merged_segment
-  (default 5gb) is excluded from every future merge, so its deleted documents
-  are never reclaimed and its disk stays occupied for the life of the index
+→ NEVER on an index still receiving writes: normal merges skip a segment above
+  index.merge.policy.max_merged_segment (default 5gb) until more than
+  deletes_pct_allowed (default 20%) of it and of the shard is deleted. Up to then the
+  deleted documents keep their disk space, and then one merge rewrites it all
 
 Segment count monitoring:
 GET /_cat/indices?v&h=index,segments.count,store.size
 ```
 
 See [Elasticsearch Internals](../elasticsearch_internals/elasticsearch_internals.md) for
-`TieredMergePolicy`, the 5 GB ceiling, and why a force-merged live index can never reclaim
-its deletes.
+`TieredMergePolicy`, the 5 GB ceiling, and why a force-merged live index holds on to its
+deletes for so long.
+
+<!-- clip too-large-to-merge-again -->
 
 ### The Deep Pagination Problem
 
@@ -523,6 +528,8 @@ Coordinator memory scales with `(from + size) × shard count`, not with the 100 
 **Put simply.** "To return rows 9,900-10,000 the coordinator must first collect the top
 10,000 from every shard, because no shard can know whether its 7,000th-best row is the
 global 9,900th."
+
+<!-- clip each-shard-sends-its-full-top -->
 
 The cost is driven entirely by `from + size`, never by `size`. A user asking for 100 results
 on page 100 triggers exactly as much work as one asking for 10,000 results on page 1.
@@ -571,17 +578,22 @@ Zero-downtime alias pattern:
 1. Create new index with correct mapping:
    PUT /products_v2 { "mappings": { ... new mapping ... } }
 
-2. Reindex from old to new:
-   POST /_reindex { "source": { "index": "products_v1" }, "dest": { "index": "products_v2" } }
+2. From now on, send every write to both indexes. The copy below reads products_v1
+   as it was at the start, so a write that goes only to products_v1 is missing after the swap.
 
-3. Add alias pointing to new index:
+3. Copy the old documents, but do not replace a newer one that a write put there:
+   POST /_reindex { "conflicts": "proceed", "source": { "index": "products_v1" },
+                    "dest": { "index": "products_v2", "op_type": "create" } }
+   A document deleted during the copy can come back, so repeat those deletes at the end.
+
+4. Add alias pointing to new index:
    POST /_aliases { "actions": [
      { "add": { "index": "products_v2", "alias": "products", "is_write_index": true } },
      { "remove": { "index": "products_v1", "alias": "products" } }
    ]}
    → Atomic alias swap: no downtime
 
-4. Delete old index:
+5. Stop writing to products_v1, then delete it:
    DELETE /products_v1
 
 Application always queries "products" alias, not the versioned index.
@@ -599,7 +611,8 @@ flowchart LR
 
     APP(["Application<br/>queries alias only"]) --> ALIAS("products<br/>alias")
     ALIAS -.->|"points to<br/>before swap"| V1("products_v1<br/>old mapping")
-    V1 -->|"Reindex API"| V2("products_v2<br/>new mapping")
+    V1 -->|"Reindex API<br/>old documents"| V2("products_v2<br/>new mapping")
+    APP -->|"writes to both<br/>during the copy"| V2
     V2 --> SWAP{"Atomic swap:<br/>add v2, remove v1"}
     SWAP -.->|"points to<br/>after swap"| ALIAS
     SWAP --> DEL("Delete<br/>products_v1")
@@ -612,7 +625,7 @@ flowchart LR
     class DEL mathOp
 ```
 
-The application only ever queries the `products` alias; a single `_aliases` call adds it to `products_v2` and removes it from `products_v1` atomically, so there is no instant where the alias resolves to nothing — that indirection is what makes the reindex invisible to callers.
+The application only ever queries the `products` alias. Its writes go to both indexes while the copy runs; a single `_aliases` call adds it to `products_v2` and removes it from `products_v1` atomically, so there is no instant where the alias resolves to nothing — that indirection is what makes the reindex invisible to callers.
 
 ---
 
@@ -650,7 +663,7 @@ The application only ever queries the `products` alias; a single `_aliases` call
 
 **Do not use as a primary database when**:
 - ACID transactions required
-- Data must not be lost (Elasticsearch provides best-effort durability)
+- It would hold the only copy of the data. An acknowledged write is durable, but there are no transactions across documents, and a mapping change needs a full reindex from a source
 - Complex relational queries needed
 - Real-time writes with immediate read-after-write consistency
 
@@ -721,7 +734,7 @@ Deep pagination with `from + size`: the coordinating node requests `from + size`
 **Q: How do you change a field mapping without downtime using aliases?**
 **Short:** Reindex into a new index with the corrected mapping, then atomically swap the alias to point at it.
 
-Elasticsearch field mappings are immutable for most type changes. Zero-downtime approach: (1) Create a new index with the correct mapping. (2) Use the Reindex API to copy data from old to new index (can take hours for large indexes — run in background). (3) While reindexing, index new documents to both old and new indexes (dual-write). (4) After reindex is complete, perform an atomic alias swap: `POST /_aliases` with one action removing the alias from the old index and adding it to the new index simultaneously. (5) Delete the old index. The alias (not the versioned index name) should be used by all application code — this enables seamless index version changes.
+Elasticsearch field mappings are immutable for most type changes. Zero-downtime approach: (1) Create a new index with the correct mapping. (2) Use the Reindex API to copy data from old to new index (can take hours for large indexes — run in background). (3) Before the copy starts, begin to write each change to both indexes (dual-write), and copy with `op_type: create` so that an old document never replaces a newer one. (4) After reindex is complete, perform an atomic alias swap: `POST /_aliases` with one action removing the alias from the old index and adding it to the new index simultaneously. (5) Delete the old index. The alias (not the versioned index name) should be used by all application code — this enables seamless index version changes.
 
 **Q: What is a Lucene segment and why does force merge improve search performance?**
 **Short:** Force merge collapses many small immutable Lucene segments into one, cutting per-segment search overhead.
@@ -741,12 +754,12 @@ Elasticsearch aggregations are approximate for high-cardinality fields by defaul
 **Q: What is the difference between match and term queries in Elasticsearch?**
 **Short:** term matches exact unanalyzed values; match applies the indexing analyzer for full-text relevance scoring.
 
-`term` query: exact match, no analysis applied. Used for keyword fields, IDs, booleans. `{"term": {"status": "published"}}` matches documents where status field is exactly "published". `match` query: full-text match, applies the same analyzer used during indexing (tokenization, lowercasing, stemming). `{"match": {"title": "Database Indexing"}}` → analyzed to ["database", "index"] → matches documents containing either term. Use `term` for keyword fields (status, category, user_id) in filter context (fast, cached). Use `match` for text fields (title, description, body) in query context (relevance scored). Common mistake: using `match` on a keyword field (lowercase conversion may miss exact case) or `term` on a text field (searching for unstemmed form that doesn't exist in the inverted index).
+`term` query: exact match, no analysis applied. Used for keyword fields, IDs, booleans. `{"term": {"status": "published"}}` matches documents where status field is exactly "published". `match` query: full-text match, applies the same analyzer used during indexing (tokenization, lowercasing, stemming). `{"match": {"title": "Database Indexing"}}` → analyzed to ["database", "index"] → matches documents containing either term. Use `term` for keyword fields (status, category, user_id) in filter context (fast, cached). Use `match` for text fields (title, description, body) in query context (relevance scored). Common mistake: using `match` on a keyword field and expecting it to ignore case (the field has no analyzer, so `Published` does not match `published` unless the mapping sets a `normalizer`) or `term` on a text field (searching for unstemmed form that doesn't exist in the inverted index).
 
 **Q: What is index lifecycle management (ILM) and how does it reduce costs?**
 **Short:** ILM automatically moves aging indices from expensive hot storage down to cheaper warm, cold, and frozen tiers.
 
-ILM automates the movement of indices through phases based on age, size, or document count. Hot phase: active writes on NVMe SSDs (most expensive). Warm phase: after rollover (e.g., after index reaches 50GB or 7 days): move to HDD-backed nodes, force merge to 1 segment (reduce overhead), possibly shrink shard count. Cold phase: after 30 days: reduce replicas to 0 (or 1), move to cheaper storage. Frozen phase: move index to object storage (S3/GCS), load segments on demand. Delete phase: after 90 days, delete the index. Cost savings example: hot data at $500/TB-month, cold data at $50/TB-month, frozen at $5/TB-month — ILM automatically moves data to cheaper tiers as it ages.
+ILM automates the movement of indices through phases based on age, size, or document count. Hot phase: active writes on NVMe SSDs (most expensive). Warm phase: after rollover (e.g., after index reaches 50GB or 7 days): move to HDD-backed nodes, force merge to 1 segment (reduce overhead), possibly shrink shard count. Cold phase: after 30 days: mount the index as a searchable snapshot on cheaper storage, with no replicas, because the snapshot in object storage is the second copy. Frozen phase: move index to object storage (S3/GCS), load segments on demand. Delete phase: after 90 days, delete the index. Cost savings example: hot data at $500/TB-month, cold data at $50/TB-month, frozen at $5/TB-month — ILM automatically moves data to cheaper tiers as it ages.
 
 **Q: How does Elasticsearch handle cluster state and shard allocation?**
 **Short:** The elected master node owns cluster state and decides shard placement based on capacity and balance.
@@ -766,7 +779,7 @@ Tools: (1) Profile API: `GET /index/_search { "profile": true, "query": {...} }`
 **Q: What is the difference between a nested object and a flattened object in Elasticsearch?**
 **Short:** Nested mappings preserve field relationships in array objects by storing each object as its own hidden document.
 
-Standard object mapping: sub-document fields are flattened into the parent document's index. `{"author": {"name": "Alice", "city": "NYC"}}` → indexed as `author.name=Alice, author.city=NYC`. Problem: array of objects loses the relationship between fields of the same object: `authors: [{"name":"Alice","city":"NYC"}, {"name":"Bob","city":"LA"}]` → can incorrectly match a query for `author.name=Alice AND author.city=LA`. Nested mapping: each nested object stored as a separate hidden Lucene document, preserving field relationships. Queries use `nested` query type. Tradeoff: nested documents increase index size and query complexity. Flattened field type: stores all subfields in a single field, supports `term` and `range` queries, but not aggregations per subfield — useful for dynamic/unknown object structures.
+Standard object mapping: sub-document fields are flattened into the parent document's index. `{"author": {"name": "Alice", "city": "NYC"}}` → indexed as `author.name=Alice, author.city=NYC`. Problem: array of objects loses the relationship between fields of the same object: `authors: [{"name":"Alice","city":"NYC"}, {"name":"Bob","city":"LA"}]` → can incorrectly match a query for `author.name=Alice AND author.city=LA`. Nested mapping: each nested object stored as a separate hidden Lucene document, preserving field relationships. Queries use `nested` query type. Tradeoff: nested documents increase index size and query complexity. Flattened field type: stores all subfields in a single field as keywords. It supports `term` queries, `range` queries that compare strings, and `terms` aggregations, but no numeric ranges and no full-text search — useful for dynamic/unknown object structures.
 
 **Q: How do you scale Elasticsearch horizontally and what are the limits?**
 **Short:** Scaling adds data nodes and rebalances shards, but the primary count changes only by _split, _shrink or a reindex.
@@ -821,21 +834,27 @@ PUT /products {
         "product_analyzer": {
           "type": "custom",
           "tokenizer": "standard",
+          "filter": ["lowercase", "asciifolding"]
+        },
+        "product_search_analyzer": {
+          "type": "custom",
+          "tokenizer": "standard",
           "filter": ["lowercase", "asciifolding", "product_synonyms"]
         }
       },
       "filter": {
         "product_synonyms": {
-          "type": "synonym",
-          "synonyms": ["notebook,laptop,computer", "tv,television,display"]
+          "type": "synonym_graph",
+          "synonyms_set": "product-synonyms",  // "notebook, laptop, computer" and so on, PUT _synonyms/product-synonyms
+          "updateable": true                   // search time only: a new synonym needs no reindex
         }
       }
     }
   },
   "mappings": {
     "properties": {
-      "title":       { "type": "text", "analyzer": "product_analyzer", "fields": {"keyword": {"type": "keyword"}} },
-      "description": { "type": "text", "analyzer": "product_analyzer" },
+      "title":       { "type": "text", "analyzer": "product_analyzer", "search_analyzer": "product_search_analyzer", "fields": {"keyword": {"type": "keyword"}} },
+      "description": { "type": "text", "analyzer": "product_analyzer", "search_analyzer": "product_search_analyzer" },
       "category":    { "type": "keyword" },
       "brand":       { "type": "keyword" },
       "price":       { "type": "float" },
@@ -881,4 +900,4 @@ POST /products/_search {
 - Kafka Connect Elasticsearch sink connector writes to ES
 - Lag: 1-3 seconds for new products/updates to appear in search
 
-**Result**: Search latency: 30ms p50, 80ms p99 (vs 2-3s on PostgreSQL). Facet aggregations included in same query. Synonym expansion (laptop = notebook) improved recall by 15%. ILM configured: old product listings > 12 months moved to warm tier (force merged, no replicas).
+**Result**: Search latency: 30ms p50, 80ms p99 (vs 2-3s on PostgreSQL). Facet aggregations included in same query. Synonym expansion (laptop = notebook) improved recall by 15%. No ILM and no force merge: CDC updates `products` all the time, and ILM moves whole indexes, not old rows inside one. Listings older than 12 months are deleted from the index and stay in PostgreSQL.

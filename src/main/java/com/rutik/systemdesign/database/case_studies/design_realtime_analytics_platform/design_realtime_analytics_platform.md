@@ -93,7 +93,9 @@ A single "10x compression" line hides that a MergeTree table compresses wildly d
 | `org_id` | fixed 16-byte UUID, and it **leads** the sort key, so identical values run together for long stretches — LZ4/ZSTD compress runs cheaply | ~8-10x |
 | `timestamp` | `DateTime64(3)`, delta-encoded (`Delta`/`DoubleDelta` codec) — within one org's granule, timestamps are close to monotonic | ~10-20x |
 | `user_id`, `session_id` | high-cardinality strings, not sorted, low repetition | ~3-4x |
-| `properties` | free-text `Map(String, String)`, the least compressible column | ~2-3x |
+| `ip_address` | one value for each device, not sorted | ~3x |
+| `user_agent` | long strings, but only some thousand distinct ones | ~10-20x |
+| `properties` | `Map(String, String)`: the keys (75 of the 175 bytes) repeat in every row, the free-text values compress far less (about 3.5x assumed) | ~6x |
 
 Weighted by each column's share of the 384-byte row (`properties` alone is ~46% of the row), the blended ratio comes out around **7x** — that is the assumption this section carries forward, and it is an assumption, not a measurement:
 
@@ -239,7 +241,7 @@ flowchart LR
 
 ```
 Kafka configuration:
-  Topics: events (100 partitions — one per event_type + hash of org_id)
+  Topics: events (100 partitions, record key = org_id)
   Replication factor: 3
   Retention: 7 days (replay window for re-processing)
   Compression: LZ4 (CPU-efficient, ~2x on already-binary Avro records)
@@ -287,17 +289,18 @@ sparse index marks (one row of index per 8192-row granule):
  0-8191  8192-16383 ...      ...          (last granule)
 
 query: WHERE org_id = B
-  binary search on the sorted marks -> jumps straight to mark 2
-  reads granules 2..N where org_id == B, skips everything else
+  binary search on the sorted marks -> starts at mark 1, the last mark before B
+  (granule 1 starts with A, but B rows can begin inside it)
+  reads granules 1..N, skips everything else
 
-org B has ~100,000 rows/day / 8192 rows-per-granule ~= 13 granules
-13 granules x 8192 rows = 106,496 rows decompressed
+org B has ~100,000 rows/day / 8192 rows-per-granule = 12.2, so at most 14 granules
+14 granules x 8192 rows = 114,688 rows decompressed
       vs 1,000,000,000 rows/day with no matching sort-key prefix
-      -> ~9,390x fewer rows read
+      -> ~8,720x fewer rows read
 ```
-*If the sort key did not lead with `org_id`, a per-tenant filter could not binary-search the index at all — ClickHouse would decompress every granule in the time range and filter row-by-row in `PREWHERE`, touching the full day's billion rows instead of ~106K. That gap is why "which column leads `ORDER BY`" is the single highest-leverage schema decision in this design.*
+*If the sort key did not lead with `org_id`, a per-tenant filter could not binary-search the index at all — ClickHouse would decompress every granule in the time range and filter row-by-row in `PREWHERE`, touching the full day's billion rows instead of ~115K. That gap is why "which column leads `ORDER BY`" is the single highest-leverage schema decision in this design.*
 
-**BROKEN — one `INSERT` per event.** A naive ingest path calls `INSERT INTO events VALUES (...)` synchronously for every single event as it arrives:
+**BROKEN — one `INSERT` per event.** A naive ingest path calls `INSERT INTO events VALUES (...)` for every single event as it arrives, with `async_insert = 0` set for the user or by an old `compatibility` value:
 
 ```sql
 -- BROKEN: one row, one INSERT, at up to 11,500 calls/second
@@ -305,7 +308,7 @@ INSERT INTO events (org_id, event_type, event_name, user_id, session_id, timesta
 VALUES ('...', 'click', 'button_press', 'u123', 's456', now64(3), map('k','v'));
 ```
 
-Every `INSERT` creates a new part, so this creates parts at the *event* rate, not a batched rate: 11,500 parts/second at average load. ClickHouse's default `parts_to_throw_insert = 3000` — once a partition holds more than 3,000 active parts, further inserts are rejected outright with `Too many parts (N). Merges are processing significantly slower than inserts`. At 11,500 parts/second this threshold is blown through in a fraction of a second, and because background merges are O(part count) work running at maybe tens of merges/second, the merge scheduler cannot possibly catch up — this is not a transient blip, it is a sustained write outage that gets worse the longer the naive path runs.
+Every such `INSERT` creates a new part, so this creates parts at the *event* rate, not a batched rate: 11,500 parts/second at average load. ClickHouse has two default limits. From `parts_to_delay_insert = 1000` active parts in a partition on, it slows each `INSERT` by up to one second. At `parts_to_throw_insert = 3000` it rejects further inserts outright with `Too many parts (N). Merges are processing significantly slower than inserts`. With many parallel clients this threshold can still be passed, and because background merges are O(part count) work running at maybe tens of merges/second, the merge scheduler cannot possibly catch up — this is not a transient blip, it is a sustained write outage that gets worse the longer the naive path runs.
 
 ```sql
 -- FIXED: the Kafka Engine + materialized view pattern already in this design
@@ -314,7 +317,7 @@ Every `INSERT` creates a new part, so this creates parts at the *event* rate, no
 -- about 1M) or kafka_flush_interval_ms passes (default 7,500 ms), whichever is first.
 ```
 
-For direct application writes that bypass Kafka (e.g., a backfill script), the fix is `async_insert = 1` with `wait_for_async_insert = 1`. The server buffers rows for up to `async_insert_busy_timeout_ms` (about 200 ms at most) and writes one part per buffer window instead of one part per call. With `wait_for_async_insert = 1` the client gets its acknowledgment only after the buffer is on disk, so a server crash cannot drop rows the client thinks it wrote.
+For direct application writes that bypass Kafka (e.g., a backfill script), the fix is to keep the defaults `async_insert = 1` and `wait_for_async_insert = 1`. The server buffers rows for up to `async_insert_busy_timeout_ms` (about 200 ms at most) and writes one part per buffer window instead of one part per call. With `wait_for_async_insert = 1` the client gets its acknowledgment only after the buffer is on disk, so a server crash cannot drop rows the client thinks it wrote.
 
 ```
 At 11,500 events/s, the 7.5 s flush interval fires long before the ~1M-row limit:
@@ -324,6 +327,8 @@ At 11,500 events/s, the 7.5 s flush interval fires long before the ~1M-row limit
   Even at the 100K/s peak (750,000 rows per interval) that is still interval-bound:
   orders of magnitude under the 3,000-part throw threshold.
 ```
+
+<!-- clip one-part-for-each-insert -->
 
 **Main events table:**
 
@@ -336,6 +341,8 @@ CREATE TABLE events (
     user_id         String,
     session_id      String,
     timestamp       DateTime64(3),
+    ip_address      String,
+    user_agent      String,
     properties      Map(String, String),      -- flexible key-value properties
     date            Date MATERIALIZED toDate(timestamp)  -- computed column for partitioning
 )
@@ -371,6 +378,8 @@ CREATE TABLE events_kafka (
     user_id      String,
     session_id   String,
     timestamp_ms Int64,
+    ip_address   String,
+    user_agent   String,
     properties   Map(String, String)
 ) ENGINE = Kafka()
 SETTINGS
@@ -393,6 +402,8 @@ SELECT
     user_id,
     session_id,
     fromUnixTimestamp64Milli(timestamp_ms) AS timestamp,
+    ip_address,
+    user_agent,
     properties
 FROM events_kafka;
 ```
@@ -426,7 +437,9 @@ FROM
 GROUP BY event_name;
 ```
 
-The rollups in §4.3 do not get this protection. A materialized view runs on each insert block, so a replayed block is counted again in `events_hourly` and `events_daily`, and no later merge removes it. Keep replays rare and short, and re-derive an affected hour from `events` with the query above when an exact number matters.
+The rollups in §4.3 do not get this protection. A materialized view runs on each insert block, so a replayed block is counted again in `events_hourly` and `events_daily`, and no later merge removes it. Insert deduplication rarely helps: it drops only a block that is identical to an earlier one, and a replay after a crash usually cuts the stream into other blocks. Keep replays rare and short, and re-derive an affected hour from `events` with the query above when an exact number matters.
+
+<!-- clip replayed-block-counts-twice -->
 
 ### 4.3 Pre-aggregated materialized views for dashboard speed
 
@@ -494,6 +507,8 @@ ORDER BY day;
 -- Hits daily aggregates: < 1 second for 365 days
 ```
 
+<!-- clip one-user-counted-three-times -->
+
 ### 4.4 Redis for real-time counters
 
 The HyperLogLog, `INCR` and sorted-set mechanics used here are covered in [Key-Value Stores](../../key_value_stores/key_value_stores.md); the dense versus sparse HLL encoding and the memory model behind the 12 KB figure are in [Redis Internals](../../redis_internals/redis_internals.md).
@@ -516,7 +531,8 @@ Real-Time Active Users (last 5 minutes):
     buckets — exactly "active in the last 5 minutes" — with a 0.81% standard
     error. Note the cost: single-key PFCOUNT is O(1) off a cached estimate, but
     multi-key merges on the fly, cannot cache, and lands in the millisecond range.
-    Every bucket is 12 KB dense, so the whole window is 60 KB per org.
+    Every bucket is 12 KB dense, so a read merges 60 KB per org. A bucket lives for
+    10 minutes, so ten of them exist at once: 120 KB per org.
 
 Events Per Second (EPS):
   Flink: INCR events_per_second:{org_id}:{epoch_second}
@@ -572,7 +588,7 @@ INSERT INTO FUNCTION s3(
     'https://{customer_bucket}.s3.amazonaws.com/events/dt={date}/hour={hh}/part.parquet',
     '{access_key}', '{secret}', '{session_token}',  -- temporary AssumeRole credentials
     'Parquet')
-SELECT org_id, event_type, event_name, user_id, session_id, timestamp, properties
+SELECT org_id, event_type, event_name, user_id, session_id, timestamp, ip_address, user_agent, properties
 FROM events
 WHERE org_id   = {org_id:UUID}
   AND timestamp >= {hour_start:DateTime64(3)}
@@ -600,6 +616,8 @@ public class EventIngestController {
     @PostMapping("/batch")
     @ResponseStatus(HttpStatus.ACCEPTED)  // 202: accepted, not yet processed
     public CompletableFuture<Void> ingestBatch(@RequestHeader("X-API-Key") String apiKey,
+                                               @RequestHeader("X-Real-IP") String clientIp,
+                                               @RequestHeader("User-Agent") String userAgent,
                                                @RequestBody List<EventDto> events) {
         // Validate API key → get org_id (cached in Redis, 60s TTL)
         String orgId = apiKeyService.getOrgId(apiKey);
@@ -607,7 +625,8 @@ public class EventIngestController {
         // Validate events (max 1000/batch, max 64KB/event)
         validateBatch(events);
 
-        // Add server-side fields (timestamp, org_id)
+        // Add server-side fields (timestamp, org_id). Our own proxy sets X-Real-IP
+        // and overwrites a value that a client sent.
         List<AnalyticsEvent> enriched = events.stream()
             .map(e -> AnalyticsEvent.builder()
                 .orgId(orgId)
@@ -615,6 +634,8 @@ public class EventIngestController {
                 .eventType(e.getEventType())
                 .eventName(e.getEventName())
                 .userId(e.getUserId())
+                .ipAddress(clientIp)
+                .userAgent(userAgent)
                 .properties(e.getProperties())
                 .build())
             .collect(toList());
@@ -705,6 +726,8 @@ flowchart LR
 ```
 *Every 5-minute window's event count is compared against its 30-day baseline; a z-score beyond ±2σ — the `Math.abs(zScore) > 2.0` check below — fires an alert instead of silently folding into the baseline.*
 
+A 2σ limit alone is noisy. About 4.6% of normal values lie outside ±2σ, so 10,000 orgs x 20 event names x 288 windows a day give about 2.6 million false alerts a day. Fire only when several windows in a row are over the limit, and alert only on the metrics a customer chose. A 3σ limit (0.27%) still leaves about 155,000.
+
 ```java
 // Flink stream: compare current 5-min window vs 30-day baseline
 public class AnomalyDetector extends ProcessWindowFunction<EventCount, Alert, String, TimeWindow> {
@@ -793,7 +816,7 @@ Each of these is a rejected-alternative argument, not just a pick:
 
 | Condition | Level | Action |
 |---|---|---|
-| Active parts/partition > 1,000 (33% of the 3,000 throw limit) | warn | Page on-call to check merge queue depth and recent insert pattern |
+| Active parts/partition > 1,000 (33% of the 3,000 throw limit) | warn | ClickHouse slows each `INSERT` from here on. Page on-call to check merge queue depth and recent insert pattern |
 | Active parts/partition > 2,500 | page | Ingest is close to being rejected; escalate immediately |
 | Kafka consumer lag > 60s-equivalent messages | warn | Freshness risk to the "last 5 minutes" SLA |
 | Kafka consumer lag > 300s-equivalent, sustained 2+ intervals | page | Real-time counters are stale enough to breach SLA |
@@ -816,7 +839,7 @@ Each of these is a rejected-alternative argument, not just a pick:
 ### Runbook — materialized view stopped populating after a schema change
 
 1. Compare `max(hour) FROM events_hourly WHERE org_id = ?` against `now()` — a growing gap confirms the MV, not the base table, has stalled.
-2. Check the MV's `SELECT` list against the current `events_kafka` schema for a renamed or removed source column; a schema drift here fails every insert block silently in some engine configurations rather than raising a visible error.
+2. Check the `SELECT` list of `events_hourly` against the current `events` schema for a renamed or removed source column. With `materialized_views_ignore_errors = 1` a failing view only writes a warning to the server log and the `INSERT` succeeds. With the default `0` the `INSERT` fails, so the Kafka consumer stops and its lag grows. If `events` itself is behind, check `events_mv` against `events_kafka` in the same way.
 3. Fix the MV definition, then backfill the gap: `INSERT INTO events_hourly SELECT ... FROM events WHERE hour >= '<gap start>' GROUP BY ...` re-derives the missing aggregates from the durable base table, since raw events were never lost — only the pre-aggregation of them.
 
 ### Rollout / rollback for schema changes
@@ -838,15 +861,15 @@ Each of these is a rejected-alternative argument, not just a pick:
 
 ## 9. Common Pitfalls & War Stories
 
-**Too-many-parts insert storm.** *Symptom:* ingest error rate jumps from 0% and app logs fill with `Too many parts`. *Root cause:* a backfill script wrote directly to `events` with one `INSERT` per row instead of going through the batched Kafka Engine path (§4.2). *Fix:* route all writes through the Kafka Engine / MV pattern, or set `async_insert = 1` for any direct-write path. *Impact:* ingest error rate hit 40% for 20 minutes during the backfill, and the resulting merge backlog took roughly 6 hours to drain back under 500 parts/partition even after the bad script was killed.
+**Too-many-parts insert storm.** *Symptom:* ingest error rate jumps from 0% and app logs fill with `Too many parts`. *Root cause:* a backfill script wrote directly to `events` with one `INSERT` per row and `async_insert = 0` instead of going through the batched Kafka Engine path (§4.2). *Fix:* route all writes through the Kafka Engine / MV pattern, or keep `async_insert = 1` for any direct-write path. *Impact:* ingest error rate hit 40% for 20 minutes during the backfill, and the resulting merge backlog took roughly 6 hours to drain back under 500 parts/partition even after the bad script was killed.
 
 **`GROUP BY` on a high-cardinality column OOMing a node.** *Symptom:* a query dies with `Memory limit (for query) exceeded`, and other tenants' concurrent dashboard queries on the same node slow down at the same time. *Root cause:* an analyst ran `GROUP BY user_id` across 90 days with no `LIMIT`, forcing ClickHouse to hold a hash-table entry per distinct `user_id` — tens of millions of partial aggregates — in memory at once. *Fix:* cap `max_memory_usage` per query profile, and redirect this query shape to `uniqCombined`-based approximation or a `SAMPLE` clause instead of an exact `GROUP BY`. *Impact:* one query consumed 28GB against a 64GB node budget, evicted OS page cache, and dropped concurrent-tenant query p99 on that node from 200ms to 4.8s for the following 12 minutes.
 
 **A `JOIN` broadcasting the right-hand table to every shard.** *Symptom:* a dashboard query joining `events` against a 50M-row `dim_customers` table took 40 seconds instead of the expected ~2. *Root cause:* the query used `GLOBAL JOIN` against the distributed `dim_customers`, so the initiator read all 50M rows and shipped the whole right-hand table to every shard. *Fix:* load `dim_customers` as a ClickHouse `Dictionary`, turning the join into an in-memory `dictGet` lookup on each node instead of a distributed shuffle (the broadcast versus repartition choice is covered in [Query Execution & Join Algorithms](../../query_execution_and_join_algorithms/query_execution_and_join_algorithms.md)). *Impact:* query time dropped from 40s to 1.8s, and per-query cross-shard network transfer fell from roughly 2GB to near zero.
 
-**Partitioning by day at 3-year retention.** *Symptom:* after roughly a year in production, insert latency crept upward and background merge I/O stayed pinned high. *Root cause:* an earlier schema partitioned `events` by day (`PARTITION BY toDate(timestamp)`) rather than month; parts never merge across partition boundaries, so a 3-year retention window under daily partitioning accumulates 1,000+ live partitions, each carrying its own part-merge overhead. *Fix:* repartition to month (`PARTITION BY toYYYYMM(date)`, as used in §4.2), cutting partition count roughly 30x for the same time span. *Impact:* partition count fell from 1,140 to 38 across the 3-year window, and the sustained merge backlog dropped from ~4,000 pending parts to under 400.
+**Partitioning by day at 3-year retention.** *Symptom:* over three years in production, insert latency crept upward and background merge I/O stayed pinned high. *Root cause:* an earlier schema partitioned `events` by day (`PARTITION BY toDate(timestamp)`) rather than month; parts never merge across partition boundaries, so a 3-year retention window under daily partitioning accumulates 1,000+ live partitions, each carrying its own part-merge overhead. *Fix:* repartition to month (`PARTITION BY toYYYYMM(date)`, as used in §4.2), cutting partition count roughly 30x for the same time span. *Impact:* partition count fell from 1,140 to 38 across the 3-year window, and the sustained merge backlog dropped from ~4,000 pending parts to under 400.
 
-**A materialized view that silently stopped populating.** *Symptom:* `events_hourly` dashboard numbers flatlined at a stale value while raw ingestion kept climbing normally. *Root cause:* a source-side schema rename in `events_kafka` broke `events_mv`'s `SELECT` list, and the MV's insert failures did not surface as a Kafka Engine consumption failure — raw ingestion into `events` continued fine while the MV simply stopped advancing. *Fix:* alert on MV freshness directly (`max(hour)` in `events_hourly` compared to `now()`), independent of raw-table ingestion health, and treat any MV as needing the same schema-change review as its base table. *Impact:* three days passed before an analyst noticed, during which every customer-facing sub-24-hour dashboard silently served flat, incorrect numbers.
+**A materialized view that silently stopped populating.** *Symptom:* `events_hourly` dashboard numbers flatlined at a stale value while raw ingestion kept climbing normally. *Root cause:* a column rename in `events` broke the `SELECT` of the `events_hourly` view. The inserts ran with `materialized_views_ignore_errors = 1`, so each view error was only a warning in the log and the block still landed in `events` while the view stopped advancing. *Fix:* alert on MV freshness directly (`max(hour)` in `events_hourly` compared to `now()`), independent of raw-table ingestion health, and treat any MV as needing the same schema-change review as its base table. *Impact:* three days passed before an analyst noticed, during which every customer-facing sub-24-hour dashboard silently served flat, incorrect numbers.
 
 ---
 
@@ -859,7 +882,7 @@ Each of these is a rejected-alternative argument, not just a pick:
 | ClickHouse (hot) | i4i.4xlarge-class (16 vCPU, NVMe) | 9 (3 shards x 3 replicas) | 128 GB | 3.75 TB NVMe | 9 x 3.75TB = 33.75TB raw against ~14.9TB needed at RF=3 (§2), deliberate headroom |
 | ClickHouse (cold) | S3-backed `cold_disk` | — | — | effectively unbounded | No added node count; cost is S3 storage pricing, not compute |
 | Kafka | i3en.xlarge-class (4 vCPU, NVMe) | 6 | 32 GB | 2.5 TB NVMe | 6 x 2.5TB = 15TB against ~4.41TB needed at RF3/7-day retention (§2) |
-| Redis | r6g.xlarge-class | 3 (1 primary + 2 replica) | 32 GB | — | Working set is small: 60KB/org x 10,000 orgs ≈ 600MB for counters, plus dashboard cache |
+| Redis | r6g.xlarge-class | 3 (1 primary + 2 replica) | 32 GB | — | Working set is small: 120KB/org (ten 1-minute buckets) x 10,000 orgs ≈ 1.2GB for counters, plus dashboard cache |
 | Flink | m6i.xlarge-class | 4 | 16 GB | — | Sized for HLL windowing + anomaly detection at 100K events/s peak |
 
 ### Monthly cost estimate (rough, on-demand list-price arithmetic — reserved/spot pricing would be materially lower)
@@ -897,7 +920,7 @@ ClickHouse uses a columnar storage format where each column is stored separately
 
 **Q: Why use Kafka as an intermediate layer instead of writing directly to ClickHouse?**
 **Short:** Kafka buffers bursts, batches writes so ClickHouse is not flooded with tiny parts, fans out to several consumers and keeps a 7-day replay window.
-Direct ClickHouse writes from 100K events/second across thousands of SDK clients would create: (1) Connection overhead (ClickHouse connection per SDK is expensive). (2) Write amplification (small inserts trigger merges frequently — ClickHouse prefers large batches, and §4.2 shows exactly how badly this fails). (3) No replay capability — if ClickHouse is down or the schema needs changing, events are lost. Kafka provides: (1) A write buffer that absorbs burst traffic up to 7-day retention. (2) Consumer groups for multiple downstream systems (ClickHouse + Redis + S3). (3) Replay capability for re-processing events when the ClickHouse schema changes. (4) Decoupling: SDK clients return 202 Accepted immediately; Kafka absorbs the writes asynchronously.
+Direct ClickHouse writes from 100K events/second across thousands of SDK clients would create: (1) Connection overhead (ClickHouse connection per SDK is expensive). (2) Write amplification (small inserts trigger merges frequently — ClickHouse prefers large batches, and §4.2 shows exactly how badly this fails). (3) No replay capability — if ClickHouse is down or the schema needs changing, events are lost. Kafka provides: (1) A write buffer that absorbs burst traffic up to 7-day retention. (2) Consumer groups for multiple downstream systems (ClickHouse + Redis + S3). (3) Replay capability for re-processing events when the ClickHouse schema changes. (4) Decoupling: the API answers 202 Accepted as soon as the Kafka brokers have the event, and ClickHouse takes it later at its own speed.
 
 **Q: How do you handle schema evolution as new event properties are added?**
 **Short:** New properties go into the Map column with no ALTER, and frequently filtered keys become materialized columns.

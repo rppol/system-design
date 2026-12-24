@@ -680,6 +680,8 @@ Every row version has xmin (ID of the transaction that inserted it) and xmax (ID
 
 SELECT FOR UPDATE SKIP LOCKED atomically locks and returns the first N rows not currently locked by another transaction. In a job queue: worker A runs `SELECT * FROM jobs WHERE status='pending' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED` — gets job 1, locks it. Concurrently, worker B runs the same query — skips locked job 1, gets job 2. No worker waits, no deadlocks, no double-processing. Without SKIP LOCKED, all workers would queue on the same lock. This pattern scales linearly with worker count up to the number of pending jobs.
 
+<!-- clip skip-locked-workers -->
+
 **Q: How does PostgreSQL detect and resolve deadlocks?**
 **Short:** PostgreSQL detects a deadlock by finding a cycle in its wait-for graph and aborts one transaction in the cycle to break it.
 

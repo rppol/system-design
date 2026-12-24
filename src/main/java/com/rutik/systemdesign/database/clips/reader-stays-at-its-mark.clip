@@ -1,0 +1,93 @@
+# SQLite: how can one write while another one reads the same page?
+writer database-09
+page database/embedded_and_edge_databases/embedded_and_edge_databases.md
+stage 36 32 10
+example 1 2 3 4 four pages, two readers, the versions a, b and c of this example
+M cells 18.5,4.6 blue "1a 2a 3a 4a" side=40 tall=22 "main file: page and version"
+L cells 18.5,22.4 grey "_ _ _ _" side=40 tall=24
+lt text 5.3,22.4 "log (WAL)"
+w1 cells 11.9,22.4 orange hidden "2b" side=36 tall=20
+w2 cells 16.3,22.4 green hidden "2c" side=36 tall=20
+w3 cells 20.7,22.4 green hidden "3b" side=36 tall=20
+w4 cells 11.9,22.4 purple hidden "4b" side=36 tall=20
+W server 32.6,24 grey h=30
+wt text 32.6,25.6 "writer"
+A user 3.4,13.6 teal hidden h=28
+at text 3.6,15.4 hidden "reader 1"
+B user 32.4,13.6 gold hidden h=28
+bt text 32.4,15.4 hidden "reader 2"
+a cells 9.2,12.5 teal hidden "_ _" side=34 tall=22
+b cells 25.8,12.5 gold hidden "_ _" side=34 tall=22
+ka mark 14.1,21.8 teal hidden "mark 1"
+kb mark 22.9,21.8 gold hidden "mark 2"
+s text 18.5,29 ""
+r text 18.5,30.9 ""
+
+> A write changes page 2. The new page goes into the log. The main file stays.
+quote changes are appended to a separate `-wal` file instead of overwriting the database in place
+show w1 from W
+expect 1 w1 orange
+
+> Reader 1 starts now. It notes where the log ends: its end mark.
+quote as it stood at the start of their read
+show A+at
+then show ka
+expect 4 M blue
+
+> A second write adds a new page 2 and a new page 3. It does not wait.
+quote readers do not block writers and a writer does not block readers.
+show w2 from W
+then show w3 from W
+expect 2 w2+w3 green
+
+> Reader 1 looks only up to its mark. There it finds 2b. Page 3 is not in it.
+quote look for the page, only up to my end mark
+quote read pages with no copy before my mark
+show a
+then send w1 a[0] teal
+then set a[0] "2b"
+then send M[2] a[1] teal
+then set a[1] "3a"
+set s "so page 3 comes from the main file"
+expect 1 a "2b"
+expect 1 a "3a"
+
+> Reader 2 starts later, so its mark is at the end. It gets both new pages.
+quote next reader that starts now sees the new data
+set s ""
+show B+bt
+then show kb
+then show b
+then send w2 b[0] gold
+send w3 b[1] gold
+then set b[0] "2c"
+set b[1] "3b"
+expect 1 b "2c"
+
+> A checkpoint copies the log into the main file. It must stop at mark 1.
+quote checkpoint copies WAL pages back<br/>only up to the oldest open reader's mark
+send w1 M[1] orange
+then set M[1] "2b"
+paint M[1] orange
+set s "2c and 3b must wait for reader 1"
+expect 1 M orange "2b"
+
+> Both readers end. Now the rest can go into the main file too.
+quote which must wait for every reader still pointed at old WAL content to finish before reclaiming that space
+set s ""
+hide A+at+a+ka+B+bt+b+kb
+then send w2 M[1] green
+send w3 M[2] green
+then set M[1] "2c"
+set M[2] "3b"
+paint M[1..2] green
+expect 2 M green
+
+> The whole log is copied and nobody reads it. The next write starts at its front.
+quote before reclaiming that space
+dim w2+w3
+then show w4 from W
+then hide w1
+set s "a mark for each reader, so reads and writes do not wait"
+set r "but a very old mark keeps the log growing"
+expect 1 w4 purple

@@ -114,6 +114,8 @@ flowchart LR
 
 The primary streams WAL continuously to a replica for HA and separately archives WAL to object storage via WAL-G/pgBackRest; recovery restores the latest base backup, replays archived WAL to a target timestamp, and promotes. RPO is roughly the time since the last archived WAL segment (typically seconds); RTO is base-backup restore time plus WAL replay time (typically 30 minutes to 4 hours).
 
+<!-- clip replay-stops-before-the-drop -->
+
 **WAL-G Backup Flow**
 
 ```mermaid
@@ -460,7 +462,7 @@ The replay rate of 22.5:1 is the number worth remembering: a recovering PostgreS
         1 h               1 h           2.7 min            20.7 min
 ```
 
-Backing up four times a day instead of once cuts replay from 64 minutes to 11 and is what brings the total under a 30-minute SLA. The cost is four times the base-backup storage and four times the daily backup I/O — which is exactly the tradeoff the retention policy below is negotiating.
+Backing up every 4 hours, six times a day instead of once, cuts replay from 64 minutes to 11 and is what brings the total under a 30-minute SLA. The cost is six times the base-backup storage and six times the daily backup I/O — which is exactly the tradeoff the retention policy below is negotiating.
 
 ### Full Versus Incremental Sizing
 
@@ -507,7 +509,7 @@ Before PostgreSQL 17, block-level incrementals needed a third-party tool (pgBack
 | `summarize_wal = on` | Starts the `walsummarizer` background process. It reads WAL as it is written and records, per relation fork, which 8KB blocks changed in each LSN range. Summary files live in `pg_wal/summaries/`. Default `off`; the server refuses to start with it on when `wal_level = minimal` |
 | `wal_summary_keep_time` | How long summaries are kept. Default 10 days. An incremental can only be taken against a prior backup whose start LSN is still covered by summaries |
 | `pg_basebackup --incremental=<prior backup_manifest>` | The server reads the prior backup's manifest, finds its start LSN, unions the WAL summaries since then, and sends only the changed blocks. A relation file becomes `INCREMENTAL.<relfilenode>` (changed blocks plus the file's truncation length); non-relation files are sent whole |
-| `pg_combinebackup full incr1 incr2 -o /restore/data` | Rebuilds a synthetic full data directory from a full backup and its chain of incrementals. The output is what you start the server on. `--clone` and `--copy-file-range` use filesystem reflinks; `-k`/`--link` (PostgreSQL 18) hard-links unchanged files |
+| `pg_combinebackup full incr1 incr2 -o /restore/data` | Rebuilds a synthetic full data directory from a full backup and its chain of incrementals. It takes the newest copy of each block. It also checks that each incremental was taken from the backup before it, and stops with an error when a link of the chain is missing. The output is what you start the server on. `--clone` and `--copy-file-range` use filesystem reflinks; `-k`/`--link` (PostgreSQL 18) hard-links unchanged files |
 
 ```bash
 # postgresql.conf on the primary (or a standby; both can summarize)
@@ -531,6 +533,8 @@ pg_combinebackup /bk/full_sun /bk/incr_mon /bk/incr_tue -o /pgdata --clone
 ```
 
 PostgreSQL splits each relation into 1GB segment files of 131,072 blocks. A file-level tool that sees one changed block re-copies the whole segment; WAL summaries let the server send the single 8KB block. On a 1TB database with 3% daily block churn, the native incremental is about 30GB. A file-level one can approach the full 1TB when updates scatter across every segment.
+
+<!-- clip newest-copy-of-each-block-wins -->
 
 Three limits shape the RTO tradeoff:
 
@@ -635,7 +639,7 @@ Backup-method selection as a decision chain: small databases or selective-restor
 
 **Backup encryption key in the backup**: Team encrypts backups and stores the key in the backup directory alongside the backup. Ransomware encrypts both the database and the backup. Neither is accessible without the key. The key is gone with everything else. Fix: encryption keys in a separate system (Vault, AWS KMS, AWS Secrets Manager); the key must survive independent of the database and backups.
 
-**Long PITR replay during RTO window**: A 5TB database whose last base backup is 30 hours old, so it has about 30 hours of WAL to replay. Base backup restore takes 45 minutes; at a replay rate near 20:1, WAL replay takes another 90 minutes. Total RTO = 2.25 hours, exceeding the 1-hour SLA. Fix: use streaming replication as primary HA (15-30s RTO); WAL archiving as backup (high-RPO recovery scenario). Or: take base backups more frequently (every 4 hours) to reduce WAL replay window.
+**Long PITR replay during RTO window**: A 5TB database whose last base backup is 30 hours old, so it has about 30 hours of WAL to replay. Base backup restore takes 45 minutes with a parallel restore at about 1.9 GB/s (at 200 MB/s it would take about 7 hours); at a replay rate near 20:1, WAL replay takes another 90 minutes. Total RTO = 2.25 hours, exceeding the 1-hour SLA. Fix: use streaming replication as primary HA (15-30s RTO); WAL archiving as backup (high-RPO recovery scenario). Or: take base backups more frequently (every 4 hours) to reduce WAL replay window.
 
 **Weak pgBackRest subkey survives the upgrade**: pgBackRest before 2.59.3 did not check for an error when it generated random data for encryption, so a repository can hold a weak subkey (six or more zero bytes, per the October 4, 2026 security notice). A weak subkey in `archive.info` exposes all WAL in the repository; one in `backup.info` exposes every backup. The team upgrades to 2.59.3 and assumes it is fixed, but the upgrade does not replace an existing subkey, and diff and incr backups keep using their full backup's subkey. Fix: run the notice's check script against each encrypted repository; if a subkey is weak, create the stanza in a new repository, take a new full backup there, and keep the old repository only until its backups age out of retention.
 
@@ -660,7 +664,7 @@ Backup-method selection as a decision chain: small databases or selective-restor
   the replay line item alone (90 min) is 1.5x the entire budget
 ```
 
-The diagnosis follows directly from which line item is larger. Restore is 45 minutes of unavoidable byte movement for a 5TB database, but replay — the bigger item — is entirely a function of how stale the base backup is, and that is a scheduling decision rather than a physical limit. Cutting the base-backup interval shrinks the 90 and leaves the 45 untouched, which is why it is the listed fix. The complementary fix, streaming replication at a 15-30 second RTO, does not shrink either line item; it avoids running this budget at all for the failure modes a replica can cover.
+The diagnosis follows directly from which line item is larger. Restore is 45 minutes of byte movement for a 5TB database, even at about 1.9 GB/s, but replay — the bigger item — is entirely a function of how stale the base backup is, and that is a scheduling decision rather than a physical limit. Cutting the base-backup interval shrinks the 90 and leaves the 45 untouched, which is why it is the listed fix. The complementary fix, streaming replication at a 15-30 second RTO, does not shrink either line item; it avoids running this budget at all for the failure modes a replica can cover.
 
 ---
 
@@ -772,7 +776,7 @@ GitLab's incident began when an engineer, fixing replication lag, ran `rm -rf` o
 **Q: How do you choose backup frequency to bound your worst-case recovery time?**
 **Short:** Taking base backups more often shortens the maximum WAL replay window, keeping worst-case recovery inside the RTO budget.
 
-Base backup frequency directly caps the WAL replay window in a PITR recovery, so a database taking daily backups can require replaying up to 24 hours of WAL before it is usable again. For a 5TB database where a single base backup restore already takes 45 minutes, a WAL replay that takes 90 minutes pushes total RTO to 2.25 hours, blowing past a 1-hour SLA even though nothing failed except the backup schedule itself. Taking base backups every 4 hours instead of daily bounds the maximum WAL replay to 4 hours' worth of changes, trading additional storage and network cost for a predictable, shorter recovery window. The right frequency is derived backwards from the RTO SLA: divide the acceptable recovery time budget between base-backup restore time and WAL replay time, then pick an interval that keeps replay within budget at worst case. Recalculate this interval whenever write volume grows, since WAL generation rate is what determines how much replay a given interval implies.
+Base backup frequency directly caps the WAL replay window in a PITR recovery, so a database taking daily backups can require replaying up to 24 hours of WAL before it is usable again. For a 5TB database where a single base backup restore already takes 45 minutes at about 1.9 GB/s, a WAL replay that takes 90 minutes pushes total RTO to 2.25 hours, blowing past a 1-hour SLA even though nothing failed except the backup schedule itself. Taking base backups every 4 hours instead of daily bounds the maximum WAL replay to 4 hours' worth of changes, trading additional storage and network cost for a predictable, shorter recovery window. The right frequency is derived backwards from the RTO SLA: divide the acceptable recovery time budget between base-backup restore time and WAL replay time, then pick an interval that keeps replay within budget at worst case. Recalculate this interval whenever write volume grows, since WAL generation rate is what determines how much replay a given interval implies.
 
 ---
 
@@ -850,19 +854,19 @@ flowchart LR
 Four independent components close the gap: Patroni promotes a replica in 15-30 seconds for hardware failure; WAL-G archives continuously for a 1-5 minute RPO; a daily 02:00 UTC base backup pushes the 200GB database at roughly 200MB/s, finishing in about 17 minutes; and a weekly restore drill on a fresh EC2 instance verifies checksums and row counts before alerting or tearing down. Retention keeps WAL for 14 days (twice the recovery window) and 7 full backups, transitioning WAL to S3 Infrequent Access after 7 days, which cuts the storage price of that WAL by about 45% ($0.0125 against $0.023 per GB-month in us-east-1).
 
 **DR scenario test results**:
-- Simulated: disk failure + 3 hours of silent WAL archive failure (max risk scenario)
-- Recovery target: latest archived WAL segment (3 hours before failure)
+- Simulated: disk failure at 08:00 UTC, after WAL archiving had failed silently since 05:00
+- Recovery target: latest archived WAL segment (05:00, 3 hours before the failure)
 - Restore: 18 minutes (200GB from S3 to EC2)
-- WAL replay: 8 minutes (3 hours of WAL replayed at ~22 minutes of WAL/minute)
+- WAL replay: 8 minutes (3 hours of WAL, from the 02:00 base backup to 05:00, at ~22 minutes of WAL/minute)
 - Total RTO: 26 minutes (< 30-minute target)
 - Data loss: 3 hours (worst case; normal WAL archive lag = 1-5 minutes → RPO = 5 minutes met)
 - Action item: add WAL archive failure alerting to catch the 3-hour gap scenario
 
-**Read it like this.** "Both targets were met, but for completely different reasons — the RTO was met by arithmetic the team controls, and the RPO was met only because the archive pipeline happened to be healthy."
+**Read it like this.** "The drill met the RTO and missed the RPO, and each result has its own condition: the RTO holds only while the target lies a few hours after the base backup, and the RPO holds only while the archive pipeline is healthy."
 
 | Symbol | What it is |
 |--------|------------|
-| RTO target | 30 minutes, met with 26 — headroom of 4 minutes |
+| RTO target | 30 minutes, met with 26 for a target 3 hours after the base backup. A target 24 hours after it needs 82 |
 | RPO target | 5 minutes, met by a 1-5 minute archive lag in normal operation |
 | silent archive failure | The 3-hour gap injected by the drill. Turns the RPO from 5 minutes into 3 hours with no alarm |
 | headroom | Target minus actual. The number that says whether the result is a design or a coincidence |
@@ -882,6 +886,6 @@ Four independent components close the gap: Patroni promotes a replica in 15-30 s
     data lost                              180 min vs  5 min target   ->  36x over
 ```
 
-The RTO number is robust: it is bytes over bandwidth plus a measured replay rate, and it will reproduce. The RPO number is not — it holds only while `wal-push` keeps succeeding, and nothing in the architecture noticed when it stopped. A 36x miss produced by a component failing quietly is precisely the "backup exists, restore was never tested" pitfall wearing a different hat, which is why the action item is alerting rather than a faster pipeline.
+The RTO number is predictable: it is bytes over bandwidth plus the WAL since the base backup over a measured replay rate. With a daily base backup it passes 30 minutes when the target is more than about 4.5 hours after 02:00. The RPO number is less predictable: it holds only while `wal-push` keeps succeeding, and nothing in the architecture noticed when it stopped. A 36x miss produced by a component failing quietly is precisely the "backup exists, restore was never tested" pitfall wearing a different hat, which is why the action item is alerting rather than a faster pipeline.
 
-**Where the 4 minutes of headroom actually go.** The 26-minute total counts restore and replay only. Detection, the decision to declare a disaster, instance provisioning, promotion, and application smoke tests all land in the same 30-minute budget in a real incident. Four minutes of spare capacity does not cover them, so the honest reading is that this design meets its RTO on the mechanical steps and depends on everything human happening instantly — an argument for the daily base backup becoming a 4-hourly one before the database grows past 200GB.
+**Where the 4 minutes of headroom actually go.** The 26-minute total counts restore and replay only. Detection, the decision to declare a disaster, instance provisioning, promotion, and application smoke tests all land in the same 30-minute budget in a real incident. Four minutes of spare capacity does not cover them, so this design meets its RTO only in the first hours after a base backup, and only when everything human happens at once. Both point to a base backup every hour or two instead of a daily one: the replay then takes 3 to 5 minutes.

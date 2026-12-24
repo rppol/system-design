@@ -1,0 +1,106 @@
+# A customer grows: why does an old sale move in the report?
+writer database-09
+page database/data_warehouse_modeling/data_warehouse_modeling.md
+stage 36 26 10
+h1 text 4.7,1.8 "orders"
+h2 text 18.4,1.8 "rows for customer 42"
+h3 text 32,1.8 "report"
+A cells 4.7,6.6 blue "A 100" side=34 tall=22 below "Feb 10"
+B cells 4.7,18.2 blue hidden "B 300" side=34 tall=22 below "May 20"
+K cells 14.7,6.6 grey "901" side=36 tall=22
+W cells 20.4,6.6 purple "SMB" side=74 tall=22
+K2 cells 14.7,18.2 grey hidden "977" side=36 tall=22
+W2 cells 20.4,18.2 grey hidden "_" side=74 tall=22
+d1 text 18.4,3.9 ""
+d2 text 18.4,20.4 ""
+c text 16.6,12.2 ""
+S cells 32.2,6.6 purple "_" side=54 tall=24 "SMB"
+E cells 32.2,18.2 orange "_" side=54 tall=24 "Enterprise"
+s text 18.5,23 ""
+r text 18.5,25.1 ""
+
+> Customer 42 is a small firm (SMB). Its order A counts for SMB in the report.
+quote Fact rows: order A on 2026-02-10 (100.00), order B on 2026-05-20 (300.00).
+quote 901  42  SMB         2025-06-01  2026-04-01
+link A K blue
+send A K
+then link W S purple
+send W S
+then set S[0] "100"
+expect 1 S purple "100"
+
+> On April 1 it becomes an Enterprise. Type 1 writes over the word in its row.
+quote Customer 42 moves from segment SMB to Enterprise on 2026-04-01.
+quote TYPE 1 (overwrite)
+unlink W S
+set c "April 1: Enterprise"
+then send c W[0] orange
+then set W[0] "Enterprise"
+paint W[0] orange
+
+> In May order B of 300 comes. It points at the same row, 901.
+quote fact: A->901, B->901
+show B
+then link B K blue
+send B K
+
+> The same report again: both orders count for Enterprise now. SMB falls to 0.
+quote Enterprise 400.00  <- order A moved
+quote Type 1 rewrites history
+math 100 + 300 = 400
+math 100 - 100 = 0
+send A K
+then link W E orange
+send W E orange
+then set E[0] "100"
+set S[0] "0"
+paint S[0] red
+then send B K
+then send W E orange
+then set E[0] "400"
+set s "red: order A was a sale to a small firm"
+expect 1 S red "0"
+
+> Start again. Type 2 closes row 901 and adds row 977. Order A stays at 901.
+quote 977  42  Enterprise  2026-04-01  9999-12-31
+quote close current row, insert new version with new surrogate key
+unlink B K
+unlink W E
+hide B
+set E[0] ""
+set S[0] ""
+paint S[0] purple
+set c ""
+set s ""
+set W[0] "SMB"
+paint W[0] purple
+then set c "April 1: Enterprise"
+set d1 "valid until April 1"
+then show K2+W2
+then send c W2[0] orange
+then set W2[0] "Enterprise"
+paint W2[0] orange
+set d2 "valid from April 1"
+expect 1 W2 orange "Enterprise"
+
+> Order B comes in May. It points at the row that is valid in May: 977.
+quote fact: A->901, B->977
+quote The fact row is bound to the dimension version **in force when the event happened**
+show B
+then link B K2 blue
+send B K2
+
+> Now each order counts where it was sold: 100 for SMB, 300 for Enterprise.
+quote Type 2 keeps it where it happened, because the fact row points at the version that was current on the order date
+send A K
+send B K2
+then link W S purple
+link W2 E orange
+send W S purple
+send W2 E orange
+then set S[0] "100"
+set E[0] "300"
+set s "a new row for each version: SMB 100, Enterprise 300"
+set r "written over: SMB 0, Enterprise 400"
+expect 1 S purple "100"
+expect 1 E orange "300"

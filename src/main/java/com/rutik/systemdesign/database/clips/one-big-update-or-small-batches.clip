@@ -1,0 +1,191 @@
+# Fill a new column in a huge table: one UPDATE or many small ones?
+writer database-06
+page database/case_studies/design_10tb_table_migration/design_10tb_table_migration.md
+stage 3.6 2.95 100
+math 1900 / 10 = 190
+math 190,000 / 5 = 38,000
+example 0 1 2 3 4 5 6 hours, and boxes of this drawing
+example 1.0 1.1 1.2 1.3 1.4 1.5 1.6 the file size in this drawing, where each hour adds a tenth
+J gear 0.9,0.84 blue h=30 "job" ""
+A trash 3.66,0.84 green h=30 "VACUUM" ""
+ht text 2.65,2.34 left ""
+hb bar 3.28,2.5 orange w=130 0 "" ""
+mt text 1.1,1.34 left ""
+p1 text 0.74,1.47 ""
+p2 text 1.79,1.47 ""
+bt text 3.44,1.96 "1 box: 190M rows"
+bu text 3.44,2.11 "38,000 x 5,000"
+H cells 2.3,1.6 grey "old old old old old old old old old old" side=31 tall=30 ""
+X cells 1.6,2 grey hidden "_ _ _ _ _ _" side=31 tall=30
+n1 cells 0.725,1.6 blue hidden "new" side=30 tall=24
+n2 cells 1.075,1.6 blue hidden "new" side=30 tall=24
+n3 cells 1.425,1.6 blue hidden "new" side=30 tall=24
+n4 cells 1.775,1.6 blue hidden "new" side=30 tall=24
+n5 cells 2.125,1.6 blue hidden "new" side=30 tall=24
+n6 cells 2.475,1.6 blue hidden "new" side=30 tall=24
+b cells 0.725,1.6 blue hidden "_" side=8 tall=14
+c cells 0.725,1.6 blue hidden "_" side=8 tall=14
+ft text 0.62,2.34 left "file size"
+F bar 1.32,2.5 grey w=140 10/20 "" "1.0 x"
+o1 text 0.62,2.76 left ""
+o2 text 0.62,2.93 left ""
+l1 text 0.62,3.13 left "orange: old, may not go yet. blue: new, not safe yet"
+l2 text 0.62,3.29 left "green: new and safe. red: lost"
+
+> A job changes every row. PostgreSQL keeps the old row and writes a new one.
+quote Every row this transaction touches gets a new MVCC version
+set ht "one UPDATE"
+send J H[0]
+then paint H[0] orange
+show n1
+then move n1 X[0]
+fill F 11/20
+set F "1.1 x"
+expect 1 H orange
+expect 1 n1 blue
+
+> VACUUM is the cleaner. It may not take the old rows: the UPDATE still runs.
+quote none of those old versions can be reclaimed until the transaction commits or aborts
+send A J "old rows free?"
+then send J A "not yet" orange
+
+> So each hour the file grows by a tenth. This UPDATE needs 10 hours.
+quote an estimated 10-hour run
+set ht "hour 1 of 10"
+fill hb 1/10
+then paint H[1] orange
+show n2
+then move n2 X[1]
+fill F 12/20
+set F "1.2 x"
+fill hb 2/10
+set ht "hour 2 of 10"
+then paint H[2] orange
+show n3
+then move n3 X[2]
+fill F 13/20
+set F "1.3 x"
+fill hb 3/10
+set ht "hour 3 of 10"
+then paint H[3] orange
+show n4
+then move n4 X[3]
+fill F 14/20
+set F "1.4 x"
+fill hb 4/10
+set ht "hour 4 of 10"
+then paint H[4] orange
+show n5
+then move n5 X[4]
+fill F 15/20
+set F "1.5 x"
+fill hb 5/10
+set ht "hour 5 of 10"
+then paint H[5] orange
+show n6
+then move n6 X[5]
+fill F 16/20
+set F "1.6 x"
+fill hb 6/10
+set ht "hour 6 of 10"
+expect 6 H orange
+
+> At hour 6 someone stops it. All new rows are void, and all work is lost.
+quote If it is killed at hour 6 of an estimated 10-hour run
+quote the entire transaction rolls back and every byte of that work is wasted
+fail J
+then paint n1[0] red
+paint n2[0] red
+paint n3[0] red
+paint n4[0] red
+paint n5[0] red
+paint n6[0] red
+paint H[0..5] grey
+then set o1 "one UPDATE: file 1.6 x, 6 hours of work lost"
+expect 6 n1+n2+n3+n4+n5+n6 red
+
+> Start again in batches: change 5,000 rows, commit, then take the next 5,000.
+quote 5,000-row keyset batches, each committed independently
+hide n1+n2+n3+n4+n5+n6
+heal J
+set ht ""
+fill hb 0
+fill F 10/20
+set F "1.0 x"
+then move n1 0.725,1.6
+paint n1[0] blue
+move n2 1.075,1.6
+paint n2[0] blue
+move n3 1.425,1.6
+paint n3[0] blue
+then paint hb green
+then set mt "5,000 rows, then a commit"
+send J H[0]
+then show b
+then move b 0.63,2
+then send J H[0] green
+then paint b[0] green
+then set mt "the next 5,000 rows"
+send J H[0] green
+then show c
+then move c 0.72,2
+then paint c[0] green
+then set mt "and so on, 38,000 times"
+paint n1[0] green
+move n1 0.725,2
+then show n1
+hide b+c
+fill F 11/20
+set F "1.1 x"
+fill hb 1/10
+set ht "boxes done: 1 of 10"
+expect 1 n1 green
+
+> After the commit nobody needs the old rows. VACUUM may clear their place now.
+quote none of those old versions can be reclaimed until the transaction commits or aborts
+quote can clean up between batches
+set mt ""
+send A J "old rows free?"
+then send J A "yes" green
+then send A p1
+then set H[0] "free"
+expect 1 H grey "free"
+
+> The next batches use the free place. The file stops growing. It takes 11 days.
+quote delivered as a steady
+quote 950,000 sec ≈ 11 days
+paint H[1] orange
+show n2
+then move n2 H[0]
+set H[0] ""
+then paint n2[0] green
+paint H[1] grey
+fill hb 2/10
+set ht "boxes done: 2 of 10"
+then set H[1] "free"
+then paint H[2] orange
+show n3
+then move n3 H[1]
+set H[1] ""
+then paint n3[0] green
+paint H[2] grey
+fill hb 3/10
+set ht "boxes done: 3 of 10"
+then set H[2] "free"
+expect 3 n1+n2+n3 green
+
+> Someone stops it now: only one batch is lost. The next run goes on from there.
+quote Killing it at any point loses at most one in-flight batch
+move b 1.775,1.6
+paint b[0] blue
+then show b
+then set H[2] ""
+move b 1.425,1.6
+then fail J
+paint b[0] red
+then set o2 "batches: 11 days, file 1.1 x, 5,000 rows lost"
+then
+then heal J
+then send J p2
+expect 3 n1+n2+n3 green
+expect 1 b red

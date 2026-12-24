@@ -1,0 +1,153 @@
+# Vector search: 32 times less memory, and the right answers
+writer database-12
+page database/case_studies/design_vector_search_platform/design_vector_search_platform.md
+stage 36 30.8 10
+example 0 1 2 3 4 5 6 9 13 15 51 53 55 67 nine made vectors, bits and angles computed from them
+example 0.7 0.1 0.6 -0.1 -0.8 0.4 -0.6 0.8 -0.7 0.5 8 the numbers of C and of the query, chosen for this example
+P plot 18.5,7.6 hidden w=360 h=72 x=0..360 y=0..72
+mt text 18.5,1.4 "memory: the codes, 1,536 bits = 192 bytes each"
+A cells 3.30,7.6 blue "A|_|_" side=32 tall=18
+B cells 7.10,7.6 blue "B|_|_" side=32 tall=18
+C cells 10.90,7.6 grey "C|_|_" side=32 tall=18
+D cells 14.70,7.6 blue "D|_|_" side=32 tall=18
+E cells 18.50,7.6 blue "E|_|_" side=32 tall=18
+F cells 22.30,7.6 blue "F|_|_" side=32 tall=18
+G cells 26.10,7.6 blue "G|_|_" side=32 tall=18
+H cells 29.90,7.6 blue "H|_|_" side=32 tall=18
+I cells 33.70,7.6 blue "I|_|_" side=32 tall=18
+k2 curve P "85,0 85,72" grey hidden
+k6 curve P "237,0 237,72" grey hidden
+t2 text 9.00,3.2 hidden "cut after 2"
+t6 text 24.20,3.2 hidden "cut after 6"
+cl text 1.1,18.2 left hidden "C"
+Cn cells 20.5,19.2 grey hidden "0.7 0.1 0.6 -0.1 -0.8 -0.1 0.4 -0.6" side=33 tall=18
+Cb cells 20.5,17.1 blue hidden "1 1 1 0 0 0 1 0" side=33 tall=18
+bc cells 10.90,14.1 blue hidden "bits" side=32 tall=18
+ql text 1.1,13.9 left hidden "query"
+Qb cells 20.5,15.0 purple hidden "1 0 1 1 0 1 1 0" side=33 tall=18
+Qn cells 20.5,12.9 grey hidden "0.8 -0.1 0.6 0.1 -0.7 0.1 0.5 -0.6" side=33 tall=18
+Z cells 18.5,22.2 grey below "A B C D E F G H I" side=34 tall=22 "disk: the full vectors, 6,144 bytes each"
+hv value 29.90,22.2 grey hidden "H"
+iv value 33.70,22.2 grey hidden "I"
+dv value 14.70,22.2 grey hidden "D"
+av value 3.30,22.2 grey hidden "A"
+cv value 10.90,22.2 grey hidden "C"
+ev value 18.50,22.2 grey hidden "E"
+lg text 18.5,26.6 "a real vector has 1,536 numbers, here it has 8"
+u1 bar 20.0,14.3 1 red hidden w=170 "full vectors" "6,144 B"
+u2 bar 20.0,16.5 1/32 green hidden w=170 "codes" "192 B"
+ut text 18.5,18.5 hidden "memory for each vector: 32 times less"
+r1 text 18.5,28.5 ""
+r2 text 18.5,30.3 ""
+
+> Full vectors are too big for memory. So each number becomes one bit: its sign.
+quote Binary quantization compresses each dimension to one bit
+quote 1,536 / 8 =   192 B
+quote 1,536 x 4 = 6,144 B
+paint Z[2] blue
+then show cl
+show Cn from Z
+then show Cb from Cn
+then show bc
+set lg "the codes of the other vectors are in memory already"
+then move bc C[1]
+then hide bc
+paint C[0..2] blue
+
+> A query comes. Count the bits that differ: 3 for C. Fewer should mean nearer.
+quote replaces the dot product with a XOR plus popcount
+show ql+Qn
+then show Qb from Qn
+then paint Qb[1]+Cb[1] red
+then paint Qb[3]+Cb[3] red
+then paint Qb[5]+Cb[5] red
+then set C[1] "3"
+set lg "below each letter: bits that differ, a tie goes by letter"
+expect 3 Cb red
+
+> All other codes are compared in the same way. Sorted, they give a rough order.
+quote phase 1 only has to get the right documents into the
+set A[1] "3"
+then set B[1] "4"
+then set D[1] "2"
+then set E[1] "3"
+then set F[1] "5"
+then set G[1] "5"
+then set H[1] "0"
+then set I[1] "1"
+then
+move H 3.30,7.6
+move I 7.10,7.6
+move D 10.90,7.6
+move A 14.70,7.6
+move C 18.50,7.6
+move E 22.30,7.6
+move B 26.10,7.6
+move F 29.90,7.6
+move G 33.70,7.6
+
+> We need the 2 nearest. In truth these are H and C. A cut here loses C.
+quote It also destroys most of the distance information.
+trace k2
+show t2
+paint H[0]+C[0] gold
+set lg "gold: the 2 that are truly nearest"
+then set r1 "codes alone: 1 of the 2 is found"
+expect 2 A+B+C+D+E+F+G+H+I gold
+
+> Why? 0.1 and -0.1 are almost the same number, but their bits differ.
+quote compresses each dimension to one bit
+paint Qn[1]+Cn[1] orange
+then paint Qn[3]+Cn[3] orange
+then paint Qn[5]+Cn[5] orange
+expect 3 Cn orange
+
+> So take 3 times as many as needed: 6, not 2. Now C is in the list.
+quote want top 50? retrieve top 50 x oversampling (typically 2-4x)
+math 3 * 2 = 6
+hide k2+t2+Cn+Cb+cl
+paint Z[2]+Qn[1]+Qn[3]+Qn[5] grey
+paint Qb[1]+Qb[3]+Qb[5] purple
+then trace k6
+show t6
+then dim B+F+G
+
+> For these 6, read the full vectors from the disk. They give the exact angle.
+quote RESCORE those 100-200 candidates against the FULL-PRECISION vectors
+set lg "third row: the exact angle to the query, in degrees"
+hide Qn+Qb+ql
+show hv+iv+dv+av+cv+ev
+then move hv 3.30,14.0
+move iv 7.10,14.0
+then move dv 10.90,14.0
+move av 14.70,14.0
+then move cv 18.50,14.0
+move ev 22.30,14.0
+then set H[2] "13"
+then set I[2] "51"
+then set D[2] "55"
+then set A[2] "53"
+then set C[2] "15"
+then set E[2] "67"
+
+> Sort again by the exact angle. C goes from place 5 to place 2.
+quote or in a separate store, and re-sort.
+hide hv+iv+dv+av+cv+ev
+move C 18.50,15.0
+then move I 10.90,7.6
+move D 18.50,7.6
+then move C 7.10,15.0
+then move C 7.10,7.6
+
+> Cut at 2 again: H and C, the right ones. Only the short codes sit in memory.
+quote replaces the dot product with a XOR plus popcount, which is enormously faster and 32x smaller
+quote phase 2 fixes the ordering
+quote 32x memory reduction with recall within
+hide k6+t6
+then trace k2
+show t2
+dim I+A+D+E
+then show u1+u2+ut
+then set r2 "codes, then 6 full vectors: both are found"
+set lg "gold: the 2 that are truly nearest"
+expect 2 A+B+C+D+E+F+G+H+I gold

@@ -40,7 +40,7 @@ writes — migrated feature by feature and percentage by percentage, with the ol
 
 ### Non-functional requirements
 - **Zero planned downtime** — under 5 minutes of total unavailability across the whole
-  6-month program, and that budget is for genuine emergencies, not a maintenance window.
+  6-month program: a write pause of seconds at the cutover (§8), and the rest for emergencies.
 - **No order loss, ever** — the orders table is the one dataset where "eventually
   consistent" is not an acceptable answer; every committed order must exist, exactly
   once, in whichever store is authoritative at that moment.
@@ -105,10 +105,10 @@ row payload                ~230 bytes
 ------------------------------------------------
 effective per-row cost     ~290 bytes
 ```
-500M rows x 290 bytes ≈ **145GB** for `orders` alone — the remaining ~4.85TB is
-`order_items`, `events` (2B rows, smaller ~60 bytes/row flat schema ≈ 120GB), `products`,
-`users`, and their indexes, plus InnoDB's own fragmentation overhead (typically 15-25% on
-a 5-year-old table with heavy UPDATE/DELETE history).
+500M rows x 290 bytes ≈ **145GB** for `orders` alone. The largest table is `events`: 2B rows of
+~1.7KB each, most of it a JSON payload, ≈ **3.4TB**. `order_items`, `payments`, `products`, `users`
+and all secondary indexes add ~0.6TB. That is ~4.15TB of data, and about 20% of InnoDB
+fragmentation overhead on top gives the 5TB on disk.
 
 ### Backfill duration (the arithmetic behind the "~7h + ~100min" figures used in §4)
 - **Dump**: mydumper at 8 parallel threads against 5TB, network- and disk-bound at a
@@ -116,10 +116,12 @@ a 5-year-old table with heavy UPDATE/DELETE history).
   hours**.
 - **Load**: pgloader's concurrent COPY path sustains ~5M rows/minute for a 290-byte row
   on comparably provisioned PostgreSQL → 500,000,000 / 5,000,000 = **100 minutes** for
-  `orders`; the smaller tables complete within the same window in parallel.
+  `orders`; the smaller tables complete within the same window in parallel. `events` goes to the
+  three ClickHouse shards at the same time: 2B rows in 100 minutes is ~111,000 rows/s a shard.
 - **CDC catch-up after load**: the dump+load window is ~8.5 hours, during which live
-  writes continue at ~13-19 rows/s average → roughly 8.5 x 3,600 x 16 ≈ **490,000
-  buffered change events**, which Kafka replays at orders of magnitude higher throughput
+  writes continue at ~26-32 rows/s average (orders path and events) → roughly
+  8.5 x 3,600 x 29 ≈ **890,000 buffered change events** (~490,000 of them are orders-path changes
+  for PostgreSQL), which Kafka replays at orders of magnitude higher throughput
   than the original write rate, so the observed catch-up is **minutes, not hours** — this
   is why the design runs the historical bulk load and the CDC stream in parallel rather
   than sequentially.
@@ -130,18 +132,18 @@ a 5-year-old table with heavy UPDATE/DELETE history).
   throughput (tens of thousands of events/s), so partition count here is driven by
   *ordering granularity* (see §4), not raw throughput.
 - Average event size: row payload (~290 bytes for orders) + Debezium envelope (schema,
-  source metadata, before/after) ≈ **~800 bytes/event** for orders-shaped tables.
-- At 32 events/s x 800 bytes ≈ 25.6KB/s sustained → over a 7-day retention window (chosen
-  to cover the worst-case backlog-processing scenario): 25.6KB/s x 604,800s ≈ **15.5GB**
+  source metadata, before/after) ≈ **~800 bytes/event** for orders-shaped tables, and
+  **~2.2KB/event** for `events` with its JSON payload.
+- 19 events/s x 800 bytes + 13 events/s x 2.2KB ≈ 43.8KB/s sustained → over a 7-day retention
+  window (chosen to cover the worst-case backlog-processing scenario): 43.8KB/s x 604,800s ≈ **26.5GB**
   of topic disk per environment — trivial relative to the 5TB source, which is the point:
   CDC's disk cost is proportional to the *change rate*, not the *data size*.
 
-### Dual-write latency budget
-- The synchronous MySQL write stays on the hot path unchanged. The PostgreSQL write in
-  the dual-write phase (§4) is a same-region network hop plus an indexed upsert: budget
-  **+3-8ms P50, +15-25ms P99** added to the write path while dual-write is active. This
-  is acceptable because it is temporary and because the design never lets a PostgreSQL
-  failure fail the customer-facing request (see the broken/fixed pair in §4).
+### Outbox latency budget
+- The synchronous MySQL write stays on the hot path. The outbox (§4.4) adds one small insert to
+  the same local transaction: no second network hop and no second commit, so budget **under 1ms**.
+  The write to PostgreSQL happens later, in the CDC consumer, so a slow or failed PostgreSQL
+  never reaches the customer-facing request (see the broken/fixed pair in §4.4).
 
 ### Shadow-read sampling
 - Sampling 1% of reads at the current ~9.5 orders/s peak read-adjacent traffic (reads run
@@ -192,7 +194,7 @@ flowchart LR
         CH2@{ icon: "simple-icons:clickhouse", form: "square", label: "ClickHouse", pos: "b", h: 44 }
         RT2 -->|"reads 0 to 100%"| PG2
         PG2@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL", pos: "b", h: 44 }
-        RT2 -.->|"dual-write"| MY2
+        RT2 -.->|"all writes"| MY2
         MY2@{ icon: "logos:mysql", form: "square", label: "MySQL", pos: "b", h: 44 }
     end
 
@@ -223,7 +225,7 @@ read-only rollback safety net before decommission.*
 Each phase answers one question before the next begins: Phase 0 asks "does CDC even work
 against this schema, with zero traffic risk?"; Phase 1 asks "are the new stores correct in
 isolation, validated by backfill + checksum, still with zero production traffic?"; Phase 2
-asks "does the application behave identically when reads (then writes) come from the new
+asks "does the application behave identically when reads come from the new
 stores, at increasing percentages?"; Phase 3 asks "can we cut writes over and keep MySQL
 only as insurance?" No phase advances until the previous one's exit criteria (§8) are met —
 this is what makes "zero planned downtime" achievable: nothing that touches production
@@ -243,10 +245,15 @@ composes the CQRS/CDC playbook from
 
 Kafka Connect takes its connector configuration as JSON, so the block below is JSON, not
 YAML, and carries no comments. `topic.prefix` names the Kafka topic namespace,
-`snapshot.mode: initial` takes one snapshot and then streams the binlog, and
-`snapshot.locking.mode: minimal` holds the global read lock only while reading schema, not
-while reading rows. The `isOutbox` predicate applies the outbox `EventRouter` only to the
-`outbox_events` topic, because that transform fails on rows from any other table.
+`snapshot.mode: no_data` reads only the table structure and then streams the binlog, because
+mydumper brings the history (§4.3), and `snapshot.locking.mode: minimal` holds the global read
+lock only while it reads the structure. The `isOutbox` predicate applies the outbox `EventRouter` only to the
+`outbox_events` topic, because that transform fails on rows from any other table. The two
+`route.by.field` and `table.field.event.key` lines name this table's columns, because the
+transform expects `aggregatetype` and `aggregateid` by default. `orders`, `order_items` and
+`payments` are not in the table list: their changes travel only as outbox events (§4.4), so each
+order reaches PostgreSQL by one way. A batch job that changes an order or a payment has to write
+its outbox row in the same transaction.
 
 ```json
 {
@@ -260,9 +267,9 @@ while reading rows. The `isOutbox` predicate applies the outbox `EventRouter` on
     "database.server.id": "184054",
     "topic.prefix": "ecommerce",
     "database.include.list": "ecommerce_db",
-    "table.include.list": "ecommerce_db.orders,ecommerce_db.users,ecommerce_db.products,ecommerce_db.events,ecommerce_db.outbox_events",
+    "table.include.list": "ecommerce_db.users,ecommerce_db.products,ecommerce_db.events,ecommerce_db.outbox_events",
 
-    "snapshot.mode": "initial",
+    "snapshot.mode": "no_data",
     "snapshot.locking.mode": "minimal",
     "include.schema.changes": "true",
 
@@ -271,6 +278,8 @@ while reading rows. The `isOutbox` predicate applies the outbox `EventRouter` on
     "transforms.route.regex": "ecommerce\\.ecommerce_db\\.(?!outbox_events)(.*)",
     "transforms.route.replacement": "$1.events",
     "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
+    "transforms.outbox.route.by.field": "aggregate_type",
+    "transforms.outbox.table.field.event.key": "aggregate_id",
     "transforms.outbox.predicate": "isOutbox",
     "predicates": "isOutbox",
     "predicates.isOutbox.type": "org.apache.kafka.connect.transforms.predicates.TopicNameMatches",
@@ -299,8 +308,8 @@ Debezium binlog position tracking:
 ```
 
 **Ordering guarantee — and its limit.** Kafka guarantees ordering *within a partition*,
-and Debezium's default partitioning key is the source table's primary key, so all changes
-to a given `order_id` land in the same partition and are consumed in commit order. That is
+and the message key decides the partition: the primary key of the row for a captured table, the
+`aggregate_id` for an outbox event. So all changes to a given `order_id` land in the same partition and are consumed in commit order. That is
 the guarantee you actually need — "this order's history replays in the order it
 happened" — but it is **not** a global ordering guarantee across the whole database:
 change #1 to order A and change #1 to order B can be consumed in either relative order by
@@ -349,7 +358,9 @@ script written for this project.
 ### 4.3 Initial Data Migration
 
 ```bash
-# Phase 1a: Historical data migration (run in parallel with Debezium streaming)
+# Phase 1a: Historical data migration (run in parallel with Debezium streaming).
+# The stream and the outbox code of §4.4 are live BEFORE the dump starts, so a change
+# made during or after the dump always has a way to the new stores.
 
 # Orders table: 500M rows (largest concern)
 # Strategy: full dump to PostgreSQL in batches to avoid lock/memory issues
@@ -357,10 +368,11 @@ script written for this project.
 # 1. pg_dump is not applicable here (source is MySQL)
 # Use mydumper (parallel MySQL dump) + pgloader (fast PostgreSQL load)
 
-# Step 1: Dump from MySQL to CSV (mydumper - parallel, no lock on InnoDB).
-# --format CSV writes db.table.NNNNN.dat chunk files; --rows splits each table into
-# 500K-row chunks; --threads runs 8 dump threads. Do not add --compress: it is not
-# compatible with the load-data/CSV writer.
+# Step 1: Dump from MySQL to text files (mydumper - parallel, no lock on InnoDB).
+# --format LOAD_DATA writes db.table.NNNNN.dat chunk files with tabs, backslash escapes
+# and \N for NULL. PostgreSQL COPY and ClickHouse TabSeparated read this text as it is.
+# --rows splits each table into 500K-row chunks; --threads runs 8 dump threads. Do not
+# add --compress: the loaders below read plain files.
 # Comments must sit on their own line - a "#" after a trailing backslash breaks
 # the line continuation and truncates the command.
 mydumper \
@@ -368,9 +380,9 @@ mydumper \
     --user=backup_user \
     --password=... \
     --database=ecommerce_db \
-    --tables-list=ecommerce_db.orders,ecommerce_db.order_items,ecommerce_db.users,ecommerce_db.products \
+    --tables-list=ecommerce_db.orders,ecommerce_db.order_items,ecommerce_db.payments,ecommerce_db.users,ecommerce_db.products,ecommerce_db.events \
     --outputdir=/backups/ecommerce/ \
-    --format CSV \
+    --format LOAD_DATA \
     --rows=500000 \
     --threads=8 \
     --verbose 3
@@ -380,20 +392,30 @@ mydumper \
 # Step 2: Load into PostgreSQL (pgloader - concurrent load).
 # The pgloader command line takes one file, so a load file matches every chunk.
 # orders_staging keeps the MySQL BIGINT ids; §4.6 maps them to UUIDs.
+# Each other table for PostgreSQL gets a load file of the same form.
 cat > orders.load <<'LOAD'
-LOAD CSV
+LOAD COPY
      FROM ALL FILENAMES MATCHING ~/ecommerce_db\.orders\.[0-9]+\.dat$/
           IN DIRECTORY '/backups/ecommerce/'
           (legacy_id, user_id, status, total, metadata, created_at)
      INTO postgresql://postgres@pg-primary:5432/ecommerce
           TARGET TABLE orders_staging
-     WITH fields terminated by ',',
-          fields optionally enclosed by '"',
-          workers = 8, concurrency = 2;
+     WITH workers = 8, concurrency = 2;
 LOAD
 pgloader orders.load
 
 # Duration: 500M rows / 5M rows-per-minute = 100 minutes (derivation in §2)
+
+# events goes to ClickHouse through events_all, a Distributed table that picks the shard
+# by event id. The Kafka consumer writes to the same table. Below it, events is a
+# ReplacingMergeTree ordered by the event id: a row that comes by both ways lands on one
+# shard and is kept once (read with FINAL until the parts are merged).
+ls /backups/ecommerce/ecommerce_db.events.*.dat | xargs -P 6 -I{} sh -c \
+    'clickhouse-client --query "INSERT INTO events_all FORMAT TabSeparated" < {}'
+
+# Elasticsearch gets the history from the loaded products rows: one bulk index run over
+# them, each with the BIGINT product id as document id and the row's row_version as
+# external version. Its consumer starts after this run.
 
 # Step 3: Build indexes after load (faster than building during load)
 psql -c "CREATE INDEX CONCURRENTLY idx_orders_user_date ON orders (user_id, created_at DESC)"
@@ -474,7 +496,7 @@ CREATE TABLE outbox_events (
     aggregate_type VARCHAR(50) NOT NULL,   -- 'Order'
     aggregate_id   VARCHAR(50) NOT NULL,   -- order id
     event_type     VARCHAR(50) NOT NULL,   -- 'OrderCreated'
-    payload        JSON NOT NULL,
+    payload        JSON NOT NULL,          -- the order with its items and payments
     created_at     DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 ```
@@ -493,16 +515,27 @@ public Order createOrder(CreateOrderRequest req) {
 ```
 Both statements commit together or not at all — there is no window where one store has the
 order and the other does not. The consumer applying events to PostgreSQL does an
-**idempotent upsert keyed on `order_id`**, guarded by a monotonic version (the binlog
-position Debezium records, GTID or file plus offset, or an explicit `event_id` sequence): `INSERT ... ON CONFLICT (order_id) DO
-UPDATE ... WHERE excluded.version > orders.version`. This is what makes backfill and live
-CDC safely overlap (§4.3) — a replayed older event loses to a version already applied, so
-running the historical load and the CDC stream concurrently can never regress a row to a
-stale state, and a redelivered Kafka message (at-least-once delivery) can never double-apply.
+**idempotent upsert keyed on the MySQL order id**, guarded by a monotonic version: the `id` of the
+outbox row, which `EventRouter` puts in the message header `id`: `INSERT ... ON CONFLICT (legacy_id) DO
+UPDATE ... WHERE excluded.version > orders.version`. For `users` and `products`, which Debezium reads
+directly, the version is a `row_version` column that every update raises by 1, in MySQL and later in
+PostgreSQL. A binlog position would not do, because it cannot be compared with a WAL position after
+the cutover.
 
-The dual-write code kept in the original design (below) is a documented *interim* step —
-acceptable only because it never fails the customer request and is retired the moment the
-outbox is live — not a destination architecture:
+The historical load gives each order version 0 and only adds rows that are not there yet; users and
+products keep the `row_version` of the dump. The PostgreSQL and Elasticsearch consumers start only
+when the load is done, and Kafka holds the events until then (8.5 hours of a 7-day retention).
+Without that, the load would bring back a row that a delete event has already removed. During the
+catch-up an order can show an older state for minutes, because events from before the dump are applied
+too. Nobody reads it yet, and the last event of the order brings the newest state. From then on a
+redelivered Kafka message (at-least-once delivery) loses to the version already applied.
+
+Writes stay on this one path until the cutover. Every method that changes an order or a payment
+writes its outbox row, and this code is live in Phase 0, before the dump of §4.3 starts. Without that
+order, a change after the dump has no way to PostgreSQL and is lost. Reads move first, through a router that picks the
+store by **customer id**. A random choice for each request would show one customer the new status
+from one store and then an older one from the other. Callers keep the `BIGINT` order id of MySQL,
+which PostgreSQL stores as `legacy_id` (§4.6):
 
 ```java
 @Component
@@ -513,10 +546,10 @@ public class MigrationRouter {
     @Value("${migration.pg.read.percentage:0}")
     private int pgReadPercentage;
 
-    public Order getOrder(UUID orderId) {
-        if (shouldUsePg()) {
+    public Order getOrder(long customerId, long orderId) {
+        if (shouldUsePg(customerId)) {
             try {
-                return postgresOrderRepo.findById(orderId).orElseThrow();
+                return postgresOrderRepo.findByLegacyId(orderId).orElseThrow();
             } catch (Exception e) {
                 // Automatic fallback to MySQL on any PostgreSQL error
                 log.error("PostgreSQL read failed, falling back to MySQL", e);
@@ -526,8 +559,9 @@ public class MigrationRouter {
         return mysqlOrderRepo.findById(orderId).orElseThrow();
     }
 
-    private boolean shouldUsePg() {
-        return ThreadLocalRandom.current().nextInt(100) < pgReadPercentage;
+    // The same customer always gets the same store at a given percentage.
+    private boolean shouldUsePg(long customerId) {
+        return Math.floorMod(Long.hashCode(customerId), 100) < pgReadPercentage;
     }
 }
 ```
@@ -618,14 +652,20 @@ CREATE TABLE orders (
 );
 
 -- PostgreSQL schema: transformed
+-- users, products, order_items and payments get the same legacy_id column and sequence.
+-- At the cutover, for each table: SELECT setval('orders_legacy_id_seq', <highest MySQL id>);
+CREATE SEQUENCE orders_legacy_id_seq;
 CREATE TABLE orders (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    legacy_id   BIGINT UNIQUE,                       -- Keep MySQL ID for foreign key resolution
+    legacy_id   BIGINT UNIQUE NOT NULL               -- the MySQL ID, for callers and foreign keys
+                DEFAULT nextval('orders_legacy_id_seq'), -- after the cutover: new orders need a
+                                                     -- BIGINT too, or MySQL cannot take them back
     user_id     UUID NOT NULL,
     status      VARCHAR(20) CHECK (status IN ('PENDING','PAID','SHIPPED','DELIVERED','CANCELLED')),
     total       DECIMAL(12,2),
     metadata    JSONB,                               -- PostgreSQL JSONB (better indexing)
-    created_at  TIMESTAMPTZ DEFAULT now()            -- With timezone
+    created_at  TIMESTAMPTZ DEFAULT now(),           -- With timezone
+    version     BIGINT NOT NULL DEFAULT 0            -- id of the last applied outbox row
 );
 
 -- Migration challenge: MySQL AUTO_INCREMENT IDs -> UUID
@@ -636,6 +676,9 @@ CREATE TABLE id_mapping (
     pg_uuid      UUID NOT NULL DEFAULT gen_random_uuid(),
     PRIMARY KEY (entity_type, mysql_id)
 );
+-- Every new pair of ids goes in here: the consumer adds it before the cutover, the insert
+-- into PostgreSQL adds it after. Always ask this table first. An order can arrive before
+-- its new user, because they come by different topics, and both must use the same UUID.
 
 -- Populate during initial load. PostgreSQL cannot read a MySQL table by name, so
 -- expose it first with mysql_fdw (or stage the ID list as a plain COPY):
@@ -666,8 +709,10 @@ new service exists, while data-layer strangling cannot begin shifting reads unti
 store is not just running but **provably equivalent** — validated by the row counts,
 business invariants, and checksums in §4.5. The router in §4.4 makes this concrete: it
 does not shift traffic on a schedule, it shifts traffic on a *percentage dial* gated by the
-validation queries staying green, and any red check halts the dial rather than pausing on a
-timer.
+validation queries staying green, and any red check turns the dial back one step (§8) rather than
+pausing on a timer.
+
+<!-- clip traffic-moves-and-can-come-back -->
 
 ### 4.8 Rollback Triggers
 
@@ -682,7 +727,7 @@ flowchart LR
     T3{"P99 regression<br/>over 50%"}
     OR((Any Trigger))
     S1["Step 1<br/>read% = 0<br/>reads revert to MySQL"]
-    S2["Step 2<br/>dual-write off<br/>writes MySQL only"]
+    S2["Step 2<br/>writes stay<br/>on MySQL"]
     S3["Step 3<br/>alert on-call"]
     S4["Step 4<br/>root-cause analysis"]
     DONE(["Rollback complete<br/>under 30s"])
@@ -713,14 +758,14 @@ re-synced from the Debezium binlog position if migration resumes.*
 
 | Decision | Choice | Alternative | Reason |
 |----------|--------|-------------|--------|
-| CDC tool | Debezium | Manual dual-write | Debezium captures all changes atomically, including those from batch jobs; manual dual-write misses non-application writes and is the §4.4 broken pattern |
+| CDC tool | Debezium | Manual dual-write | Debezium captures every committed change of the tables that it watches, including those from batch jobs; manual dual-write misses non-application writes and is the §4.4 broken pattern |
 | Change-capture pattern | Transactional outbox + CDC | Naive dual-write from app code | Outbox is atomic with the domain write by construction; dual-write has an unbounded, silent divergence window quantified in §4.4 |
 | Migration strategy | Strangler fig (data layer) | Big-bang cutover | Big-bang requires planned downtime (hours) for 5TB; strangler fig is zero-downtime and reversible until Phase 3 |
 | Rollback mechanism | Feature flags | DNS switching | Feature flags provide < 30s rollback; DNS TTL takes 5+ minutes and many clients cache past the TTL |
 | Data validation | Checksums + counts + invariants | Trust Debezium delivery | Debezium has occasional known edge cases (schema-change races, connector restarts); independent checks catch what the pipeline itself cannot see |
 | Backfill pagination | Keyset (WHERE id > :last) | LIMIT/OFFSET | Offset degrades to O(n) per page and silently skips/duplicates rows under concurrent writes (§4.2) |
 | Primary key migration | MySQL ID preserved as `legacy_id` | Generate new UUIDs only | Foreign key resolution during migration requires original IDs; `legacy_id` bridges both systems until decommission |
-| Reconciliation ordering | Idempotent upsert + monotonic version | Last-write-wins by wall-clock time | Wall-clock timestamps are not safe across two DB servers with independent clocks; a binlog position or explicit sequence is |
+| Reconciliation ordering | Idempotent upsert + monotonic version | Last-write-wins by wall-clock time | Wall-clock timestamps are not safe across two DB servers with independent clocks; the outbox id and the `row_version` of a row are, also after the cutover moves the writes to the other server |
 | Consistency target during migration | Bounded eventual consistency, actively monitored | Full synchronous consistency (2PC) | 2PC across MySQL and PostgreSQL couples their availability and adds latency to every write for a *temporary* migration state — not worth paying permanently; see [Distributed Transactions](../../distributed_transactions/distributed_transactions.md) for when 2PC *is* worth it |
 
 The 2PC row deserves the extra sentence it gets above: this case study deliberately does
@@ -781,7 +826,7 @@ orders) without permanently coupling MySQL's and PostgreSQL's availability.
 
 | Tool | Role in this design | Why it, over the alternative | Operational cost it adds |
 |------|---------------------|-------------------------------|---------------------------|
-| Debezium | CDC source connector, binlog tailing, outbox event routing | Captures every committed change including non-application writes (batch jobs, manual fixes); a manual dual-write cannot | Kafka Connect cluster to run and monitor; binlog retention must exceed max connector downtime |
+| Debezium | CDC source connector, binlog tailing, outbox event routing | Captures every committed change of the tables it watches, batch jobs and manual fixes included; a change of an order needs an outbox row (§4.1) | Kafka Connect cluster to run and monitor; binlog retention must exceed max connector downtime |
 | Kafka | Durable, ordered change stream between MySQL and every downstream store | Decouples backfill/cutover pace per destination; replay window survives a downstream outage | Broker + topic operations; retention/disk sizing (§2); partition count tied to ordering needs |
 | mydumper / pgloader | One-time historical bulk export/import | Parallel, lock-light dump (mydumper) paired with a concurrent PostgreSQL loader (pgloader) beats a single-threaded `mysqldump`/`COPY` by roughly the thread count | Source IOPS pressure during the dump window (§9 war story); needs a maintenance-adjacent, not maintenance-window, time slot |
 | mysql_fdw | Cross-database ID-mapping population | Lets PostgreSQL read MySQL tables directly for the `id_mapping` build, avoiding a manual export/import round trip | Adds a foreign-data-wrapper dependency and a live link to the source during migration |
@@ -816,10 +861,10 @@ orders) without permanently coupling MySQL's and PostgreSQL's availability.
   rollback trigger (§4.8), same threshold used there.
 - `shadow_read_discrepancy_rate` > 0.01% → automatic rollback trigger.
 - `row_count_delta` > 0.01% of table size, persisting past 2 consecutive 15-minute checks
-  (i.e., not just catching up) → halt the traffic-percentage dial, do not advance further
-  until resolved.
+  (i.e., not just catching up) → turn the traffic-percentage dial back one step and do not
+  advance until resolved.
 - `p999 read latency` on the new store > 2x the MySQL baseline p999, even if p50/p99 look
-  fine → halt the dial; this is the §9 war-story trigger, since p99-only monitoring
+  fine → turn the dial back one step and do not advance; this is the §9 war-story trigger, since p99-only monitoring
   missed a real regression.
 
 ### Phase-gate checklist (advance only when every box is checked)
@@ -837,19 +882,55 @@ orders) without permanently coupling MySQL's and PostgreSQL's availability.
 ### Cutover runbook (numbered steps, Phase 3)
 1. Freeze schema changes on both MySQL and PostgreSQL for the cutover window.
 2. Confirm `cdc_lag_seconds` < 5s immediately before cutover (near-zero backlog to drain).
-3. Flip the write path: application writes go to PostgreSQL only; stop dual-write.
-4. Flip Debezium to a **reverse** direction: a PostgreSQL source connector tails the WAL,
-   a JDBC sink connector applies changes back into MySQL, so MySQL stays current for
-   rollback purposes.
-5. Set MySQL to `read_only = ON` at the server level (defense in depth beyond the
-   application no longer writing to it). Grant the reverse-CDC sink user
-   `CONNECTION_ADMIN` so it can still apply changes, and do not set `super_read_only`,
-   which would block it too. This is the **point of no return** for
-   *accepting new writes* into MySQL, though rollback of reads is still cheap (step 6).
+3. Stop the MySQL writes: set `read_only = ON` at the server level. New order writes wait and
+   retry for the next few seconds. This comes out of the 5-minute budget of §1.
+4. Wait until the lag is **zero**: all three consumers have applied the last change of MySQL.
+   A switch before that lets an old MySQL write arrive after a newer PostgreSQL write. Then
+   stop the forward connector and set the `legacy_id` sequence of each table, and the one for
+   activity events, to its highest MySQL id.
+5. Create the replication slot of the **reverse** stream, then flip the write path: application
+   writes go to PostgreSQL only, and each one (order, payment, user, product, activity event)
+   writes an outbox row there too, with the `BIGINT` ids and the `row_version`. This outbox is the
+   source of the reverse stream and of the product and event topics, which the stopped forward
+   connector fed before.
+   A PostgreSQL source connector tails the WAL, and a JDBC sink
+   connector applies changes back into MySQL, so MySQL stays current for rollback purposes.
+   The connector runs with `snapshot.mode=no_data`, so it starts at the slot and does not copy the
+   whole table. Grant the sink user `CONNECTION_ADMIN` so that it can write while `read_only` is on,
+   and do not set `super_read_only`, which would block it too.
+   An activity event gets its id from a sequence that starts above the highest MySQL event id. With
+   an id that is in use already, `ReplacingMergeTree` keeps one of the two events and the other is
+   lost.
 6. Monitor at 100% write traffic for the 4-week rollback window; any of the §4.8 triggers
-   still reverts reads to MySQL in under 30 seconds, but a revert at this stage means
-   losing writes that only ever landed in PostgreSQL unless the reverse CDC (step 4) has
-   caught them up — which is why step 4 exists.
+   still reverts reads to MySQL in under 30 seconds. To revert writes, stop them on PostgreSQL,
+   wait until the reverse stream has no lag, and stop it. Start a fresh forward connector (a new
+   name and a new schema history topic) with `snapshot.mode=no_data`, and wait until it streams: it
+   begins at the current binlog position, and PostgreSQL has every change before that. A write
+   before it streams would never reach PostgreSQL. Then set `read_only = OFF` and flip writes and
+   reads back together. A revert that does not wait loses the writes that only PostgreSQL has. With
+   both streams on, a change of `users` runs in a circle.
+
+### Who writes each store, by phase
+| Phase | MySQL | PostgreSQL | Elasticsearch (products) | ClickHouse (events) |
+|-------|-------|------------|--------------------------|---------------------|
+| Dump | application, `AUTO_INCREMENT` ids | nobody, changes wait in Kafka | nobody, changes wait in Kafka | nobody, changes wait in Kafka |
+| Load | application | pgloader, then the insert from staging: MySQL id as `legacy_id`, orders with version 0 | bulk index from the loaded rows: `BIGINT` id, `row_version` | the dump files, through `events_all`: MySQL event id |
+| Catch-up, until the cutover | application | CDC consumer: outbox `id` for orders, `row_version` for users and products | CDC consumer: same id, `row_version` | CDC consumer: same id, a second copy is merged |
+| Cutover | nobody (`read_only`) | consumer until zero lag, then the application | consumer until zero lag | consumer until zero lag |
+| After the cutover | JDBC sink only: `BIGINT` ids and `row_version` from the outbox | application: `legacy_id` from the sequences | consumer of the PostgreSQL outbox: same id, `row_version` goes on | consumer of the PostgreSQL outbox: id from the event sequence |
+| Way back | nobody until zero lag, then the application: `AUTO_INCREMENT` goes on above the highest id | application stops, then the CDC consumer: outbox `id` of MySQL, which is higher than all before | consumer of the MySQL topic: `row_version` goes on | consumer of the MySQL topic: ids go on |
+
+ClickHouse needs no version, because an event never changes. The sink into MySQL needs none either: it
+is the only writer, and it gets the changes of one row in order.
+
+The runbook leaves out four parts that a real migration has to build:
+- The transform in front of the JDBC sink, which turns each outbox payload into rows of the MySQL
+  tables. A plain copy of the PostgreSQL rows fails, because their ids are UUIDs.
+- Consumers that read both message shapes, the Debezium row from MySQL and the outbox payload from
+  PostgreSQL. Without that, Elasticsearch and ClickHouse stop at the cutover.
+- Deletes in every consumer and in the sink. A delete in Elasticsearch needs a version above the last
+  one, for example `row_version` + 1, or it is refused. Without deletes, removed rows stay in the copy.
+- Clean-up of both outbox tables, which otherwise grow with every write.
 
 ### Rollback cost by phase
 | Phase | Rollback action | Cost | Data at risk |
@@ -857,7 +938,7 @@ orders) without permanently coupling MySQL's and PostgreSQL's availability.
 | 0 (instrumentation) | Stop Debezium connector | Seconds; zero production impact | None — no production traffic touches the new stores |
 | 1 (new DBs ready) | Discard and re-backfill | Minutes; zero production impact | None — still pre-traffic |
 | 2 (strangler shift) | Flip router percentage to 0 | Under 30 seconds (Redis flag propagation) | None — MySQL is still authoritative for writes throughout Phase 2 |
-| 3 (write cutover) | Revert writes to MySQL, relying on reverse CDC to have replicated PostgreSQL-only writes back | Minutes to hours, and only as complete as the reverse CDC's own lag | Writes made to PostgreSQL after cutover and before reverse CDC caught up |
+| 3 (write cutover) | Revert writes to MySQL, relying on reverse CDC to have replicated PostgreSQL-only writes back | Minutes to hours, until the reverse CDC has no lag | None after the wait; without it, the writes that the reverse CDC has not applied |
 | Post-decommission (after 4wk window) | None available | N/A | MySQL instances terminated; this is the true point of no return |
 
 ### Backup / restore posture
@@ -901,20 +982,20 @@ traffic than the runbook assumed. Root cause: `--threads=8` was tuned against th
 IOPS headroom, not the replica's, and the replica also served the daily-reports analytics
 load the whole migration was meant to relieve. Fix: moved all bulk-dump operations to a
 dedicated, traffic-isolated replica provisioned specifically for the migration, and capped
-`--threads` at 4 with an IOPS ceiling alert. Quantified impact: **90 minutes of degraded
+`--threads` at 4 with an IOPS ceiling alert. Quantified impact: **40 minutes of degraded
 checkout latency**, the single largest customer-facing incident of the program despite the
 "zero planned downtime" target technically holding (nothing was ever fully down).
 
 **A schema change on the source broke the CDC connector's deserializer.** Symptom:
-Debezium connector entered a failed state after a routine `ALTER TABLE orders ADD COLUMN
-gift_wrap_note VARCHAR(255) NOT NULL` deployed via the normal application migration tooling.
+Debezium connector entered a failed state after a routine `ALTER TABLE users ADD COLUMN
+referral_note VARCHAR(255) NOT NULL` deployed via the normal application migration tooling.
 Root cause: the connector's `include.schema.changes` path picked up the DDL fine, but the
 `NOT NULL` column had no explicit default, so it became a required Avro field with no
 default. The schema registry's `BACKWARD` compatibility check rejected that version, because
 a consumer on the new schema could not read older records that lack the field. Fix: give
 every new `NOT NULL` column an explicit `DEFAULT`, and add a pre-deploy check that runs any
 pending DDL against a staging CDC pipeline first. Quantified impact: **2.3 hours of CDC pipeline
-downtime**, during which dual-write's MySQL-authoritative design meant zero data loss, but
+downtime**, during which MySQL stayed authoritative for writes, so no data was lost, but
 the row-count-delta alert fired continuously and consumed on-call attention investigating
 a non-emergency.
 
@@ -951,7 +1032,7 @@ delay to re-validate and re-advance, versus letting the regression reach 100% of
 - Kafka: 3 brokers at ~$500/month each ≈ **$1,500/month**.
 - Debezium/Connect workers: 2 at ~$250/month each ≈ **$500/month**.
 - **Total new infrastructure ≈ $12,200/month**, run *in addition to* the existing MySQL
-  spend for the duration of the 6-month migration plus the 4-week rollback window — the
+  spend from week 5 to week 24 plus the 4-week rollback window (24 weeks) — the
   temporary doubling of infrastructure cost is a deliberate tradeoff for the zero-downtime
   constraint in §1, not an oversight.
 
@@ -967,7 +1048,7 @@ delay to re-validate and re-advance, versus letting the regression reach 100% of
   earlier constraint. **Trigger**: sustained ingestion > 70% of a shard's measured
   insert-throughput ceiling → add a shard.
 - Kafka: retention-bound, not throughput-bound, at this event rate. **Trigger**: topic
-  disk > 70% of allocated 500GB/broker (well above the 15.5GB/environment computed in §2
+  disk > 70% of allocated 500GB/broker (well above the 26.5GB/environment computed in §2
   — the allocation already carries generous headroom for connector outages that extend the
   replay window) → extend retention budget or investigate a stuck consumer.
 
@@ -1006,8 +1087,8 @@ minutes. (2) Shadow-read discrepancy rate > 0.01%. (3) P99 (and, after the §9 p
 story, P999) latency regression beyond threshold vs. baseline. Rollback mechanism: feature
 flags stored in Redis, read on every request with a 1-second TTL — setting the read
 percentage to 0 routes all reads back to MySQL within about a second of propagation.
-Dual-write/outbox delivery is independently controllable, so writes and reads can be
-reverted separately. The rollback procedure is rehearsed in staging before the production
+Writes stay on MySQL until the cutover, so before it only the reads have to be
+reverted. The rollback procedure is rehearsed in staging before the production
 cutover window, and rollback cost is phase-dependent (§8): near-free in Phases 0-2, and
 bounded by reverse-CDC lag once writes have actually cut over in Phase 3.
 
@@ -1035,26 +1116,26 @@ four have held clean for the minimum soak period.
 
 **Q: What ordering and idempotency guarantees does CDC actually give you, and what does it not give you?**
 **Short:** CDC orders changes per primary key within a partition but not globally, so consumers need version-guarded idempotent upserts.
-Kafka guarantees ordering *within a partition*, and Debezium partitions by the source
-table's primary key, so all changes to one row (one `order_id`) are consumed in commit
+Kafka guarantees ordering *within a partition*, and Debezium keys each event by the row's
+primary key (an outbox event by its `aggregate_id`), so all changes to one row (one `order_id`) are consumed in commit
 order — that is the guarantee this design depends on. It is **not** a global ordering
 guarantee: changes to different rows can be observed in a different relative order by
 different consumers. Idempotency is handled separately, at the consumer: every apply is an
-upsert keyed on the primary key, guarded by a monotonic version (the binlog position or
-an explicit sequence), so an at-least-once redelivery or an out-of-order replay can never
+upsert keyed on the primary key, guarded by a monotonic version (the outbox id or
+the row's own version number), so an at-least-once redelivery or an out-of-order replay can never
 regress a row or double-apply a change — `WHERE excluded.version > target.version` is the
 whole mechanism.
 
 **Q: How do backfill and live CDC get reconciled without a gap or a double-apply?**
-**Short:** Run them at the same time through one version-guarded upsert path, so each row converges to its highest version with no merge step.
-By running them concurrently rather than sequentially, and making the CDC consumer's
-writes idempotent and version-guarded (previous question) so it does not matter which one
-"wins" a race on any given row. The historical dump captures a consistent snapshot as of a
-known binlog position; Debezium streams every change from that same position forward.
-Because both paths write through the same idempotent-upsert consumer logic, a row that
-both the backfill and CDC touch simply converges to whichever version has the higher
-sequence number — there is no separate "merge" step, and no window where a row is
-processed twice with conflicting effect.
+**Short:** Start the stream before the dump and its consumers after the load, and guard each upsert by a version, so each row ends at its newest state.
+By capturing changes while the dump and the load run, and making the CDC consumer's
+writes idempotent and version-guarded (previous question) so a repeated
+change does no harm. The historical dump captures a consistent snapshot as of a
+known binlog position; Debezium streams every change from an earlier position forward, because the
+stream starts first.
+The consumers start after the load, so a delete event cannot run before the row that it removes
+is loaded. An order from the dump has version 0 and each change has a higher one, so a row that both
+the backfill and CDC touch ends at its newest version. There is no separate "merge" step.
 
 **Q: How do you handle a schema change on the source mid-migration?**
 **Short:** Use expand-contract DDL and test each change against a staging CDC pipeline first, because consumer schema compatibility is the real risk.
@@ -1090,11 +1171,11 @@ Phase 1 (§3) deliberately carry zero production traffic — the "strangling" on
 once the new limb has already been proven load-bearing.
 
 **Q: How long do you keep both stores running, and what does that cost?**
-**Short:** Both run from Phase 1 to the end of the 4-week rollback window, about 7 months, at roughly $12,200/month of extra infrastructure.
+**Short:** Both run from Phase 1 to the end of the 4-week rollback window, about 5.5 months, at roughly $12,200/month of extra infrastructure.
 Both stores run in parallel from the start of Phase 1 through the end of the 4-week
-post-cutover rollback window — roughly 6 months plus 4 weeks in this scenario. The direct
+post-cutover rollback window: week 5 to week 24 plus 4 weeks, so 24 weeks in this scenario. The direct
 cost is the new infrastructure spend (§10: roughly $12,200/month at this scenario's sizing)
-running *in addition to* existing MySQL spend, plus the indirect cost of the dual-write or
+running *in addition to* existing MySQL spend, plus the indirect cost of the
 outbox machinery itself and the validation/monitoring pipeline. This is an accepted,
 temporary doubling in exchange for the zero-downtime and no-order-loss requirements in
 §1 — the alternative (a shorter overlap window) directly increases the risk that a
@@ -1110,5 +1191,5 @@ anything older) replayed through the idempotent-upsert consumer, which safely re
 because replaying an already-applied event is a no-op under version-guarded upsert. Second,
 treat the drift as a signal to halt the traffic-percentage dial (§8's phase gate) rather
 than a one-off cleanup — recurring drift means the underlying write path (most often a
-still-lingering dual-write code path, or a missed table in the CDC connector's
-`table.include.list`) needs fixing, not just the data.
+still-lingering dual-write code path, a write that skips the outbox, or a missed table in the CDC
+connector's `table.include.list`) needs fixing, not just the data.

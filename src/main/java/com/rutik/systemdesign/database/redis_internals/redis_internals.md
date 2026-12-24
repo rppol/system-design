@@ -329,7 +329,7 @@ flowchart LR
     RI --> CRON("serverCron<br/>~1 ms slices")
     CMD --> LK{"lookup during<br/>rehash?"}
     CRON --> LK
-    LK -->|"always"| BOTH("probe ht#91;0#93;<br/>THEN ht#91;1#93;")
+    LK -->|"reads"| BOTH("bucket moved: ht#91;1#93; only<br/>else ht#91;0#93;, then ht#91;1#93;")
     LK -->|"writes"| NEW("insert only<br/>into ht#91;1#93;")
     BOTH --> DONE(["rehashidx = -1<br/>free ht#91;0#93;"])
     NEW --> DONE
@@ -345,14 +345,18 @@ flowchart LR
 
 The three consequences that matter operationally:
 
-- **Every lookup is more expensive while rehashing** — it must probe `ht[0]` and, if `rehashidx` has
-  passed that bucket, `ht[1]` as well. Writes go only into `ht[1]`, so `ht[0]` only shrinks.
+- **Many lookups cost more while rehashing.** A lookup first moves one bucket, and if its own bucket
+  in `ht[0]` still has keys, that is the one it moves. It then looks in `ht[0]` and `ht[1]`, and it
+  skips `ht[0]` when `rehashidx` has passed that bucket. New keys go only into `ht[1]`, so `ht[0]`
+  only shrinks.
 - **Both tables are allocated at once**, so a rehash of the top-level keyspace is a real memory
   spike — up to about 1.5× the bucket-array size, on top of the data. On a memory-tight instance at
   `maxmemory`, this is what tips it into eviction for no visible reason.
 - **`activerehashing yes`** (the default) is what lets `serverCron` push the rehash forward when
   traffic is idle; turning it off means an idle instance can sit half-rehashed indefinitely, paying
   the double-probe cost forever.
+
+<!-- clip rehash-one-bucket-per-command -->
 
 `SCAN` is built to survive this. Its cursor is a **reverse-binary-increment** over the bucket index
 rather than a simple counter, which is what guarantees that a key present for the whole iteration is
@@ -385,6 +389,8 @@ count from the head without walking. Summing the spans of the pointers you follo
 `ZRANK` costs the same `O(log n)` descent as a score lookup rather than an `O(n)` walk. Redis
 maintains `span` on every insert and delete, which is part of why a `ZADD` costs more than an `HSET`
 at the same size.
+
+<!-- clip rank-by-adding-the-jumps -->
 
 The paired `dict` maps member → score, so `ZSCORE` is `O(1)` and `ZADD` on an existing member can
 find the old score without searching the skiplist. Both structures point at the **same** SDS member
@@ -624,14 +630,13 @@ Alignment carries the meaning here, so this one stays ASCII.
          |----------- A ----------|------ B ------|------ C ------|
          |         5461          |     5462      |     5461      |
 
-  AFTER - 4 primaries, each hands 1365 or 1366 slots to D
-  slot:  0    4096                      12288          16383
-         |--- A ---|---- B ----|---- C ----|-------- D --------|
-         |  4096   |   4096    |   4096    |       4096        |
-                                            ^^^^^^^^^^^^^^^^^^^
-                                            D is NOT contiguous.
-                                            It owns three donated
-                                            ranges, one per donor.
+  AFTER - 4 primaries, each hands its first 1365 or 1366 slots to D
+  slot:  0    1365     5461  6827     10923 12288    16383
+         |-D--|---A----|-D---|---B----|-D--|---C-----|
+         |1365|  4096  |1366 |  4096  |1365|  4096   |
+          ^^^^          ^^^^^          ^^^^
+          D is NOT contiguous. It owns three donated ranges,
+          one per donor: 1365 + 1366 + 1365 = 4096 slots.
 
   moved   3 x 1365.33 = 4096 slots = 25% of the keyspace
   stayed  12288 slots, and every key inside them, never left its node
@@ -640,7 +645,7 @@ Alignment carries the meaning here, so this one stays ASCII.
 ```
 
 The line that surprises people is the "not contiguous" one. A rebalanced cluster's slot map is a
-patchwork, not four tidy quarters, because each donor gives up a range from its own middle. `CLUSTER
+patchwork, not four tidy quarters, because `redis-cli --cluster reshard` takes the lowest slots of each donor. `CLUSTER
 SLOTS` output being a long list rather than four rows is normal and is not a sign of a botched
 reshard.
 
@@ -649,28 +654,27 @@ reshard.
 Also ASCII: the column alignment is what makes the comparison land.
 
 ```
-  one command, 200 us RTT inside one AZ, 0.05 ms Redis-side execution
+  one command, 200 us RTT inside one AZ, 0.01 ms Redis-side execution
 
-  1000 sequential GETs        1000 x (0.200 + 0.050) ms  =  250.0 ms
-  1000 GETs in 10 pipelines   10   x (0.200 + 5.000) ms  =   52.0 ms
-  1000 GETs in 1 pipeline     1    x (0.200 + 50.00) ms  =   50.2 ms
-  1 MGET of 1000 keys         1    x (0.200 + 12.00) ms  =   12.2 ms
+  1000 sequential GETs        1000 x (0.200 + 0.010) ms  =  210.0 ms
+  1000 GETs in 10 pipelines   10   x (0.200 + 1.000) ms  =   12.0 ms
+  1000 GETs in 1 pipeline     1    x (0.200 + 10.00) ms  =   10.2 ms
+  1 MGET of 1000 keys         1    x (0.200 + 2.500) ms  =    2.7 ms
 
-                              |---- network ----|---- Redis ----|
-  sequential   #############################################   250 ms
-  10 pipes     #########                                         52 ms
-  1 pipe       ########                                          50 ms
-  MGET         ##                                                12 ms
+  sequential   #############################################   210 ms
+  10 pipes     ###                                               12 ms
+  1 pipe       ##                                                10 ms
+  MGET         #                                                  3 ms
 
   cross-region, 60 ms RTT:
-  1000 sequential GETs        1000 x 60.05 ms  =  60.05 SECONDS
-  1 MGET                      1    x 72.00 ms  =   0.07 seconds
+  1000 sequential GETs        1000 x 60.01 ms  =  60.01 SECONDS
+  1 MGET                      1    x 62.50 ms  =   0.06 seconds
 ```
 
-Three readings. Batching is worth ~5× inside an AZ and ~800× across regions, so the *first* question
-about a slow Redis path is always "how many round trips". A single 1000-command pipeline is barely
-better than ten 100-command pipelines but occupies the command thread for 50 ms in one unbroken
-block, which is a 50 ms stall for every other client — batch in chunks of 100 to 1000, not in one
+Three readings. One `MGET` in place of 1000 round trips is worth ~80× inside an AZ and ~960× across
+regions, so the *first* question about a slow Redis path is always "how many round trips". A single
+1000-command pipeline is barely better than ten 100-command pipelines, but it brings 10 ms of work
+to the command thread at once, and other clients wait behind it — batch in chunks of 100 to 1000, not in one
 giant burst. And `MGET` beats a pipeline of `GET`s because it is one command, not 1000: one parse,
 one reply object, no per-command dispatch.
 
@@ -809,13 +813,15 @@ code says `DEL` and always will.
 **Why one slow command is an outage, with numbers.** Commands queue behind whatever is running:
 
 ```
-  steady state           50,000 ops/s, mean service time 0.02 ms, p99 0.3 ms
+  steady state           50,000 ops/s, mean service time 0.01 ms, p99 0.3 ms
+                         50,000 x 0.01 ms = the thread is busy half the time
 
   one KEYS * over 10M keys takes 100 ms:
     commands arriving during it   50,000/s x 0.100 s   =  5,000 queued
-    drain time at 50,000/s        5,000 / 50,000       =  0.100 s more
-    worst-case client wait        100 + 100            =  200 ms
-    p99 for that window                                 ~ 150 ms  (500x normal)
+    the first one waits           the whole scan       =  100 ms
+    the last one waits            5,000 x 0.01 ms      =   50 ms
+    time until the queue is empty 5,000 / (100,000 - 50,000)  =  0.100 s more
+    p99 for that window                                 ~ 100 ms  (300x normal)
 
   the same 100 ms spent in a fork, an fsync, or an expire burst
   costs exactly the same, and NONE of those appear in SLOWLOG
@@ -1109,9 +1115,12 @@ duplicated:
 
   pages copied   12,000 x 90                = 1,080,000
   extra RSS      1,080,000 x 4096           = 4.4 GB      (THP off)
-  extra RSS      1,080,000 x 2,097,152      = 2.2 TB-equivalent demand,
-                                              i.e. the box dies          (THP on)
+  THP on         40 GB is 20,480 pages of 2 MB. 1,080,000 scattered writes
+                 touch every one of them, and each page is copied once
+  extra RSS      20,480 x 2,097,152         = 40 GB: the dataset is in RAM twice
 ```
+
+<!-- clip copy-page-only-on-write -->
 
 The planning rule that comes out of this: **provision RAM for `dataset x 1.4` plus a CoW allowance
 sized on your write rate**, and set `maxmemory` to about 60–70% of physical RAM if you snapshot on
@@ -1153,6 +1162,8 @@ a fork plus N snapshot streams at the worst possible moment.
   at the 1 MB default that same instance holds  1 / 20  =  0.05 SECONDS
   of history. Any blip longer than 50 ms is a full resync.
 ```
+
+<!-- clip replica-asks-for-the-missing-part -->
 
 Measure the write rate from `master_repl_offset` sampled twice a second apart; the difference is
 bytes per second exactly.
@@ -1262,6 +1273,8 @@ otherwise reply `MOVED` straight back — `ASKING` sets a one-shot flag on that 
 know, I was sent here". A client library that treats `ASK` as `MOVED` corrupts its slot map for
 every key in the slot and produces a redirect storm.
 
+<!-- clip slot-moves-while-clients-ask -->
+
 **Hash tags, and the three rules that break people.**
 
 ```
@@ -1370,7 +1383,8 @@ For the correctness case you need one of exactly two things:
    highest it has already accepted. This works *even when two clients both believe they hold the
    lock*, which is the property that matters, and it is what §14 ends up building. The token must
    come from something with a real total order — a Postgres sequence, a Raft-backed store — not from
-   the same Redis whose failover caused the problem.
+   the same Redis whose failover caused the problem. A resource that cannot check a token, such as a
+   payment gateway, needs one idempotency key per order.
 2. **A linearizable store**, and use its lock primitive directly: etcd or ZooKeeper, which pay
    consensus latency on every acquisition precisely so that a failover cannot lose one.
 
@@ -1623,8 +1637,8 @@ net.core.somaxconn = 512                                  # match Redis's tcp-ba
 # and: swappiness low or zero. a swapped Redis page is a 10 ms command.
 ```
 
-**Upgrades.** In-place minor upgrades are a restart, so plan for the load time from RDB/AOF: roughly
-1–2 GB per second from RDB, slower from a command-format AOF. The zero-downtime shape is to upgrade
+**Upgrades.** In-place minor upgrades are a restart, so plan for the load time from RDB/AOF, and
+measure it with a copy of your data (log line `DB loaded from disk`). The zero-downtime shape is to upgrade
 replicas first, fail over onto an upgraded replica, then upgrade the old primary — and to confirm
 `sync_full` did not spike afterwards.
 
@@ -1779,8 +1793,8 @@ share field names across keys with the same fields; they do not make the convers
 **Pitfall 3: `KEYS` in a health check.**
 A Kubernetes liveness probe ran `KEYS health:*` every 10 seconds. At 200K keys it took 4 ms and
 nobody noticed. At 14M keys it took 140 ms — so every 10 seconds, ~7,000 commands queued behind it
-and p99 hit 280 ms. Worse, the probe timed out at 200 ms, so Kubernetes started killing healthy
-pods. Replace with `PING`, or `SCAN 0 MATCH health:* COUNT 100` if you truly must enumerate; `SCAN`
+and the first of them waited 140 ms. Worse, the probe script gave up after 100 ms, so Kubernetes started
+killing healthy pods. Replace with `PING`, or `SCAN 0 MATCH health:* COUNT 100` if you truly must enumerate; `SCAN`
 yields between batches and never blocks the loop.
 
 **Pitfall 4: the 1 MB backlog default, and the resync storm it causes.**
@@ -1803,9 +1817,9 @@ redis-cli INFO stats | grep -E "sync_full|sync_partial_ok"   # full should stop 
 **Pitfall 5: a lock that survived a failover, and a customer charged twice.**
 The §14 story in miniature. A `SET NX EX 30` lock guarded a charge. The primary acknowledged the
 lock, died before propagating it, Sentinel promoted a replica with no record of the key, and a retry
-from a second worker acquired the same lock. Two `POST /charge` calls, 40 seconds apart, same order.
-The fix is never a longer TTL or more Redis instances — it is a fencing token the payment gateway
-checks (§6.10, §14).
+from a second worker acquired the same lock. Two `POST /charge` calls, 21 seconds apart, same order.
+The fix is never a longer TTL or more Redis instances. It is one idempotency key per order at the
+payment gateway, plus a fencing token that the ledger checks (§6.10, §14).
 
 **Pitfall 6: `mem_fragmentation_ratio` 1.9, and 32 GB of RAM bought for nothing.**
 A team saw 1.9 in `INFO memory`, read "above 1.5 indicates fragmentation", and doubled the instance
@@ -1953,7 +1967,7 @@ Crossing `hash-max-listpack-entries` (512) or `hash-max-listpack-value` (64 byte
 **Q: SET key value NX EX 30 is atomic on one node. Why is it still not a safe distributed lock?**
 **Short:** Replication is asynchronous, so a primary can acknowledge the lock and fail over before propagating it, and the promoted replica grants it again.
 
-The command itself is genuinely race-free — one command, one thread, and the TTL is set in the same operation, so the old `SETNX`-then-`EXPIRE` crash window is gone. The unsafety is one level up. Redis replication is asynchronous with no configuration that makes it synchronous, so the primary replies `OK`, dies before propagating, Sentinel promotes a replica that has no record of the key, and a second client acquires the same lock. No garbage-collection pause, no clock skew, no bug — just async replication behaving as designed. `WAIT 1 100` narrows the window without closing it, because the write has already executed and been acknowledged before `WAIT` runs. For efficiency locks, where the worst case is duplicated work, this is an acceptable risk. For correctness, you need fencing tokens that the protected resource itself checks, issued by something with a real total order, or a linearizable store such as etcd or ZooKeeper.
+The command itself is genuinely race-free — one command, one thread, and the TTL is set in the same operation, so the old `SETNX`-then-`EXPIRE` crash window is gone. The unsafety is one level up. Redis replication is asynchronous with no configuration that makes it synchronous, so the primary replies `OK`, dies before propagating, Sentinel promotes a replica that has no record of the key, and a second client acquires the same lock. No garbage-collection pause, no clock skew, no bug — just async replication behaving as designed. `WAIT 1 100` narrows the window without closing it, because the write has already executed and been acknowledged before `WAIT` runs. For efficiency locks, where the worst case is duplicated work, this is an acceptable risk. For correctness, you need fencing tokens that the protected resource itself checks, issued by something with a real total order, or a linearizable store such as etcd or ZooKeeper. A resource that cannot check a token, such as a payment gateway, needs one idempotency key per order.
 
 **Q: EXEC returned an error for one command in a MULTI block. What happened to the others?**
 **Short:** They all ran and cannot be undone — Redis has no rollback, and only queue-time errors abort the whole transaction.
@@ -1963,7 +1977,7 @@ There are two distinct error classes and they behave oppositely. A **queue-time*
 **Q: How does Redis avoid stalling for seconds when the keyspace hash table has to grow?**
 **Short:** It rehashes incrementally across two tables, moving a bucket per operation plus timed slices from serverCron, at the cost of a memory peak and slower lookups.
 
-A `dict` holds two tables, `ht[0]` and `ht[1]`. When the load factor forces a grow, Redis allocates `ht[1]` at twice the size and sets `rehashidx = 0` rather than migrating everything at once. Each dictionary operation moves one bucket forward, and `serverCron` adds roughly 1 ms slices per database when `activerehashing yes`. During the rehash every lookup must probe `ht[0]` and, past `rehashidx`, `ht[1]` as well, while writes go only into `ht[1]` so `ht[0]` only shrinks. Two operational consequences: both tables are allocated simultaneously, so a large keyspace rehash is a real memory spike of up to about 1.5x the bucket array that can push a tight instance into eviction for no visible reason; and turning off `activerehashing` lets an idle instance sit half-rehashed indefinitely, paying the double-probe cost forever. `SCAN` survives all of this by using a reverse-binary-increment cursor rather than a counter, which is exactly why it may return duplicates.
+A `dict` holds two tables, `ht[0]` and `ht[1]`. When the load factor forces a grow, Redis allocates `ht[1]` at twice the size and sets `rehashidx = 0` rather than migrating everything at once. Each dictionary operation moves one bucket forward, and `serverCron` adds roughly 1 ms slices per database when `activerehashing yes`. During the rehash a lookup probes `ht[0]` and then `ht[1]`, and it skips `ht[0]` when `rehashidx` has passed that bucket. New keys go only into `ht[1]`, so `ht[0]` only shrinks. Two operational consequences: both tables are allocated simultaneously, so a large keyspace rehash is a real memory spike of up to about 1.5x the bucket array that can push a tight instance into eviction for no visible reason; and turning off `activerehashing` lets an idle instance sit half-rehashed indefinitely, paying the double-probe cost forever. `SCAN` survives all of this by using a reverse-binary-increment cursor rather than a counter, which is exactly why it may return duplicates.
 
 **Q: Your replicas keep doing full resyncs after brief network blips. What is wrong and how do you size the fix?**
 **Short:** The replication backlog is too small — at the 1 MB default a busy primary holds well under a second of history, so any blip forces a full resync.
@@ -2058,7 +2072,7 @@ Every primary has a 40-character `replid` and a byte offset, and a replica recon
 **Q: How do you size a Redis instance, and why is the working set not the answer?**
 **Short:** Roughly working set x 1.4 for per-key and allocator overhead, plus copy-on-write headroom sized on your write rate and snapshot duration.
 
-Per-key overhead alone is about 90–100 bytes for a small string — key SDS, `dictEntry`, `robj` and the value — so ten million keys holding 20-byte values is around 1.2 GB, of which only 200 MB is your data. That is where the 1.4 multiplier comes from, and it is also the argument for one hash instead of many tiny keys, provided the hash stays under the listpack thresholds. On top of that, if you snapshot on this node, every page the parent writes while the fork child lives gets duplicated, so budget write rate times snapshot duration times page size, and set `maxmemory` to 60–70% of physical RAM. Snapshotting on a replica instead lets you go to about 80%. Add the replication backlog and one client-output buffer per replica. Then set `maxmemory-policy` — the default is `noeviction` — and `CONFIG REWRITE` so a restart keeps all of it.
+Per-key overhead alone is about 90–100 bytes for a small string — key SDS, `dictEntry`, `robj` and the value — so ten million keys holding 20-byte values is around 1.2 GB, of which only 200 MB is your data, a factor of 6. The 1.4 multiplier fits values of about 250 bytes, where 100 bytes of overhead are 40%, so measure one key with `MEMORY USAGE` when your values are small. It is also the argument for one hash instead of many tiny keys, provided the hash stays under the listpack thresholds. On top of that, if you snapshot on this node, every page the parent writes while the fork child lives gets duplicated, so budget write rate times snapshot duration times page size, and set `maxmemory` to 60–70% of physical RAM. Snapshotting on a replica instead lets you go to about 80%. Add the replication backlog and one client-output buffer per replica. Then set `maxmemory-policy` — the default is `noeviction` — and `CONFIG REWRITE` so a restart keeps all of it.
 
 **Q: Is Redis open source in 2026, and does Valkey still matter?**
 **Short:** Redis 8 is tri-licensed with AGPLv3 among them so it qualifies, but tri-licensing means redistributors still choose, and Valkey has diverged rather than folded.
@@ -2112,8 +2126,8 @@ The timeline: BSD through 7.2.4, then a move to dual RSALv2/SSPLv1 on 20 March 2
 
 **Correctness.**
 
-15. **Batch in chunks of 100–1,000**, never one giant pipeline — a 50 ms burst on the command thread
-    is a 50 ms stall for everyone.
+15. **Batch in chunks of 100–1,000**, never one giant pipeline — 1,000 commands of 0.01 ms are 10 ms of
+    work, 100,000 commands are a full second that other clients wait behind.
 16. **Declare every key in `KEYS` for Lua and Functions.** A key constructed inside a script can
     address the wrong node in Cluster.
 17. **Prefer `FUNCTION LOAD` + `FCALL` to `SCRIPT LOAD` + `EVALSHA`**, because functions survive
@@ -2136,16 +2150,16 @@ charge the same order twice.
 
 | Dimension | Value |
 |---|---|
-| Working set | 40 GB (idempotency records at 24 h TTL, order locks at 30 s TTL, some session data) |
+| `used_memory` | 40 GB, all overhead included (idempotency records at 24 h TTL, order locks at 30 s TTL, some session data) |
 | Throughput | 180,000 ops/s peak, roughly 70% reads |
 | Topology | One primary, two replicas, three Redis Sentinels, one AZ each |
-| Persistence | RDB only, shipped `save` rules, `appendonly no` |
+| Persistence | RDB only: `save ""`, a backup job runs `BGSAVE` on the primary each hour from 00:00 to 05:00, `appendonly no` |
 | Instance | 64 GB RAM, `maxmemory 48gb`, `maxmemory-policy allkeys-lru` |
 | SLO | p99 under 5 ms for the charge path; zero duplicate charges |
 
 ### Incident 1 — a duplicate charge that no retry logic explains
 
-A merchant reported one order charged twice, 41 seconds apart, for $2,340. Both requests carried
+A merchant reported one order charged twice, 21 seconds apart, for $2,340. Both requests carried
 different idempotency keys because the client had regenerated one on retry, so the idempotency layer
 correctly treated them as distinct — the lock was the only thing that should have stopped the
 second.
@@ -2156,12 +2170,14 @@ The lock code was correct in isolation:
 token = uuid4().hex
 if r.set(f"lock:order:{order_id}", token, nx=True, ex=30):
     try:
-        charge(order_id)
+        if not is_paid(order_id):
+            charge(order_id)      # calls the gateway, then marks the order as paid
     finally:
         release_script(keys=[f"lock:order:{order_id}"], args=[token])
 ```
 
-One command, atomic, TTL set in the same call, compare-and-delete release. Nothing wrong with it.
+One command, atomic, TTL set in the same call, compare-and-delete release. A second worker that waits
+for the lock finds the order paid. Nothing wrong with it, as long as the lock holds.
 
 The timeline came from the Sentinel logs and `INFO`:
 
@@ -2169,11 +2185,14 @@ The timeline came from the Sentinel logs and `INFO`:
   14:22:31.402  worker-a  SET lock:order:88231 tokA NX EX 30   -> OK
   14:22:31.404  primary   network partition begins
                           the SET has NOT reached either replica
+  14:22:31.4xx  worker-a  charge(88231), the gateway is slow   -> FIRST CHARGE
   14:22:46.9xx  sentinels +sdown master, then +odown, quorum 2 of 3
   14:22:47.6xx  sentinels +switch-master  -> replica-1 promoted
                           replica-1 has NO record of lock:order:88231
-  14:23:12.108  worker-b  SET lock:order:88231 tokB NX EX 30   -> OK
-  14:23:12.4xx  worker-b  charge(88231)                        -> SECOND CHARGE
+  14:22:52.108  worker-b  SET lock:order:88231 tokB NX EX 30   -> OK
+                          21 s into the 30 s TTL. The order is not marked paid yet
+  14:22:52.4xx  worker-b  charge(88231)                        -> SECOND CHARGE
+  14:22:56.8xx  worker-a  the gateway answers, order 88231 is marked paid
 ```
 
 **The diagnosis is §6.10 with real timestamps.** Redis replication is asynchronous. The primary
@@ -2184,19 +2203,23 @@ to the acknowledgement gap without closing it, because the write is executed and
 `WAIT` runs.
 
 **The fix is not in Redis.** Redis kept the efficiency lock — it is genuinely good at making the
-duplicate-work case rare and cheap. Correctness moved to a **fencing token issued by the ledger's
-own PostgreSQL and checked by the ledger**:
+duplicate-work case rare and cheap. Correctness moved to two places: the payment gateway gets **one
+idempotency key per order**, and the ledger checks a **fencing token issued by its own PostgreSQL**:
 
 ```sql
--- one sequence per order, in the same Postgres that owns the ledger
+-- one sequence for all orders, in the same Postgres that owns the ledger
 CREATE SEQUENCE IF NOT EXISTS charge_fence_seq;
 
--- the ledger rejects any charge carrying a token it has already passed
+-- claim: refused when the order is paid or a newer holder has claimed it
 UPDATE orders
    SET last_fence = $2
  WHERE id = $1
+   AND status <> 'paid'
    AND (last_fence IS NULL OR last_fence < $2);
--- 0 rows updated  ->  a newer holder already acted. abort, do not charge.
+-- 0 rows updated  ->  abort, do not charge.
+
+-- mark as paid: only the newest holder may write the result
+UPDATE orders SET status = 'paid', charge_id = $3 WHERE id = $1 AND last_fence = $2;
 ```
 
 ```python
@@ -2206,20 +2229,29 @@ if r.set(f"lock:order:{order_id}", token, nx=True, ex=30):
     try:
         # the gateway call is gated on the ledger accepting the fence
         if ledger.claim(order_id, fence):
-            charge(order_id, idempotency_key=f"{order_id}:{fence}")
+            # on 409 (first call still running) wait and retry with the same key
+            result = gateway.charge(order_id, idempotency_key=f"order:{order_id}")
+            ledger.mark_paid(order_id, fence, result.id)
     finally:
         release_script(keys=[f"lock:order:{order_id}"], args=[token])
 ```
 
-Now two clients may both believe they hold the lock and it does not matter: the ledger accepts the
-higher fence and rejects the lower, and the gateway sees a stable idempotency key derived from the
-fence rather than from a client-generated UUID. Redis went from being load-bearing for correctness
+Now two clients may both believe they hold the lock and it does not matter. Both send the same key to
+the gateway, so money moves once. If the first call is still running, as at 14:22:52, the gateway
+refuses the second one (Stripe answers 409). Worker B then sends the same key again until it gets the
+first charge, and it marks the order as paid, because its fence is the newer one. If a worker stops
+after its claim, the order is claimed and not paid, and a retry job claims it with a new fence and
+sends the same key. A declined card also comes back unchanged for that key, so a new payment attempt
+of the customer needs a new key. The key must not contain
+the fence: worker B has a higher fence, so a key with the fence in it would be a different key and a
+second charge. The fence protects the ledger row: a worker that wakes up late cannot overwrite the
+result of a newer one. After the order is paid, the claim itself fails. Redis went from being load-bearing for correctness
 to being an optimisation.
 
 ### Incident 2 — a nightly latency cliff nobody could find in SLOWLOG
 
-Independently, p99 on the charge path spiked from 3 ms to 900 ms for 40–90 seconds, several times a
-night, always shortly after a burst of writes. `SLOWLOG` was empty every time.
+Independently, p99 on the charge path spiked from 3 ms to about 10 seconds, six times a night, at
+the start of each hour from 00:00 to 05:00. `SLOWLOG` was empty every time.
 
 ```bash
 redis-cli INFO stats | grep -E "latest_fork_usec|sync_full|expired_keys"
@@ -2241,54 +2273,56 @@ territory. And THP was `always`, so every page the primary touched during the sn
 previous team had responded to that same 1.94 by upgrading the instance class. It had changed
 nothing.
 
-The `save 60 10000` rule was firing on every write burst, so the fork ran several times a night, and
-the AOF was off entirely — so all durability rested on the very snapshot that was causing the
-outage.
+The backup job ran `BGSAVE` on the primary once an hour at night. The shipped `save` rules had been
+turned off, because 54,000 writes per second reach the 10,000 changes of `save 60 10000` in less than
+a second, so that rule would fork every minute. The AOF was off too, so all durability rested on the
+very snapshot that was causing the outage, and between 05:00 and midnight there was none.
 
 ### The remediation
 
 | Change | Why |
 |---|---|
-| THP set to `never`, persisted via the kernel cmdline | Removes the 512× copy-on-write amplification |
+| THP set to `never`, persisted via the kernel cmdline | Removes the 512× copy-on-write amplification. It does not make the fork itself faster |
+| All three nodes moved to a current instance type with 64 GB | The old hosts copy page tables at 280 ms per GB, the new ones at about 12 ms per GB |
 | `vm.overcommit_memory=1` | Stops the kernel refusing the fork on a box with free RAM |
-| `save ""` on the primary; `BGSAVE` driven from replica-2 only | The fork lands where nobody is served |
-| `appendonly yes`, `appendfsync everysec`, `aof-use-rdb-preamble yes` | Real durability that does not depend on a fork on the primary. Multi-part AOF `[7.0]` means no rewrite buffer to grow |
+| The backup job runs `BGSAVE` on replica-2 only | The fork lands where nobody is served |
+| `appendonly yes`, `appendfsync everysec`, `aof-use-rdb-preamble yes` | Real durability between two snapshots. An AOF rewrite still forks on the primary, which is the second reason for the faster hosts. Multi-part AOF `[7.0]` means no rewrite buffer to grow |
+| `maxmemory-policy` `allkeys-lru` → `noeviction`, with an alert at 90% of `maxmemory` | An evicted idempotency record or lock lets a duplicate through. A refused write is visible |
 | `repl-backlog-size` 1 MB → 512 MB | Measured 9 MB/s of replication traffic; 512 MB covers a ~55 s outage instead of 110 ms |
 | `min-replicas-to-write 1`, `min-replicas-max-lag 10` | An isolated primary fails visibly instead of accepting writes that will be lost |
 | `lazyfree-lazy-user-del yes` and the other five | A `DEL` on a large session hash stops being a stall |
-| Fencing tokens from Postgres, checked by the ledger | The actual fix for Incident 1 |
+| One gateway idempotency key per order, and fencing tokens from Postgres that the ledger checks | The actual fix for Incident 1 |
 | Alerts on `latest_fork_usec`, `sync_full`, `evicted_keys`, and both fragmentation ratios | The signals that were available the whole time and nobody was watching |
 | `CONFIG REWRITE` after every change, applied to all three nodes | So a failover does not restore the old behaviour |
 
 ### Capacity arithmetic, after
 
 ```
-  working set                40 GB
-  x 1.4 overhead             56 GB      <- what the data actually costs
-  CoW allowance on replica-2: write rate 9 MB/s x 45 s snapshot
-                             ~ 0.4 GB at 4 KB pages, THP off
+  used_memory, measured      40 GB      <- per-key overhead is already in it
   replication backlog        0.5 GB
+  CoW allowance              54,000 writes/s x 45 s x 4 KB page = 10 GB
+                             (180,000 ops/s x 30% writes, THP off, upper limit:
+                             each write touches another page)
                              ---------
-  primary needs              ~57 GB of the 64 GB box
-  maxmemory                  52 GB      <- raised from 48, because the primary
-                                           no longer forks
-  replica-2 (snapshot node)  same 64 GB, maxmemory 44 GB to leave fork headroom
+  each node needs            ~51 GB of the 64 GB box
+  maxmemory                  48 GB, as before. used_memory is at 83% of it,
+                             so the next step is a second shard
 ```
 
 ### Outcome, ninety days on
 
 | Metric | Before | After |
 |---|---|---|
-| p99, charge path | 3 ms steady, 900 ms nightly | 2.6 ms steady, no spikes |
-| Fork events on the primary | 4–7 per night | 0 |
-| `latest_fork_usec` on the snapshot replica | n/a | 1.9 s (THP off, same hardware) |
+| p99, charge path | 3 ms steady, about 10 s at each snapshot | 2.6 ms steady, about 0.5 s at an AOF rewrite |
+| Forks on the primary | 6 snapshots per night | AOF rewrites only |
+| `latest_fork_usec` | 11.2 s on the primary | about 0.5 s on every node (40 GB x 12 ms, new hosts) |
 | Full resyncs per month | 6 | 0 |
-| Duplicate charges | 1 confirmed, unknown unreported | 0, and now structurally impossible |
-| Worst-case durability window | up to 60 s of writes | up to 2 s |
+| Duplicate charges | 1 confirmed, unknown unreported | 0. The gateway charges once for each key, and the key is the order |
+| Worst-case durability window | up to 19 hours of writes, from 05:00 to midnight | up to 2 s |
 
 **The transferable lesson.** Both incidents came from believing a guarantee Redis never made.
 Incident 1 assumed a lock survives a failover; Incident 2 assumed `SLOWLOG` sees latency. Redis is
 extremely fast and extremely honest about what it does not promise — asynchronous replication, a
 fork that blocks, a command timer that times only commands. The fixes were not Redis tuning. They
-were moving correctness to something with a total order, and moving the fork somewhere it does not
-matter.
+were moving correctness to the gateway and the ledger, moving the snapshot to a replica, and making
+the forks that remain short.

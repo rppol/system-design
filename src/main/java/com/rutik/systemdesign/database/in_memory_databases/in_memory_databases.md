@@ -268,8 +268,8 @@ The 50% rule for `maxmemory` on a snapshotting instance falls out of the top blo
 you can push much closer to the ceiling, which is the real reason pure-cache Redis and
 durable Redis are sized so differently.
 
-**Why 80% is the alert line and not 95%.** The OOM war story below crossed at 7.5 GB of an
-8 GB limit — 93.75% — which left essentially no time between the first page and the first
+**Why 80% is the alert line and not 95%.** The OOM war story below had no alert at all, and an
+alert at 95% (7.6 GB of 8 GB) leaves only 0.4 GB between the first page and the first
 failed write. Alerting at `0.8 x 8 = 6.4 GB` buys the gap between "trending badly" and
 "rejecting writes". Under `allkeys-lru` that gap is when you add capacity before eviction
 starts silently dropping hot keys; under `noeviction` it is the only warning you get at all.
@@ -280,7 +280,9 @@ Volt Active Data eliminates traditional locking by assigning each table partitio
 
 **Single-partition transactions**: Execute entirely on one partition's thread. Zero coordination overhead. Latency ~100–300 microseconds.
 
-**Multi-partition transactions**: Require a coordinator and 2PC across partitions. Latency ~1–5ms. Multi-partition transactions block all partitions involved. Design schemas to minimize them.
+**Multi-partition transactions**: Require a coordinator and 2PC across partitions. Latency ~1–5ms. A multi-partition procedure runs on all partitions and holds every queue until it is done, also the queues of partitions whose rows it does not need. Design schemas to minimize them.
+
+<!-- clip one-thread-per-partition -->
 
 **Command logging**: Volt Active Data writes all stored procedure invocations (not data changes) to a command log. On restart, it replays procedures from the command log against an empty in-memory state. This is faster than WAL replay because procedures are higher-level operations. Typical restart recovery: 60 seconds for 100GB dataset.
 
@@ -306,7 +308,7 @@ Cold start is a major operational concern for in-memory systems. Options:
 | Eager warming | Pre-load data on startup | Startup delay, memory spike |
 | Pre-warming job | Background job fills cache before traffic is cut over | Complex, must run before traffic shift |
 | Replica warming | Serve traffic from old instance while new one warms | Requires blue-green deploy |
-| Snapshot restore | Load RDB snapshot on Redis start | Fast (memory-mapped read) |
+| Snapshot restore | Load RDB snapshot on Redis start | Faster than replaying a command AOF. Redis reads the file from start to end and builds every structure again, so the time grows with the dataset. Measure it: the log says `DB loaded from disk` |
 
 ---
 
@@ -404,9 +406,9 @@ what is touched, and let the eviction policy discussed above keep the cold 9.8 T
 
 ## 10. Common Pitfalls
 
-**Redis OOM crash with noeviction**: A service sets Redis `maxmemory` to 8GB with `noeviction` and does not monitor memory. At 7.5GB, memory crosses the limit at 3 AM. Writes start failing with OOM errors. Application logs fill with exceptions. Fix: always set a non-noeviction policy for caches, monitor `used_memory` vs `maxmemory` with alerting at 80%.
+**Redis OOM crash with noeviction**: A service sets Redis `maxmemory` to 8GB with `noeviction` and does not monitor memory. Memory passes 6.4GB (80%) in the evening with no alert and reaches the 8GB limit at 3 AM. Writes start failing with OOM errors. Application logs fill with exceptions. Fix: always set a non-noeviction policy for caches, monitor `used_memory` vs `maxmemory` with alerting at 80%.
 
-**Fork pause on RDB snapshot**: Redis uses `fork()` to create an RDB snapshot. The fork call itself causes a pause proportional to the page table size (~1ms per GB of used memory on Linux). For a 20GB Redis instance, the fork pause can be 20ms — long enough to trigger downstream timeouts. Fix: use `jemalloc` (default), enable `transparent_hugepage=never`, or run snapshots on a replica, not the primary.
+**Fork pause on RDB snapshot**: Redis uses `fork()` to create an RDB snapshot. The fork call itself causes a pause proportional to the page table size (~10ms per GB of used memory on current hardware, over 200ms per GB on old Xen hosts). For a 20GB Redis instance, the fork pause is about 200ms — long enough to trigger downstream timeouts. Fix: run snapshots on a replica, not the primary, keep instances small, and check `latest_fork_usec`.
 
 **Read it like this.** "The pause is not the snapshot — it is the kernel copying the page
 table before the snapshot starts, and that table grows with how much memory you use, not
@@ -419,27 +421,30 @@ size* rather than write rate. Nothing about tuning the snapshot itself makes it 
 |--------|------------|
 | `fork()` | The syscall that clones the process so a child can write the RDB while the parent serves |
 | page table | The kernel's map of virtual to physical pages. Its size tracks `used_memory` |
-| ~1 ms per GB | Empirical Linux cost of duplicating that table. The whole pause, in one constant |
+| ~10 ms per GB | Measured cost of duplicating that table: 9 to 13 ms per GB on physical hardware and current EC2, 23 ms on KVM. The whole pause, in one constant |
 | pause budget | Your downstream client timeout. If the pause exceeds it, requests fail |
 
 **Walk one example.** Fork pause against a 50 ms downstream client timeout:
 
 ```
-  used_memory   pause = 1 ms/GB   vs 50 ms client timeout
-      4 GB           4 ms         fine
-     20 GB          20 ms         fine, but visible in p99
-     64 GB          64 ms         EXCEEDS the timeout -- requests fail
-    200 GB         200 ms         four timeouts' worth of stall
+  used_memory   pause = 10 ms/GB  vs 50 ms client timeout
+      4 GB          40 ms         fine, but visible in p99
+     20 GB         200 ms         EXCEEDS the timeout -- requests fail
+     64 GB         640 ms         thirteen timeouts' worth of stall
+    200 GB       2,000 ms         two full seconds
 ```
 
-The 20 GB row is the one the war story above describes, and the 64 GB row is why "just add
+The 20 GB row is the one the war story above describes, and the rows below it are why "just add
 RAM" is not a free operation on a snapshotting primary: doubling memory doubles the stall.
 
 **Why running snapshots on a replica fixes it completely.** The replica forks and stalls, but
 no client traffic is waiting on the replica's command thread — the pause lands where nobody
 is measuring. `transparent_hugepage=never` helps for a different reason: with 2 MB huge pages,
 a single dirtied byte forces a 2 MB copy instead of a 4 KB one, inflating copy-on-write memory
-by up to 512x per touched page and stretching the whole snapshot window.
+by up to 512x per touched page and stretching the whole snapshot window. It does not shorten
+the fork itself.
+
+<!-- clip copy-page-only-on-write -->
 
 **Key expiration avalanche**: 10M keys set with the same TTL (e.g., 3600 seconds, loaded at startup). An hour later, all 10M keys expire simultaneously, causing a cache stampede. Fix: add random jitter to TTL (e.g., `3600 + rand(0, 300)`) when setting keys.
 
@@ -534,12 +539,12 @@ RDB creates point-in-time snapshots by forking the process and writing a compact
 **Q: How does Redis Sorted Set support a leaderboard with 10 million users?**
 **Short:** A Redis Sorted Set backed by a skip list gives O(log N) rank and range queries, handling a 10-million-user leaderboard in about 1GB of RAM.
 
-A Redis Sorted Set stores members with a floating-point score, backed by a skip list for O(log N) rank operations. `ZADD leaderboard score user_id` adds or updates a user's score. `ZRANK leaderboard user_id` returns the user's rank (0-indexed) in O(log N). `ZRANGE leaderboard 0 9 REV` retrieves the top 10 in O(log N + 10). Memory usage: a `skiplist`-encoded ZSet stores every member twice — once in the skiplist for ordering, once in a hashtable for O(1) score lookup — which works out to ~100 bytes per member for short ids (48-byte skiplist node + 16-byte member sds + 24-byte dict entry + ~11 bytes of bucket array) and ~125 bytes if members are 36-char UUIDs. So 10M users ≈ 1GB RAM, and the number you must be able to defend in an interview is the *derivation*, not the constant. The full byte-by-byte walk lives in [`key_value_stores`](../key_value_stores/key_value_stores.md). This is a well-known Redis use case that handles 10M entries with sub-millisecond operations.
+A Redis Sorted Set stores members with a floating-point score, backed by a skip list for O(log N) rank operations. `ZADD leaderboard score user_id` adds or updates a user's score. `ZRANK leaderboard user_id` returns the user's rank (0-indexed) in O(log N). `ZRANGE leaderboard 0 9 REV` retrieves the top 10 in O(log N + 10). Memory usage: a `skiplist`-encoded ZSet keeps every member in two structures, a skiplist for ordering and a hashtable for O(1) score lookup, which share one copy of the member string. That works out to ~100 bytes per member for short ids (48-byte skiplist node + 16-byte member sds + 24-byte dict entry + ~11 bytes of bucket array) and ~125 bytes if members are 36-char UUIDs. So 10M users ≈ 1GB RAM, and the number you must be able to defend in an interview is the *derivation*, not the constant. The full byte-by-byte walk lives in [`key_value_stores`](../key_value_stores/key_value_stores.md). This is a well-known Redis use case that handles 10M entries with sub-millisecond operations.
 
 **Q: What is the Redis fork pause and how do you mitigate it?**
-**Short:** Redis's fork for RDB or AOF rewrite pauses the process for roughly 1ms per GB of used memory while the page table is copied.
+**Short:** The fork for an RDB snapshot or AOF rewrite pauses Redis for roughly 10ms per GB of used memory on current hardware, while the page table is copied.
 
-When Redis creates an RDB snapshot or begins AOF rewrite, it calls `fork()` to create a child process. The fork itself is instantaneous (copy-on-write pages), but copying the page table takes ~1ms per GB of used memory. A 20GB Redis instance pauses ~20ms during fork. Mitigation: use jemalloc allocator (Redis default, reduces page table fragmentation), disable transparent huge pages (`echo never > /sys/kernel/mm/transparent_hugepage/enabled`), schedule snapshots on a replica not the primary, and monitor `latest_fork_usec` in Redis INFO.
+When Redis creates an RDB snapshot or begins AOF rewrite, it calls `fork()` to create a child process. The data pages are shared and not copied, but copying the page table takes ~10ms per GB of used memory on current hardware and over 200ms per GB on old Xen hosts. A 20GB Redis instance pauses ~200ms during fork. Mitigation: schedule snapshots on a replica, not the primary, keep each instance small so that each fork is short, and monitor `latest_fork_usec` in Redis INFO. Disabling transparent huge pages (`echo never > /sys/kernel/mm/transparent_hugepage/enabled`) helps with the cost after the fork: each touched page is then a 4 KB copy and not a 2 MB copy.
 
 **Q: How do you implement a distributed rate limiter with Redis?**
 **Short:** A distributed rate limiter uses an atomic Lua script combining INCR and EXPIRE so the check-and-increment never races across clients.
@@ -584,7 +589,7 @@ Use allkeys-lru when every key is expendable cache data, and a volatile-* policy
 **Q: Why does Volt Active Data run each partition on a single thread, and what does that cost?**
 **Short:** Running one thread per partition removes all locking on Volt Active Data's single-partition transactions, but multi-partition transactions pay a two-phase-commit coordinator cost.
 
-One thread per partition means no locks, latches, or data races are ever possible on that partition's data, so single-partition transactions complete in roughly 100-300 microseconds. Each stored procedure is routed to the partition owning its data and runs there serially to completion — the atomicity comes from the execution model itself rather than from lock managers or MVCC bookkeeping. The cost is multi-partition transactions: they need a coordinator and two-phase commit at 1-5ms latency, and they block every partition involved, so a schema where each transaction touches a global row (like a total_orders counter on partition 0) collapses throughput. Design the schema so the dominant transactions are single-partition — shard counters per partition and aggregate at read time.
+One thread per partition means no locks, latches, or data races are ever possible on that partition's data, so single-partition transactions complete in roughly 100-300 microseconds. Each stored procedure is routed to the partition owning its data and runs there serially to completion — the atomicity comes from the execution model itself rather than from lock managers or MVCC bookkeeping. The cost is multi-partition transactions: they need a coordinator and two-phase commit at 1-5ms latency, and they hold every partition of the database until they finish, so a schema where each transaction touches a global row (like a total_orders counter on partition 0) collapses throughput. Design the schema so the dominant transactions are single-partition — shard counters per partition and aggregate at read time.
 
 **Q: What does enabling native persistence change about Apache Ignite's role in an architecture?**
 **Short:** Enabling Apache Ignite's native persistence turns it into a durable system of record that survives restarts and can exceed cluster RAM.
@@ -594,7 +599,7 @@ With native persistence enabled, Ignite becomes a durable system of record: the 
 **Q: Compare lazy, bulk (eager), and replay strategies for warming a cache after restart.**
 **Short:** Lazy cache warming risks a database-crushing stampede on cold start, so replay-based warming from a snapshot is usually the safest restart strategy.
 
-Lazy warming fills the cache from misses, eager warming bulk-loads data before taking traffic, and replay warming restores state from a snapshot or a replayed traffic log. Lazy is simplest but the cold window is dangerous: hit rate starts near zero, so the backing database absorbs nearly the full read load — a stampede risk at production traffic. Eager warming avoids that but delays startup, causes a memory spike, and needs a heuristic for which keys deserve pre-loading. Replay approaches are often best: Redis restores an RDB snapshot in minutes (about 2 minutes for 5M sorted-set entries), and blue-green replica warming serves traffic from the old instance while the new one fills. Never cut a high-traffic cache over cold — combine snapshot restore with a pre-warming job and shift traffic gradually.
+Lazy warming fills the cache from misses, eager warming bulk-loads data before taking traffic, and replay warming restores state from a snapshot or a replayed traffic log. Lazy is simplest but the cold window is dangerous: hit rate starts near zero, so the backing database absorbs nearly the full read load — a stampede risk at production traffic. Eager warming avoids that but delays startup, causes a memory spike, and needs a heuristic for which keys deserve pre-loading. Replay approaches are often best: Redis restores an RDB snapshot in a time that grows with the dataset (measure it on your own data), and blue-green replica warming serves traffic from the old instance while the new one fills. Never cut a high-traffic cache over cold — combine snapshot restore with a pre-warming job and shift traffic gradually.
 
 **Q: What does the Redis mem_fragmentation_ratio measure, and when is it a problem?**
 **Short:** Redis mem_fragmentation_ratio above about 1.5 signals wasted allocator memory, while a ratio under 1.0 means Redis pages are being swapped to disk.
@@ -614,7 +619,7 @@ Memcached's flat get/set model shards cleanly across threads with a simple item 
 - **Use pipelining for bulk operations**: batch multiple Redis commands in a single network round trip using pipelining — reduces latency from N×RTT to 1×RTT for N commands.
 - **Avoid large keys and values**: keys > 1KB and values > 1MB cause network and serialization overhead. Split large objects or compress before storing.
 - **Monitor hit rate continuously**: cache hit rate below 90% indicates either insufficient memory or a cache design issue. Alert on hit rate drops.
-- **Prefer structured TTLs over manual deletion**: rely on TTL for cleanup rather than explicit DEL commands for ephemeral data. Explicit deletes create tombstones in AOF.
+- **Prefer structured TTLs over manual deletion**: rely on TTL for cleanup rather than explicit DEL commands for ephemeral data. A TTL still works when the application crashes before its DEL. It does not make the AOF smaller, because Redis writes a DEL there for an expired key too.
 - **Use connection pooling**: each Redis connection consumes ~20KB memory and a file descriptor. Pool connections at the application layer (Lettuce, Jedis pool).
 - **Test with Redis Cluster from the start**: Cluster mode changes key routing (hash slots), disallows cross-slot operations in multi-key commands, and requires client library support. Discovering this at scale is painful.
 - **Benchmark with realistic data sizes**: Redis memory usage per key varies significantly with encoding (listpack vs hashtable). Benchmark with production-representative key counts and sizes.
@@ -630,7 +635,9 @@ Memcached's flat get/set model shards cleanly across threads with a simple item 
 ```
 Global leaderboard:    ZADD global_lb <score> <player_id>
 Game leaderboard:      ZADD game:{game_id}_lb <score> <player_id>
-Friend leaderboard:    Computed by ZINTERSTORE or ZUNIONSTORE with user's friend set
+Friend leaderboard:    ZMSCORE global_lb <friend_1> <friend_2> ... , then sort in the application.
+                       ZINTERSTORE with a friend set fails in Cluster mode with CROSSSLOT, unless
+                       both keys share a hash tag, and then all friend sets sit on one node
 
 Read top 100:          ZRANGE global_lb 0 99 REV WITHSCORES → O(log N + 100)
 Read player rank:      ZREVRANK global_lb <player_id>       → O(log N)
@@ -648,15 +655,16 @@ dict entry 24 + bucket array ~11. Swap in ~125 bytes if member ids are 36-char U
 short numeric ids, which takes this design to ~6.9GB.
 
 **Cluster design**:
-- Hash slot assignment: `{global_lb}` pinned to one slot (entire sorted set must be on one node)
+- Hash slot assignment: `global_lb` is one key, so it lives in one slot (entire sorted set must be on one node)
 - 3-node Redis Cluster with 3 replicas (total 6 nodes) for HA
-- Read from replicas for leaderboard reads (allow stale = 100ms acceptable)
+- Read from replicas for leaderboard reads (allow stale = 100ms acceptable). Only the replicas of the node that holds `global_lb` can serve it
+- Each application instance caches the global top 100 for 5 seconds, so only rank queries reach Redis
 - Writes to primary for score updates
 
 **Results**:
 - Score update: 800ms (PostgreSQL) → 0.2ms (Redis ZADD)
 - Top-100 query: 800ms → 0.1ms (`ZRANGE ... REV`)
 - Player rank: 800ms → 0.1ms (ZREVRANK)
-- 5M concurrent players × 5-second refresh = 1M reads/second — well within Redis Cluster capacity (~500K ops/node × 3 data nodes)
+- 5M concurrent players × 5-second refresh = 1M reads/second. All of them ask for the one key `global_lb`, so the other two primaries cannot help. The top-100 reads stay in the application cache, and the rank queries are split between the primary and its replica at up to ~500K ops each. Above that, add replicas to this shard or refresh the rank less often
 - Persistence: AOF `fsync=everysec` — acceptable to lose 1 second of score updates on failure
-- Warm-up: on Redis restart, leaderboard restores from AOF in ~2 minutes for 5M entries
+- Warm-up: on Redis restart, the leaderboard loads from the AOF before Redis serves traffic. Measure this time with a copy of the data, and fail over to a replica when it is too long

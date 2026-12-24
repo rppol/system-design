@@ -1,0 +1,137 @@
+# A fourth node joins: which keys must move?
+writer database-07
+page database/key_value_stores/key_value_stores.md
+stage 36 31.4 10
+K value 7.6,3.2 purple hidden "user:122319:cart"
+H gear 20.5,4.8 purple hidden h=30
+ht text 22.6,3 left ""
+F0 cells 5.6,14.6 grey "_" "node 1" side=76 tall=112
+F1 cells 14.3,14.6 grey "_" "node 2" side=76 tall=112
+F2 cells 23,14.6 grey "_" "node 3" side=76 tall=112
+F3 cells 31.7,14.6 grey hidden "_" "node 4" side=76 tall=112
+s0 cells 18.5,3.4 blue hidden "0" side=60 tall=20
+s1 cells 18.5,3.4 blue hidden "1" side=60 tall=20
+s2 cells 18.5,3.4 blue hidden "2" side=60 tall=20
+s3 cells 18.5,3.4 blue hidden "3" side=60 tall=20
+s4 cells 18.5,3.4 blue hidden "4" side=60 tall=20
+s5 cells 18.5,3.4 blue hidden "5" side=60 tall=20
+s6 cells 18.5,3.4 blue hidden "6" side=60 tall=20
+s7 cells 18.5,3.4 blue hidden "7" side=60 tall=20
+s8 cells 18.5,3.4 blue hidden "8" side=60 tall=20
+s9 cells 18.5,3.4 blue hidden "9" side=60 tall=20
+s10 cells 18.5,3.4 blue hidden "10" side=60 tall=20
+s11 cells 18.5,3.4 blue hidden "11" side=60 tall=20
+S cells 18.5,3.4 purple hidden "7890" side=60 tall=20
+S2 cells 18.5,3.4 purple hidden "7890" side=60 tall=20
+b1 bar 19.5,22.8 red w=130 0 "hash mod N" ""
+b2 bar 19.5,25.2 orange w=130 0 "fixed slots" ""
+g text 18.5,27.8 "one box: one twelfth of the keys, with its number"
+o text 18.5,30 "bars: the share of the keys that moved"
+example 1365 the slots in one box, without the fraction
+example 0 1 2 3 4 5 6 7 8 9 10 11 the numbers of the twelve boxes, and the nodes 1 to 4
+
+> A simple rule: the hash of a key mod 3 names its node. 12 boxes are all keys.
+quote Compare naive `hash(key) mod N` with no slot layer
+quote which holds for exactly 3 of the 12 residues mod 12
+show s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11
+then move s0 5.6,10.7
+move s1 14.3,10.7
+move s2 23,10.7
+then move s3 5.6,13.3
+move s4 14.3,13.3
+move s5 23,13.3
+then move s6 5.6,15.9
+move s7 14.3,15.9
+move s8 23,15.9
+then move s9 5.6,18.5
+move s10 14.3,18.5
+move s11 23,18.5
+expect 12 s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11 blue
+
+> A fourth node joins, so the rule is now mod 4. Then 9 of the 12 boxes must move.
+quote so 25% stay and **75% of every key in the cluster relocates**
+math 12 - 3 = 9
+math 9 / 12 = 0.75
+show F3
+then paint s3[0]+s4[0]+s5[0]+s6[0]+s7[0]+s8[0]+s9[0]+s10[0]+s11[0] red
+then move s3 31.7,10.7
+move s4 5.6,13.3
+move s5 14.3,13.3
+fill b1 3/12
+then move s6 23,13.3
+move s7 31.7,13.3
+move s8 5.6,15.9
+fill b1 6/12
+then move s9 14.3,15.9
+move s10 23,15.9
+move s11 31.7,15.9
+fill b1 9/12
+then set b1 "75%"
+expect 9 s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11 red
+expect 3 s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11 blue
+
+> Start again. Redis has 16,384 fixed slots, and each node holds a part of them.
+quote CRC16(key) mod 16384
+quote A node owns a set of slots, never individual keys
+quote 5461 + 5462 + 5461 = 16384   (checks out)
+math 16384 / 12 = 1365.33
+hide s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11+F3
+then paint s0[0]+s1[0]+s2[0]+s3[0]+s4[0]+s5[0]+s6[0]+s7[0]+s8[0]+s9[0]+s10[0]+s11[0] blue
+move s0 5.6,10.7
+move s1 5.6,13.3
+move s2 5.6,15.9
+move s3 5.6,18.5
+move s4 14.3,10.7
+move s5 14.3,13.3
+move s6 14.3,15.9
+move s7 14.3,18.5
+move s8 23,10.7
+move s9 23,13.3
+move s10 23,15.9
+move s11 23,18.5
+then show s0+s1+s2+s3
+then show s4+s5+s6+s7
+then show s8+s9+s10+s11
+set g "one box: 1,365 slots with their keys"
+expect 12 s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11 blue
+
+> The hash gives this key the slot 7890. That slot is in a box of node 2.
+quote key "user:122319:cart"  ->  CRC16(...) mod 16384 = 7890  ->  Node 2 owns it
+show H
+set ht "CRC16 mod 16,384"
+show K
+then send K H
+then show S from H
+then move S 14.3,13.3
+hide s5
+expect 1 S purple
+
+> The fourth node joins, empty. Each old node hands over a quarter of its slots.
+quote each old node hands over 5461.33 - 4096 = 1365.33 slots
+quote slots migrated     3 x 1365.33 = 4096  =  25 percent of the keyspace
+math 3 / 12 = 0.25
+hide K+H
+set ht ""
+show F3
+then paint s0[0]+s4[0]+s8[0] orange
+then move s0 31.7,10.7
+fill b2 1/12
+then move s4 31.7,13.3
+fill b2 2/12
+then move s8 31.7,15.9
+fill b2 3/12
+then set b2 "25%"
+expect 3 s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11 orange
+
+> The key still has slot 7890, so it stays on node 2. Only 3 of 12 boxes moved.
+quote node membership changes reassign *slots*
+show H
+set ht "CRC16 mod 16,384"
+show K
+then send K H
+then show S2 from H
+then hide S
+move S2 14.3,13.3
+then paint S2[0] green
+set g "green: the key kept its slot and its node"
+expect 1 S2 green

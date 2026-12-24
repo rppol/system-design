@@ -1,0 +1,143 @@
+# You copy a database file while a program writes to it. Is the copy good?
+writer database-10
+page database/embedded_and_edge_databases/embedded_and_edge_databases.md
+stage 36 38.8 10
+A app-window 21,2.4 grey h=28 beside ""
+tA text 25.4,2.4 "program"
+W cells 21,10.6 blue "Ann:100 data data Ben:0" side=66 tall=30
+C cells 21,21.8 grey "_ _ _ _" side=66 tall=30
+tw text 1,10.6 left "file"
+tc text 1,21.8 left "copy"
+G gear 3,16.2 grey h=26 beside ""
+tg text 5,16.2 left "cp"
+m1 cells W[0] blue hidden "Ann:100" side=66 tall=30
+m2 cells W[1] blue hidden "data" side=66 tall=30
+m3 cells W[2] blue hidden "data" side=66 tall=30
+m4 cells W[3] orange hidden "Ben:40" side=66 tall=30
+n1 cells W[0] orange hidden "Ann:60" side=66 tall=30
+p1 text 10.5,24.5 "page 1"
+p2 text 17.5,24.5 "page 2"
+p3 text 24.5,24.5 "page 3"
+p4 text 31.5,24.5 "page 4"
+bt text 21,27.2 "money of Ann and Ben together"
+b0 bar 21,29.4 purple w=150 100/140 "file" "100"
+b1 bar 21,31.8 red w=150 0 "plain copy" ""
+b2 bar 21,34.2 green w=150 0 "backup tool" ""
+lg text 18,37.2 "blue: before the transfer, orange: after it"
+example 1 2 3 4 the pages of this drawing
+example 100 0 60 40 the money of Ann and Ben in this drawing
+
+> A plain copy reads the file page by page. First it takes page 1: Ann has 100.
+quote A plain filesystem copy of a `.sqlite` file while the database is open and being written is not a
+paint G gold
+then show m1
+then move m1 C[0]
+then hide m1
+set C[0] "Ann:100"
+paint C[0] blue
+
+> Now the program moves 40 from Ann to Ben. It writes page 1 and page 4.
+quote a copy mid-write can capture the main file before a page update
+math 100 - 40 = 60
+send A W[0] orange
+then set W[0] "Ann:60"
+paint W[0] orange
+then send A W[3] orange
+then set W[3] "Ben:40"
+paint W[3] orange
+expect 2 W orange
+
+> The copy does not know that. It goes on with pages 2, 3 and 4.
+quote mid-write can capture the main file before a page update
+show m2
+then move m2 C[1]
+then hide m2
+set C[1] "data"
+paint C[1] blue
+show m3
+then move m3 C[2]
+then hide m3
+set C[2] "data"
+paint C[2] blue
+show m4
+then move m4 C[3]
+then hide m4
+set C[3] "Ben:40"
+paint C[3] orange
+expect 4 C
+
+> The copy has 100 for Ann and 40 for Ben. That is 140. The file never had that.
+quote the result is a backup that looks fine until it's restored
+math 100 + 40 = 140
+move m1 W[0]
+paint G grey
+fill b1 100/140
+set b1 "100"
+then fill b1 1
+set b1 "140"
+
+> Start again with the backup tool of SQLite. It takes page 1 first, like before.
+quote use the Online Backup API
+set tg ""
+set W[0] "Ann:100"
+paint W[0] blue
+set W[3] "Ben:0"
+paint W[3] blue
+set C[0..3] ""
+paint C[0..3] grey
+then set tg "tool"
+paint G gold
+then show m1
+then move m1 C[0]
+then hide m1
+set C[0] "Ann:100"
+paint C[0] blue
+
+> The program moves 40 again. The tool sees the write and drops what it copied.
+quote If another connection writes while an online backup runs, SQLite notices it
+send A W[0] orange
+then set W[0] "Ann:60"
+paint W[0] orange
+then send A W[3] orange
+then set W[3] "Ben:40"
+paint W[3] orange
+then send W[0] G orange
+then send G C[0] red
+then set C[0] ""
+paint C[0] grey
+
+> It starts again from page 1. Now all four pages come from one moment.
+quote usually starts the copy again from the first page
+move m2 W[1]
+move m3 W[2]
+move m4 W[3]
+show n1
+then move n1 C[0]
+then hide n1
+set C[0] "Ann:60"
+paint C[0] orange
+show m2
+then move m2 C[1]
+then hide m2
+set C[1] "data"
+paint C[1] blue
+show m3
+then move m3 C[2]
+then hide m3
+set C[2] "data"
+paint C[2] blue
+show m4
+then move m4 C[3]
+then hide m4
+set C[3] "Ben:40"
+paint C[3] orange
+expect 4 C
+
+> This copy has 60 and 40. That is 100, the same as in the file.
+quote the result is one state of the database and never a mix of two
+math 60 + 40 = 100
+paint G grey
+fill b2 60/140
+set b2 "60"
+then fill b2 100/140
+set b2 "100"

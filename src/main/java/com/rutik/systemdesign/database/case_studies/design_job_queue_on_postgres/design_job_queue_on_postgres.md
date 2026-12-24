@@ -14,7 +14,7 @@ plain table removes entirely, because the claim and the data live in the
 same transactional system.
 
 **Key insight**: the entire trick is one SQL clause, and the entire risk is
-everything *around* that clause. `SKIP LOCKED` itself is a five-word fix for
+everything *around* that clause. `SKIP LOCKED` itself is a two-word fix for
 lock contention — this case study spends most of its length on the four
 things a naive implementation gets wrong even after adopting it: what happens
 when a worker crashes mid-job (§4.2), what happens when a job fails
@@ -195,7 +195,7 @@ CREATE TABLE jobs (
     created_at   timestamptz  NOT NULL DEFAULT now()
 );
 
--- The claim index -- see §4.4 for why it must match the claim query exactly.
+-- The claim index -- see §4.4 for why its order must match the claim query.
 CREATE INDEX jobs_claim_idx
     ON jobs (priority DESC, id)
     WHERE status = 'pending';
@@ -234,8 +234,8 @@ condition." Second, the documentation notes row-level locks are what
 > ordinary way."
 > — [PostgreSQL documentation, `SELECT`, The Locking Clause](https://www.postgresql.org/docs/current/sql-select.html)
 
-`ROW SHARE` is compatible with itself and with almost every other lock mode
-except `ACCESS EXCLUSIVE`, so this does not reintroduce contention — it is
+`ROW SHARE` is compatible with itself and with every other lock mode
+except `EXCLUSIVE` and `ACCESS EXCLUSIVE`, so this does not reintroduce contention — it is
 cited here because "SKIP LOCKED removes all locking" is a common
 misstatement, and the accurate claim is narrower: it removes *row-level
 wait*, not table-level locking altogether.
@@ -294,13 +294,18 @@ COMMIT;
 -- Step 2: the worker does the actual work here, with NO open transaction
 -- and NO lock held -- this is the whole point of the lease.
 
--- Step 3a: success.
-UPDATE jobs SET status = 'done' WHERE id = :id;
+-- Step 3a: success. 0 rows updated means the lease ended and the job is
+-- no longer this worker's, so it must not report the result.
+UPDATE jobs SET status = 'done', locked_by = NULL, locked_until = NULL
+ WHERE id = :id AND status = 'processing' AND locked_by = 'worker-7';
 
 -- Step 3b: reaper, run on a schedule (§8) -- reclaims leases a crashed
--- worker never renewed or completed.
+-- worker never renewed or completed. The lost run counts as an attempt, so
+-- a job that kills its worker each time still ends in dead_letter.
 UPDATE jobs
-   SET status = 'pending', locked_by = NULL, locked_until = NULL
+   SET status = CASE WHEN attempts + 1 >= max_attempts
+                     THEN 'dead_letter' ELSE 'pending' END,
+       attempts = attempts + 1, locked_by = NULL, locked_until = NULL
  WHERE status = 'processing' AND locked_until < now();
 ```
 
@@ -310,6 +315,15 @@ is the only thing that notices and requeues it, on whatever cadence the
 reaper runs (§8 recommends running it at roughly `lease_duration / 4`).
 This is the one piece of the design that has no `SKIP LOCKED` equivalent —
 the clause only ever protects the *claim*, never the *crash*.
+
+A worker that is slow and not dead loses its job the same way: the lease ends,
+the reaper frees the row, and a second worker runs the job while the first one
+still works. The `locked_by` check in step 3a keeps the first worker from
+closing the row, but it cannot take back a side effect that already happened.
+So a long job extends `locked_until` while it runs, and every job must be safe
+to repeat (§1).
+
+<!-- clip lease-ends-before-the-job -->
 
 ### 4.3 Exponential backoff and the dead_letter terminal state
 
@@ -323,11 +337,11 @@ UPDATE jobs
                           * (0.5 + random() * 0.5)) * interval '1 second',
        locked_by = NULL, locked_until = NULL,
        last_error = :error_message
- WHERE id = :id;
+ WHERE id = :id AND status = 'processing' AND locked_by = 'worker-7';
 ```
 
-`power(2, attempts + 1)` doubles the delay each retry (1s, 2s, 4s, 8s, ...),
-capped at 300 seconds so a flaky dependency does not push a retry a day into
+`power(2, attempts + 1)` doubles the delay each retry (2s, 4s, 8s, 16s, ..., each
+times the jitter factor), capped at 300 seconds so a flaky dependency does not push a retry a day into
 the future; the `0.5 + random() * 0.5` factor is jitter — spreading retries
 so a thundering herd of jobs that all failed at once (a downstream outage)
 does not all retry in the same instant and re-trigger the same overload.
@@ -414,6 +428,13 @@ partial-index guidance, made concrete for the one query a job queue runs
 constantly: **any change to the claim query's `ORDER BY` or `WHERE` clause
 needs a matching change to the claim index**, or the regression is silent.
 
+One part of the claim query stays outside the index: `run_at <= now()`. An index
+predicate can use only immutable functions, and `now()` is not one. Jobs with a
+later `run_at` therefore sit in the index, and every claim steps over those that
+sort before the first due job. A few of them cost nothing. With many scheduled or
+backed-off jobs, give them their own status such as `scheduled` and let the reaper
+set them to `pending` when `run_at` has passed.
+
 ### 4.5 Broken -> fixed: FOR UPDATE without SKIP LOCKED serializes every worker
 
 The measurement behind §2's headline numbers, run twice against the same
@@ -464,15 +485,16 @@ latency average = 6.904 ms
 tps = 1448.351776 (without initial connection time)
 ```
 
-**1,448.4 claims/sec, 6.9ms average latency** — within a rounding error of
-the theoretical 2,000/sec ceiling for ten 5ms workers running genuinely in
-parallel, and the observed latency (6.9ms) is barely above the simulated
+**1,448.4 claims/sec, 6.9ms average latency** — 72% of the theoretical
+2,000/sec ceiling for ten 5ms workers running genuinely in parallel, and the observed latency (6.9ms) is barely above the simulated
 work itself (5ms), meaning almost no time was spent waiting on a lock at
 all. Same table, same hardware, same ten workers, same number of claims —
 **one clause changed the measured throughput by 12.8x and latency by
 12.9x.** This is not a synthetic worst case constructed to make the point:
 it is the default, unremarkable behavior of `SELECT ... FOR UPDATE` on a
 shared queue table the moment more than one worker is added.
+
+<!-- clip skip-locked-workers -->
 
 ### 4.6 LISTEN/NOTIFY vs polling, and the connection-pool interaction
 
@@ -599,10 +621,10 @@ centers.
 ## 8. Operational Playbook
 
 **Reaper cadence.** Run the lease-reclaim query from §4.2 at roughly
-`lease_duration / 4` — a 5-minute lease with a reaper running every
-60-90 seconds bounds the worst case (a crashed worker's job sits unclaimed)
-to a small fraction of the lease window, without hammering the table with
-a reaper that runs every second.
+`lease_duration / 4`. A crashed worker's job waits for the rest of its lease and
+then for the next reaper run, so a 5-minute lease with a reaper every 60-90
+seconds means at most about 6.5 minutes. A faster reaper cannot shorten the
+lease part: use a shorter lease that the worker extends while it runs.
 
 **Claim-query health check.** Because §4.4 showed the index/query mismatch
 failure is *silent* — no error, just an `EXPLAIN` change — put `EXPLAIN
@@ -662,7 +684,7 @@ which point p99 claim latency rose in direct proportion to worker count
 instead of falling — the exact mechanism measured in §4.5: workers do not
 parallelize, they queue behind the same lock. This case study's §4.5
 measurement (112.7 vs 1,448.4 claims/sec, same ten workers) reproduces that
-exact shape on demand; the fix in production was the same five-word change.
+exact shape on demand; the fix in production was the same two-word change.
 
 **A claim index quietly stopped covering the query.** A queue shipped with
 `jobs_claim_idx ON jobs (id) WHERE status = 'pending'` and worked well for
@@ -780,8 +802,9 @@ The claiming transaction commits immediately after setting
 `status = 'processing'` and a `locked_until` expiry, so the row lock is held
 for milliseconds, not for the job's runtime. If the worker dies before
 marking the row done, the row sits in `processing` with an expired
-`locked_until`; a separate reaper process, on its own schedule, resets any
-such row back to `pending`. This is the piece of the design `SKIP LOCKED`
+`locked_until`; a separate reaper process, on its own schedule, counts the lost
+attempt and resets the row to `pending`, or to `dead_letter` when no attempts are
+left. This is the piece of the design `SKIP LOCKED`
 itself provides nothing for — it only ever governs who wins the initial
 claim.
 

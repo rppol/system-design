@@ -456,10 +456,12 @@ UPDATE user_activity SET events = events + [new_event] WHERE user_id = ?;
 ### Graph Databases — Neo4j
 
 **Native graph storage**:
-- Node record: 15 bytes — flags (1) + first relationship (4) + first property (4) + labels (4) + extra (2)
-- Relationship record: 34 bytes — flags + start node + end node + relationship type + next relationship for start node + next relationship for end node + first property
+- Node record: 15 bytes — flags (1) + first relationship (4) + first property (4) + labels (5) + extra (1)
+- Relationship record: 34 bytes — flags + start node + end node + relationship type + previous and next relationship for start node + previous and next relationship for end node + first property + flags
 - Each node stores pointer to its first relationship; each relationship stores pointers to next relationship in start-node and end-node chains
 - Index-free adjacency: traversal from node A to neighbors = follow relationship pointer chain; O(1) per hop vs JOIN (O(log n) per join)
+
+<!-- clip record-number-is-the-address -->
 
 **Why graph traversal is O(1) per hop**:
 ```
@@ -514,7 +516,7 @@ flowchart LR
 - Betweenness centrality: nodes that lie on many shortest paths
 - Recommendation: collaborative filtering via graph walks
 
-**Neo4j concrete numbers** (fixed-size **record-store** format, Neo4j 3.x-4.x; Neo4j 5's block format packs a node and its relationships together and does not use these sizes or ceilings):
+**Neo4j concrete numbers** (fixed-size **record-store** formats; `aligned` is the Community Edition default, and Enterprise uses the block format by default since 5.22, which packs a node and its relationships together and does not use these sizes or ceilings):
 - Node record: 15 bytes
 - Relationship record: 34 bytes
 - Node labels and relationship types stored in label store (fixed size)
@@ -684,7 +686,7 @@ Cardinality in Elasticsearch refers to the number of unique values for a field. 
 **Q: What is index-free adjacency in Neo4j and why does it matter for graph traversal?**
 **Short:** Neo4j stores direct pointers between related nodes, making each traversal hop O(1) regardless of total database size.
 
-In a relational database, finding A's friends requires a JOIN on the friendships table — an index lookup that is O(log n) where n is the total number of relationships. For depth-2 traversal (friends of friends), cost is O(n log n). This grows with total data size, not local graph density. Neo4j uses index-free adjacency: each node record stores a pointer to its first relationship. Each relationship record stores pointers to the next relationship for both the start and end nodes. Traversal follows these pointers directly — O(1) per hop regardless of graph size. For a 6-hop social network query, Neo4j's cost is proportional to the traversed subgraph, not the total database size. At millions of nodes, the difference between O(1) and O(log n) per hop compounds to orders of magnitude.
+In a relational database, finding A's friends requires a JOIN on the friendships table — an index lookup that is O(log n) where n is the total number of relationships. For depth-2 traversal (friends of friends), the database pays one such lookup for A and one for each friend of A. The cost of each lookup grows with total data size, not with local graph density. Neo4j uses index-free adjacency: each node record stores a pointer to its first relationship. Each relationship record stores pointers to the next relationship for both the start and end nodes. Traversal follows these pointers directly — O(1) per hop regardless of graph size. For a 6-hop social network query, Neo4j's cost is proportional to the traversed subgraph, not the total database size. Both engines walk the same paths: Neo4j saves the index lookup for each node that the walk opens.
 
 **Q: When would you choose MongoDB over PostgreSQL?**
 **Short:** Choose MongoDB for hierarchical, schema-fluid documents accessed by ID; choose PostgreSQL for normalized data needing joins and strong transactions.

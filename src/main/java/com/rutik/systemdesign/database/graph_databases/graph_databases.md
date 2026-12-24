@@ -21,7 +21,7 @@ Graph databases model data as nodes (entities), relationships (connections), and
 
 ## 2. Intuition
 
-Relational databases store relationships as foreign keys — finding connected data requires JOIN operations that scan index trees. Graph databases use index-free adjacency: each node directly stores pointers to its adjacent relationships. Traversing from node to node follows pointers at O(1) per hop, making multi-hop traversals dramatically faster than recursive JOINs.
+Relational databases store relationships as foreign keys — finding connected data requires JOIN operations that scan index trees. Graph databases use index-free adjacency: each node stores a pointer to its first relationship, and each relationship stores a pointer to the next one of that node. Traversing from node to node follows these pointers at O(1) per hop, so a multi-hop traversal needs none of the index searches of a recursive JOIN.
 
 - **Key insight**: Graph databases win when the query is relationship-traversal-heavy (fraud ring detection, recommendation paths, access control graphs). They lose for high write throughput, simple queries, and OLAP aggregations.
 
@@ -90,7 +90,7 @@ flowchart LR
     class N2,N3,N4 train
 ```
 
-**Concrete numbers**: Neo4j relationship traversal is ~O(1) per hop (following a stored pointer); a PostgreSQL recursive CTE is O(log n) per hop for an indexed FK lookup. At 6 degrees of separation, Neo4j resolves millions of hops in seconds while the relational equivalent is O(n^6) — impractical for 1M+ nodes.
+**Concrete numbers**: Neo4j relationship traversal is ~O(1) per hop (following a stored pointer); a PostgreSQL recursive CTE pays an O(log n) index search for each node that it opens. Both engines walk the same paths. The number of paths grows with the degree and the depth, not with the size of the table.
 
 **In plain terms.** The contrast is between two different variables. A join costs `O(log n)` where
 `n` is **how big the table is**; a pointer hop costs `O(1)` and the traversal costs
@@ -110,28 +110,31 @@ argument for index-free adjacency, and the reason a graph DB's advantage grows w
 degree 50:
 
 ```
-  relational (indexed FK join per hop)
-    one index descent    log2(10,000,000) = 23.25 comparisons
-    3 hops               3 x 23.25 = 69.8 comparisons PER PATH...
-    ...and paths explode: hop1 50, hop2 2,500, hop3 125,000 rows
-    total index work     125,000 x 23.25 = 2,906,250 comparisons
+  relational (index on the user column of the friendships table)
+    one index descent    log2(500,000,000 rows) = 28.90 comparisons  (10M users x 50)
+    opened nodes         1 + 50 + 2,500 = 2,551, one descent for each
+    search work          2,551 x 28.90 = 73,724 comparisons
+    then it reads        50 + 2,500 + 125,000 = 127,550 index entries, neighbours in order
+    with the user row of each friend fetched by its own search in the index of the
+    10M users, log2(10,000,000) = 23.25:
+                         127,550 x 23.25 = 2,965,538 comparisons more
 
   Neo4j (pointer dereference per hop)
     per hop              O(1) -- read the next relationship record, no search
-    total work           50 + 2,500 + 125,000 = 127,550 pointer hops
-    ratio                2,906,250 / 127,550 = 22.8x less work
+    total work           50 + 2,500 + 125,000 = 127,550 pointer hops, no comparisons
 
   now grow the graph 100x, to 1,000,000,000 nodes, same degree 50:
-    relational           log2(1e9) = 29.90 -> 125,000 x 29.90 = 3,737,500 comparisons
+    relational           log2(5e10) = 35.54 -> 2,551 x 35.54 = 90,663 comparisons
+                         (127,550 x 29.90 = 3,813,745 more with the user rows)
     Neo4j                127,550 hops -- UNCHANGED
 ```
 
 That last pair is the point. Multiply the graph by 100 and the traversal cost does not move at all,
-because no step of it ever consulted the graph's size. The relational plan gets 29% more expensive
-just from the taller B+tree — before counting the row-fetch I/O.
+because no step of it ever consulted the graph's size. The searches of the relational plan get 23% more
+expensive just from the taller B+tree.
 
-**But notice what did not shrink.** `b^k` is the same 125,000 in both columns. Index-free adjacency
-removes the `log n` factor; it does **not** remove the exponential frontier growth. That is why
+**But notice what did not shrink.** `b^k` is the same 125,000 in both engines. Index-free adjacency
+removes the searches, the `log n` part; it does **not** remove the exponential frontier growth. That is why
 Section 10's supernode problem and the `[:KNOWS*1..6]` depth caps in Best Practices exist — an
 unbounded traversal on a well-connected graph is expensive in *any* engine.
 
@@ -146,30 +149,34 @@ to see why adjacency is `O(1)` per hop.
 Neo4j aligned format (physical layout):
   neostore.nodestore.db:    Fixed 15-byte records per node
   neostore.relationshipstore.db:  Fixed 34-byte records per relationship
-  neostore.propertystore.db:  Variable-length property records
+  neostore.propertystore.db:  Fixed 41-byte records, long strings and arrays in extra stores
 
 Node record (15 bytes):
   1 byte: in-use flag
-  4 bytes: first relationship ID
+  4 bytes: first relationship ID (a dense node, by default 50 or more
+           relationships, points to its first relationship group instead)
   4 bytes: first property ID
-  4 bytes: label store ID
-  2 bytes: extra
+  5 bytes: labels
+  1 byte: extra (dense flag)
 
 Relationship record (34 bytes):
   1 byte: in-use flag
   4 bytes: first node ID (source)
   4 bytes: second node ID (target)
-  4 bytes: relationship type ID
-  4 bytes: first relationship of first node (doubly-linked list)
-  4 bytes: second relationship of first node
-  4 bytes: first relationship of second node
-  4 bytes: second relationship of second node
+  4 bytes: relationship type ID (plus the high bits of other IDs)
+  4 bytes: previous relationship of first node (doubly-linked list)
+  4 bytes: next relationship of first node
+  4 bytes: previous relationship of second node
+  4 bytes: next relationship of second node
   4 bytes: next property ID
   1 byte: flags (first in chain)
 
 Why fixed-size records matter:
   Random access by record ID: record offset = ID × record_size
-  Traversal: follow relationship → find node at ID × 15 bytes offset
+  Aligned: a record never crosses an 8,192-byte page, so 240 relationship records
+  or 546 node records fit in one page:
+    page = ID / 240, place in the page = (ID mod 240) × 34   (nodes: 546 and 15)
+  Traversal: follow relationship → compute the place of the node from its ID
   This is the "index-free adjacency" — no B+tree lookup needed
 ```
 
@@ -178,36 +185,38 @@ address." Because every record is the same width, the store never needs a lookup
 file position — it multiplies. This is the mechanical reason index-free adjacency is `O(1)` rather
 than merely "fast": there is no data structure to search, just arithmetic and a page read.
 
+<!-- clip record-number-is-the-address -->
+
 | Symbol | What it is |
 |--------|------------|
 | `ID` | The node or relationship ID — an ordinal, not an opaque key |
 | `record_size` | Fixed width: 15 bytes per node record, 34 bytes per relationship record |
-| offset | Byte position of that record in the store file. Computed, never searched |
+| offset | Position of that record in its page of the store file. Computed, never searched |
 | Chain pointers | The 4 relationship-ID fields that make a node's edges a doubly-linked list |
 
 **Walk one example.** Verify both record widths, then locate one by ID:
 
 ```
-  node record        1 + 4 + 4 + 4 + 2                       = 15 bytes   (checks out)
+  node record        1 + 4 + 4 + 5 + 1                       = 15 bytes   (checks out)
                      flag, first-rel, first-prop, labels, extra
 
   relationship rec   1 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 1   = 34 bytes   (checks out)
                      flag, src, tgt, type, 4 chain pointers, next-prop, flags
 
   find node 1,000,000
-    offset           1,000,000 x 15  =  15,000,000 bytes into nodestore.db
-    cost             one multiply + one page read.  No B+tree, no index, no scan.
+    place            page 1,000,000 / 546 = 1,831, record 274 in it, byte 274 x 15 = 4,110
+    cost             some arithmetic + one page read.  No B+tree, no index, no scan.
 
   find relationship 1,000,000
-    offset           1,000,000 x 34  =  34,000,000 bytes into relationshipstore.db
+    place            page 1,000,000 / 240 = 4,166, record 160 in it, byte 160 x 34 = 5,440
 
   storing 1,000,000,000 relationships
-    file size        1e9 x 34 bytes  =  34 GB, exactly and predictably
+    file size        1e9 / 240 pages x 8,192 bytes  =  about 34.1 GB, predictable
 ```
 
 **What the fixed width costs you.** Properties cannot live in these records — a 15-byte node has no
-room for a name or an age, which is why they are pushed into a separate variable-length
-`propertystore.db` behind a pointer. So a traversal that only follows structure is pure pointer
+room for a name or an age, which is why they are pushed into the separate
+`propertystore.db` behind a pointer, and long values from there into the string and array stores. So a traversal that only follows structure is pure pointer
 arithmetic, but a traversal that *filters on properties* pays an extra random read per node touched.
 This is precisely why Section 10's advice is to pre-filter before hitting a high-degree node, and why
 the `WHERE` clause placement in a Cypher query changes its cost so dramatically.
@@ -546,7 +555,7 @@ RETURN count(p) > 0 AS allowed
 
 | Feature | Graph DB (Neo4j) | PostgreSQL (recursive CTE) | MongoDB |
 |---------|-----------------|--------------------------|---------|
-| Multi-hop traversal | O(degree) per hop | O(log n) index probe per row per hop | `$graphLookup` only, not designed for it |
+| Multi-hop traversal | O(degree) per hop | O(log n) index probe per opened node | `$graphLookup` only, not designed for it |
 | Query language | Cypher (intuitive for graphs) | SQL (complex for graphs) | MQL (poor for graphs) |
 | ACID | Yes (full) | Yes | Yes (4.0+) |
 | Write throughput | Medium | High | High |
@@ -621,7 +630,7 @@ Relationship-traversal-heavy and shallow-and-simple both point away from a graph
 ```
 
 **Pitfall 2: Supernode problem (high-degree nodes)**
-A "celebrity" user with 50 million followers. Every traversal starting from or passing through this user (e.g., "who follows people who follow @celebrity?") must navigate 50M relationships. Solution: (1) Filter by additional criteria before traversing the high-degree node. (2) Cache popular traversal results. (3) Use sampling for recommendations (don't traverse all 50M edges). (4) Store popularity separately as a property and filter before graph traversal.
+A "celebrity" user with 50 million followers. Every traversal starting from or passing through this user (e.g., "who follows people who follow @celebrity?") must navigate 50M relationships. Solution: (1) Start from the other end (the accounts that the asking user follows) or from a relationship index that also holds the account, for example `CREATE INDEX FOR ()-[f:FOLLOWS]-() ON (f.followeeId, f.since)` with the account id copied into the relationship, so that the plan never expands the high-degree node. A plain predicate on the relationships still reads all 50M of them. (2) Cache popular traversal results. (3) Use sampling for recommendations (don't traverse all 50M edges). (4) Store popularity separately as a property and filter before graph traversal.
 
 ```mermaid
 flowchart LR
@@ -652,12 +661,13 @@ flowchart LR
     class F2 train
 ```
 
-A traversal that reaches the 50M-follower supernode unfiltered scans all 50M relationships; pushing a predicate (mutual connections, recency) before the hop — strategy (1) above — shrinks that same hop to hundreds of edges.
+A traversal that expands the 50M-follower supernode scans all 50M relationships. Strategy (1) above gets the mutual or recent followers another way (from the asking user's own list, or from an index on account id and date), so the hop reads hundreds of edges.
 
 **Put simply.** The supernode problem is `b^k` with one enormous `b`: "traversal cost is the product
 of the degrees along the path, so a single 50-million-degree node multiplies the cost of every path
 that touches it." A predicate applied *before* the hop changes `b` itself, and because `b` is a
-factor rather than a term, shrinking it shrinks everything downstream of it too.
+factor rather than a term, shrinking it shrinks everything downstream of it too. The plan needs an access path
+for that predicate: the short list of the other end, or an index.
 
 | Symbol | What it is |
 |--------|------------|
@@ -675,18 +685,19 @@ the pre-filter. Assume the celebrity has 50M followers, each following ~200 acco
     hop 1   b1 = 50,000,000                    edges scanned  50,000,000
     hop 2   b2 = 200                           edges scanned  50e6 x 200
                                                             = 10,000,000,000
-    time    1e10 hops x 100 ns                = 1,000 s     = 16.7 minutes
+    time    1.005e10 hops x 100 ns            = 1,005 s     = 16.8 minutes
 
-  mitigated: pre-filter to mutual + active-in-last-30-days first
-    hop 1   b1' = 500 (after the predicate)    edges scanned  500
+  mitigated: start from the 500 accounts that the asking user follows,
+  and keep the ones that follow @celebrity
+    hop 1   b1' = 500                          edges scanned  500
     hop 2   b2  = 200                          edges scanned  500 x 200 = 100,000
     time    100,500 hops x 100 ns             = 0.01 s      = 10 ms
 
   reduction on hop 1        50,000,000 / 500       = 100,000x
-  reduction on total work   10,000,100,000 / 100,500 = 99,504x
+  reduction on total work   10,050,000,000 / 100,500 = 100,000x
 ```
 
-Note that the pre-filter's 100,000x cut at hop 1 propagates almost intact to the total, because hop 2
+Note that the pre-filter's 100,000x cut at hop 1 propagates to the total, because hop 2
 multiplies whatever hop 1 handed it. This is why the fix must be applied *upstream* of the supernode:
 a `WHERE` clause after the expansion still pays the full 10 billion dereferences and only discards
 the results afterwards. Same Cypher predicate, two very different query plans — which is exactly what
@@ -725,9 +736,9 @@ Neo4j without indexes on node properties is equivalent to a full graph scan for 
 ## 12. Interview Questions with Answers
 
 **Q: How does index-free adjacency in Neo4j differ from a foreign key join in PostgreSQL?**
-**Short:** Index-free adjacency gives Neo4j O(1) pointer traversal per hop, while PostgreSQL foreign-key joins cost an index lookup per hop.
+**Short:** Index-free adjacency gives Neo4j O(1) pointer traversal per hop, while PostgreSQL pays one index search for each node that the join opens.
 
-In PostgreSQL, finding connected data requires a foreign key join — an index lookup (B+tree traversal) to find matching rows. For a query with 4 hops: 4 index traversals, each O(log n) where n is the number of rows. Total: O(4 × log n) minimum, but often O(n^k) for k-hop queries on large datasets. In Neo4j, each node record stores a direct pointer to its first relationship record. Each relationship record stores pointers to the source and destination nodes plus the next relationship of each node (doubly-linked list of relationships). Traversal: follow pointer from node → relationship → next node — all pointer dereferences at fixed offsets in fixed-size record files. Time per hop: O(1). For 4 hops: O(degree1 × degree2 × degree3 × degree4) — proportional to the number of actual connections, not the total graph size.
+In PostgreSQL, finding connected data requires a foreign key join — an index lookup (B+tree traversal) to find matching rows. One search costs O(log n), where n is the number of rows. The database pays one index search for each node that it opens, so the cost is (opened nodes) × log n plus the rows that it reads. In Neo4j, each node record stores a direct pointer to its first relationship record. Each relationship record stores pointers to the source and destination nodes plus the next relationship of each node (doubly-linked list of relationships). Traversal: follow pointer from node → relationship → next node — all pointer dereferences at fixed offsets in fixed-size record files. Time per hop: O(1). For 4 hops: O(degree1 × degree2 × degree3 × degree4), proportional to the number of actual connections, not the total graph size. PostgreSQL walks the same number of paths. Neo4j saves the searches, not the paths.
 
 **Q: Design a fraud detection graph schema for detecting ring transactions.**
 **Short:** A fraud-ring schema models accounts, people, and devices as nodes so 3-hop SENT_TO cycles and shared-device patterns become simple Cypher matches.
@@ -775,7 +786,7 @@ The index returns the `LIMIT` nearest vectors first, and a `WHERE` placed after 
 **Q: What is the supernode problem and how do you mitigate it?**
 **Short:** A supernode's huge relationship count forces any traversal through it to examine millions of edges, so queries must filter or cap before reaching it.
 
-A supernode is a node with extremely high degree (many relationships) — examples: a celebrity user with 50M followers, a highly-connected product in a recommendation graph, an IP address seen in millions of transactions. Problem: any traversal that reaches a supernode must consider all N edges, even if only a few lead to the answer. For a 3-hop traversal that hits a supernode with 50M relationships at hop 2: 50M edges must be examined. Mitigation strategies: (1) Filter before reaching the supernode (use additional predicates to narrow the traversal earlier). (2) Cap the degree of traversal: use relationship properties to select only recent or high-weight connections. (3) Cache: precompute traversals from/to supernodes as static properties. (4) Avoid using supernodes as traversal waypoints — start traversals from the query-specific node, not from the supernode. (5) Consider not modeling extremely high-degree relationships in the graph at all — use alternative structures.
+A supernode is a node with extremely high degree (many relationships) — examples: a celebrity user with 50M followers, a highly-connected product in a recommendation graph, an IP address seen in millions of transactions. Problem: any traversal that reaches a supernode must consider all N edges, even if only a few lead to the answer. For a 3-hop traversal that hits a supernode with 50M relationships at hop 2: 50M edges must be examined. Mitigation strategies: (1) Filter before reaching the supernode (use additional predicates to narrow the traversal earlier). (2) Cap the degree of traversal: select only recent connections through a relationship index on the account id and the date, because an index on the date alone returns the recent edges of all nodes and a plain property predicate reads every edge. (3) Cache: precompute traversals from/to supernodes as static properties. (4) Avoid using supernodes as traversal waypoints — start traversals from the query-specific node, not from the supernode. (5) Consider not modeling extremely high-degree relationships in the graph at all — use alternative structures.
 
 **Q: What graph databases work at billion-node scale?**
 **Short:** Neo4j scales to billions of nodes on one large-RAM server, while TigerGraph and JanusGraph distribute natively across a cluster.
@@ -799,7 +810,7 @@ RBAC (Role-Based Access Control) graph schema:
 ```
 (:User)-[:MEMBER_OF]→(:Group)-[:SUBGROUP_OF*]→(:Group) // Nested groups
 (:Group)-[:HAS_ROLE]→(:Role)-[:GRANTS]→(:Permission {action, resource})
-(:Role)-[:SCOPED_TO]→(:Tenant|Project|Document)
+(:Permission)-[:SCOPED_TO]→(:Tenant|Project|Document)
 ```
 Advantages over relational RBAC: inherited permissions through group hierarchies work naturally via variable-depth traversal. Complex permission queries like "what can Alice do?" or "who can delete document 42?" are single Cypher queries — no multi-level SQL JOINs. ABAC (Attribute-Based): add property predicates to the `GRANTS` relationship or permission node (`IF request.time > 9AM AND request.department = "Finance"`). Policy evaluation becomes a graph traversal with property filtering.
 
@@ -894,7 +905,7 @@ CREATE (p:Person)-[:USES {last_seen: datetime()}]->(d:Device)
 MATCH (new_account:Account {id: $new_account_id})
 MATCH ring = (new_account)-[:SENT_TO*2..5]->(new_account)
 WHERE ALL(r IN relationships(ring) WHERE r.ts > datetime() - duration('P1D'))
-RETURN count(ring) > 0 AS is_ring, length(ring) AS ring_length
+RETURN count(ring) > 0 AS is_ring, min(length(ring)) AS shortest_ring   // one row, also with no ring
 
 // Query 2: Shared infrastructure (money mule network)
 MATCH (a:Account {id: $account_id})<-[:OWNS]-(p:Person)-[:USES]->(d:Device)<-[:USES]-(p2:Person)-[:OWNS]->(a2:Account)
@@ -940,7 +951,7 @@ in a batch job." The `*2..5` in the Cypher is not stylistic — it is the cost c
                                      x 100 ns  =  336.84 ms   -> 34x over budget
 
   what one extra hop costs at b = 8
-    extending *2..5 to *2..6:  + 8^6 = 262,144 paths, a 7x jump in total work
+    extending *2..5 to *2..6:  + 8^6 = 262,144 paths, 8x the total work
 ```
 
 The two rows show why the 1-day `r.ts` predicate is load-bearing rather than a business rule: it is
@@ -954,4 +965,4 @@ fraudulent transactions and misses 9,800; the graph patterns catch `10,000 x 0.2
 miss 7,700. Graph traversal surfaces the structural patterns — rings, shared devices — that no
 single-row rule can express; it does not make the problem solved.
 
-**Result**: Graph traversal found patterns invisible to rule-based systems — particularly ring transactions that span 5+ hops and money mule networks identified by shared device fingerprints across "unrelated" accounts.
+**Result**: Graph traversal found patterns invisible to rule-based systems — particularly rings of up to 5 hops and money mule networks identified by shared device fingerprints across "unrelated" accounts.

@@ -311,8 +311,10 @@ Layer 0:  [A]-[B]-[C]-[D]-[E]-[F]-[G]-[H]  (all vectors)
 Query: find nearest to X
   Start at entry point in top layer
   Greedily descend to closest neighbor
-  At Layer 0, explore neighborhood to find exact nearest
+  At Layer 0, explore neighborhood, keep the nearest found (approximate)
 ```
+
+<!-- clip big-hops-then-small-hops -->
 
 ### IVF (Inverted File Index) Structure
 ```
@@ -563,6 +565,8 @@ vectors_scanned = nlist + nprobe * (N / nlist)
 **What this actually says.** "Instead of comparing the query against all N vectors, compare it against nlist cluster centers, pick the nprobe closest clusters, and only look inside those. You scan a tiny slice of the corpus and hope the true nearest neighbor was in it."
 
 That last clause is where the recall loss lives. IVF is not approximating distances — every distance it computes is exact. It loses recall purely because a true neighbor sitting just across a cluster boundary is never examined at all.
+
+<!-- clip nearest-point-in-the-next-cell -->
 
 | Symbol | What it is |
 |--------|------------|

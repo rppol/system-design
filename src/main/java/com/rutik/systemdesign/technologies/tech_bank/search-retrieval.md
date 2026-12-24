@@ -423,7 +423,7 @@ Reach for it when a team needs a shared, governed place to iterate on retrieval 
 **Lang:** cpp, python
 **Roles:** search-retrieval/ann-index-library @1
 
-Its `Vamana` graph is constructed so that a search touches few enough nodes for the whole traversal to be served by a handful of SSD reads, with a compressed copy of the vectors held in RAM to guide the walk and full-precision vectors fetched from disk only for the candidates that survive. That inverts the usual graph-index assumption that the entire structure must be resident, which is what lets a billion vectors be searched from a machine sized for a hundred million.
+Its `Vamana` graph is constructed so that a search touches few enough nodes for the whole traversal to be served by tens to hundreds of SSD reads, with a compressed copy of the vectors held in RAM to guide the walk and the full-precision vector of a node fetched from disk in the same read as its links. That inverts the usual graph-index assumption that the entire structure must be resident, which is what lets a billion vectors be searched from a machine sized for a hundred million.
 
 Reach for it when the index cannot fit in memory and you want a graph's recall curve rather than an inverted file's cell scan. The costs are a long build, an operational dependence on SSD latency rather than RAM bandwidth, and a much narrower feature surface than a general library — FAISS reaches the same family through its own Vamana index classes if you want it alongside everything else.
 

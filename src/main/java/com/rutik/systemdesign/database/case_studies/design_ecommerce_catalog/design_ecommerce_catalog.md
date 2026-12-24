@@ -15,9 +15,10 @@ The mental model: PostgreSQL is the source of truth — what is actually true ri
 Elasticsearch is a derived index tuned for relevance ranking and faceted aggregation.
 Redis is a hot-counter cache for the one field (inventory) that mutates too fast for a
 relational row to serialize cheaply under load. Everything downstream of PostgreSQL is
-eventually consistent and disposable: delete the Elasticsearch index or flush the Redis
-keys and both rebuild from PostgreSQL. You can never do that to PostgreSQL, which is why
-every other store here is optional and PostgreSQL is not.
+eventually consistent: delete the Elasticsearch index or flush the Redis caches and both
+rebuild from PostgreSQL. The Redis stock counters are the one exception. They run up to 5
+seconds ahead of PostgreSQL, so a lost counter comes back too high and sold units go on
+sale again (§4.5).
 
 The one insight that makes the rest of this case study obvious: inventory correctness and
 search freshness have fundamentally different consistency requirements, and conflating
@@ -186,11 +187,17 @@ on one box.
 
 50,000 merchants x 100 updates/day = 5M updates/day ÷ 86,400 s ≈ 57.9/s average
 57.9 x 10 (bulk-reprice peak factor) ≈ 580 events/s peak
+
+CDC stream = merchant updates + stock rows from the 5-second sync
+  average 57.9 + 41.7 ≈ 100 events/s,  peak 580 + 830 ≈ 1,410 events/s
 ```
+
+The stock share is an upper bound: the sync writes a product once per 5 seconds, no
+matter how many of its units were sold.
 
 830 DECR/s peak is well under a single Redis node's ceiling (single-threaded Redis
 sustains well over 100,000 simple ops/second; a Lua script adds only microsecond
-overhead). 580 events/s peak is trivial for Kafka — the real constraint on the CDC path
+overhead). 1,410 events/s peak is trivial for Kafka — the real constraint on the CDC path
 is the ES indexer's per-event cost, a full read-modify-write from PostgreSQL (§4.6).
 
 ### Node Count Summary
@@ -199,7 +206,7 @@ What falls out of the above: PostgreSQL needs 1 primary + 2 read replicas (~130 
 dataset, cache-absorbed reads); Elasticsearch needs 6-8 data nodes + 3 master-eligible
 (260 GB total, CPU-bound on 8,333 peak QPS of aggregations, not size); Redis needs a
 3-node cluster for availability (7.5 GB working set); Kafka needs 3 brokers at
-replication factor 3 for durability against a 580 events/s peak. Full breakdown in §10.
+replication factor 3 for durability against a 1,410 events/s peak. Full breakdown in §10.
 
 ---
 
@@ -222,7 +229,7 @@ flowchart LR
     gw --> rec("Recommendation API")
 
     detail --> redisL1
-    redisL1@{ icon: "logos:redis", form: "square", label: "Redis L1<br/>30min TTL", pos: "b", h: 44 }
+    redisL1@{ icon: "logos:redis", form: "square", label: "Redis L2<br/>30min TTL", pos: "b", h: 44 }
     redisL1 --> pg1
     pg1@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL", pos: "b", h: 44 }
     search --> es
@@ -240,8 +247,8 @@ flowchart LR
 ```
 
 *Read path: the gateway routes each request type to its own API, and each API leans on
-the store that matches its latency budget — Redis L1 ahead of PostgreSQL for product
-detail, Elasticsearch for faceted search, Redis counters ahead of PostgreSQL for
+the store that matches its latency budget: Redis L2 ahead of PostgreSQL for product
+detail (L1 is inside each app instance, §4.7), Elasticsearch for faceted search, Redis counters ahead of PostgreSQL for
 inventory, and precomputed Redis sorted sets for recommendations.*
 
 ```mermaid
@@ -259,7 +266,7 @@ flowchart LR
     pg@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>source of truth", pos: "b", h: 44 }
     pg --> debezium("Debezium CDC<br/>tails the WAL")
     debezium -->|"100ms"| kafka
-    kafka@{ icon: "logos:kafka", form: "square", label: "Kafka:<br/>product.events", pos: "b", h: 44 }
+    kafka@{ icon: "logos:kafka", form: "square", label: "Kafka:<br/>change topics", pos: "b", h: 44 }
     kafka --> esIdx("ES Indexer")
     kafka --> priceWriter("Price History<br/>Writer")
     kafka --> cacheInv("Cache Invalidator")
@@ -394,7 +401,7 @@ WHERE p.category_id = 42
 One GIN bitmap index scan replaces N joins — the containment operator `@>` satisfies all
 three attribute predicates from a single index structure instead of three. For a range
 query on a specific attribute, add a targeted functional index:
-`CREATE INDEX ON product_attributes ((attributes->>'weight_kg')::FLOAT)`. This is still
+`CREATE INDEX ON product_attributes (((attributes->>'weight_kg')::FLOAT))`. This is still
 not how facet counts get served at search-serving QPS, though — see the next pair.
 
 ### 4.3 BROKEN -> FIXED: Faceted Filter Counts
@@ -482,6 +489,8 @@ Inventory in Redis — atomic counters:
 
   Restock:
     INCRBY inventory:{product_id} {quantity}
+    Merchant stock changes take this path too. A direct UPDATE of the
+    PostgreSQL row is overwritten by the next sync.
 
   Sync to PostgreSQL (async, every 5 seconds):
     Background job reads the live counter and copies it down; it must NOT write
@@ -536,24 +545,21 @@ flowchart LR
 *Two-tier inventory consistency: the Lua `DECRBY` fast path handles over 100K
 ops/second per Redis node with brief oversell risk if Redis restarts before the 5-second sync to
 PostgreSQL; `strict_inventory=true` SKUs pay 5-10ms of `SELECT ... FOR UPDATE` latency
-(versus 0.5ms) for a hard zero-oversell guarantee, capped around 1K TPS per product.*
+(versus 0.5ms) for a hard zero-oversell guarantee. The row is locked for that time, so one
+product sells at most 100 to 200 units a second.*
+
+<!-- clip stock-counter-comes-back-too-high -->
 
 ### 4.6 CDC Pipeline for Search Index Sync
 
 ```yaml
-# Debezium connector for products table → Kafka → Elasticsearch
+# Debezium connector for the four product tables → Kafka
 connector.class: io.debezium.connector.postgresql.PostgresConnector
 database.dbname: ecommerce
 topic.prefix: ecommerce            # topics are <prefix>.<schema>.<table>
 table.include.list: public.products,public.product_pricing,public.inventory,public.product_attributes
----
-# Elasticsearch sink connector (Confluent)
-connector.class: io.confluent.connect.elasticsearch.ElasticsearchSinkConnector
-topics: ecommerce.public.products
-connection.url: http://elasticsearch:9200
-key.ignore: false
-schema.ignore: true
-behavior.on.null.values: delete  # a tombstone (null value) deletes the ES document
+# No Elasticsearch sink connector: a search document joins four tables, so the
+# consumer below is the only writer of the index
 ```
 
 ```java
@@ -561,11 +567,12 @@ behavior.on.null.values: delete  # a tombstone (null value) deletes the ES docum
 @Component
 public class ProductIndexBuilder {
 
-    // Triggered by any product, pricing, or inventory update
-    @KafkaListener(topics = {"products.events", "pricing.events", "inventory.events"})
+    // Triggered by any product, pricing, inventory, or attribute update
+    @KafkaListener(topics = {"ecommerce.public.products", "ecommerce.public.product_pricing",
+        "ecommerce.public.inventory", "ecommerce.public.product_attributes"})
     public void onProductChange(ProductChangeEvent event) {
-        // Fetch complete product state from PostgreSQL for full document
-        // (denormalize into a single ES document with all fields)
+        // Fetch complete product state from the PostgreSQL primary for full document
+        // (a lagging replica could miss the change that this event reports)
         ProductDocument doc = productReadService.buildDocument(event.getProductId());
 
         if (doc == null || "DELETED".equals(doc.getStatus())) {
@@ -576,20 +583,23 @@ public class ProductIndexBuilder {
             elasticsearchOps.index(new IndexQueryBuilder()
                 .withId(String.valueOf(doc.getId()))
                 .withObject(doc)
-                .withVersion(doc.getUpdatedAtEpochMillis())
+                .withVersion(event.getLsn())   // source.lsn of the Debezium event
                 .build(), IndexCoordinates.of("products_current"));
         }
     }
 }
 ```
 
-**Out-of-order events and the reindex-vs-partial-update call.** A consumer retry can
-still deliver an older event after a newer one landed even though Kafka orders one
-product's updates within its partition. `EXTERNAL_GTE` tells Elasticsearch to accept a
-write only if the supplied version (`updated_at` in epoch millis) is >= the version
-already stored, so a stale retry is rejected rather than clobbering fresher data.
+**Out-of-order events and the reindex-vs-partial-update call.** Kafka orders one product's
+updates only within one topic, and a consumer retry can land an older build after a newer
+one. `EXTERNAL_GTE` tells Elasticsearch to accept a
+write only if the supplied version is >= the version
+already stored. The version is the WAL position (`source.lsn`) of the event, because all
+four tables share that one log. `products.updated_at` does not work here: a price or
+stock change writes another table and leaves it as it was, so two builds get the same
+version and the older one can still land last.
 Separately, `ProductIndexBuilder` always rebuilds the whole document rather than a
-partial `_update`: tracking which fields changed across three tables isn't worth it at
+partial `_update`: tracking which fields changed across four tables isn't worth it at
 this document size (~2KB) — that stops being true only once documents run tens of KB.
 
 ### 4.7 Product Detail API — Two-Level Cache
@@ -733,7 +743,7 @@ WITH price_windows AS (
     WHERE product_id = 'uuid-here'
 )
 SELECT
-    toStartOfWeek(pw.changed_at) AS week,
+    toStartOfWeek(se.sale_date) AS week,   -- the week of the sale, not of the price change
     avg(pw.price)      AS avg_price,
     sum(se.units_sold) AS units_sold
 FROM price_windows AS pw
@@ -764,7 +774,7 @@ expensive (limited-edition inventory); everything else is asynchronous because s
 is far cheaper than coupling every write to every reader's latency — the "consistency
 window vs. write-path latency" tradeoff `../../database_caching_patterns/database_caching_patterns.md`
 frames generally, decided *per field* here: `products.title` and `inventory.quantity`
-sit on the same row but have opposite consistency needs.
+describe the same product but have opposite consistency needs.
 
 ---
 
@@ -896,9 +906,11 @@ that can get expensive at 50M records — see the managed-vs-self-hosted Q&A in 
   via full reindex," not snapshot/restore, since PostgreSQL is always more current.
   Snapshots are kept anyway for faster recovery (**RPO = hourly**, RTO minutes instead of
   the hours a full 50M-document reindex takes).
-- **Redis inventory counters:** RPO is bounded by the 5-second PostgreSQL sync interval —
-  a total loss recovers by repopulating every key from PostgreSQL on next access (the
-  cache-miss fallback in §4.5), so no dedicated backup exists; it is disposable by design.
+- **Redis inventory counters:** RPO is bounded by the 5-second PostgreSQL sync interval.
+  A total loss recovers by repopulating every key from PostgreSQL on next access (the
+  cache-miss fallback in §4.5), so no dedicated backup exists. The sales of the last
+  seconds are missing from the new counters, and those units can be sold again; recompute
+  the counters of fast-selling SKUs from the orders table before sales go on.
 
 ---
 
@@ -918,9 +930,9 @@ free-form keys pushed the index past 1,000 fields; writes were rejected ~90 minu
 nodes flip their indices to read-only. *Root cause:* a reindex needs both the old and new
 index resident (§8), roughly doubling disk usage; nodes already near capacity crossed
 Elasticsearch's 95% flood-stage watermark, which sets `index.blocks.read_only_allow_delete`
-automatically. *Fix:* never start a reindex when any node is above ~60% disk, staged
-across low-traffic hours; once tripped, free space first, because Elasticsearch removes the
-block by itself only after the node drops below the 90% high watermark. *Quantified impact:* disk went from 68% to 94% over a 6-hour window, and
+automatically. *Fix:* never start a reindex when any node is above ~45% disk, because the
+second index doubles the use and shards start to move off a node at 90%; once tripped, free space first, because Elasticsearch removes the
+block by itself only after the node drops below the 90% high watermark. *Quantified impact:* disk went from 49% to 96% over a 6-hour window, and
 the cluster stayed partially read-only for 40 minutes after the trigger.
 
 **Deep pagination blowing up heap.** *Symptom:* a scraper or an "export all my products"
@@ -995,10 +1007,10 @@ validate against current list pricing and provisioned IOPS/throughput before com
 | Elasticsearch shards | ~3x (13 GB/shard vs. a 30-40 GB target ceiling, §2) | Reindex to more shards once average shard size exceeds 30 GB, or proactively at 2x current catalog size |
 | PostgreSQL storage | ~4x on 500 GB disk vs. ~130 GB dataset | Vertical resize (bigger instance/disk) once dataset exceeds 60% of provisioned disk; consider table partitioning by `merchant_id` range before that |
 | Redis inventory memory | ~1.7x (7.5 GB used of 13 GB/node, replicated) | Add cluster shards (Redis Cluster hash-slot split) once used memory exceeds 70% on any node |
-| Kafka broker disk | Sized for durability, not near any throughput ceiling at 580 events/s peak | Add brokers/partitions if sustained CDC event rate approaches ~5,000 events/s (10x today's peak) |
+| Kafka broker disk | Sized for durability, not near any throughput ceiling at 1,410 events/s peak | Add brokers/partitions if sustained CDC event rate approaches ~5,000 events/s (3.5x today's peak) |
 
-At 20% YoY SKU growth, Elasticsearch shard count is the first tier needing a proactive
-change — roughly 18-24 months out, well ahead of it becoming an incident, which is why
+At 20% YoY SKU growth, Elasticsearch shards reach twice their size (26 GB) in roughly 4
+years, the point for a proactive reindex, well ahead of it becoming an incident, which is why
 §8's reindex procedure is routine rather than an emergency.
 
 ---
@@ -1008,12 +1020,13 @@ change — roughly 18-24 months out, well ahead of it becoming an incident, whic
 **Q: How do you prevent inventory oversell at 100K concurrent purchases?**
 **Short:** Split by SKU: most SKUs use an atomic Redis Lua DECRBY with a small oversell window, and flagged limited-edition SKUs use PostgreSQL SELECT FOR UPDATE for zero oversell.
 Two tiers, chosen per SKU. Most SKUs run the Redis Lua `DECRBY` path: sub-millisecond,
-over 100K ops/second per node, with a small oversell window if Redis restarts before the 5-second
-async sync to PostgreSQL (bounded by `appendfsync everysec`, ~1s max data loss). High-demand,
+over 100K ops/second per node, with a small oversell window. A Redis restart with
+`appendfsync everysec` loses about 1 second of sales; a counter that is filled again from
+PostgreSQL loses up to the 5 seconds since the last sync. High-demand,
 limited-inventory SKUs — flash sale items, pre-orders — are flagged `strict_inventory=true`
 and routed to PostgreSQL `SELECT ... FOR UPDATE`, serializing purchases with absolute
-accuracy at higher latency (5-10ms vs. 0.5ms) and lower throughput (~1K TPS vs.
-unlimited). The flag lets one hot SKU opt into strict consistency without a redesign —
+accuracy at higher latency (5-10ms vs. 0.5ms) and lower throughput (100 to 200 sales a
+second per product, because each sale holds the row lock for 5-10ms). The flag lets one hot SKU opt into strict consistency without a redesign —
 §9's oversell story is what happens when a SKU needed it and didn't have it set in time.
 
 **Q: How do you keep Elasticsearch consistent with PostgreSQL for 50M products, and what consistency do you actually promise?**
@@ -1021,9 +1034,9 @@ unlimited). The flag lets one hot SKU opt into strict consistency without a rede
 Bounded eventual consistency, not strong — a 1-5 second window where search can show a
 stale price, stock status, or listing. Debezium tails the WAL and publishes to Kafka
 within ~100ms; a consumer fetches the full current state from PostgreSQL and upserts into
-Elasticsearch using `version_type=external_gte` against `updated_at`, so a stale
-out-of-order retry can never overwrite a fresher write (§4.6). At 50K merchants averaging
-100 updates/day, that's only ~58 events/second — comfortably inside a modest consumer
+Elasticsearch using `version_type=external_gte` with the WAL position of the event, so a stale
+out-of-order retry can never overwrite a fresher write (§4.6). Merchant updates (~58/s)
+and stock rows (~42/s) make about 100 events/second on average, comfortably inside a modest consumer
 group; the failure mode worth defending against is a bulk-operation backlog spike (§9).
 
 **Q: How do you handle a merchant updating 1,000 products simultaneously?**

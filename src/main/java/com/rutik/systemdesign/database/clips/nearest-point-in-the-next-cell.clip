@@ -1,0 +1,117 @@
+# Vector search with cells: why is the nearest point missed?
+writer database-11
+page database/vector_databases/vector_databases.md
+stage 3.6 3 100
+example 6 1 2 3 4 8 12 the cells, the open cells and the compared points of this drawing
+G plot 2.3,2 hidden w=360 h=300 x=0..360 y=0..300 "" ""
+k0 curve G grey hidden "6.0,294.0 114.9,294.0 120.5,212.4 116.2,206.5 6.0,213.1 6.0,294.0"
+k1 curve G grey hidden "114.9,294.0 237.5,294.0 227.7,213.6 120.5,212.4 114.9,294.0"
+k2 curve G grey hidden "237.5,294.0 354.0,294.0 354.0,212.0 237.0,200.3 227.7,213.6 237.5,294.0"
+k3 curve G grey hidden "114.8,124.0 6.0,124.0 6.0,213.1 116.2,206.5 114.8,124.0"
+k4 curve G grey hidden "237.0,124.0 114.8,124.0 116.2,206.5 120.5,212.4 227.7,213.6 237.0,200.3 237.0,124.0"
+k5 curve G grey hidden "354.0,212.0 354.0,124.0 237.0,124.0 237.0,200.3 354.0,212.0"
+o4 curve G blue hidden "237.0,124.0 114.8,124.0 116.2,206.5 120.5,212.4 227.7,213.6 237.0,200.3 237.0,124.0"
+o5 curve G blue hidden "354.0,212.0 354.0,124.0 237.0,124.0 237.0,200.3 354.0,212.0"
+o1 curve G blue hidden "114.9,294.0 237.5,294.0 227.7,213.6 120.5,212.4 114.9,294.0"
+lp curve G green hidden "220.0,174.0 182.0,194.0"
+lr curve G red hidden "220.0,174.0 250.0,188.0"
+lg curve G green hidden "220.0,174.0 250.0,188.0"
+h0 curve G purple hidden "220.0,174.0 60.0,252.0"
+h1 curve G purple hidden "220.0,174.0 175.0,260.0"
+h2 curve G purple hidden "220.0,174.0 290.0,246.0"
+h3 curve G purple hidden "220.0,174.0 55.0,168.0"
+h4 curve G purple hidden "220.0,174.0 176.0,166.0"
+h5 curve G purple hidden "220.0,174.0 298.0,166.0"
+d0 dot 2.320,1.560 grey
+d1 dot 3.000,1.620 grey
+d2 dot 3.260,2.060 grey
+d3 dot 3.740,1.630 grey
+d4 dot 3.600,0.850 grey
+d5 dot 0.720,1.000 grey
+d6 dot 3.160,0.910 grey
+d7 dot 2.680,0.860 grey
+d8 dot 0.690,1.950 grey
+d9 dot 1.360,0.990 grey
+d10 dot 3.860,1.950 grey
+d11 dot 1.340,2.050 grey
+d12 dot 1.850,0.920 grey
+d13 dot 0.690,1.670 grey
+d14 dot 2.960,0.760 grey
+d15 dot 3.840,0.710 grey
+d16 dot 1.870,1.520 grey
+d17 dot 0.710,0.750 grey
+d18 dot 1.320,1.780 grey
+d19 dot 0.980,1.180 grey
+d20 dot 1.780,2.030 grey
+d21 dot 2.450,1.140 grey
+d22 dot 2.110,1.630 grey
+d23 dot 2.190,1.240 grey
+c0 cells 1.100,0.980 gold hidden "+" side=17 tall=17
+c1 cells 2.250,0.900 gold hidden "+" side=17 tall=17
+c2 cells 3.400,1.040 gold hidden "+" side=17 tall=17
+c3 cells 1.050,1.820 gold hidden "+" side=17 tall=17
+c4 cells 2.260,1.840 gold hidden "+" side=17 tall=17
+c5 cells 3.480,1.840 gold hidden "+" side=17 tall=17
+Q cells 2.700,1.760 purple hidden "Q" side=17 tall=17
+a1 text 0.58,2.46 left ""
+a2 text 0.58,2.64 left ""
+a3 text 0.58,2.82 left ""
+le text 0.58,3.28 left "gold +: centre. blue: compared. green: best. red: missed"
+le2 text 0.58,3.02 left ""
+
+> Near points have a near meaning. The index puts them into 6 cells, by centre.
+quote IVF clusters vectors into K groups (Voronoi cells) using K-means.
+quote Each cluster has a centroid vector.
+show c0+c1+c2+c3+c4+c5
+then trace k0+k1+k2+k3+k4+k5
+expect 6 c0+c1+c2+c3+c4+c5 gold
+
+> The query Q comes. It is compared with the centres, and one is the nearest.
+quote Find the nprobe closest centroids to the query vector
+show Q
+then trace h0+h1+h2+h3+h4+h5
+then
+then hide h0+h1+h2+h3+h5
+
+> With one open cell, only its 4 points are compared. This is the best of them.
+quote Search only those nprobe clusters (linear scan within each)
+hide h4
+trace o4
+then paint d0+d16+d20+d22 blue
+then trace lp
+paint d0 green
+then set a1 "1 open cell: 4 points compared"
+expect 3 d16+d20+d22 blue
+expect 1 d0 green
+
+> But a nearer point is just over the border. Its cell is closed: it is missed.
+quote true nearest neighbors sitting in an adjacent cluster are simply never examined
+trace lr
+paint d1 red
+then set a1 "1 open cell: 4 points compared, nearest one missed"
+expect 1 d1 red
+
+> Open the 2 nearest cells. Now the point over the border is compared, and wins.
+quote pgvector 1.0 uses `sqrt(lists)` by default, 10 clusters here, which lifts recall
+hide lr
+then trace o5
+then paint d2+d3+d10 blue
+then trace lg
+then
+then hide lp
+paint d0 blue
+paint d1 green
+then set a2 "2 open cells: 8 points compared, nearest one found"
+expect 1 d1 green
+expect 7 d0+d16+d20+d22+d2+d3+d10 blue
+
+> A third cell is more work, and here it changes nothing.
+quote recall climbs steeply for the first few probes
+quote Recall at probes=1: ~70% (poor)
+quote Search 10% of clusters, recall ~95%
+quote For 100 clusters (lists=100)
+trace o1
+then paint d7+d12+d21+d23 blue
+then set a3 "3 open cells: 12 points compared, same answer"
+expect 11 d0+d16+d20+d22+d2+d3+d10+d7+d12+d21+d23 blue
+then set le2 "100 cells: 1 open finds ~70%, 10 open find ~95%"

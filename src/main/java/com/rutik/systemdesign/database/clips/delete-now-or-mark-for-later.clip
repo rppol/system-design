@@ -1,0 +1,120 @@
+# Delete a few rows in a data lake: rewrite big files now, or leave a mark?
+writer database-09
+page database/lakehouse_and_table_formats/lakehouse_and_table_formats.md
+stage 36 32.4 10
+example 1 2 3 the rows of a box in this drawing
+math 100 / 5 = 20
+top text 18.5,1.4 "each box: 20 files of 512 MB"
+F1 cells 4.5,6.4 blue "1|2|3" side=44 tall=17
+F2 cells 11.5,6.4 blue "1|2|3" side=44 tall=17
+F3 cells 18.5,6.4 blue "1|2|3" side=44 tall=17
+F4 cells 25.5,6.4 blue "1|2|3" side=44 tall=17
+F5 cells 32.5,6.4 blue "1|2|3" side=44 tall=17
+N2 cells 11.5,15.6 orange hidden "1|2|3" side=44 tall=17
+N4 cells 25.5,15.6 orange hidden "1|2|3" side=44 tall=17
+O2 cells 11.5,15.6 orange hidden "1|2|3" side=44 tall=17
+O4 cells 25.5,15.6 orange hidden "1|2|3" side=44 tall=17
+hide N2[1]+N4[1]+O2[1..2]+O4[1..2]
+k2 cells 11.5,14.2 purple hidden "_" side=64 tall=20
+k4 cells 25.5,14.2 purple hidden "_" side=64 tall=20
+R user 18.5,21.4 grey h=30
+rt text 18.5,23.1 "reader"
+W bar 18,25.4 0 orange w=130 "written" "0 GB"
+P bar 18,27.6 0 purple w=130 "marks per read" "0"
+s text 18.5,29.8 "red: a row to delete"
+r text 18.5,31.7 ""
+
+> A delete hits row 2 in 2 of 5 boxes: 40 files. A file can never be changed.
+quote DELETE 1,000 rows scattered across 40 of a partition's 100 x 512 MB files
+quote Writing means creating new blobs
+math 2 * 20 = 40
+paint F2[1] red
+paint F4[1] red
+expect 1 F2 red
+
+> Copy-on-write makes these files new, without row 2. That writes 20.5 GB.
+quote 40 files rewritten, 20.5 GB written
+show N2 from F2
+show N4 from F4
+fill W 20.5/41
+set W "20.5 GB"
+then hide F2+F4
+then move N2 11.5,6.4
+move N4 25.5,6.4
+expect 4 N2+N4 orange
+
+> A read finds only clean files. But the next delete hits the same files: row 3.
+quote after  [N01][F02][N03][N04] ... [F100]          100 files, still clean
+send R F1+N2+F3+N4+F5 grey
+then paint N2[2] red
+paint N4[2] red
+expect 1 N2 red
+
+> So the same files are made new once more. Two small deletes wrote 41 GB.
+quote instead of 31 times
+math 20.5 + 20.5 = 41
+show O2 from N2
+show O4 from N4
+fill W 1
+set W "41 GB"
+then hide N2+N4
+then move O2 11.5,6.4
+move O4 25.5,6.4
+expect 2 O2+O4 orange
+
+> Start again. Merge-on-read leaves the files and writes a mark: skip row 2.
+quote 40 deletion vectors, ~12 KB written
+quote data files untouched
+hide O2+O4
+fill W 0
+set W "0 GB"
+paint F2[1] blue
+paint F4[1] blue
+set s "purple: a mark, one for each file"
+then show F2+F4
+then show k2 from F2
+show k4 from F4
+set k2[0] "skip 2"
+set k4[0] "skip 2"
+set W "12 KB"
+expect 2 k2+k4 purple
+
+> But now each read must look at the 40 marks too, and leave out the rows.
+quote apply 40 bitmaps on EVERY scan
+send R F3 grey
+send R k2+k4 purple
+then send k2 F2 purple
+send k4 F4 purple
+dim F2[1]+F4[1]
+fill P 1
+set P "40"
+expect 2 k2+k4 purple
+
+> The next delete costs little again: the marks grow. The files stay as they are.
+quote write cost still ~0
+math 12 + 12 = 24
+paint F2[2] red
+paint F4[2] red
+then set k2[0] "skip 2, 3"
+set k4[0] "skip 2, 3"
+paint F2[2] blue
+paint F4[2] blue
+dim F2[2]+F4[2]
+set W "24 KB"
+expect 2 k2+k4 purple
+
+> Later one rewrite makes new files without these rows. It pays 20.5 GB once.
+quote folds the vectors into new clean files, paying the CoW cost ONCE for 31 batches of deletes
+move O2 11.5,20.4
+move O4 25.5,20.4
+then show O2+O4
+fill W 20.5/41
+set W "20.5 GB"
+then hide F2+F4+k2+k4
+fill P 0
+set P "0"
+then move O2 11.5,6.4
+move O4 25.5,6.4
+set s "marks, then one rewrite: 20.5 GB"
+set r "a rewrite at each delete: 41 GB"
+expect 2 O2+O4 orange

@@ -1,0 +1,118 @@
+# The readings stay the same. Why does each deploy fill the memory?
+writer database-07
+page database/case_studies/design_metrics_platform/design_metrics_platform.md
+stage 36 32 10
+P1 cells 3.6,9 blue "a1|b1|c1|d1" "pods" side=36 tall=20
+P2 cells 3.6,9 blue hidden "a2|b2|c2|d2" "pods" side=36 tall=20
+P3 cells 3.6,9 blue hidden "a3|b3|c3|d3" "pods" side=36 tall=20
+P4 cells 3.6,9 blue hidden "a4|b4|c4|d4" "pods" side=36 tall=20
+F cells 27.4,9 grey "_" "memory of the server: 64 GB" side=154 tall=112
+C1 cells 32.3,9 blue hidden "a1|b1|c1|d1" side=44 tall=20
+C2 cells 27.5,9 blue hidden "a2|b2|c2|d2" side=44 tall=20
+C3 cells 22.7,9 blue hidden "a3|b3|c3|d3" side=44 tall=20
+C4 cells 17.9,9 red hidden "a4|b4|c4|d4" side=44 tall=20
+A gear 12,9.4 purple hidden h=30
+at text 12,12 ""
+D cells 32.3,5.4 green hidden "sum" side=44 tall=20
+L file-text 15,18 grey h=26
+lt text 17,17.2 left "log on disk"
+b1 bar 22,22.4 blue w=120 1 "readings a second" "same"
+b2 bar 22,24.8 purple w=120 0 "memory in use" ""
+o text 18.5,27.3 ""
+g text 18.5,29.5 "one box: the series of one pod"
+g2 text 18.5,31.4 "gold: gets no more readings, red: does not fit"
+example 40 80 5 GB of memory after one, three and no new deploys, with 5 GB for each box
+math 20 / 4 = 5
+math 60 + 20 = 80
+
+> Each pod sends a reading every 15 s. It has its own series in the memory.
+quote delta 15 every time
+quote per ingester at 5M series = 5M x 4 KB                = 20 GB working set
+quote A 64 GB ingester holding 5M series
+show C1 from P1
+then fill b2 20/64
+set b2 "20 GB"
+expect 4 C1 blue
+
+> A deploy gives each pod a new name. A new name makes a new series.
+quote every new pod brought new `pod` and `pod_template_hash` values for about 300 series each
+hide P1
+then show P2
+paint C1[0..3] gold
+then show C2 from P2
+then fill b2 40/64
+set b2 "40 GB"
+expect 4 C1 gold
+expect 4 C2 blue
+
+> The old series get nothing now, but they stay until the next cut, every 2 hours.
+quote Wait for the next head cut, which moves the churned series out of memory.
+quote Each ingester cuts a block every 2 hours and uploads it.
+hide P2
+then show P3
+paint C2[0..3] gold
+then show C3 from P3
+then fill b2 60/64
+set b2 "60 GB"
+expect 8 C1+C2 gold
+
+> The third deploy does not fit. The server is killed, with the same readings.
+quote with no change in samples per second
+quote 22 of 90 ingesters were OOM-killed
+hide P3
+then show P4
+paint C3[0..3] gold
+then show C4 from P4
+fill b2 1
+paint b2 red
+set b2 "80 GB"
+then dim C1+C2+C3+C4
+set o "out of memory: killed"
+
+> It starts and reads its log. The log brings back all series, the old ones too.
+quote An ingester that crashes must replay its WAL before it rejoins the ring
+quote a WAL holding 3x its normal series
+hide C1+C2+C3+C4
+set o ""
+fill b2 0
+set b2 ""
+paint b2 purple
+then show C1 from L
+fill b2 20/64
+then show C2 from L
+fill b2 40/64
+then show C3 from L
+fill b2 60/64
+set b2 "60 GB"
+set o "the new pods still do not fit"
+expect 12 C1+C2+C3 gold
+
+> Start again. An agent adds up the rates of the four pods and sends one series.
+quote takes the rate of each pod first and then the sum
+quote the agent adds the per-pod series up into one series per deployment before it sends them
+hide C1+C2+C3+P4+L
+set o ""
+set lt ""
+fill b2 0
+set b2 ""
+then show P1
+show A
+set at "agent"
+set g "green: the sum of the rates of all four pods"
+then send P1[0..3] A
+then show D from A
+fill b2 5/64
+set b2 "5 GB"
+expect 1 D green
+
+> Two deploys change the pods. The series keeps its name, so nothing is added.
+quote one series per deployment
+hide P1
+then show P2
+then send P2[0..3] A
+then send A D
+then hide P2
+then show P3
+then send P3[0..3] A
+then send A D
+set o "after two deploys: 5 GB, before: 60 GB"

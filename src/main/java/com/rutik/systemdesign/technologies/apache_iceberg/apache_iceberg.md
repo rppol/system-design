@@ -128,6 +128,8 @@ Iceberg lets `UPDATE`, `DELETE` and `MERGE` each choose independently between re
 
 **The tradeoff is write amplification versus read amplification, stated precisely.** Copy-on-write pays the full cost of rewriting a file at write time — a `DELETE` that removes one row from a 512 MB file rewrites the whole 512 MB — but every subsequent read is a plain scan with no delete-file join. Merge-on-read makes the write O(rows changed), not O(file size), which is the only viable option for a streaming upsert workload, but every read after that pays the join or bitmap-lookup cost until compaction catches up. **A CDC-fed table (§6.17) is the canonical merge-on-read case**, and it is exactly the workload where skipping compaction turns into the small-files-plus-delete-files problem in §10.
 
+<!-- clip delete-now-or-mark-for-later -->
+
 ### 4.5 The REST catalog protocol — the shape every implementation agrees on
 
 The REST catalog spec is an OpenAPI definition, not a running product, and it is what lets Polaris, Unity Catalog's IRC endpoint, Glue's REST API and S3 Tables all be "an Iceberg catalog" to the same client code.
@@ -242,6 +244,8 @@ sequenceDiagram
 ```
 
 *This is the compare-and-swap from §3's first principle, made concrete. The retry is cheap precisely because data files are immutable — Writer B rebuilds only its manifest list and `metadata.json` against the new base, not the Parquet it already wrote. `commit.retry.*` (§6.5) controls how many times and how long this loop runs before giving up.*
+
+<!-- clip two-writers-one-pointer -->
 
 ### 5.3 Compaction, before and after (ASCII — the file-count axis is the point)
 
@@ -459,6 +463,8 @@ Every write, from a single `INSERT` to a full `rewrite_data_files`, follows the 
 3. **Build** a new manifest list and `metadata.json` describing the table with the new files included, based on the metadata read in step 1.
 4. **Commit**: ask the catalog to atomically swap the pointer from the old `metadata.json` to the new one, conditioned on the pointer still being what was read in step 1.
 5. **On success**, done. **On failure** (someone else committed first), go back to step 1, re-read the now-current metadata, and rebuild the new metadata against it — step 2's staged data files are still valid and are not re-written, only the metadata layer is redone.
+
+<!-- clip new-files-seen-in-one-moment -->
 
 The retry loop is governed by real properties, not an unbounded spin:
 

@@ -1,0 +1,122 @@
+# A whole region fails: why is the last write still there?
+writer database-07
+page database/case_studies/design_global_multiregion_oltp/design_global_multiregion_oltp.md
+stage 36 38.9 10
+U user 7,4.6 blue h=28
+ut text 9.2,3 left "app"
+HR cells 7,15.5 grey "_" side=104 tall=164
+NR cells 18.5,15.5 grey hidden "_" side=104 tall=164
+FR cells 30,15.5 grey hidden "_" side=104 tall=164
+h0 cells 7,10.7 blue "leader" side=64 tall=20
+h1 cells 7,16.2 blue "copy" side=64 tall=20
+h2 cells 7,21.7 blue "copy" side=64 tall=20
+n0 cells 18.5,10.7 blue hidden "copy" side=64 tall=20
+n1 cells 18.5,16.2 blue hidden "copy" side=64 tall=20
+f0 cells 30,10.7 blue hidden "copy" side=64 tall=20
+hd text 7,25 "home region"
+nd text 18.5,25 ""
+fd text 30,25 ""
+c text 18.5,27 ""
+b1 bar 21.5,29.2 gold w=110 0 "write, one region" ""
+b2 bar 21.5,31.5 gold w=110 0 "write, 3 regions" ""
+b3 bar 21.5,33.8 gold w=110 0 "write, home lost" ""
+o text 18.5,36 ""
+g text 18.5,38 "gold: has the last write, green arrow: ok"
+
+> Three copies in one region. A write is done when 2 of 3 have it: about 2 ms.
+quote 3 voting replicas, all in the home region, different AZs
+quote write quorum = 2 of 3, all local        -> ~2 ms writes
+send U h0[0]
+then paint h0[0] gold
+then send h0[0] h1[0]
+fill b1 2/70
+then paint h1[0] gold
+set c "2 of 3 have it: done"
+set b1 "2 ms"
+then send h0[0] U green
+expect 2 h0+h1+h2 gold
+
+> The region goes dark. All copies are in it, so nobody can read or write the row.
+quote those rows are UNAVAILABLE until the region returns
+paint HR[0]+h0[0]+h1[0]+h2[0] red
+set hd "home: dark"
+set c "0 of 3 answer"
+then dim h0+h1+h2
+then send U h0[0] red lost
+expect 0 h0+h1+h2 gold
+
+> Start again with 5 copies: two at home, two in a near region, one far away.
+quote 5 voting replicas: 2 in the home region, 3 in other regions (2+2+1)
+hide h2
+paint HR[0] grey
+paint h0[0]+h1[0]+h2[0] blue
+set hd "home region"
+set c ""
+show h0+h1
+then show NR+n0+n1
+set nd "near: 12 ms"
+then show FR+f0
+set fd "far: 70 ms"
+expect 5 h0+h1+n0+n1+f0 blue
+
+> A write now needs 3 of 5. Home has only two, so it waits for the near region.
+quote write quorum = 3 of 5 -> leaseholder + local voter + nearest remote voter
+quote `us-east-2` at ~12 ms
+send U h0[0]
+then paint h0[0] gold
+then send h0[0] h1[0]
+send h0[0] n0[0] late
+fill b2 2/70
+then paint h1[0] gold
+set c "2 of 5 have it: not done"
+set b2 "2 ms"
+then fill b2 12/70
+arrive h0[0] n0[0]
+then paint n0[0] gold
+set c "3 of 5 have it: done"
+set b2 "12 ms"
+then send h0[0] U green
+expect 3 h0+h1+n0 gold
+
+> The home region goes dark. But the last write is also in the near region.
+quote a committed write must already sit in a second region
+paint HR[0]+h0[0]+h1[0] red
+set hd "home: dark"
+then dim h0+h1
+send U h0[0] red lost
+set c "3 of 5 are left"
+expect 1 n0 gold
+
+> Three of five is a majority. They choose the copy with the last write as leader.
+quote lose the home region -> 3 surviving voters elect a new leaseholder
+send n1[0] n0[0] green
+send f0[0] n0[0] green
+then set n0[0] "leader"
+then send n0[0] n1[0] gold
+send n0[0] f0[0] gold
+then paint n1[0]+f0[0] gold
+set c "3 of 5 have it: nothing is lost"
+expect 3 n0+n1+f0 gold
+
+> The next write needs all three. So it waits for the far copy: 70 ms or more.
+quote writes now come from another region -> ~70 ms+, degraded but AVAILABLE, RPO = 0
+example 24 the second point of the wait in ms, twice the 12 ms
+paint n0[0]+n1[0]+f0[0] blue
+set c "next write: 0 of 5 have it"
+then send U n0[0]
+then paint n0[0] gold
+then send n0[0] n1[0]
+send n0[0] f0[0] late
+fill b3 2/70
+then paint n1[0] gold
+set c "2 of 5 have it: not done"
+then fill b3 24/70
+then fill b3 48/70
+then fill b3 1
+arrive n0[0] f0[0]
+then paint f0[0] gold
+set c "3 of 5 have it: done"
+set b3 "70 ms"
+then send n0[0] U green
+then set o "one region lost: no write lost, but slower writes"
+expect 3 n0+n1+f0 gold

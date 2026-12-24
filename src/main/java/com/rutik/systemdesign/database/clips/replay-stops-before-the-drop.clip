@@ -1,0 +1,194 @@
+# Somebody drops a table by mistake, and the replica has no table too. What now?
+writer database-10
+page database/backup_recovery_and_disaster_recovery/backup_recovery_and_disaster_recovery.md
+stage 36 36.4 10
+U user 1.9,3 grey h=24 beside ""
+P server 10,3 blue h=28 beside ""
+R server 28,3 blue h=28 beside ""
+tp text 10,5.6 "primary"
+tr text 28,5.6 "replica"
+bp bar 10,7.6 blue w=100 1/7 "" ""
+br bar 28,7.6 blue w=100 1/7 "" ""
+np text 10,9.5 "100 rows"
+nr text 28,9.5 "100 rows"
+tb text 6,12.6 "backup 02:00"
+tl text 16,17.6 "log parts"
+td text 33.1,12.6 "14:31"
+B cells 6,15 grey "_" side=80 tall=26
+W cells 24,15 grey "_ _ _ _ _ _ _" side=26 tall=26
+b cells 10,7.6 purple hidden "_" side=80 tall=26
+G cells 24,20.4 gold hidden "_" side=100 tall=26
+N server 10,24 green hidden h=28 beside ""
+tn text 10,26.6 ""
+bn bar 10,28.6 green hidden w=100 0 "" ""
+nn text 10,30.5 ""
+A app-window 2,24 grey hidden h=24 beside ""
+ta text 2,26.6 ""
+res text 18,33 ""
+lg text 18,35 "blue dot: log of 100 new rows, red dot: the DROP"
+s0 dot 13,4.6 blue hidden ""
+s1 dot 13,4.6 blue hidden ""
+s2 dot 13,4.6 blue hidden ""
+s3 dot 13,4.6 blue hidden ""
+s4 dot 13,4.6 blue hidden ""
+s5 dot 13,4.6 blue hidden ""
+s6 dot 13,4.6 red hidden ""
+math 100 + 6 * 100 = 700
+set b[0] "100 rows"
+set G[0] "until 14:30?"
+example 14 31 one minute after the target time of the page
+example 100 200 300 400 500 600 the rows of this drawing after each log part
+
+> At 02:00 a full copy of the database goes to the store. The table has 100 rows.
+quote a daily 02:00 UTC base backup
+quote A base backup captures the full database files
+show b
+then move b B[0]
+then hide b
+set B[0] "100 rows"
+paint B[0] purple
+
+> From then on, each part of the log goes to the replica and to the store too.
+quote Continuous WAL segment archive
+quote The primary streams WAL continuously to a replica for HA and separately archives WAL to object storage
+show s0
+then move s0 W[0]
+send P R
+then hide s0
+paint W[0] blue
+fill bp 2/7
+fill br 2/7
+set np "200 rows"
+set nr "200 rows"
+then show s1
+then move s1 W[1]
+send P R
+then hide s1
+paint W[1] blue
+fill bp 3/7
+fill br 3/7
+set np "300 rows"
+set nr "300 rows"
+then show s2
+then move s2 W[2]
+send P R
+then hide s2
+paint W[2] blue
+fill bp 4/7
+fill br 4/7
+set np "400 rows"
+set nr "400 rows"
+then show s3
+then move s3 W[3]
+send P R
+then hide s3
+paint W[3] blue
+fill bp 5/7
+fill br 5/7
+set np "500 rows"
+set nr "500 rows"
+then show s4
+then move s4 W[4]
+send P R
+then hide s4
+paint W[4] blue
+fill bp 6/7
+fill br 6/7
+set np "600 rows"
+set nr "600 rows"
+then show s5
+then move s5 W[5]
+send P R
+then hide s5
+paint W[5] blue
+fill bp 7/7
+fill br 7/7
+set np "700 rows"
+set nr "700 rows"
+expect 6 W blue
+
+> At 14:31 somebody drops the table. The log carries this to the replica at once.
+quote The DROP TABLE replicates to all replicas within milliseconds
+send U P "DROP" red
+then fill bp 0
+set np "no table"
+paint P red
+then show s6
+then move s6 W[6]
+send P R red
+then hide s6
+paint W[6] red
+fill br 0
+set nr "no table"
+paint R red
+
+> A new server starts from the backup. It has the 100 rows of 02:00.
+quote restore the base backup that precedes the target time
+show N
+set tn "new server"
+show bn
+move b B[0]
+then show b
+then move b 10,28.6
+then hide b
+fill bn 1/7
+set nn "100 rows"
+
+> Now it plays the log parts in their order, but only up to 14:30.
+quote recovery_target_time = '2025-12-01 14:30:00 UTC'
+quote it replays WAL records up to the target time
+show G
+then show s0
+then move s0 24,18
+then move s0 13,24.8
+show s1
+then hide s0
+fill bn 2/7
+set nn "200 rows"
+move s1 24,18
+then move s1 13,24.8
+show s2
+then hide s1
+fill bn 3/7
+set nn "300 rows"
+move s2 24,18
+then move s2 13,24.8
+show s3
+then hide s2
+fill bn 4/7
+set nn "400 rows"
+move s3 24,18
+then move s3 13,24.8
+show s4
+then hide s3
+fill bn 5/7
+set nn "500 rows"
+move s4 24,18
+then move s4 13,24.8
+show s5
+then hide s4
+fill bn 6/7
+set nn "600 rows"
+move s5 24,18
+then move s5 13,24.8
+then hide s5
+fill bn 7/7
+set nn "700 rows"
+expect 6 W blue
+
+> The next part is from 14:31. That is too late, so the DROP is never played.
+quote so you can replay WAL to the point before the DROP TABLE
+show s6
+then move s6 24,18
+then paint G[0] red
+set G[0] "after 14:30: no"
+then move s6 W[6]
+then hide s6
+
+> The new server is the primary now. The table is back, up to 14:30.
+quote replays WAL records up to the target time, then promotes
+set tn "new primary"
+show A
+set ta "app"
+then send A N green
+then set res "back: 700 rows, missing: all writes after 14:30"

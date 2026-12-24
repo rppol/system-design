@@ -131,6 +131,8 @@ is fine, while a design with several concurrent `MERGE` jobs against the same pa
 thrash. Iceberg retries a commit `commit.retry.num-retries` times (default **4**, with
 exponential backoff from 100 ms to 60 s) before surrendering to the caller.
 
+<!-- clip two-writers-one-pointer -->
+
 ### 3.3 Snapshot isolation and time travel
 
 Every commit produces a new snapshot with an id, a timestamp, a parent, and a summary of what
@@ -235,16 +237,17 @@ Every write creates files. A streaming job committing every 60 seconds across 20
 creates 288,000 files a day. Cost is **per file**, not per byte:
 
 ```
-Query planning on a table with N data files must, per scan:
-  - read the manifest entries for N files (metadata I/O)
-  - for the files that survive pruning, issue >= 1 GET each and read a Parquet footer
+A scan of a table with N data files has two costs per file:
+  - planning reads the manifest entries of the files (metadata I/O, no data file is opened)
+  - then the read tasks open each file that survives pruning: >= 1 GET and a Parquet footer
 
 1 partition holding 10,000 x 100 KB files  vs  2 x 512 MB files
 
   GET requests:   10,000 x $0.0004/1000  = $0.004 per full scan
                        2 x $0.0004/1000  = $0.0000008 per full scan
-  Footer reads:   10,000 round trips at ~20-50 ms latency each, largely serial per task
-                  -> planning alone can take minutes
+  Footer reads:   10,000 round trips at ~20-50 ms each. 100 tasks side by side still
+                  wait 2-5 s for footers, before the bytes of the data
+  Planning:       10,000 manifest entries to read and filter, not 2
   Compression:    per-file dictionaries and row groups are tiny, so encoding is far worse
 ```
 
@@ -481,6 +484,8 @@ sequenceDiagram
 *Everything expensive happens before the CAS, against files no reader can see. The only
 operation that needs to be atomic is the final pointer swap on one small object.*
 
+<!-- clip new-files-seen-in-one-moment -->
+
 ### 5.3 Copy-on-write versus merge-on-read, drawn
 
 This one stays ASCII: the column alignment carries the cost comparison.
@@ -516,18 +521,20 @@ MERGE-ON-READ
 *Merge-on-read does not remove the rewrite cost — it defers and amortizes it. A MoR table with
 no compaction schedule is a table whose read latency grows without bound.*
 
+<!-- clip delete-now-or-mark-for-later -->
+
 ### 5.4 Where the time goes in query planning
 
 ```
 Query: SELECT sum(amount) FROM events WHERE event_date = '2026-08-01' AND org = 'B'
-Table: 5 years, daily partitions, 400,000 data files total
+Table: 5 years, daily partitions, 200,000 data files total
 
   step                        files considered    what eliminates them
   --------------------------  ----------------    -------------------------------
   1. read metadata.json                    -      1 GET, ~50 KB
-  2. read manifest list             400,000      names ~60 manifests
+  2. read manifest list             200,000      names ~60 manifests
   3. prune manifests by                          each manifest carries the min/max
-     partition range                 ~6,600      of its files' partition tuples
+     partition range                 ~3,300      of its files' partition tuples
                                                  -> read 1 manifest, skip 59
   4. prune files by manifest                     per-file partition tuple
      entry partition value              110      -> exactly one day's files
@@ -537,12 +544,12 @@ Table: 5 years, daily partitions, 400,000 data files total
                                                  proportional to data size.
 
   Without step 3 (a flat file list, or one giant manifest), step 4 reads
-  metadata for all 400,000 files on every single query.
+  metadata for all 200,000 files on every single query.
 ```
 
 *This is why the manifest tree exists and why partition ranges are stored on the manifest, not
 only on the file. A format that skips level 3 works fine at 4,000 files and falls over at
-400,000.*
+200,000.*
 
 ---
 
@@ -660,10 +667,11 @@ CALL catalog.system.remove_orphan_files(
 );
 ```
 
-Note the ordering dependency, which is a real trap: `remove_orphan_files` deletes files not
-referenced by **any live snapshot**, so running it *before* `expire_snapshots` deletes almost
-nothing, and running it with a cutoff younger than an in-flight write can delete files a
-running job is about to commit. Always use a cutoff older than your longest-running write job.
+The two calls remove different files. `expire_snapshots` deletes old snapshots *and* the data files
+that only those snapshots needed. `remove_orphan_files` deletes files that no table metadata names,
+which are mostly the remains of failed writes. The trap is its cutoff: with one younger than an
+in-flight write it can delete files a running job is about to commit. Always use a cutoff older than
+your longest-running write job. The default is 3 days.
 
 ### 6.3 Compaction economics, walked
 
@@ -686,9 +694,9 @@ Compaction's own cost, run once:
   Paid ONCE. It pays for itself in under an hour of the query load above.
 ```
 
-The latency effect is larger than the money effect and is what users actually notice: 33
-million footer reads cannot be parallelized away, so planning takes minutes before a single
-byte of data is read.
+The latency effect is larger than the money effect and is what users actually notice: planning must
+read and filter 33 million manifest entries before the first task starts, and then the tasks open 33
+million files with at least one round trip each.
 
 ### 6.4 Interoperability: what actually converged, and what did not
 
@@ -846,14 +854,14 @@ diagnosis took three days because every metric they looked at (CPU, memory, netw
 was healthy. **The file count is the metric. Dashboard it.**
 
 **Pitfall 2 — never expiring snapshots.** Old snapshots pin their data files, so the storage
-bill grows with *churn*, not with live data. A table that is rewritten daily by compaction and
-retains 365 days of snapshots stores roughly 365 copies of itself. *War story shape:* a 12 TB
-logical table billed as 47 TB; the fix was `expire_snapshots` with a 7-day window, which
-returned 35 TB and cost one query. Nobody had chosen a 365-day time-travel window — it was the
+bill grows with *churn*, not with live data. Suppose jobs rewrite 0.8% of a table each day and it
+keeps 365 days of snapshots. Then it stores 365 x 0.8% = 2.9 extra copies of itself. *War story
+shape:* a 12 TB logical table billed as 47 TB; the fix was `expire_snapshots` with a 7-day window,
+which returned about 34 TB and cost one query. Nobody had chosen a 365-day time-travel window — it was the
 absence of a choice.
 
-**Pitfall 3 — `remove_orphan_files` deleting live data.** It removes files not referenced by
-any live snapshot, using a timestamp cutoff. Run it with a cutoff younger than an in-flight
+**Pitfall 3 — `remove_orphan_files` deleting live data.** It removes files that no table metadata
+names, using a timestamp cutoff. Run it with a cutoff younger than an in-flight
 write and it deletes files a running job is about to commit, producing a table that references
 files that no longer exist — the one failure in this whole system that is not recoverable by
 rolling back a snapshot. **Always use a cutoff older than your longest-running write job, and
@@ -967,9 +975,9 @@ and fail — so you partition the *work*, not just the table.
 **Short:** Query cost is per file, not per byte, so a streaming writer producing millions of tiny files makes planning dominate every query.
 
 A job committing every ten seconds across 200 partitions creates up to 1.7 million files a day.
-Every scan must read a manifest entry per file and issue at least one GET plus a Parquet footer
-read per surviving file, and those footer reads are latency-bound round trips that cannot be
-parallelized away. A 2 TB partition arriving as 60 KB files is 33 million files; compacted to
+Planning must read a manifest entry per file, and the read tasks then issue at least one GET plus a
+Parquet footer read per surviving file. The tasks run side by side, but each tiny file still costs a
+full round trip for very little data. A 2 TB partition arriving as 60 KB files is 33 million files; compacted to
 Iceberg's 512 MB target it is 4,000. At S3's list price of $0.0004 per thousand GETs that is
 $13.32 versus $0.0016 in request cost per full scan, and at 500 scans a day the difference is
 thousands of dollars — but the reason anyone notices is that planning went from seconds to
@@ -981,14 +989,14 @@ different container.
 **Short:** Every retained snapshot pins the data files it references, so churn — not live size — drives storage, until snapshots are expired.
 
 Snapshots are immutable and the files they name cannot be deleted while they are retained.
-A table rewritten daily by compaction that retains a year of snapshots is storing roughly a
-year of copies of itself, so a 12 TB logical table can bill as 47 TB. Iceberg's
+A table that rewrites 0.8% of its data each day and retains a year of snapshots stores about 2.9
+extra copies of itself, so a 12 TB logical table can bill as 47 TB. Iceberg's
 `history.expire.max-snapshot-age-ms` defaults to five days, which is a sane starting point, but
 platforms and pipelines override it and the override is usually never revisited — the long
 retention is typically the *absence* of a decision rather than a decision. The fix is
 `expire_snapshots` on a schedule with an explicitly chosen time-travel window, followed by
-`remove_orphan_files` to clean up files left behind by failed commits. Note the ordering: orphan
-removal before expiry finds almost nothing, because expiry is what un-pins the files.
+`remove_orphan_files` to clean up files left behind by failed writes. Expiry deletes the files that
+only the expired snapshots needed. Orphan cleanup is for files that no snapshot ever named.
 
 **Q: How can Iceberg rename a column without rewriting any data?**
 **Short:** Columns are identified by a stable integer ID stored in both the metadata and the Parquet files, so a name change is metadata-only.
@@ -1085,11 +1093,11 @@ window should therefore be derived from what you actually need it for — how lo
 write would be noticed and rolled back, and how long a training-set reproducibility requirement
 demands. Seven days covers the "someone shipped a bad transform on Friday" case, which is the
 usual real requirement; ninety days is a compliance answer and should be priced explicitly.
-Measure the cost with the table's churn rate rather than its size: a table compacted daily
-accumulates roughly one full copy per retained day, so a 12 TB table with a 90-day window is a
+Measure the cost with the table's churn rate rather than its size: a table that is rewritten in full
+each day accumulates one full copy per retained day, so a 12 TB table with a 90-day window is a
 different bill from a 12 TB table that is written once a month. Then run `expire_snapshots` on
-a schedule, followed by `remove_orphan_files` — in that order, because expiry is what un-pins
-files for orphan cleanup to find.
+a schedule: it deletes the files that only the expired snapshots needed. Run `remove_orphan_files`
+too, for the files of failed writes that no snapshot names.
 
 **Q: What is DuckLake doing differently, and what does that trade away?**
 **Short:** It stores all metadata in a SQL database rather than in object-store files, gaining real transactions and losing the "no server required" property.
@@ -1156,9 +1164,9 @@ before you look at anything else.
 1. **Choose the catalog first, and never use a filesystem catalog on object storage.** It is
    the component that provides the atomic commit; `HadoopCatalog` on S3 silently loses commits
    under concurrency.
-2. **Schedule compaction, snapshot expiry and orphan cleanup on day one.** In that order —
-   expiry un-pins files, orphan cleanup then finds them. Use an orphan-cleanup cutoff older
-   than your longest write job.
+2. **Schedule compaction, snapshot expiry and orphan cleanup on day one.** Expiry deletes the files
+   that only old snapshots needed, orphan cleanup deletes the remains of failed writes. Use an
+   orphan-cleanup cutoff older than your longest write job.
 3. **Dashboard the file count per partition and the snapshot count.** They are the leading
    indicators for every degradation in this system; query latency is a lagging one.
 4. **Pick CoW or MoR deliberately per table, and write down why.** Read-heavy with bulk
@@ -1227,8 +1235,7 @@ TBLPROPERTIES (
 ```
 
 **Backfill.** Seven years of history moved with a keyset-paginated Spark job reading
-PostgreSQL by primary-key range — 340 batches, sorted by `(carrier_id, event_time)` before
-write so the file-level statistics would be narrow from the start. **Ongoing sync** ran through
+PostgreSQL by primary-key range, in 340 batches. **Ongoing sync** ran through
 Debezium into Kafka, with a Flink job writing to Iceberg on a 5-minute checkpoint interval (the Iceberg sink commits once per checkpoint).
 
 **The incident that taught the lesson.** The first three weeks ran with a **30-second** Flink
@@ -1244,8 +1251,9 @@ CALL lake.system.rewrite_data_files(
   table => 'logistics.shipment_events',
   strategy => 'sort',
   sort_order => 'carrier_id ASC, event_time ASC',
-  options => map('min-input-files','50','target-file-size-bytes','536870912'));
--- 970,000 files -> 5,100 files. 2h40m of Spark, once.
+  options => map('rewrite-all','true','target-file-size-bytes','536870912'));
+-- 970,000 files -> 41,000 files, one for most day and bucket pairs
+-- (7 x 365 days x 16 buckets). 2h40m of Spark, once.
 
 CALL lake.system.rewrite_manifests(table => 'logistics.shipment_events');
 
@@ -1261,23 +1269,23 @@ The Flink checkpoint interval moved to 5 minutes, and compaction plus expiry bec
 Airflow DAG respectively. **Both changes were required** — compacting once without changing the
 trigger would have re-accumulated the same 970,000 files in another three weeks.
 
-**A second, subtler problem.** The initial backfill wrote batches without a sort, and those
-files had `event_time` bounds spanning whole months. Queries filtering on a single day pruned by
-partition correctly but then read every file in the partition, because the column statistics
-eliminated none of them. The sorted compaction above fixed it as a side effect — which is the
-argument for `strategy => 'sort'` over `strategy => 'binpack'` even when file *count* is the
+**A second, subtler problem.** The initial backfill wrote batches without a sort, so in each day
+partition the files had `carrier_id` bounds that spanned the whole bucket and `event_time` bounds that
+spanned the whole day. A query for one carrier and one hour pruned by partition correctly but then
+read every file in the partition, because the column statistics eliminated none of them. The sorted compaction above fixed it as a side effect: each day and bucket became about one file, with
+the rows of one carrier side by side. This is the argument for `strategy => 'sort'` over `strategy => 'binpack'` even when file *count* is the
 presenting symptom.
 
 **Result.**
 
 | Metric | Before | After |
 |---|---|---|
-| PostgreSQL `shipment_events` size | 2.6 TB | 190 GB (90-day window) |
+| PostgreSQL `shipment_events` size | 2.6 TB | 440 GB (90-day window) |
 | PostgreSQL autovacuum on that table | 6-9 hours, often skipped | 12 minutes |
 | Analyst 1-year report | timeout at 300 s | 11 s (Trino) |
 | Cold storage cost | ~$0.115/GB-mo (gp3 + replicas + backups) | $0.023/GB-mo (S3 Standard) |
 | Engines able to read the history | 1 | 3 (Trino, Spark, DuckDB) |
-| File count in the lake table | — | 5,100, held there by hourly compaction |
+| File count in the lake table | — | about 41,000, held there by hourly compaction |
 | S3 request cost | — | back under $40/month |
 
 **What was deliberately not done.** They did not move the hot 90 days — point lookups by

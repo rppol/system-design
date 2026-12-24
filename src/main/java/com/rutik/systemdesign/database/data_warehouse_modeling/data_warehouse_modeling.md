@@ -335,6 +335,8 @@ Revenue by segment, 2026:
 Enterprise revenue. Type 2 keeps it where it happened, because the fact row points at the
 version that was current on the order date.*
 
+<!-- clip segment-change-moves-old-sales -->
+
 ### 5.4 Data vault core shape
 
 ```mermaid
@@ -562,8 +564,10 @@ Order C points at the unknown member. Two ways to repair it once customer 77 arr
   an unseen natural key, insert a placeholder dimension row for `customer_id = '77'` with
   `Unknown` attributes, bind the fact to it, and let the next dimension load overwrite the
   placeholder's attributes as type 1.
-- **Re-key**: re-run the fact load for the affected window after the dimension catches up.
-  Simpler, but every downstream aggregate for that window must be rebuilt too.
+- **Re-key**: after the dimension catches up, delete the facts of the affected window and load
+  them again in one transaction. A second run alone changes nothing, because
+  `ON CONFLICT ... DO NOTHING` keeps the row that points at the unknown member. Simpler, but every
+  downstream aggregate for that window must be rebuilt too.
 
 ### 6.4 Two consumer views from one type 2 dimension (type 7)
 
@@ -977,6 +981,8 @@ The war story shape (illustrative): a quarterly board deck reported revenue 1.4x
 for orders with split shipments; it was caught only by the finance reconciliation, three
 weeks after the deck shipped. The fix is structural, not a `DISTINCT`: `sum(DISTINCT amount)`
 drops legitimate equal amounts.
+
+<!-- clip join-doubles-the-revenue -->
 
 ### 10.2 Joining facts to an SCD2 dimension on the natural key
 

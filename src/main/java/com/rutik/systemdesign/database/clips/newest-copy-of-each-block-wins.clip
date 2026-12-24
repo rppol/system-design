@@ -1,0 +1,185 @@
+# Each daily backup holds only a few blocks. How do they become a full database?
+writer database-10
+page database/backup_recovery_and_disaster_recovery/backup_recovery_and_disaster_recovery.md
+stage 36 38 10
+A text 12.9,1.8 ""
+A6 text 26.5,1.8 ""
+D cells 21.4,8.2 blue "1 2 3 4 5 6 7 8" side=30 tall=24
+N cells 21.4,11.8 grey "_ _ _ _ _ _ _ _" side=30 tall=18
+S cells 21.4,16.6 grey "_ _ _ _ _ _ _ _" side=30 tall=24
+M cells 21.4,20 grey "_ _ _ _ _ _ _ _" side=30 tall=24
+T cells 21.4,23.4 grey "_ _ _ _ _ _ _ _" side=30 tall=24
+R cells 21.4,28.6 grey "_ _ _ _ _ _ _ _" side=30 tall=24
+tD text 1,8.2 left "data"
+tN text 1,11.8 left "list"
+tS text 1,16.6 left "Sun"
+tM text 1,20 left "Mon"
+tT text 1,23.4 left "Tue"
+tR text 1,28.6 left "restore"
+f cells 21.4,8.2 blue hidden "1 2 3 4 5 6 7 8" side=30 tall=24
+n2 cells D[1] gold hidden "2" side=30 tall=18
+n6 cells D[5] gold hidden "6" side=30 tall=18
+m2 cells D[1] orange hidden "2" side=30 tall=24
+t2 cells D[1] purple hidden "2" side=30 tall=24
+t6 cells D[5] purple hidden "6" side=30 tall=24
+c dot 5.3,16.6 gold hidden ""
+w1 text 18,32.4 ""
+w2 text 18,34.4 ""
+lg text 18,36.6 "blue: Sun, orange: Mon, purple: Tue, red: lost"
+s0 cells S[0] blue hidden "1" side=30 tall=24
+s2 cells S[2] blue hidden "3" side=30 tall=24
+s3 cells S[3] blue hidden "4" side=30 tall=24
+s4 cells S[4] blue hidden "5" side=30 tall=24
+s6 cells S[6] blue hidden "7" side=30 tall=24
+s7 cells S[7] blue hidden "8" side=30 tall=24
+example 1 2 3 4 5 6 7 8 the blocks of this drawing
+
+> On Sunday the backup copies all 8 blocks of the database.
+quote Sunday full, then daily incrementals
+show f
+then move f S
+then hide f
+paint S[0..7] blue
+set S[0] "1"
+set S[1] "2"
+set S[2] "3"
+set S[3] "4"
+set S[4] "5"
+set S[5] "6"
+set S[6] "7"
+set S[7] "8"
+expect 8 S blue
+
+> On Monday block 2 changes. The server writes its number into a list.
+quote records, per relation fork, which 8KB blocks changed
+set A "write"
+then send A D[1] orange
+then paint D[1] orange
+then show n2
+then move n2 N[1]
+then hide n2
+set N[1] "2"
+paint N[1] gold
+
+> The backup of Monday reads the list and takes only block 2.
+quote sends only the changed blocks
+set A ""
+show n2
+then move n2 D[1]
+then hide n2
+show m2
+then move m2 M[1]
+then hide m2
+set M[1] "2"
+paint M[1] orange
+set N[1] ""
+paint N[1] grey
+expect 1 M orange "2"
+
+> On Tuesday blocks 2 and 6 change. The backup of Tuesday takes these two.
+quote pg_basebackup -D /bk/incr_tue --incremental=/bk/incr_mon/backup_manifest
+set A "write"
+set A6 "write"
+then send A D[1] purple
+send A6 D[5] purple
+then paint D[1] purple
+paint D[5] purple
+then show n2
+show n6
+then move n2 N[1]
+move n6 N[5]
+then hide n2+n6
+set N[1] "2"
+paint N[1] gold
+set N[5] "6"
+paint N[5] gold
+then show n2
+show n6
+then move n2 D[1]
+move n6 D[5]
+then hide n2+n6
+show t2
+then move t2 T[1]
+then hide t2
+set T[1] "2"
+paint T[1] purple
+show t6
+then move t6 T[5]
+then hide t6
+set T[5] "6"
+paint T[5] purple
+set N[1] ""
+paint N[1] grey
+set N[5] ""
+paint N[5] grey
+expect 2 T purple
+
+> The disk is lost. The restore first checks the chain: Sunday, Monday, Tuesday.
+quote It also checks that each incremental was taken from the backup before it
+set A ""
+set A6 ""
+paint D[0..7] red
+then show c
+then move c 5.3,20
+then move c 5.3,23.4
+set w1 "the chain is complete"
+
+> For each block it takes the newest copy: 2 and 6 of Tuesday, the rest of Sunday.
+quote It takes the newest copy of each block
+then hide c
+show t2
+show t6
+then move t2 R[1]
+move t6 R[5]
+then hide t2+t6
+set R[1] "2"
+paint R[1] purple
+set R[5] "6"
+paint R[5] purple
+then show s0
+show s2
+show s3
+show s4
+show s6
+show s7
+then move s0 R[0]
+move s2 R[2]
+move s3 R[3]
+move s4 R[4]
+move s6 R[6]
+move s7 R[7]
+then hide s0+s2+s3+s4+s6+s7
+set R[0] "1"
+paint R[0] blue
+set R[2] "3"
+paint R[2] blue
+set R[3] "4"
+paint R[3] blue
+set R[4] "5"
+paint R[4] blue
+set R[6] "7"
+paint R[6] blue
+set R[7] "8"
+paint R[7] blue
+set w1 "all three there: restored from the newest copies"
+expect 2 R purple
+expect 6 R blue
+
+> Go back. If the backup of Monday is gone, the check stops there: no restore.
+quote stops with an error when a link of the chain is missing
+paint R[0..7] grey
+set R[0] ""
+set R[1] ""
+set R[2] ""
+set R[3] ""
+set R[4] ""
+set R[5] ""
+set R[6] ""
+set R[7] ""
+set M[1] ""
+paint M[1] red
+move c 5.3,16.6
+then show c
+then move c 5.3,20
+then paint c red
+set w2 "Monday gone: the restore is refused"

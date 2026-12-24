@@ -144,8 +144,8 @@ throwing the old thing away.* From that single fact:
   how fast you can parse JSON (§6.3).
 - Update-heavy workloads cost far more than insert-heavy ones at identical document rates, because
   an update is a delete plus an insert plus an eventual merge (§6.7).
-- A force-merged 60 GB segment is a permanent liability: it exceeds the merge policy's ceiling, so
-  its deleted documents are never reclaimed again (§6.6, Pitfall 3).
+- A force-merged 60 GB segment is a long-term liability: it exceeds the merge policy's ceiling, so
+  its deleted documents stay on disk until they pass 20% of it (§6.6, Pitfall 3).
 - The frozen tier works at all only because segments never change, so a segment in S3 is a valid
   cache key forever (§6.20).
 
@@ -337,7 +337,7 @@ memory has already been reserved (§6.8).
 | `normalizer` | A keyword-only analysis chain: char filters plus per-character token filters, **no tokenizer** | Lets `keyword` be case-insensitive without becoming `text` |
 | `object` | Flattened into dotted paths at index time | An array of objects loses the correlation between fields (§6.17) |
 | `nested` | Each object is its **own hidden Lucene document** | A parent with 100 nested objects is 101 docs; parent bitsets live on heap permanently |
-| `flattened` | The whole subtree as one field, every leaf a keyword | One mapping entry regardless of key count — the antidote to field explosion; loses typing, analysis and per-subfield aggregation |
+| `flattened` | The whole subtree as one field, every leaf a keyword | One mapping entry regardless of key count — the antidote to field explosion; loses typing, analysis and numeric aggregations |
 | `join` | Parent/child within one shard, resolved by global ordinals at query time | `has_child` is typically 5–10x a `nested` query; children must be routed to the parent's shard |
 | `dense_vector` | Raw or quantized vectors plus an HNSW graph | The graph must be in page cache to be fast; recall depends on `m`, `ef_construction`, `num_candidates` |
 | `sparse_vector` | Term-weight pairs (ELSER output) indexed as a rank-features style field | Term-count explosion at query time — an ELSER query is a hundred-term weighted OR |
@@ -498,8 +498,8 @@ stateDiagram-v2
 
     [*] --> Buffered: index request<br/>buffer + translog
     Buffered --> Searchable: refresh<br/>1s default, or search idle wake
-    Searchable --> Committed: flush<br/>translog 512MB or periodic
-    Committed --> Merged: TieredMergePolicy<br/>~10 per tier
+    Searchable --> Committed: flush<br/>translog 10GB or periodic
+    Committed --> Merged: TieredMergePolicy<br/>~8 per tier
     Merged --> Merged: merged again<br/>until 5GB ceiling
     Merged --> Sealed: force merge<br/>read-only tiers only
     Sealed --> Snapshotted: searchable snapshot<br/>mounted from S3
@@ -518,6 +518,8 @@ stateDiagram-v2
 Durability and visibility are on different edges. A document is **searchable** after refresh but not
 yet **committed**; it is protected in that window only by the translog, which is why the `Lost` edge
 exists at all and only for `index.translog.durability: async`.
+
+<!-- clip searchable-after-refresh -->
 
 ### 5.3 A real shard directory, sized
 
@@ -544,7 +546,7 @@ ONE 42 GB SHARD OF A LOG INDEX  (11 segments, 380M docs, standard index mode)
   stored fields alone     18.9 / 27.4     =      0.69x   (_source, LZ4)
   everything else         23.0 / 27.4     =      0.84x   (the searchable part)
 
-  with index.codec: best_compression (ZSTD level 9), stored fields fall to ~12.9 GB
+  with index.codec: best_compression (ZSTD level 3), stored fields fall to ~12.9 GB
       -> total 35.9 GB, a 14% whole-shard saving, paid for at fetch time
 ```
 
@@ -693,8 +695,9 @@ zero-results mystery is a place where that stopped being true.
 The four ways it goes wrong, in decreasing order of how often you will meet them:
 
 1. **`match` against a `keyword` field.** The field was never analysed at index time, but `match`
-   analyses the *query*, so searching `"Published"` on a `keyword` holding `Published` works while
-   searching it on one holding `PUBLISHED` does not. Use `term` on keywords, or add a `normalizer`.
+   uses the analyzer of the field, and for `keyword` that changes nothing. So `"Published"` finds
+   `Published` and does not find `PUBLISHED` or `Published last week`. Use a `text` field for words,
+   or add a `normalizer` when only the case differs.
 2. **`term` against a `text` field.** The query is not analysed, so you are looking for `Running`
    in an index that only contains `run`. Zero results, no error.
 3. **`edge_ngram` applied at search time.** An index-time `edge_ngram` filter is correct — it stores
@@ -783,7 +786,6 @@ PUT /orders/_settings
 
 PUT /orders/_settings
 { "index": { "refresh_interval": "1s", "number_of_replicas": 1 } }
-POST /orders/_forcemerge?max_num_segments=1&wait_for_completion=false
 ```
 
 The `-1` must be reverted. Leaving it set means new documents are never searchable, and there is no
@@ -853,11 +855,15 @@ groups of similarly sized segments and rewrites them into one.
 
 | Setting | Default | What it controls |
 |---------|---------|------------------|
-| `index.merge.policy.segments_per_tier` | `10` | Roughly how many segments are allowed per size tier before a merge is scheduled |
-| `index.merge.policy.max_merged_segment` | `5gb` | **A segment at or above this size is never selected for a normal merge again** |
-| `index.merge.policy.floor_segment` | `2mb` | Segments below this are treated as this size, so tiny segments merge in bulk |
+| `index.merge.policy.segments_per_tier` | `8` | Roughly how many segments are allowed per size tier before a merge is scheduled |
+| `index.merge.policy.max_merged_segment` | `5gb` | A normal merge builds no larger segment. **A segment above half of this size is skipped until deleted documents pass `deletes_pct_allowed`, in the segment and in the shard** |
+| `index.merge.policy.floor_segment` | `16mb` | Segments below this are treated as this size, so tiny segments merge in bulk |
 | `index.merge.policy.deletes_pct_allowed` | `20` | Target ceiling on the share of deleted documents in the index |
 | `index.merge.scheduler.max_thread_count` | `max(1, min(4, CPUs/2))` | Concurrent merges per shard |
+
+These defaults are for an index without a `@timestamp` field. With that field, Elasticsearch 9.x uses
+`LogByteSizeMergePolicy`: it merges only neighbouring segments, and `max_merged_segment` defaults to
+100 GB.
 
 Merges run on a dedicated node-level `merge` thread pool (scaling, keep-alive 5m, max size = the
 node's allocated processors), and the scheduler auto-throttles merge I/O when it is keeping up so
@@ -865,17 +871,21 @@ that background merging does not starve indexing.
 
 **Force merge is the trap.** `POST /index/_forcemerge?max_num_segments=1` ignores
 `max_merged_segment` and produces one segment of whatever size the shard is. On a 42 GB shard that
-is a 42 GB segment — permanently above the 5 GB ceiling, therefore **never eligible for another
-merge**. Every document you subsequently delete or update in that shard is a tombstone that will
-never be reclaimed, and its disk space is gone until you reindex.
+is a 42 GB segment, far above the 5 GB ceiling, so **normal merges skip it until more than 20% of
+its documents, and more than 20% of the whole shard, are deleted**. Up to then every document you delete or update in it is a tombstone that
+stays on disk. After that the policy selects it alone, and this one merge reads and writes all of its
+live data, about 30 GB, to free the rest. A shard with segments below 5 GB gets the same space
+back in many small steps.
+
+<!-- clip too-large-to-merge-again -->
 
 ```
 # BROKEN: force merge on an index that still receives writes
 POST /orders/_forcemerge?max_num_segments=1
-# 42 GB single segment. Six months later:
+# 42 GB single segment. Some weeks of updates later:
 #   docs.count    141,203,884
-#   docs.deleted   58,904,117      <- 29% of the shard is tombstones
-#   store.size          61.4 GB    <- and growing, because nothing can merge it away
+#   docs.deleted   31,870,220      <- 18% of the shard is tombstones
+#   store.size          51.5 GB    <- and growing: below 20% no merge selects the big segment
 ```
 
 ```
@@ -915,8 +925,8 @@ That produces a cost model most people get wrong:
   Workload B: 10M documents, each updated 10 times  (identical 100M ops)
       segment bytes written  ~= 100M docs -- IDENTICAL write amplification
       docs.deleted at peak    = up to 90M
-      steady-state size       = data size x (1 + deletes_pct_allowed)
-                              = 1.2x, only if merges keep up
+      steady-state size       = data size / (1 - deletes_pct_allowed)
+                              = 1.25x, only if merges keep up
 
   Same op rate. Workload B needs the merge budget of a 100M-doc index to
   hold a 10M-doc index, and its query cost includes reading and rejecting
@@ -924,9 +934,9 @@ That produces a cost model most people get wrong:
 ```
 
 Watch it with `GET /_cat/indices?v&h=index,docs.count,docs.deleted,store.size`. A `docs.deleted`
-share above about 25% means merges are not keeping up, and the causes are, in order: force-merged
-oversized segments (§6.6), throttled merge I/O on slow disks, or an update rate the shard count
-cannot absorb.
+share above about 25% means merges are not keeping up, and the causes are, in order: throttled merge
+I/O on slow disks, an update rate the shard count cannot absorb, or force-merged oversized segments
+(§6.6), which wait for the 20% limit and then need one very large merge each.
 
 **Soft deletes are a separate mechanism with a confusingly similar name.** Since `[8.0]` every index
 retains recently deleted and updated documents in the Lucene history for a while
@@ -950,8 +960,8 @@ and the primary term is what disambiguates them.
 ### 6.8 `_source`, stored fields, doc values, and the fielddata OOM
 
 **`_source` is a stored field.** The original JSON body, verbatim, compressed in blocks with the
-stored-fields codec (LZ4 by default, ZSTD level 9 under `best_compression`, in blocks of at most
-4,096 documents or 512 KB). It is read only in the fetch phase, for the documents that actually made
+stored-fields codec (LZ4 by default, ZSTD level 3 under `best_compression`, in blocks of about
+240 KB or 2,048 documents). It is read only in the fetch phase, for the documents that actually made
 the top N.
 
 Disabling it (`"_source": {"enabled": false}`) saves real disk and breaks, all at once: the update
@@ -1036,19 +1046,20 @@ in `.nvd`, using a lossy `SmallFloat` mapping with only 256 representable values
 is coarse at the long end:
 
 ```
-  exact length ->  encoded norm bucket  ->  decoded length used by BM25
-      1                    1                        1
-      2                    2                        2
-     10                   10                       10
-     40                   40                       40
-     41 .. 42             41                       41
-     56 .. 59             56                       56
-    100 ..104             96                       96
-    300 ..319            288                      288
-   1000 ..1055           960                      960
+  exact length ->  stored byte  ->  decoded length used by BM25
+      1                 1                 1
+      2                 2                 2
+     10                10                10
+     39                39                39
+     40 .. 41          40                40
+     56 .. 59          48                56
+     96 .. 103         57                96
+    280 .. 311         72               280
+    312 .. 343         73               312
+    984 .. 1047        87               984
 ```
 
-Two documents of 300 and 318 tokens are, as far as scoring is concerned, the same length. This is
+Two documents of 300 and 310 tokens are, as far as scoring is concerned, the same length. This is
 why an A/B test that trims boilerplate from long documents often shows no relevance change at all —
 the change never crossed a bucket boundary. It is also why `"norms": false` on a `keyword`-like text
 field is free: there was never useful length information there in the first place, and it saves a
@@ -1073,7 +1084,7 @@ them would require a round trip that the two-phase protocol is designed to avoid
 ```
   index "products", 3 shards, term "titanium"
 
-  shard 0:  df =   3   N = 1,000,000  ->  IDF = ln(1 + (1e6 - 3 + .5)/(3 + .5))     = 12.66
+  shard 0:  df =   3   N = 1,000,000  ->  IDF = ln(1 + (1e6 - 3 + .5)/(3 + .5))     = 12.56
   shard 1:  df = 900   N = 1,000,000  ->  IDF = ln(1 + (1e6 - 900 + .5)/(900 + .5)) =  7.01
   shard 2:  df = 897   N = 1,000,000  ->  IDF = ln(1 + (1e6 - 897 + .5)/(897 + .5)) =  7.02
 
@@ -1319,7 +1330,8 @@ can and the full state where it cannot.
 
   The same cluster after six weeks of dynamic mapping on Kubernetes pod labels
       indices                          1,200
-      fields per index (average)       11,400
+      fields per index (average)       11,400  (total_fields.limit was raised
+                                               from its default of 1,000)
       cluster state serialized          890 MB
       state updates per minute           ~40  (each one a new field)
       master CPU on publication          100%, single-threaded serialisation
@@ -1332,7 +1344,8 @@ can and the full state where it cannot.
 
 `GET /_cluster/pending_tasks` and `GET /_cluster/state?filter_path=metadata.indices.*.mappings --raw | wc -c`
 are the two commands that identify this in under a minute. The fix is §6.17, and the emergency
-mitigation is `dynamic: false` on the offending index template plus a rollover.
+mitigation is `dynamic: false` on the offending index template plus a rollover, or on the live index
+with `PUT /INDEX/_mapping` when it is not behind a data stream or a write alias.
 
 ### 6.15 Allocation, watermarks, and what green / yellow / red actually mean
 
@@ -1406,6 +1419,8 @@ flowchart LR
 **`shard_size` defaults to `size * 1.5 + 10`.** For `size: 10`, each shard returns its top 25. A
 term that is 26th on every shard but would be 3rd globally is invisible to the coordinator — not
 undercounted, *absent*.
+
+<!-- clip top-lists-lose-a-word -->
 
 The response tells you how bad it might be:
 
@@ -1488,7 +1503,9 @@ The relevant guards:
 # BROKEN: an application that logs its request context as a map keyed by request id
 { "ctx": { "req-8f2a1c": { "user": 42, "ms": 17 } } }
 -> a new mapped field "ctx.req-8f2a1c.user" and "ctx.req-8f2a1c.ms" per request
--> 11,400 fields per index after six weeks, 890 MB cluster state, master at 100%
+-> with total_fields.limit raised: 11,400 fields per index after six weeks,
+   890 MB cluster state, master at 100%
+-> with the default of 1000: the document is rejected at the limit
 ```
 
 ```
@@ -1503,8 +1520,8 @@ The relevant guards:
 # OR, when the shape is genuinely unknown and you only need term/range lookups:
 { "ctx": { "type": "flattened" } }
 # one mapping entry regardless of how many keys ever appear.
-# Cost: every leaf is a keyword -- no numeric ranges, no analysis, no
-# per-subfield aggregation, no highlighting.
+# Cost: every leaf is a keyword -- no numeric ranges, no numeric aggregations
+# (terms works), no analysis, no highlighting.
 ```
 
 **Nested documents, and their real cost.** An `object` array is flattened at index time, which loses
@@ -1543,7 +1560,7 @@ measured that denormalising is worse.
 
 | Lever | Typical saving | Paid for with |
 |-------|----------------|---------------|
-| `index.codec: best_compression` (ZSTD level 9, blocks of ≤4,096 docs or 512 KB) | 10–15% of the whole shard, ~30% of stored fields | Slower fetch phase — decompressing a block to return one document |
+| `index.codec: best_compression` (ZSTD level 3, blocks of about 240 KB or 2,048 docs) | 10–15% of the whole shard, ~30% of stored fields | Slower fetch phase — decompressing a block to return one document |
 | Index sorting (`index.sort.field`) | 10–30% depending on how correlated the sort is with content | Slower indexing; sort chosen at creation and immutable |
 | `logsdb` mode `[8.17]` | Elastic quotes up to 65% versus standard for logs | Enterprise licence for the synthetic-`_source` part; slower `_source` retrieval |
 | Synthetic `_source` | Removes the stored `_source` entirely — often 40%+ of a shard | Query-time reconstruction, and JSON that is normalised rather than verbatim |
@@ -1633,7 +1650,7 @@ dying loses cache, not data.
 | `index_options.type` | `bbq_hnsw` for float vectors at dims ≥ 384, otherwise `int8_hnsw` `[9.1]` | Quantization: `flat`, `hnsw`, `int8_hnsw`, `int4_hnsw`, `bbq_hnsw` |
 | `m` | 16 | Graph connectivity. Higher = better recall, larger graph, slower build |
 | `ef_construction` | 100 | Build-time candidate list. Higher = better graph, slower indexing |
-| `num_candidates` (query time) | `max(1.5 * k, 100)` | Search-time candidate list. **The main recall dial**, per query |
+| `num_candidates` (query time) | `1.5 * k`, at most 10,000 | Search-time candidate list. **The main recall dial**, per query |
 | `rescore_vector.oversample` | set by the quantization default | Fetch more candidates, rescore against higher-fidelity vectors |
 
 **Two Elasticsearch-specific facts that do not transfer from a standalone HNSW library:**
@@ -1713,9 +1730,9 @@ An index averaging 40 nested objects per document hits it at ~52 million user-vi
 **A worked sizing, end to end:**
 
 ```
-  Requirement: 900 GB/day of logs, 30 days hot+warm retention, 1 replica
+  Requirement: 590 GB/day of raw JSON, 30 days hot+warm retention, 1 replica
 
-  daily primary data                              900 GB
+  daily primary data   590 x 1.53 (see 5.3)     = 900 GB
   target shard size                                50 GB
   primary shards per daily index   900 / 50     =  18
   with 1 replica                    18 x 2      =  36 shards/day
@@ -1725,8 +1742,9 @@ An index averaging 40 nested objects per document hits it at ~52 million user-vi
   Nodes at 64 GB RAM / 30 GB heap / 6 TB NVMe:
     by disk      54 TB / (6 TB x 0.80 usable)   =  12 nodes
     by shards    1,080 / 1,000 per node         =   2 nodes   <- not the constraint
-    by ingest    900 GB/day = 10.4 MB/s sustained, x3 for
-                 bursts and merge = ~32 MB/s write per node   <- comfortable
+    by ingest    900 GB/day = 10.4 MB/s for the cluster, x2 for the
+                 replica, x3 for bursts and merge = ~62 MB/s,
+                 or ~5 MB/s write per node                    <- comfortable
     choose       12 data nodes + 3 dedicated masters
 
   Now move days 3-30 to a frozen searchable-snapshot tier:
@@ -1870,7 +1888,8 @@ when you need genuine relevance ranking, faceting, and near-real-time freshness 
 
 **Pitfall 1 — the mapping explosion that took down the master.** A platform team ran EFK for 40
 microservices. Teams logged structured context, and one service used request IDs as JSON *keys*.
-Dynamic mapping created two fields per request. Six weeks later the cluster state was 890 MB, master
+Dynamic mapping created two fields per request, and someone had raised the limit of 1000 fields when
+the first documents were rejected. Six weeks later the cluster state was 890 MB, master
 CPU sat at 100% serialising it, `cluster.publish.timeout` expired on every update, nodes were marked
 as lagging and removed, and the cluster went red with no deployment in flight. **Fix:** `dynamic:
 strict` on the index template for anything with a contract, `dynamic: runtime` for exploratory data,
@@ -1885,12 +1904,13 @@ merge threads saturated every node. **Fix:** `?refresh=wait_for` in the rare pla
 its own write (it batches into the next scheduled refresh instead of forcing one), and for
 everything else, design the application not to read its own writes from Elasticsearch.
 
-**Pitfall 3 — the force-merged index that could never reclaim disk.** An operations runbook said
-"force merge nightly for performance". It ran against the live write index. Every night produced one
-60 GB segment, permanently above `max_merged_segment: 5gb` and therefore never merged again. Six
-months later `docs.deleted` was 29% of the shard and disk usage was growing while document count was
-flat. **Fix:** force merge only after `readonly`, and only from ILM. Recovering the existing indices
-took a reindex.
+**Pitfall 3 — the force-merged index that held on to its deletes.** An operations runbook said
+"force merge after the bulk load for performance". The index then kept its daily price updates. The
+load had left one 60 GB segment per shard, far above `max_merged_segment: 5gb`, so normal merges
+skipped it. `docs.deleted` rose to 20% of the shard and disk usage grew while document count was
+flat. Then the policy selected the segments, and merges of about 45 GB each ran in the middle of the
+day. **Fix:** force merge only after `readonly`, and only from ILM. To get a live index back to small
+segments, reindex it.
 
 **Pitfall 4 — deep pagination that survived review because it was "only page 3".** An export job
 walked results with `from` and `size: 1000`. It worked in staging with 4,000 documents. In production
@@ -1915,7 +1935,7 @@ fired at 40%, the team raised the breaker, and the next query OOM'd the node. **
 **Pitfall 7 — five shards for a 500 MB index, and one shard for a 900 GB one.** Both directions of
 the same mistake, and the second is worse. Over-sharding pays per-shard overhead — a search thread
 slot, cluster-state metadata, file handles, a merge scheduler — for nothing. Under-sharding produces
-a 900 GB shard that takes most of a day to recover at 40 MB/s, cannot be relocated during a rolling
+a 900 GB shard that takes more than six hours to recover at 40 MB/s, cannot be relocated during a rolling
 restart, and pins the index to one node's disk. **Fix:** `ceil(mature_size / 50GB)`, and set
 `index.number_of_routing_shards` at creation so `_split` remains available when the estimate is
 wrong.
@@ -2035,17 +2055,21 @@ while its postings, doc values and stored fields stay exactly where they were. D
 you wrote a new bitset generation and nothing was removed. Space comes back only when
 `TieredMergePolicy` rewrites those segments without the dead documents, which it schedules against
 `deletes_pct_allowed` (default 20%). Watch `docs.deleted` against `docs.count` in `_cat/indices`; a
-share stuck above about 25% means merges cannot keep up, and the usual cause is an oversized
-force-merged segment.
+share stuck above about 25% means merges cannot keep up. A force-merged segment above
+`max_merged_segment` keeps its dead documents until they pass that 20%, and then one merge has to
+rewrite the whole segment.
 
 **Q: Why is force merging a live index a mistake?**
-**Short:** It creates a segment above max_merged_segment (5gb), which is then never merged again and can never reclaim deletes.
+**Short:** It creates a segment above max_merged_segment (5gb), which normal merges skip until more than 20% of its documents are deleted, and then one merge rewrites it all.
 
 `_forcemerge?max_num_segments=1` ignores the merge policy's size ceiling and produces one segment of
-whatever size the shard is. `index.merge.policy.max_merged_segment` defaults to `5gb`, and any
-segment at or above it is permanently excluded from normal merge selection. On a live index that
-means every subsequent delete or update becomes a tombstone that nothing will ever reclaim, and disk
-grows while document count stays flat. Force merge only indices that will never be written to again,
+whatever size the shard is. `index.merge.policy.max_merged_segment` defaults to `5gb` (100 GB for an
+index with a `@timestamp` field), and normal
+merge selection skips a segment that large while its deleted share, or that of the shard, is at or
+below `deletes_pct_allowed` (20%). On a live index that means every delete or update becomes a
+tombstone that stays for a long time, and disk grows while document count stays flat. When the share
+passes 20%, the policy rewrites the whole segment in one merge, which is a burst of I/O that small
+segments never cause. Force merge only indices that will never be written to again,
 and do it from ILM after a `readonly` action so the ordering cannot be got wrong by hand.
 
 **Q: What breaks when you paginate with from and size, and what is the correct fix?**
@@ -2210,7 +2234,7 @@ synthetic `_source` target it. Disabling `_source` saves real disk and breaks up
 highlighting and any future mapping change.
 
 **Q: Why can two documents of different lengths get identical BM25 scores?**
-**Short:** Lucene stores the field length as a single lossy byte, so lengths are bucketed and 300 and 318 tokens are the same number to the scorer.
+**Short:** Lucene stores the field length as a single lossy byte, so lengths are bucketed and 300 and 310 tokens are the same number to the scorer.
 
 The `|D|` term in the BM25 denominator is read from the norms file, which holds one byte per field per
 document encoded with a `SmallFloat` mapping. There are only 256 representable values and the
@@ -2499,7 +2523,7 @@ wrong.
 
 ### The situation
 
-A payments company ran a self-managed Elasticsearch 8.x cluster as the log backend for 240
+A payments company ran a self-managed Elasticsearch 8.5 cluster as the log backend for 240
 Kubernetes services. Fluent Bit shipped container logs into daily indices behind a `logs-*` alias.
 The cluster had grown organically for three years.
 
@@ -2513,7 +2537,7 @@ The cluster had grown organically for three years.
 | Shards | 12 primaries + 12 replicas per daily index = 4,320 shards |
 | Mapping | dynamic, inherited from the original 2023 template |
 | Retention mechanism | a cron job calling `DELETE /logs-<date>` |
-| Force merge | a nightly cron, `max_num_segments=1`, against **all** indices |
+| Force merge | a cron at 00:30, `max_num_segments=1`, once for each index, on the index of the day that just ended |
 
 Nobody had touched the cluster configuration in fourteen months. It worked.
 
@@ -2543,7 +2567,8 @@ keyed by correlation ID:
 Dynamic mapping added two fields per request. By the third week the current day's index carried
 41,000 fields. Every new field was a `put-mapping` cluster-state update, and the master — which was
 also serving searches as a data node — could not serialise a 1.2 GB state faster than new fields
-arrived. `cluster.publish.timeout` expired repeatedly, two data nodes were marked as lagging and
+arrived. Nothing had refused the fields, because the 2023 template set
+`index.mapping.total_fields.limit` to 100,000. `cluster.publish.timeout` expired repeatedly, two data nodes were marked as lagging and
 removed, their primaries went unassigned, and the cluster went red.
 
 **Why it took three weeks to show.** The state grew linearly and publication cost grew with it. It
@@ -2559,8 +2584,9 @@ PUT /_index_template/logs
   "template": { "mappings": { "dynamic": "false" } },
   "priority": 500 }
 
-# 2. force a new backing index that inherits it
-POST /logs-prod-2026.02.17/_rollover
+# 2. a template only reaches new indices, so stop it in today's index too
+PUT /logs-prod-2026.02.17/_mapping
+{ "dynamic": "false" }
 
 # 3. drop the offending index -- a mapping cannot be shrunk
 DELETE /logs-prod-2026.02.16
@@ -2577,16 +2603,18 @@ retention cron was deleting indices on schedule.
 GET /_cat/indices/logs-prod-2026.03.0*?v&h=index,docs.count,docs.deleted,store.size,segments.count
 
 index                    docs.count  docs.deleted  store.size  segments.count
-logs-prod-2026.03.01    1418003912     412887340      2.1tb                12
-logs-prod-2026.03.02    1402117884     398214019      2.0tb                12
+logs-prod-2026.03.01    1418003912     412887340      2.1tb               312
+logs-prod-2026.03.02    1402117884     398214019      2.0tb               308
 ```
 
-**Root cause.** Two compounding mistakes. The nightly force-merge cron ran against every index
-including the current write index, producing 170 GB single segments — vastly above
-`max_merged_segment: 5gb` and therefore permanently ineligible for further merging. Separately, an
-enrichment pipeline had been changed to re-index each log line after a geo-IP lookup, turning every
-document into a delete plus an insert. Together: 29% of every shard was tombstones that could never
-be reclaimed.
+**Root cause.** Two compounding mistakes. The force-merge cron ran at 00:30 on an index that still
+got writes, and left one segment of about 66 GB in each of the 24 shard copies (`store.size` counts
+primaries and replicas). Separately, an enrichment job had been changed to re-index each log line
+some hours later, after a geo-IP lookup, turning every document into a delete plus an insert. For 413
+million documents of the day that came after 00:30, so their old copies are tombstones inside the
+66 GB segments. Those are far above `max_merged_segment: 5gb`, and normal merges skip them until
+`deletes_pct_allowed` is passed, which is 33% on this version (20% since `[8.7]`). The share stopped
+at 23%, because the index got no more writes. So the tombstones stayed until the index was deleted.
 
 The arithmetic that made it concrete:
 
@@ -2595,19 +2623,20 @@ The arithmetic that made it concrete:
   documents re-indexed by enrichment        1.42 x 10^9   (100% update rate)
   total segment writes per day              2.84 x 10^9   -- 2x the useful data
 
-  tombstones at steady state, healthy       <= deletes_pct_allowed = 20%
-  tombstones observed                          29% and rising, because no
-                                               merge could ever select the
-                                               170 GB segments
+  tombstones with small segments and no force merge: reclaimed by the
+                                               merges of the next hours
+  tombstones observed    413M / (1,418M + 413M) = 23%, below the 33% at which
+                                               a merge may select a 66 GB
+                                               segment
 
-  wasted hot-tier disk  45 days x 2.05 TB x 0.29  =  26.8 TB
-  cost of that disk on the hot tier                ~= 31% of the tier
+  wasted hot-tier disk  45 days x 2.05 TB x 0.23  =  21.2 TB
+  share of the hot tier   21.2 / (18 x 8 TB)       ~= 15%
 ```
 
-**Fix.** Delete the force-merge cron entirely. Move enrichment into an ingest pipeline so the geo-IP
-lookup happens *before* the document is written, eliminating the update entirely. Reindex the
-affected indices once to reclaim the tombstones — an unavoidable one-time cost of the original
-mistake.
+**Fix.** Delete the force-merge cron. Move enrichment into an ingest pipeline so the geo-IP
+lookup happens *before* the document is written, eliminating the update entirely. Force merge the
+affected indices once more, now that they get no writes: a force merge rewrites every segment that
+has deletes, whatever its size.
 
 ### Incident 3 — the export job that OOM'd three data nodes
 
@@ -2630,8 +2659,8 @@ review added "never raise a limit that exists to protect the heap" to the runboo
 
 ### The rebuild
 
-The three incidents shared one cause: a 2023 design that had never been revisited. The team rebuilt
-around data streams, index modes and tiers.
+The three incidents shared one cause: a 2023 design that had never been revisited. The team upgraded
+to 9.x and rebuilt around data streams, index modes and tiers.
 
 ```
 PUT /_index_template/logs-prod
@@ -2669,7 +2698,7 @@ Four choices in that template carry the whole design:
   mapped fields, and `ctx` is one mapping entry no matter how many correlation IDs appear. The
   Incident 1 failure mode is now structurally impossible.
 - **`index.mode: logsdb`.** Index sorting by host and time plus synthetic `_source`. Measured on this
-  corpus: 2.05 TB/day became 0.79 TB/day, a 61% reduction.
+  corpus: 2.05 TB/day became 0.79 TB/day, both with the replica, a 61% reduction.
 - **`match_only_text` for `message`.** Full-text searchable, but without positions and norms, which
   removed a further 14% and cost only phrase-query performance that nobody used.
 - **`translog.durability: async`.** Fluent Bit's position database can replay, so a five-second
@@ -2697,13 +2726,14 @@ in a policy rather than a cron job is what makes it stay true.
 ### Capacity arithmetic, after
 
 ```
-  daily primary data, logsdb + best_compression + match_only_text   0.68 TB
+  daily bytes with replica, logsdb + codec + match_only_text        0.68 TB
+  daily primary data                  0.68 / 2                    =  0.34 TB
   rollover target                                                    50 GB
-  primaries per daily backing index   680 / 50                    =  14   -> 12 chosen
-  hot window (2 days, replicas 1)     0.68 x 2 x 2                =  2.7 TB
-  warm window (5 days, replicas 1)    0.68 x 5 x 2                =  6.8 TB
-  cold  (7 days, full-copy snapshot, replicas 0)                  =  4.8 TB local
-  frozen (31 days, shared cache, replicas 0)                      = 21.1 TB in S3
+  primaries per daily backing index   340 / 50                    =  7    -> 6 chosen
+  hot window (2 days, replicas 1)     0.34 x 2 x 2                =  1.4 TB
+  warm window (5 days, replicas 1)    0.34 x 5 x 2                =  3.4 TB
+  cold  (7 days, full-copy snapshot, replicas 0)                  =  2.4 TB local
+  frozen (31 days, shared cache, replicas 0)                      = 10.5 TB in S3
                                                                      ~2 TB of cache
 
   nodes
@@ -2713,12 +2743,11 @@ in a policy rather than a cron job is what makes it stay true.
     frozen  2 x (32 GB / 16 GB heap / 2 TB cache)
     master  3 x (16 GB / 8 GB heap)  -- DEDICATED, no shards
 
-  shards
-    hot+warm  12 x 2 x 7 days   =  168
-    cold      12 x 1 x 7 days   =   84
-    frozen    12 x 1 x 31 days  =  372   (frozen shards, cheap, own limit)
-    total                          624   -- against 18 nodes, comfortable
-                                          (previously 4,320 on 18 nodes)
+  shards of logs-prod
+    hot+warm  6 x 2 x 7 days    =   84
+    cold      6 x 1 x 7 days    =   42
+    frozen    6 x 1 x 31 days   =  186   (frozen shards, cheap, own limit)
+    total                          312   -- before: 24 x 45 days = 1,080
 ```
 
 ### Outcome, ninety days on
@@ -2727,9 +2756,9 @@ in a policy rather than a cron job is what makes it stay true.
 |--------|--------|-------|
 | Data nodes | 18 x 8 TB NVMe | 4 hot/warm + 2 cold + 2 frozen |
 | Dedicated masters | 0 | 3 |
-| Total shards | 4,320 | 624 |
+| Shards of `logs-prod` | 1,080 | 312 |
 | Cluster state | 1.2 GB at peak | 41 MB |
-| Daily primary bytes | 2.05 TB | 0.68 TB |
+| Daily bytes of `logs-prod`, with replica | 2.05 TB | 0.68 TB |
 | Storage cost | baseline | 71% lower |
 | p50 / p99 search, last 7 days | 180 ms / 4.2 s | 95 ms / 810 ms |
 | p99 search, 30-day-old data | not queryable in practice | 6.4 s (frozen, honest) |
@@ -2738,9 +2767,9 @@ in a policy rather than a cron job is what makes it stay true.
 **What they gave up, and it is worth naming.** Queries against data older than 14 days now hit the
 frozen tier and take seconds, because a cache miss is an S3 range GET. The team accepted that
 deliberately: 96% of queries touch the last 48 hours, and the alternative was paying hot-tier NVMe
-prices for 45 days of logs nobody read. `dynamic: runtime` also means a genuinely new field is
-queryable but not aggregatable until someone adds it to the template — a small, visible piece of
-friction that replaced an invisible path to a red cluster.
+prices for 45 days of logs nobody read. `dynamic: runtime` also means that a new field works in
+queries and aggregations, but each search computes it from `_source`, so it is slow until someone
+adds it to the template. That small, visible piece of friction replaced an invisible path to a red cluster.
 
 **The transferable lesson.** None of the three incidents was an Elasticsearch bug, and none was
 caused by a change. Each was a 2023 default surviving into a 2026 workload: dynamic mapping that was

@@ -1,0 +1,133 @@
+# Redis saves 24 GB while clients keep writing. How much does it copy?
+writer database-08
+page database/redis_internals/redis_internals.md
+stage 3.6 4.9 74
+example 1 2 3 4 5 6 the pages of this drawing
+example 7 8 12 pages in memory: 6 and the copies, 12 is all of them twice
+R gear 0.86,0.92 blue h=28 "Redis"
+A app-window 3.72,0.92 grey h=28 "app"
+lt text 0.6,1.65 left "its list"
+lc text 0.6,2.5 left ""
+lp text 0.6,3.35 left "pages"
+lf text 0.6,4.86 left "file"
+T cells 2.7,1.65 blue "_ _ _ _ _ _" side=40 tall=20
+P cells 2.7,3.35 blue "a b c d e f" side=40 tall=26
+D cells 2.7,4.2 purple hidden "_ _ _ _ _ _" side=40 tall=20
+C gear 0.86,4.14 purple hidden h=28 "child"
+F cells 2.7,4.86 grey "_ _ _ _ _ _" side=40 tall=26
+K4 cells P[3] orange hidden "d" side=40 tall=26
+K1 cells P[0] orange hidden "a" side=40 tall=26
+f1 cells P[0] green hidden "a" side=30 tall=20
+f2 cells P[1] green hidden "b" side=30 tall=20
+f3 cells P[2] green hidden "c" side=30 tall=20
+f4 cells P[3] green hidden "d" side=30 tall=20
+f5 cells P[4] green hidden "e" side=30 tall=20
+f6 cells P[5] green hidden "f" side=30 tall=20
+q0 value 3.24,0.92 orange hidden "GET a"
+q1 value 3.24,0.92 orange hidden "d = X"
+q2 value 3.24,0.92 orange hidden "a = Y"
+q3 value 3.24,0.92 orange hidden "d = Z"
+M bar 2.1,5.27 blue w=140 6/12 "" "6 pages"
+mt text 0.6,5.27 left "memory"
+link T[0] P[0]
+link T[1] P[1]
+link T[2] P[2]
+link T[3] P[3]
+link T[4] P[4]
+link T[5] P[5]
+
+> Redis keeps its data in pages of memory. A list, the page table, leads to each.
+quote 24 GB dataset
+quote What *is* copied is the **page table**
+send R T[0]
+then paint T[0..5] gold
+then paint T[0..5] blue
+expect 6 P blue
+
+> To save one moment, Redis calls fork(). Linux copies the list. Commands wait.
+quote page table size = dataset bytes / 4096 x 8 bytes per PTE
+quote ~250 ms of TOTAL BLOCKING on the command thread
+show q0
+then move q0 1.45,0.92
+then paint R red
+then show D from T
+show C
+then link D[0] P[0]
+link D[1] P[1]
+link D[2] P[2]
+link D[3] P[3]
+link D[4] P[4]
+link D[5] P[5]
+then paint R blue
+hide q0
+then send R A "a" green
+expect 6 P blue
+
+> No page is copied. The child reads the same 6 pages and writes them to a file.
+quote The child shares every page; nothing is copied.
+then show f1
+then move f1 F[0]
+then show f2
+then move f2 F[1]
+expect 6 P blue
+
+> An app changes d. The child still needs the old d, so Linux first copies it.
+quote Every page the parent writes during the child's lifetime gets duplicated
+show q1
+then move q1 1.45,0.92
+then show K4
+then move K4 2.92,2.5
+fill M 7/12
+set M "7 pages"
+set lc "copies"
+then unlink T[3] P[3]
+link T[3] K4
+paint P[3] purple
+then set K4[0] "X"
+hide q1
+then send R A "ok" green
+expect 1 P purple "d"
+
+> Redis has X. The child still finds the old d and saves the moment of the fork.
+quote The child shares every page; nothing is copied.
+then show f3
+then move f3 F[2]
+then show f4
+then move f4 F[3]
+
+> A write to a copies it too. A second write to d does not: it has its copy.
+quote each page is copied once
+show q2
+then move q2 1.45,0.92
+then show K1
+then move K1 1.6,2.5
+fill M 8/12
+set M "8 pages"
+then unlink T[0] P[0]
+link T[0] K1
+paint P[0] purple
+then set K1[0] "Y"
+hide q2
+then show q3
+then move q3 1.45,0.92
+then set K4[0] "Z"
+then hide q3
+expect 2 P purple
+
+> The child saves e and f and ends. Its two old pages go. 2 of 6 were copied.
+quote the dataset is in RAM twice
+then show f5
+then move f5 F[4]
+then show f6
+then move f6 F[5]
+then unlink D[0] P[0]
+unlink D[1] P[1]
+unlink D[2] P[2]
+unlink D[3] P[3]
+unlink D[4] P[4]
+unlink D[5] P[5]
+hide C+D
+then hide P[0]+P[3]
+fill M 6/12
+set M "6 pages, at most 8"
+expect 6 f1+f2+f3+f4+f5+f6 green
