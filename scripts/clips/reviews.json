@@ -528,7 +528,7 @@
 "outbox-one-transaction": {"source":"2064bb39cd6f","facts":{"verdict":"right","by":"facts-34"},"picture":"5b01e4d71476","view":{"verdict":"right","by":"view-34"}},
 "overlap-hides-compute-not-the-wire": {"source":"0cb51b9936d8","facts":{"verdict":"right","by":"facts-129"},"picture":"015197999b80","view":{"verdict":"right","by":"view-129"}},
 "overlapping-requests-share-one-bill": {"source":"e8f8014634fc","facts":{"verdict":"right","by":"facts-85"},"picture":"33a767899f96","view":{"verdict":"right","by":"view-85"}},
-"owed-time-first-then-nearest-deadline": {"source":"300cb24ba7ea","facts":{"verdict":"right","by":"facts-149"},"picture":"0c534ceedc3a","view":{"verdict":"right","by":"view-149"}},
+"owed-time-first-then-nearest-deadline": {"source":"cdcf52888b4f","facts":{"verdict":"right","by":"facts-149"},"picture":"90e221437e8c","view":{"verdict":"right","by":"view-150"}},
 "own-mistake-blocks-good-readers": {"source":"833179dfb303","facts":{"verdict":"right","by":"facts-61"},"picture":"6b41816330f7","view":{"verdict":"right","by":"view-61"}},
 "own-write-missing-on-replica": {"source":"542b155d94cb","facts":{"verdict":"right","by":"facts-38"},"picture":"d600e51ef477","view":{"verdict":"right","by":"view-38"}},
 "owner-counts-alone-visitors-count-apart": {"source":"acdb335d5337","facts":{"verdict":"right","by":"facts-112"},"picture":"43b383956691","view":{"verdict":"right","by":"view-112"}},
