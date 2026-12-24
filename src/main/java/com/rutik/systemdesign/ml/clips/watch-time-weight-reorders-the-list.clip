@@ -1,0 +1,157 @@
+# Video A gets twice as many clicks as video B. Which one should come first?
+writer ml-06
+page ml/case_studies/design_video_recommendation.md
+stage 36 33.4 10
+example 1 2 4 8 10 12 15 16 20 40 120 160 640 two made-up videos: people, clicks and seconds watched
+ta text 1.1,1.6 left "A: a loud title"
+ca text 34.9,1.6 right ""
+A cells 18,3.8 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=13 tall=18
+wa text 1.1,6.1 left ""
+xa text 34.9,6.1 right ""
+tb text 1.1,10.4 left "B: a cooking lesson"
+cb text 34.9,10.4 right ""
+B cells 18,12.6 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=13 tall=18
+wb text 1.1,14.9 left ""
+xb text 34.9,14.9 right ""
+a0 cells 1.40,7.9 orange hidden "_" side=5 tall=14
+a1 cells 2.00,7.9 orange hidden "_" side=5 tall=14
+a2 cells 2.60,7.9 orange hidden "_" side=5 tall=14
+a3 cells 3.20,7.9 orange hidden "_" side=5 tall=14
+a4 cells 3.80,7.9 orange hidden "_" side=5 tall=14
+a5 cells 4.40,7.9 orange hidden "_" side=5 tall=14
+a6 cells 5.00,7.9 orange hidden "_" side=5 tall=14
+a7 cells 5.60,7.9 orange hidden "_" side=5 tall=14
+b0 cells 4.30,16.7 blue hidden "_" side=62 tall=14
+b1 cells 10.70,16.7 blue hidden "_" side=62 tall=14
+b2 cells 17.10,16.7 blue hidden "_" side=62 tall=14
+b3 cells 23.50,16.7 blue hidden "_" side=62 tall=14
+h text 1.1,19.4 left ""
+r1 text 1.1,21.7 left ""
+r2 text 1.1,24.3 left ""
+LA cells 6.6,21.7 orange hidden "A" side=40 tall=20
+LB cells 6.6,24.3 blue hidden "B" side=40 tall=20
+SA bar 15.6,21.7 orange hidden w=120 0 "" ""
+SB bar 15.6,24.3 blue hidden w=120 0 "" ""
+l1 text 1.1,27.4 left "row of 20 boxes: the people who saw the video"
+l2 text 1.1,29.5 left ""
+l3 text 1.1,31.6 left ""
+
+> A video site shows two videos to 20 people each. It learns from what they do.
+quote The naive objective is "predict P(click)". It is wrong for video.
+expect 40 A+B grey
+
+> The loud title of A brings 8 clicks. The cooking lesson gets only 4.
+quote lurid thumbnails win clicks and lose watches
+then paint A[0] orange
+paint A[2] orange
+paint A[3] orange
+paint A[6] orange
+paint A[9] orange
+paint A[11] orange
+paint A[14] orange
+paint A[17] orange
+set ca "8 clicks"
+set l2 "orange or blue box: this person clicked"
+then paint B[1] blue
+paint B[6] blue
+paint B[10] blue
+paint B[16] blue
+set cb "4 clicks"
+expect 8 A orange
+expect 4 B blue
+
+> A model that learns from clicks alone puts A first.
+quote label = 1.0 if impression.clicked else 0.0
+set h "the list, ordered by clicks"
+show LA+LB+SA+SB
+then fill SA 0.4
+set SA "8 clicks"
+fill SB 0.2
+set SB "4 clicks"
+then set r1 "1st"
+set r2 "2nd"
+
+> Now add the time. A click on A is watched for 15 seconds, one on B for 160.
+quote weight positives by watch time so the odds estimate expected watch time
+then show a0 from A[0]
+set l3 "block below: one click, as long as its watch time"
+then show a1 from A[2]
+then show a2 from A[3]
+then show a3 from A[6]
+then show a4 from A[9]
+then show a5 from A[11]
+then show a6 from A[14]
+then show a7 from A[17]
+then set wa "8 x 15 = 120 seconds"
+then show b0 from B[1]
+then show b1 from B[6]
+then show b2 from B[10]
+then show b3 from B[16]
+then set wb "4 x 160 = 640 seconds"
+math 8 * 15 = 120
+math 4 * 160 = 640
+expect 8 a0+a1+a2+a3+a4+a5+a6+a7
+expect 4 b0+b1+b2+b3
+
+> So a click counts as much as its seconds. A person who did not click counts 1.
+quote POSITIVE (clicked) impressions are weighted by their watch time and NEGATIVE (non-clicked) impressions get weight 1.
+math 20 - 8 = 12
+math 20 - 4 = 16
+then set A[1] "1"
+set A[4] "1"
+set A[5] "1"
+set A[7] "1"
+set A[8] "1"
+set A[10] "1"
+set A[12] "1"
+set A[13] "1"
+set A[15] "1"
+set A[16] "1"
+set A[18] "1"
+set A[19] "1"
+set xa "no click: 12 x 1 = 12"
+then set B[0] "1"
+set B[2] "1"
+set B[3] "1"
+set B[4] "1"
+set B[5] "1"
+set B[7] "1"
+set B[8] "1"
+set B[9] "1"
+set B[11] "1"
+set B[12] "1"
+set B[13] "1"
+set B[14] "1"
+set B[15] "1"
+set B[17] "1"
+set B[18] "1"
+set B[19] "1"
+set xb "no click: 16 x 1 = 16"
+expect 12 A grey "1"
+expect 16 B grey "1"
+
+> Score: the seconds divided by the count of people who did not click.
+quote odds = sum(watch_time on positives) / (#negatives)
+math 120 / 12 = 10
+math 640 / 16 = 40
+set r1 ""
+set r2 ""
+set h "the new score"
+fill SA 0
+set SA ""
+fill SB 0
+set SB ""
+then fill SA 0.25
+set SA "120 / 12 = 10"
+then fill SB 1
+set SB "640 / 16 = 40"
+
+> B moves to the top. The list now follows the time that people really watch.
+quote Ranking by that score orders videos by how much time the user is expected to spend
+then move LA 6.6,24.3
+move SA 15.6,24.3
+move LB 6.6,21.7
+move SB 15.6,21.7
+then set r1 "1st"
+set r2 "2nd"
+set h "the list, ordered by watch time (by clicks, A was first)"

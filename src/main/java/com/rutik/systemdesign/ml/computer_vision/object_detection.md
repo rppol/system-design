@@ -133,6 +133,8 @@ The threshold is a *precision-recall dial disguised as a hyperparameter*. Nothin
 
 Move the dial from `0.45` to `0.30` and B2 — potentially a real second pedestrian — vanishes. That single step is exactly the crowd-counting failure in Pitfall 1 of Section 10, where a `0.3` threshold cost 40% recall.
 
+<!-- clip one-threshold-two-overlaps -->
+
 **How Soft-NMS changes the verdict.** Instead of deleting, Soft-NMS multiplies the neighbour's score by its non-overlap `(1 - IoU)` and lets it keep competing:
 
 ```
@@ -578,6 +580,8 @@ Reading down the score-sorted list is what makes AP threshold-free. You never pi
 The final term is the lesson: that last quarter of recall was never reached, so it contributes a hard zero and caps AP at `0.6875`. **A missed object costs you a full `1/n_gt` slice of AP no matter how good the rest of the ranking is** — you cannot recover it by being more precise elsewhere.
 
 **Why the right-to-left max exists.** Raw PR curves wobble: rank 3's FP dropped precision to `0.6667`, then rank 4's TP pushed it back to `0.75`. Integrating that sawtooth would make AP depend on where the noise happened to land. The envelope answers the fairer question — "at recall 0.5, what is the best precision achievable at *any* operating point that reaches at least this recall?" — which is why `precision[i] = max(precision[i], precision[i+1])` runs backwards through the array.
+
+<!-- clip walk-down-the-list-to-get-ap -->
 
 **The idea behind it.** COCO's `mAP@[0.5:0.95]` says: "run this whole computation ten times at ten increasingly strict definitions of 'correct', and average the answers."
 

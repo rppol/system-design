@@ -1,0 +1,183 @@
+# A label written after 10 minutes: why do long videos leave the feed?
+writer ml-06
+page ml/case_studies/design_video_recommendation.md
+stage 36 36 10
+example 0 3 9.5 10 20 28 35 50 60 95 1 2 4 5 three made-up videos watched to the end, their waits from the page formula, and a feed of 28 places
+h0 text 1.1,1.6 left "minutes since the video was shown"
+t text 34.9,1.6 right ""
+n1 text 1.1,4.3 left "3 min"
+n2 text 1.1,6.9 left "20 min"
+n3 text 1.1,9.5 left "60 min"
+w1 bar 20.6,4.3 blue w=232 0 "" ""
+w2 bar 20.6,6.9 blue w=232 0 "" ""
+w3 bar 20.6,9.5 blue w=232 0 "" ""
+G1 cells 11.44,4.3 gold hidden "_" side=3 tall=22
+G2 cells 11.44,6.9 gold hidden "_" side=3 tall=22
+G3 cells 11.44,9.5 gold hidden "_" side=3 tall=22
+h1 text 1.1,12.3 left ""
+m1 text 1.1,14.6 left ""
+m2 text 1.1,17 left ""
+m3 text 1.1,19.4 left ""
+v1 bar 20.6,14.6 purple hidden w=232 0 "" ""
+v2 bar 20.6,17 purple hidden w=232 0 "" ""
+v3 bar 20.6,19.4 purple hidden w=232 0 "" ""
+p1 cells 11.44,4.3 purple hidden "3" side=24 tall=18
+p2 cells 11.44,6.9 purple hidden "10" side=24 tall=18
+p3 cells 11.44,9.5 purple hidden "10" side=24 tall=18
+q1 cells 11.32,4.3 purple hidden "3" side=24 tall=18
+q2 cells 17.55,6.9 purple hidden "20" side=24 tall=18
+q3 cells 32.2,9.5 purple hidden "60" side=24 tall=18
+h2 text 1.1,22.2 left ""
+F cells 18,24.4 grey hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=8 tall=16
+k0 cells 5.40,24.4 teal hidden "_" side=8 tall=16
+k1 cells 12.60,24.4 teal hidden "_" side=8 tall=16
+k2 cells 18.60,24.4 teal hidden "_" side=8 tall=16
+k3 cells 25.80,24.4 teal hidden "_" side=8 tall=16
+k4 cells 31.80,24.4 teal hidden "_" side=8 tall=16
+h3 text 1.1,27.2 left ""
+S cells 8.4,29.4 orange hidden "_ _ _ _ _" side=20 tall=16
+R cells 24,29.4 orange hidden "_ _ _ _ _ _ _ _" side=20 tall=16
+l1 text 1.1,32.1 left "blue: minutes watched"
+l2 text 1.1,34.1 left ""
+
+> Three people watch a video to its end: 3, 20 and 60 minutes long.
+quote it grows until the viewer stops
+then fill w1 3/95
+fill w2 3/95
+fill w3 3/95
+set t "3 min"
+then fill w1 3/95
+fill w2 20/95
+fill w3 20/95
+set t "20 min"
+then fill w1 3/95
+fill w2 20/95
+fill w3 60/95
+set t "60 min"
+
+> Go back. The model learns from these times. A job notes each one at minute 10.
+quote emit every label 10 minutes after the impression
+fill w1 0
+fill w2 0
+fill w3 0
+set t "0 min"
+then show G1+G2+G3
+set h1 "purple: the label, the watch time that the model gets"
+set l2 "gold line: the label is written"
+set m1 "3 min"
+set m2 "20 min"
+set m3 "60 min"
+show v1+v2+v3
+then fill w1 3/95
+fill w2 3/95
+fill w3 3/95
+set t "3 min"
+then fill w1 3/95
+fill w2 10/95
+fill w3 10/95
+set t "10 min"
+then show p1
+then move p1 33.9,14.6
+then fill v1 3/95
+then show p2
+then move p2 33.9,17
+then fill v2 10/95
+then show p3
+then move p3 33.9,19.4
+then fill v3 10/95
+expect 3 p1+p2+p3 purple
+
+> People watch on, but the labels are closed. The long one loses 50 of 60 minutes.
+quote so a 60-minute video loses more than half of its label while a 3-minute video loses nothing
+math 60 - 10 = 50
+then fill w1 3/95
+fill w2 20/95
+fill w3 20/95
+set t "20 min"
+then fill w1 3/95
+fill w2 20/95
+fill w3 60/95
+set t "60 min"
+
+> The model thinks that people watch long videos for 10 minutes. It shows fewer.
+quote The weighted-logistic ranker then learns that long videos are worth less than they are, and the share of long-form content falls retrain after retrain.
+quote Over 6 weekly releases the share of impressions going to videos over 20 minutes fell from 18% to 11%
+math 5 / 28 * 100 = 18
+math 3 / 28 * 100 = 11
+set h2 "the feed: 5 of 28 places for videos over 20 min"
+show F+k0+k1+k2+k3+k4
+then set l2 "gold line: the label is written, teal: over 20 min"
+then set h3 "no longer shown:"
+move k3 13,27.2
+then set h2 "3 weeks later: 4 of 28 places for videos over 20 min"
+then
+then move k1 14.4,27.2
+then set h2 "6 weeks later: 3 of 28 places for videos over 20 min"
+expect 5 k0+k1+k2+k3+k4 teal
+
+> One fix: each video gets its own wait, 1.5 times its length plus 5 minutes.
+quote duration-scaled deadline with a 6-hour cap
+quote Duration-scaled deadline (1.5 x duration + 300 s + play delay, 6 h cap)
+math 1.5 * 3 + 5 = 9.5
+math 1.5 * 20 + 5 = 35
+math 1.5 * 60 + 5 = 95
+fill w1 0
+fill w2 0
+fill w3 0
+set t "0 min"
+fill v1 0
+fill v2 0
+fill v3 0
+hide p1+p2+p3
+set h2 "before, with minute 10: 3 of 28 places, down from 5"
+hide k1+k3
+set h3 ""
+then move G1 11.32,4.3
+then move G2 17.55,6.9
+then move G3 32.2,9.5
+
+> Now every label is written after the video has ended. All 60 minutes count.
+quote FIX: a per-impression maturation deadline scaled by the video's duration
+then fill w1 3/95
+fill w2 3/95
+fill w3 3/95
+set t "3 min"
+then fill w1 3/95
+fill w2 9.5/95
+fill w3 9.5/95
+set t "9.5 min"
+then show q1
+then move q1 33.9,14.6
+then fill v1 3/95
+then fill w1 3/95
+fill w2 20/95
+fill w3 20/95
+set t "20 min"
+then fill w1 3/95
+fill w2 20/95
+fill w3 35/95
+set t "35 min"
+then show q2
+then move q2 33.9,17
+then fill v2 20/95
+then fill w1 3/95
+fill w2 20/95
+fill w3 60/95
+set t "60 min"
+then set t "95 min"
+then show q3
+then move q3 33.9,19.4
+then fill v3 60/95
+expect 3 q1+q2+q3 purple
+
+> The price: labels wait longer, so more of them lie open at the same time.
+quote peak join state grew about 2.5x, from roughly 15 GB to roughly 39 GB before replication
+math 15 / 3 = 5
+math 39 / 3 = 13
+set h3 "labels that are still open, with minute 10: 15 GB"
+set l1 "blue: minutes watched, orange box: 3 GB of open labels"
+show S
+then
+then show R
+set h3 "labels that are still open, now: 39 GB, before: 15 GB"
+expect 13 S+R orange

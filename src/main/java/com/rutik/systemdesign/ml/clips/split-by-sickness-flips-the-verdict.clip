@@ -1,0 +1,104 @@
+# Patients in hospital die more often than the others. Does the hospital harm them?
+writer ml-06
+page ml/causal_inference_and_ml/causal_inference_and_ml.md
+stage 36 37.2 10
+example 5 10 14 20 26 30 40 100 the deaths in 100 patients of the page table, rounded, and 20 patients for each box
+c1 text 1.1,1.6 left "in hospital: 380"
+c2 text 18.2,1.6 left "not in hospital: 620"
+A1 cells 8.1,7.6 grey "_ _ _ _ _ _ _ _" side=14 tall=14
+A2 cells 8.1,9.4 grey "_ _ _ _ _ _ _ _" side=14 tall=14
+A3 cells 3.6,11.2 grey "_ _ _" side=14 tall=14
+B1 cells 21.6,7.6 grey "_ _ _ _" side=14 tall=14
+B2 cells 26.1,9.4 grey "_ _ _ _ _ _ _ _ _" side=14 tall=14
+B3 cells 26.1,11.2 grey "_ _ _ _ _ _ _ _ _" side=14 tall=14
+B4 cells 26.1,13 grey "_ _ _ _ _ _ _ _ _" side=14 tall=14
+hs text 1.1,3.8 left ""
+sa bar 5.6,9.6 red hidden w=90 0 "" ""
+sb bar 22.7,9.6 red hidden w=90 0 "" ""
+hh text 1.1,12 left ""
+ha bar 5.6,19.4 red hidden w=90 0 "" ""
+hb bar 22.7,19.4 red hidden w=90 0 "" ""
+ht text 1.1,22.2 left ""
+ta bar 5.6,24.1 red hidden w=90 0 "" ""
+tb bar 22.7,24.1 red hidden w=90 0 "" ""
+t1 cells 4,26.6 orange hidden "_" side=56 tall=18
+t2 cells 10.6,26.6 grey hidden "_" side=50 tall=18
+t3 cells 21,26.6 orange hidden "_" side=56 tall=18
+t4 cells 28,26.6 grey hidden "_" side=60 tall=18
+m1 text 1.1,28.9 left ""
+m2 text 18.2,28.9 left ""
+l1 text 1.1,31.3 left "one box: 20 patients"
+l2 text 1.1,33.3 left ""
+l3 text 1.1,35.3 left ""
+set t1[0] "16 x 30"
+set t2[0] "3 x 5"
+set t3[0] "4 x 40"
+set t4[0] "27 x 10"
+
+> 1,000 patients. 380 of them went to hospital, 620 did not.
+quote ALL (1000) 380 99 26.05% 620 86 13.87%
+math 19 * 20 = 380
+math 31 * 20 = 620
+expect 19 A1+A2+A3 grey
+expect 31 B1+B2+B3+B4 grey
+
+> In hospital 26 of 100 died, outside only 14 of 100. Does the hospital do harm?
+quote Naive comparison: 26.05% - 13.87% = +12.18 pp
+set ht "all patients"
+set l2 "red bar: how many of 100 died"
+show ta+tb
+then fill ta 26/100
+set ta "26 of 100"
+then fill tb 14/100
+set tb "14 of 100"
+
+> Look who they are. Most sick ones went to hospital, most healthy ones did not.
+quote 80% of sick patients get admitted versus 10% of healthy ones
+then paint A1[0..7]+A2[0..7]+B1[0..3] orange
+set l1 "one box: 20 patients, orange: sick, grey: healthy"
+expect 16 A1+A2+A3 orange
+expect 4 B1+B2+B3+B4 orange
+
+> So split them. Compare the sick with the sick, and the healthy with the healthy.
+quote But look inside each stratum
+then move A1 8.1,5.6
+move A2 8.1,7.4
+move B1 21.6,5.6
+then set hs "sick"
+then move A3 3.6,13.8
+move B2 26.1,13.8
+move B3 26.1,15.6
+move B4 26.1,17.4
+then set hh "healthy"
+
+> The sick: 30 of 100 died in hospital, 40 of 100 outside. So hospital helps them.
+quote sick: 30.0% vs 40.0% -> -10 pp
+show sa+sb
+then fill sa 30/100
+set sa "30 of 100"
+then fill sb 40/100
+set sb "40 of 100"
+
+> The healthy: 5 of 100 against 10 of 100. The hospital helps them too.
+quote healthy: 5.0% vs 10.0% -> -5 pp
+show ha+hb
+then fill ha 5/100
+set ha "5 of 100"
+then fill hb 10/100
+set hb "10 of 100"
+
+> The hospital helps both, but 16 of its 19 boxes are sick, outside only 4 of 31.
+quote The whole +12.18 comes from *composition*
+math 16 + 3 = 19
+math 4 + 27 = 31
+math ( 16 * 30 + 3 * 5 ) / 19 = 26
+math ( 4 * 40 + 27 * 10 ) / 31 = 14
+show t1 from A2
+then show t2 from A3
+then set m1 "sum / 19 boxes = 26"
+then show t3 from B1
+then show t4 from B3
+then set m2 "sum / 31 boxes = 14"
+set l3 "16 x 30: 16 boxes, 30 of 100 died in them"
+expect 16 A1+A2+A3 orange
+expect 4 B1+B2+B3+B4 orange

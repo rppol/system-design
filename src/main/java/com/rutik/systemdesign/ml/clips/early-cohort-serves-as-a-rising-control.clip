@@ -1,0 +1,113 @@
+# A feature helps in both cities. How can the comparison say that it hurts?
+writer ml-06
+page ml/causal_inference_and_ml/causal_inference_and_ml.md
+stage 36 41.6 10
+example 0 1 2 3 4 5 6 the weeks and the extra sales, the page table with cities for its cohorts
+P plot 18,10.4 w=300 h=150 x=0.7..4.3 y=0..7 "" "extra sales since week 1"
+x1 text 5.5,19.3 "week 1"
+x2 text 13.83,19.3 "week 2"
+x3 text 22.17,19.3 "week 3"
+x4 text 30.5,19.3 "week 4"
+o2 text 13.83,21 ""
+o4 text 30.5,21 ""
+E1 curve P orange hidden "1,0 2,2 3,4"
+E2 curve P orange hidden "3,4 4,6"
+L1 curve P blue hidden "1,0 3,0"
+L2 curve P blue hidden "3,0 4,2"
+AV curve P gold hidden "2,3 3,3"
+AW curve P gold hidden "3,3 4,3"
+s dot P:1,0 grey
+e2 dot P:2,2 orange hidden
+e3 dot P:3,4 orange hidden
+e4 dot P:4,6 orange hidden
+l2 dot P:2,0 blue hidden
+l3 dot P:3,0 blue hidden
+l4 dot P:4,2 blue hidden
+a0 text P:2.5,0 ""
+a1 text P:2.5,3 ""
+b0 text P:4.17,3 ""
+b1 text P:4.17,6 ""
+c0 text P:4.17,0 ""
+c1 text P:4.17,2 ""
+r1 text 1.1,24 left ""
+r2 text 1.1,26.6 left ""
+m1 text 20,24 ""
+m2 text 20,26.6 ""
+q1 text 25.6,24 ""
+q2 text 25.6,26.6 ""
+V1 cells 17,24 orange hidden "+3" side=34 tall=19
+V2 cells 23,24 blue hidden "0" side=34 tall=19
+V3 cells 28.6,24 green hidden "+3" side=34 tall=19
+W1 cells 17,26.6 blue hidden "+2" side=34 tall=19
+W2 cells 23,26.6 orange hidden "+3" side=34 tall=19
+W3 cells 28.6,26.6 red hidden "-1" side=34 tall=19
+M bar 21.4,29.6 purple hidden w=120 0 "average of both" ""
+T bar 21.4,31.8 green hidden w=120 0 "the real average" ""
+k1 text 1.1,35.2 left "orange: city E, blue: city L"
+k2 text 1.1,37.3 left ""
+k3 text 1.1,39.4 left ""
+
+> City E gets a new feature in week 2, and it helps more each week: +2, then +4.
+quote Cohort E switches on in period 2 and its effect grows by 2 each period
+trace L1
+show l2+l3
+then set o2 "E gets it"
+trace E1
+then show e2
+then show e3
+
+> Compare E with L, which has no feature yet. E rose by 3 on average, L by 0: +3.
+quote E vs L (L not yet treated, p1 -> p2..p3) : (3 - 0) - (0 - 0) = +3 clean
+math ( 2 + 4 ) / 2 = 3
+trace AV
+set k2 "gold: the average of E in weeks 2 and 3"
+then link a0 a1 "" orange
+then set r1 "E against L"
+show V1 from a1
+then set m1 "-"
+show V2 from l3
+then set q1 "="
+show V3
+
+> In week 4 city L gets the feature too. It helps there at once: +2.
+quote cohort L switches on in period 4 with effect 2
+set o4 "L gets it"
+trace L2
+trace E2
+then show l4
+show e4
+then link c0 c1 "" blue
+then set r2 "L against E"
+show W1 from c1
+
+> Compare L with E now. But E has the feature already, and it still climbs: +3.
+quote L vs E (E already treated, p2..p3 -> p4) : (2 - 0) - (6 - 3) = -1 forbidden
+trace AW
+then link b0 b1 "" orange
+then set m2 "-"
+show W2 from b1
+
+> The climb of E is taken off as if it were a trend: 2 - 3 = -1. L looks harmed.
+quote The -1 comes from treating cohort E's growing effect as if it were a time trend.
+math 2 - 3 = -1
+then set q2 "="
+show W3
+
+> A common method averages both comparisons: +1. The real average effect is +3.5.
+quote TWFE b = 0.5 * (+3) + 0.5 * (-1) = +1.0
+quote true average effect over treated cells = (2 + 4 + 6 + 2) / 4 = +3.5
+show M
+then fill M 0.25
+set M "+1"
+then show T
+then fill T 0.875
+set T "+3.5"
+
+> One fix: compare only with a city that has no feature yet. The second line goes.
+quote Callaway-Sant'Anna estimates ATT(E, 2) = 2 and ATT(E, 3) = 4 using L as the not-yet-treated control and declines to estimate the period-4 cells, because no clean control is left.
+unlink b0 b1
+unlink c0 c1
+dim W1+W2+M
+dim r2+m2+q2+E2+L2+e4+l4+AW
+then dim W3
+set k3 "left for E: week 2: +2, week 3: +4, week 4: no answer"

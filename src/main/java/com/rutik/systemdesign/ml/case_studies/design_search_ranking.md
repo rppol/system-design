@@ -270,7 +270,7 @@ Position 1 draws roughly 5x the clicks of position 5 regardless of true relevanc
   │  BUSINESS POST-RANKER                                            │
   │                                                                  │
   │  Hard constraints (must satisfy):                                │
-  │  - Out-of-stock: demotion to position 18-20 (not removed)        │
+  │  - Sold out since the last index update: position 18-20          │
   │  - Banned products: removed entirely                             │
   │  - Brand diversity: max 3 per brand in top-10                    │
   │                                                                  │
@@ -398,7 +398,7 @@ def train_lambdamart(
 
     ranker = xgb.XGBRanker(
         objective="rank:ndcg",
-        ndcg_exp_gain=True,
+        ndcg_exp_gain=False,  # linear gain: labels are fractions (0.5 x IPW)
         lambdarank_pair_method="topk",  # focus gradients on top-K positions
         lambdarank_num_pair_per_sample=8,
         eval_metric=["ndcg@5", "ndcg@10"],
@@ -471,60 +471,39 @@ def hybrid_retrieve(
 ```python
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
 
 
 def estimate_examination_probability(
     clicks_df: pd.DataFrame,
-    method: str = "regression_em",
+    n_iter: int = 50,
 ) -> np.ndarray:
     """
-    Estimate P(examined | position) from click logs.
+    Estimate P(examined | position) from click logs with EM.
+    Model: P(click) = theta[query, product] * gamma[position]
 
-    clicks_df: columns [position, clicked, query_id, product_id, relevance_label]
-    method: 'regression_em' uses EM algorithm assuming click = examine * relevance
-            'swap_experiment' requires dedicated randomization experiment data
+    clicks_df: columns [position, clicked, query_id, product_id], position from 0.
+    Works only when the same (query, product) pair was shown at several
+    positions: that is what tells a bad place from a bad product.
 
-    Returns: array of shape (max_position,) with examination probabilities
+    Returns: examination probabilities by position, the best position scaled to 1
     """
-    if method == "regression_em":
-        # EM algorithm: click = Bernoulli(theta_q_d * gamma_k)
-        # theta_q_d = relevance of document d for query q
-        # gamma_k = P(examined | position k)
-        # Iteratively update theta and gamma until convergence
-        max_pos = int(clicks_df["position"].max()) + 1
-        gamma = np.ones(max_pos)  # examination probabilities, init uniform
-        theta = np.full(len(clicks_df), 0.5)  # relevance estimates
+    pos = clicks_df["position"].to_numpy()
+    clicked = clicks_df["clicked"].to_numpy().astype(bool)
+    pair = clicks_df.groupby(["query_id", "product_id"]).ngroup().to_numpy()
+    gamma = np.full(pos.max() + 1, 0.5)   # P(examined | position)
+    theta = np.full(pair.max() + 1, 0.5)  # P(click | examined) of a pair
 
-        for iteration in range(20):  # typically converges in 10-15 iterations
-            # E-step: update theta given gamma
-            for idx, row in clicks_df.iterrows():
-                pos = int(row["position"])
-                clicked = int(row["clicked"])
-                if clicked:
-                    theta[idx] = 1.0
-                else:
-                    # P(theta=1 | not clicked) = theta * (1 - gamma_k) / (1 - theta * gamma_k)
-                    old_theta = theta[idx]
-                    old_gamma = gamma[pos]
-                    theta[idx] = old_theta * (1 - old_gamma) / max(
-                        1 - old_theta * old_gamma, 1e-9
-                    )
+    for _ in range(n_iter):
+        g, t = gamma[pos], theta[pair]
+        no_click = np.maximum(1 - g * t, 1e-9)
+        # E-step: a click proves both; without a click, split the blame
+        examined = np.where(clicked, 1.0, g * (1 - t) / no_click)
+        relevant = np.where(clicked, 1.0, t * (1 - g) / no_click)
+        # M-step: average over all rows of a position, and of a pair
+        gamma = np.bincount(pos, examined) / np.maximum(np.bincount(pos), 1)
+        theta = np.bincount(pair, relevant) / np.bincount(pair)
 
-            # M-step: update gamma given theta
-            for k in range(max_pos):
-                pos_mask = clicks_df["position"] == k
-                if pos_mask.sum() == 0:
-                    continue
-                pos_theta = theta[pos_mask]
-                pos_clicked = clicks_df.loc[pos_mask, "clicked"].values
-                # gamma_k = sum(clicks) / sum(theta)
-                gamma[k] = pos_clicked.sum() / max(pos_theta.sum(), 1e-9)
-                gamma[k] = np.clip(gamma[k], 0.01, 1.0)
-
-        return gamma
-
-    raise ValueError(f"Unknown method: {method}")
+    return gamma / gamma.max()
 
 
 def apply_ipw_weights(
@@ -557,9 +536,13 @@ def build_debiased_training_data(
     clicks_df.loc[clicks_df["add_to_cart"] == 1, "relevance_label"] = 2.0
     clicks_df.loc[clicks_df["purchased"] == 1, "relevance_label"] = 3.0
 
-    clicks_df["sample_weight"] = ipw_weights
+    # A click at a rarely examined position counts for more. XGBoost takes row
+    # weights only per query, so the weight goes into the (linear-gain) label.
+    clicks_df["relevance_label"] *= ipw_weights
     return clicks_df
 ```
+
+<!-- clip position-steals-the-click -->
 
 ### 4.4 Feature Logging — Broken Then Fixed
 
@@ -602,6 +585,8 @@ def build_training_features_correct(
 ```
 
 The broken version caused the model to learn from future data: product CTR measured 7 days after the impression included clicks generated by the very ranking being trained. When deployed, the model saw pre-impression CTR but had learned from post-impression CTR — a systematic bias that inflated expected CTR for popular products. NDCG on offline test set was 0.61 vs the actual online CTR improvement of 0% (no improvement over baseline).
+
+<!-- clip join-looks-only-backward -->
 
 ### 4.5 RRF Constant k — Broken Then Fixed
 
@@ -647,6 +632,8 @@ def reciprocal_rank_fusion_correct(
 
 With k=0, the BM25 rank-1 product always dominated the fused list. A/B test showed 4% lower NDCG compared to k=60 because products ranking moderately well in both systems (robust relevance) were outcompeted by single-system champions (fragile relevance).
 
+<!-- clip one-champion-or-two-good-places -->
+
 ---
 
 ## 5. Design Decisions & Tradeoffs
@@ -656,9 +643,9 @@ With k=0, the BM25 rank-1 product always dominated the fused list. A/B test show
 
 **LambdaMART for LTR**: LambdaMART (MART = gradient boosted trees with LambdaRank gradients targeting NDCG) is the industry standard for search ranking. It optimizes NDCG via the lambda gradients (an approximation — NDCG itself is non-differentiable), handles mixed feature types and missing values, and is interpretable via feature importance. Neural rankers can match or beat it, but on the purely tabular feature set used here the accuracy gap is small while the training-time and operational gap is large (2 hours on CPU here vs a multi-hour GPU job).
 
-**Position bias debiasing**: Users click on position 1 items 5-10x more than position 5 items regardless of relevance. Training directly on click counts produces a ranker that learns to rank what was already ranked highly. IPW (Inverse Propensity Weighting) corrects this: each click is weighted by 1/P(examined|position). P(examined|position) is estimated from randomization experiments (swap positions for 1% of traffic, observe CTR ratio).
+**Position bias debiasing**: Users click on position 1 items 5-10x more than position 5 items regardless of relevance. Training directly on click counts produces a ranker that learns to rank what was already ranked highly. IPW (Inverse Propensity Weighting) corrects this: each click is weighted by 1/P(examined|position). P(examined|position) is estimated with EM on the click log (§4.3) and checked against randomization experiments (swap positions for 1% of traffic, observe CTR ratio).
 
-**Dense retrieval model choice**: BERT-mini (Turc et al. 2019: L=4, H=256, ~11M params — the `google/bert_uncased_L-4_H-256_A-4` checkpoint) is small enough to encode a query on CPU inside the latency budget while its 256-dim hidden size is exactly the retrieval embedding width used downstream. Query encoder runs on CPU in 8ms; item encoders are precomputed and stored in FAISS. Fine-tuned on in-domain (query, product title) pairs with in-batch negatives. Expect a real quality gap versus a base-size encoder — measure it against your own relevance labels rather than assuming a fixed retention percentage.
+**Dense retrieval model choice**: BERT-mini (Turc et al. 2019: L=4, H=256, ~11M params — the `google/bert_uncased_L-4_H-256_A-4` checkpoint) is small enough to encode a query on CPU inside the latency budget while its 256-dim hidden size is exactly the retrieval embedding width used downstream. Query encoder runs on CPU in 4ms; item encoders are precomputed and stored in FAISS. Fine-tuned on in-domain (query, product title) pairs with in-batch negatives. Expect a real quality gap versus a base-size encoder — measure it against your own relevance labels rather than assuming a fixed retention percentage.
 
 **Query expansion with caution**: Synonym expansion ("shoes" → "footwear, sneakers") increases recall but risks precision loss (expanding "apple" in a grocery context to "iPhone" is a failure mode). Expansion is applied only to BM25 retrieval, not dense retrieval (dense already captures semantics). Expansion candidates are filtered by co-occurrence in the product catalog.
 
@@ -673,7 +660,7 @@ With k=0, the BM25 rank-1 product always dominated the fused list. A/B test show
 | LTR model | LambdaMART (XGBoost) | Neural LTR (DNN) | LambdaMART: 2h CPU training, interpretable, competitive NDCG on a purely tabular feature set |
 | Bias correction | IPW / regression EM | Randomization experiments | EM requires no traffic sacrifice; swap experiments give cleaner estimates but costly |
 | Query expansion | Catalog-filtered BERT synonyms | WordNet / thesaurus | Catalog-filtered prevents off-domain expansions |
-| Dense retrieval encoder | BERT-mini (L=4, H=256, ~11M) | BERT-base (L=12, H=768, 110M) | BERT-mini is ~10x smaller and its 256-dim output halves index size; the relevance gap must be measured per-corpus, not assumed |
+| Dense retrieval encoder | BERT-mini (L=4, H=256, ~11M) | BERT-base (L=12, H=768, 110M) | BERT-mini is ~10x smaller and its 256-dim output needs a third of the raw vector storage of 768 dims (the PQ codes are 32 bytes either way); the relevance gap must be measured per-corpus, not assumed |
 | Label source | Click + purchase + dwell time | Purchase only | Purchase signal is too sparse; blending improves coverage at cost of noise |
 
 ---
@@ -851,7 +838,7 @@ Resolution: re-estimate propensities against the latest randomization slice befo
 **Detection:** Audit of click-through rates by position in the test set. All products in training data had nearly identical weight regardless of position — clear indicator that bias correction was not working. Time-to-detect: 6 months (quarterly audit surfaced it).
 
 **Recovery steps:**
-1. Ran a 2-week randomization experiment: 5% of traffic received fully randomized product ordering. Collected ~1B clicks under randomization as an unbiased evaluation dataset.
+1. Ran a 2-week randomization experiment: 5% of traffic received fully randomized product ordering. Collected under 350M clicks (500M/day x 5% x 14 days is the ceiling, and random order draws fewer clicks) under randomization as an unbiased evaluation dataset.
 2. Fixed EM algorithm: removed aggressive clipping, proper numerical stability with log-space computation.
 3. Re-estimated examination probabilities on randomization data for ground truth validation.
 4. Retrained ranker on corrected IPW labels; deployed after A/B test showed +6% online CTR.
@@ -922,35 +909,46 @@ Cross-Encoder Reranker:
 Total monthly training cost estimate: ~$360 + $760 + $264 = ~$1,384
 ```
 
-All GPU figures use the p4d.24xlarge us-east-1 on-demand rate of $21.96/hr (this
+All GPU training figures use the p4d.24xlarge us-east-1 on-demand rate of $21.96/hr (this
 instance was repriced downward from its original $32.77/hr list rate — recheck it,
 GPU list prices move).
 
 ### Serving Infrastructure
 
 ```
+Query Understanding (intent classifier + query encoder):
+  Load: 50K QPS × (4ms + 4ms) = 400 busy vCPUs
+  Servers: 72× c5.2xlarge at 70% load
+  Cost: 72 × $0.34/hr = ~$17,870/month
+
 LTR Ranker Serving:
   Query: 50K QPS × 500 candidates = 25M feature vectors/sec
-  XGBoost inference: 500 features × 1000 trees = ~5ms on CPU
+  XGBoost inference: 500 candidates × 1000 trees = ~5ms on one vCPU
     (the 40ms LTR stage in the pipeline above is ~5ms of model inference
      plus ~35ms assembling 500 candidates × 500 features from the feature store)
-  Servers: 20× c5.2xlarge (8 vCPU, 16GB RAM), each serving 2,500 QPS
+  Load: 50K QPS × 5ms = 250 busy vCPUs
+  Servers: 45× c5.2xlarge (8 vCPU, 16GB RAM) at 70% load, ~1,100 QPS each
   Memory per server: XGBoost model = 200MB; feature cache = 2GB
-  Cost: 20 × $0.34/hr = $6.80/hr = ~$4,900/month
+  Cost: 45 × $0.34/hr = $15.30/hr = ~$11,170/month
+
+Cross-Encoder Reranker:
+  Load: 10% of 50K QPS × 8ms per batch of 50 = 40 busy GPUs
+  Servers: 58× g5.xlarge (1x A10G) at 70% load
+  Cost: 58 × $1.006/hr = $58.35/hr = ~$42,590/month
 
 FAISS Dense Retrieval:
-  Index: 320MB PQ-compressed in RAM per node
-  3 replicas for high availability
-  Servers: 7× r5.large (2 vCPU, 16GB RAM), each handles 8K QPS search
-           (7 × 8K = 56K QPS, covering the 50K QPS peak with headroom)
+  Index: 320MB PQ-compressed in RAM, a full copy on each server
   Latency: 8ms @ nprobe=64 on single thread
-  Cost: 7 × $0.126/hr = $0.882/hr = ~$644/month
+  Load: 50K QPS × 8ms = 400 busy vCPUs (vCPUs set the fleet size, not memory)
+  Servers: 72× c5.2xlarge (8 vCPU, 16GB RAM) at 70% load, ~700 QPS each
+  Cost: 72 × $0.34/hr = $24.48/hr = ~$17,870/month
 
 ElasticSearch BM25:
   10M product documents with inverted index
   ES index size: ~15GB (with BM25 term frequencies, stored fields)
-  Cluster: 5-node ES (r5.2xlarge, 64GB RAM), hot-warm architecture
-  Cost: 5 × $0.504/hr = ~$1,800/month
+  Load: 50K QPS × ~4ms (expanded terms, filters, top-1000) = 200 busy vCPUs
+  Cluster: 36 nodes (r5.2xlarge, 8 vCPU, 64GB RAM) at 70% load, a full copy of the index on each
+  Cost: 36 × $0.504/hr = ~$13,250/month
 
 Feature Store (Redis for real-time user features):
   50K QPS × 10 feature lookups = 500K Redis GET/sec
@@ -959,19 +957,22 @@ Feature Store (Redis for real-time user features):
           the node count is driven by ops/sec (500K / 50K = 10), not by memory
   Cost: 10 × $0.252/hr = ~$1,800/month
 
-Total monthly serving infrastructure: $4,900 + $644 + $1,800 + $1,800 = ~$9,144
+Total monthly serving infrastructure:
+  $17,870 + $11,170 + $42,590 + $17,870 + $13,250 + $1,800 = ~$104,550
+  (the cross-encoder is about 40% of it, on 10% of the queries)
 ```
 
 Instance rates used above (AWS on-demand, us-east-1, Linux, 730 hr/month):
-c5.2xlarge $0.34/hr, r5.large $0.126/hr, r5.xlarge $0.252/hr, r5.2xlarge $0.504/hr,
-r5.4xlarge $1.008/hr. These scale linearly with instance size within a family.
+c5.2xlarge $0.34/hr, g5.xlarge $1.006/hr, r5.xlarge $0.252/hr, r5.2xlarge $0.504/hr,
+r5.4xlarge $1.008/hr. The c5 and r5 rates scale linearly with instance size within the
+family; the g5 rates do not (g5.2xlarge has the same single GPU and costs $1.212/hr).
 
 ### Storage Costs
 
 ```
 Feature logs (S3, 2-year retention):
-  2TB/day raw × 730 days = 1.46PB
-  S3 Standard: $0.023/GB = ~$34,000/month (compress 5:1 → $6,800/month)
+  1TB/day raw × 730 days = 730TB
+  S3 Standard: $0.021 to $0.023/GB by tier = ~$15,900/month (compress 5:1 → ~$3,300/month)
 
 Model artifacts (MLflow, S3):
   ~500 model versions/year × 500MB each = 250GB
@@ -993,7 +994,7 @@ Click data is the most abundant training signal but heavily biased: position 1 r
 
 **Q: How do you balance relevance, conversion, and business objectives in ranking?**
 **Short:** Train one LambdaMART on graded labels (click, dwell, cart, purchase), apply bounded business rules after ranking, and keep sponsored slots in a separate margin-aware model.
-Three-layer approach: (1) LambdaMART optimizes a combined relevance label (click=0.5, long dwell=1, cart=2, purchase=3) capturing both relevance and conversion signals in one model. (2) Post-ranking business rules apply constraints: out-of-stock items are demoted, promoted listings receive a bounded boost (cap at +3 positions to avoid quality degradation), brand diversity enforced via cap-3-per-brand. (3) Separate margin-weighted ranking model for "sponsored" slots. This separation keeps the organic ranker clean while allowing business control.
+Three-layer approach: (1) LambdaMART optimizes a combined relevance label (click=0.5, long dwell=1, cart=2, purchase=3) capturing both relevance and conversion signals in one model. (2) Post-ranking business rules apply constraints: retrieval filters out-of-stock items, and an item that sold out since the last index update is demoted, promoted listings receive a bounded boost (cap at +3 positions to avoid quality degradation), brand diversity enforced via cap-3-per-brand. (3) Separate margin-weighted ranking model for "sponsored" slots. This separation keeps the organic ranker clean while allowing business control.
 
 **Q: How do you evaluate the ranking system? When do you trust offline metrics vs online experiments?**
 **Short:** Use offline NDCG on a randomization set for fast iteration and an online A/B test on purchase rate for decisions; a +2% offline NDCG gain often fails to move online CTR.
@@ -1019,6 +1020,8 @@ Long-tail queries are usually most of the *unique* queries but only a small shar
 **Q: What is interleaving and why is it preferred over A/B testing for ranking evaluation?**
 **Short:** Interleaving merges two rankers' results into one list per user and credits each click to its source, so every user is their own control; it needs roughly 10-100x fewer impressions than A/B.
 Interleaving presents a single merged list to the user where items from two competing ranking models are interleaved according to team-draft algorithm: model A picks its top unselected item, then model B, alternating until the list is full. User clicks on interleaved results indicate which model produced more clicked items. Interleaving detects ranking differences with roughly 10-100x fewer user impressions than traditional A/B testing (the range reported across the interleaving literature, e.g. Chapelle et al. 2012) because each user serves as their own control — the same user sees items from both models in the same session. Drawback: interleaving measures pairwise preference, not absolute business metrics; use A/B for final revenue and conversion validation.
+
+<!-- clip two-rankers-one-list -->
 
 **Q: Why log ranking features at serve time instead of recomputing them when labels arrive?**
 **Short:** Recomputing at label-join time leaks post-impression activity into training; in §4.4 offline NDCG reached 0.61 while the online lift was zero. Logged serve-time features are what the model sees live.

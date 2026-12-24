@@ -1,0 +1,118 @@
+# The hospital got most of the sick. How can its deaths be compared with the rest?
+writer ml-06
+page ml/causal_inference_and_ml/causal_inference_and_ml.md
+stage 36 33.6 10
+example 5 10 14 15 20 22 26 30 40 50 100 the page numbers in boxes of 20 patients and in deaths of 100
+c1 text 1.1,1.6 left "in hospital"
+c2 text 19,1.6 left "not in hospital"
+s1 text 1.1,4 left "sick: 30 of 100 died"
+s2 text 19,4 left "sick: 40 of 100 died"
+h1 text 1.1,12.2 left "healthy: 5 of 100 died"
+h2 text 19,12.2 left "healthy: 10 of 100 died"
+a0 cells 7.3,6 orange "_ _ _ _ _ _ _ _" side=12 tall=12
+x0 cells 15.3,6 orange hidden "_ _" side=12 tall=12
+b0 cells 20.4,6 orange "_ _" side=12 tall=12
+y00 cells 23.6,6 orange hidden "_ _" side=12 tall=12
+y01 cells 26.8,6 orange hidden "_ _" side=12 tall=12
+y02 cells 30.0,6 orange hidden "_ _" side=12 tall=12
+y03 cells 33.2,6 orange hidden "_ _" side=12 tall=12
+a1 cells 7.3,7.6 orange "_ _ _ _ _ _ _ _" side=12 tall=12
+x1 cells 15.3,7.6 orange hidden "_ _" side=12 tall=12
+b1 cells 20.4,7.6 orange "_ _" side=12 tall=12
+y10 cells 23.6,7.6 orange hidden "_ _" side=12 tall=12
+y11 cells 26.8,7.6 orange hidden "_ _" side=12 tall=12
+y12 cells 30.0,7.6 orange hidden "_ _" side=12 tall=12
+y13 cells 33.2,7.6 orange hidden "_ _" side=12 tall=12
+p0 cells 1.7,14.2 grey "_" side=12 tall=12
+u00 cells 4.9,14.2 grey hidden "_ _ _" side=12 tall=12
+u01 cells 9.7,14.2 grey hidden "_ _ _" side=12 tall=12
+u02 cells 14.5,14.2 grey hidden "_ _ _" side=12 tall=12
+q0 cells 26.0,14.2 grey "_ _ _ _ _ _ _ _ _" side=12 tall=12
+v0 cells 34.0,14.2 grey hidden "_" side=12 tall=12
+p1 cells 1.7,15.8 grey "_" side=12 tall=12
+u10 cells 4.9,15.8 grey hidden "_ _ _" side=12 tall=12
+u11 cells 9.7,15.8 grey hidden "_ _ _" side=12 tall=12
+u12 cells 14.5,15.8 grey hidden "_ _ _" side=12 tall=12
+q1 cells 26.0,15.8 grey "_ _ _ _ _ _ _ _ _" side=12 tall=12
+v1 cells 34.0,15.8 grey hidden "_" side=12 tall=12
+p2 cells 1.7,17.4 grey "_" side=12 tall=12
+u20 cells 4.9,17.4 grey hidden "_ _ _" side=12 tall=12
+u21 cells 9.7,17.4 grey hidden "_ _ _" side=12 tall=12
+u22 cells 14.5,17.4 grey hidden "_ _ _" side=12 tall=12
+q2 cells 26.0,17.4 grey "_ _ _ _ _ _ _ _ _" side=12 tall=12
+v2 cells 34.0,17.4 grey hidden "_" side=12 tall=12
+w1 text 1.1,9.7 left ""
+w2 text 19,9.7 left ""
+w3 text 1.1,19.5 left ""
+w4 text 19,19.5 left ""
+ta bar 5.6,23.2 red w=90 26/100 "" "26 of 100"
+tb bar 23.5,23.2 red w=90 14/100 "" "14 of 100"
+m1 text 1.1,25.4 left ""
+m2 text 19,25.4 left ""
+l1 text 1.1,28.2 left "one box: 20 patients, orange: sick, grey: healthy"
+l2 text 1.1,30.2 left "red bar: how many of 100 died in the whole crowd"
+l3 text 1.1,32.2 left ""
+
+> A bigger share died in hospital. But most of its patients are sick.
+quote 80% of sick patients get admitted versus 10% of healthy ones
+quote sick (400) 320 96 30.0% 80 32 40.0%
+quote healthy(600) 60 3 5.0% 540 54 10.0%
+expect 16 a0+a1 orange
+
+> Of 30 healthy boxes only 3 went to hospital, 1 in 10. So each counts 10 times.
+quote 60 treated healthy patients get inflated to 600 because they are the rare ones
+math 3 * 10 = 30
+set l2 "more boxes: the same patients, counted more than once"
+set m1 "counted once: 26 of 100"
+set m2 "counted once: 14 of 100"
+hide ta+tb
+then fill ta 0
+set ta ""
+fill tb 0
+set tb ""
+then show u00+u10+u20
+then show u01+u11+u21
+then show u02+u12+u22
+then set w3 "3 x 10 = 30 boxes"
+expect 30 p0+p1+p2+u00+u01+u02+u10+u11+u12+u20+u21+u22 grey
+
+> Of 20 sick boxes 16 went, 8 in 10. So each counts 10 / 8 = 1.25 times.
+quote treated, sick 320 0.8 1/0.8 = 1.25 400 0.30
+math 10 / 8 = 1.25
+math 16 * 1.25 = 20
+math 16 / 20 * 10 = 8
+then show x0+x1
+then set w1 "16 x 1.25 = 20 boxes"
+expect 20 a0+a1+x0+x1 orange
+
+> The same outside: 4 of 20 sick boxes stayed away, so 5 times. The healthy: 1.11.
+quote control, sick 80 0.8 1/0.2 = 5.00 400 0.40
+quote control, healthy 540 0.1 1/0.9 = 1.11 600 0.10
+math 4 * 5 = 20
+math 27 * 1.11 = 30
+then show y00+y10
+then show y01+y11
+then show y02+y12
+then show y03+y13
+then set w2 "4 x 5 = 20 boxes"
+then show v0+v1+v2
+then set w4 "27 x 1.11 = 30 boxes"
+expect 20 b0+b1+y00+y01+y02+y03+y10+y11+y12+y13 orange
+expect 30 q0+q1+q2+v0+v1+v2 grey
+
+> Now the crowds are alike, 20 sick and 30 healthy. New count: the hospital helps.
+quote Each arm now reconstructs the true 400-sick / 600-healthy population
+quote mu1 = (400*0.30 + 600*0.05) / 1000 = 150/1000 = 0.150
+quote mu0 = (400*0.40 + 600*0.10) / 1000 = 220/1000 = 0.220
+math ( 20 * 30 + 30 * 5 ) / 50 = 15
+math ( 20 * 40 + 30 * 10 ) / 50 = 22
+set l3 "red bar: how many of 100 died in the whole crowd"
+set m1 "before: 26 of 100"
+set m2 "before: 14 of 100"
+show ta+tb
+then fill ta 15/100
+set ta "15 of 100"
+then fill tb 22/100
+set tb "22 of 100"
+expect 50 a0+a1+x0+x1+p0+p1+p2+u00+u01+u02+u10+u11+u12+u20+u21+u22
+expect 50 b0+b1+y00+y01+y02+y03+y10+y11+y12+y13+q0+q1+q2+v0+v1+v2

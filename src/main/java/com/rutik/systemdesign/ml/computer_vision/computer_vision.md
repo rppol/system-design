@@ -88,7 +88,7 @@ This is why VGG and ResNet stack 3x3 convolutions instead of using large kernels
 | Model | Task | Metric | Notes |
 |-------|------|--------|-------|
 | FCN | Semantic | mIoU | First fully convolutional approach |
-| DeepLab v3+ | Semantic | mIoU ~89% ADE20K | Atrous convolution, ASPP |
+| DeepLab v3+ | Semantic | mIoU 89.0% PASCAL VOC 2012, 82.1% Cityscapes (test) | Atrous convolution, ASPP |
 | U-Net | Semantic | mIoU | Medical imaging standard |
 | Mask R-CNN | Instance | AP mask | Adds mask branch to Faster R-CNN |
 | SAM / SAM 2 | Promptable | — | Foundation model for segmentation |
@@ -325,11 +325,12 @@ smallest legal crop          0.08 x 307,200 =  24,576 px of area
   resize to output           224 / 156.8    =      1.43x  UPSCALE (a zoomed detail)
 
 largest legal crop           1.00 x 307,200 = 307,200 px of area
-  as a square, side          sqrt(307,200)  =     554.3 px
-  resize to output           224 / 554.3    =      0.40x  downscale (the whole frame)
+  fits only at aspect 4:3    the whole 640 x 480 frame (ratio=(3/4, 4/3) by default)
+  resize to output           224 / 640 = 0.35x wide, 224 / 480 = 0.47x high (squashed)
+  largest square that fits   480 px, 75% of the area, 224 / 480 = 0.47x
 
 => across epochs the same photo arrives as anything from a 157 px detail blown
-   up 1.43x to the entire 554 px frame shrunk to 0.40x
+   up 1.43x to the entire frame shrunk to less than half size
 
 then Normalize, red channel, a mid-grey pixel x = 0.5:
   (0.5 - 0.485) / 0.229 = 0.066     <- near zero, as ImageNet-centred input should be
@@ -509,13 +510,17 @@ mAP across the 3 defect classes:
   scratch 0.917 + dent 0.810 + missing_component 0.660 = 2.387
   2.387 / 3 = 0.796                <- the "m" in mAP: mean over CLASSES
 
-COCO-style mAP for the scratch class, same detector, IoU swept 0.50 -> 0.95:
+COCO-style mAP for the scratch class, same 5 boxes, IoU swept 0.50 -> 0.95:
   0.50  0.55  0.60  0.65  0.70  0.75  0.80  0.85  0.90  0.95
-  .917  .884  .851  .802  .740  .661  .552  .410  .238  .061
-  sum 6.116 / 10 = 0.612           <- mean over THRESHOLDS
+  .917  .917  .667  .667  .333  .333  .333  .000  .000  .000
+  sum 4.167 / 10 = 0.417           <- mean over THRESHOLDS
+  above 0.55 rank 4 (IoU 0.55) is no longer a TP, above 0.65 rank 2 drops out,
+  above 0.82 rank 1 too
 ```
 
-Note the 0.917 headline collapsing to 0.612 once tighter thresholds are included. That gap is
+<!-- clip walk-down-the-list-to-get-ap -->
+
+Note the 0.917 headline collapsing to 0.417 once tighter thresholds are included. That gap is
 the localization quality the lenient number hides, and it is why the Section 4 detection table
 (`YOLOv8-L 52.9`, `Faster R-CNN 37.4`) uses COCO mAP: those are averaged over both classes and
 all ten thresholds, so they are not comparable to a quoted `mAP@0.5` such as the PCB 0.92+.
@@ -722,10 +727,10 @@ Grad-CAM produces a class-specific heatmap that highlights which image regions m
 
 ## 14. Case Study
 
-**Scenario: Real-time defect detection on a manufacturing line.** Twelve cameras stream 30 FPS video of products on a conveyor; a YOLOv8 detector flags surface defects (scratches, dents, missing components). The model runs on NVIDIA Jetson AGX at the edge (no cloud round-trip), TensorRT-optimized to FP16. Each frame must be processed within the 33ms inter-frame budget for 30 FPS, and the line targets 99.97% uptime.
+**Scenario: Real-time defect detection on a manufacturing line.** Twelve cameras stream 30 FPS video of products on a conveyor, each with its own NVIDIA Jetson AGX; a YOLOv8 detector flags surface defects (scratches, dents, missing components). The model runs on the Jetson at the edge (no cloud round-trip), TensorRT-optimized to FP16. Each frame must be processed within the 33ms inter-frame budget for 30 FPS, and the line targets 99.97% uptime.
 
 ```
-12 cameras @ 30 FPS
+12 cameras @ 30 FPS, one Jetson AGX per camera
         |
    frame grabber (per-camera ring buffer)
         |
@@ -739,7 +744,7 @@ Grad-CAM produces a class-specific heatmap that highlights which image regions m
            --no---> pass
 ```
 
-Latency 18ms/frame (within the 33ms budget). Precision 0.94, Recall 0.91 at IoU=0.5. The edge deployment removes network dependency, so a cloud outage cannot stop the line; only local images of rejected parts are uploaded for audit and future retraining.
+Latency 18ms/frame (within the 33ms budget). At 18ms a device handles about 55 frames/s: enough for one 30 FPS camera, not for two. Precision 0.94, Recall 0.91 at IoU=0.5. The edge deployment removes network dependency, so a cloud outage cannot stop the line; only local images of rejected parts are uploaded for audit and future retraining.
 
 **TensorRT FP16 export for edge inference:**
 
@@ -807,15 +812,15 @@ train_data = "studio_images/"
 train_data = "studio_images/ + factory_floor_labeled/"   # + augmentation
 ```
 
-**Pitfall 2 — NMS threshold too high.** A single IoU threshold for all defect types merges adjacent small defects or keeps duplicate boxes, hurting recall on clustered scratches.
+**Pitfall 2: One NMS threshold for all defect types.** A low IoU threshold erases real defects that lie close together, which hurts recall on clustered scratches. A high one keeps duplicate boxes, which hurts precision.
 
 ```python
-# BROKEN: one global NMS IoU for all classes -> small clustered defects merged
-keep = nms(boxes, scores, iou_threshold=0.7)
+# BROKEN: one low global NMS IoU -> real scratches next to each other are erased
+keep = nms(boxes, scores, iou_threshold=0.3)
 
-# FIX: tune IoU per defect type; tight clusters need a lower threshold so
+# FIX: tune IoU per defect type; tight clusters need a higher threshold so
 # nearby true positives are not suppressed (see per_class_nms above).
-keep = per_class_nms(boxes, scores, classes, {0: 0.3, 1: 0.5})
+keep = per_class_nms(boxes, scores, classes, {0: 0.5, 1: 0.3})
 ```
 
 **Put simply.** "NMS keeps the highest-confidence box, then deletes every remaining box that
@@ -830,7 +835,7 @@ There is no safe default, only a tradeoff bought with the IoU ratio decoded in S
 | `ious` | IoU of the kept box against every lower-confidence box still in the running |
 | `iou_thr` | Delete anything at or above this. RAISE it to keep more boxes; LOWER it to delete more |
 | `ious < iou_thr` | The survivors mask — note it is strictly less-than, so a box exactly at the threshold is suppressed |
-| `{0: 0.3, 1: 0.5}` | Per-class thresholds: class 0 (clustered scratches) tight, class 1 (dents) looser |
+| `{0: 0.5, 1: 0.3}` | Per-class thresholds: class 0 (clustered scratches) high, so real neighbours survive; class 1 (dents, far apart) low, so more duplicates go |
 
 **Walk one example.** Two situations, one global threshold, opposite failures:
 
@@ -862,10 +867,12 @@ the window where ONE threshold serves both is 0.36 < iou_thr <= 0.68
 
 That window is exactly what disappears when defect types have different packing densities —
 0.7 sits above case A and leaks duplicates, 0.3 sits below case B and eats true positives. Hence
-`per_class_nms`: give clustered scratches their own tight value and dents a looser one instead of
-searching for a single number that satisfies neither. This is also why DETR (Section 4) is
+`per_class_nms`: give clustered scratches a higher value, above the overlap of real neighbours, and
+dents a lower one instead of searching for a single number that satisfies neither. This is also why DETR (Section 4) is
 listed as "No NMS" — Hungarian matching assigns one prediction per object during training, so
 there is no threshold to tune at all.
+
+<!-- clip one-threshold-two-overlaps -->
 
 **Pitfall 3 — Resolution mismatch between training and deployment.** Training at 640x640 but feeding raw 1920x1080 frames stretches geometry and shifts box coordinates.
 
@@ -890,7 +897,7 @@ inp = letterbox(frame, 640)
 
 **How do you handle domain shift after deployment?** Continuously sample production frames (especially false negatives and rejects), label them, and fine-tune on this real-world distribution. Add augmentations that mimic factory conditions (lighting, blur, occlusion). Monitor live precision/recall on audited rejects; a drop signals the input distribution has drifted and triggers a retraining cycle.
 
-**How do you sustain 30 FPS across 12 cameras on one device?** Run the TensorRT engine with batched or interleaved inference, use per-camera ring buffers so a slow frame does not stall others, overlap preprocessing on CPU with GPU inference, and pin the engine to FP16. If one device cannot keep up, partition cameras across multiple Jetsons; the 18ms-per-frame headroom under the 33ms budget gives room for batching a few cameras together.
+**Can one device serve all 12 cameras at 30 FPS?** Not with this model: 12 x 30 = 360 frames/s, and one frame every 18ms is about 55 frames/s per device, so the line uses one Jetson per camera. The latency budget and the throughput are two checks, and a frame time under 33ms passes only the first. To put more cameras on one device, cut the work per second: a smaller model, INT8, batches across cameras (measure the throughput gain), or one triggered frame per part instead of the full 30 FPS. Per-camera ring buffers and preprocessing on the CPU while the GPU infers keep a slow frame from stalling the next.
 
 **Pitfall — Data leakage via patient/entity ID across train/val/test splits.**
 

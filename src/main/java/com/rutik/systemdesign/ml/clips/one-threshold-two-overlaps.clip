@@ -1,0 +1,105 @@
+# Two boxes overlap: one scratch found twice, or two scratches?
+writer ml-06
+page ml/computer_vision/computer_vision.md
+stage 36 34.4 10
+example 0 1 2 0.2 0.8 0.30 0.36 0.45 0.68 0.70 the overlaps and the limits of the page walk, and the scratches in the drawing
+h1 text 1.1,1.6 left "one scratch"
+h2 text 19,1.6 left "two scratches"
+A2 cells 8.4,9.4 orange hidden "_" side=100 tall=100
+A1 cells 7.2,8.6 blue hidden "_" side=100 tall=100
+OA cells 7.8,9 teal hidden "_" side=88 tall=92
+sA cells 7.8,9 grey "_" side=54 tall=5
+B2 cells 27.8,8.8 orange hidden "_" side=80 tall=80
+B1 cells 24,8.8 blue hidden "_" side=80 tall=80
+OB cells 25.9,8.8 purple hidden "_" side=42 tall=80
+s1 cells 21.9,8.8 grey "_" side=5 tall=44
+s2 cells 29.9,8.8 grey "_" side=5 tall=44
+rA cells 7.8,16.6 grey hidden "_" side=120 tall=20
+rB cells 25.9,16.6 grey hidden "_" side=140 tall=20
+Z cells 19,22 green hidden "_" side=160 tall=12
+X cells 18,22 grey hidden "_" side=300 tall=3
+x0 text 3,23.8 ""
+x1 text 33.4,23.8 ""
+dA dot 27,22 teal hidden "0.68"
+dB dot 11,22 purple hidden "0.36"
+G cells 28,22.8 gold hidden "_" side=3 tall=22
+g text 28,25 ""
+l1 text 1.1,28 left "grey: scratch"
+l2 text 1.1,30.1 left ""
+l3 text 1.1,32.2 left ""
+
+> A camera looks for scratches. A model draws a box where it sees one.
+quote a YOLOv8 detector flags surface defects
+show A1
+show B1
+then show A2
+show B2
+set l1 "grey: scratch, blue: surest box, orange: second box"
+expect 2 A1+B1 blue
+expect 2 A2+B2 orange
+
+> How much do two boxes share? Left 0.68 of the area that they cover, right 0.36.
+quote IoU 8,096 / 11,904 = 0.68
+quote IoU 840 / 2,360 = 0.36
+show OA+OB
+show X
+set x0 "0.2"
+set x1 "0.8"
+then show dA from OA
+then show dB from OB
+set l2 "teal: what the left pair shares, purple: the right pair"
+
+> A clean-up deletes the second box if the overlap reaches a limit. At 0.70: none.
+quote 0.70 0.68 < 0.70 KEPT 0.36 < 0.70 KEPT duplicate survives -> FP
+show G
+set g "limit 0.70"
+set l3 "dot right of the gold line: its second box goes (dim)"
+then show rA
+set rA[0] "found twice"
+paint rA[0] red
+then show rB
+set rB[0] "both found"
+paint rB[0] green
+
+> At 0.30 both second boxes go. On the right a real scratch is lost.
+quote 0.30 0.68 >= 0.30 KILLED 0.36 >= 0.30 KILLED real scratch erased -> FN
+set g ""
+hide rA+rB
+then move G 8,22.8
+move g 8,25
+then set g "limit 0.30"
+then dim A2
+dim OA
+then dim B2
+dim OB
+then set rA[0] "found once"
+paint rA[0] green
+set rB[0] "one is lost"
+paint rB[0] red
+then show rA+rB
+
+> Go back to both boxes. At 0.45 only the double goes, so both pairs are right.
+quote 0.45 0.68 >= 0.45 KILLED 0.36 < 0.45 KEPT both correct
+set g ""
+hide rA+rB
+show A2+B2+OA+OB
+then move G 15.5,22.8
+move g 15.5,25
+then set g "limit 0.45"
+then dim A2
+dim OA
+then set rB[0] "both found"
+paint rB[0] green
+then show rA+rB
+expect 2 rA+rB green
+
+> Here each limit above 0.36 works, up to 0.68. Other defects need their own.
+quote the window where ONE threshold serves both is 0.36 < iou_thr <= 0.68
+quote tune IoU per defect type
+show Z
+set g ""
+then move G 12,22.8
+then move G 26,22.8
+then move G 15.5,22.8
+then set g "limits that fit both"
+expect 2 rA+rB green

@@ -1,0 +1,110 @@
+# A street photo of a lamp and the photo in the shop: how does search match them?
+writer ml-06
+page ml/case_studies/design_visual_search.md
+stage 36 36.6 10
+example 1 2 6 three made-up kinds with two products each, the places on the map are drawn by hand
+aL1 cells 7.6,6.4 blue hidden "L1" side=28 tall=20
+aL2 cells 3.8,4.6 blue hidden "L2" side=28 tall=20
+aC1 cells 4.4,12.4 blue hidden "C1" side=28 tall=20
+aC2 cells 8.6,13.8 blue hidden "C2" side=28 tall=20
+aS1 cells 4,19.6 blue hidden "S1" side=28 tall=20
+aS2 cells 8.2,20.8 blue hidden "S2" side=28 tall=20
+bL1 cells 24,12.6 orange hidden "L1" side=28 tall=20
+bL2 cells 28,10.6 orange hidden "L2" side=28 tall=20
+bC1 cells 25.4,19.2 orange hidden "C1" side=28 tall=20
+bC2 cells 29.4,20.8 orange hidden "C2" side=28 tall=20
+bS1 cells 24.6,5.4 orange hidden "S1" side=28 tall=20
+bS2 cells 28.8,4 orange hidden "S2" side=28 tall=20
+Q cells 18.6,16.6 gold hidden "?" side=28 tall=20
+Z cells 13,6.1 gold hidden "?" side=28 tall=20
+ht text 1.1,24.3 left ""
+T bar 15.9,26 green hidden w=110 0 "in the top 10" ""
+F bar 15.9,28.2 green hidden w=110 0 "in first place" ""
+l1 text 1.1,30.6 left "blue: photo in the shop"
+l2 text 1.1,32.6 left "L: lamp, C: chair, S: shoe, 1 and 2: two similar ones"
+l3 text 1.1,34.6 left ""
+
+> A model puts each shop photo on a map. Photos that look alike are close.
+quote Visual search is nearest-neighbor retrieval in an embedding space
+quote catalog photos taken in a studio, under different light, from a different angle
+show aL1+aL2+aC1+aC2+aS1+aS2
+expect 6 aL1+aL2+aC1+aC2+aS1+aS2 blue
+
+> The same 6 products in street photos: bad light, a full room. They land far off.
+quote The visual difference between query and catalog photos of the same product
+show bL1+bL2+bC1+bC2+bS1+bS2
+set l1 "blue: photo in the shop, orange: photo from the street"
+expect 6 bL1+bL2+bC1+bC2+bS1+bS2 orange
+
+> A shopper takes a photo of lamp L1. Nearest shop photo: C2, a chair. Wrong.
+quote the raw backbone puts variants of one style close together and the same product under different light far apart.
+show Q
+set l3 "gold: the shopper's photo of L1"
+then link Q aC2 "nearest" red
+set l3 "gold: the shopper's photo of L1, red: the wrong one"
+
+> Training takes a pair, two photos of L1, and pulls them together.
+quote The loss pulls matched pairs together and pushes other products apart.
+unlink Q aC2
+hide Q
+set l3 ""
+then link aL1 bL1 "same product" green
+then
+then unlink aL1 bL1
+then move aL1 12.6,8.4
+move bL1 19,11
+
+> And it pushes the photos of other products away from this pair.
+quote every other row in the batch is a negative
+then move aL2 3,3
+move aC1 3,14
+move aC2 7.2,15.6
+move aS1 3,20.6
+move aS2 7.2,22
+move bS1 25.6,3.6
+move bS2 30.4,2.6
+move bL2 31.4,9.6
+move bC1 27.4,20.6
+move bC2 31.6,22
+
+> The same for every pair, again and again. Each product gets a place of its own.
+quote so the model learns what "same product" means
+then move aS1 19.6,15
+move bS1 23.0,15
+move aS2 19.6,20.4
+move bS2 23.0,20.4
+then move aL1 6.4,4
+move bL1 3.0,4
+move aL2 6.4,9.4
+move bL2 3.0,9.4
+then move aC1 29,5
+move bC1 32.4,5
+move aC2 29,10.4
+move bC2 32.4,10.4
+expect 6 aL1+aL2+aC1+aC2+aS1+aS2 blue
+expect 6 bL1+bL2+bC1+bC2+bS1+bS2 orange
+
+> A shopper takes a photo of L1 again. Now it lands by the lamps, nearest to L1.
+quote The raw backbone finds the right product in the top 10 for 37% of held-out street photos; the trained head reaches 93%.
+show Z
+set l3 "gold: the shopper's photo of L1"
+then link Z aL1 "" green
+set l3 "gold: the shopper's photo of L1, green: the right one"
+
+> L2 looks almost the same and is almost as near. So first place is still hard.
+quote Recall@1 goes from 0.06 to 0.38. The gap between recall@1 and recall@10 is the variant problem
+quote over 5,000 held-out products
+example 6 37 38 93 100 out of 100, the recall numbers of the page
+link Z aL2 "" red
+set l3 "gold: the shopper's photo of L1, green: right, red: wrong"
+set ht "a test with 5,000 products: the right one is ..."
+show T+F
+then fill T 0.37
+set T "before: 37 of 100"
+fill F 0.06
+set F "before: 6 of 100"
+then
+then fill T 0.93
+set T "93 of 100, before 37"
+fill F 0.38
+set F "38 of 100, before 6"

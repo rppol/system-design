@@ -1,0 +1,171 @@
+# One first place or two fifth places: which product should win?
+writer ml-06
+page ml/case_studies/design_search_ranking.md
+stage 36 35 10
+example 100 50 33 25 20 0.2 40 100.2 the points of the page formula at k = 0, scaled so that place 1 gets 100
+example 100 98 97 95 94 11 111 188 the same at k = 60, computed in Python
+example 100 92 85 79 73 2 the same at k = 10
+example 1 2 3 4 5 500 are the places in this drawing
+h0 text 1.1,1.6 left "place"
+h1 text 9.6,1.6 "by words"
+h2 text 17.6,1.6 "by meaning"
+h3 text 22.6,1.6 left ""
+n1 text 1.1,4 left "1"
+n2 text 1.1,6.5 left "2"
+n3 text 1.1,9 left "3"
+n4 text 1.1,11.5 left "4"
+n5 text 1.1,14 left "5"
+nd text 1.1,15.9 left "..."
+n6 text 1.1,17.8 left "500"
+W cells 9.6,9 grey hidden "_|_|_|_|_" side=62 tall=21
+Wz cells 9.6,17.8 grey hidden "_" side=62 tall=21
+M cells 17.6,9 grey hidden "_|_|_|_|_" side=62 tall=21
+Mz cells 17.6,17.8 grey hidden "_" side=62 tall=21
+A1 cells 9.6,4 blue hidden "A" side=56 tall=17
+B1 cells 9.6,14 orange hidden "B" side=56 tall=17
+A2 cells 17.6,17.8 blue hidden "A" side=56 tall=17
+B2 cells 17.6,14 orange hidden "B" side=56 tall=17
+p1 bar 26.4,4 gold hidden w=76 0 "" ""
+p2 bar 26.4,6.5 gold hidden w=76 0 "" ""
+p3 bar 26.4,9 gold hidden w=76 0 "" ""
+p4 bar 26.4,11.5 gold hidden w=76 0 "" ""
+p5 bar 26.4,14 gold hidden w=76 0 "" ""
+p6 bar 26.4,17.8 gold hidden w=76 0 "" ""
+K bar 16,20.9 teal hidden w=180 0 "k" "0"
+r1 text 1.1,24 left ""
+r2 text 1.1,26.6 left ""
+TA bar 16,24 blue hidden w=180 0 "A" ""
+TB bar 16,26.6 orange hidden w=180 0 "B" ""
+va cells 31.5,4 gold hidden "100" side=40 tall=18
+vb cells 31.5,17.8 gold hidden "0.2" side=40 tall=18
+vc cells 30.4,14 gold hidden "20+20" side=62 tall=18
+wa cells 31.5,4 gold hidden "100" side=40 tall=18
+wb cells 31.5,17.8 gold hidden "11" side=40 tall=18
+wc cells 30.4,14 gold hidden "94+94" side=62 tall=18
+l1 text 1.1,29.3 left "grey: other products"
+l2 text 1.1,31.3 left ""
+l3 text 1.1,33.4 left ""
+
+> A shop searches twice, by words and by meaning. Each search gives a ranked list.
+quote merges both ranked lists with no weight tuning
+show W+Wz
+then show M+Mz
+
+> By words, A is first and B fifth. By meaning, B is fifth again, but A is 500th.
+quote This prevents a product that is #1 in BM25 but #500 in dense from dominating
+quote over a product that is #5 in both BM25 and dense.
+show A1
+then show B1
+then show B2
+then show A2
+set l2 "blue: product A, orange: product B"
+
+> A higher place earns more points. How much more? That depends on one number, k.
+quote RRF score = sum(1 / (k + rank_i)) for each list i.
+quote With k=0: position 1 → score 1.0, position 2 → 0.5, position 10 → 0.1
+math 100 / 5 = 20
+set h3 "points: 1 / (k + place)"
+show K
+show p1+p2+p3+p4+p5+p6
+then fill p1 1
+set p1 "100"
+fill p2 0.5
+set p2 "50"
+fill p3 0.333
+set p3 "33"
+fill p4 0.25
+set p4 "25"
+fill p5 0.2
+set p5 "20"
+fill p6 0.002
+set p6 "0.2"
+set l1 "grey: other, gold: points, scaled to 100 for place 1"
+
+> k = 0: A gets 100 for its first place. B gets only 20 + 20. So A wins.
+quote k=0 makes rank 1 dominate every other rank
+math 100 + 0.2 = 100.2
+math 20 + 20 = 40
+show TA+TB
+then show va
+then move va 25.5,24
+then hide va
+fill TA 0.5
+set TA "100"
+then show vb
+then move vb 25.5,24
+then hide vb
+fill TA 0.501
+set TA "100.2"
+then show vc
+then move vc 25.5,26.6
+then hide vc
+fill TB 0.2
+set TB "40"
+then set r1 "1st"
+set r2 "2nd"
+
+> Now k grows to 60. The fifth place comes close to the first: 94 points.
+quote k=60 dampens the effect of being at rank 1 vs rank 10 to a reasonable degree
+math 61 / 65 * 100 = 94
+math 61 / 560 * 100 = 11
+hide TA+TB
+set r1 ""
+set r2 ""
+then fill K 0.167
+set l2 "blue: product A, orange: product B, teal: k"
+set K "10"
+fill p2 0.917
+set p2 "92"
+fill p3 0.846
+set p3 "85"
+fill p4 0.786
+set p4 "79"
+fill p5 0.733
+set p5 "73"
+fill p6 0.022
+set p6 "2"
+then fill K 1
+set K "60"
+fill p2 0.984
+set p2 "98"
+fill p3 0.968
+set p3 "97"
+fill p4 0.953
+set p4 "95"
+fill p5 0.938
+set p5 "94"
+fill p6 0.109
+set p6 "11"
+
+> k = 60: one first place gives A 100 + 11. Two fifth places give B 94 + 94.
+quote agreement between retrievers decides the order
+math 100 + 11 = 111
+math 94 + 94 = 188
+fill TA 0
+set TA ""
+fill TB 0
+set TB ""
+then show TA+TB
+then show wa
+then move wa 25.5,24
+then hide wa
+fill TA 0.5
+set TA "100"
+then show wb
+then move wb 25.5,24
+then hide wb
+fill TA 0.555
+set TA "111"
+then show wc
+then move wc 25.5,26.6
+then hide wc
+fill TB 0.94
+set TB "188"
+
+> B moves to the top. With k = 60, good in both lists beats first in only one.
+quote items ranked well by both retrievers beat single-list champions
+then move TA 16,26.6
+move TB 16,24
+then set r1 "1st"
+set r2 "2nd"
+set l3 "before, with k = 0: A 100.2 and B 40, so A won"

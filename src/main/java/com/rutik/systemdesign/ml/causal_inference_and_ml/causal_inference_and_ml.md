@@ -72,7 +72,7 @@ For binary treatment T in {0,1}:
   ATC  = 0.129*(-10) + 0.871*(-5) = -1.29 - 4.35 = -5.65
 ```
 
-Same patients, same treatment, five defensible answers spanning −5 to −10 pp. ATT is the largest in magnitude because the treated population is 84% sick and the sick benefit most — which is exactly the question "did admitting the people we admitted help them?" ATE answers a different and more ambitious question: "what if we admitted everyone?" — and it is 24% smaller because it extrapolates onto healthy patients who benefit less. ATC ("what if we admitted the ones we turned away?") is smaller still.
+Same patients, same treatment, five defensible answers spanning −5 to −10 pp. ATT is larger in magnitude than ATE because the treated population is 84% sick and the sick benefit most — which is exactly the question "did admitting the people we admitted help them?" ATE answers a different and more ambitious question: "what if we admitted everyone?" — and it is 24% smaller because it extrapolates onto healthy patients who benefit less. ATC ("what if we admitted the ones we turned away?") is smaller still.
 
 **Why naming the estimand first is not pedantry.** ATE and ATT coincide only under randomization, where the treated are a random sample of everyone. In observational data they routinely differ, and quoting one while the decision requires the other is the single most common way a correct analysis produces a wrong recommendation. A rollout decision needs ATE or ATC; a retrospective "was this program worth it?" needs ATT; a targeting policy needs CATE.
 
@@ -124,6 +124,8 @@ Same patients, same treatment, five defensible answers spanning −5 to −10 pp
 
 That is the true ATE recovered exactly, from the same data whose naive comparison said **+12.18 pp**. The mechanism is visible in the `n * weight` column: 60 treated healthy patients get inflated to 600 because they are the rare ones, so the treated arm stops being 84% sick and becomes 40% sick like the population.
 
+<!-- clip weights-rebuild-two-matching-crowds -->
+
 **Why trimming exists and what breaks without it.** Weights are `1/e`, so as `e` approaches 0 or 1 they explode — a treated unit with `e = 0.01` gets weight 100 and single-handedly dominates `mu1`, making the estimate a high-variance function of one person's outcome. Worse, an `e` near 0 means that covariate profile essentially never gets treated, so there is no comparable data and the estimator is silently extrapolating. Trimming to `[0.05, 0.95]` caps weights at 20 and is really a positivity check in disguise: if trimming discards a large share of your sample, the honest conclusion is that the ATE is not identified for those units, not that you should widen the threshold.
 
 **Meta-learners (CATE estimation):**
@@ -145,6 +147,8 @@ Partialling out confounders using cross-fitting:
 2. Regress T on X (using any ML model) to get residuals T_tilde = T - E[T|X].
 3. Regress Y_tilde on T_tilde: theta = cov(Y_tilde, T_tilde) / var(T_tilde).
 The estimate theta is the ATE, debiased via the orthogonalization step.
+
+<!-- clip take-x-out-of-both-then-fit -->
 
 **Difference-in-Differences (DiD):**
 Compare pre/post change in outcomes for treated vs. control groups. Assumes parallel trends: absent treatment, treated group would have trended like control. ATE_DiD = (Y_treated_post - Y_treated_pre) - (Y_control_post - Y_control_pre).
@@ -194,6 +198,8 @@ Both naive numbers are more than double the truth, and each is wrong for a diffe
 ```
 
 TWFE reports +1.0 when every treated cell has a positive effect of at least +2. The -1 comes from treating cohort E's growing effect as if it were a time trend.
+
+<!-- clip early-cohort-serves-as-a-rising-control -->
 
 **Heterogeneity-robust estimators.** The fixes all avoid forbidden comparisons:
 
@@ -256,7 +262,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    U["Confounder U\nsickness level (unobserved)"]
+    U["Confounder U\nsickness level"]
     T["T · treatment\nhospital admission"]
     Y["Y · outcome\ndeath"]
     U --> T
@@ -272,7 +278,7 @@ U opens a backdoor path T ← U → Y, so the observed P(Y|T=1) is inflated by s
 
 **Read it like this.** "The people who got the treatment were never comparable to the people who didn't, so the difference between their outcomes measures *who they were* plus *what the treatment did* — and you cannot tell those two apart from the numbers alone." "Correlation is not causation" sounds like a warning about weak effects; it is actually a warning about **sign flips**.
 
-**Walk one example.** 1,000 patients, sickness is the unmeasured confounder, admission is the treatment:
+**Walk one example.** 1,000 patients, sickness is the confounder, admission is the treatment. The hospital recorded the sickness, so we can look inside each group:
 
 ```
   stratum        admitted   deaths   rate     not admitted   deaths   rate
@@ -292,7 +298,9 @@ U opens a backdoor path T ← U → Y, so the observed P(Y|T=1) is inflated by s
 
 Nothing in the bottom row is a rounding artifact or a small-sample fluke: the aggregate says +12.18 pp and every subgroup says the treatment helps. The whole +12.18 comes from *composition* — 80% of sick patients get admitted versus 10% of healthy ones, so the "admitted" column is packed with people who were going to die anyway. This is Simpson's paradox, and it is the reason a model with excellent predictive AUC can still recommend exactly the wrong policy: prediction only needs the correlation to hold, while a decision needs the arrow to point the right way.
 
-**Why the arrow into T is the whole problem.** If admission had been assigned by coin flip, sick and healthy patients would be split evenly across both columns and the naive difference would land on the truth. Confounding is not a property of the outcome — it is the `U → T` edge. Delete it (randomize) or block it (condition on U) and the naive estimate becomes valid; leave it and no amount of data fixes anything, because more patients just estimates the wrong quantity more precisely.
+<!-- clip split-by-sickness-flips-the-verdict -->
+
+**Why the arrow into T is the whole problem.** If admission had been assigned by coin flip, sick and healthy patients would be split evenly across both columns and the naive difference would land on the truth. Confounding is not a property of the outcome — it is the `U → T` edge. Delete it (randomize) or block it (condition on U, which needs U in the data) and the estimate becomes valid; leave it and no amount of data fixes anything, because more patients just estimates the wrong quantity more precisely.
 
 ### Backdoor Adjustment
 
@@ -436,6 +444,8 @@ quadrantChart
 ```
 
 CATE = P(buy | treated) − P(buy | control), so persuadables (low baseline, high treated response) sit top-left and are the only profitable target; sleeping-dogs (high baseline, suppressed by the email) sit bottom-right with a negative effect and must be excluded.
+
+<!-- clip riskiest-are-not-the-movable -->
 
 ### Double ML Pipeline
 
@@ -680,6 +690,7 @@ def causal_forest_cate(
         est = CausalForestDML(
             model_y=GradientBoostingRegressor(n_estimators=200),
             model_t=GradientBoostingClassifier(n_estimators=200),
+            discrete_treatment=True,   # T is 0 or 1, so model_t is a classifier
             n_estimators=4000,         # forest trees
             min_samples_leaf=5,
             max_depth=None,
@@ -746,7 +757,7 @@ def qini_coefficient(
 
 **Netflix — incrementality measurement:** Netflix cannot A/B test all pricing experiments (competitive sensitivity). They use DiD with geographic holdout groups as quasi-experiments. Synthetic control (weighted combination of control regions that mimics treated region's pre-period trend) is used when parallel trends assumption is questionable. Uncertainty is quantified via permutation testing (randomize which region was treated, compare actual DiD to null distribution).
 
-**Uber — experiment platform Minerva:** Uber runs thousands of A/B tests simultaneously. For metrics where randomized experiments are infeasible (e.g., driver supply effects), they use IV with surge pricing zones as instruments. Instrumental variable: whether a driver is in a high-surge zone (affects supply/demand but not individual trip outcome directly). This allows causal estimation of pricing elasticity.
+**Uber: CUPED and instrumental variables inside experiments.** Uber's engineering post "Using Causal Inference to Improve the Uber User Experience" (June 2019) describes two uses. CUPED corrects for differences between the groups that existed before the experiment, and it is part of the company's internal experiment platform. The complier average causal effect (CACE) answers what an email does for the customers who open it: the random group assignment is the instrument, and opening the email is the treatment. Where a randomized experiment is not possible, the post turns to observational methods such as propensity score matching.
 
 **LinkedIn — feed ranking uplift:** LinkedIn uses X-learner for estimating heterogeneous engagement effects of feed algorithm changes. They discovered that content from 1st-degree connections has 3x higher CATE than content from 3rd-degree connections — leading to a network-aware ranking policy. The X-learner outperformed T-learner in this imbalanced setting (95% organic impressions, 5% boosted content).
 
@@ -798,7 +809,9 @@ An e-commerce team estimated coupon effect using IPW. Some user segments (new us
 A media company estimated the effect of their recommendation algorithm on watch time using T-learner on historical data. The study concluded the algorithm increased watch time by 15%. Later A/B test showed 3% increase. The confounder: users who engaged with the algorithm's recommendations were already high-intent viewers — this was not captured in measured features. Fix: conduct sensitivity analysis (Rosenbaum bounds: how strong must an unmeasured confounder be to explain away the effect?). Report as "suggestive" rather than causal unless validated by experiment.
 
 **Pitfall 3 — SUTVA violation in networked experiments:**
-A social platform estimated the effect of a notification feature using individual-level randomization (50% users get notification, 50% do not). Friends of treated users saw their friends' activity increase, affecting control users' behavior via the social graph. The no-interference assumption of SUTVA was violated. Reported ATE was inflated 2x. Fix: use cluster-based randomization (randomize by social community, not individual). Or use ego-network designs where connected users are in the same treatment arm.
+A social platform estimated the effect of a notification feature using individual-level randomization (50% users get notification, 50% do not). Friends of treated users saw their friends' activity increase, affecting control users' behavior via the social graph. The no-interference assumption of SUTVA was violated. The control group rose too, so the reported ATE was half of the true effect. Fix: use cluster-based randomization (randomize by social community, not individual). Or use ego-network designs where connected users are in the same treatment arm.
+
+<!-- clip treated-invites-lift-the-control-arm -->
 
 **Pitfall 4 — S-learner regularizing away small treatment effects:**
 A team used gradient boosted trees as the S-learner for a marketing experiment. The treatment variable T was binary and had a moderate effect (2% conversion lift). The tree-based model regularized T's contribution because it had lower predictive importance than demographic features. CATE estimates were near zero for all users. Fix: prefer T-learner or X-learner for tree-based models. If using S-learner, ensure T is not dominated by other features (use a linear model for the treatment component, nonlinear for covariates — the R-learner does this properly).
@@ -951,7 +964,7 @@ A doubly robust estimator combines an outcome model and a propensity model, and 
 
 ## 14. Case Study
 
-**Scenario:** A B2C SaaS company (8M users, $240M ARR) wants to maximise revenue uplift from promotional email campaigns. Naive A/B testing showed 12% overall lift, but the marketing team suspects most lift comes from users who would have converted anyway (always-takers), and the emails are churning a segment of privacy-sensitive users (do-not-disturb). The goal: use uplift modeling to send emails only to persuadable users, targeting 2M of 8M users and achieving the same total conversions while reducing email volume by 75% and churn among anti-responders by 60%.
+**Scenario:** A B2C SaaS company (8M users, $240M ARR) wants to maximise revenue uplift from promotional email campaigns. A broadcast A/B test showed a 35% lift in conversions, but the marketing team suspects that most conversions after an email come from users who would have converted anyway (always-takers), and the emails are churning a segment of privacy-sensitive users (do-not-disturb). The goal: use uplift modeling to send emails only to persuadable users, targeting 2M of 8M users and keeping total conversions at least as high while reducing email volume by 75% and churn among anti-responders by 60%.
 
 **Architecture:**
 ```mermaid
@@ -967,9 +980,9 @@ flowchart LR
     fs(["User Feature Store\n180 features: engagement,\nbilling, behavioural"])
     trainer["Uplift Model Training\nT=1 email sent, T=0 not sent\nHistorical RCT · 500K users"]
     cf["CausalForest\nhonest splitting\n500 trees, min_n=50"]
-    dml["Double ML\nresidual-on-residual\nRidge propensity model"]
+    dml["Double ML\nresidual-on-residual\nboosted propensity model"]
     cate(("CATE surface\ntau_hat per user"))
-    seg{"Segmentation\ntau quartiles"}
+    seg{"Segmentation\ntau thresholds"}
     persuade["Persuadable\nsend email"]
     surething["Sure-thing\nno email needed"]
     sleepdog["Sleeping-dog\nnever email"]
@@ -981,9 +994,9 @@ flowchart LR
     cf --> cate
     dml --> cate
     cate --> seg
-    seg -->|"tau > 0.08"| persuade
-    seg -->|"-0.02 < tau <= 0.08"| surething
-    seg -->|"tau <= -0.02"| sleepdog
+    seg -->|"tau > 0.008"| persuade
+    seg -->|"-0.002 < tau <= 0.008"| surething
+    seg -->|"tau <= -0.002"| sleepdog
     persuade --> email
 
     class fs io
@@ -1034,6 +1047,7 @@ def fit_causal_forest(
     cf = CausalForestDML(
         model_y=model_y,
         model_t=model_t,
+        discrete_treatment=True,  # T is 0 or 1, so model_t is a classifier
         n_estimators=500,
         min_samples_leaf=50,      # honest splitting requires larger leaves
         max_depth=None,
@@ -1048,7 +1062,6 @@ def fit_causal_forest(
 
 ```python
 from econml.dml import LinearDML
-from sklearn.linear_model import RidgeCV
 
 def fit_double_ml(
     X_train: np.ndarray,
@@ -1062,7 +1075,7 @@ def fit_double_ml(
     dml = LinearDML(
         model_y=model_y,
         model_t=model_t,
-        model_final=RidgeCV(alphas=[0.01, 0.1, 1.0, 10.0]),
+        discrete_treatment=True,
         cv=5,
         random_state=42,
     )
@@ -1079,14 +1092,17 @@ def evaluate_uplift_models(
     tau_cf = cf_model.effect(X_test)
     tau_dml = dml_model.effect(X_test)
 
-    # Qini coefficient: area under uplift curve relative to random targeting
+    # Qini coefficient, normalized: area between the curve of incremental
+    # conversions and the straight line of random targeting. 1.0 on the curve is
+    # the uplift of a broadcast to everyone; random targeting scores about 0.
     def qini_coefficient(tau_hat: np.ndarray, T: np.ndarray, Y: np.ndarray) -> float:
         order = np.argsort(-tau_hat)
         T_ord, Y_ord = T[order], Y[order]
-        n = len(T_ord)
-        gains = np.cumsum(Y_ord * T_ord) / (np.cumsum(T_ord) + 1e-8) - \
-                np.cumsum(Y_ord * (1 - T_ord)) / (np.cumsum(1 - T_ord) + 1e-8)
-        return float(np.trapezoid(gains) / n)
+        n_t, n_c = np.cumsum(T_ord), np.cumsum(1 - T_ord)
+        gain = np.cumsum(Y_ord * T_ord) - \
+               np.cumsum(Y_ord * (1 - T_ord)) * n_t / np.maximum(n_c, 1)
+        share = gain / gain[-1]
+        return float(np.mean(share - np.linspace(0, 1, len(share))))
 
     return {
         "qini_cf": qini_coefficient(tau_cf, T_test, Y_test),
@@ -1100,8 +1116,8 @@ def evaluate_uplift_models(
 def segment_users(
     tau_hat: np.ndarray,
     user_ids: np.ndarray,
-    persuadable_threshold: float = 0.08,
-    sleeping_dog_threshold: float = -0.02,
+    persuadable_threshold: float = 0.008,
+    sleeping_dog_threshold: float = -0.002,
 ) -> pd.DataFrame:
     segments = np.where(
         tau_hat > persuadable_threshold, "persuadable",
@@ -1120,22 +1136,21 @@ def segment_users(
 
 def estimate_campaign_roi(
     df_segments: pd.DataFrame,
-    ctr_persuadable: float = 0.14,
-    ctr_sure_thing: float = 0.09,
-    ctr_sleeping_dog: float = 0.02,
     conversion_value: float = 85.0,
     email_cost: float = 0.008,
 ) -> dict[str, float]:
-    counts = df_segments["segment"].value_counts()
-    persuadable_n = counts.get("persuadable", 0)
-    incremental_conversions = persuadable_n * ctr_persuadable
+    persuadable = df_segments[df_segments["segment"] == "persuadable"]
+    persuadable_n = len(persuadable)
+    # Sum of the uplifts, not of the conversion rates: part of the group converts anyway
+    incremental_conversions = persuadable["tau_hat"].sum()
     email_spend = persuadable_n * email_cost
     revenue = incremental_conversions * conversion_value
     return {
         "emails_sent": int(persuadable_n),
         "incremental_conversions": int(incremental_conversions),
         "revenue": round(revenue, 2),
-        "roi": round((revenue - email_spend) / email_spend, 2),
+        "revenue_per_email": round(revenue / max(persuadable_n, 1), 2),
+        "email_spend": round(email_spend, 2),
     }
 ```
 
@@ -1161,7 +1176,7 @@ print(f"Overlap region: {overlap_mask.mean():.1%} of users")
 # BROKEN: uplift has no ground-truth individual treatment effect; accuracy is meaningless
 from sklearn.metrics import accuracy_score
 # You cannot know true CATE for individual users - only average CATE via RCT
-preds = (tau_hat > 0.05).astype(int)
+preds = (tau_hat > 0.008).astype(int)
 score = accuracy_score(T_test, preds)   # measures propensity not uplift
 
 # FIX: use Qini coefficient or uplift curve area (AUUC)
@@ -1181,7 +1196,7 @@ def uplift_by_decile(tau_hat, T_test, Y_test):
 # Results in overfit CATE estimates; confidence intervals are too narrow
 cf_bad = CausalForestDML(honest=False, n_estimators=500)
 cf_bad.fit(Y_train, T_train, X=X_train)
-# Leaf CATEs biased toward training residuals; Qini on test set 0.31 vs 0.19 train
+# Leaf CATEs biased toward training residuals; Qini 0.31 on train vs 0.19 on test
 
 # FIX: honest=True (default) uses separate subsamples for splitting and leaf estimation
 cf_good = CausalForestDML(honest=True, min_samples_leaf=50, n_estimators=500)
@@ -1195,13 +1210,15 @@ cf_good.fit(Y_train, T_train, X=X_train)
 |---|---|---|
 | Emails sent per cycle | 8M | 2.1M |
 | Email volume reduction | 0% | 74% |
-| Total conversions | 48,200 | 46,800 |
-| Conversion rate (recipients) | 0.60% | 2.23% |
+| Total conversions, all 8M users (57,000 with no email) | 76,900 | 80,100 |
+| Conversions caused by the emails | 19,900 | 23,100 |
+| Conversion rate (recipients) | 0.96% | 1.40% |
 | Sleeping-dog churn reduction | 0% | 61% |
-| Revenue per email | $3.40 | $12.80 |
+| Revenue caused per email ($85 a conversion) | $0.21 | $0.94 |
 | Qini coefficient | N/A | 0.41 |
-| Campaign ROI | 1.8x | 6.3x |
 | Model training time | N/A | 2.1 hr (32 cores) |
+
+The segments explain the numbers. The 2.1M persuadables convert at 0.3% without an email and at 1.4% with one, an uplift of 0.011. The 5.1M sure things convert at 0.9% either way. The 0.8M sleeping dogs fall from 0.6% to 0.2%. A broadcast gains 23,100 conversions from the first group and loses 3,200 in the last one; the targeted campaign keeps the gain and avoids the loss.
 
 **Interview discussion points:**
 
@@ -1211,8 +1228,8 @@ cf_good.fit(Y_train, T_train, X=X_train)
 
 **Why is the Qini coefficient preferred over AUC-ROC for evaluating uplift models?** AUC-ROC measures how well a model ranks users by probability of a binary outcome, which is a propensity problem. Qini measures how much incremental lift a model delivers when users are targeted in order of predicted CATE, compared to random targeting. A model with high AUC-ROC but poor Qini correctly identifies "always-takers" (high baseline converters) but fails to distinguish them from "persuadables" - exactly the problem being solved by uplift modeling.
 
-**What is SUTVA and how does email marketing violate it?** SUTVA (Stable Unit Treatment Value Assumption) requires that a user's outcome depends only on their own treatment, not others'. Email marketing can violate SUTVA through network effects: a user who receives a promotional email and purchases may share the deal on social media, causing untreated friends to also purchase, inflating the measured ATE. The fix is to use cluster-randomisation (randomise at the household or social-graph cluster level) rather than individual-level randomisation.
+**What is SUTVA and how does email marketing violate it?** SUTVA (Stable Unit Treatment Value Assumption) requires that a user's outcome depends only on their own treatment, not others'. Email marketing can violate SUTVA through network effects: a user who receives a promotional email and purchases may share the deal on social media, causing untreated friends to also purchase, which lifts the control group and makes the measured ATE too small. The fix is to use cluster-randomisation (randomise at the household or social-graph cluster level) rather than individual-level randomisation.
 
-**How would you validate the uplift model without A/B testing the model itself?** Use a holdout validation RCT: after training on the initial 500K-user RCT, run a new 200K-user RCT where the treatment group is drawn entirely from the model's "persuadable" segment. The expected conversion lift in this targeted RCT should match the model's predicted mean CATE (0.11 in our case). If the measured lift is 0.08-0.14, the model is validated. Additionally, check monotonicity by confirming that Decile 10 (highest tau_hat) shows the largest measured lift.
+**How would you validate the uplift model without A/B testing the model itself?** Use a holdout validation RCT: after training on the initial 500K-user RCT, run a new 200K-user RCT where the treatment group is drawn entirely from the model's "persuadable" segment. The expected conversion lift in this targeted RCT should match the model's predicted mean CATE (0.011 in our case). If the measured lift is 0.008-0.014, the model is validated. Additionally, check monotonicity by confirming that Decile 10 (highest tau_hat) shows the largest measured lift.
 
 **What are the compute and memory requirements for serving CATEs at 8M user scale?** CausalForestDML with 500 trees and min_samples_leaf=50 produces a model of approximately 2.8 GB. Batch inference on 8M users takes 14 minutes on 32 CPU cores using joblib parallelism. For weekly campaigns, this is acceptable as a batch job. For real-time personalisation (e.g., triggered email within 5 minutes of a specific in-app event), the model must be reduced to 100 trees (600 MB) with inference p99 of 38ms per user on a single core, accepting a Qini drop from 0.41 to 0.37.

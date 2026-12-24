@@ -1,0 +1,101 @@
+# How do 5 boxes with different sureness become one score?
+writer ml-06
+page ml/computer_vision/computer_vision.md
+stage 36 33.6 10
+example 0 1 2 3 4 5 0.6 0.67 0.75 the counts and shares of the page table
+h1 text 5,1.6 "how sure"
+h2 text 11.2,1.6 "correct?"
+L cells 5,9 grey hidden "0.95|0.88|0.71|0.60|0.42" side=46 tall=20
+V cells 10.8,9 grey hidden "_|_|_|_|_" side=50 tall=20
+w dot 1.5,4.2 gold hidden
+h3 text 1.1,16.8 left ""
+S cells 6,18.8 grey hidden "_ _ _" side=28 tall=18
+R1 cells 21.76,11.68 green hidden "_ _ _ _ _ _" side=14.6 tall=134
+R2 cells 30.09,13.39 green hidden "_ _ _" side=14.6 tall=101
+P plot 25.2,11 w=180 h=150 x=0..1.08 y=0..1.1 "" "correct, of the boxes so far"
+y1 text 15.2,4.86 "1"
+k1 text 21.76,19.6 "1/3"
+k2 text 27.31,19.6 "2/3"
+k3 text 32.87,19.6 "1"
+kx text 34.2,21.4 right "found, of all scratches"
+p dot P:0.3333,1 blue hidden
+F curve P orange hidden "1,0.75 0.6667,0.75 0.6667,1 0,1"
+t1 text 1.1,22 left ""
+t2 text 1.1,24 left ""
+l1 text 1.1,26.8 left ""
+l2 text 1.1,28.9 left ""
+r text 1.1,31.4 left ""
+
+> A model draws 5 boxes, the surest first. The image has 3 real scratches.
+quote One class ("scratch"), 3 ground-truth objects, 5 predictions at IoU 0.5
+show L+V
+then set h3 "real scratches"
+show S
+expect 5 L grey
+expect 3 S grey
+
+> Walk down the list. Box 1 is correct: 1 of 1 boxes, and 1 of 3 scratches found.
+quote 1 0.95 0.82 TP 1 0 1/1 = 1.000 1/3 = 0.333
+show w
+set l1 "gold: the walk, blue: the point after each box"
+then set V[0] "yes"
+paint V[0] green
+then paint S[0] green
+set t1 "correct: 1 of 1 boxes"
+set t2 "found: 1 of 3 scratches"
+then show p from V[0]
+expect 1 S green
+
+> Box 2 is correct too: 2 of 2, and 2 of 3 found. The point goes right.
+quote 2 0.88 0.65 TP 2 0 2/2 = 1.000 2/3 = 0.667
+then move w 1.5,6.6
+then set V[1] "yes"
+paint V[1] green
+then paint S[1] green
+set t1 "correct: 2 of 2 boxes"
+set t2 "found: 2 of 3 scratches"
+then move p P:0.6667,1 trail
+expect 2 S green
+
+> Box 3 is wrong: only 2 of 3 boxes are correct now. The point falls.
+quote 3 0.71 0.30 FP 2 1 2/3 = 0.667 2/3 = 0.667
+then move w 1.5,9
+then set V[2] "no"
+paint V[2] red
+then set t1 "correct: 2 of 3 boxes"
+then move p P:0.6667,0.6667 trail
+expect 2 S green
+
+> Box 4 finds the last scratch: 3 of 4 boxes correct, 3 of 3 found.
+quote 4 0.60 0.55 TP 3 1 3/4 = 0.750 3/3 = 1.000
+then move w 1.5,11.4
+then set V[3] "yes"
+paint V[3] green
+then paint S[2] green
+set t1 "correct: 3 of 4 boxes"
+set t2 "found: 3 of 3 scratches"
+then move p P:1,0.75 trail
+expect 3 S green
+
+> Box 5 is wrong: 3 of 5 correct. Nothing is left to find, so the point falls.
+quote 5 0.42 0.11 FP 3 2 3/5 = 0.600 3/3 = 1.000
+then move w 1.5,13.8
+then set V[4] "no"
+paint V[4] red
+then set t1 "correct: 3 of 5 boxes"
+then move p P:1,0.6 trail
+expect 2 V red
+
+> Now fill the dips: each place takes the best value from there to the right.
+quote interpolated precision (best precision seen at this recall or beyond)
+then trace F
+set l2 "orange: the line with its dips filled"
+
+> The score is the green area: 0.917. With both wrong boxes last, it would be 1.
+quote AP = sum of (recall step) x (interpolated precision)
+quote = 0.917 <- AP@0.5 for the scratch class
+math 0.667 * 1 + 0.333 * 0.75 = 0.917
+then show R1
+then show R2
+then set r "green area: 0.667 x 1 + 0.333 x 0.75 = 0.917"
+expect 9 R1+R2 green

@@ -73,7 +73,7 @@ Four shared primitives carry most of the risk, and each has a cross-cutting refe
 
 **Query path:**
 - 2,000 queries/s peak. Each runs detection (one forward pass), embedding (one forward pass per selected crop), an ANN search across all index shards, and a re-rank of 500 candidates.
-- GPU inference: a detector plus a ViT-B or ResNet-50-class embedder at about 10 ms per image with batching. At 2,000 queries/s with batching, about 20 GPUs with headroom.
+- GPU inference: a detector plus a ViT-B or ResNet-50-class embedder at about 5 ms per pass each, in small batches. At 2,000 queries/s with about 1.3 crops each, 23 GPUs are busy; plan 32 (§10).
 - ANN: each query fans out to every shard. With 16 shards that is 32,000 shard-queries/s; at about 2 ms CPU each, about 64 cores busy, so plan about 200 cores with headroom.
 - Re-rank: 2,000 x 500 vectors x 1 KB = 1 GB/s of vector reads, which favors local SSD or an in-memory cache for the head of the catalog.
 
@@ -284,6 +284,8 @@ if __name__ == "__main__":
 
 The raw backbone finds the right product in the top 10 for 37% of held-out street photos; the trained head reaches 93%. Recall@1 goes from 0.06 to 0.38. The gap between recall@1 and recall@10 is the variant problem: 20 near-identical variants per style compete for the first slot, which is why the product grouping of §4.5 and the metadata re-rank matter.
 
+<!-- clip street-and-studio-pairs-pull-together -->
+
 Three training choices decide quality at production scale:
 - **Hard negatives.** In-batch negatives are mostly easy (a lamp against a shoe). Mining negatives from the same category, or from the current model's top results that were not clicked, teaches the fine distinctions. Pailitao uses non-clicked results that differ from the query as hard negatives.
 - **Classification-based metric learning.** Pinterest's unified embedding (Zhai et al., KDD 2019) trains with softmax cross-entropy over class proxies, with no bias term, and subsamples classes per batch so the proxy bank fits in CPU RAM. It uses four heads for three products (Flashlight, Lens and Shop the Look) on an SE-ResNeXt101 backbone and sums the losses with equal weights.
@@ -372,6 +374,8 @@ xychart-beta
 
 The 16-byte codes take 7 MiB against 73 MiB of float vectors, a 10x cut. With PQ alone, recall stalls near 0.64 however many clusters are scanned, because the codes cannot tell close neighbors apart. Re-ranking a shortlist of 500 with exact vectors lifts recall to 0.97 at `nprobe` 128. The re-rank costs a read of 500 vectors per query, which is why the full-precision vectors sit on local SSD or in a cache, not in a remote database.
 
+<!-- clip rough-list-then-exact-order -->
+
 Binary codes are an alternative to PQ. eBay stores 4,096-bit binary hashes, 512 bytes per image, and estimates under 100 GB for 200M images; Pinterest binarizes its unified embedding by thresholding at zero and reports better results than float embeddings at equal storage. Pailitao uses a binary inverted index with Hamming distance for the coarse filter and a metadata re-rank after it. The choice between PQ and binary codes is a measured one: build both on a sample and compare recall at equal bytes per vector.
 
 ### 4.4 Filters inside the scan
@@ -458,8 +462,10 @@ if __name__ == "__main__":
 
 With 4% of the catalog passing the filter, post-filtering returns 1.9 results out of 50 on average. Pushing the filter into the scan with an ID selector returns 50 results, all of which pass. The same file shows the version bug of §4.6: a query from model v2 against an index built with v1 finds its own product 0% of the time, against 89% for a matched query, and nothing raises an error until the version guard does.
 
+<!-- clip filter-after-search-leaves-four -->
+
 Choosing the filter method by selectivity:
-- **Broad filters (more than about 20% of rows pass):** post-filter with an over-fetch (search 3k, keep k). Cheap and simple.
+- **Broad filters (more than about 20% of rows pass):** post-filter with an over-fetch of more than 1 / (share that passes). At 20%, search 7k to keep k: 5k gives k rows only on average. Cheap and simple.
 - **Medium filters:** ID selector or bitmap inside the scan, as above.
 - **Very selective, stable filters (country, top-level category):** a separate index per partition. Each partition is small, and a query scans only its own.
 
@@ -555,6 +561,8 @@ An embedding model change moves every vector to a new space. The new space can b
 5. Keep v1 for the rollback window, then delete it.
 
 eBay describes the same pattern: when models change, a separate job recomputes hashes and keeps up to two versions per image. The cost of steps 1 to 3 is why embedding models change on a cadence of months, not days, and why a team should batch several model improvements into one migration. Backward-compatible training, which adds a loss that keeps new embeddings comparable with old ones, can avoid re-embedding for small changes, at some cost in quality.
+
+<!-- clip new-query-encoder-old-passage-map -->
 
 ### 4.7 Cold start: new listings and new categories
 
@@ -671,7 +679,7 @@ The positions are qualitative. Measure the real recall and bytes per vector on y
 A hard category filter makes each search smaller and more precise but drops the right product when the category prediction is wrong. A soft feature in the re-rank keeps recall but searches the whole index. Use a hard filter only above a confidence threshold and search the top 2 or 3 categories otherwise.
 
 **Decision 4: Re-rank depth.**
-A longer shortlist raises recall (0.89 to 0.97 in §4.3 as the scan widens) and costs vector reads: 500 candidates x 1 KB x 2,000 queries/s = 1 GB/s. A shortlist of 200 to 1,000 is typical; choose the knee of the recall curve on real queries.
+A longer shortlist raises recall and costs vector reads. On the §4.3 data at `nprobe` 128, recall@50 is 0.84 with a shortlist of 100, 0.93 with 200, 0.97 with 500 and 0.98 with 1,000, while 500 candidates x 1 KB x 2,000 queries/s = 1 GB/s of reads. A shortlist of 200 to 1,000 is typical; choose the knee of the recall curve on real queries.
 
 **Decision 5: Group at index time or at query time.**
 Grouping at index time stores one vector per product group, which shrinks the index but loses the best-matching photo of each listing (the query might match the in-use photo, not the studio one). Grouping at query time keeps every image and collapses results after retrieval, at the cost of a larger index. Most systems index every image and collapse at query time, with a cap on images per product.
@@ -775,7 +783,7 @@ Grouping at index time stores one vector per product group, which shrinks the in
 
 **Pitfall 7: Screenshots look nothing like camera photos.** (Illustrative composite.) After the app added screenshot search, 35% of queries were screenshots of social media posts with overlaid text and borders. Recall for screenshots was 20 points below camera photos because training pairs held almost no screenshots. Fix: crop UI borders before detection, and add screenshot pairs to training. Lesson: each new query source is a new domain gap, and query-source drift needs its own metric.
 
-**Pitfall 8: PQ codebooks trained on the wrong distribution.** (Illustrative composite; the effect is shown in §4.3.) The IVF centroids and PQ codebooks were trained on a sample of catalog images from one category, for speed. Recall@50 against exact search was 0.55 for other categories and 0.85 for the sampled one. Fix: train codebooks on a stratified sample across categories, and gate every rebuild on recall against exact search per category. Lesson: compression is learned, so it inherits the bias of its training sample.
+**Pitfall 8: PQ codebooks trained on the wrong distribution.** (Illustrative composite.) The IVF centroids and PQ codebooks were trained on a sample of catalog images from one category, for speed. Recall@50 against exact search was 0.55 for other categories and 0.85 for the sampled one. Fix: train codebooks on a stratified sample across categories, and gate every rebuild on recall against exact search per category. Lesson: compression is learned, so it inherits the bias of its training sample.
 
 **Pitfall 9: Position bias in the re-ranker.** (Illustrative composite.) The re-ranker was trained on clicks without the position feature. It learned that whatever the old ranker put first was good, and a new embedding's better candidates stayed below the fold. An A/B test of the new embedding showed no gain until the re-ranker was retrained with position as a feature fixed at serving; then purchases per query rose 4%. Lesson: a re-ranker trained on its own exposure can hide improvements in the stage before it.
 
@@ -795,9 +803,9 @@ Embeddings:
   IVF: nlist ~ 4 x sqrt(N) = ~180k clusters; centroids 180k x 256 x 4 B = 184 MB per shard set
 
 Query compute:
-  Detector + embedder on GPU: ~10 ms per image batched
-    2,000 q/s x ~1.3 crops embedded per query -> ~2,600 forward passes/s
-    ~150 passes/s per GPU with batching for two models -> ~18 GPUs, plan 24
+  Detector + embedder on GPU: ~5 ms per pass in small batches, 200 passes/s per GPU
+    2,000 detector passes/s + 2,000 q/s x ~1.3 crops = 2,600 embedder passes/s
+    4,600 passes/s / 200 = 23 GPUs busy, plan 32 (~70% load)
   ANN: 2,000 q/s x 16 shards = 32,000 shard-queries/s at ~2 ms CPU each
     -> 64 cores busy, plan ~200 cores across the replicas
   Re-rank: 2,000 q/s x 500 vectors x 1 KB = 1 GB/s of vector reads
@@ -815,7 +823,7 @@ Model migration:
 
 **Peaks.** Shopping events raise query volume several-fold for days, and new-listing volume rises before them. Scale the GPU tier on query rate and keep the ANN tier sized for the peak fan-out, because adding index replicas takes hours (load 5 GB per shard, warm caches).
 
-**Where the money goes.** At these sizes the GPU tier (about 24 serving GPUs plus periodic migrations of about 556 GPU-hours) and the full-precision vector storage (2 TB per model version, doubled during a migration) dominate. The PQ index itself is small. Two levers cut cost the most: a smaller embedding dimension (128 instead of 256 halves vector storage and re-rank reads, measure the recall loss first) and fewer images per product in the index (cap at 4 to 6 per product group).
+**Where the money goes.** At these sizes the GPU tier (about 32 serving GPUs plus periodic migrations of about 556 GPU-hours) and the full-precision vector storage (2 TB per model version, doubled during a migration) dominate. The PQ index itself is small. Two levers cut cost the most: a smaller embedding dimension (128 instead of 256 halves vector storage and re-rank reads, measure the recall loss first) and fewer images per product in the index (cap at 4 to 6 per product group).
 
 **Growth.** Index memory grows linearly with catalog images; query cost grows with shard count. When a shard passes about 10 GB of codes, split shards rather than raising `nprobe` limits, and re-measure recall against exact search after every resharding.
 
@@ -868,8 +876,8 @@ Use a labeled set of real query photos with known target products, sliced by cat
 A new listing is easy because its image is enough. A new vertical is hard: the embedder has not learned what distinguishes items in it, so they cluster poorly, and the detector may route its queries to the wrong category. Watch per-category click-through and "no good results" rates, add pairs for the vertical to the next training run, and fall back to title search for queries routed to it.
 
 **Q: How would you size the serving fleet for 2,000 queries per second?**
-**Short:** About 24 GPUs for detection and embedding, about 200 CPU cores for 16-shard ANN fan-out, 80 GB of PQ codes replicated three times, and fast storage for 1 GB/s of re-rank reads.
-GPU: about 2,600 forward passes per second for detection and embedding, about 150 per GPU with batching, so about 18 GPUs, 24 with headroom. ANN: 2,000 queries x 16 shards = 32,000 shard-queries per second at about 2 ms each, so 64 busy cores and about 200 planned. Memory: 80 GB of codes per replica set. Re-rank reads 500 vectors per query, 1 GB/s in total, which needs local NVMe or a cache for the most-retrieved images.
+**Short:** About 32 GPUs for detection and embedding, about 200 CPU cores for 16-shard ANN fan-out, 80 GB of PQ codes replicated three times, and fast storage for 1 GB/s of re-rank reads.
+GPU: 2,000 detector passes and about 2,600 embedder passes per second, about 200 passes per GPU, so 23 GPUs are busy and 32 give headroom. ANN: 2,000 queries x 16 shards = 32,000 shard-queries per second at about 2 ms each, so 64 busy cores and about 200 planned. Memory: 80 GB of codes per replica set. Re-rank reads 500 vectors per query, 1 GB/s in total, which needs local NVMe or a cache for the most-retrieved images.
 
 **Q: Why keep full-precision vectors if the index stores PQ codes?**
 **Short:** The re-rank step re-scores the shortlist with exact vectors to recover the recall that quantization loses, and index rebuilds and new codebooks are trained from them.

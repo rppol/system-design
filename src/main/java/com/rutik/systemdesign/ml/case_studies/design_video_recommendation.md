@@ -298,6 +298,8 @@ def serving_score_expected_watch_time(logits: torch.Tensor) -> torch.Tensor:
 
 The elegance: a single logistic model, trained with a one-line change to the sample weights, produces a *regression on watch time* whose serving score is `exp(logit)`. Ranking by that score orders videos by how much time the user is expected to spend, which is the metric the business actually cares about.
 
+<!-- clip watch-time-weight-reorders-the-list -->
+
 ### 4.3 Multitask ranking with MMoE and a satisfaction guard
 
 Watch time alone still has a failure mode: it can promote content that is compulsive but *dissatisfying* (users watch, then regret, then churn). The 2019 system predicts many objectives at once — engagement (clicks, watch time) and satisfaction (likes, dismissals, "not interested", survey scores) — and combines them. **Multi-gate Mixture-of-Experts (MMoE)** lets each objective learn its own weighting over shared experts, so conflicting objectives (watch time vs "not interested") do not fight inside one shared trunk (the "seesaw" / negative-transfer problem).
@@ -420,18 +422,20 @@ class RankerWithBiasTower(nn.Module):
         return heads
 
 
-def fuse_scores(heads: dict, w=(1.0, 0.3, -1.5)) -> torch.Tensor:
+def fuse_scores(heads: dict, w=(1.0, 2.0, -30.0)) -> torch.Tensor:
     """
-    Combine heads into one ranking score. Weights are tuned by online A/B, not
-    offline loss: watch time positive, like mildly positive, 'not interested'
-    strongly negative. The negative weight on dissatisfaction is what stops the
+    Combine heads into one ranking score, in minutes of watch time: a sure like
+    is worth 2 minutes, a sure 'not interested' costs 30. Weights are tuned by
+    online A/B, not offline loss. The three terms must have the same unit: a
+    weight of -1.5 against watch time in seconds would change nothing.
+    The negative weight on dissatisfaction is what stops the
     compulsive-but-regretted content from dominating. Note Zhao et al. describe
     their production combination function as a *weighted multiplication* of the
     per-task predictions with manually tuned weights; the additive form below is
     the simpler variant and is easier to reason about in an interview.
     """
     w_wt, w_like, w_skip = w
-    return (w_wt * torch.exp(heads["watch_time"])
+    return (w_wt * torch.exp(heads["watch_time"]) / 60          # seconds to minutes
             + w_like * torch.sigmoid(heads["like"])
             + w_skip * torch.sigmoid(heads["not_interested"]))
 ```
@@ -482,6 +486,7 @@ def mmr_rerank(candidates, scores, embeddings, k=20, lam=0.7):
     """
     Maximal Marginal Relevance: greedily pick items that are high-scoring AND
     dissimilar to what's already picked. lam trades relevance vs diversity.
+    Scale scores to 0..1 per request first, so they compare with a cosine.
     Enforced on topic-cluster embeddings, not raw creator id, so two different
     videos covering the same news event still count as similar (see Pitfall 5
     in the personalization study).
@@ -500,6 +505,8 @@ def mmr_rerank(candidates, scores, embeddings, k=20, lam=0.7):
         remaining.remove(best)
     return [candidates[i] for i in selected]
 ```
+
+<!-- clip pick-marks-down-its-lookalikes -->
 
 ### 4.6 Sampling-bias correction for in-batch negatives (logQ)
 
@@ -575,7 +582,9 @@ if __name__ == "__main__":
     print("loss corrected  ", float(in_batch_softmax_loss(u, v, ids, est, corrected=True)))
 ```
 
-Two details decide whether this works in production. First, the duplicate mask: under Zipf popularity the top video appears dozens of times in a 256-row batch, and without the mask each copy is a "negative" for the others, which is a contradiction the model cannot fit. Second, `alpha` sets how fast the estimator follows a trend: at `alpha = 0.01` the moving average forgets with a time constant of about 100 steps, so a video that goes viral is re-estimated within a few hundred training steps instead of at the next daily vocabulary rebuild. Measure the result as retrieval recall@500 split by popularity decile; an uncorrected model loses recall in the top decile, a corrected one should be flat.
+Two details decide whether this works in production. First, the duplicate mask: under Zipf popularity the top video appears dozens of times in a 256-row batch, and without the mask each copy is a "negative" for the others, which is a contradiction the model cannot fit. Second, `alpha` sets how fast the estimator follows a trend: at `alpha = 0.01` the moving average forgets with a time constant of about 100 sightings, because `B` changes only when the video is in the batch. A video that goes viral is in almost every batch, so it is re-estimated within a few hundred training steps instead of at the next daily vocabulary rebuild. A video seen once in 1,000 steps needs about 100,000 steps. Measure the result as retrieval recall@500 split by popularity decile; an uncorrected model loses recall in the top decile, a corrected one should be flat.
+
+<!-- clip popular-item-is-pushed-away-in-every-batch -->
 
 ### 4.7 Label maturation: when is a watch-time label final?
 
@@ -631,6 +640,8 @@ if __name__ == "__main__":
 ```
 
 Under the fixed cutoff, videos under 5 minutes keep essentially all their watch time, while videos over 60 minutes (true mean watch of at least 24 minutes at a 40% completion rate) are capped below 10 minutes, so they lose more than half of their label. The weighted-logistic ranker then learns that long videos are worth less than they are, and the share of long-form content falls retrain after retrain. The matured label fixes the bias at a price: the join must hold clicked impressions in state for up to the 6-hour cap, which sets the Flink state size in §10, and the freshest training examples for long videos arrive hours late. The point-in-time rule from [Feature Store and Point-in-Time Correctness](cross_cutting/feature_store_and_point_in_time_correctness.md) still applies to the *features*: they are read as of the impression, even though the *label* is read as of the deadline.
+
+<!-- clip ten-minute-cut-shrinks-long-videos -->
 
 ---
 
@@ -735,8 +746,8 @@ Engagement distributions shift on a daily/weekly cycle and around events. Daily 
 ### Release gates for the daily retrain
 Every candidate ranker passes four gates before it takes traffic, in this order, and a failed gate blocks promotion automatically:
 - **Data gate:** row counts, label-maturation completeness (share of clicked impressions whose deadline has passed) and feature null rates against the trailing 7 days; the thresholds and the PSI checks follow [Drift Monitoring and Retraining](cross_cutting/drift_monitoring_and_retraining.md).
-- **Offline gate:** per-head AUC within 0.002 of the champion, and watch-time calibration (predicted / actual seconds per decile) inside 0.9 to 1.1. Score fusion multiplies heads, so a mis-calibrated head silently re-weights the whole ranking; the reliability-diagram method is in [Model Calibration and Thresholding](cross_cutting/model_calibration_and_thresholding.md).
-- **Exposure gate:** share of impressions to fresh uploads, to creators with under 1,000 subscribers, and to each top-level topic, compared with the champion on a replayed day. A drop over 20% relative blocks promotion; exposure concentration is a fairness property of the platform, see [Responsible AI, Fairness and Explainability](cross_cutting/responsible_ai_fairness_and_explainability.md).
+- **Offline gate:** per-head AUC within 0.002 of the champion, and watch-time calibration (predicted / actual seconds per decile) inside 0.9 to 1.1. Score fusion adds weighted heads, so a mis-calibrated head silently re-weights the whole ranking; the reliability-diagram method is in [Model Calibration and Thresholding](cross_cutting/model_calibration_and_thresholding.md).
+- **Exposure gate:** share of impressions to fresh uploads, to creators with under 1,000 subscribers, to each duration bucket, and to each top-level topic, compared on a replayed day with the champion and with the model of 8 weeks earlier, because a slow slide of 8% a release passes a test against the champion alone. A drop over 20% relative against either one blocks promotion; exposure concentration is a fairness property of the platform, see [Responsible AI, Fairness and Explainability](cross_cutting/responsible_ai_fairness_and_explainability.md).
 - **Online gate:** 1% canary for 24 hours on watch time, "not interested" rate and latency, then the A/B test in [Experimentation and Online Evaluation](cross_cutting/experimentation_and_online_evaluation.md).
 
 ---
@@ -749,6 +760,8 @@ Every candidate ranker passes four gates before it takes traffic, in this order,
 
 **Pitfall 3: Position bias feedback loop.** Trained on logged clicks without debiasing, the ranker learned that top-position videos are "better" (they were merely more visible), then kept them on top, reinforcing the bias every retrain. Diversity and new-creator exposure collapsed. Fix: the shallow bias tower (or IPW) so position stops leaking into the main model. See [experimentation_and_online_evaluation.md](cross_cutting/experimentation_and_online_evaluation.md).
 
+<!-- clip position-steals-the-click -->
+
 **Pitfall 4: Retrieval recall bottleneck ignored.** (Illustrative composite.) A team spends a quarter improving the ranker while watch time barely moves. Root cause: recall@500 is well short of 100% — say ~60%, meaning 40% of the videos users would have watched were never *retrieved*, so no ranking improvement could surface them. Fix: monitor and optimize retrieval recall first; add candidate sources (co-watch, fresh pool). Lesson: in a two-stage system, the ranker cannot fix what retrieval never proposes.
 
 **Pitfall 5: Heavy-tail watch time destabilizing training.** A few multi-hour videos (live streams, lectures) produced enormous sample weights, and the weighted-logistic loss chased them, degrading everything else. Fix: clip/transform watch-time weights (e.g., cap at a high percentile, or use log-watch-time) before weighting. Watch the calibration curve, not just AUC.
@@ -759,7 +772,7 @@ Every candidate ranker passes four gates before it takes traffic, in this order,
 
 **Pitfall 8: Turning on in-batch negatives without the logQ correction.** (Illustrative composite.) A retriever migration replaced sampled-softmax negatives (§4.1) with in-batch negatives to cut training cost by roughly 3x. Recall@500 on the evaluation set held steady overall, so it shipped. Split by popularity decile, recall in the top decile had dropped from 0.71 to 0.52 while the bottom deciles rose slightly: the head videos, which appear as negatives in almost every batch, had been pushed away from every user vector. Because head videos carry most watch time (see the McGrady et al. figure in §10), session watch time fell 1.1% in the A/B test before the cause was found. Fix: §4.6's correction plus a recall-by-decile dashboard. Lesson: an aggregate retrieval metric averages away exactly the bias this loss introduces.
 
-**Pitfall 9: A calibration drift that reordered the fusion.** (Illustrative composite.) The final score multiplies the watch-time head by a satisfaction penalty. After a feature-pipeline change, the watch-time head's predictions ran 30% high on mobile only while AUC was unchanged, because AUC ignores scale. Mobile rankings then over-weighted watch time against satisfaction and the "not interested" rate on mobile rose 9% in 3 days. Fix: per-segment calibration checks in the offline gate (§8), and isotonic recalibration of each head before fusion. Lesson: once heads are multiplied, each head's *scale* is part of the product, so measure it.
+**Pitfall 9: A calibration drift that reordered the fusion.** (Illustrative composite.) The final score adds the watch-time head and a negative satisfaction term (§4.3). After a feature-pipeline change, the watch-time head's predictions ran 30% high on mobile only while AUC was unchanged, because AUC ignores scale. Mobile rankings then over-weighted watch time against satisfaction and the "not interested" rate on mobile rose 9% in 3 days. Fix: per-segment calibration checks in the offline gate (§8), and isotonic recalibration of each head before fusion. Lesson: once heads are added, each head's *scale* is part of the product, so measure it.
 
 ---
 
@@ -823,6 +836,8 @@ With RocksDB state backend overhead and 2x replication, plan ~150 GB of
 state across the Flink job. The CAP controls the worst case; the MEAN
 duration controls the bill. A cap of 6 h on a 790 s mean costs almost nothing.
 ```
+
+<!-- clip littles-law-shop -->
 
 **Retriever training with the §4.6 estimator:** the hash arrays are 2 × 2^22 float64 values = 64 MB per hash function, replicated on every trainer. With 3 hash functions that is ~200 MB of host memory per trainer, negligible next to the 100M-row embedding table it corrects.
 
@@ -899,8 +914,8 @@ Emit it when the watch-time label is final: at session end if the client reports
 Use Little's law: open labels = clicked-impression rate × mean time each label stays open. At 400k clicked impressions/s and a mean hold of about 1,520 s under the duration-scaled deadline, that is about 6×10^8 open labels, roughly 39 GB at 64 bytes each before backend overhead and replication (§10). The 6-hour cap bounds the worst case, but the mean duration sets the bill, which is why a generous cap is cheap. Size for peak rate, not average.
 
 **Q: Offline AUC is unchanged after a pipeline change, but the "not interested" rate on mobile rose 9%. Where do you look?**
-**Short:** Check per-segment calibration, because AUC ignores scale and fused heads are multiplied; a head over-predicting on mobile re-weights every mobile ranking.
-Look at calibration per segment, because AUC measures ordering within one head and ignores scale. The final score multiplies heads, so a watch-time head that now over-predicts by 30% on mobile re-weights watch time against the satisfaction penalty for every mobile ranking (Pitfall 9). Check predicted versus actual watch seconds per device and per decile, recalibrate each head (isotonic or Platt) before fusion, and add per-segment calibration to the offline release gate so the next change is caught before traffic.
+**Short:** Check per-segment calibration, because AUC ignores scale and the fusion adds the heads; a head over-predicting on mobile re-weights every mobile ranking.
+Look at calibration per segment, because AUC measures ordering within one head and ignores scale. The final score adds weighted heads, so a watch-time head that now over-predicts by 30% on mobile re-weights watch time against the satisfaction penalty for every mobile ranking (Pitfall 9). Check predicted versus actual watch seconds per device and per decile, recalibrate each head (isotonic or Platt) before fusion, and add per-segment calibration to the offline release gate so the next change is caught before traffic.
 
 **Q: When is online training, as in ByteDance's Monolith, worth it over a daily retrain?**
 **Short:** When reacting within minutes is worth a more fragile training system, as in short-video and ads; for long-form on mature labels, daily retrain plus streaming features suffices.
