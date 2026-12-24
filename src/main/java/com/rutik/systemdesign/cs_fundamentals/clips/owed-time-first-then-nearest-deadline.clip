@@ -96,9 +96,9 @@ paint B green
 paint C green
 paint H[4] purple
 set H[4] "B"
-then move B 2.4,1.76
-move V 2.419,1.74
-move vt 2.419,0.74
+then move B 2.39,1.76
+move V 2.43,1.74
+move vt 2.43,0.74
 then paint A grey
 paint B green
 paint C green
