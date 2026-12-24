@@ -25,11 +25,13 @@ send A D "2"
 then set D[0] "2"
 then send A C "delete"
 
-> Only now B stores its old 1. The cache keeps it, and all readers get it.
+> Only now B stores its old 1. The cache keeps it, and later reads get it.
 quote can land its stale value in the cache *after* the delete
 move v C[0]
 then paint v red
 set C "cache: old value"
+then send B C "key?"
+then send C B "1" red
 expect 1 v red
 
 > Start again. Now the cache gives B a token (a lease) when the key is missing.
@@ -54,21 +56,25 @@ then set C "cache: token 7 is cancelled"
 
 > B comes with the old 1 and its token. The cache refuses it and stays empty.
 quote a `set` presenting a token issued before the invalidation is rejected outright
-move v 0.72,1.5
-move k 1.2,1.5
+move v 1.6,2.5
+move k 2.03,2.5
 then paint v+k red
-then hide v+k
-expect 0 v+k
+then
+then
+then move v 0.7,4.25
+move k 1.13,4.25
+expect 2 v+k red
 
 > The next miss gives a new token. With it, the new value 2 gets in.
 quote a miss returns a token
-send B C "key?"
+hide v+k
+then send B C "key?"
 then show n from C
 set C "cache: waits for token 8"
 then send B D
 then show w from D
-then move w 0.72,1.5
-move n 1.2,1.5
+then move w 1.6,2.5
+move n 2.03,2.5
 then move w C[0]
 hide n
 then set C "cache: new value"

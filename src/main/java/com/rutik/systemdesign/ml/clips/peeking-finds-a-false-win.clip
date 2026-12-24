@@ -1,0 +1,158 @@
+# A/B test: why does looking every day find a winner that is not there?
+writer ml-02
+page ml/case_studies/cross_cutting/experimentation_and_online_evaluation.md
+stage 36 33 10
+example 4.71 5.19 4.90 5.06 0.03 0.27 1 2 3 4 5 6 7 8 9 10 11 12 13 14 one simulated test with the numbers of the code of the page
+A cells 9.4,4.2 teal "_" side=164 tall=24 "A: the same page"
+B cells 27.6,4.2 purple "_" side=164 tall=24 "B: the same page"
+u text 18.5,1.2 "users"
+q0 dot 18.5,2.8 teal hidden
+q1 dot 18.5,2.8 purple hidden
+q2 dot 18.5,2.8 teal hidden
+q3 dot 18.5,2.8 purple hidden
+P plot 19,15.8 w=300 h=150 x=0..14.5 y=0..0.7 "" "p"
+S cells P:7.25,0.025 red "_" side=298 tall=10
+x6 text P:6,-0.12 "day 6"
+x14 text P:14,-0.12 "day 14"
+T mark P:1,0.087 gold hidden
+w0 dot P:14,0.27 blue hidden
+z6 text P:6,0.16 hidden "0.03"
+z14 text P:14,0.36 hidden "0.27"
+d1 dot P:1,0.61 blue hidden
+d2 dot P:2,0.25 blue hidden
+d3 dot P:3,0.21 blue hidden
+d4 dot P:4,0.26 blue hidden
+d5 dot P:5,0.1 blue hidden
+d6 dot P:6,0.03 red hidden
+d7 dot P:7,0.08 grey hidden
+d8 dot P:8,0.15 grey hidden
+d9 dot P:9,0.23 grey hidden
+d10 dot P:10,0.2 grey hidden
+d11 dot P:11,0.45 grey hidden
+d12 dot P:12,0.21 grey hidden
+d13 dot P:13,0.23 grey hidden
+d14 dot P:14,0.27 grey hidden
+G cells 9.4,15.4 blue hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=12 tall=12 "one look, on day 14"
+H cells 27.6,15.4 blue hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=12 tall=12 "a look on each day"
+g1 text 9.4,25.4 ""
+g2 text 27.6,25.4 ""
+l1 text 1.1,28.2 left "p: how often luck alone makes a gap this big or bigger"
+l2 text 1.1,30.4 left "red strip: p under 0.05 is a win, gold mark: the day"
+l3 text 1.1,32.6 left ""
+
+> Two groups see the same page, so any gap in what they spend is luck.
+quote treatment = np.random.normal(5.0, 12.0, n_days * daily_n) # no true effect
+
+show q0
+then move q0 5.4,4.2
+then show q1
+then move q1 23.6,4.2
+then show q2
+then move q2 13.4,4.2
+then show q3
+then move q3 31.6,4.2
+
+> The plan: wait 14 days, then look once. p is 0.27: no winner, and that is true.
+quote pre-commit to fixed sample size and analyze ONCE at the end
+hide q0+q1+q2+q3+u
+show T
+then move T P:14,0.087
+then set A[0] "$4.90 a user"
+set B[0] "$5.06 a user"
+then show w0+z14
+set l3 "blue: no winner, red: a winner"
+
+> Start again with the same numbers. Now somebody looks every day.
+quote checking significance daily and stopping when p < 0.05
+set A[0] ""
+set B[0] ""
+hide w0+z14
+move T P:1,0.087
+then show d1
+then move T P:2,0.087
+then show d2
+then move T P:3,0.087
+then show d3
+then move T P:4,0.087
+then show d4
+then move T P:5,0.087
+then show d5
+expect 5 d1+d2+d3+d4+d5 blue
+
+> Day 6: p is 0.03, under the limit. They stop the test: "B wins!"
+quote if p < 0.05: # peek and stop when significant
+move T P:6,0.087
+then set A[0] "$4.71 a user"
+set B[0] "$5.19 a user"
+then show d6+z6
+then set B "B: wins!"
+expect 1 d6 red
+
+> The page is the same, so the win is false. Go on, and p climbs back to 0.27.
+quote p-values are valid only for a single pre-specified analysis
+set l3 "blue: no winner, red: a false win, grey: not looked at"
+set B "B: the same page"
+set A[0] ""
+set B[0] ""
+then move T P:7,0.087
+then show d7
+then move T P:8,0.087
+then show d8
+then move T P:9,0.087
+then show d9
+then move T P:10,0.087
+then show d10
+then move T P:11,0.087
+then show d11
+then move T P:12,0.087
+then show d12
+then move T P:13,0.087
+then show d13
+then move T P:14,0.087
+then show d14+z14
+then set A[0] "$4.90 a user"
+set B[0] "$5.06 a user"
+expect 8 d7+d8+d9+d10+d11+d12+d13+d14 grey
+
+> Do 100 such tests. One look: about 5 false wins. A look each day: about 22.
+quote False positive rate with peeking
+quote 21.5% false positive rate instead of 5%
+example 100 22 tests drawn here, 21.5 rounded
+hide P+S+T+x6+x14+z6+z14+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14
+hide A+B
+set l1 "one box: a test of 14 days with two equal groups"
+set l2 "blue: no winner, red: a false win"
+set l3 ""
+then show G+H
+then paint G[79] red
+paint G[32] red
+paint G[94] red
+paint G[45] red
+paint G[88] red
+set g1 "false wins: 5 of 100"
+then paint H[94] red
+paint H[83] red
+paint H[67] red
+paint H[3] red
+paint H[59] red
+paint H[31] red
+then paint H[98] red
+paint H[6] red
+paint H[20] red
+paint H[14] red
+paint H[47] red
+paint H[60] red
+then paint H[99] red
+paint H[48] red
+paint H[69] red
+paint H[13] red
+paint H[73] red
+paint H[87] red
+then paint H[1] red
+paint H[27] red
+paint H[52] red
+paint H[35] red
+set g2 "false wins: 22 of 100"
+then set l3 "one fix: set the day in advance, look once"
+expect 5 G red
+expect 22 H red

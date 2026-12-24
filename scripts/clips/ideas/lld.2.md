@@ -1318,3 +1318,448 @@ none
 - "Cost: 5 floors of unnecessary travel." Floor 1 to floor 6 is 5 floors total. The comparison car travels 1 floor, so the difference is 4.
 - "a structural change from a plain list to a thread-safe queue" The same answer says the current structure is a `TreeSet<Integer>`.
 - "is structurally identical to a worker node's `DRAINING` state during a rolling deployment" The demo freezes the pending stop at floor 8. The worker example lets existing work finish.
+
+## system_design_problems/FeedGenerator.md
+**Clips**
+
+- **third-post-waits-for-another-author** (A)
+  - Heading: Sample Output
+  - Idea: The diversity filter parks posts from the same author until a post from another author breaks the run.
+  - Rests on: "Step 3 shows that the diversity filter defers rather than drops: the third consecutive `ana` waits until a `ben` breaks the run."
+  - Steps: 1. Slide the ranked cards toward the feed. 2. Pull `cy` out at the mute filter. 3. Let `ana ben ana ana` into the feed. 4. Park the next two `ana` cards beside the lane. 5. Slide the last `ben` past them into the feed. 6. Bring both parked cards back behind `ben`.
+  - Numbers: Sample Output, Step 3. Eight cards enter, one is muted, and seven leave. The cap is two in a row.
+  - Nearest: `order-sweeps-the-price-levels` takes cards in book order. Here the later `ben` passes parked cards and lets them rejoin.
+
+**Page faults**
+
+- "Re-checking on read is O(page) and always correct" conflicts with `candidates()`, which checks every inbox ID before paging. A one-post page can still check 500 inbox IDs.
+- "An id is 8 bytes and always resolves to the current post." The page also says `posts.get(id)` returns `null` for a deleted post.
+- "The bound caps memory per user; nobody scrolls past 500 posts in a session" conflicts with "The rare user who scrolls past the cap can fall back to a pull from the followed authors' timelines for older posts, because the timelines are the source of truth."
+- "The diversity filter defers instead of dropping, so a muted-free feed never loses posts, it only reorders them." Three posts from one author and no other posts cannot all pass a cap of two in a row.
+
+## system_design_problems/FileSystem.md
+**Clips**
+
+- **double-dot-follows-the-link-target** (A)
+  - Heading: Path resolution is lexical
+  - Idea: Removing `link/..` from the path takes a different route from following the link and then walking up from its target.
+  - Rests on: "With symlinks, `..` must apply to the resolved target's parent, so resolution has to interleave with the walk; that difference is why `Path.normalize()` and `Path.toRealPath()` can return different results in Java."
+  - Steps: 1. Send copies of `/a/link/../note` down two lanes. 2. In the first lane, pull `link` and `..` out of the path. 3. Follow the shortened path to `/a/note`. 4. In the second lane, jump from `/a/link` to its target `/b/c`. 5. Walk up to `/b`, then into `/b/note`.
+  - Numbers: One link hop and one parent hop in the example. The paths are illustrative.
+  - Nearest: `two-jumps-point-at-each-other` follows a loop. Here one link changes which parent the next step reaches.
+
+- **last-name-takes-the-file-with-it** (A)
+  - Heading: Follow-Up Extensions
+  - Idea: Two directory entries lead to one file, which stays reachable until the last entry is removed.
+  - Rests on: "**Hard links and inodes**: separate the name (directory entry) from the file object (inode) so two names can share one content and a link count decides deletion."
+  - Steps: 1. Connect names in two folders to one file. 2. Send a read through each name to the same content. 3. Pull the first name out of its folder and remove its arrow. 4. Send another read through the remaining name. 5. Pull the last name out and remove its arrow. 6. Slide the file into the free space pool.
+  - Numbers: The page specifies two names and one file. The link count goes from 2 to 1 to 0.
+  - Nearest: `delete-the-whole-see-what-stays` shows whether parts survive deletion of their container. Here either of two names can go first, and the last removal frees the shared file.
+
+**Page faults**
+
+- `fs.ls("/home/alice"); // [docs/, todo.md]` claims `todo.md` is present. The example creates only `docs/` under `/home/alice`. It also calls `mv` before creating the destination parent `/home/bob`.
+- "`mv` is O(depth): it re-links one node and never copies the subtree, which is why a rename on a real file system is instant regardless of directory size (within one file system)." The page gives O(log k) per `TreeMap` lookup for k children. Even at fixed depth, the map work can grow with the number of siblings.
+
+## system_design_problems/FoodDelivery.md
+**Clips**
+
+- **ready-food-releases-the-dispatch-request** (A)
+  - Heading: State / Flow
+  - Idea: Waiting for the meal to reach the pickup shelf keeps the rider free to carry another meal during prep.
+  - Rests on: "The runtime walkthrough shows the three-sided handoff: the restaurant drives `acceptOrder -> startPreparing -> markReady`, the service assigns a partner independently of any status transition, and the partner drives `pickUp -> deliverOrder`."
+  - Steps: 1. Send the same order into two kitchens in parallel lanes. 2. In the early-match lane, send the rider to the kitchen to wait. 3. Bring a second, ready meal to the pickup shelf in both lanes. 4. In the ready-first lane, send the free rider out with that meal while it waits in the early-match lane. 5. Move the first meal from the kitchen to the shelf. 6. Send the returning rider to collect it in the ready-first lane.
+  - Numbers: The page gives 5 to 45 minutes for prep. One rider and two meals per lane are illustrative.
+  - Nearest: `connections-wait-while-config-is-shared` shows a borrower waiting for a resource to return. Here changing when the first order claims the rider lets the second order leave first.
+
+**Page faults**
+
+- "A restaurant that accepted an order and is midway through `PREPARING` when the *customer* cancels (a legal transition from `ACCEPTED`) needs to actually stop cooking" conflicts with the transition table. `ACCEPTED` can go to `CANCELLED`, but `PREPARING` can only go to `READY`.
+- "[Customer-Neha] Your order is ready and waiting for a delivery partner." The second copy follows the match with Suresh and appears just before his assignment notice. The page says `announceAssignment()` fires once the partner is found.
+
+## system_design_problems/KeyValueStore.md
+**Clips**
+
+- **ttl-runs-out-in-the-write-buffer** (A)
+  - Heading: TTL computed at write time, not commit time
+  - Idea: A buffered value can spend its whole TTL waiting for commit and arrive in the shared map already expired.
+  - Rests on: "A transaction that stays open for 40 seconds with a 30-second TTL commits an already-expired key, which `get` hides immediately."
+  - Steps: 1. Put identical writes in two buffers at time zero. 2. Start the expiry timer at `setWithTtl` in the first lane. 3. Let that timer run out while both writes are still buffered. 4. At commit, move both writes into their shared maps and start the second lane's timer. 5. Send a read to each map. 6. Return an empty result in the first lane and the value in the second.
+  - Numbers: The page gives a 30-second TTL and a 40-second wait. The first deadline is at 30 seconds and the second is at 70 seconds.
+  - Nearest: `ttl-unit-expires-too-soon` uses the wrong time unit. Here both timers run for 30 seconds, but one starts before the write is visible.
+
+**Page faults**
+
+- "commit in O(k) for k keys written" omits validation of read keys. The code walks `expectedVersions` before applying `writes`, so a transaction can check 100 keys and write one.
+- "expiry sweep O(log n) per expired key" counts the wrong items. The heap can give the sweep many stale deadlines for one key even when the sweep deletes zero keys.
+- "`ConcurrentSkipListMap.subMap(prefix, prefix + Character.MAX_VALUE)` returns the range directly and supports lock-free concurrent reads." The upper bound is exclusive. With prefix `a`, it misses both `a\uffff` and `a\uffffx`, which start with `a`.
+
+## system_design_problems/LRUCache.md
+**Clips**
+
+- **second-last-hit-picks-the-victim** (A)
+  - Heading: Follow-Up Extensions
+  - Idea: LRU-2 ranks entries by the older of their two latest access marks, so a last-minute hit can leave an entry first in line for eviction.
+  - Rests on: "LRU-K (commonly LRU-2) instead tracks the timestamp of the *K-th* most recent access, so a key needs to be accessed at least K times before it's treated as truly \"recently used\" in the eviction ordering"
+  - Steps: 1. Feed two access marks onto `A`'s strip. 2. Feed the next two marks onto `B`'s strip. 3. Feed the newest mark onto `A`'s strip and slide its oldest mark off. 4. Send a new key to both full caches. 5. In LRU, compare the newest marks and eject `B`. 6. In LRU-2, move the pointers back by one mark and eject `A`.
+  - Numbers: The page gives K = 2. The example uses two slots and access marks `A: 1, 2, 5` and `B: 3, 4`. The newest marks are 5 and 4. The second-newest are 2 and 3.
+  - Nearest: `use-moves-to-the-front` moves an entry on its latest hit. Here the latest hit moves the saved marks, yet the older mark can still send that entry out.
+
+**Page faults**
+
+- "only the final state and the absence of corruption are invariant." The lock serializes calls in any valid order. `put(10)`, `put(20)`, `put(30)`, `get(10)` evicts `10` and leaves `[30=Z, 20=Y]`, unlike the sample's `[30=Z, 10=X]`.
+- "Exactly `capacity` nodes plus `capacity` HashMap entries" conflicts with the empty cache and the two permanent sentinels. At capacity 3 with one entry, there are three list nodes including sentinels and one map entry. When full, there are five list nodes and three map entries.
+
+## system_design_problems/LibraryManagement.md
+**Clips**
+
+- **expired-hold-goes-to-the-next-reader** (A)
+  - Heading: Q: What's the dead end when a returned copy is marked RESERVED and the waiting member never shows up?
+  - Idea: An expired hold passes the same copy to the next waiter without putting it back on the public shelf.
+  - Rests on: "Fixing this needs both halves: a claim endpoint that transitions `RESERVED -> BORROWED` for the specific reserving member, and a scheduled sweep that, on expiry, re-offers the copy to the *next* queue entry rather than silently dropping it back to `AVAILABLE` and losing the remaining waiters' place in line."
+  - Steps: 1. Bob and a second reader join the queue. 2. Alice returns the copy to the hold desk. 3. The desk sends Bob a notice, but he stays away. 4. His hold expires and the desk sends the next reader a notice. 5. A walk-in reaches the empty public shelf. 6. The next reader claims the copy and a loan slip goes into their record.
+  - Numbers: The Reservation Flow has one copy, Alice, and Bob. Add one waiter and one walk-in. The page gives no hold duration.
+  - Nearest: `reserved-copy-nobody-can-take`. That clip strands the copy. Here the expiry sweep passes the hold to the next waiter, who can claim it.
+
+**Page faults**
+
+- "FIFO ordering means `poll()` always hands the copy to whoever reserved first." The page says the demo removes the first waiter and sends a notice, but has no way to hand them the copy. The proposed claim flow checks the queue head, so it must keep the first waiter there until claim or check a separate hold record.
+- "A Loan is a domain concept with its own lifecycle (borrow → return → overdue)." An open loan becomes overdue when its due date passes. A late return comes after that.
+
+## system_design_problems/LoggingFramework.md
+**Clips**
+
+- **queue-spares-room-for-warnings** (A)
+  - Heading: Q: What actually happens when `AsyncAppender`'s bounded queue fills up, and why does the answer matter operationally?
+  - Idea: The queue starts discarding low-severity arrivals while it still has space for warnings.
+  - Rests on: "Logback's own `AsyncAppender` adds a severity rule by default: once its queue is 80% full it discards incoming `TRACE`, `DEBUG` and `INFO` events and still blocks for `WARN` and `ERROR`."
+  - Steps: 1. Slow the disk and let nine records stack up. 2. Send a gray INFO record toward the empty slot. 3. The gate drops it outside the queue. 4. An amber WARN record takes the slot. 5. A red ERROR record waits with its caller. 6. The worker removes the oldest record and ERROR moves into the freed slot.
+  - Numbers: The page gives the 80% threshold. Use ten slots for the clip. Nine of ten is 90%, and the WARN fills the tenth slot.
+  - Nearest: `full-queue-three-policies`. There the queue acts once full. Here two arrivals see the same free slot, and severity decides which can take it.
+
+- **child-logs-lose-the-request-tag** (A)
+  - Heading: Q: Does a plain `ThreadLocal`-based MDC still work correctly under Java's virtual threads?
+  - Idea: Logs from child threads lose the parent's request tag unless the children receive the context.
+  - Rests on: "The gap appears with structured concurrency: if a handler fans work out to child virtual threads via `StructuredTaskScope`, those children do not automatically see the parent's `ThreadLocal` values, so an MDC implementation built purely on `ThreadLocal` silently loses context on any forked subtask unless the caller manually re-propagates it."
+  - Steps: 1. A request brings a striped tag to the parent thread. 2. The parent stamps its log and sends work down two child lanes. 3. Both children send untagged logs to the collector. 4. The collector groups only the parent's log under the request. 5. Replay with `ScopedValue` so both children inherit the tag. 6. All three logs join the same group.
+  - Numbers: One request and two child tasks for the clip. The page sets no child count.
+  - Nearest: `name-tag-left-on-the-worker`. There a tag stays with a reused worker. Here it fails to cross a fork, so logs from the same request arrive without it.
+
+**Page faults**
+
+- "Loggers are named hierarchically by dotted package path (`com.app.service.PaymentService`) and inherit their effective level and appender set from their nearest configured ancestor, up to a root logger, unless explicitly overridden" applies nearest-ancestor lookup to both. The level lookup stops at the first match. The appender lookup adds both the package file appender and the root console by default.
+- "`append()` offers the record to the queue (never calls the delegate synchronously) and returns immediately; a single dedicated worker thread drains the queue and calls `delegate.append()`." With `DropPolicy.BLOCK`, the same page says `queue.put()` waits on the caller's thread until a slot opens.
+
+## system_design_problems/MeetingScheduler.md
+**Clips**
+
+- **small-meeting-takes-the-last-big-room** (A)
+  - Heading: Q: Why choose the smallest room that fits, and when does that policy fail?
+  - Idea: When the small rooms are busy, smallest fit can give a small group the only room a later large group can use.
+  - Rests on: "In the sample, a 2-person meeting at 10:15 takes the 10-person room because the small rooms are busy; an 8-person meeting arriving later at 10:15 would then fail."
+  - Steps: 1. The first two meetings occupy Huddle and Focus. 2. Vendor sync reaches both doors and finds them busy. 3. Its two people enter Board. 4. The eight-person group passes both rooms that are too small and stops at the occupied Board door. 5. Replay with Board held for larger groups. 6. Vendor sync leaves without a room and the eight-person group enters Board.
+  - Numbers: The sample gives rooms of 2, 4, and 10 seats and Vendor sync at 10:15. The Q&A gives the later group of eight for the same time.
+  - Nearest: `short-bookings-move-to-free-one-car`. That clip moves bookings to free a car. Here both smaller rooms are occupied during the overlap, so the policy must choose which group gets the one room that can hold eight.
+
+- **short-invite-hides-a-long-clash** (A)
+  - Heading: Q: How would you support tentative or optional attendees?
+  - Idea: A later-starting invitation can hide an earlier invitation that still overlaps the requested time.
+  - Rests on: "A person may have several tentative invitations at the same time, so their calendar can contain overlapping entries, which breaks the single-lookup trick."
+  - Steps: 1. Lay a long invitation on the calendar. 2. Slide a short invitation into a second lane inside the long one. 3. Move a new request against the short invitation's end. 4. The lookup jumps to the short invitation and clears it because the ends only touch. 5. An interval-tree search reaches the long invitation and sends back a soft conflict.
+  - Numbers: Illustrative times. Long invitation 10:00 to 11:00, short invitation 10:15 to 10:30, request 10:30 to 10:45. The long invitation overlaps the request for 15 minutes.
+  - Nearest: `only-the-last-start-can-clash`. That clip uses non-overlapping entries. Here the shorter entry ends first despite starting later, and the same lookup misses a clash.
+
+**Page faults**
+
+- "Meetings in one calendar never overlap, so sorted by start they are also sorted by end, and the last one starting before the new end is the only one that can overlap." A request from 10:15 to 10:45 overlaps both 10:00 to 10:30 and 10:30 to 11:00. The last entry is enough to detect a clash.
+- "Conflict check O(log n) per calendar; booking O(A log n + R log n) for A attendees and R rooms." The shown `book()` also sorts attendees through `new TreeSet<>(attendees)`, which can add O(A log A).
+- "Start not before end, slots in the past, an empty attendee list, a headcount above every room's capacity, and duplicate attendees, each with a clear error naming the cause." The same answer says the `Set` removes duplicate attendees. The shown method receives the set after duplicates are gone.
+
+## system_design_problems/NotificationService.md
+**Clips**
+
+- **duplicate-submits-spend-the-next-sends-budget** (A)
+  - Heading: Implementation
+  - Idea: Repeated submits spend a user's tokens before the send layer discards the duplicates, so a distinct offer can lose its turn.
+  - Rests on: "A caller gets an immediate accept/reject; the actual provider I/O never runs on the caller's thread"
+  - Steps: 1. Give one user three tokens. 2. Send three copies of offer A through the throttle, each taking one token. 3. The first copy to claim the key reaches the provider. 4. The send layer drops the other two at the key check. 5. Offer B reaches the empty bucket before refill and gets dropped. 6. One offer reaches the inbox and all three tokens are gone.
+  - Numbers: `main()` gives capacity 3 and refill of one token per second. Use three copies of A and one B in less than one second, all opted in and outside quiet hours.
+  - Nearest: `velocity-counter-already-counts-this-payment`. Here later deduplication discards two messages after they spend capacity, and that lost capacity blocks a different message.
+
+**Page faults**
+
+- "check the idempotency key before dispatching, so a retry after a lost acknowledgement is a no-op, not a second send." `sentKeys.add()` runs before the retry loop. If the provider accepts the first send and its reply is lost, the loop can call `delegate.send(n)` again without checking the key.
+- "The idempotency key is userId:category:templateId:params -- five IDENTICAL sends would collapse onto one key and be dropped by RetryingChannel's dedupe BEFORE the throttle ever saw them." `submit()` applies the throttle before dispatch to the worker. The worker checks the key inside `RetryingChannel.send()`.
+- "Exactly one thread ever writes it per notification, so `volatile` gives correct visibility without paying for a lock nobody needs." The next paragraph assigns `FILTERED` and `QUEUED` to the submit thread and the send states to the worker. A queued notification can have two writers in sequence.
+- "Quiet hours: a user-configured local-time window during which non-critical sends are suppressed, not queued for later" conflicts with the implementation. `LocalTime.now()` uses the JVM's zone. The time-box note confirms that the demo has no per-user zone.
+- "Adding a sixth channel touches zero existing classes (Strategy + Factory, not a `switch` on channel type)" conflicts with the Slack example. It adds `SLACK` to `ChannelType` and an entry to `ChannelFactory.REGISTRY`.
+- "ChannelFactory has one static method that switches on the channel enum; no subclass overrides the choice, and it builds one Channel, not a family." The next paragraph describes a static map lookup. Both forms can be Simple Factories, but the page gives two accounts of the same implementation.
+
+## system_design_problems/OnlineAuction.md
+**Clips**
+
+- **retraction-replays-around-the-missing-bid** (A)
+  - Heading: Other extensions
+  - Idea: Pull the winning bid out of the log and replay the bids that remain to recover the leader and price.
+  - Rests on: "Removing a bid means recomputing leader and price from the remaining log, which is one more reason to keep the log."
+  - Steps: 1. Feed Alice, Bob, Carol, and Dave from the log into the auction. 2. Pass the item marker from Alice to Dave. 3. Pull Dave's bid out of the log. 4. Feed the three remaining bids into an empty auction. 5. Send the item marker to Alice and the replayed price to the display.
+  - Numbers: The first four bids in Step 1 put Dave in front at $51.00. Replay starts Alice at $10.00, moves the price to $31.00 on Bob's bid, and caps Carol's tie at $50.00.
+  - Nearest: `replay-reads-the-log`. This replay skips a bid in the log and produces a different winner from the same surviving bids.
+
+**Page faults**
+
+- “The visible price is "the second-best envelope plus one step".” With two maxima of $50.00, the ladder gives $51.00 before the cap. The demo shows $50.00 after the cap.
+- “The price is the lower of the leader's maximum and the runner-up's maximum plus one increment.” The reserve rule can raise that result. The reserve demo charges $200.00 when the leader's maximum is $250.00.
+- “This tie rule is also why idempotent retries matter: a retried request that became a new bid would carry a later timestamp and lose ties it had won.” The original accepted bid still has its earlier timestamp. A later copy cannot take its tie win away under the stated rule.
+
+## system_design_problems/OnlineBookingSystem.md
+**Clips**
+
+- **the-seat-lock-gets-its-timer-at-once** (A)
+  - Heading: Concurrency Challenge: Double-Booking Prevention
+  - Idea: Send the lock and its expiry in one command so a checkout crash cannot leave a seat held without a timer.
+  - Rests on: "A bare `SETNX` followed by a separate `EXPIRE` is the classic bug: a crash between the two leaves the seat locked forever."
+  - Steps: 1. Send `SETNX` from checkout to Redis and pull the seat off the shelf. 2. Stop checkout before `EXPIRE` leaves. 3. Send a second buyer to the blocked seat. 4. Reset and send the claim and timer together. 5. Stop checkout again. 6. Let the timer release the seat so the second buyer can take it.
+  - Numbers: The Jedis example uses `10_000` ms, which is 10 seconds. Both runs use one seat and two buyers.
+  - Nearest: `dead-run-leaves-the-lock`. This shows the crash between the claim and its timer, then joins both into one command.
+
+**Page faults**
+
+- “The version-column approach lets every transaction proceed optimistically and only detects conflict at commit time” conflicts with the SQL shown. The conditional `UPDATE` reports zero matching rows when it runs. It can wait for a concurrent writer before returning that result.
+- “This resolves the exact UserA/UserB race shown above” assumes the update targets one seat. The shown `WHERE` filters on `seat_id` alone. The schema identifies a seat by `(seat_id, show_id)`, so the update can reserve `A1` in more than one show.
+- “if payment isn't completed within 10 minutes, the lock expires and the seat is released.” The scale example describes 10 minutes. The Jedis snippet configures 10 seconds. A 10-minute hold needs `PX 600000`.
+
+## system_design_problems/OnlineStockBrokerage.md
+**Clips**
+
+- **the-unsettled-sale-holds-the-next-sale** (A)
+  - Heading: Other extensions
+  - Idea: Carry the funding sale's settlement date to the new position so the broker can block a resale until the funds settle.
+  - Rests on: "Let cash accounts buy with unsettled sale proceeds, and track which positions were bought that way, so that selling them before the proceeds settle can be blocked or flagged."
+  - Steps: 1. Move Friday's sale proceeds into the unsettled bucket. 2. Use those proceeds to fund a new purchase and attach the funding sale to the new position. 3. Send a sell order for that position to the gate. 4. Turn it back while the funding sale waits. 5. Run Monday's settlement batch and clear the hold. 6. Send the sell order through on a fresh attempt.
+  - Numbers: The page gives $5,000.00 in Friday sale proceeds and a November 20 to November 23 settlement example. Use an illustrative $5,000.00 purchase funded by those proceeds.
+  - Nearest: `friday-sale-waits-for-monday`. Here the purchase goes through and the settlement wait follows the new shares to the sell gate.
+
+**Page faults**
+
+- “The demo reserves `ask x 1.05`: 90 shares at a $99.90 ask reserve $9,440.10, fill at $99.90, and the unused part returns to settled cash.” $99.90 × 1.05 is $104.895. The sample uses $104.89 per share, which gives $9,440.10 only after truncation to cents per share.
+- “The collar bounds the risk; unused cash is released on the fill.” The page also says “too small and a fast market overspends the reservation”. The collar sets the hold amount. The described market order has no execution price cap.
+
+## system_design_problems/OrderMatchingEngine.md
+**Clips**
+
+- **a-price-edit-sends-the-order-to-the-back** (A)
+  - Heading: Follow-Up Extensions
+  - Idea: Shrink a resting order in place, or move it to the tail of another queue when its price changes.
+  - Rests on: "A price change is a fundamentally different operation: the order no longer belongs in its current Deque at all, it belongs in a different price level's Deque (or a newly created one), where its old position is meaningless."
+  - Steps: 1. Put A ahead of B at one price, with C alone at the other price. 2. Split the scene into two copies. 3. Remove shares from A in the first copy and leave it ahead of B. 4. Lift A from its old queue in the second copy and place it behind C at the new price. 5. Send a buy to the new price and let C trade first.
+  - Numbers: Use $100.05 and $100.10 from the sample. A and B start at $100.10, and C starts at $100.05. Show an illustrative cut from 100 shares to 50.
+  - Nearest: `first-in-line-trades-first`. This shows how a price edit sends a resting order behind orders that arrived later.
+
+- **the-buy-passes-its-own-sell** (A)
+  - Heading: Follow-Up Extensions
+  - Idea: A buy skips its owner's sell at the head, trades with the next seller, and leaves the skipped sell available to other buyers.
+  - Rests on: "If a price level contains resting orders from three different accounts and the incoming order happens to share an owner with just one of them, correctly matching still means trading against the *other two*"
+  - Steps: 1. Queue one sell each from A, B, and C at one price. 2. Send A's buy to the head. 3. Route it around A's sell without moving that sell. 4. Fill it from B and C. 5. Send D's buy to the same queue and fill it from A's sell at the head.
+  - Numbers: Three sellers come from the page. Use one share per seller, a two-share buy from A, and a one-share buy from D.
+  - Nearest: `first-in-line-trades-first`. A's sell stays at the head and can trade with D, even though A's own buy passes it.
+
+**Page faults**
+
+- “A `PriorityQueue<Order>` gets you O(log n) *peek-the-best* for free, which looks like it solves matching.” `peek()` reads the heap root in O(1). Removing the root can take O(log n).
+- “O(1) to find the right price level by id, O(k) to remove from that level's Deque, where k is orders resting at that one price” omits a lookup. The `HashMap` gives the order in expected O(1), but the shown code calls `TreeMap.get(order.price)` and can also call `TreeMap.remove(order.price)`. The total is O(log L + k).
+- “an incoming BUY at literal $100.30 finds that resting order? false” comes from an exact-key lookup. The shown matcher checks whether the buy crosses the best ask. A buy at `100.30` crosses an ask at `100.29999999999998`.
+- “book.remove(level.getKey());             // throws ConcurrentModificationException” puts the throw on the wrong line. The removal succeeds. The iterator throws on its next advance, as the prose says.
+- “O(1) best-price lookup via a scanning pointer” only holds while the pointer already names an occupied price. After that level empties, advancing it can scan across every empty tick before the next order.
+- “every accepted order, in the exact order it was accepted” leaves out cancels in the replay recipe. Replaying Step 7 from submissions alone leaves order `#4` resting at $99.90.
+
+## system_design_problems/ParkingLot.md
+none
+
+**Page faults**
+
+- “Calling this O(1) overstates it; the honest complexity is O(n/k) where k is the number of type/floor partitions, which is exactly what the Non-Functional Requirements section states outright.” That is the average partition size. A park request can scan the matching list on every floor. If all `n` spots have that type and are occupied, it checks all `n`.
+- “Both formulas answer the identical question” is true for exact durations. The page says hourly pricing uses `Duration.toMinutes()`, which turns 60 minutes and 1 second into 60 minutes. The formula bills 1 hour where rounding up the exact duration bills 2.
+- “The Follow-Up Extensions name the fix directly: `ReentrantLock` per floor (or a `ConcurrentHashMap` for ticket storage) scopes the synchronization to the smallest unit that actually needs it, rather than a single lock around the entire lot that would serialize every arrival across every floor regardless of which floor they're targeting.” A concurrent ticket map still lets two callers find the same free spot and insert tickets under different keys.
+
+## system_design_problems/PaymentProcessor.md
+none
+
+**Page faults**
+
+- “A client retry after "outcome unknown" may create a new payment object; only the client key is stable across that retry.” The same answer says `PaymentService` reuses the payment in `paymentsByKey`. In the described retry, the payment object and its ID are stable too.
+
+## system_design_problems/PubSub.md
+**Clips**
+
+- **new-partition-delivers-the-later-event-first** (A)
+  - Heading: Partition count is the parallelism ceiling
+  - Idea: Changing the partition count can send a key's next event to a new reader while its earlier event still waits in the old partition.
+  - Rests on: “Raising the partition count later changes `hash(key) mod n`, which moves keys to new partitions and breaks per-key order across the change.”
+  - Steps: 1 Send an order's first event to partition 0. 2 Leave it waiting behind other work. 3 Add partition 3. 4 Send the same order's next event to partition 3. 5 Let its idle reader deliver it. 6 Drain partition 0 until the first event reaches the receiver second.
+  - Numbers: The demo starts with 3 partitions. Use an illustrative hash of 3. `3 mod 3 = 0` and `3 mod 4 = 3`.
+  - Nearest: `same-key-same-partition`. Here a change in partition count splits one key's pending events across two readers, and the later event overtakes the first.
+
+- **one-unfinished-message-holds-the-commit** (A)
+  - Heading: What breaks if a consumer processes one poll batch on several threads?
+  - Idea: A slow message holds the commit position while later messages finish, then its completion lets the position jump past the whole batch.
+  - Rests on: “Either process a partition sequentially, or track completion per offset and commit only up to the lowest unfinished one, which is what libraries like Confluent's parallel consumer do.”
+  - Steps: 1 Split one batch across three workers. 2 Return the finished messages for offsets 1 and 2 to their slots. 3 Hold the commit marker at the empty slot for offset 0. 4 Return the finished message for offset 0. 5 Slide the marker across all three filled slots to 3.
+  - Numbers: Use the demo's partition 0 offsets 0, 1, and 2. The next offset after all three finish is 3.
+  - Nearest: `done-mark-written-too-early-loses-the-message`. Here completed work piles up beyond a gap, and one completion releases the commit marker across several offsets.
+
+**Page faults**
+
+- “Publish O(1); poll O(batch size).” The implementation calls `messages.remove(0)` on an `ArrayList` once retention fills. Each subsequent publish shifts the remaining entries, so it takes O(n).
+- “Commit-after-processing never loses a message, because a message is only marked done after its effect happened.” The retention answer says a slow group loses messages when its offset falls behind `firstOffset`. The code skips those offsets even if the group has never processed them.
+
+## system_design_problems/RateLimiter.md
+**Clips**
+
+- **same-window-count-hides-two-bursts** (A)
+  - Heading: Why does Sliding Window Counter only approximate the sliding window rather than compute it exactly?
+  - Idea: Two bursts with the same fixed-window count give the same estimate, even when only one burst still fills the rolling window.
+  - Rests on: “It weights the previous window's count by overlap fraction instead of tracking every individual timestamp.”
+  - Steps: 1 Drop five dots near the start of one timeline and five near the end of a second. 2 Slide a rolling frame on each timeline to the same time. 3 Sweep the early dots out of one frame and leave the late dots inside the other. 4 Feed both counters the same half-window share of five. 5 Send one request down each lane. 6 Show the exact log admit only the request in the empty frame while the counter admits both.
+  - Numbers: Use the page's limit of 5 per 60 seconds. Put the bursts at 1 and 59 seconds. At 90 seconds, half of the previous fixed window overlaps, so both estimates are `5 × 0.5 = 2.5`. The exact counts are 0 and 5.
+  - Nearest: `minute-edge-lets-double-through`. Here the clock passes no reset edge during the decision. Equal counts hide where the two bursts landed.
+
+- **denied-request-leaves-time-to-spend-twice** (A)
+  - Heading: Why must `lastRefillTimestamp` update even on a request that gets denied?
+  - Idea: A denied request banks a fraction of a token, and a stale refill mark lets the next request bank the same elapsed time again.
+  - Rests on: “Skipping the update on denial would let the next call double-count the time that already elapsed.”
+  - Steps: 1 Drain two buckets at time zero. 2 Send a request to each at 0.4 seconds and move 0.4 token into each bucket. 3 Turn both requests away, then slide only the correct bucket's refill mark forward. 4 Send the next pair at 0.7 seconds. 5 Move 0.3 token into the correct bucket and 0.7 into the stale one. 6 Pass only the request with enough credit to spend a token.
+  - Numbers: Use the demo's capacity of 5 and refill of 1 token per second. The example leaves `0.4 + 0.3 = 0.7` token in the correct bucket. The stale bucket reaches `0.4 + 0.7 = 1.1` before spending 1.
+  - Nearest: `tokens-fill-the-bucket`. Here the same stretch of the timeline feeds one bucket twice after a denial.
+
+**Page faults**
+
+- “Strategy (`RateLimiter` realized by all four algorithms), Factory (`RateLimiterFactory` turns a `RateLimiterType` + `RateLimiterConfig` into the right concrete class), and the per-client state records that keep each implementation's memory footprint at O(1).” The next sentences describe the sliding log's per-client deque, which can hold one timestamp per allowed request in the window. Its memory is O(limit).
+- “Implement by keying the per-client map on a composite key (`clientId + ":" + endpoint`) or by composing two `RateLimiter`s and requiring both to allow.” A composite key gives each client and endpoint pair a separate budget. It cannot also enforce a shared client budget across endpoints.
+
+## system_design_problems/RideSharing.md
+**Clips**
+
+- **shared-route-splits-the-fare-by-distance** (A)
+  - Heading: How would ride pooling (shared rides) change the relationship between `Ride` and `FareStrategy`?
+  - Idea: Riders board and leave at different stops, then their distance strips divide one fare.
+  - Rests on: “`FareStrategy` gains a new implementation, `PoolFareStrategy`, that splits the total trip cost proportionally to the distance each individual rider actually traveled, rather than charging each rider the full-trip fare `StandardFareStrategy` would compute.”
+  - Steps: 1 Board rider A at km 0. 2 Board rider B at km 2. 3 Extend both riders' strips until A leaves at km 6. 4 Extend only B's strip until B leaves at km 10. 5 Join the strips end to end under the fare. 6 Send each rider the fare share above their strip.
+  - Numbers: Illustrative stops give A 6 km and B 8 km. The car travels 10 km and the riders travel 14 km in total. A $28 fare splits into $12 and $16.
+  - Nearest: `hall-panel-groups-passengers-before-boarding`. Here riders overlap for only part of the route, and each rider's distance determines their share of one bill.
+
+## system_design_problems/SnakeAndLadder.md
+**Clips**
+
+- **overshoot-hands-the-turn-away** (A)
+  - Heading: Functional
+  - Idea: The same roll stops one player short of the finish under one rule and ends the game under the other.
+  - Rests on: "Apply a configurable win rule: reject an overshooting roll (forfeit the turn) or cap the move at the final cell (instant win)"
+  - Steps: 1. Put Alice at 97 on both boards, with Bob at 98 behind her in both queues. 2. Move Alice out of each queue and send her roll six spaces toward 103. 3. On the exact board, stop the roll at the boundary, leave Alice at 97, and move her to the back of the queue. 4. On the other board, move Alice to 100 and close the queue. 5. On the exact board, move Bob from the front of the queue and advance him two spaces to 100.
+  - Numbers: The page gives 97, a roll of 6, and a finish at 100. `97 + 6 = 103`. Bob's example uses `98 + 2 = 100`.
+  - Nearest: `one-permit-makes-the-threads-alternate`. Here, a rejected move sends the player to the back of the queue, where the player can lose the race.
+
+**Page faults**
+
+- "Under single-hop resolution this "just" produces a surprising double-move-in-one-turn if left unvalidated; under a chained resolver (see above) a symmetric version of the same collision is exactly what produces the infinite loop." The shown `resolve()` does one lookup. It takes `10 → 50` and stops. `50 → 30` requires a second lookup.
+- "=== 6. BROKEN: naive chain-resolution loops forever on that exact config ===" The earlier pair is `10 → 50 → 30`. The loop demo uses `10 → 50 → 10`.
+- "Splitting the notification means an observer that only cares about snake bites (say, a "close call" highlight reel) doesn't have to filter every plain move out of a combined event, and an observer that wants a complete positional trail doesn't miss anything by only listening to `onMove`." The sample sends Alice's move from 1 to 4 through `onMove`. The ladder event carries her final position, 25.
+- "the win check would evaluate against a position `playTurn()` never actually computed or validated through `board.resolve()`" The shown code writes `current.position = resolved` after the callbacks and before the win check. That write replaces the callback's change.
+- "it only throws `IllegalStateException` when the requested `snakeCount + ladderCount` is genuinely too large to fit the board at all" A layout can fit and still exhaust 10,000 attempts if the random draws keep hitting occupied endpoints.
+
+## system_design_problems/Splitwise.md
+none.
+
+**Page faults**
+
+- "--- Recording settlement: Dave pays Carol $50.00 ---" The pairwise sheet shows Dave owes Carol $20.00. The suggested $50.00 comes from Carol's group net. Applying it to that pair reverses the debt and leaves Carol owing Dave $30.00.
+
+## system_design_problems/TaskScheduler.md
+**Clips**
+
+- **priority-orders-the-handoff** (A)
+  - Heading: Sample Output
+  - Idea: Three tasks leave the scheduler in priority order, then their messages race to the log on separate workers.
+  - Rests on: "But `WorkerPool` has three threads, so all three tasks are handed off within microseconds of each other and then race to `System.out`."
+  - Steps: 1. Submit LOW, CRITICAL, and NORMAL with the same delay and show their deadlines land a little apart. 2. Replay the submissions within one millisecond and snap all three deadlines to the same mark. 3. Move CRITICAL, NORMAL, and LOW out of the heap in that order. 4. Send each task to a separate worker. 5. Hold the first two workers briefly so LOW reaches the log first, followed by CRITICAL and NORMAL.
+  - Numbers: The demo uses a 200 ms delay, 1 ms buckets, and 3 workers. The sample log shows LOW, CRITICAL, NORMAL. The shared deadline and worker pauses are illustrative.
+  - Nearest: `queue-order-or-floor-order`. Here, the order at the queue exit is visible, then parallel workers produce a different order at the log.
+
+- **cancel-lands-after-the-worker-check** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: A task leaves the scheduler heap, and a worker can start it after the caller's cancellation has already succeeded.
+  - Rests on: "A narrower race remains between that check and the worker's `status = RUNNING` write; a compare-and-set on an `AtomicReference<TaskStatus>` closes it."
+  - Steps: 1. Move a due task from the heap to the worker queue. 2. Let the worker pass the cancellation check, then pause it before the write. 3. Send cancellation to the heap, find the task gone, mark it `CANCELLED`, and return `true`. 4. Resume the worker and let it write `RUNNING` and start the command. 5. Replay with atomic state changes and let the worker's conditional write fail when cancellation gets there first.
+  - Numbers: 1 task, 1 caller, and 1 worker isolate the race described in the page.
+  - Nearest: `cancel-crosses-a-fill`. Here, the caller already has a successful cancellation when the worker overwrites it and starts the command.
+
+**Page faults**
+
+- "A long-running task must **never delay unrelated due tasks**" If all 3 workers are busy, the scheduler can dispatch a fourth task on time, but it still waits in the worker queue.
+- "`scheduleAtInstant()` does exactly what it claims — quantizing to the millisecond makes the three deadlines tie, so `compareTo()` falls through to the priority branch and the scheduler thread polls `CRITICAL`, then `NORMAL`, then `LOW`." Rounding only ties deadlines in the same millisecond bucket. The sample shows equal print timestamps, which do not establish equal deadlines.
+- "Reading `[+89249ms]` as "89 seconds in" is wrong; the demo finishes in under two seconds." The shown log spans `91137 - 89249 = 1888 ms`. The first logged task was scheduled with a 200 ms delay, so the demo reaches the last shown line at least about 2088 ms after the first submission.
+- "a monotonic `id`, assigned on construction" The page calls this insertion order. Concurrent callers can construct tasks in one order and acquire the queue lock in the opposite order. The tie-break follows construction order.
+
+## system_design_problems/TicTacToe.md
+none.
+
+**Page faults**
+
+- "the four counters the move actually touched" Turn 3 places X at `(0,1)` on the 3×3 board. That cell touches its row and column and neither diagonal, so it updates two counters. Four is the maximum.
+- "Four guard clauses run before any state mutation" The flow lists three guards. Requirement 2 also calls for a turn check, which the flow leaves out.
+- "Two or more players, each assigned a distinct symbol" The shown signed counters and win states cover X and O. The page lists support for more than two players as an extension.
+- "For a 3x3 board (9 cells), minimax's full game tree has at most 9! = 362,880 move sequences and 255,168 complete games" `9!` bounds the number of complete move orders. The full tree also contains unfinished positions and has 549,946 nodes including the empty board.
+
+## system_design_problems/UrlShortener.md
+**Clips**
+
+- **alias-takes-a-future-counter-code** (A)
+  - Heading: Why might a custom alias collide with a generated code, and what do you do about it?
+  - Idea: An alias takes a slot before the counter reaches it, so the generated link moves to the next slot.
+  - Rests on: "If a user claims `0000123` as an alias, the counter later produces `0000123` and `saveIfAbsent` fails; the service retries with the next id."
+  - Steps: 1. Slide the alias card into slot `0000123`. 2. Advance the counter to that slot. 3. Bounce the generated link off the occupied slot. 4. Send it back through the counter to the next free slot. 5. Send one click through each slot to its own target.
+  - Numbers: `0000123` is the page's alias. `0000124` is the next counter code. The retry costs one ID if that slot is free.
+  - Nearest: `restarted-counter-reissues-codes`. Here a user takes a future code before the counter reaches it, and the rejected link moves on while the alias stays put.
+- **browser-shortcut-skips-the-click-counter** (A)
+  - Heading: 301 or 302 for the redirect?
+  - Idea: A browser that caches a redirect sends the next click straight to the target, leaving the service's click counter behind.
+  - Rests on: "A 301 may be cached by the browser and intermediaries without explicit cache headers, which reduces load but makes clicks invisible and makes changing the target hard."
+  - Steps: 1. Send the first click from the browser to the shortener. 2. Send a tally mark to the counter and a redirect back to the browser. 3. Keep a copy of the redirect in the browser and follow it to the target. 4. Send a second click straight from the browser to the target using that copy. 5. Replay both clicks with an uncached `302` so two tally marks reach the counter.
+  - Numbers: `301` and `302` come from the page. Two clicks per run show one counted click with the cached redirect and two with the uncached redirect.
+  - Nearest: `cached-image-needs-no-password`. Here the shortcut drops a click event while the browser still reaches the same target.
+
+**Page faults**
+
+- "A counter produces each id once, so with a shared allocator the code is unique by construction and every insert succeeds on the first try (0 collisions for 80,000 links in demo section 8)." The page's `0000123` alias example makes the first insert fail.
+- "If an instance crashes, its unused ids are skipped; at most 999 per crash, which is irrelevant against 3.5 trillion codes." A crash after the allocator advances and before the first ID is used can skip all 1,000.
+- "`HashGenerator` hashes `longUrl + "#" + attempt`, so attempt 1 yields a different candidate than attempt 0, and `shorten` loops until `saveIfAbsent` returns true." A different input can still land in the same code slot. The answer also gives a second exit when the attempt budget runs out.
+- "A UUID removes all coordination and collisions, but at 22 characters it is not short." The preceding sentence says version 4 is random. Two draws can produce the same UUID.
+
+## system_design_problems/VendingMachine.md
+**Clips**
+
+- **dispense-comes-back-through-the-same-door** (A)
+  - Heading: Runtime Collaboration: A Normal Purchase Walkthrough
+  - Idea: One press sends a dispense call through the machine twice, and the state swap routes the second call to the part that releases the product.
+  - Rests on: "Because `VendingMachine.dispense()` always delegates to whichever `currentState` is installed *right now*, and the state was just swapped to `DispensingState` a line earlier, the second call resolves to `DispensingState.dispense()` instead of looping back into `ProductSelectedState`."
+  - Steps: 1. Send one button press through the machine to `ProductSelectedState`. 2. Swing the machine's pointer to `DispensingState`. 3. Send an identical call token from `ProductSelectedState` back through the machine. 4. Route it along the new pointer. 5. Drop the Coke and change into the tray, then return the pointer to `Idle`.
+  - Numbers: One press and two calls come from the walkthrough. The sample puts in $2.00 for a $1.50 Coke and gets $0.50 back.
+  - Nearest: `same-call-new-answer`. Here the first handler sends a second call back through the machine during the same press.
+
+**Page faults**
+
+- "Supports refund at any stage" contradicts the transition table. `IDLE` rejects `refund`, and `DISPENSING` rejects external actions.
+- "Binary floating point cannot represent 0.10 or 0.25 exactly, so a run of coin insertions accumulates drift and an `==` comparison against a price eventually fails." `0.25` is exactly `1/4`, or `0.01` in binary. Repeated quarters alone do not cause the drift described in the FAQ.
+- "Until that method exists, an out-of-stock machine is a dead end reachable only by refunding and physically restocking outside the code path." Scenario 4 shows a refund returning the machine to `IDLE` without a restock.
+- The claim that adding `MaintenanceState` leaves the context and existing states untouched omits the entry path. Each action goes to `currentState`, and none of the listed transitions enters maintenance.
+- The claim that the "existing five states never need to change" contradicts the preceding card-entry option, which says adding `insertCard(cardInfo)` requires every existing state to implement it.
+- "each state performs its action and prints its own line, and only afterward reassigns `currentState`." The sample prints `[DISPENSING] Thank you! Enjoy your Coke!` after `[STATE] DISPENSING → IDLE`.
+
+## system_design_problems/system_design_problems.md
+none
+
+**Page faults**
+
+- "`ParkingLotSystem` is the only class with real behavior" contradicts the same paragraph's assignment of pricing to strategies, vehicle creation to a factory, and spot-type selection to vehicles.
+- The seat reference says payment and timeout compete to leave `RESERVED`, then describes that as a race "when two users race for it." Section 14 shows the two users racing to enter `RESERVED`. Payment and timeout race to end the winning user's hold.
+- "Those are the three axes." The grading table lists four axes. The three items in the cut list are the minimum deliverables.

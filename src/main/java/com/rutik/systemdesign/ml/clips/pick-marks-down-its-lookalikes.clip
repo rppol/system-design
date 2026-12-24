@@ -1,0 +1,144 @@
+# A feed that likes variety: why does a weaker post win a place?
+writer ml-03
+page ml/case_studies/design_content_feed_ranking.md
+stage 36 30.2 10
+example 8 4 0.95 0.90 0.88 0.85 0.70 0.65 0.60 0.50 0.8 0 the posts of this drawing, their scores and how alike they are
+example 0.32 0.31 0.22 0.18 the worth that is left, from a run of the greedy pick on these scores
+h1 text 1.1,2.1 left "post"
+h2 text 8.9,2.1 left "worth"
+h3 text 34.9,2.1 right hidden "like the pick"
+n0 cells 4.4,4.3 blue "cat" side=66 tall=17
+b0 bar 16.4,4.3 blue w=140 0 "" ""
+s0 cells 31.6,4.3 grey hidden "_" side=40 tall=17
+n1 cells 4.4,6.3 blue "cat" side=66 tall=17
+b1 bar 16.4,6.3 blue w=140 0 "" ""
+s1 cells 31.6,6.3 grey hidden "_" side=40 tall=17
+n2 cells 4.4,8.3 blue "cat" side=66 tall=17
+b2 bar 16.4,8.3 blue w=140 0 "" ""
+s2 cells 31.6,8.3 grey hidden "_" side=40 tall=17
+n3 cells 4.4,10.3 blue "cat" side=66 tall=17
+b3 bar 16.4,10.3 blue w=140 0 "" ""
+s3 cells 31.6,10.3 grey hidden "_" side=40 tall=17
+n4 cells 4.4,12.3 orange "football" side=66 tall=17
+b4 bar 16.4,12.3 orange w=140 0 "" ""
+s4 cells 31.6,12.3 grey hidden "_" side=40 tall=17
+n5 cells 4.4,14.3 purple "food" side=66 tall=17
+b5 bar 16.4,14.3 purple w=140 0 "" ""
+s5 cells 31.6,14.3 grey hidden "_" side=40 tall=17
+n6 cells 4.4,16.3 orange "football" side=66 tall=17
+b6 bar 16.4,16.3 orange w=140 0 "" ""
+s6 cells 31.6,16.3 grey hidden "_" side=40 tall=17
+n7 cells 4.4,18.3 purple "food" side=66 tall=17
+b7 bar 16.4,18.3 purple w=140 0 "" ""
+s7 cells 31.6,18.3 grey hidden "_" side=40 tall=17
+t1 text 1.1,22.1 left "by score"
+t2 text 1.1,24.6 left ""
+F cells 22.6,22.1 grey "_ _ _ _" side=60 tall=18
+H cells 22.6,24.6 grey hidden "_ _ _ _" side=60 tall=18
+lg text 1.1,27.1 left "color: the topic of the post"
+l2 text 1.1,29 left ""
+a0 cells 4.4,4.3 blue hidden "cat" side=60 tall=18
+a1 cells 4.4,6.3 blue hidden "cat" side=60 tall=18
+a2 cells 4.4,8.3 blue hidden "cat" side=60 tall=18
+a3 cells 4.4,10.3 blue hidden "cat" side=60 tall=18
+c0 cells 4.4,4.3 blue hidden "cat" side=60 tall=18
+c1 cells 4.4,12.3 orange hidden "football" side=60 tall=18
+c2 cells 4.4,14.3 purple hidden "food" side=60 tall=18
+c3 cells 4.4,6.3 blue hidden "cat" side=60 tall=18
+
+> 8 posts want 4 places. The bar shows the worth of a post: its score at first.
+quote which is large when posts are both high-quality (diagonal entries = relevance scores) and diverse
+fill b0 0.95
+set b0 "0.95"
+fill b1 0.90
+set b1 "0.90"
+fill b2 0.88
+set b2 "0.88"
+fill b3 0.85
+set b3 "0.85"
+fill b4 0.70
+set b4 "0.70"
+fill b5 0.65
+set b5 "0.65"
+fill b6 0.60
+set b6 "0.60"
+fill b7 0.50
+set b7 "0.50"
+expect 8 n0+n1+n2+n3+n4+n5+n6+n7
+
+> By score alone, the best 4 posts are all cats. One topic fills the feed.
+quote Maximizing engagement alone produces filter bubbles
+show a0+a1+a2+a3
+then move a0 F[0]
+then move a1 F[1]
+then move a2 F[2]
+then move a3 F[3]
+expect 4 a0+a1+a2+a3 blue "cat"
+
+> Start again, one pick at a time. First comes the best post: a cat.
+quote Greedy MAP: iteratively select item that maximally increases log det(L_S)
+show H
+set t2 "by worth"
+then show c0
+then move c0 H[0]
+dim n0+b0
+expect 1 c0 blue "cat"
+
+> A post much like the pick adds little. The other cats lose 0.8 x 0.8 = 64%.
+quote Each pick lowers d2 for the items that look like it.
+quote off-diagonal entries = similarity, penalized
+math 0.8 * 0.8 * 100 = 64
+show h3+s1+s2+s3+s4+s5+s6+s7
+set l2 "gold 0.8: much like the pick, 0: not alike"
+then set s1[0] "0.8"
+paint s1[0] gold
+then fill b1 0.324
+set b1 "0.32"
+then set s2[0] "0.8"
+paint s2[0] gold
+then fill b2 0.317
+set b2 "0.32"
+then set s3[0] "0.8"
+paint s3[0] gold
+then fill b3 0.306
+set b3 "0.31"
+then set s4[0]+s5[0]+s6[0]+s7[0] "0"
+expect 3 s1+s2+s3 gold
+
+> Next pick: football, 0.70. No cat is above 0.32 now. The other football falls.
+quote d2[i] is the factor by which det(L_S) grows when item i joins the chosen set.
+set s1[0]+s2[0]+s3[0]+s4[0]+s5[0]+s6[0]+s7[0] ""
+paint s1[0]+s2[0]+s3[0] grey
+then show c1
+then move c1 H[1]
+dim n4+b4+s4
+then set s6[0] "0.8"
+paint s6[0] gold
+then fill b6 0.216
+set b6 "0.22"
+then set s1[0]+s2[0]+s3[0]+s5[0]+s7[0] "0"
+
+> The same again: food, 0.65, takes place 3, and the other food post falls.
+quote Each pick lowers d2 for the items that look like it.
+set s1[0]+s2[0]+s3[0]+s5[0]+s6[0]+s7[0] ""
+paint s6[0] grey
+then show c2
+then move c2 H[2]
+dim n5+b5+s5
+then set s7[0] "0.8"
+paint s7[0] gold
+then fill b7 0.180
+set b7 "0.18"
+then set s1[0]+s2[0]+s3[0]+s6[0] "0"
+
+> Place 4: a cat again, 0.32. This feed has 3 topics, by score it had 1.
+quote DPP models diversity explicitly
+example 3 1 the topics in each feed of this drawing
+set s1[0]+s2[0]+s3[0]+s6[0]+s7[0] ""
+paint s7[0] grey
+then show c3
+then move c3 H[3]
+dim n1+b1+s1
+expect 2 c0+c3 blue "cat"
+expect 1 c1 orange "football"
+expect 1 c2 purple "food"

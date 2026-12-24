@@ -778,6 +778,8 @@ During an AZ-down event, connected-component grouping on anomaly timestamps coll
 
 CUSUM (Cumulative Sum Control Chart) detects gradual drift that 3-sigma misses (each individual point is within bounds, but the cumulative direction is clearly anomalous). Critical for detecting memory leaks, slow disk degradation, and traffic migration patterns.
 
+<!-- clip small-shift-piles-up -->
+
 ```mermaid
 xychart-beta
     title "CUSUM catches drift 3-sigma misses (+0.6 sigma drift, k=0.5, h=5)"

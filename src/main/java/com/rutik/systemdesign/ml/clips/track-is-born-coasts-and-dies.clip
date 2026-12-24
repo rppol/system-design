@@ -1,0 +1,213 @@
+# Self-driving car: when does it believe that a person is there?
+writer ml-02
+page ml/case_studies/design_autonomous_driving_perception.md
+stage 36 33 10
+example 5 6 7 8 the number of the track and the misses drawn here
+T cells 5,5 gold hidden "_" side=26 tall=26
+p dot 5,5 blue
+tn text 5,2.4 hidden "track 7"
+W cells 17,8.6 grey "parked" side=60 tall=24
+z dot 29,5 grey hidden
+ZT cells 29,5 gold hidden "_" side=26 tall=26
+zn text 29,2.4 hidden "track 8"
+u car 17,17.6 teal h=30
+ut text 26.6,15.6 "our car, sensor on top"
+L dot 17,13.6 teal hidden
+H cells 10,20.4 grey "_ _ _" side=24 tall=20
+ht text 1.1,20.4 left "hits"
+N cells 27.4,20.4 grey "nothing" side=150 tall=24 "the planner sees"
+M cells 21,24 grey "_ _ _ _ _ _ _ _ _ _" side=24 tall=20
+mt text 1.1,24 left "misses"
+l1 text 1.1,28 left "gold box: a guess"
+l2 text 1.1,30.2 left "one look in 0.1 s"
+l3 text 1.1,32.4 left "blue dot: a person"
+
+> A sensor finds something. 1 hit: it could be noise, so this track is a guess.
+quote Tentative: first detection; not reported to planning module
+show L
+then move L 5.00,6.4
+then move L 17,13.6
+then show T+tn
+paint H[0] green
+expect 1 T gold
+expect 1 H green
+
+> 3 hits: the track is confirmed. Only now the planner, which steers, gets it.
+quote Confirmed: 3 detections accumulated; reported to planning with track ID
+move p 6.6,5
+move T 6.6,5
+move tn 6.6,2.4
+then move L 6.60,6.4
+then move L 17,13.6
+then paint H[1] green
+then move p 8.2,5
+move T 8.2,5
+move tn 8.2,2.4
+then move L 8.20,6.4
+then move L 17,13.6
+then paint H[2] green
+paint T[0] green
+then send H N
+then set N[0] "person, track 7"
+paint N[0] green
+set l1 "green box: confirmed"
+expect 3 H green
+
+> The person walks behind a parked car. 2 misses: the track is hidden, not gone.
+quote Occluded: entered after 2 consecutive misses on a confirmed track
+set l2 "the sensor only hits the parked car"
+move p 11.8,5
+move T 11.8,5
+move tn 11.8,2.4
+then
+then move p 13.4,5
+move T 13.4,5
+move tn 13.4,2.4
+dim p
+then move L 15.74,10.6
+then move L 17,13.6
+then paint M[0] orange
+then move p 15,5
+move T 15,5
+move tn 15,2.4
+then move L 16.30,10.6
+then move L 17,13.6
+then paint M[1] orange
+paint T[0] orange
+set l1 "orange box: hidden, a forecast"
+expect 2 M orange
+
+> The box goes on at the last speed. The person is found again: still track 7.
+quote position maintained via Kalman prediction, and re-detection returns it to Confirmed
+set l2 "one look in 0.1 s"
+move p 16.6,5
+move T 16.6,5
+move tn 16.6,2.4
+then move L 16.86,10.6
+then move L 17,13.6
+then paint M[2] orange
+then move p 18.2,5
+move T 18.2,5
+move tn 18.2,2.4
+then move L 17.42,10.6
+then move L 17,13.6
+then paint M[3] orange
+then move p 19.8,5
+move T 19.8,5
+move tn 19.8,2.4
+then move L 17.98,10.6
+then move L 17,13.6
+then paint M[4] orange
+then move p 21.4,5
+move T 21.4,5
+move tn 21.4,2.4
+then move L 18.53,10.6
+then move L 17,13.6
+then paint M[5] orange
+then move p 23,5
+move T 23,5
+move tn 23,2.4
+show p
+then move L 23.00,6.4
+then move L 17,13.6
+then paint T[0] green
+paint M[0..5] grey
+set l1 "green box: confirmed"
+expect 1 T green
+
+> Go back. Now the person stays there. After 10 misses, 1 second, the track ends.
+quote an occluded track coasts for up to 10 consecutive misses (1 second at 10 Hz)
+math 10 * 0.1 = 1
+hide p+T+tn
+then move p 13.4,5
+move T 13.4,5
+move tn 13.4,2.4
+paint T[0] green
+set l1 "green box: confirmed"
+then show T+tn
+then dim p
+then move L 15.74,10.6
+then move L 17,13.6
+paint M[0] orange
+then move T 15,5
+move tn 15,2.4
+move L 16.3,10.6
+then move L 17,13.6
+paint M[1] orange
+paint T[0] orange
+set l1 "orange box: hidden, a forecast"
+then move T 16.6,5
+move tn 16.6,2.4
+move L 16.86,10.6
+then move L 17,13.6
+paint M[2] orange
+then move T 18.2,5
+move tn 18.2,2.4
+move L 17.42,10.6
+then move L 17,13.6
+paint M[3] orange
+then move T 19.8,5
+move tn 19.8,2.4
+move L 17.98,10.6
+then move L 17,13.6
+paint M[4] orange
+then move T 21.4,5
+move tn 21.4,2.4
+move L 18.53,10.6
+then move L 17,13.6
+paint M[5] orange
+then move T 23,5
+move tn 23,2.4
+move L 19.09,10.6
+then move L 17,13.6
+paint M[6] orange
+then move T 24.6,5
+move tn 24.6,2.4
+move L 23.19,6.6
+then move L 17,13.6
+paint M[7] orange
+then move T 26.2,5
+move tn 26.2,2.4
+move L 24.49,6.6
+then move L 17,13.6
+paint M[8] orange
+then move T 27.8,5
+move tn 27.8,2.4
+move L 25.79,6.6
+then move L 17,13.6
+paint M[9] orange
+expect 10 M orange
+then hide T+tn
+paint H[0..2] grey
+set N[0] "nothing"
+paint N[0] grey
+set l1 ""
+
+> Start again with noise: 1 hit, then 3 misses. It ends as a guess, never shown.
+quote Tentative --> Deleted: 3 consecutive misses
+quote momentary sensor noise
+hide p
+paint H[0..2] grey
+paint M[0..9] grey
+set l1 "gold box: a guess"
+then show z
+then move L 28,6.2
+then move L 17,13.6
+then show ZT+zn
+paint H[0] green
+hide z
+then move L 28,6.2
+then move L 17,13.6
+then paint M[0] orange
+then move L 28,6.2
+then move L 17,13.6
+then paint M[1] orange
+then move L 28,6.2
+then move L 17,13.6
+then paint M[2] orange
+then hide ZT+zn
+set l1 "noise: 1 hit, 3 misses, the planner never sees it"
+set l2 "person: 3 hits, then the planner sees it"
+set l3 "a confirmed track goes only after 10 misses in a row"
+expect 1 N grey "nothing"
+expect 3 M orange

@@ -9,11 +9,13 @@ Mental model: lag, rolling, calendar, promotion and price features feed one glob
 
 Why this system exists: forecast error costs money in both directions. Over-forecasting a quarter by 38% wrote down $180M of inventory in §9 Failure 1; under-forecasting shows up as empty shelves and lost sales that the sales data then hides.
 
+<!-- clip empty-shelf-hides-demand -->
+
 ---
 
 ## 1. Requirements Clarification
 
-Design a demand forecasting system for a large retailer with 1 million products (SKUs) across 10,000 stores — producing 10 billion individual time series. Forecasts feed three downstream systems: inventory ordering (weekly horizon, ordered 2 weeks in advance), logistics planning (daily horizon, truck routing and warehouse staffing), and dynamic pricing (hourly horizon, markdown decisions). The system must handle strong seasonality (Christmas, Black Friday, back-to-school), promotional lift (a 50% price cut can 10x demand), holiday effects, new product cold start (no history), and product discontinuations. Target: Mean Absolute Error (MAE) below 15% and weighted RMSSE below 1.0 (Kaggle M5 competition benchmark).
+Design a demand forecasting system for a large retailer with 1 million products (SKUs) across 10,000 stores — producing 10 billion individual time series. Forecasts feed three downstream systems: inventory ordering (weekly horizon, ordered 2 weeks in advance), logistics planning (daily horizon, truck routing and warehouse staffing), and dynamic pricing (hourly horizon, markdown decisions). The system must handle strong seasonality (Christmas, Black Friday, back-to-school), promotional lift (a 50% price cut can 10x demand), holiday effects, new product cold start (no history), and product discontinuations. Target: weighted mean absolute error (WMAE, as a share of sales) below 15% and weighted RMSSE below 1.0 (Kaggle M5 competition benchmark).
 
 ### Functional Requirements
 - Produce weekly unit-sales forecasts for all 1M SKU × 10K store combinations
@@ -277,10 +279,7 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     # Promotion interaction
     df["promo_x_discount"] = df["is_on_promotion"] * df["promotion_discount_pct"]
 
-    # Drop rows with NaN lag features (first N days per SKU-store)
-    # In production: keep these rows but use cold-start model
-    df = df.dropna(subset=[c for c in df.columns if "_lag_" in c or "rolling_" in c])
-
+    # Keep rows with a missing lag (young SKU-store pairs): LightGBM handles NaN natively
     return df
 
 
@@ -324,8 +323,10 @@ def train_lightgbm_global(
     """
     Train a global LightGBM model on all SKU-store pairs.
 
-    Training data: 2 years of daily sales across all stores (72M rows after feature engineering).
-    Walk-forward validation: train on weeks 1-100, validate on weeks 101-104.
+    Training rows: one row per week over the last 8 weeks for each of ~9M SKU-store pairs
+    with recent sales (72M rows). The features of a row are computed on the daily history,
+    up to a year back.
+    Walk-forward validation: hold out the newest 4 weeks, train only on rows before them.
 
     quantile=None  -> point forecast (objective=mse, metric=mae)
     quantile=0.9   -> P90 for safety stock (objective=quantile, alpha=0.9)
@@ -443,13 +444,14 @@ def walk_forward_cv(
         if len(train_df) == 0 or len(val_df) == 0:
             continue
 
-        booster = train_lightgbm_global(train_df.copy(), val_df.copy())
+        val_df = val_df.copy()    # train_lightgbm_global encodes the categories in place
+        booster = train_lightgbm_global(train_df.copy(), val_df)
         preds = booster.predict(val_df[FEATURE_COLS])
         actuals = val_df[TARGET_COL].values
 
-        # WMAE: weight by actual sales (high-volume items count more)
+        # WMAE: weighted error as a share of sales (high-volume items count more)
         weights = actuals + 1.0   # +1 avoids zero weight for zero-sales weeks
-        wmae = float(np.average(np.abs(preds - actuals), weights=weights))
+        wmae = float((weights * np.abs(preds - actuals)).sum() / (weights * actuals).sum())
         mae = float(np.mean(np.abs(preds - actuals)))
 
         results.append({
@@ -652,7 +654,7 @@ def evaluate_forecast_correct(
         all_maes.append(mae)
         print(f"Fold {fold}: val weeks [{val_start},{val_end}), MAE={mae:.4f}")
 
-    return {"wmae": float(np.mean(all_maes))}
+    return {"mae": float(np.mean(all_maes))}
 ```
 
 ### 4.3 Promotion Lift — Broken Then Fixed
@@ -754,11 +756,13 @@ The model is only as good as its features. Key feature groups:
 
 ### 4. Quantile Forecasting for Inventory Safety Stock
 
-Point forecasts (P50) drive ordering quantities. Quantile forecasts (P10 for understocking risk, P90 for overstocking risk) drive safety stock calculations. LightGBM supports quantile regression natively via `objective='quantile'`. Three separate models trained for P10, P50, P90. Inventory team uses P90 for high-margin products (stockout cost > overstock cost) and P50 for low-margin commodities.
+Point forecasts (P50) drive ordering quantities. Quantile forecasts drive safety stock calculations: ordering at P90 covers understocking risk, and P10 shows how much stock may be left over if demand is low. LightGBM supports quantile regression natively via `objective='quantile'`. Three separate models trained for P10, P50, P90. Inventory team uses P90 for high-margin products (stockout cost > overstock cost) and P50 for low-margin commodities.
 
 ### 5. Hierarchical Reconciliation via MinT
 
 Store-level forecasts are generated independently and will not sum exactly to the national forecast. MinT (Minimum Trace Reconciliation) adjusts all hierarchy levels simultaneously to be internally consistent while minimizing total forecast error. This is critical: the logistics team plans national truck movements from the national forecast; the store team orders from store forecasts. Inconsistency creates phantom inventory or shortages.
+
+<!-- clip totals-made-to-agree -->
 
 ### 6. Cold Start for New Products
 
@@ -841,25 +845,30 @@ class ForecastBiasReport:
     category: str
     week: int
     mean_error: float           # positive = overforecast, negative = underforecast
-    wmae: float                 # Weighted Mean Absolute Error
+    wmae: float                 # weighted absolute error as a share of sales
     bias_ratio: float           # mean_forecast / mean_actual; should be 1.0 ± 0.05
-    stockout_rate: float        # fraction of SKU-store weeks with stockout (actual=0)
+    stockout_rate: float        # fraction of SKU-store weeks in which on-hand stock hit 0
     overstocked_rate: float     # fraction where forecast > 2× actual
 
 
 def compute_forecast_bias(
     forecasts: np.ndarray,   # shape (N,) predicted units
     actuals: np.ndarray,     # shape (N,) actual units sold
+    out_of_stock: np.ndarray,  # shape (N,) bool, from inventory: on-hand stock hit 0
     weights: Optional[np.ndarray] = None,  # optional sales-volume weights
 ) -> ForecastBiasReport:
     if weights is None:
         weights = np.ones(len(actuals))
+    stockout_rate = float(out_of_stock.mean())  # zero sales alone is not a stockout
+
+    # In a stockout week sales are only a lower limit of demand: leave those rows out
+    seen = ~out_of_stock
+    forecasts, actuals, weights = forecasts[seen], actuals[seen], weights[seen]
 
     errors = forecasts - actuals
-    wmae = float(np.average(np.abs(errors), weights=weights))
+    wmae = float((weights * np.abs(errors)).sum() / max((weights * actuals).sum(), 0.01))
     mean_error = float(np.mean(errors))
     bias_ratio = float(forecasts.mean() / max(actuals.mean(), 0.01))
-    stockout_rate = float((actuals == 0).mean())  # actual demand but zero sales
     overstocked_rate = float((forecasts > 2 * actuals).mean())
 
     return ForecastBiasReport(
@@ -930,7 +939,7 @@ Quarterly      Scheduled                                  Walk-forward cross-val
 
 ### Failure 2: MinT Reconciliation Causing Negative Forecasts for Zero-Demand SKUs
 
-**What failed:** MinT (Minimum Trace) hierarchical reconciliation optimally adjusts store-level forecasts to sum to national-level forecasts. When applied to SKUs with very sparse demand (0 units sold in 8 of 12 past weeks), MinT's matrix algebra produced negative store-level forecasts for some SKU-store pairs (e.g., forecast = -0.3 units). Inventory ordering systems did not validate for negative values and placed orders for int(max(0, -0.3)) = 0 units, which was correct but triggered a systematic under-ordering pattern: sparse SKUs were ordered to 0 units across all stores even when some stores had positive demand.
+**What failed:** MinT (Minimum Trace) hierarchical reconciliation optimally adjusts store-level forecasts to sum to national-level forecasts. When applied to SKUs with very sparse demand (0 units sold in 8 of 12 past weeks), MinT's matrix algebra produced negative store-level forecasts for some SKU-store pairs (e.g., forecast = -0.3 units). The ordering system turned each negative forecast into an order of int(max(0, -0.3)) = 0 units. Those stores had sold units in 4 of the 12 weeks, so they ran out. Clipping at the consumer also broke the sums: the store orders no longer added up to the national plan.
 
 **Detection:** Inventory analyst noticed a pattern: specific SKU-store pairs had persistent stockouts despite non-zero historical demand. Traced to consistently zero-order quantities. Compared forecasts to raw model output and found MinT had produced negative values. Time-to-detect: 4 weeks.
 
@@ -950,7 +959,7 @@ Quarterly      Scheduled                                  Walk-forward cross-val
 **Detection:** API latency alert fired when P99 exceeded 500ms. Time-to-detect: 3 minutes.
 
 **Recovery steps:**
-1. Pre-materialized feature table: Spark batch job computes lag features for all 10B SKU-store pairs nightly; stores in DynamoDB (key: sku_id + store_id + week_number, value: JSON feature vector).
+1. Pre-materialized feature table: Spark batch job computes lag features nightly for the ~2M high-priority SKU-store pairs that the API serves (§10); stores in DynamoDB (key: sku_id + store_id + week_number, value: JSON feature vector).
 2. API now reads features from DynamoDB (< 5ms single-item lookup) rather than computing from PostgreSQL.
 3. Added feature staleness indicator: features computed as of "last_updated_at" timestamp; API returns this with forecast so callers can judge freshness.
 
@@ -1000,8 +1009,8 @@ Total monthly training + scoring cost: ~$238
 ```
 DynamoDB Feature Store (online API, <5ms):
   Capacity: 10B items × 1KB = 10TB (too large for hot DynamoDB at standard cost)
-  Strategy: DynamoDB stores only "active" SKU-store pairs (2M pairs with sales in last 4 weeks)
-  Active pairs: 2M × 1KB = 2GB. DynamoDB is serverless — you size capacity, not nodes.
+  Strategy: DynamoDB stores only the ~2M high-priority SKU-store pairs that planners query
+  High-priority pairs: 2M × 1KB = 2GB. DynamoDB is serverless — you size capacity, not nodes.
   Cost: on-demand reads are $0.125 per million, so 1M reads/day = 30M/month = ~$3.75/month,
         plus 2GB × $0.25/GB-month = $0.50 → ~$5/month. Reads are not the expense here.
 
@@ -1023,14 +1032,15 @@ Forecast Output Store (DynamoDB for inventory system consumption):
   sustained WCU, or 16,500 × $0.00065/hr × 730 = ~$7.8k/month. This table is priced
   on-demand throughout, to match the rest of the design.
   Design: the full 10B forecast set goes to S3 Parquet (below); DynamoDB holds only
-  the ~2M active SKU-store pairs the API actually serves.
+  the ~2M high-priority SKU-store pairs the API actually serves.
   Reads: 100M/week = ~165 reads/s, so 1,000 provisioned RCU is ample headroom.
   Cost: 1,000 RCU × $0.00013/RCU-hr × 720hr = ~$94/month + ~1GB storage = ~$95/month
 
 S3 Storage (forecast archive, training data):
   Training data (52-week rolling): 104TB × $0.023/GB = $2,392/month
   Forecast archive (2-year retention): 585TB × $0.023/GB = $13,455/month
-  Compressed 5:1: $2,392/month training + $2,691/month archive = ~$5,083/month
+  Archive compressed 5:1, training data is Parquet already:
+  $2,392/month training + $2,691/month archive = ~$5,083/month
 
 Total monthly serving infrastructure: ~$5,916 (training + scoring adds ~$238)
 ```
@@ -1051,7 +1061,7 @@ S3 archival storage dominates the ~$6.2K/month bill; compute is a small slice be
 
 **Q: Why use a global model instead of one model per SKU-store pair?**
 **Short:** Ten billion per-pair models are infeasible and fail for new items; one global model trains on ~72M rows, shares seasonality across similar products and copes with sparse history.
-A: Three reasons. First, 10 billion models are computationally infeasible to train weekly. Second, cold start: a product with 2 weeks of history has no model; the global model handles it with lag features as NaN (median-imputed) and learns from similar products. Third, cross-learning: all strawberry yogurt SKUs share the same seasonal patterns; the global model learns this shared structure from millions of examples. The global model does not overfit to any single SKU because the regularization effect of 72M training rows dominates any single SKU's signal.
+A: Three reasons. First, 10 billion models are computationally infeasible to train weekly. Second, cold start: a product with 2 weeks of history has no model; the global model handles it with missing lag features as NaN (LightGBM handles them natively) and learns from similar products. Third, cross-learning: all strawberry yogurt SKUs share the same seasonal patterns; the global model learns this shared structure from millions of examples. The global model does not overfit to any single SKU because the regularization effect of 72M training rows dominates any single SKU's signal.
 
 **Q: How do you prevent promotional uplift from corrupting the baseline forecast?**
 **Short:** Make promotions explicit model inputs, then forecast twice, with and without the promotion flags; the difference is the lift estimate and the baseline stays clean.
@@ -1061,7 +1071,7 @@ A: Promotion features are explicit model inputs (is_on_promotion, promotion_disc
 **Short:** Stockouts cap sales below true demand, so drop stockout days from error metrics, estimate unconstrained demand, and track service level separately from forecast error.
 A: Censored demand problem. When stock runs out, actual sales = stock level, not true demand. Naive MAE on censored actuals underestimates error for high-demand items. Three mitigations:
 1. Exclude stockout days from MAE calculation (filter where on-hand inventory dropped to 0).
-2. Use unconstrained demand estimates from MCMC (Bayesian demand estimation from censored data).
+2. Train on estimates of the full demand, never on the capped sales. With hourly data, scale the sales up to the moment the shelf ran empty to the full day; with daily data, fit a censored-demand model (for example Bayesian, with MCMC).
 3. Track service level separately from forecast error: a 95% service level means 95% of store-weeks
 had no stockout regardless of forecast accuracy.
 

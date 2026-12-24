@@ -307,6 +307,8 @@ xychart-beta
 
 One pre-specified look holds the nominal 5%; checking for significance daily across a 14-day test drives the true Type I error to roughly 21% — the reason sequential (always-valid) tests exist. Read the bars as simulation output, not as a published table: they come from re-running the code above with the number of equally spaced looks varied, the 14-look bar being the seeded 10,000-replicate run printed above and the intermediate bars shorter runs that carry roughly a percentage point of Monte Carlo error each. The inflation-with-repeated-testing result itself dates to Armitage, McPherson and Rowe (1969), "Repeated Significance Tests on Accumulating Data" (JRSS A 132:235-244), whose Table 1 gives the exact values if you need them to more than one significant figure.
 
+<!-- clip peeking-finds-a-false-win -->
+
 ```python
 # CORRECT: sequential testing with mSPRT (mixture Sequential Probability Ratio Test)
 # Or: pre-commit to fixed sample size and analyze ONCE at the end.
@@ -352,7 +354,11 @@ def analyze_at_end(
 
 **Netflix:** uses team-draft interleaving for ranking model evaluation. Instead of showing list A to group A and list B to group B, interleaving shows a mixed list where items are drawn alternately from model A and model B, and attributes the share of hours viewed to whichever ranker sourced the video. Netflix reports that interleaving "can require >100x fewer subscribers to correctly determine ranker preference" than even its most sensitive A/B metric, because the comparison happens within a single member rather than across two populations.
 
+<!-- clip two-rankers-one-list -->
+
 **Lyft (switchback experiments):** marketplace dynamics (driver supply, passenger demand) violate SUTVA — treatment of one user affects control users (a treated driver who is dispatched faster is not available to control passengers). Lyft's published marketplace-experimentation work compares time-split ("switchback") designs — alternating control and treatment over time intervals, one hour in their simulation study — against coarse and fine spatial (geohash) randomization and session randomization. Key requirement: no carryover between periods (clear inventory state at switchover), which sets a floor on interval length.
+
+<!-- clip shared-drivers-spoil-the-split -->
 
 ---
 
@@ -478,7 +484,7 @@ The 4/5ths rule is a fairness metric for protected group disparate impact — it
 
 This cross-cutting file is referenced by the following case studies:
 
-**[design_churn_prediction.md](../design_churn_prediction.md):** Churn model improvements are evaluated via a holdback experiment — the new model is deployed to 90% of users; the 10% holdback uses the previous model. The OEC is 90-day subscription renewal rate (long-term aligned, resists novelty effect). CUPED reduces variance using pre-experiment 90-day renewal rate as the covariate, cutting required experiment duration from 12 weeks to 7 weeks.
+**[design_churn_prediction.md](../design_churn_prediction.md):** Churn model improvements are evaluated via a holdback experiment — the new model is deployed to 90% of users; the 10% holdback uses the previous model. The OEC is 90-day subscription renewal rate (long-term aligned, resists novelty effect). CUPED reduces variance using pre-experiment 90-day renewal rate as the covariate, cutting the enrolment period from 12 weeks to 7 weeks. The 90-day outcome does not get shorter: the last enrolled user still needs about 13 weeks, so the result comes after about 20 weeks and not after 25.
 
 **[design_credit_risk_scoring.md](../design_credit_risk_scoring.md):** Credit model changes cannot be randomly A/B tested for legal reasons (disparate treatment concerns if different applicants receive different scoring models). Instead, shadow scoring is used: the new model scores all applicants alongside the live model. The metric is calibration improvement (ECE on the latest 30-day cohort) and rank correlation with the live model's risk tiering. Formal A/B testing is replaced by regulatory review and backtesting.
 

@@ -229,6 +229,8 @@ Full/max-depth trees are low-bias, high-variance. Random Forest exploits this: e
 - Anomalies require fewer splits to isolate → shorter path lengths
 - contamination parameter controls anomaly threshold
 
+<!-- clip few-cuts-isolate-the-outlier -->
+
 ---
 
 ## 5. Architecture Diagrams

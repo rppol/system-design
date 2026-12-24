@@ -1,20 +1,20 @@
 # Design an Ads Click-Through Rate (CTR) Prediction System
 ## Intuition
 
-> CTR prediction is the exchange rate of an ad auction. Bids are in dollars per click, inventory is sold per impression, and the predicted click-through rate converts one into the other a million times a second. If the exchange rate is wrong by 2x, every trade is priced wrong.
+> CTR prediction is the exchange rate of an ad auction. Bids are in dollars per click, inventory is sold per impression, and the predicted click-through rate converts one into the other a million times a second. If the exchange rate is wrong for one ad, that ad is ranked and priced wrong.
 
-**Key insight:** in ads, calibration is a revenue property, not a nicety. A generalized second-price auction ranks by bid x pCTR and charges the winner the runner-up's score divided by the winner's own pCTR, so a pCTR twice too high halves the price. That is why the metrics of record are Normalized Entropy and the calibration ratio, not AUC, and why any change to negative sampling must change the calibration correction with it (§9 Failure 2).
+**Key insight:** in ads, calibration is a revenue property, not a nicety. A generalized second-price auction ranks by bid x pCTR and charges the winner the runner-up's score divided by the winner's own pCTR, so a winner whose pCTR is twice too high pays half the price. An error that all ads share cancels in this formula; an error of one ad against the others does not. That is why the metrics of record are Normalized Entropy and the calibration ratio, not AUC, and why any change to negative sampling must change the calibration correction with it (§9 Failure 2).
 
 Mental model: three layers. Sparse IDs are hashed into embedding tables held in Redis. A DeepFM network on GPU scores about 20 candidate ads per auction. A calibration layer (the negative-sampling correction, then Platt scaling) turns scores into the probabilities the auction prices with.
 
-Why this system exists: 86.4B served impressions a day at about 1% CTR is about 864M clicks a day. A 1% calibration error is a 1% pricing error on each of them.
+Why this system exists: 86.4B served impressions a day at about 1% CTR is about 864M clicks a day. If the winner's pCTR is 1% too high against the ads it is priced against, each of its clicks is sold 1% too cheap.
 
 ---
 
 ## 1. Requirements Clarification
 
 
-Design a CTR prediction system for online advertising. For every ad auction (1 million per second), predict P(click | user, ad, context) within 10ms. Training data consists of roughly 1-2 billion labelled impressions per day after negative subsampling (the capacity model in §10 derives ~1.72B from the served-impression rate, which is the number to size against). The model must be well-calibrated — predicted CTR should closely match actual observed CTR at the same predicted score level (a predicted CTR of 5% should correspond to a 5% actual click rate in aggregate). Miscalibration directly distorts auction mechanics: in a generalized second-price auction ads are *ranked* by bid × predicted CTR, and the winner is *charged* the runner-up's rank score divided by the winner's own predicted CTR — so a 2x calibration error halves or doubles what the platform collects per impression.
+Design a CTR prediction system for online advertising. For every ad auction (1 million per second), predict P(click | user, ad, context) within 10ms. Training data consists of roughly 1-2 billion labelled impressions per day after negative subsampling (the capacity model in §10 derives ~1.72B from the served-impression rate, which is the number to size against). The model must be well-calibrated — predicted CTR should closely match actual observed CTR at the same predicted score level (a predicted CTR of 5% should correspond to a 5% actual click rate in aggregate). Miscalibration directly distorts auction mechanics: in a generalized second-price auction ads are *ranked* by bid × predicted CTR, and the winner is *charged* the runner-up's rank score divided by the winner's own predicted CTR — so a 2x error on the winner alone halves or doubles what the platform collects for that click. A factor that all scores share cancels, except against a score from elsewhere, such as a CPM bid or a reserve price.
 
 **Functional requirements:**
 - Score about 20 candidate ads per auction and return a calibrated pCTR for each.
@@ -97,8 +97,8 @@ flowchart TD
     subgraph FE["Feature Engineering - Spark, offline"]
         LOG(["Impression logs\nKafka to S3"]) --> JOIN["Click join\n30-min attribution"]
         JOIN --> HASH["Feature hashing\nuser/ad 2^24, cross 2^20"]
-        HASH --> SAMP["Downsample 99% negatives\n+ correction q"]
-        SAMP --> TD[("Training data\n1B/day")]
+        HASH --> SAMP["Keep 1% of negatives\nstore the rate q"]
+        SAMP --> TD[("Training data\n1.7B/day")]
     end
     subgraph TR["DeepFM Training - daily/hourly"]
         EMB["Embedding lookup\ndim 16"] --> FM["FM 2nd-order\nO(k×d)"]
@@ -115,7 +115,7 @@ flowchart TD
         FS --> RED
         RED@{ icon: "logos:redis", form: "square", label: "Redis Cluster<br/>10GB emb, sized by QPS", pos: "b", h: 44 }
         RED --> INF["ONNX + TensorRT GPU\nbatch up to 100"]
-        INF --> CALS["Apply Platt scalar"]
+        INF --> CALS["Apply q-correction\nthen Platt"]
         CALS --> RANK(["rank score = bid × CTR"])
     end
     subgraph MON["Monitoring"]
@@ -146,7 +146,7 @@ Non-clicks,Training set (all clicks + 1% sample),1
 Clicks,Training set (all clicks + 1% sample),1
 ```
 
-At ~1% CTR, 99% of examples are negatives; subsampling keeps just 1-in-100 of them. Note the two halves do not shrink equally: every positive is kept, so the surviving set is roughly half positives and half sampled negatives, and the training corpus is about 2% of the raw log — not 1%. A q-correction then restores the calibration the skew would otherwise destroy.
+At ~1% CTR, 99% of examples are negatives; subsampling keeps just 1-in-100 of them. Note the two halves do not shrink equally: every positive is kept, so the surviving set is roughly half positives and half sampled negatives, and the training corpus is about 2% of the raw log — not 1%. A q-correction on the model output at inference (§4.6) then restores the calibration the skew would otherwise destroy.
 
 ```mermaid
 xychart-beta
@@ -426,12 +426,12 @@ import matplotlib.pyplot as plt
 class PlattScaler:
     """
     Calibrate model outputs using Platt scaling.
-    Fits sigmoid(a * raw_score + b) to minimize log-loss on calibration set.
+    Fits sigmoid(a * logit(p) + b) to minimize log-loss on calibration set.
 
     Accounts for negative downsampling during training:
     Before calibration, correct for subsampling rate q:
       corrected = raw / (raw + (1 - raw) / q)
-    Then apply Platt scaling on corrected scores.
+    Then apply Platt scaling on the log-odds of the corrected scores.
     """
 
     def __init__(self, negative_subsample_rate: float = 1.0) -> None:
@@ -443,13 +443,15 @@ class PlattScaler:
         """Correct probability estimates for negative downsampling."""
         if self.q >= 1.0:
             return raw_scores
-        # P(click | subsampled) = raw / (raw + (1-raw)/q)
+        # P(click | all) = raw / (raw + (1-raw)/q)
         return raw_scores / (raw_scores + (1 - raw_scores) / self.q)
 
+    def _log_odds(self, raw_scores: np.ndarray) -> np.ndarray:
+        p = np.clip(self._correct_for_subsampling(raw_scores), 1e-9, 1 - 1e-9)
+        return np.log(p / (1 - p)).reshape(-1, 1)
+
     def fit(self, raw_scores: np.ndarray, labels: np.ndarray) -> "PlattScaler":
-        corrected = self._correct_for_subsampling(raw_scores)
-        # Logistic regression on corrected scores as single feature
-        self.lr.fit(corrected.reshape(-1, 1), labels)
+        self.lr.fit(self._log_odds(raw_scores), labels)
         self.fitted = True
 
         calibrated = self.predict(raw_scores)
@@ -461,8 +463,7 @@ class PlattScaler:
     def predict(self, raw_scores: np.ndarray) -> np.ndarray:
         if not self.fitted:
             raise RuntimeError("PlattScaler not fitted")
-        corrected = self._correct_for_subsampling(raw_scores)
-        return self.lr.predict_proba(corrected.reshape(-1, 1))[:, 1]
+        return self.lr.predict_proba(self._log_odds(raw_scores))[:, 1]
 
     def evaluate_calibration(
         self,
@@ -481,7 +482,7 @@ class PlattScaler:
         # Brier score
         brier = float(brier_score_loss(labels, calibrated))
 
-        # Normalized Entropy (NE) vs base logistic regression
+        # Normalized Entropy (NE) vs always predicting the average CTR
         base_ctr = labels.mean()
         base_logloss = -base_ctr * np.log(base_ctr) - (1-base_ctr) * np.log(1-base_ctr)
         model_logloss = float(-np.mean(
@@ -600,10 +601,10 @@ class EmbeddingStore:
             "embeddings": all_embeddings,
             "dense": dense_batch,
         }
-        raw_scores = model_session.run(["ctr_logit"], model_inputs)[0].squeeze()
+        logits = model_session.run(["ctr_logit"], model_inputs)[0].reshape(-1)
 
-        # Calibrate
-        calibrated = platt_scaler.predict(raw_scores)
+        # Calibrate: the scaler takes probabilities, not logits
+        calibrated = platt_scaler.predict(1.0 / (1.0 + np.exp(-logits)))
         return calibrated.tolist()
 ```
 
@@ -656,7 +657,7 @@ def verify_no_crossfield_collision(
 ```python
 # BROKEN: Trained on 1% negative sample but serving without calibration correction
 # Model trained on P(click | sampled_data) where negatives are 100x underrepresented
-# Raw model output is 100x too high (inflated CTR estimates)
+# The model's odds come out 100x too high: a true 1% reads as about 50%
 
 import numpy as np
 
@@ -683,7 +684,7 @@ def train_with_sampling_broken(
 
     model = LogisticRegression()
     model.fit(X_sampled, y_sampled)
-    # Raw model.predict_proba output is ~100x inflated for the true click rate
+    # The odds from model.predict_proba are ~100x too high
     return model
 
 
@@ -707,6 +708,8 @@ def calibrate_for_sampling(
     return p / (p + (1.0 - p) / q)
 ```
 
+<!-- clip sampled-negatives-inflate-scores -->
+
 ---
 
 ## 5. Design Decisions & Tradeoffs
@@ -718,7 +721,7 @@ def calibrate_for_sampling(
 
 **Adagrad for sparse features**: Sparse ID features (user_id, ad_id) get gradient updates only when they appear in a batch. SGD with uniform LR over-adjusts frequent features (appearing in every batch) and under-adjusts rare features. Adagrad maintains per-parameter accumulated squared gradient, effectively giving rare features a higher learning rate — exactly the right behavior. The dense MLP layers use Adam (adaptive but without sparsity concern).
 
-**Negative downsampling with calibration correction**: At 1% CTR, 99% of training examples are negatives. Training on all negatives is wasteful (100B non-click examples/day). Subsample negatives at rate q = 1% (keep 1 in 100 non-clicks). This changes the training distribution. To restore calibration, apply correction at inference: calibrated_ctr = raw_ctr / (raw_ctr + (1 - raw_ctr) / q). Platt scaling absorbs this correction automatically if calibrated on the original (unsubsampled) distribution.
+**Negative downsampling with calibration correction**: At 1% CTR, 99% of training examples are negatives. Training on all negatives is wasteful (85.5B non-click examples/day). Subsample negatives at rate q = 1% (keep 1 in 100 non-clicks). This changes the training distribution. To restore calibration, apply correction at inference: calibrated_ctr = raw_ctr / (raw_ctr + (1 - raw_ctr) / q). On log-odds the correction is a constant shift of log(q), so a Platt fit on the original (unsampled) distribution can also learn it in its intercept. §4.3 applies the formula first, so that Platt has only the rest to correct.
 
 **Embedding table in Redis, not GPU**: At embedding dimension 16 and 2^24 buckets per feature, each feature table is 16 * 16M * 4 bytes = 1GB. With 10 feature fields, total is 10GB per table set. Multiple versions during A/B testing mean 20-40GB of embedding tables. That does not literally exceed an 80GB A100's HBM, and the honest reason for keeping it off the GPU is different: HBM is the scarcest resource in the serving fleet, and spending half of it on a static lookup table means every inference GPU must also carry a full replica, so the table cost scales with GPU count instead of being shared. An external store also lets embeddings be updated by the hourly training job without redeploying the inference fleet. Redis Cluster serves the lookups in 0.5-1ms using pipelined batch GETs; the cluster is sized by read throughput, not by the 10GB of data.
 
@@ -759,7 +762,7 @@ def calibrate_for_sampling(
 | Optimizer (dense) | AdamW (lr=0.001) | MLP and BatchNorm parameters; a *separate* optimizer object from the sparse one, since AdamW rejects sparse gradients |
 | Calibration | Platt Scaling (logistic regression) | Predicted CTR ≈ actual CTR |
 | Calibration Metric | ECE, Brier score, reliability diagram | Calibration quality measurement |
-| Evaluation | Normalized Entropy (NE) | Model improvement over base logistic regression |
+| Evaluation | Normalized Entropy (NE) | Log loss relative to always predicting the average CTR |
 | Embedding Store | Redis Cluster (sharded; node count set by read throughput, ~60 nodes) | Sub-1ms pipelined embedding lookup for serving |
 | Inference Runtime | ONNX Runtime + TensorRT | C++ serving, GPU acceleration |
 | Training Data | Parquet on S3 + PyTorch DataLoader | ~1.7B examples/day after negative subsampling |
@@ -795,26 +798,23 @@ class CalibrationBucket:
     predicted_ctr_max: float
     num_impressions: int
     actual_clicks: int
+    mean_predicted_ctr: float  # mean of the predictions in the bucket, not its midpoint
 
     @property
     def actual_ctr(self) -> float:
         return self.actual_clicks / max(self.num_impressions, 1)
 
     @property
-    def predicted_ctr_midpoint(self) -> float:
-        return (self.predicted_ctr_min + self.predicted_ctr_max) / 2
-
-    @property
     def calibration_ratio(self) -> float:
         """Should be ~1.0. >1.05 = overestimating CTR. <0.95 = underestimating."""
-        return self.predicted_ctr_midpoint / max(self.actual_ctr, 1e-6)
+        return self.mean_predicted_ctr / max(self.actual_ctr, 1e-6)
 
 
 def compute_ece(buckets: list[CalibrationBucket]) -> float:
     """Expected Calibration Error: weighted average |predicted - actual| per bucket."""
     total_impressions = sum(b.num_impressions for b in buckets)
     ece = sum(
-        (b.num_impressions / total_impressions) * abs(b.predicted_ctr_midpoint - b.actual_ctr)
+        (b.num_impressions / total_impressions) * abs(b.mean_predicted_ctr - b.actual_ctr)
         for b in buckets
     )
     return ece
@@ -869,7 +869,7 @@ Resolution: schedule the Adagrad accumulator reset (§9 Failure 3) at the next d
 
 *The scenarios in this section are illustrative composites built to exercise the design, not reports of a specific public incident; the dollar figures are worked examples from the stated inputs.*
 
-**What failed:** A Redis primary failed at 2:47 AM. Redis Cluster handles its own failover — there is no Sentinel in a cluster deployment; the replicas gossip, mark the primary as failed after the node-timeout, and one replica is promoted, here within 15 seconds. During those 15 seconds every key on that shard's hash-slot range returned null. The serving code defaulted null embeddings to zero vectors, silently producing CTR predictions near the global mean (~1% for all ads), so auction ranking within that slice was effectively random. Worked example of the loss at the affected slice's rate of 14K auctions/sec: 14,000 × $0.22 average auction value × 15 s × 30% quality degradation ≈ $14K of direct revenue, plus unquantified advertiser-trust cost. Do not carry the $0.22 anywhere — substitute your own realized revenue per auction.
+**What failed:** A Redis primary failed at 2:47 AM. Redis Cluster handles its own failover — there is no Sentinel in a cluster deployment; the replicas gossip, mark the primary as failed after the node-timeout, and one replica is promoted, here within 15 seconds. During those 15 seconds every key on that shard's hash-slot range returned null. The serving code defaulted null embeddings to zero vectors, silently producing almost the same low CTR for every ad (about 0.3%, from the bias terms and the dense features alone, against a true 1%), so the bids alone set the auction order within that slice. Worked example of the loss at the affected slice's rate of 14K auctions/sec: 14,000 × $0.22 average auction value × 15 s × 30% quality degradation ≈ $14K of direct revenue, plus unquantified advertiser-trust cost. Do not carry the $0.22 anywhere — substitute your own realized revenue per auction.
 
 **Detection:** Calibration monitoring alert: predicted/actual CTR ratio jumped to 0.31 (should be 1.0 ± 0.05). Alert fired within 90 seconds. Time-to-detect: 90 seconds (calibration ratio monitoring was 60-second rolling window).
 
@@ -885,13 +885,13 @@ Resolution: schedule the Adagrad accumulator reset (§9 Failure 3) at the next d
 
 ### Failure 2: Platt Scaling Calibration Drift From Negative Sampling Ratio Change
 
-**What failed:** The data engineering team tightened negative downsampling, keeping 0.2% of negatives instead of 1% (5x less training data, to speed up the nightly job). Keeping *fewer* negatives raises the click rate of the training set, so the raw model output shifted up by roughly the ratio of the two sampling rates — about 5x. The serving path still applied the q-correction and Platt parameters fitted for q = 0.01, which under-shrinks the new, more-inflated raw scores. Measured result: calibrated CTR predictions ran 4.2x too high against a nominal 5x. Because the GSP price per click divides by the winner's own pCTR, a 4.2x-too-high pCTR means advertisers were charged about 4.2x too little. Note the direction is what makes this dangerous: the error looks like a demand surge (rank scores inflate, delivery rises) rather than an outage.
+**What failed:** The data engineering team tightened negative downsampling, keeping 0.2% of negatives instead of 1% (5x fewer negatives, about 1.04B rows a day instead of 1.72B, to speed up the nightly job). Keeping *fewer* negatives raises the click rate of the training set, so the odds of the raw model output rose by the ratio of the two sampling rates, 5x. The serving path still applied the q-correction and Platt parameters fitted for q = 0.01, which under-shrinks the new, more-inflated raw scores. Measured result: calibrated CTR predictions ran 4.8x too high against a nominal 5x. Between two ads that this model scored, the shared factor cancels: the order and the price per click hardly move. It does not cancel where the runner-up score comes from elsewhere, such as a CPM bid, a reserve price or an ad on the advertiser-prior CTR. There the winner's price is divided by a pCTR that is 4.8x too high, so the advertiser pays about 4.8x too little, and it also wins auctions that a CPM bid should have won. The direction makes this dangerous: the error looks like a demand surge (rank scores inflate, delivery rises) rather than an outage.
 
-**Detection:** Per-hour calibration monitoring: predicted CTR / actual CTR = 4.2 (should be 1.0 ± 0.05). Time-to-detect: 1 hour (monitoring was hourly, not minute-level); the bad model served roughly another 3 hours while the rollback was prepared and validated, so total exposure was ~4 hours. Size the revenue impact from your own realized revenue-per-impression over that window — it is not a number that transfers between platforms.
+**Detection:** Per-hour calibration monitoring: predicted CTR / actual CTR = 4.8 (should be 1.0 ± 0.05). Time-to-detect: 1 hour (monitoring was hourly, not minute-level); the bad model served roughly another 3 hours while the rollback was prepared and validated, so total exposure was ~4 hours. Size the revenue impact from your own realized revenue-per-impression over that window — it is not a number that transfers between platforms.
 
 **Recovery steps:**
 1. Emergency rollback: reverted the negative sampling rate to keeping 1% of negatives.
-2. Applied calibration correction factor inline in serving: multiply all CTR predictions by 0.238 (1/4.2) until new Platt model was retrained.
+2. Applied calibration correction factor inline in serving: multiply all CTR predictions by 0.208 (1/4.8) until new Platt model was retrained.
 3. Recalibrated Platt scaler on new-ratio data after full retraining.
 4. Changed calibration monitoring from hourly to per-5-minute granularity.
 
@@ -997,8 +997,10 @@ figure worth getting right).
 ## 11. Interview Discussion Points
 
 **Q: Why is calibration critical for an ad CTR model and how do you achieve it?**
-**Short:** GSP charges the winner the runner-up's score divided by the winner's own pCTR, so pCTR errors scale price directly; train with log loss, Platt-scale on held-out data and monitor the ratio hourly.
-Calibration is critical because the price charged is divided by the predicted CTR, so any calibration error scales platform revenue per impression directly. Search and display ad auctions are overwhelmingly generalized second-price (GSP), not VCG: GSP is the industry standard, and VCG is the other generalization of Vickrey that most platforms did not adopt. Ads are ranked by rank score = bid × pCTR, and the winner's price per click is the runner-up's rank score divided by the winner's own pCTR: CPC_1 = (bid_2 × pCTR_2) / pCTR_1. Because the winner's pCTR is in the denominator, over-predicting it lowers the price charged: predict 2% when the true rate is 1% and the platform collects half the correct revenue per impression. Under-predict and advertisers are overcharged, cut bids, and fill rate falls. Calibration is achieved by (1) training with proper loss (log-loss directly optimizes calibration), (2) applying Platt scaling on a held-out set to correct systematic over/under-confidence, and (3) monitoring calibration ratio hourly — alert if predicted/actual deviates beyond 5% in any score bucket.
+**Short:** GSP charges the winner the runner-up's score divided by the winner's own pCTR, so an error on one ad moves its price; train with log loss, Platt-scale on held-out data and monitor the ratio hourly.
+Calibration is critical because the price charged is divided by the winner's predicted CTR, so an error on the winner goes straight into the price. Search ad auctions mostly use generalized second-price (GSP) pricing, as this design does. Facebook uses VCG, and display platforms such as Google Ad Manager and AdSense for Content use first-price auctions, where the winner pays its own bid. In GSP, ads are ranked by rank score = bid × pCTR, and the winner's price per click is the runner-up's rank score divided by the winner's own pCTR: CPC_1 = (bid_2 × pCTR_2) / pCTR_1. Because the winner's pCTR is in the denominator, over-predicting it lowers the price charged: predict 2% for the winner when the true rate is 1%, with the runner-up predicted right, and the platform collects half the correct price per click. Under-predict and advertisers are overcharged, cut bids, and fill rate falls. If every pCTR is off by the same factor, the factor cancels in the formula, so check calibration per ad, per advertiser and per score bucket and not only the global ratio. Calibration is achieved by (1) training with proper loss (log-loss directly optimizes calibration), (2) applying Platt scaling on a held-out set to correct systematic over/under-confidence, and (3) monitoring calibration ratio hourly — alert if predicted/actual deviates beyond 5% in any score bucket.
+
+<!-- clip wrong-pctr-wrong-price -->
 
 **Q: How does feature hashing work and what are its failure modes?**
 **Short:** Hashing maps field-prefixed IDs into fixed buckets with no vocabulary; the cost is collisions, with about 1 - e^(-n/m) of IDs sharing a bucket, ~6% for 1M ads in 2^24 buckets.
@@ -1019,7 +1021,7 @@ A naive approach to 2nd-order interactions requires learning a weight for every 
 
 **Q: How would you extend this system to support conversion prediction (P(purchase | click)) in addition to CTR?**
 **Short:** Add a conversion head that shares embeddings with the CTR head, wait out the 7-day attribution window before labels are final, and score with bid x pCTR x pCVR.
-Conversion prediction requires predicting a much sparser signal (purchase rate ~1-5% of clicks, vs click rate 1-2% of impressions). Architecture extensions: (1) Multi-task learning: add a conversion prediction head alongside the CTR head, sharing the lower-level embeddings and MLP layers but with task-specific output layers. The shared representation transfers click behavior knowledge to the sparser conversion signal. (2) Survival modeling: predict time-to-conversion (some purchases happen days after click) rather than binary next-click conversion. (3) Join time: conversion labels arrive with 7-day delay (attribution window); training data must be held for 7 days before conversion labels are final — this means the conversion model lags the CTR model by 7 days. The final auction score is then: effective_value = bid × P(click) × P(conversion | click), used for value-based bidding.
+Conversion prediction requires predicting a much sparser signal: purchases are ~1-5% of clicks, so only about 0.01-0.1% of impressions, against 1-2% for clicks. Architecture extensions: (1) Multi-task learning: add a conversion prediction head alongside the CTR head, sharing the lower-level embeddings and MLP layers but with task-specific output layers. The shared representation transfers click behavior knowledge to the sparser conversion signal. (2) Survival modeling: predict time-to-conversion (some purchases happen days after click) rather than binary next-click conversion. (3) Join time: conversion labels arrive with 7-day delay (attribution window); training data must be held for 7 days before conversion labels are final — this means the conversion model lags the CTR model by 7 days. The final auction score is then: effective_value = bid × P(click) × P(conversion | click), used for value-based bidding.
 
 **Q: What is Normalized Entropy (NE) and why is it preferred over AUC for CTR model evaluation?**
 **Short:** NE divides the model's log loss by the log loss of always predicting the average CTR; unlike AUC it penalizes miscalibration, which is what sets auction prices.
@@ -1038,5 +1040,5 @@ Hourly fine-tuning on only 3 hours of data risks the model forgetting longer-ter
 In He et al. (ADKDD 2014) boosted trees act as a feature transformer: each tree's leaf index becomes a categorical input to a logistic regression, and the combination beat either model alone by over 3%. Trees split on dense, informative features such as historical CTR counters; a hashed `user_id` with a billion values gives them nothing to split on. DeepFM's FM part learns every pairwise cross between sparse fields as an embedding dot product and its MLP learns higher-order ones, from one shared input (Guo et al. 2017). Choose GBDT+LR when most signal sits in dense historical counters and CPU training cost matters; choose DeepFM when sparse ID crosses carry the signal. Both still need the calibration layer, because neither trains on the unsampled distribution.
 
 **Q: How do you compute the negative-downsampling correction, and why must it change whenever the sampling rate changes?**
-**Short:** With negatives kept at rate q, the true probability is p / (p + (1 - p) / q); the formula is tied to q, so changing the sampling rate without recalibrating misprices every impression.
-Keeping only a fraction q of negatives multiplies the training odds of a click by 1/q, so the true odds are q times the model's odds, which gives `p_true = p / (p + (1 - p) / q)`. At a raw output of 0.5 and q = 0.01 the corrected value is about 0.0099, close to the 1% base rate. The correction is only right for the q the model was trained with. In §9 Failure 2 the pipeline moved to q = 0.002 while serving kept the q = 0.01 correction, predictions ran 4.2x too high, and advertisers were charged about 4.2x too little for about 4 hours. Store q in the model artifact's metadata, have serving read it from there rather than from a separate config, and block deployment unless the holdout calibration ratio is 1.0 +/- 0.05.
+**Short:** With negatives kept at rate q, the true probability is p / (p + (1 - p) / q); the formula is tied to q, so a new sampling rate without recalibration makes every pCTR wrong by about the same factor.
+Keeping only a fraction q of negatives multiplies the training odds of a click by 1/q, so the true odds are q times the model's odds, which gives `p_true = p / (p + (1 - p) / q)`. At a raw output of 0.5 and q = 0.01 the corrected value is about 0.0099, close to the 1% base rate. The correction is only right for the q the model was trained with. In §9 Failure 2 the pipeline moved to q = 0.002 while serving kept the q = 0.01 correction, and predictions ran 4.8x too high for about 4 hours. Winners priced against a CPM bid or a reserve price paid about 4.8x too little. Store q in the model artifact's metadata, have serving read it from there rather than from a separate config, and block deployment unless the holdout calibration ratio is 1.0 +/- 0.05.

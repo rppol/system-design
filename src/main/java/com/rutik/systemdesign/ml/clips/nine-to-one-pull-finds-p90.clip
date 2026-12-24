@@ -1,0 +1,131 @@
+# Pay 9 times more for a short guess: where does the best guess go?
+writer ml-03
+page ml/case_studies/design_eta_prediction.md
+stage 36 29.4 10
+example 8 10 12 14 16 18 20 23 27 32 9 11 13 15 17 19 21 25 29 the minutes of the 10 trips of this drawing, and of the guess
+example 1 2 3 4 5 6 7 8 9 10 18 27 36 45 the trips on each side and their pulls, counted from the dots
+A cells 18.5,8 grey "_" side=344 tall=2
+G cells 18.5,6.5 gold "_" side=3 tall=40 ""
+gt text 1.1,1.6 left "guess: 9 minutes"
+ax text 35.2,11.4 right "minutes of a trip"
+U bar 17.5,14.4 blue w=150 0 "pull right" ""
+V bar 17.5,16.6 orange w=150 0 "pull left" ""
+l1 text 1.1,19.4 left "blue: a trip longer than the guess, it pulls right"
+l2 text 1.1,21.3 left "orange: a shorter trip, it pulls left"
+l3 text 1.1,23.2 left "gold line: the guess"
+r1 text 1.1,26.1 left ""
+r2 text 1.1,28 left ""
+n0 text 3.56,9.4 "8"
+d0 dot 3.56,6.9 orange hidden
+n1 text 6.08,9.4 "10"
+d1 dot 6.08,6.9 blue hidden
+n2 text 8.6,9.4 "12"
+d2 dot 8.6,6.9 blue hidden
+n3 text 11.12,9.4 "14"
+d3 dot 11.12,6.9 blue hidden
+n4 text 13.64,9.4 "16"
+d4 dot 13.64,6.9 blue hidden
+n5 text 16.16,9.4 "18"
+d5 dot 16.16,6.9 blue hidden
+n6 text 18.68,9.4 "20"
+d6 dot 18.68,6.9 blue hidden
+n7 text 22.46,9.4 "23"
+d7 dot 22.46,6.9 blue hidden
+n8 text 27.5,9.4 "27"
+d8 dot 27.5,6.9 blue hidden
+n9 text 33.8,9.4 "32"
+d9 dot 33.8,6.9 blue hidden
+move G 4.82,6.5
+
+> 10 trips and how long each one took. A model must say 1 number: the gold guess.
+quote predict median trip duration
+then show d0+d1+d2+d3+d4
+then show d5+d6+d7+d8+d9
+expect 9 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+
+> Each trip pulls the guess to its side with a force of 1. That is 9 against 1.
+quote underestimate and overestimate equally penalized
+then fill U 9/45
+set U "9 x 1 = 9"
+fill V 1/45
+set V "1 x 1 = 1"
+
+> The guess goes to the stronger side. It rests at 5 against 5: in the middle.
+quote for α=0.5, it predicts the median (half of trips arrive earlier, half later)
+then move G 7.34,6.5
+then set gt "guess: 11 minutes"
+paint d1 orange
+fill U 8/45
+set U "8 x 1 = 8"
+fill V 2/45
+set V "2 x 1 = 2"
+then move G 9.86,6.5
+then set gt "guess: 13 minutes"
+paint d2 orange
+fill U 7/45
+set U "7 x 1 = 7"
+fill V 3/45
+set V "3 x 1 = 3"
+then move G 12.38,6.5
+then set gt "guess: 15 minutes"
+paint d3 orange
+fill U 6/45
+set U "6 x 1 = 6"
+fill V 4/45
+set V "4 x 1 = 4"
+then move G 14.9,6.5
+then set gt "guess: 17 minutes"
+paint d4 orange
+fill U 5/45
+set U "5 x 1 = 5"
+fill V 5/45
+set V "5 x 1 = 5"
+then set r1 "equal pulls: 17 minutes, 5 trips below and 5 above"
+expect 5 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+expect 5 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 orange
+
+> Now a guess that is too short costs 9 times more: each blue trip pulls with 9.
+quote p90: 9x penalty for underestimate vs 1x for overestimate
+then fill U 45/45
+set U "5 x 9 = 45"
+fill V 5/45
+set V "5 x 1 = 5"
+
+> 45 against 5: the guess climbs again, until 1 blue trip holds against 9 orange.
+quote the value below which 90% of trips complete
+then move G 17.42,6.5
+then set gt "guess: 19 minutes"
+paint d5 orange
+fill U 36/45
+set U "4 x 9 = 36"
+fill V 6/45
+set V "6 x 1 = 6"
+then move G 19.94,6.5
+then set gt "guess: 21 minutes"
+paint d6 orange
+fill U 27/45
+set U "3 x 9 = 27"
+fill V 7/45
+set V "7 x 1 = 7"
+then move G 24.98,6.5
+then set gt "guess: 25 minutes"
+paint d7 orange
+fill U 18/45
+set U "2 x 9 = 18"
+fill V 8/45
+set V "8 x 1 = 8"
+then move G 30.02,6.5
+then set gt "guess: 29 minutes"
+paint d8 orange
+fill U 9/45
+set U "1 x 9 = 9"
+fill V 9/45
+set V "9 x 1 = 9"
+expect 1 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+expect 9 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 orange
+
+> It rests with 9 of 10 trips below it. That is the p90, the safe promise.
+quote p90 predictions are used for driver commitments
+paint G[0] green
+set l3 "green line: the p90, 9 of 10 trips are shorter"
+set r2 "pull of 9 to the right: 29 minutes, 9 below and 1 above"

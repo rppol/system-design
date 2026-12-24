@@ -1,0 +1,145 @@
+# Running sum: how does it see a small change that no single reading shows?
+writer ml-01
+page ml/anomaly_detection/anomaly_detection.md
+stage 36 34.6 10
+example 94 95 100 101 106 2 1 10 12 24 0 the target 100, k = 1, h = 10, the band and 24 drawn readings, run through the cusum code of the page
+R plot 18.5,8 w=324 h=98 x=0..25 y=93..107 "" "readings, one after the other"
+S plot 18.5,20.6 w=324 h=91 x=0..25 y=0..13 "" ""
+st text 1.1,26.4 left "running sum"
+v21 text S:21,-1.8 hidden "7"
+v22 text S:22,-1.8 hidden "8"
+v23 text S:23,-1.8 hidden "9"
+now text S:18.5,5 hidden "sum now: 0"
+v24 text S:24.3,-1.8 hidden "12"
+ort text R:14.3,104.6 hidden "orange: after the rise"
+u3 cells S:3,0.5 gold hidden "_" side=8 tall=7
+u9 cells S:9,0.5 gold hidden "_" side=8 tall=7
+u12 cells S:12,0.5 gold hidden "_" side=8 tall=7
+t3 cells R:3,100 teal hidden "_" side=8 tall=14
+t9 cells R:9,100.5 teal hidden "_" side=8 tall=7
+t12 cells R:12,98.5 teal hidden "_" side=8 tall=35
+c20b cells S:20,4.5 purple hidden "_" side=8 tall=7
+t20 cells R:20,100.5 teal hidden "_" side=8 tall=7
+bh cells R:12.5,106 grey "_" side=320 tall=1
+bl cells R:12.5,94 grey "_" side=320 tall=1
+bt text R:24.6,108.7 right "normal band: 94 to 106"
+a1 curve R blue hidden "1,100 2,102 3,99 4,101 5,101 6,98 7,100 8,102 9,100 10,99 11,102 12,96"
+a2 curve R orange hidden "12,96 13,102 14,102 15,101 16,101 17,103 18,102 19,101 20,100 21,104 22,102 23,102 24,104"
+kl cells R:12.5,101 gold hidden "_" side=320 tall=1
+hl cells S:12.5,10 red hidden "_" side=320 tall=1
+ht text S:0.6,11.75 left hidden "alarm line: 10"
+g2 cells R:2,101.5 gold hidden "_" side=8 tall=7
+g8 cells R:8,101.5 gold hidden "_" side=8 tall=7
+g11 cells R:11,101.5 gold hidden "_" side=8 tall=7
+g13 cells R:13,101.5 gold hidden "_" side=8 tall=7
+c14 cells S:14,0.5 purple hidden "_" side=8 tall=7
+g14 cells R:14,101.5 gold hidden "_" side=8 tall=7
+c15 cells S:15,1.0 purple hidden "_" side=8 tall=14
+c16 cells S:16,1.0 purple hidden "_" side=8 tall=14
+c17 cells S:17,1.0 purple hidden "_" side=8 tall=14
+g17 cells R:17,102.0 gold hidden "_" side=8 tall=14
+c18 cells S:18,2.0 purple hidden "_" side=8 tall=28
+g18 cells R:18,101.5 gold hidden "_" side=8 tall=7
+c19 cells S:19,2.5 purple hidden "_" side=8 tall=35
+c20 cells S:20,2.0 purple hidden "_" side=8 tall=28
+c21 cells S:21,2.0 purple hidden "_" side=8 tall=28
+g21 cells R:21,102.5 gold hidden "_" side=8 tall=21
+c22 cells S:22,3.5 purple hidden "_" side=8 tall=49
+g22 cells R:22,101.5 gold hidden "_" side=8 tall=7
+c23 cells S:23,4.0 purple hidden "_" side=8 tall=56
+g23 cells R:23,101.5 gold hidden "_" side=8 tall=7
+c24 cells S:24,4.5 purple hidden "_" side=8 tall=63
+g24 cells R:24,102.5 gold hidden "_" side=8 tall=21
+bb bell 2.4,28.6 grey h=22 beside "rule for one reading: no alarm"
+lg text 1.1,34 left ""
+bs bell 2.4,31.2 grey hidden h=22 beside "running sum: no alarm"
+
+> Readings jump a little around 100. None leaves the normal band, so no alarm.
+quote normal behavior is abundant
+quote abnormal even if each point is not
+trace a1
+
+> The sum adds the part above 101, takes off the part below, and stops at 0.
+quote s_hi[t] = max(0.0, s_hi[t - 1] + (y[t] - target) - k)
+math 100 + 1 = 101
+show kl+hl+ht+bs
+set lg "gold: above 101, adds, teal: below 101, takes off"
+show now
+then show g2
+then move g2 S:2,0.5
+then set now "sum now: 1"
+then show u3+t3
+then move t3 S:3,1
+then hide u3+t3
+set now "sum now: 0"
+then show g8
+then move g8 S:8,0.5
+then set now "sum now: 1"
+then show u9+t9
+then move t9 S:9,0.5
+then hide u9+t9
+set now "sum now: 0"
+then show g11
+then move g11 S:11,0.5
+then set now "sum now: 1"
+then show u12+t12
+then move t12 S:12,2.5
+then hide u12+t12
+set now "sum now: 0"
+expect 3 g2+g8+g11+g13+g14+g17+g18+g21+g22+g23+g24
+
+> Now the mean rises by 2, for good. Each reading alone still looks normal.
+quote small persistent mean shifts
+quote A *subsequence/group* is abnormal even if each point is not
+hide now
+trace a2
+then show ort
+
+> But now most readings are above 101, and the sum keeps what they add.
+quote catches small persistent mean shifts (change points)
+set lg "gold: adds, teal: takes off, purple: the sum so far"
+then show g13
+then move g13 S:13,0.5
+then show c14
+show g14
+then move g14 S:14,1.5
+then show c15
+then show c16
+then show c17
+show g17
+then move g17 S:17,3.0
+then show c18
+show g18
+then move g18 S:18,4.5
+
+> A low reading takes only a little away. The sum climbs on: 7, 8, 9.
+quote CUSUM catches slow drifts (a gradual memory leak) that per-point methods miss.
+math 5 - 1 + 3 = 7
+math 7 + 1 = 8
+math 8 + 1 = 9
+then show c19
+then show c20+c20b+t20
+then move t20 S:20,4.5
+then hide t20+c20b
+then show c21
+show g21
+then move g21 S:21,5.5
+then show v21
+then show c22
+show g22
+then move g22 S:22,7.5
+then show v22
+then show c23
+show g23
+then move g23 S:23,8.5
+then show v23
+
+> The next part lifts it to 12, past the alarm line. No single reading rang.
+quote alarms[t] = (s_hi[t] > h) or (s_lo[t] < -h)
+math 9 + 3 = 12
+then show c24
+show g24
+then move g24 S:24,10.5
+then show v24
+then paint bs red
+name bs "running sum: alarm, 12 is above 10"

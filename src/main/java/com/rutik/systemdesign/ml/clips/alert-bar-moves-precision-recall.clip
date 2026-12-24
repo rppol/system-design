@@ -1,0 +1,134 @@
+# Alert bar: where to cut the scores, and what does each place cost?
+writer ml-01
+page ml/anomaly_detection/anomaly_detection.md
+stage 36 31.4 10
+example 5 the anomalies for one square, 97 + 85 + 78 + 60 + 35 rounded to 19, 17, 16, 12 and 7 squares
+P plot 18.5,9.6 w=336 h=130 x=-1.6..5.6 y=0..1.03 "score: how odd it looks" ""
+C curve P blue "-1.60,0.2780 -1.48,0.3345 -1.36,0.3966 -1.24,0.4636 -1.12,0.5341 -1.00,0.6065 -0.88,0.6790 -0.76,0.7492 -0.64,0.8148 -0.52,0.8735 -0.40,0.9231 -0.28,0.9616 -0.16,0.9873 -0.04,0.9992 0.08,0.9968 0.20,0.9802 0.32,0.9501 0.44,0.9077 0.56,0.8549 0.68,0.7936 0.80,0.7261 0.92,0.6549 1.04,0.5823 1.16,0.5103 1.28,0.4408 1.40,0.3753 1.52,0.3150 1.64,0.2606 1.76,0.2125 1.88,0.1708 2.00,0.1353 2.12,0.1057 2.24,0.0814 2.36,0.0617 2.48,0.0462 2.60,0.0340 2.72,0.0247 2.84,0.0177 2.96,0.0125 3.08,0.0087 3.20,0.0060 3.32,0.0040 3.44,0.0027 3.56,0.0018 3.68,0.0011 3.80,0.0007 3.92,0.0005 4.04,0.0003 4.16,0.0002 4.28,0.0001 4.40,0.0001 4.52,0.0000 4.64,0.0000 4.76,0.0000 4.88,0.0000 5.00,0.0000 5.12,0.0000 5.24,0.0000 5.36,0.0000 5.48,0.0000 5.60,0.0000"
+nt text P:0,0.3 "100,000 normal"
+B cells P:1.645,0.5 gold hidden "_" side=3 tall=126
+bt text P:1.645,1.13 ""
+q0 cells P:1.35,0.070 orange "_" side=9 tall=9
+q1 cells P:1.86,0.070 orange "_" side=9 tall=9
+q2 cells P:2.11,0.070 orange "_" side=9 tall=9
+q3 cells P:2.451,0.070 orange "_" side=9 tall=9
+q4 cells P:2.7,0.070 orange "_" side=9 tall=9
+q5 cells P:2.7,0.175 orange "_" side=9 tall=9
+q6 cells P:2.95,0.070 orange "_" side=9 tall=9
+q7 cells P:2.95,0.175 orange "_" side=9 tall=9
+q8 cells P:3.25,0.070 orange "_" side=9 tall=9
+q9 cells P:3.25,0.175 orange "_" side=9 tall=9
+q10 cells P:3.25,0.280 orange "_" side=9 tall=9
+q11 cells P:3.52,0.070 orange "_" side=9 tall=9
+q12 cells P:3.52,0.175 orange "_" side=9 tall=9
+q13 cells P:3.9,0.070 orange "_" side=9 tall=9
+q14 cells P:3.9,0.175 orange "_" side=9 tall=9
+q15 cells P:4.15,0.070 orange "_" side=9 tall=9
+q16 cells P:4.15,0.175 orange "_" side=9 tall=9
+q17 cells P:4.4,0.070 orange "_" side=9 tall=9
+q18 cells P:4.75,0.070 orange "_" side=9 tall=9
+q19 cells P:5.15,0.070 orange "_" side=9 tall=9
+b1 bar 19.5,20.2 blue hidden w=150 0 "false alarms" ""
+b2 bar 19.5,22.5 orange hidden w=150 0 "found" ""
+W person 2.8,25.7 hidden h=30 beside "the team can read 200 alerts a day"
+r1 text 4.8,28 left ""
+lg text 1.1,30.7 left "orange square: about 5 anomalies, dark: missed"
+
+> A detector scores each example. Most are normal, 100 are real anomalies.
+quote Use the sizes of the dataset from §6.1: `100,000` normal points and `100` anomalies
+expect 20 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14+q15+q16+q17+q18+q19 orange
+
+> The bar p95 lies above 95% of the normal scores. All beyond it is an alert.
+quote p95          0.05      5000     97       5097        0.0190      0.97
+quote a `p99.5` threshold means `0.5%` of `100,000` normal points alert
+math 5000 + 97 = 5097
+math 100 - 5 = 95
+show B
+set bt "p95"
+then dim q0
+show b1+b2+W
+then fill b1 5000/5000
+set b1 "5,000"
+fill b2 97/100
+set b2 "97 of 100"
+set r1 "5,097 alerts a day: too many"
+paint W red
+expect 19 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14+q15+q16+q17+q18+q19
+
+> Move the bar to p99. 1,000 false alarms are left, and 85 anomalies are found.
+quote p99          0.01      1000     85       1085
+move B P:2.326,0.5
+set bt ""
+move bt P:2.326,1.13
+then set bt "p99"
+dim q1+q2
+fill b1 1000/5000
+set b1 "1,000"
+fill b2 85/100
+set b2 "85 of 100"
+set r1 "1,085 alerts a day: too many"
+paint W red
+expect 17 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14+q15+q16+q17+q18+q19
+
+> Move it to p99.5: 578 alerts. That is still more than the team can read.
+quote p99.5        0.005      500     78        578
+quote If your on-call team can review 200 alerts a day
+move B P:2.576,0.5
+set bt ""
+move bt P:2.576,1.13
+then set bt "p99.5"
+dim q3
+fill b1 500/5000
+set b1 "500"
+fill b2 78/100
+set b2 "78 of 100"
+set r1 "578 alerts a day: too many"
+paint W red
+expect 16 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14+q15+q16+q17+q18+q19
+
+> At p99.9 the false alarms drop to 100, and 60 anomalies are found. This fits.
+quote p99.9        0.001      100     60        160
+move B P:3.09,0.5
+set bt ""
+move bt P:3.09,1.13
+then set bt "p99.9"
+dim q4+q5+q6+q7
+fill b1 100/5000
+set b1 "100"
+fill b2 60/100
+set b2 "60 of 100"
+set r1 "160 alerts a day: this fits"
+paint W green
+expect 12 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14+q15+q16+q17+q18+q19
+
+> Even higher, at p99.99: only 35 are found, and the team has time left over.
+quote p99.99       0.0001      10     35         45
+quote which under-uses the team you already have
+move B P:3.719,0.5
+set bt ""
+move bt P:3.719,1.13
+then set bt "p99.99"
+dim q8+q9+q10+q11+q12
+fill b1 10/5000
+set b1 "10"
+fill b2 35/100
+set b2 "35 of 100"
+set r1 "45 alerts a day: time left over"
+paint W green
+expect 7 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14+q15+q16+q17+q18+q19
+
+> So go back to p99.9. The time of the team picks the place of the bar.
+quote it selects the row
+quote Pick the threshold from the alert budget, not from F1.
+move B P:3.09,0.5
+set bt ""
+move bt P:3.09,1.13
+then set bt "p99.9"
+show q8+q9+q10+q11+q12
+fill b1 100/5000
+set b1 "100"
+fill b2 60/100
+set b2 "60 of 100"
+set r1 "160 alerts a day: this fits"
+paint W green
+expect 12 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14+q15+q16+q17+q18+q19

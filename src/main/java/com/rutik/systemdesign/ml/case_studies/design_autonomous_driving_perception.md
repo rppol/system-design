@@ -27,7 +27,7 @@ Design the perception system for a Level 4 autonomous vehicle. The system must d
 
 ### Non-Functional Requirements
 - Latency: perception cycle < 100ms (real-time on embedded hardware)
-- Safety: pedestrian recall > 99.5% at > 30m range; vehicle recall > 99.9%
+- Safety: pedestrian recall > 99.5% in every distance band, also beyond 30m; vehicle recall > 99.9%
 - False positive rate: < 0.01% for stationary ghost objects (cause unnecessary stops). This one number is the gate everywhere else in the document — the monitoring trigger and the per-scenario validation bar must both be derived from it, not restated at different magnitudes
 - Hardware: NVIDIA Jetson AGX Orin 64GB — no cloud inference, all on-device. NVIDIA's headline "275 TOPS" is the **sparse** INT8 figure (2:4 structured sparsity); a dense INT8 network gets **138 TOPS**. Budget against 138 unless the model is actually pruned to the 2:4 pattern, or the compute plan is 2x optimistic
 - Sensor degradation: system must detect its own sensor failures (LiDAR occlusion, camera blur)
@@ -136,11 +136,13 @@ Each sensor modality runs a dedicated pipeline; feature-level BEV fusion is the 
 ```
 Compute Architecture (NVIDIA Orin SoC):
   Camera preprocessing: ISP hardware block (no GPU)
-  LiDAR: voxelization on CPU (multi-threaded), detection on GPU
-  Fusion + detection head: GPU (DLA accelerator for INT8 inference)
+  LiDAR: voxelization on CPU (multi-threaded), detection on the DLA (INT8)
+  Fusion + detection head: GPU
   Tracker: CPU
   GPU-resident stages: 45ms (camera BEV 30ms + fusion/head 15ms)
   DLA-resident stage: 25ms (VoxelNet), overlapped with the GPU work
+    (a 2D variant: voxel heights become channels, because the DLA runs no 3D
+    convolutions, and the 3D middle layers of the original would need the GPU)
   Total pipeline, budgeted sequentially: 88ms (within the 100ms budget)
 
 
@@ -321,8 +323,8 @@ class Track:
     confidence: float = 0.5
 
     # Thresholds
-    CONFIRM_HITS: int = 3          # confirm after 3 detections in last 5 frames
-    MAX_MISSES: int = 3            # delete after 3 consecutive misses
+    CONFIRM_HITS: int = 3          # confirm after 3 detections in total
+    MAX_MISSES: int = 3            # delete a tentative track after 3 consecutive misses
     MAX_OCCLUDED_MISSES: int = 10  # occluded objects can coast for 10 frames (1 second)
 
     def update(self, detection: Optional[Detection3D]) -> None:
@@ -613,7 +615,7 @@ def nms_3d_class_specific(
 ```python
 # BROKEN: Temporal fusion averages features over 5 consecutive frames
 # For an object that appears at frame 0, frames -4 to -1 are zeros (padding)
-# The velocity estimate is diluted by zero-padding: estimated_v = true_v / 5
+# With one real frame, the average is the true feature value / 5
 
 import numpy as np
 from dataclasses import dataclass, field
@@ -657,11 +659,13 @@ Each camera produces a 2D image; each LiDAR produces a 3D point cloud. Fusion in
 
 ### 2. Safety-First: Radar for Velocity and Adversarial Robustness
 
-Camera and LiDAR fail in specific conditions: cameras fail in direct sunlight glare and heavy rain; LiDAR fails in dense fog and heavy rain. Radar is robust to all weather conditions and provides direct Doppler velocity measurement. Radar is used as the primary velocity source for all tracked objects and as a fallback detection source when camera/LiDAR confidence drops below threshold. A pedestrian at 40m in fog: camera confidence 30%, LiDAR confidence 40%, radar confidence 90% — the system correctly maintains the detection via radar.
+Camera and LiDAR fail in specific conditions: cameras fail in direct sunlight glare and heavy rain; LiDAR fails in dense fog and heavy rain. Radar is robust to all weather conditions and provides direct Doppler velocity measurement. Radar is used as the primary velocity source for all tracked objects and as a fallback detection source when camera/LiDAR confidence drops below threshold. Example: for a car 40m ahead in fog, with camera confidence 30%, LiDAR confidence 40% and radar confidence 90%, the radar holds the detection. A pedestrian is the harder case: a person has a radar cross-section of about 1 m², far less than a car, so the radar may see nothing. In fog the planner must also slow down until the car can stop within the range at which LiDAR still finds a person.
 
 ### 3. Kalman Filter + Hungarian Algorithm for Multi-Object Tracking
 
-Each detected object becomes a track with a Kalman filter maintaining state (x, y, z, vx, vy, heading, angular velocity). Kalman filter prediction step propagates tracks between perception cycles (using constant velocity model for vehicles, constant position for stationary objects). Hungarian algorithm solves the assignment problem: given N detections and M existing tracks, find the minimum-cost assignment (IoU between predicted 3D box and detected box as cost). Unassigned detections start new tracks (tentative). Unassigned tracks that miss detections for K=3 consecutive frames are deleted.
+Each detected object becomes a track with a Kalman filter maintaining state (x, y, z, vx, vy, vz, heading, angular velocity). Kalman filter prediction step propagates tracks between perception cycles (using constant velocity model for vehicles, constant position for stationary objects). Hungarian algorithm solves the assignment problem: given N detections and M existing tracks, find the minimum-cost assignment (IoU between predicted 3D box and detected box as cost). Unassigned detections start new tracks (tentative). Unassigned tracks count a miss, and the lifecycle below decides when a track with misses is hidden, kept or deleted.
+
+<!-- clip predict-then-correct -->
 
 ### 4. Track Lifecycle State Machine
 
@@ -671,7 +675,7 @@ Tracks transition through states to prevent ghost object alarms. The deletion ru
 - Occluded: entered after 2 consecutive misses on a confirmed track (blocked by a building);
   position maintained via Kalman prediction, and re-detection returns it to Confirmed
 - Deleted: an occluded track coasts for up to 10 consecutive misses (1 second at 10 Hz)
-  before removal. Failure 2 below raises this ceiling to 15 frames (1.5 s)
+  before removal
 
 This prevents the planning module from receiving flash detections (momentary sensor noise) that disappear on the next frame, which would trigger unnecessary emergency braking.
 
@@ -692,6 +696,8 @@ stateDiagram-v2
 ```
 
 The lifecycle FSM is the gate between raw detections and planning: Tentative noise is withheld, while Confirmed and Occluded tracks both reach the planner so a brief occlusion is bridged by Kalman prediction rather than dropped from the scene.
+
+<!-- clip track-is-born-coasts-and-dies -->
 
 ### 5. Uncertainty Estimation via Deep Ensembles
 
@@ -719,7 +725,7 @@ When a sensor is flagged as degraded, its contributions are down-weighted in fus
 | Tracking | Kalman + Hungarian | SORT, DeepSORT | Kalman: interpretable, tunable physics model; DeepSORT adds ReID but requires appearance features |
 | Uncertainty | Deep ensembles | MC Dropout | Ensembles: better calibrated, production-stable; MC Dropout: high inference variance, slower |
 | Velocity measurement | Radar Doppler (primary) | Optical flow (camera) | Radar: direct physics measurement, robust to weather; optical flow: noisy in rain, requires dense correspondences |
-| Track confirmation | 3 hits in 5 frames | Single detection | Multi-hit: prevents ghost objects from sensor noise; single detection: higher recall but more false alarms |
+| Track confirmation | 3 hits | Single detection | Multi-hit: prevents ghost objects from sensor noise; single detection: higher recall but more false alarms |
 
 ---
 
@@ -743,7 +749,7 @@ When a sensor is flagged as degraded, its contributions are down-weighted in fus
 | Deep Ensembles | Epistemic uncertainty estimation | 3 model copies, variance as uncertainty |
 | Kalman Filter | Per-track state estimation | 8D state, constant velocity model, dt=0.1s |
 | Hungarian Algorithm | Optimal track-detection assignment | O(n^3), n < 200 objects/frame in practice |
-| NVIDIA TensorRT | Model quantization and inference optimization | INT8, DLA, < 60ms total inference |
+| NVIDIA TensorRT | Model quantization and inference optimization | INT8, DLA, 70ms of inference back to back, 45ms with the DLA and GPU overlapped |
 | Radar DSP | Doppler velocity measurement, all-weather fallback | 77 GHz, FMCW, 0.1 m/s velocity resolution |
 
 ---
@@ -833,7 +839,7 @@ Annual         Scheduled                                       Full ensemble ret
 1. Extended Kalman Filter state from [x, y, z, vx, vy, vz] to [x, y, z, vx, vy, vz, ax, ay] to model acceleration explicitly.
 2. Added Interacting Multiple Models (IMM) filter: run 3 parallel Kalman filters per track (constant velocity, constant acceleration, coordinated turn) and weight their outputs by likelihood, blending predictions.
 3. Raised the association gate, stated correctly as a chi-square quantile. The gate is on the SQUARED Mahalanobis distance, which is chi-square distributed with degrees of freedom equal to the measurement dimension — 4 here, for [x, y, z, yaw]. The chi2(4) quantiles are 9.49 at 95%, 13.28 at 99%, 18.47 at 99.9% and 23.51 at 99.99%. The gate went from 9.49 (95%) to 23.51 (99.99%); calling 9.0 a "99.99% interval" is off by a factor of 2.6 in the statistic and would still discard 1 association in 20 on a healthy track.
-4. Added coasting logic: if a confirmed track loses association for up to 15 frames (1.5 seconds), coast using the physics model rather than deleting the track.
+4. Added coasting logic: if a confirmed track loses association, coast for up to 10 frames (1 second) using the physics model rather than deleting the track at once. That covers the 0.8 second gap.
 
 **Prevention:** Simulation scenarios library includes "emergency swerve" maneuvers with ground truth. New tracker implementations must achieve track continuity > 99.5% through a library of 50 synthetic emergency maneuver replays.
 
@@ -914,7 +920,7 @@ Perception compute allocation (per perception cycle, 100ms):
   Total: 88ms (12ms margin)
 
 Cloud infrastructure (training + simulation):
-  Training cluster: 128× A100 nodes (shared with other ML teams)
+  Training cluster: 128× A100 = 16 nodes of 8 (shared with other ML teams)
   Simulation cluster: 500× CPU nodes for closed-loop simulation
   Storage: 5PB S3 for training data + scenario archive
   Estimated cloud bill: $500K/month total platform
@@ -936,11 +942,11 @@ The five stages sum to 88ms if run back-to-back, leaving a 12ms margin under the
 
 **Q: How do you handle a pedestrian detection failure in heavy rain — what does the system do?**
 **Short:** Sensor health checks shift fusion toward radar, the Kalman tracker coasts a lost pedestrian for up to 1 second, and high ensemble uncertainty makes planning widen its time headway.
-A: Three layers of safety. First, sensor health monitoring detects degraded LiDAR return rate and camera blur score. The fusion weights shift from camera-primary (normal) to radar-primary (degraded). Radar detects the pedestrian as a stationary object with low radar cross-section. Second, the Kalman filter maintains the tracked pedestrian's predicted trajectory even during brief sensor occlusion (up to 10 consecutive frames = 1 second of coasting). Third, the planning module receives the uncertainty score from deep ensembles — a high-uncertainty detection triggers conservative planning (widen the following gap in TIME, e.g. from a 1.5s to a 3s headway, and reduce speed — a fixed metres figure is meaningless across speeds: 3m is 0.1s of gap at 30 m/s). The vehicle never goes to zero perception; it degrades gracefully by relying on whichever sensor is most reliable.
+A: Three layers of safety. First, sensor health monitoring detects degraded LiDAR return rate and camera blur score. The fusion weights shift from camera-primary (normal) to radar-primary (degraded). Radar helps less with people than with cars, because a person reflects little radar energy, so it is a second opinion and not a full replacement. Second, the Kalman filter maintains the tracked pedestrian's predicted trajectory even during brief sensor occlusion (up to 10 consecutive frames = 1 second of coasting). Third, the planning module receives the uncertainty score from deep ensembles — a high-uncertainty detection triggers conservative planning (widen the following gap in TIME, e.g. from a 1.5s to a 3s headway, and reduce speed — a fixed metres figure is meaningless across speeds: 3m is 0.1s of gap at 30 m/s). The vehicle relies on whichever sensor is most reliable, and it slows down until it can stop within the range at which that sensor still finds a person.
 
 **Q: How do you validate a perception system before deploying it on public roads?**
 **Short:** Replay logged data per class and distance band, test edge cases on a closed track, then shadow the model on public roads and promote it only if recall and false positives both improve.
-A: Three-phase validation. Phase 1: offline simulation. Replay recorded real-world sensor data with injected labeled ground truth. Measure recall and precision per class and per distance band (0-20m, 20-50m, 50-100m). Pedestrian recall target: > 99.5% at all distances. Phase 2: closed-track testing. Drive on a controlled track with professional actors playing pedestrians, cyclists, and vehicles. Ground truth from a separate high-precision reference perception system. Test edge cases: pedestrian behind parked car, cyclist with unusual profile, child vs adult pedestrian. Phase 3: shadow mode on public roads. The new model runs alongside the current production model on customer vehicles (no actuation). Compare detections; new model is promoted only if recall is higher or equal and false positive rate is lower across 10 million miles of shadow data.
+A: Three-phase validation. Phase 1: offline simulation. Replay recorded real-world sensor data with injected labeled ground truth. Measure recall and precision per class and per distance band (0-20m, 20-50m, 50-80m, 80-120m). Pedestrian recall target: > 99.5% in every distance band. Phase 2: closed-track testing. Drive on a controlled track with professional actors playing pedestrians, cyclists, and vehicles. Ground truth from a separate high-precision reference perception system. Test edge cases: pedestrian behind parked car, cyclist with unusual profile, child vs adult pedestrian. Phase 3: shadow mode on public roads. The new model runs alongside the current production model on customer vehicles (no actuation). Compare detections; new model is promoted only if recall is higher or equal and false positive rate is lower across 10 million miles of shadow data.
 
 **Q: How do you ensure the tracker does not swap IDs between two nearby vehicles?**
 **Short:** Put 3D shape, Kalman velocity consistency via Mahalanobis gating, and camera ReID for established tracks into the assignment cost, so geometry, motion and appearance must all agree.
@@ -951,11 +957,11 @@ A: IoU threshold and ReID features. When two vehicles pass each other and tempor
 A: Graceful degradation priority queue. Models are ranked by safety priority:
 1. LiDAR-based pedestrian and cyclist detection (always run at full quality)
 2. LiDAR-based vehicle detection
-3. Camera-based traffic light and sign detection
-4. Radar processing (always runs — hardware-accelerated DSP)
+3. Radar processing (always runs, on its own DSP)
+4. Camera-based traffic light and sign detection
 5. Camera-based BEV fusion (can be dropped under load)
 
-If the GPU is overloaded, stage 5 is dropped first (camera BEV), then stage 3 (signs/lights), while LiDAR and radar perception always complete. The planning module is notified of which modalities are active and applies more conservative margins when camera BEV is unavailable. In practice, the NVIDIA Orin SoC with INT8 quantization sustains the full pipeline at 90ms, leaving 10ms margin.
+If the GPU is overloaded, stage 5 is dropped first (camera BEV), then stage 4 (signs/lights), while LiDAR and radar perception always complete. The planning module is notified of which modalities are active and applies more conservative margins when camera BEV is unavailable. In the normal state, the stages of §10 sum to 88ms back to back, which leaves 12ms of margin.
 
 
 **Q: How does Bird's Eye View (BEV) feature fusion differ from early and late fusion, and why is it preferred?**
@@ -963,8 +969,8 @@ If the GPU is overloaded, stage 5 is dropped first (camera BEV), then stage 3 (s
 Early fusion combines raw sensor data before any feature extraction: projecting LiDAR points into camera image pixels or projecting camera features into 3D space. This preserves maximum information but requires precise sensor calibration and fails when modalities have very different characteristics (camera: 8MP images, 1/30s shutter; LiDAR: sparse 3D points, 10Hz). Late fusion runs separate detection pipelines per sensor and combines output bounding boxes via weighted ensemble or voting. Simple and robust but loses information available only through cross-modal feature interaction. BEV feature-level fusion projects all sensor outputs into a shared Bird's Eye View coordinate frame using known sensor extrinsics. Camera features are projected via depth estimation (LSS or BEVFormer); LiDAR features are voxelized into BEV pillars. Fusion happens at the feature level — the network can learn cross-modal attention across spatial locations. BEV fusion captures geometric relationships missed by early fusion and cross-modal features missed by late fusion. It is now the dominant architecture (BEVFormer, BEVDet, UniAD) for production autonomous driving.
 
 **Q: How do you ensure the tracker maintains identity (track ID) through temporary occlusions?**
-**Short:** Hold a lost track in a tentatively-lost state predicted by the Kalman filter for up to 10 frames, re-associate on geometry, appearance and velocity, and gate matches by Mahalanobis distance.
-Occlusion causes detection gaps: a pedestrian behind a parked car may be undetected for 2-5 frames (0.2-0.5 seconds). Without occlusion handling, each re-emergence creates a new track with a different ID, breaking downstream trajectory prediction. Mechanisms: (1) Track state machine: "confirmed" → "tentatively lost" (no association for up to 10 frames) → "deleted" (no association for > 15 frames). During tentatively lost, the Kalman filter continues to predict position from velocity; the predicted position is maintained in the scene representation even without a detection. (2) Re-identification: when a detection appears near where a tentatively lost track is predicted, try to re-associate using IoU, appearance similarity (camera ReID embedding), and velocity consistency. (3) Mahalanobis distance gating: associations are only considered if the predicted-vs-measured distance is within the 99.9th percentile of the Kalman innovation distribution, preventing wrong re-associations.
+**Short:** Hold a lost track in an occluded state predicted by the Kalman filter for up to 10 frames, re-associate on geometry, appearance and velocity, and gate matches by Mahalanobis distance.
+Occlusion causes detection gaps: a pedestrian behind a parked car may be undetected for 2-5 frames (0.2-0.5 seconds). Without occlusion handling, each re-emergence creates a new track with a different ID, breaking downstream trajectory prediction. Mechanisms: (1) Track state machine: "confirmed" → "occluded" (after 2 frames in a row with no association) → "deleted" (after 10 in a row). While a track is occluded, the Kalman filter continues to predict position from velocity; the predicted position is maintained in the scene representation even without a detection. (2) Re-identification: when a detection appears near where an occluded track is predicted, try to re-associate using IoU, appearance similarity (camera ReID embedding), and velocity consistency. (3) Mahalanobis distance gating: associations are only considered if the predicted-vs-measured distance is within the 99.99th percentile of the Kalman innovation distribution, preventing wrong re-associations.
 
 **Q: What is the role of Monte Carlo Dropout vs deep ensembles for uncertainty estimation in perception?**
 **Short:** Both estimate epistemic uncertainty, but deep ensembles are better calibrated and more robust to shift; distil the ensemble into one student for ensemble quality at one model's cost.
@@ -976,7 +982,7 @@ The long tail of rare scenarios (a mattress on a highway, a child on a skateboar
 
 **Q: How does the system ensure real-time performance within the 100ms perception cycle budget?**
 **Short:** Spread stages across the ISP, CPU, DLA and GPU and overlap DLA detection with GPU camera encoding; run back to back the stages sum to 88 ms, measured wall clock is nearer 63 ms.
-The 100ms budget requires parallel execution across heterogeneous compute resources on the NVIDIA Orin SoC: (1) Camera preprocessing (ISP hardware block): runs in dedicated hardware, zero GPU cycles consumed. (2) LiDAR voxelization (CPU, multi-threaded): the 12 Arm Cortex-A78AE cores process the ~100K-point scan into a 0.1m resolution voxel grid in 10ms. (3) VoxelNet inference (DLA, INT8): the Deep Learning Accelerator on Orin runs the 3D detection backbone in 25ms — isolated from main GPU workload. (4) Camera BEV encoding (GPU, INT8): runs concurrently with DLA in 30ms — overlapped pipeline, not sequential. (5) BEV fusion + detection head (GPU): 15ms. (6) Tracker update (CPU, post-GPU sync): 8ms. The stages sum to 88ms if run strictly back-to-back, which is the budget the design commits to and leaves 12ms of margin. Overlap is upside, not the source of the 88: because VoxelNet on the DLA (25ms) runs concurrently with camera BEV encoding on the GPU (30ms), those two cost max(25, 30) = 30ms rather than 55ms, so measured wall-clock is nearer 10 + 30 + 15 + 8 = 63ms. Quoting 88ms *and* crediting the overlap double-counts the same saving. The critical path is the GPU-bound camera BEV encoding and fusion, not the DLA-bound 3D detection. CUDA streams are used to overlap camera encoding (GPU) and 3D detection (DLA) with LiDAR voxelization (CPU), maximizing hardware utilization.
+The 100ms budget requires parallel execution across heterogeneous compute resources on the NVIDIA Orin SoC: (1) Camera preprocessing (ISP hardware block): runs in dedicated hardware, zero GPU cycles consumed. (2) LiDAR voxelization (CPU, multi-threaded): the 12 Arm Cortex-A78AE cores process the ~100K-point scan into a 0.1m resolution voxel grid in 10ms. (3) VoxelNet inference (DLA, INT8, 2D convolutions only): the Deep Learning Accelerator on Orin runs the 3D detection backbone in 25ms — isolated from main GPU workload. (4) Camera BEV encoding (GPU, INT8): runs concurrently with DLA in 30ms — overlapped pipeline, not sequential. (5) BEV fusion + detection head (GPU): 15ms. (6) Tracker update (CPU, post-GPU sync): 8ms. The stages sum to 88ms if run strictly back-to-back, which is the budget the design commits to and leaves 12ms of margin. Overlap is upside, not the source of the 88: because VoxelNet on the DLA (25ms) runs concurrently with camera BEV encoding on the GPU (30ms), those two cost max(25, 30) = 30ms rather than 55ms, so measured wall-clock is nearer 10 + 30 + 15 + 8 = 63ms. Quoting 88ms *and* crediting the overlap double-counts the same saving. The critical path is the GPU-bound camera BEV encoding and fusion, not the DLA-bound 3D detection. CUDA streams are used to overlap camera encoding (GPU) and 3D detection (DLA) with LiDAR voxelization (CPU), maximizing hardware utilization.
 
 **Q: Public datasets such as nuScenes and the Waymo Open Dataset exist. Why can't they replace your own validation data?**
 **Short:** Their sensor rigs, cities and classes differ from yours, so they are good for pretraining and comparing architectures but cannot be the release gate for your vehicle.

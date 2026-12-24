@@ -95,7 +95,7 @@ flowchart TD
     pool["Candidate Pool ~2000 posts\nfollower graph + two-tower ANN + ads"]
     s1["Stage 1: Lightweight Filter\nseen-posts Bloom, business rules, dedup\n2000 to 800"]
     s2["Stage 2: MMOE Ranker (80ms)\n8 shared experts + 3 task gates\nengagement / dwell / quality towers"]
-    s3["Stage 3: Multi-Objective Aggregation\n0.4 engage + 0.3 dwell + 0.2 quality + 0.1 fresh\nads at 4,12,25,40 - top 150"]
+    s3["Stage 3: Multi-Objective Aggregation\n0.4 engage + 0.3 dwell + 0.2 quality + 0.1 fresh\n5-10% ads - top 150"]
     s4["Stage 4: DPP Diversity Re-rank\npenalize same-author, topic diversity\nfinal 100"]
     resp(["Feed Response\n100 ranked posts"])
 
@@ -138,7 +138,7 @@ flowchart LR
     kafka@{ icon: "logos:kafka", form: "square", label: "Kafka", pos: "b", h: 44 }
     flink@{ icon: "simple-icons:apacheflink", form: "square", label: "Flink", pos: "b", h: 44 }
     fstore[("Feature Store\nonline Redis / offline Hive")]
-    mtrain["MMOE Training\nPyTorch 4xA100, 6h/week"]
+    mtrain["MMOE Training\nPyTorch 8xA100, 12h/week"]
     reg["Model Registry\nMLflow"]
     serve(["Triton Inference Server\nONNX / TensorRT MMOE"])
 
@@ -255,8 +255,8 @@ class MMOE(nn.Module):
     Training:
       - Joint training on all tasks (weighted sum of task losses)
       - Task weights tuned to balance gradient magnitudes
-      - BCE loss for binary tasks (engagement, quality)
-      - MSE loss for regression task (dwell time in seconds)
+      - BCE loss for all three heads: each tower ends in a sigmoid
+      - The dwell label is binary: 1 if the user stayed longer than a set time, else 0
     """
 
     def __init__(
@@ -353,14 +353,14 @@ class DPPReranker:
 
     DPP models a distribution over subsets where the probability of a set S is:
         P(S) proportional to det(L_S)
-    where L is the kernel matrix: L_ij = q_i * q_j * k(i, j)
+    where L is the kernel matrix: L_ij = sqrt(q_i) * k(i, j) * sqrt(q_j)
       q_i = quality/relevance score of item i (from MMOE)
       k(i, j) = similarity kernel between items i and j (cosine similarity of topic vectors)
 
     High det(L_S) = high-quality items that are diverse (low pairwise similarity).
 
-    We use greedy MAP inference (greedy set augmentation) as exact DPP is O(n^3).
-    Greedy MAP is O(k * n) where k = desired set size.
+    We use greedy MAP inference (greedy set augmentation) because the exact MAP is NP-hard.
+    With incremental Cholesky it is O(k^2 * n), where k = desired set size.
 
     Additional hard constraints applied after DPP:
       - Max 2 consecutive posts from same author
@@ -370,7 +370,7 @@ class DPPReranker:
     def __init__(
         self,
         target_size: int = 100,
-        diversity_weight: float = 0.3,   # trade-off: 0 = pure relevance, 1 = pure diversity
+        diversity_weight: float = 0.3,   # 0 = pure relevance, 1 = full penalty for similar posts
     ) -> None:
         self.target_size = target_size
         self.diversity_weight = diversity_weight
@@ -408,8 +408,8 @@ class DPPReranker:
         Returns target_size posts maximizing DPP objective.
 
         COMPLEXITY: this reference version recomputes a full Cholesky per candidate
-        per step, so it is O(k * n * k^3), NOT the O(k * n) quoted for greedy MAP.
-        Production uses the incremental rank-1 gain update (see §4.2 below,
+        per step, so it is O(k * n * k^3), NOT the O(k^2 * n) of the incremental form.
+        Production uses the incremental Cholesky gain update (see §4.2 below,
         `dpp_greedy_map_correct`), which is what actually fits the latency budget.
         """
         n = len(posts)
@@ -484,8 +484,8 @@ def aggregate_scores(
     weights = (engagement_weight, dwell_weight, quality_weight, freshness_weight)
     Sum of weights must equal 1.0.
 
-    Freshness score: exponential decay. Posts older than freshness_decay_hours
-    receive 50% freshness credit.
+    Freshness score: exponential decay. A post that is freshness_decay_hours old
+    keeps 37% (1/e) of the freshness credit.
     """
     assert abs(sum(weights) - 1.0) < 1e-6, "Weights must sum to 1.0"
     w_engage, w_dwell, w_quality, w_fresh = weights
@@ -515,20 +515,20 @@ def aggregate_scores(
 def ips_corrected_label(
     label: float,             # raw binary label (1 = clicked, 0 = not clicked)
     position: int,            # 0-indexed position in feed where post was served
-    propensity_scores: list[float],   # P(click | position) for each position (from observation)
+    propensity_scores: list[float],   # chance that a user looks at each position, 1.0 for the top
 ) -> float:
     """
     IPS-corrected label for training data de-biasing.
 
-    Without correction: posts shown at position 0 get 3x more clicks than position 5.
+    Without correction: posts shown at position 0 get 3x more clicks than position 4.
     Training on raw labels makes the model learn position effects, not content quality.
 
-    IPS correction: weight each training example by 1/P(shown at that position).
-    P(click | position) estimated from randomized exposure experiments (1% traffic bucket
-    where positions are assigned randomly).
+    IPS correction: weight each click by 1/P(user looks at that position). The propensity
+    is measured in a 1% traffic bucket where positions are assigned randomly: click rate at
+    the position divided by click rate at the top.
 
-    For negative labels (label=0), IPS weight = 1 (no propensity bias for non-clicks).
-    For positive labels (label=1), IPS weight = 1 / propensity_scores[position].
+    A click (label=1) returns 1 / propensity_scores[position]. No click (label=0) returns 0.
+    So the mean over many impressions estimates the click rate the post would get at the top.
     """
     if label == 0:
         return 0.0
@@ -544,7 +544,27 @@ def ips_corrected_label(
 # Cholesky decomposition fails with "matrix is not positive definite" error
 
 import numpy as np
-from typing import Optional
+
+
+def greedy_map(L: np.ndarray, k: int) -> list[int]:
+    """Fast greedy MAP with incremental Cholesky (Chen, Zhang, Zhou, arXiv:1709.05135).
+
+    d2[i] is the factor by which det(L_S) grows when item i joins the chosen set.
+    Each pick lowers d2 for the items that look like it. Total work: O(k^2 * n).
+    """
+    n = len(L)
+    d2 = np.diag(L).copy()
+    rows = np.zeros((k, n))            # Cholesky rows of the chosen items
+    selected: list[int] = []
+    for t in range(min(k, n)):
+        j = int(np.argmax(d2))
+        if d2[j] <= 0:                 # nothing left that adds volume
+            break
+        rows[t] = (L[j] - rows[:t, j] @ rows[:t]) / np.sqrt(d2[j])
+        d2 = d2 - rows[t] ** 2
+        d2[j] = -np.inf                # chosen
+        selected.append(j)
+    return selected
 
 
 def dpp_greedy_map_broken(
@@ -553,26 +573,15 @@ def dpp_greedy_map_broken(
     k: int = 10,
 ) -> list[int]:
     """Broken: no regularization for near-singular kernel matrix."""
-    # Kernel: L_ij = score_i * cosine_similarity(e_i, e_j) * score_j
-    similarity = embeddings @ embeddings.T               # (n, n)
-    L = np.outer(np.sqrt(scores), np.sqrt(scores)) * similarity  # (n, n)
-    # BUG: if all embeddings are nearly identical, L is near-singular
-    # np.linalg.cholesky(L) raises LinAlgError
+    similarity = embeddings @ embeddings.T
+    L = np.outer(np.sqrt(scores), np.sqrt(scores)) * similarity
+    # BUG: more candidates than embedding dimensions, or near-copies, make L singular
     try:
-        L_chol = np.linalg.cholesky(L)
+        np.linalg.cholesky(L)
     except np.linalg.LinAlgError:
-        # Silent fallback to pure score ranking — loses diversity entirely
+        # Silent fallback to pure score ranking: loses diversity entirely
         return list(np.argsort(-scores)[:k])
-
-    selected: list[int] = []
-    remaining = list(range(len(scores)))
-    for _ in range(k):
-        gains = [L[i, i] - (L[selected, i] ** 2).sum() if selected else L[i, i]
-                 for i in remaining]
-        best = remaining[int(np.argmax(gains))]
-        selected.append(best)
-        remaining.remove(best)
-    return selected
+    return greedy_map(L, k)
 
 
 # FIX: Regularize the kernel matrix to ensure positive definiteness
@@ -591,33 +600,10 @@ def dpp_greedy_map_correct(
     epsilon=1e-4 is negligible for typical embeddings (cosine sim range [0, 1])
     but prevents numerical failures.
     """
-    n = len(scores)
-    similarity = embeddings @ embeddings.T  # (n, n)
+    similarity = embeddings @ embeddings.T
     L = np.outer(np.sqrt(scores), np.sqrt(scores)) * similarity
-    L += epsilon * np.eye(n)   # regularization
-
-    selected: list[int] = []
-    remaining = list(range(n))
-    L_selected_cache: Optional[np.ndarray] = None  # cache selected rows/cols
-
-    for _ in range(k):
-        if not remaining:
-            break
-        if not selected:
-            gains = np.array([L[i, i] for i in remaining])
-        else:
-            L_sel = L[np.ix_(selected, remaining)]  # (|selected|, |remaining|)
-            gains = np.array([
-                L[remaining[j], remaining[j]] - (L_sel[:, j] ** 2).sum()
-                for j in range(len(remaining))
-            ])
-        gains = np.maximum(gains, 0)  # numerical safety: clip negative gains
-        best_j = int(np.argmax(gains))
-        best_i = remaining[best_j]
-        selected.append(best_i)
-        remaining.pop(best_j)
-
-    return selected
+    L += epsilon * np.eye(len(scores))
+    return greedy_map(L, k)
 ```
 
 ### 4.3 Embedding Read Race — Broken Then Fixed
@@ -707,6 +693,8 @@ For non-followed content (recommendations), exact scoring of the whole corpus pe
 
 Maximizing engagement alone produces filter bubbles and author monopolization (top 5 creators dominate every feed). DPP models diversity explicitly: the probability of selecting a set of posts is proportional to the determinant of the kernel matrix, which is large when posts are both high-quality (diagonal entries = relevance scores) and diverse (off-diagonal entries = similarity, penalized). DPP naturally prevents the same author from appearing 5 times consecutively.
 
+<!-- clip pick-marks-down-its-lookalikes -->
+
 ### 4. Delayed Negative Sampling
 
 Naive training labels: shown post that was not clicked = negative example. But a user may not have scrolled to that post yet. Training on these false negatives produces a model that penalizes content in the lower feed. Solution: delayed negative sampling. Wait 48 hours before labeling a shown post as negative. If the user re-opens the app and clicks the post within 48 hours, it becomes a positive label.
@@ -719,6 +707,8 @@ A pure ranking model trained on engagement creates feedback loops: viral content
   data is used (warm-up period)
 - Position bias correction: inverse propensity scoring (IPS) de-biases training labels for
   position effects (post at position 1 gets 3x more clicks than position 5, not because it is 3x better)
+
+<!-- clip position-steals-the-click -->
 
 **The weighted score needs calibrated heads:** the multi-objective score adds the engagement, dwell and quality heads with fixed weights. That sum only means the same thing after each retrain if every head outputs a calibrated probability; recalibrate the heads per retrain as in [Model Calibration and Thresholding](./cross_cutting/model_calibration_and_thresholding.md).
 
@@ -753,14 +743,14 @@ A pure ranking model trained on engagement creates feedback loops: viral content
 |-----------|---------|----------------|
 | Two-Tower Model | Candidate retrieval for non-followed content | 256-dim embeddings, FAISS HNSW index |
 | MMOE | Multi-task ranking: engagement + dwell + quality | 8 experts, 3 tasks, joint training |
-| DPP (Greedy MAP) | Diversity re-ranking, author diversity | diversity_weight=0.3, greedy O(k*n) |
-| Bloom Filter | De-duplicate seen posts at O(1) per post | 10M bits, 5 hash functions -> ~1% FPR at ~1M items; re-size as seen-history grows |
+| DPP (Greedy MAP) | Diversity re-ranking, author diversity | diversity_weight=0.3, greedy O(k²n) with incremental Cholesky |
+| Bloom Filter | De-duplicate seen posts at O(1) per post | 1.44M bits per user, 10 hash functions -> ~0.1% FPR at 100K seen posts (7 days); re-size as seen-history grows |
 | IPS Correction | De-bias training labels for position effects | propensity from 1% randomized bucket |
 | Delayed Negative Sampling | Prevent false negatives from unviewed posts | 48-hour label assignment window |
 | Kafka | User action event stream (clicks, likes, dwells) | 16 partitions, 7-day retention |
 | Flink | Training label construction (join actions with impressions) | 48h join window |
 | Redis | Feature store online serving (user embeddings) | 5-min TTL, <5ms read |
-| Triton Inference Server | MMOE model serving (ONNX Runtime or TensorRT backend) | `dynamic_batching` with a small `max_queue_delay_microseconds`, 4xA100 GPU |
+| Triton Inference Server | MMOE model serving (ONNX Runtime or TensorRT backend) | `dynamic_batching` with a small `max_queue_delay_microseconds`, A10G GPUs (§10) |
 
 ---
 
@@ -866,12 +856,12 @@ Quarterly      Scheduled                                   Full bias audit (demo
 
 ### Failure 2: Bloom Filter False Positive Eliminating Freshly-Published Content
 
-**What failed:** The candidate filter used a Bloom filter to exclude already-seen posts from the feed. The Bloom filter was initialized with 10M items per user (7-day seen history) at 0.1% false positive rate (well-designed for that capacity). However, the platform grew rapidly and the number of posts per user grew to 25M items without resizing the Bloom filter. The false positive rate climbed accordingly: a filter sized for 10M items at 0.1% holds about 14.4 bits per item with k=10 hashes, so at 25M items it has only 5.75 bits per item and its false positive rate is (1 - e^(-10x25/144))^10 = roughly 14%. That means roughly one new post in seven was incorrectly classified as already-seen and excluded from retrieval. For posts published in the last 2 hours (freshness-critical), 14% false positive exclusion was severe — popular new posts were invisible to some users. Content creator trust dropped; several large accounts threatened to leave.
+**What failed:** The candidate filter used a Bloom filter to exclude already-seen posts from the feed. The Bloom filter was initialized with 100K items per user (7-day seen history) at 0.1% false positive rate (well-designed for that capacity). However, the platform grew rapidly and the number of seen posts per user grew to 250K items without resizing the Bloom filter. The false positive rate climbed accordingly: a filter sized for 100K items at 0.1% holds about 14.4 bits per item with k=10 hashes, so at 250K items it has only 5.75 bits per item and its false positive rate is (1 - e^(-10x25/144))^10 = roughly 14%. That means roughly one new post in seven was incorrectly classified as already-seen and excluded from retrieval. For posts published in the last 2 hours (freshness-critical), 14% false positive exclusion was severe — popular new posts were invisible to some users. Content creator trust dropped; several large accounts threatened to leave.
 
 **Detection:** Creator analytics team noticed specific new posts had dramatically lower reach than expected despite high engagement rates on the posts that did surface. Post-hoc analysis showed Bloom filter capacity mismatch. Time-to-detect: 3 weeks.
 
 **Recovery steps:**
-1. Expanded Bloom filter to 50M items per user (target false positive rate 0.1% at that capacity).
+1. Expanded Bloom filter to 500K items per user (target false positive rate 0.1% at that capacity).
 2. Added Bloom filter health monitoring: compute actual false positive rate weekly by sampling 10,000 items from the "not-seen" history and checking if they are wrongly classified as seen.
 3. For posts in the freshness shard (< 2 hours old), bypass the Bloom filter and use a Redis SET for exact deduplication instead.
 
@@ -901,15 +891,15 @@ Quarterly      Scheduled                                   Full bias audit (demo
 ```
 MMOE Ranker (PyTorch, weekly retrain):
   Dataset: 500M (user, post) labeled examples (30-day rolling)
-  Labels: engagement=Bernoulli, dwell=continuous, quality=categorical
+  Labels: all three binary (engaged, stayed longer than a set time, good quality)
   Hardware: 8× A100 40GB (p4d.24xlarge), 3 epochs
   Duration: 12 hours
-  Cost: $32.77/hr × 12hr = $393/week = $1,703/month
+  Cost: $21.958/hr × 12hr = $263/week = ~$1,142/month
 
 Two-Tower Retrieval (bi-weekly retrain):
   Dataset: 2B positive (user, post) interaction pairs
   Hardware: 4× A100, 8 hours
-  Cost: $32.77/hr × 8hr × 2 = $524/month
+  Cost: $21.958/hr × 8hr × 2 = $351/month (the p4d has 8 GPUs and is billed whole)
 
 LightGBM Engagement Ranker (daily, for A/B experiments):
   Dataset: 50M examples/day (fast iteration model)
@@ -917,7 +907,7 @@ LightGBM Engagement Ranker (daily, for A/B experiments):
   Duration: 2 hours
   Cost: $0.68/hr × 2hr × 30 = $41/month
 
-Total monthly training cost: ~$2,268
+Total monthly training cost: ~$1,534
 ```
 
 ### Serving Infrastructure
@@ -964,7 +954,7 @@ Redis User Embeddings:
 Total monthly serving infrastructure: ~$788,000 before quantization
   (MMOE $749k + FAISS $24.5k + Redis $15k)
 Post-INT8 optimization: ~$290,000/month (MMOE $250k + FAISS $24.5k + Redis $15k)
-Serving, not training, is the entire cost story here: the ~$2.3K/month training bill
+Serving, not training, is the entire cost story here: the ~$1.5K/month training bill
 is a rounding error against it.
 ```
 
@@ -974,17 +964,17 @@ is a rounding error against it.
 
 **Q: How do you handle the feedback loop where popular content becomes more popular?**
 **Short:** Reserve 5% of slots for exploration, guarantee new creators ~200 impressions before engagement drives their score, and use engagement per hour so raw totals do not compound.
-A: Three mechanisms. First, exploration budget: 5% of feed positions use epsilon-greedy random selection from the top-500 candidates instead of top-ranked. This gives under-explored posts click data. Second, creator fairness: new creator posts receive a minimum 200 impressions with boosted ranking before their organic engagement data drives their score. Third, feature normalization: the engagement_density feature (engagement per hour) prevents viral posts from dominating because a post with 100K likes over 24 hours has the same density as one with 4K likes over 1 hour.
+A: Three mechanisms. First, exploration budget: 5% of feed positions use epsilon-greedy random selection from the top-500 candidates instead of top-ranked. This gives under-explored posts click data. Second, creator fairness: new creator posts receive a minimum 200 impressions with boosted ranking before their organic engagement data drives their score. Third, feature normalization: the engagement_density feature (engagement per hour) prevents viral posts from dominating because a post with 100K likes after 24 hours has the same density as one with 8K likes after 1 hour: likes / (hours + 1) is 4,000 for both.
 
 **Q: How do you evaluate the multi-objective ranking model when objectives conflict?**
 **Short:** Sweep objective weights in A/B tests, plot engagement, dwell and creator diversity as a Pareto front, and let the business pick a point that clears every minimum.
 A: Pareto front analysis. Run A/B tests varying objective weights. For each weight combination, measure engagement rate, median dwell time, and creator diversity index (Gini coefficient of creator share). Plot the tradeoff surface. Business stakeholders select the weight combination on the Pareto front that meets minimum thresholds for each objective. The key insight: there is no single "best" weight — it is a business decision about which tradeoff is acceptable. Online metrics (A/B test) are the source of truth; offline NDCG metrics are used only for fast iteration.
 
 **Q: How do you prevent the DPP re-ranking from being too slow at 100K QPS?**
-**Short:** Use fast greedy MAP with incremental Cholesky updates, build the kernel from 64-dim topic vectors on CPU, and cut the pool from 800 to ~200 first, since cost grows quadratically.
-A: Three optimizations. First, greedy MAP instead of exact DPP, and specifically the incremental Cholesky-update form (Chen, Zhang and Zhou, "Fast Greedy MAP Inference for Determinantal Point Process to Improve Recommendation Diversity", arXiv:1709.05135) rather than recomputing a determinant per candidate. Be careful with the arithmetic here: k*n = 100 * 800 = 80,000 counts
-*candidate evaluations*, not floating-point operations — each evaluation is a vector update over
-the already-selected set, so the real per-request cost is several million flops and the core count must be measured on your own kernel, not read off the 80,000. Second, topic dimension reduction: 64-dim topic vectors (from BERTopic) instead of full embedding for the kernel matrix, reducing memory and compute. Third, hardware: DPP runs on CPU (no GPU required for matrix operations on 800x800 matrices). For further speedup: approximate DPP via random sketching reduces the 800-item pool to a quality-stratified sample of 200 before DPP — this is the lever that actually moves the cost, since the work is roughly quadratic in the pool size.
+**Short:** Use fast greedy MAP with incremental Cholesky updates, build the kernel from 64-dim topic vectors on CPU, and cut the pool from 800 to 150 first, since the kernel cost grows quadratically.
+A: Three optimizations. First, greedy MAP instead of exact DPP, and specifically the incremental Cholesky-update form (Chen, Zhang and Zhou, "Fast Greedy MAP Inference for Determinantal Point Process to Improve Recommendation Diversity", arXiv:1709.05135) rather than recomputing a determinant per candidate. Be careful with the arithmetic here: k*n = 100 * 150 = 15,000 counts
+*candidate evaluations*, not floating-point operations. Each evaluation is a vector update over
+the already-selected set, so the selection costs about k²n/2 = 750,000 multiply-adds per request, and the core count must be measured on your own kernel, not read off the 15,000. Second, topic dimension reduction: 64-dim topic vectors (from BERTopic) instead of full embedding for the kernel matrix, reducing memory and compute. Third, hardware: DPP runs on CPU (no GPU required for matrix operations on 150x150 matrices). The biggest lever is the pool size: stage 3 keeps only the top 150 of the 800 ranked posts. The kernel needs a similarity for each pair, so 800 posts would cost 28 times as much as 150.
 
 **Q: How do you A/B test a new ranking model without degrading the full user base?**
 **Short:** Run shadow mode, then a 1% canary, then 10% and 100%, watching engagement, session length, unfollows and P99, with rollback on a 10% engagement drop or a 20 ms latency rise.

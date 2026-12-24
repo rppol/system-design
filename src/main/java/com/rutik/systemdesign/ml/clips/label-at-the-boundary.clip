@@ -1,0 +1,132 @@
+# Labels cost money: which example should a person label next?
+writer ml-01
+page ml/active_learning_and_weak_supervision/active_learning_and_weak_supervision.md
+stage 36 32.1 10
+example 4 22 3 0 the dots, first labels, bought labels and wrong dots of this drawing, from a run of the widest-gap line on them
+G plot 18.5,12.7 hidden w=336 h=190 x=0..336 y=0..190 "" ""
+x0 cells G:151,116 red hidden "_" side=20 tall=20
+x4 cells G:166,18 red hidden "_" side=20 tall=20
+x11 cells G:134,149 red hidden "_" side=20 tall=20
+x20 cells G:174,178 red hidden "_" side=20 tall=20
+g4 cells G:166,18 gold hidden "_" side=20 tall=20
+g20 cells G:174,178 gold hidden "_" side=20 tall=20
+g0 cells G:151,116 gold hidden "_" side=20 tall=20
+L0 curve G purple hidden "149.1,0.0 218.9,190.0"
+L1 curve G purple hidden "202.8,0.0 210.4,190.0"
+L2 curve G purple hidden "132.2,190.0 210.3,0.0"
+L3 curve G purple hidden "81.1,190.0 200.6,0.0"
+m6 curve G grey hidden "241.0,15.0 164.9,43.0"
+m21 curve G grey hidden "105.0,115.0 181.1,87.0"
+d4 curve G gold hidden "157.0,21.3 166.0,18.0"
+d3 curve G gold hidden "162.5,36.4 150.0,41.0"
+d20 curve G gold hidden "209.7,164.9 174.0,178.0"
+d0 curve G gold hidden "186.9,102.8 151.0,116.0"
+p0 dot G:151,116 grey
+p1 dot G:104,57 grey
+p2 dot G:79,124 grey
+p3 dot G:150,41 grey
+p4 dot G:166,18 grey
+p5 dot G:25,167 grey
+p6 dot G:241,15 grey
+p7 dot G:293,12 grey
+p8 dot G:302,94 grey
+p9 dot G:264,28 grey
+p10 dot G:257,105 grey
+p11 dot G:134,149 grey
+p12 dot G:322,146 grey
+p13 dot G:79,155 grey
+p14 dot G:41,66 grey
+p15 dot G:323,76 grey
+p16 dot G:47,99 grey
+p17 dot G:69,17 grey
+p18 dot G:297,57 grey
+p19 dot G:272,147 grey
+p20 dot G:174,178 grey
+p21 dot G:105,115 grey
+n15 dot G:323,76 blue hidden
+n6 dot G:241,15 blue hidden
+n21 dot G:105,115 orange hidden
+n17 dot G:69,17 orange hidden
+n14 dot G:41,66 orange hidden
+n9 dot G:264,28 blue hidden
+n5 dot G:25,167 orange hidden
+n4 dot G:166,18 orange hidden
+n20 dot G:174,178 blue hidden
+n0 dot G:151,116 blue hidden
+sb text 1.1,1.8 left hidden "this side: B"
+sa text 35.2,1.8 right hidden "this side: A"
+W person 2.6,25.1 h=30 beside "a person gives each label" "slow and expensive"
+r1 text 1.1,27.9 left ""
+r2 text 1.1,29.7 left ""
+lg text 1.1,31.5 left "grey: no label yet, blue: kind A, orange: kind B"
+
+> Each dot is one example. A person gives 4 of them a label. That costs money.
+quote Expert labels (a radiologist, a lawyer, a fraud analyst) are slow and expensive
+show n15 from W
+then show n21 from W
+then show n6 from W
+then show n17 from W
+expect 4 n15+n6+n21+n17
+
+> The model puts its line halfway between the nearest labeled dots of both kinds.
+quote picture the decision boundary
+trace m6+m21
+then trace L0
+then show sa+sb
+
+> First, buy 3 labels at random. Here all 3 are far from the line: it stays.
+quote Random labeling spends budget everywhere, including deep in regions the model already gets right.
+hide m6+m21
+show n14 from W
+then show n9 from W
+then show n5 from W
+
+> Check it: give every dot its real kind. 4 of 22 are on the wrong side.
+quote redundant easy labels add little
+set lg "blue: kind A, orange: kind B, red box: wrong side"
+paint p0+p7+p8+p9+p10+p11+p12+p18+p19+p20 blue
+paint p1+p2+p3+p4+p5+p13+p14+p16 orange
+then show x0+x4+x11+x20
+then set r1 "3 labels at random: 4 of 22 wrong"
+expect 4 x0+x4+x11+x20 red
+
+> Start again. Now the model picks the dot nearest to its line: the least sure.
+quote Examples the model is least confident about sit near the decision boundary, where labels are most informative
+hide n14+n9+n5+x0+x4+x11+x20
+paint p0+p1+p2+p3+p4+p5+p7+p8+p9+p10+p11+p12+p13+p14+p16+p18+p19+p20 grey
+set lg "grey: no label yet, blue: kind A, orange: kind B"
+then trace d4+d3+d20+d0
+then
+then hide d3+d20+d0
+show g4
+set lg "grey: no label, blue: A, orange: B, gold: picked"
+expect 1 g4 gold
+
+> A person labels it: orange. It was on the blue side, so the line has to move.
+quote where one label resolves the most ambiguity
+hide d4
+show n4 from W
+then hide L0
+trace L1
+
+> Two more times: pick the nearest dot, get its label, draw the line again.
+quote repeated until the label budget or accuracy target is hit
+hide g4
+show g20
+then show n20 from W
+then hide L1
+trace L2
+then hide g20
+show g0
+then show n0 from W
+then hide L2
+trace L3
+
+> Check it: 0 of 22 are wrong. Such picks often need 2 to 5 times fewer labels.
+quote it can reach a target accuracy with a fraction of the labels — often 2-5x fewer
+hide g0
+set lg "blue: kind A, orange: kind B, all on their side"
+paint p0+p7+p8+p9+p10+p11+p12+p18+p19+p20 blue
+paint p1+p2+p3+p4+p5+p13+p14+p16 orange
+then set r2 "3 labels near the line: 0 of 22 wrong"
+expect 0 p0+p1+p2+p3+p4+p5+p7+p8+p9+p10+p11+p12+p13+p14+p16+p18+p19+p20 grey

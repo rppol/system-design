@@ -1,0 +1,179 @@
+# Why does a model forget the risk that it found itself?
+writer ml-02
+page ml/case_studies/cross_cutting/drift_monitoring_and_retraining.md
+stage 36 30.2 10
+example 1..4 50 80 months, limit and risk of this example
+C cells 9.2,6.6 grey "_" side=160 tall=80
+G cells 27.4,6.6 red "_" side=160 tall=80
+t1 text 9.2,1.5 "this month's customers"
+t2 text 27.4,1.5 "left the shop"
+D cells 26.4,16.6 teal below "_" side=180 tall=24 "training data"
+M robot 3,16.6 purple h=36 beside "model" ""
+B bar 25.4,22.2 purple w=110 0 "risk" ""
+K mark 25.4,22.1 orange "50%"
+k text 6.6,22.2 "over 50%: a gift"
+l1 text 1.1,26.9 left "blue: a customer with no gift"
+l2 text 1.1,29.2 left hidden "gold: got a gift"
+c0 dot 3,4 blue
+c1 dot 6.1,4 blue
+c2 dot 9.2,4 blue
+c3 dot 12.3,4 blue
+c4 dot 15.4,4 blue
+c5 dot 3,5.75 blue
+c6 dot 6.1,5.75 blue
+c7 dot 9.2,5.75 blue
+c8 dot 12.3,5.75 blue
+c9 dot 15.4,5.75 blue
+c10 dot 3,7.5 blue
+c11 dot 6.1,7.5 blue
+c12 dot 9.2,7.5 blue
+c13 dot 12.3,7.5 blue
+c14 dot 15.4,7.5 blue
+c15 dot 3,9.25 blue
+c16 dot 6.1,9.25 blue
+c17 dot 9.2,9.25 blue
+c18 dot 12.3,9.25 blue
+c19 dot 15.4,9.25 blue
+
+> 20 customers of one type: they call support a lot. Without help, 16 leave.
+quote A churn model flags a customer
+example 20 16 customers in this example
+then move c0 21.2,4
+move c1 24.3,4
+move c2 27.4,4
+move c3 30.5,4
+then move c4 33.6,4
+move c5 21.2,5.75
+move c6 24.3,5.75
+move c8 30.5,5.75
+then move c9 33.6,5.75
+move c11 24.3,7.5
+move c12 27.4,7.5
+move c14 33.6,7.5
+then move c15 21.2,9.25
+move c16 24.3,9.25
+move c17 27.4,9.25
+move c18 30.5,9.25
+then send G D
+then set D[0] "month 1: 16 of 20 left"
+expect 20 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue
+
+> The model learns from this data: this type has a risk of 80%.
+quote churn interventions
+math 100 * 16 / 20 = 80
+then send D M
+then fill B 80/100
+set B "80%"
+
+> Over 50% it sends a gift. 20 new customers of this type get one: only 4 leave.
+quote the customer gets a discount and stays
+example 2 3 4 20 months, and customers who leave with a gift
+hide c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19
+then move c0 3,4
+move c1 6.1,4
+move c2 9.2,4
+move c3 12.3,4
+move c4 15.4,4
+move c5 3,5.75
+move c6 6.1,5.75
+move c8 12.3,5.75
+move c9 15.4,5.75
+move c11 6.1,7.5
+move c12 9.2,7.5
+move c14 15.4,7.5
+move c15 3,9.25
+move c16 6.1,9.25
+move c17 9.2,9.25
+move c18 12.3,9.25
+paint c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue
+then show c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19
+then send M C "gift" gold
+then paint c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 gold
+show l2
+then move c2 27.4,4
+move c6 24.3,5.75
+move c12 27.4,7.5
+move c18 30.5,9.25
+then send G D
+then set D[0] "month 2: 4 of 20 left"
+expect 20 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 gold
+
+> The data says "4 of 20 left" and nothing about the gift. So it learns: 20%.
+quote the training data says "did not churn"
+quote The next model learns a low risk for exactly the cases that the last model caught.
+math 100 * 4 / 20 = 20
+then send D M
+then fill B 20/100
+set B "20%"
+
+> 20% is under 50%, so the next 20 get no gift. And again 16 leave.
+quote it biases retraining toward lower recall over time
+hide c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19
+then move c2 9.2,4
+move c6 6.1,5.75
+move c12 9.2,7.5
+move c18 12.3,9.25
+paint c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue
+then show c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19
+then move c0 21.2,4
+move c1 24.3,4
+move c2 27.4,4
+move c3 30.5,4
+then move c4 33.6,4
+move c5 21.2,5.75
+move c6 24.3,5.75
+move c8 30.5,5.75
+then move c9 33.6,5.75
+move c11 24.3,7.5
+move c12 27.4,7.5
+move c14 33.6,7.5
+then move c15 21.2,9.25
+move c16 24.3,9.25
+move c17 27.4,9.25
+move c18 30.5,9.25
+expect 20 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue
+
+> Go back to 80%. One fix: 5 of the 20 get no gift, by chance. Of these, 4 leave.
+quote One fix is a small random holdout: the model scores these cases, no action follows
+example 5 4 customers without a gift
+set D[0] "month 1: 16 of 20 left"
+fill B 80/100
+set B "80%"
+hide c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19
+then move c0 3,4
+move c1 6.1,4
+move c2 9.2,4
+move c3 12.3,4
+move c4 15.4,4
+move c5 3,5.75
+move c6 6.1,5.75
+move c8 12.3,5.75
+move c9 15.4,5.75
+move c11 6.1,7.5
+move c12 9.2,7.5
+move c14 15.4,7.5
+move c15 3,9.25
+move c16 6.1,9.25
+move c17 9.2,9.25
+move c18 12.3,9.25
+paint c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue
+then show c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19
+then send M C gold
+then paint c0+c1+c3+c4+c5+c6+c7+c9+c11+c12+c13+c15+c17+c18+c19 gold
+then move c6 24.3,5.75
+move c12 27.4,7.5
+move c18 30.5,9.25
+then move c2 27.4,4
+move c8 30.5,5.75
+move c14 33.6,7.5
+move c16 24.3,9.25
+then send G D
+then set D[0] "no gift: 4 of 5 left"
+math 20 - 5 = 15
+expect 5 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue
+
+> Learn the risk from these 5 alone: 80%, the true risk. So the gifts go on.
+quote their labels show the true risk
+math 100 * 4 / 5 = 80
+then send D M
+then send M C gold

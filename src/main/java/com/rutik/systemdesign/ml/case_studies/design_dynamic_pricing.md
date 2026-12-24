@@ -7,7 +7,7 @@
 
 Mental model: Think of pricing as moving along a demand curve in real time. At price $10, you sell 1,000 units; at $12, you sell 850; at $15, you sell 600. The revenue-maximizing price balances units sold against margin. Dynamic pricing continuously re-estimates this demand curve using live data and explores different price points to learn where the curve has shifted.
 
-Why this system exists: pricing is the highest-leverage profit lever there is. McKinsey's widely cited analysis ("Using big data to make better pricing decisions", 2014) found that a 1% price increase translates on average into an **8.7% increase in operating profit, assuming no loss of volume**. For a retailer earning $50M operating profit on $1B of revenue, capturing even a 1% price improvement is worth roughly $4M — without selling a single additional unit. The volume caveat is the whole reason a demand model exists: the job is to find where price can rise without losing the units that paid for it.
+Why this system exists: pricing is the highest-leverage profit lever there is. McKinsey's widely cited analysis ("Using big data to make better pricing decisions", 2014) found that a 1% price increase translates on average into an **8.7% increase in operating profit, assuming no loss of volume**. For a retailer earning $50M operating profit on $1B of revenue, a 1% price increase at constant volume adds $10M, which is 20% more profit, because this retailer's 5% margin is thinner than the average in that analysis. The volume caveat is the whole reason a demand model exists: the job is to find where price can rise without losing the units that paid for it.
 
 **The trap that defines this problem: your own prices contaminate your training data.** Historical prices were not set at random — someone raised them when demand was strong and cut them when it was weak. Regress sales on those prices and the model learns "high price goes with high sales", which is the merchandiser's reaction to demand, not the customer's reaction to price. §4.5 reproduces that bias in runnable code and removes it two ways: with randomized exploration prices and with an instrumental variable. Every other component in this file assumes the elasticity is causal; if it is not, the optimizer confidently walks to the wrong price.
 
@@ -39,7 +39,7 @@ Why this system exists: pricing is the highest-leverage profit lever there is. M
 - A/B test infrastructure for evaluating new pricing strategies without global deployment. See [experimentation_and_online_evaluation.md](cross_cutting/experimentation_and_online_evaluation.md).
 
 **Non-functional requirements:**
-- Re-pricing latency: < 2 seconds to compute and push price updates for a batch of 10k SKUs.
+- Re-pricing latency: < 30 seconds to compute and push price updates for a batch of 10k SKUs (~7 s on the 16 vCPUs of §2).
 - Model freshness: demand models retrained daily; price optimization runs every 15 minutes using the current model + live inventory signal.
 - Availability: 99.9% — if the system fails, fall back to rule-based pricing (last computed price ± 5% drift cap).
 - Audit trail: every price change must be logged with reason (model output, constraint binding, manual override).
@@ -57,9 +57,9 @@ Why this system exists: pricing is the highest-leverage profit lever there is. M
 
 **Re-pricing throughput:**
 - 50k SKUs per 15 min = 3,333 SKUs/min = 55 SKUs/sec.
-- Per-SKU computation: demand curve prediction (5ms) + optimizer (1ms) + constraint check (0.5ms) = ~7ms.
-- Single-core throughput: 1,000/7ms ≈ 143 SKUs/sec.
-- Required cores: ceil(55 / 143) = 1 core, but with 3× headroom = 3 cores.
+- Per-SKU computation: feature fetch (7ms) + demand curve prediction, one batch of ~200 candidate prices (3ms) + best price and constraint check (0.5ms) = ~10.5ms.
+- Single-core throughput: 1,000/10.5ms ≈ 95 SKUs/sec.
+- Required cores: ceil(55 / 95) = 1 core, but with 3× headroom = 3 cores.
 
 **Demand model training:**
 - Training data: 2 years of daily price × sales data per SKU = 365 × 2 × 500k = 365M rows.
@@ -115,7 +115,7 @@ Live competitor, inventory, and demand signals converge in one feature store; th
 - Signal ingestion: competitor price scraper (3rd-party API + in-house; 15-min cadence), WMS inventory feed (real-time webhook), clickstream demand signals (Kafka consumer).
 - Feature store: Redis for real-time signals (< 1ms); S3/Hive for training-time features. See [feature_store_and_point_in_time_correctness.md](cross_cutting/feature_store_and_point_in_time_correctness.md).
 - Demand model: LightGBM trained per product category; outputs demand curve (units as function of price).
-- Re-pricing engine: Python service; for each SKU, queries demand model, runs gradient-based optimizer, applies constraints, writes to price catalog.
+- Re-pricing engine: Python service; for each SKU, queries demand model, searches a grid of allowed prices, applies constraints, writes to price catalog.
 - Price catalog: PostgreSQL as master; cached in Redis for serving.
 
 ---
@@ -124,7 +124,7 @@ Live competitor, inventory, and demand signals converge in one feature store; th
 
 ### 4.1 Demand Model
 
-The demand model predicts units_sold as a function of price and context features. A log-linear demand model is often sufficient and interpretable (the coefficient on log(price) is the price elasticity).
+The demand model predicts units_sold as a function of price and context features. A log-linear regression is the simple baseline, and its coefficient on log(price) is the price elasticity. This design uses LightGBM, which has no such coefficient, so §4.4 reads the elasticity off the predicted demand curve.
 
 ```mermaid
 xychart-beta
@@ -208,15 +208,13 @@ def train_demand_model(
     return lgb.train(params, dataset, num_boost_round=300)
 
 
-def predict_demand_at_price(
+def predict_demand_curve(
     model: lgb.Booster,
     features: DemandFeatures,
-    candidate_price: float,
-) -> float:
-    """Predict expected units sold at a candidate price."""
-    feat_vec = np.array([[
-        np.log(candidate_price),
-        (candidate_price - features.competitor_price) / features.competitor_price,
+    prices: np.ndarray,
+) -> np.ndarray:
+    """Expected units sold at each candidate price, in one batched model call."""
+    context = np.array([
         features.inventory_level,
         features.days_of_supply,
         features.sell_through_rate_7d,
@@ -225,9 +223,13 @@ def predict_demand_at_price(
         features.day_of_week,
         float(features.is_holiday),
         float(features.is_campaign_active),
-    ]])
-    log_demand = model.predict(feat_vec)[0]
-    return np.expm1(log_demand)  # reverse log1p transform
+    ])
+    rows = np.column_stack([
+        np.log(prices),
+        (prices - features.competitor_price) / features.competitor_price,
+        np.tile(context, (len(prices), 1)),
+    ])
+    return np.expm1(model.predict(rows))  # reverse log1p transform
 ```
 
 ### 4.2 Price Optimizer
@@ -257,24 +259,23 @@ flowchart LR
 
 Each 15-minute cycle predicts the demand curve, optimizes for the chosen objective, then hard-clamps the result into the floor/ceiling/competitor-band feasible range before pushing — the constraint gate is what stops the optimizer from ever pricing below cost.
 
-**Broken approach — naive argmax over discrete price grid:**
+**Broken approach: argmax over a price list with no limits**
 
 ```python
-# WRONG: searches over arbitrary price grid without respecting margin constraints
-# and ignores that demand curve gradient provides a better search direction.
+# WRONG: searches an arbitrary price list without respecting margin constraints,
+# with one model call per price.
 
 def optimize_price_naive(model, features, prices):
     revenues = []
     for p in prices:
-        demand = predict_demand_at_price(model, features, p)
+        demand = predict_demand_curve(model, features, np.array([p]))[0]
         revenues.append(p * demand)
     return prices[np.argmax(revenues)]  # BUG: ignores margin floor, inventory caps
 ```
 
-**Correct approach — constrained gradient optimization:**
+**Correct approach: grid search inside the allowed price band.** A tree model predicts a step function of price. Its slope is zero almost everywhere, so a gradient or Brent search can stop at the wrong step. A grid needs no slope: it compares 200 prices, and one batched call scores all of them.
 
 ```python
-from scipy.optimize import minimize_scalar
 from dataclasses import dataclass
 
 @dataclass
@@ -302,29 +303,24 @@ def optimize_price(
     comp_upper = constraints.competitor_price * (1 + constraints.max_competitor_gap_pct)
     lower = max(constraints.floor_price, comp_lower)
     upper = min(constraints.ceiling_price, comp_upper)
+    lower = float(np.ceil(np.round(lower * 100, 6)) / 100)  # whole cents inside the band
+    upper = float(np.floor(np.round(upper * 100, 6)) / 100)
 
     if lower > upper:
         # Constraints are infeasible: fall back to floor price
         return constraints.floor_price, {"binding_constraint": "infeasible_bounds"}
 
-    def objective(price: float) -> float:
-        demand = predict_demand_at_price(model, features, price)
-        if constraints.objective == "revenue":
-            return -(price * demand)  # minimize negative revenue
-        elif constraints.objective == "margin":
-            return -((price - cost_per_unit) * demand)
-        else:  # sell_through: maximize units sold
-            return -demand
+    prices = np.unique(np.round(np.linspace(lower, upper, 200), 2))
+    demand = predict_demand_curve(model, features, prices)
+    if constraints.objective == "revenue":
+        value = prices * demand
+    elif constraints.objective == "margin":
+        value = (prices - cost_per_unit) * demand
+    else:  # sell_through: maximize units sold
+        value = demand
 
-    result = minimize_scalar(
-        objective,
-        bounds=(lower, upper),
-        method="bounded",
-        options={"xatol": 0.01},  # $0.01 price precision
-    )
-
-    optimal_price = round(result.x, 2)
-    optimal_demand = predict_demand_at_price(model, features, optimal_price)
+    best = int(np.argmax(value))
+    optimal_price, optimal_demand = float(prices[best]), float(demand[best])
     diagnostics = {
         "optimal_price": optimal_price,
         "predicted_demand": optimal_demand,
@@ -371,8 +367,9 @@ def select_exploration_price(
     """
     With probability exploration_budget_pct, return an exploration price.
     Otherwise return the base (exploit) price.
-    Thompson sampling: draw one sample from EACH arm's Beta posterior and take
-    the argmax — arms with a better or less-certain posterior win more often.
+    Thompson sampling: draw one purchase rate from EACH arm's Beta posterior and take
+    the arm with the best price x rate (revenue per view). The rate alone would
+    always favour the cheapest price.
     Returns (price, is_exploration, arm_index); arm_index is -1 when exploiting.
     """
     if np.random.random() > exploration_budget_pct:
@@ -384,8 +381,8 @@ def select_exploration_price(
     candidates = np.linspace(lower, upper, state.n_arms)
 
     # Thompson sampling: one draw per arm from its own Beta posterior
-    samples = np.random.beta(state.alpha, state.beta_param)
-    chosen_arm = int(np.argmax(samples))
+    purchase_rate = np.random.beta(state.alpha, state.beta_param)
+    chosen_arm = int(np.argmax(candidates * purchase_rate))
 
     return float(candidates[chosen_arm]), True, chosen_arm  # explore
 
@@ -393,19 +390,18 @@ def select_exploration_price(
 def update_bandit_state(
     state: PriceBanditState,
     arm_index: int,
-    units_sold: int,
-    units_available: int,
+    purchases: int,
+    views: int,
 ) -> PriceBanditState:
     """
     Update the Beta posterior of the arm that was actually played.
-    Successes = units_sold; failures = units_available - units_sold
-    (exposures that did not convert).
+    Successes = purchases; failures = page views at this price without a purchase.
     """
     if arm_index < 0:
         return state  # exploit pull: nothing to attribute to an exploration arm
-    failures = max(units_available - units_sold, 0)
+    failures = max(views - purchases, 0)
     # Beta-Binomial conjugate update, applied to the played arm only
-    state.alpha[arm_index] += units_sold
+    state.alpha[arm_index] += purchases
     state.beta_param[arm_index] += failures
     return state
 ```
@@ -417,18 +413,17 @@ def compute_price_elasticity(
     model: lgb.Booster,
     features: DemandFeatures,
     base_price: float,
-    delta_pct: float = 0.01,
+    band_pct: float = 0.10,
 ) -> float:
     """
-    Numerical estimate of price elasticity at current price.
-    Elasticity = % change in demand / % change in price.
+    Slope of log demand on log price over a +/-10% band around the current price.
+    A 1% step is too small for a tree model: it often stays on one step and gives 0.
     Typical values: -0.5 (inelastic) to -3.0 (elastic).
     Below -4.0 suggests model instability; above 0 is a bug.
     """
-    demand_base = predict_demand_at_price(model, features, base_price)
-    demand_up = predict_demand_at_price(model, features, base_price * (1 + delta_pct))
-    elasticity = ((demand_up - demand_base) / demand_base) / delta_pct
-    return elasticity
+    prices = base_price * np.linspace(1 - band_pct, 1 + band_pct, 21)
+    demand = predict_demand_curve(model, features, prices)
+    return float(np.polyfit(np.log(prices), np.log(np.maximum(demand, 1e-6)), 1)[0])
 
 
 def validate_demand_model(
@@ -509,6 +504,8 @@ The arithmetic behind the three printed numbers is worth doing by hand, because 
 - **Naive OLS converges to about -0.60.** The slope is `cov(log p, log q) / var(log p)`. With `var(log p) = 0.6^2 x 0.16 + 0.15^2 = 0.0801` and `cov = -1.8 x 0.0801 + 0.6 x 0.16 = -0.0482`, the estimate is `-0.0482 / 0.0801 = -0.60`. The product looks *inelastic* (`|e| < 1`), and §4.6 shows what an optimizer does with an inelastic estimate: it raises price until a constraint stops it.
 - **2SLS converges to -1.8**, because `cov(cost, log q) / cov(cost, log p)` contains no demand-shock term.
 - **Exploration is unbiased but noisy.** A uniform +/-10% price has variance `0.2^2 / 12 = 0.0033`, so 1,000 exploration rows give a standard error of `sqrt(0.2 / (1,000 x 0.0033)) = ~0.25`. The +/-5% bandit radius in §4.3 has a quarter of that variance and doubles the standard error to ~0.49 — which is why exploration results are pooled across a category (thousands of SKU-windows), not trusted per SKU.
+
+<!-- clip own-prices-flatten-the-slope -->
 
 Production uses both: exploration prices (tagged `is_exploration=true` in the training table) carry most of the weight in the elasticity estimate, and supplier cost changes serve as an instrument for SKUs where exploration volume is too thin. Observational rows still train the *level* of demand (seasonality, trend), where endogeneity does less damage.
 
@@ -715,7 +712,7 @@ The optimizer in §4.2 maximizes expected margin at a point demand prediction. F
 | Tool | Use case | Advantage | Limitation |
 |------|----------|-----------|------------|
 | LightGBM | Demand model (tabular features) | SHAP elasticity interpretation, handles missing data | Not designed for cross-elasticity between SKUs |
-| `scipy.optimize` | Price optimization (single SKU) | Fast, no dependencies, handles bound constraints | Not parallelized for batch SKU optimization |
+| NumPy grid search | Price optimization (single SKU) | One batched model call, needs no slope, works on a step function | Finds the best price on the grid, not between its points |
 | Optuna | Hyperparameter tuning for demand model | Parallelizable TPE sampler | Overhead for daily retraining cycles |
 | Kafka | Real-time inventory + demand signal ingestion | Low-latency event streaming | Ops complexity |
 | Feast / Tecton | Feature store (competitor prices, inventory) | PIT correctness; Redis serving | Engineering investment |
@@ -776,13 +773,13 @@ stateDiagram-v2
 
 **Pitfall 3: Exploration damaging customer trust.** A subscription SaaS company ran Thompson sampling on pricing plans, showing different prices to different user cohorts. A user on Twitter noticed that they were seeing $29/month while a colleague in the same city was seeing $25/month for the same plan. The resulting PR storm forced the company to homogenize pricing. Lesson: price exploration is best done at the channel/geography level, not individual user level. Contextual exploration (higher prices shown during high-demand periods) is perceived as fair; individual-level price discrimination is not.
 
-**Pitfall 4: Ignoring cross-elasticity in large catalogs.** An e-commerce company optimized each SKU's price independently. A 15% price increase on a flagship headphone drove a 20% increase in revenue for that SKU — but overall headphone category revenue dropped because customers switched to substitute products. The per-SKU model had positive ROI when measured at the SKU level and negative ROI at the category level. Fix: include category-level demand signals as features (e.g., if your SKU's price increases 10%, include predicted demand shift to substitute SKUs). Category-level optimization increased total margin by 2.8% vs per-SKU optimization.
+**Pitfall 4: Ignoring cross-elasticity in large catalogs.** An e-commerce company optimized each SKU's price independently. A 15% price increase on a flagship headphone drove a 10% increase in revenue for that SKU — but overall headphone category revenue dropped because customers switched to substitute products. The per-SKU model had positive ROI when measured at the SKU level and negative ROI at the category level. Fix: include category-level demand signals as features (e.g., if your SKU's price increases 10%, include predicted demand shift to substitute SKUs). Category-level optimization increased total margin by 2.8% vs per-SKU optimization.
 
 **Pitfall 5: Not accounting for inventory dynamics.** A fashion retailer deployed a revenue-maximizing pricing model without inventory awareness. The model priced slow-moving inventory at high prices (it predicted high demand because similar items had sold well at those prices). By end of season, 40% of slow-moving inventory remained unsold and had to be liquidated at 30% of cost. The fix: add days-of-supply as a feature and shift the objective to "sell-through prioritization" when days_of_supply < 30 and season_days_remaining < 45. This automatic markdown trigger eliminated 60% of end-of-season liquidation.
 
 **Pitfall 6: A competitor feed that reported prices in cents.** A home-goods retailer's competitor-price vendor changed one marketplace's feed from dollars to cents without notice. The competitor band (±20% of the median competitor price, §1) suddenly centred on $1,999 for a $19.99 kettle, so its lower bound ($1,599) sat above the brand ceiling. §4.2's `optimize_price` treats `lower > upper` as infeasible and returns the floor price, so the optimizer proposed cost-plus-minimum-margin prices for 4,200 SKUs in one cycle. The guard's step cap held each change to 8% and 3 changes a day, so prices fell about 22% (`1 - 0.92^3 = 0.22`) before the "more than 10% of SKUs moved by over 5%" alert (§8) paged on-call 40 minutes in. Impact (illustrative): about $140k of gross margin given away over 6 hours, plus two SKUs that sold out at near-cost prices. Without the step cap the same feed error would have moved every affected price to its floor in one cycle. Fix: validate every competitor price against the SKU's trailing 30-day median and reject values more than 5x away; freeze the competitor feature, not the optimizer, when more than 2% of a feed fails validation; and change the infeasible-bounds fallback from "floor price" to "keep the current price and alert", because an infeasible constraint set is a data problem, not a pricing decision.
 
-**Pitfall 7: Optimizing on a naive elasticity.** A grocery-delivery company fit elasticities by regressing weekly sales on weekly price across 18 months of history. Promotions had been scheduled into high-demand weeks, so the estimated elasticity for 30% of SKUs was between -0.4 and -0.9 (the §4.5 bias). The optimizer, seeing inelastic demand, pushed those SKUs to their ceilings; basket size fell because shoppers left for a competitor for the whole order, not just the repriced items. Impact (illustrative): a 2.1% drop in orders over 3 weeks before the switchback test read out, on a business doing $40M of orders a month, about $2.5M of order value. Fix: exploration-based elasticities (Decision 6), the `e > -1.1` exclusion rule (§4.6), and order count as a guardrail metric in every pricing test.
+**Pitfall 7: Optimizing on a naive elasticity.** A grocery-delivery company fit elasticities by regressing weekly sales on weekly price across 18 months of history. Promotions had been scheduled into high-demand weeks, so the estimated elasticity for 30% of SKUs was between -0.4 and -0.9 (the §4.5 bias). The optimizer, seeing inelastic demand, pushed those SKUs to their ceilings; basket size fell because shoppers left for a competitor for the whole order, not just the repriced items. Impact (illustrative): a 2.1% drop in orders over 3 weeks before the switchback test read out, on a business doing $40M of orders a month, about $0.6M of order value (`$40M x 21/30 x 2.1%`). Fix: exploration-based elasticities (Decision 6), the `e > -1.1` exclusion rule (§4.6), and order count as a guardrail metric in every pricing test.
 
 **Impact summary:**
 
@@ -793,7 +790,7 @@ stateDiagram-v2
 | 4 Cross-elasticity | Per-SKU optimum cannibalizes the category | Negative category ROI | Category-level demand features |
 | 5 No inventory awareness | Revenue objective ignores season end | 40% of slow stock liquidated at 30% of cost | Sell-through objective trigger |
 | 6 Unit change in a feed | Constraint band built on bad data | ~$140k in 6 hours | Feed validation, step cap, move-share alert |
-| 7 Naive elasticity | Inelastic estimate drives prices to ceiling | ~$2.5M order value | Decision 6, `e > -1.1` exclusion |
+| 7 Naive elasticity | Inelastic estimate drives prices to ceiling | ~$0.6M order value | Decision 6, `e > -1.1` exclusion |
 
 ---
 
@@ -803,13 +800,13 @@ stateDiagram-v2
 
 ```
 Batch re-pricing: 50k SKUs per 15-min cycle
-Model prediction: 10ms per SKU (feature fetch 7ms + inference 3ms)
+Model prediction: 10ms per SKU (feature fetch 7ms + 3ms for one batch of ~200 prices)
 Single-core throughput: 100 SKUs/sec
 Required time for 50k SKUs: 500 seconds ≈ 8.3 min on 1 core
 → With 2 cores: 4.2 min; with 4 cores: 2.1 min (well within 15-min window)
 
-Optimizer: 1ms per SKU (scipy minimize_scalar, bounded)
-Total optimizer time: 50k × 1ms = 50 sec → not a bottleneck
+Optimizer: argmax over the scored grid plus the limits, 0.5ms per SKU
+Total optimizer time: 50k × 0.5ms = 25 sec → not a bottleneck
 
 Feature fetch: Redis GET for 20 features per SKU
 Redis throughput: ~100k ops/sec per node with pipelining (single-threaded command loop)

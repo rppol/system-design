@@ -24,13 +24,15 @@ Why it matters: a model that was 0.88 AUC at deployment and is now 0.71 AUC in p
 
 **Monitor inputs, not just outputs.** Waiting for AUC to degrade in production means waiting for the model to make wrong decisions at scale for long enough that the errors accumulate into measurable outcome degradation. Input distribution monitoring catches drift earlier — before it causes outcome degradation.
 
+<!-- clip inputs-warn-before-labels -->
+
 **Monitor at multiple granularities.** Population-level PSI catches large shifts. Segment-level PSI catches localized shifts that are masked at the population level. Both are needed.
 
 **Separate data drift from concept drift diagnostically.** Data drift: the distribution of X changes but the conditional distribution of Y|X does not. Concept drift: the relationship between X and Y changes (same features, different outcomes). Diagnostic: if the model's score distribution matches the training distribution but calibration is degraded, suspect concept drift. If the model's score distribution has shifted, suspect data drift.
 
 **Retraining is not always the answer.** Retraining on drifted data may make things worse if the drift is transient (e.g., a holiday season anomaly). Always validate on a holdout from the target distribution before retraining into production.
 
-**Label freshness determines retraining latency.** The minimum time between data cutoff and production deployment equals the minimum label latency plus training time. A fraud model labels outcomes in 72 hours (dispute resolution time) → minimum retraining cadence is 3 days. A churn model labels outcomes in 30 days → minimum retraining cadence is 30 days.
+**Label freshness determines retraining latency.** The minimum time between an event and a production model that learned from it equals the label latency plus the training time. If a fraud model gets its labels after 72 hours, the newest row it can learn from is 3 days old. If a churn model gets its labels after 30 days, that row is 30 days old. The lag sets the age of the data, not the number of runs: one more day of labels matures every day, so a daily retrain is still possible.
 
 ---
 
@@ -41,7 +43,7 @@ Why it matters: a model that was 0.88 AUC at deployment and is now 0.71 AUC in p
 | Drift Type | Definition | Symptom | Detection Method |
 |---|---|---|---|
 | Covariate / data drift | P(X) changes; P(Y\|X) unchanged | Feature distributions shift; model score shifts | PSI, KS test per feature |
-| Concept drift | P(Y\|X) changes; P(X) stable | Calibration degrades; accuracy drops; feature SHAP values shift | Model output distribution + label comparison |
+| Concept drift | P(Y\|X) changes; P(X) stable | Calibration degrades; accuracy drops; inputs, scores and SHAP values of the fixed model look the same | Compare predictions with labels |
 | Label shift / prior shift | P(Y) changes; P(X\|Y) unchanged | Event rate shifts; model underestimates new base rate | Compare predicted vs observed positive rate |
 | Virtual drift | P(X) changes in irrelevant region | No accuracy degradation | Feature-level PSI; confirmed benign |
 | Sudden drift | Abrupt change (new data source, fraud attack) | Immediate AUC drop | Alert within hours |
@@ -104,7 +106,7 @@ stateDiagram-v2
     Monitoring --> DriftDetected: PSI over 0.2 or AUC drop
     DriftDetected --> Retraining: trigger challenger
     Retraining --> Validation: time-based holdout eval
-    Validation --> Monitoring: challenger worse — reject
+    Validation --> Monitoring: over 0.5pp worse, reject
     Validation --> Shadow: passes quality gate
     Shadow --> Deployed: within 0.5pp for 7 days
     Shadow --> Monitoring: regression found — reject
@@ -133,7 +135,7 @@ flowchart LR
     class train mathOp
 ```
 
-Minimum retraining cadence = label lag + train time + shadow period; for fraud that is 72h + 4h + 7d, roughly 10 days between data cutoff and production.
+Delay from event to production = label lag + train time + shadow period; for fraud that is 72h + 4h + 7d, roughly 10 days. This delay is how old the newest training data is when the model goes live. It does not limit how often a retrain can start.
 
 ---
 
@@ -319,7 +321,7 @@ Only the Instacart entry below is drawn from a published account; the remaining 
 
 **Instacart (COVID-19, March 2020):** Instacart has publicly described how the onset of COVID broke its item-availability model. Order volume and in-store stock levels moved faster than the model could track, cancellations caused by out-of-stock items spiked, and — in Instacart's own words — "the model architecture we were using at that time struggled to keep pace with these changes, resulting in a larger discrepancy between predicted availability and the actual outcome." That is the shape of concept drift rather than covariate drift: the input features (store, item, time of day) keep roughly their historical distribution while the P(Y|X) relationship they feed moves underneath the model — which is exactly the case input-distribution monitoring alone will not catch. The eventual fix was architectural, not a simple retrain. Instacart's later write-up on modernizing real-time availability describes the pre-existing pipeline as a batch scoring job that "ran every 2-4 hours" for the whole catalog, and replaces it with scoring stratified by item traffic: head items (about 1% of the catalog) get hourly trending scores plus real-time inference, while torso and tail items are scored daily — with real-time scoring further restricted to items whose last observed status is recent (their example: within 10 hours). The lesson is the shape of the fix, not the specific cadence: when P(Y|X) moves fastest on a small, high-traffic slice, refresh frequency should be spent there rather than raised uniformly.
 
-**Card-issuer fraud (illustrative pattern):** near-continuous retraining of fraud models against a rolling 30-day window of labeled transactions. Label lag is 48-72 hours (dispute resolution time), so PSI monitoring on unlabeled transaction features carries the early-warning load and fires within hours of a new fraud pattern (new merchant category, new device type) appearing. Champion/challenger with a short shadow period is the promotion gate.
+**Card-issuer fraud (illustrative pattern):** near-continuous retraining of fraud models against a rolling 30-day window of labeled transactions. Label lag is 48-72 hours (fraud that the customer or an analyst confirms), so PSI monitoring on unlabeled transaction features carries the early-warning load and fires within hours of a new fraud pattern (new merchant category, new device type) appearing. Champion/challenger with a short shadow period is the promotion gate.
 
 **Streaming recommendations (illustrative pattern):** score distribution is monitored per user cohort weekly. A major content release shifts the recommendation model's score distribution because the feature space changes (new title IDs appearing as viewed content). This registers as data drift but is benign — it is expected during a content event. The monitoring system carries context annotations (scheduled launches, marketing campaigns) that suppress alerts during known perturbation periods.
 
@@ -378,7 +380,9 @@ Target: 3-5 primary metrics monitored at high frequency (score distribution, PSI
 
 **Deploying a challenger without shadow validation.** Training a challenger on recent data and immediately promoting it to production without a shadow period is dangerous. The challenger may have regressed on a specific segment that the global AUC metric misses. Run the challenger in shadow mode (score production traffic but do not use the score for decisions) for at least 7 days before promotion.
 
-**Ignoring the feedback loop.** When a model's predictions drive actions (fraud alerts, churn interventions), those actions change the labels in future training data. A model that flags more fraud → more fraud is disputed → more negative feedback → model sees more "not-fraud" labels for the cases it was most confident were fraud. This is the label feedback loop: it systematically biases retraining toward lower recall over time. Detection: track the fraction of model-alerted cases that received an intervention vs those that did not; compare outcomes across both groups using causal inference methods.
+**Ignoring the feedback loop.** When a model's predictions drive actions (fraud alerts, churn interventions), those actions change the labels in future training data. A churn model flags a customer, the customer gets a discount and stays, and the training data says "did not churn". A fraud model blocks a payment, so no dispute ever comes, and the row looks like a good payment. The next model learns a low risk for exactly the cases that the last model caught. This is the label feedback loop: it biases retraining toward lower recall over time. One fix is a small random holdout: the model scores these cases, no action follows, and their labels show the true risk. Detection: track the fraction of model-alerted cases that received an intervention vs those that did not; compare outcomes across both groups using causal inference methods.
+
+<!-- clip action-erases-the-label -->
 
 ---
 
@@ -405,10 +409,10 @@ Data drift (covariate shift) means the distribution of input features X changes:
 Both are valid but measure different aspects. PSI (Population Stability Index) is a symmetric divergence measure designed for monitoring: it uses fixed bins derived from the reference distribution and produces a single number that is intuitive (< 0.1 stable, > 0.2 significant). It is preferred for production dashboards because it is interpretable, directional, and aggregates well across bins. KS test is a statistical hypothesis test that measures the maximum difference between empirical CDFs. It gives a p-value (is the shift statistically significant?) and a test statistic (how large is the shift?). KS test is preferred when you need a formal hypothesis test with a known Type I error rate. In practice: use PSI for continuous monitoring and alerting (threshold-based); use KS test for formal drift analysis when investigating a flagged alert.
 
 **Q: What is the champion/challenger pattern in model deployment?**
-Champion/challenger is a deployment pattern where a new model (challenger) is deployed alongside the existing model (champion) in shadow mode for a validation period before promotion. The challenger receives the same inputs as the champion and generates predictions, but its predictions are not used to make decisions — they are compared against the champion's predictions and evaluated against ground truth as labels arrive. After the shadow period (7-14 days typically), if the challenger's metric (AUC, RMSE, calibration) meets or exceeds the champion's metric by more than the minimum threshold, the challenger is promoted to champion. Benefits: validates the challenger on live production data (not just historical); catches regressions on specific segments that may not appear in offline evaluation; provides a rollback path (champion is still serving).
+Champion/challenger is a deployment pattern where a new model (challenger) is deployed alongside the existing model (champion) in shadow mode for a validation period before promotion. The challenger receives the same inputs as the champion and generates predictions, but its predictions are not used to make decisions — they are compared against the champion's predictions and evaluated against ground truth as labels arrive. After the shadow period (7-14 days typically), the challenger is promoted to champion if its metric (AUC, RMSE, calibration) passes the gate that the team set. The gate in 6.3 accepts a challenger that is at most 0.5pp of AUC worse, because it learned from fresher data; a stricter team asks for a gain. Benefits: validates the challenger on live production data (not just historical); catches regressions on specific segments that may not appear in offline evaluation; provides a rollback path (champion is still serving).
 
 **Q: How do you handle label latency in a fraud model?**
-Fraud label latency is 48-72 hours (dispute resolution time). This means: (1) training data is only available for transactions older than 72 hours — very recent predictions cannot be evaluated immediately; (2) retraining cadence is limited by the label lag (retraining daily makes no sense if labels arrive every 3 days — you would retrain on the same labeled data); (3) monitoring must rely on unlabeled drift signals (score distribution, input PSI) for recent data, and labeled performance metrics (AUC, precision/recall) for data older than 72 hours. In practice: PSI and score distribution monitored hourly (no label required); AUC/calibration computed daily on the rolling 3-7 day labeled cohort; retraining triggered by either PSI alert or AUC degradation, with a minimum cadence of weekly.
+Fraud label latency is 48-72 hours in this design, where the customer or an analyst confirms the fraud. Labels from card disputes are slower: a customer can usually file one within 120 days of the payment. With a lag of 72 hours: (1) training data is only available for transactions older than 72 hours — very recent predictions cannot be evaluated immediately; (2) the lag sets how old the training data is, not how often you can retrain: each day the labels of one more day mature, so a daily retrain sees new rows, but the newest of them is always 72 hours old; (3) monitoring must rely on unlabeled drift signals (score distribution, input PSI) for recent data, and labeled performance metrics (AUC, precision/recall) for data older than 72 hours. In practice: PSI and score distribution monitored hourly (no label required); AUC/calibration computed daily on the rolling 3-7 day labeled cohort; retraining triggered by either PSI alert or AUC degradation, with a minimum cadence of weekly.
 
 **Q: Describe how you would detect a label feedback loop in a recommendation system.**
 A label feedback loop occurs when the model's predictions drive which items users see (and thus can label), making future training labels non-representative of the true item quality distribution. Detection: (1) track the relationship between model score rank and label rate — in a fair world, labels should be available for items across the full score distribution; if only high-scoring items receive labels (because only high-scoring items are shown), labels are selection-biased. (2) Compute the correlation between item position in the recommendation list and label rate — a strong position bias (top-ranked items get more clicks regardless of quality) indicates feedback loop. (3) Introduce a random exploration set (1-5% of recommendations are random) and compare label rates between the model-selected and random sets. If the model-selected set has much higher label rates, selection bias is present. Mitigation: inverse propensity scoring (IPS) to downweight common items and upweight rare items in the training signal.

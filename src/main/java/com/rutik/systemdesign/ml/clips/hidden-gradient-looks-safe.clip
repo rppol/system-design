@@ -1,0 +1,99 @@
+# A filter before the model: is it a defense, or does it blind the test?
+writer ml-01
+page ml/adversarial_ml_and_robustness/adversarial_ml_and_robustness.md
+stage 36 30.6 10
+P cells 5.4,7.8 blue "_ _ _|_ _ _|_ _ _" side=17 tall=17 "bad picture"
+J cells 17.4,7.8 purple "JPEG" side=62 tall=84 "filter"
+M net 30,9.4 h=52
+mn text 30,3.6 "model"
+ms text 30,12.2 ""
+wt text 17.4,14.2 ""
+sb bar 19,17.2 gold hidden w=170 0 "attack steps" "0 of 40"
+t1 text 1.1,19.8 left ""
+b1 bar 9.7,21.6 green hidden w=170 0 "" ""
+t2 text 1.1,24.2 left ""
+b2 bar 9.7,26 red hidden w=170 0 "" ""
+lg text 1.1,30 left ""
+
+> A team lets JPEG squeeze each upload, to wash out changes made by attackers.
+quote the team first tried JPEG-compressing every upload to "wash out" the perturbation
+send P J "picture" blue
+then send J M "picture" blue
+then set ms "says: block"
+paint M green
+
+> This attack needs the slope: how must the picture change to fool the model?
+quote gives the attacker a usable gradient again
+quote the attack never found a direction to move in
+show sb
+send M J "slope" gold
+
+> JPEG hands back no slope, only 0. So the attack finds no way to go: no change.
+quote The JPEG step simply returned near-zero gradients
+quote gradients through JPEG ~ 0
+set wt "way back: 0"
+send J P "0" red
+example 0 the slope that comes back in this drawing, near zero on the page
+expect 9 P blue
+
+> 40 steps, and each brings 0. The test counts 70% right answers and looks good.
+quote PGD ran, returned perturbed images, and reported 0.70
+quote epsilon=8 / 255, steps=40
+example 20 the steps between the first and the last
+math 0.70 * 100 = 70
+set lg "one round of arrows: 20 steps"
+send M J "slope" gold
+then send J P "0" red
+then fill sb 1/2
+set sb "20 of 40"
+send M J "slope" gold
+then send J P "0" red
+then fill sb 1
+set sb "40 of 40"
+then set t1 "right answers in the blind test:"
+show b1
+then fill b1 0.7
+set b1 "70%"
+
+> Start again. A better test treats JPEG as if it did nothing on the way back.
+quote treat JPEG as identity on the way back
+set wt "way back: let it pass"
+fill sb 0
+set sb "0 of 40"
+then send M J "slope" gold
+then send J P "slope" gold
+then paint P[1]+P[5]+P[6]+P[3] orange
+fill sb 1/2
+set sb "20 of 40"
+set lg "one round of arrows: 20 steps, orange: changed"
+expect 4 P orange
+
+> Now each step finds a direction and changes the picture a little more.
+quote gives the attacker a usable gradient again
+send M J "slope" gold
+then send J P "slope" gold
+then paint P[8]+P[0]+P[7]+P[2] orange
+fill sb 1
+set sb "40 of 40"
+expect 8 P orange
+
+> The changed picture goes through the same JPEG, and the model lets it in.
+quote exposes the true robust accuracy
+set wt ""
+set lg "orange: changed"
+send P J "picture" orange
+then send J M "picture" orange
+then set ms "says: let in"
+paint M red
+
+> Only 6% right answers. JPEG had blinded the first test, not saved the model.
+quote exposes the true robust accuracy of ~0.06
+quote That is gradient masking, not robustness.
+math 0.06 * 100 = 6
+send P J "picture" orange
+send J M "picture" orange
+set t2 "right answers in the better test:"
+show b2
+then fill b2 0.06
+set b2 "6%"
+paint b1 grey

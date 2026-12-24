@@ -9,7 +9,7 @@ Mental model: Every customer has an unknown total lifetime spend. At scoring tim
 
 Why this system exists: LTV drives decisions worth tens to hundreds of millions of dollars — paid acquisition budgets (bid no more than LTV/target-CAC-ratio per customer), retention investment prioritization, pricing strategy, and long-term revenue forecasting.
 
-**The shape of the target is the second insight.** Twelve-month spend is not a bell curve: a large share of new customers never buy again (spend exactly 0), and the rest follow a long right tail where the top 1% can outspend the bottom 50% combined. Squared-error regression handles neither end — it pulls zeros up and top spenders down, so the model is worst exactly where the money is. §4.6 fits the zero-inflated lognormal (ZILN) distribution that Google researchers published for this shape, and §4.8 evaluates with the normalized Gini coefficient and decile calibration rather than RMSE.
+**The shape of the target is the second insight.** Twelve-month spend is not a bell curve: a large share of new customers never buy again (spend exactly 0), and the rest follow a long right tail where the top 1% can outspend the bottom 50% combined. Squared-error regression handles neither end — it pulls zeros up and top spenders down, so the model is worst exactly where the money is. §4.7 fits the zero-inflated lognormal (ZILN) distribution that Google researchers published for this shape, and §4.8 evaluates with the normalized Gini coefficient and decile calibration rather than RMSE.
 
 **Third insight: an LTV number is a forecast that someone will bid against.** Bid managers multiply it by a margin and spend real money in real auctions within hours, so a 20% upward bias is not an accuracy problem, it is a budget overrun. Point-in-time leakage (§4.6) is the most common source of that bias, and it never shows up as an error.
 
@@ -114,7 +114,7 @@ flowchart TD
     class PS req
 ```
 
-Nightly batch scoring and the day-0 real-time API both read one shared feature store and load the same registered model; predictions land in a Postgres+Redis store that the marketing bid-management, retention, and revenue-forecasting consumers all read from.
+Nightly batch scoring and the day-0 real-time API both read one shared feature store and load their models from one registry (the day-0 API loads the pre-conversion model); predictions land in a Postgres+Redis store that the marketing bid-management, retention, and revenue-forecasting consumers all read from.
 
 **Component inventory:**
 - Feature pipeline: Spark on EMR, daily runs.
@@ -192,7 +192,9 @@ def construct_survival_labels(
     return customer_stats.reset_index()
 ```
 
-### 4.2 BG/NBD Baseline (Contractual Reference Model)
+<!-- clip still-active-is-not-finished -->
+
+### 4.2 BG/NBD Baseline (Non-Contractual Reference Model)
 
 The BG/NBD (Beta-Geometric/Negative Binomial Distribution) model is the statistical benchmark. It assumes purchases follow a Poisson process with rate λ (gamma-distributed across customers) and churn follows a geometric process with probability p (beta-distributed across customers).
 
@@ -479,6 +481,8 @@ print(features_point_in_time(tx, CUTOFF).join(y.rename("label_12m")))
 
 For customer `a`, the broken frame shows `revenue_to_date = 400` beside a label of `300`: the feature literally contains the label. The point-in-time frame shows `revenue_to_date = 100`, which is what the serving path will see on 2025-06-30. Customers `b` and `c` get a label of exactly 0, which is the zero-inflation §4.7 models. At 20M customers the same bug is invisible in a notebook, so enforce it structurally: build training rows with the feature store's point-in-time join keyed on `(customer_id, observation_date)`, as described in [Feature Store and Point-in-Time Correctness](cross_cutting/feature_store_and_point_in_time_correctness.md), and add a CI assertion that no feature row has an `event_time` later than its `observation_date`.
 
+<!-- clip join-looks-only-backward -->
+
 ### 4.7 Zero-Inflated Lognormal (ZILN) — modelling the shape of value
 
 Wang, Liu and Miao (2019) model LTV as a mixture: with probability `1 - p` the customer never returns (value exactly 0), and with probability `p` the value is lognormal with parameters `mu` and `sigma`. A network (or a linear model) outputs three numbers per customer — `logit_p`, `mu`, `log_sigma` — and is trained on the negative log-likelihood below. The same three outputs give the churn probability, the expected value, and any quantile.
@@ -604,7 +608,7 @@ Gini measures ranking (who gets the retention budget), decile calibration measur
 | XGBoost Cox (survival:cox) | 0.82 | 38 | Medium | Yes |
 | DeepHit (deep survival) | 0.83 | 36 | Low | Yes |
 
-Use the XGBoost Cox survival model for production. The BG/NBD baseline is retained as a sanity check and as the model for new customers who lack behavioral history (day-0 LTV). DeepHit shows marginal gain (+1pp AUC) at the cost of 4× training time and no SHAP support — not worth it. See [model_selection_and_algorithm_choice](../model_selection_and_algorithm_choice/model_selection_and_algorithm_choice.md).
+Use the XGBoost Cox survival model for production. The BG/NBD baseline is retained as a sanity check and as the fallback for customers who have a purchase history but no behavioral features. It cannot score day 0, when there is no purchase history: that is the job of the pre-conversion model (§11). DeepHit shows marginal gain (+1pp AUC) at the cost of 4× training time and no SHAP support — not worth it. See [model_selection_and_algorithm_choice](../model_selection_and_algorithm_choice/model_selection_and_algorithm_choice.md).
 
 ```mermaid
 xychart-beta
@@ -614,7 +618,7 @@ xychart-beta
     bar [0.67, 0.74, 0.82, 0.83]
 ```
 
-XGBoost Cox (0.82) is the production choice: DeepHit's +1pp (0.83) does not justify 4x training time and no SHAP support, while BG/NBD (0.74) is retained only as the day-0 cold-start baseline for customers with no behavioral history.
+XGBoost Cox (0.82) is the production choice: DeepHit's +1pp (0.83) does not justify 4x training time and no SHAP support, while BG/NBD (0.74) is retained only as the fallback for customers with a purchase history and no behavioral features.
 
 **Decision 2: 12-month vs lifetime horizon**
 
@@ -650,7 +654,7 @@ Comparison:
 | Uncertainty | Bootstrap bands (§4.8) | Outcome quantiles come free; estimate bands still need bootstrap |
 | Explainability | TreeSHAP on the Cox model | Gradient attributions only |
 
-The deciding factor is training-data recency. A ZILN model on a closed 12-month window cannot learn from anyone acquired in the last year, so after a product or pricing change it is at least 12 months stale by construction. The survival model learns from censored recent customers immediately. Use ZILN as the day-0 model in markets where the acquisition mix is stable, and as a challenger that is promoted only if it wins on normalized Gini and decile calibration on the same revealed cohort.
+The deciding factor is training-data recency. A ZILN model on a closed 12-month window cannot learn from anyone acquired in the last year, so after a product or pricing change it is at least 12 months stale by construction. The survival model learns from censored recent customers immediately. Use ZILN as the loss of the day-0 pre-conversion model in markets where the acquisition mix is stable, and as a challenger that is promoted only if it wins on normalized Gini and decile calibration on the same revealed cohort.
 
 **Decision 7: Baseline LTV vs incremental LTV for budget decisions**
 
@@ -676,7 +680,7 @@ Baseline LTV answers "what will this customer be worth"; a budget decision needs
 
 **Google (published, 2019, with open-source code):** Wang, Liu and Miao ("A Deep Probabilistic Model for Customer Lifetime Value Prediction", arXiv 1912.07753) introduced the zero-inflated lognormal loss used in §4.7, motivated by two facts this file's Intuition opens with: "some customers never come back, and the distribution of LTV can be heavy-tailed", which squared error handles badly. They recommend the normalized Gini coefficient for discrimination and decile charts for calibration — the two gates in §4.8 and §8. The Keras implementation and notebooks (including the Kaggle Acquire Valued Shoppers data, about 350 million transaction rows from over 300,000 shoppers) were published in the `google/lifetime_value` GitHub repository, which has been archived and read-only since 2026-04-18; treat it as a reference implementation, not a maintained dependency.
 
-**Fader, Hardie and Lee (Marketing Science, 2005):** "Counting Your Customers the Easy Way: An Alternative to the Pareto/NBD Model" introduced BG/NBD, the baseline in §4.2. Its practical selling point was that it fits from three numbers per customer (frequency, recency, age) with a few parameters, which is why it remains the day-0 and sparse-history fallback here.
+**Fader, Hardie and Lee (Marketing Science, 2005):** "Counting Your Customers the Easy Way: An Alternative to the Pareto/NBD Model" introduced BG/NBD, the baseline in §4.2. Its practical selling point was that it fits from three numbers per customer (frequency, recency, age) with a few parameters, which is why it remains the fallback here for customers with purchase data only.
 
 **Sources, condensed:**
 
@@ -718,7 +722,7 @@ Baseline LTV answers "what will this customer be worth"; a budget decision needs
 1. **LTV predictions frozen (all customers scoring the same value):** Symptom: P10/P90 ratio < 1.05. Diagnosis: Redis feature lookup returning empty/default values, model receiving zero-variance input. Mitigation: fall back to BG/NBD baseline; alert on-call. Resolution: verify Redis cluster health, re-ingest recent feature snapshot.
 2. **LTV inflation spike (mean predicted LTV +50% vs prior week):** Symptom: downstream marketing budget exceeds threshold. Diagnosis: feature engineering bug injecting future revenue into training features (PIT violation). Resolution: quarantine predictions, roll back model version, audit feature pipeline. See [feature_store_and_point_in_time_correctness.md](cross_cutting/feature_store_and_point_in_time_correctness.md).
 3. **Cohort MAE exceeds SLA after product change:** Symptom: customers acquired after product launch have systematically lower actual LTV than predicted. Diagnosis: model trained on pre-launch behavior, product change altered conversion funnel. Resolution: force retrain on post-launch cohorts, reduce weight on pre-launch data.
-4. **Real-time API exceeds 200ms p99:** Symptom: latency alarm in PagerDuty. Diagnosis: Redis feature lookup timeout (most common) or model prediction CPU spike (rare). Mitigation: serve from in-process fallback model (BG/NBD with pre-cached RFM). Resolution: scale Redis cluster or reduce model complexity.
+4. **Real-time API exceeds 200ms p99:** Symptom: latency alarm in PagerDuty. Diagnosis: Redis feature lookup timeout (most common) or model prediction CPU spike (rare). Mitigation: serve from an in-process fallback (the mean 12-month LTV of the acquisition channel). Resolution: scale Redis cluster or reduce model complexity.
 5. **Predictions systematically high on every decile after a release:** Symptom: decile calibration ratio (actual / predicted) falls from about 1.0 to 0.75 on the first revealed month. Diagnosis: a new feature joined without a point-in-time filter (§4.6) or a currency/unit change upstream. Mitigation: roll back to the previous model version; the bid manager's guardrail (below) has already capped exposure. Resolution: add the CI check that no feature `event_time` exceeds its `observation_date`.
 
 ### Releasing a New LTV Model to the Bid Manager
@@ -767,11 +771,11 @@ flowchart LR
 
 **Pitfall 4: Predicting LTV without accounting for acquisition channel.** An e-commerce company observed that predicted LTV was well-calibrated overall but consistently over-predicted for paid social channels. Investigation revealed that paid social customers in the training period were acquired during a promotional campaign and had anomalously high early behavior. The model generalized this to all paid social customers. Fix: include acquisition channel × campaign type as features; use counterfactual regularization to downweight promo-period observations.
 
-**Pitfall 5: Operating on a point estimate in bid optimization.** A mobile gaming company set UA bids at predicted LTV × target margin. Their LTV model had high variance (P10 = $1, P90 = $180). Bidding at the point estimate caused budget exhaustion in channels with high-variance LTV distributions (influencer installs: mean $45 but P90 $220). The correct approach: bid on P25 LTV to limit downside exposure; use P75 for portfolio-level budget planning.
+**Pitfall 5: Operating on a point estimate in bid optimization.** A mobile gaming company set UA bids at predicted LTV × target margin. Their LTV model had high variance (P10 = $1, P90 = $180). Bidding at the point estimate caused budget exhaustion in channels with high-variance LTV distributions (influencer installs: mean $45 but P90 $220). The correct approach: bid on the P25 of the segment's mean LTV, from a bootstrap (§4.8), to limit downside exposure. The P25 of one customer's outcome is often $0 (§4.7). Use the P75 of the segment mean for portfolio-level budget planning.
 
 **Pitfall 6: Revenue that was later refunded.** An apparel retailer computed the LTV label from gross order value. Its return rate was 28% overall but 45% in one fast-fashion category, and returns arrive 2-6 weeks after the order. The model learned that customers who buy heavily in that category are high-value, and the bid manager overbid on the channels that attracted them. Impact (illustrative): in that category a $100 gross order is worth $55 net, so a gross label overstates value by 82% (`100 / 55 = 1.82`), against 39% (`100 / 72`) for the rest of the catalogue. Bids priced on gross value paid 1.82x net value: of $4M of quarterly spend into those channels, about $1.8M (`4M - 4M / 1.82`) bought value that was later refunded. Fix: label on net revenue after the return window closes (60 days), and add `return_rate_90d` as a feature.
 
-**Pitfall 7: Mixing currencies in one label.** A marketplace expanded to Japan and wrote JPY order values into the same `revenue` column as USD. JPY has no minor unit and values about 150x larger per unit, so 3% of rows dominated the squared-error term; predicted LTV for every Japanese customer was in the thousands of "dollars". The bid manager was capped at 3x channel CPA (§11), which limited the damage to 9 days of 3x overbids in one market. Impact (illustrative): about $210k of overspend before the decile calibration gate on the next revealed month flagged a ratio of 0.04 in the top decile. Fix: convert to one reporting currency at the transaction date's rate in the feature pipeline, and assert a per-market sanity range on the label.
+**Pitfall 7: Mixing currencies in one label.** A marketplace expanded to Japan and wrote JPY order values into the same `revenue` column as USD. JPY has no minor unit, and the same price is a number about 150x larger than in USD, so 3% of rows dominated the squared-error term; predicted LTV for every Japanese customer was in the thousands of "dollars". The bid manager was capped at 3x channel CPA (§11), which limited the damage to 9 days of 3x overbids in one market. Impact (illustrative): about $210k of overspend before the share of new customers above the 99th percentile of the training distribution (§8) opened an investigation. Recomputed in USD, the top decile had an actual-to-predicted ratio of 0.04. Fix: convert to one reporting currency at the transaction date's rate in the feature pipeline, and assert a per-market sanity range on the label.
 
 **Impact summary:**
 
@@ -849,7 +853,7 @@ Two techniques: (1) Revealed cohort validation — for customers acquired 12+ mo
 **Q: Why prefer a gradient-boosted Cox model over BG/NBD for production?**
 **Short:** BG/NBD only sees recency, frequency and age under stationary assumptions; a boosted Cox model adds behavioural features and non-linear interactions.
 
-BG/NBD assumes purchases are Poisson with stationary rates and churn is geometric — these assumptions hold reasonably for simple transactional data but break when behavioral features (engagement, product usage depth, support interactions) are informative. XGBoost Cox (survival:cox) relaxes the functional form, can incorporate dozens of features including non-linear interactions, and reaches the lower MAE shown in the Decision 1 table ($38 vs $61) while still outputting interpretable risk scores via SHAP. BG/NBD remains the baseline for day-0 (new customers with no behavioral history).
+BG/NBD assumes purchases are Poisson with stationary rates and churn is geometric — these assumptions hold reasonably for simple transactional data but break when behavioral features (engagement, product usage depth, support interactions) are informative. XGBoost Cox (survival:cox) relaxes the functional form, can incorporate dozens of features including non-linear interactions, and reaches the lower MAE shown in the Decision 1 table ($38 vs $61) while still outputting interpretable risk scores via SHAP. BG/NBD remains the fallback for customers who have a purchase history but no behavioral features. It cannot score day 0, because it needs that history.
 
 **Q: How do you use LTV predictions in a paid acquisition bidding system without overpaying?**
 **Short:** Cap bids at a conservative bound of segment LTV times margin, plan channel budgets on the upper bound, and cap any bid at 3x the channel's historical CPA.
@@ -894,7 +898,7 @@ Two different distributions get called "P25". The outcome distribution of one cu
 **Q: Why not train one ZILN neural network and drop the survival model?**
 **Short:** ZILN needs a fully observed 12-month label, so it cannot learn from the last year of customers; the survival model uses censored recent customers immediately.
 
-ZILN fits the zero mass and the heavy tail in one loss and gives quantiles for free, which is attractive. But its label is "revenue in a closed 12-month window", so the newest training customer was acquired at least 12 months ago. After a pricing change, a new product tier, or a shift in channel mix, that model is a year behind by construction. The Cox model treats a customer acquired last month as a censored observation that still contributes to the likelihood. Use ZILN for day-0 scoring in stable markets and as a challenger, promoted only when it wins on normalized Gini and decile calibration on the same revealed cohort (§5 Decision 6).
+ZILN fits the zero mass and the heavy tail in one loss and gives quantiles for free, which is attractive. But its label is "revenue in a closed 12-month window", so the newest training customer was acquired at least 12 months ago. After a pricing change, a new product tier, or a shift in channel mix, that model is a year behind by construction. The Cox model treats a customer acquired last month as a censored observation that still contributes to the likelihood. Use ZILN as the loss of the day-0 model in stable markets and as a challenger, promoted only when it wins on normalized Gini and decile calibration on the same revealed cohort (§5 Decision 6).
 
 **Q: How do you evaluate an LTV model when most customers are worth zero and a few are worth thousands?**
 **Short:** Use normalized Gini for ranking and decile calibration for level; RMSE is dominated by a handful of top spenders and says little about either.

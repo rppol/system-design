@@ -1,0 +1,143 @@
+# Which of two rankers is better? Let both fill one list
+writer ml-02
+page ml/case_studies/cross_cutting/experimentation_and_online_evaluation.md
+stage 36 37 10
+example 1 2 3 4 5 6 films, clicks and rounds of this example
+A cells 5,10.6 teal "K|M|P|R|S" side=44 tall=22 "ranker A"
+B cells 32,10.6 purple "M|T|K|S|V" side=44 tall=22 "ranker B"
+R cells 18.5,10.6 grey hidden "_|_|_|_|_|_" side=60 tall=22 "one list"
+c dot 12.6,3.7 orange hidden
+u1 user 5,25 blue h=34
+u2 user 32,25 blue h=34
+u3 user 30,25.6 blue hidden h=34
+u4 user 30,25.6 blue hidden h=34
+n1 text 5,27.4 ""
+n2 text 32,27.4 ""
+s1 text 5,22.6 ""
+s2 text 32,22.6 ""
+l1 text 1.1,33.8 left "one letter: one film"
+l2 text 1.1,36 left ""
+f0 cells 5,5.4 teal hidden "K" side=44 tall=22
+f1 cells 32,5.4 purple hidden "M" side=44 tall=22
+f2 cells 32,8 purple hidden "T" side=44 tall=22
+f3 cells 5,10.6 teal hidden "P" side=44 tall=22
+f4 cells 5,13.2 teal hidden "R" side=44 tall=22
+f5 cells 32,13.2 purple hidden "S" side=44 tall=22
+k0 dot 7.6,23.4 gold hidden
+k1 dot 7.6,23.4 gold hidden
+k2 dot 7.6,23.4 gold hidden
+k3 dot 34.6,23.4 gold hidden
+m0 dot 21.1,24 gold hidden
+m1 dot 21.1,24 gold hidden
+m2 dot 21.1,24 gold hidden
+V cells 18.5,29.4 grey below hidden "_ _ _ _ _" side=40 tall=22 "who wins with each user"
+w0 cells V[0] purple hidden "B" side=40 tall=22
+w1 cells V[1] teal hidden "A" side=40 tall=22
+w2 cells V[2] purple hidden "B" side=40 tall=22
+
+> The usual test: one user gets list A, another one list B. Then count clicks.
+quote instead of showing user A a list from model A and user B a list from model B
+send A u1
+send B u2
+then show k0
+set l2 "gold: a click"
+then move k0 6.4,5.4
+then show k1
+then move k1 6.4,8
+then show k2
+then move k2 6.4,13.2
+then show k3
+then move k3 33.4,5.4
+then set n1 "clicks a lot"
+set n2 "clicks rarely"
+expect 4 k0+k1+k2+k3 gold
+
+> Did A win, or does its user just click more? So mix both lists for ONE user.
+quote both models' outputs are merged into a single interleaved list and shown to a single user
+hide k0+k1+k2+k3+u2
+set n1 ""
+set n2 ""
+set l2 ""
+then move u1 18.5,25.6
+then show R
+
+> A coin picks A to start. A puts its top film K. Then B puts its top film M.
+quote Items are drawn alternately from each model's ranking (team draft interleaving or balanced interleaving)
+set l2 "orange: the coin, it lies at the one who starts"
+then show c
+then move c 8.6,3.7
+then show f0
+then move f0 18.5,4.1
+then dim A[0]+B[2]
+then show f1
+then move f1 18.5,6.7
+then dim A[1]+B[0]
+expect 1 f0 teal
+expect 1 f1 purple
+
+> Round 2: the coin picks B. Its M is in the list already, so it puts T. A puts P.
+quote where items are drawn alternately from model A and model B
+then move c 28.4,3.7
+then show f2
+then move f2 18.5,9.3
+then dim B[1]
+then show f3
+then move f3 18.5,11.9
+then dim A[2]
+
+> Round 3: the coin picks A. It puts R, and B puts S. The user sees one list.
+quote interleaving shows a mixed list
+then move c 8.6,3.7
+then show f4
+then move f4 18.5,14.5
+then dim A[3]
+then show f5
+then move f5 18.5,17.1
+then dim A[4]+B[3]
+then send R u1
+expect 6 f0+f1+f2+f3+f4+f5
+
+> The user clicks 3 films. Each click counts for the ranker that put it there.
+quote The metric is which model's items are clicked/engaged with more.
+hide c
+set l2 "gold: a click"
+then show m0
+then move m0 20.7,6.7
+then move m0 30.9,20.6
+then set s2 "clicks: 1"
+then show m1
+then move m1 20.7,9.3
+then move m1 32.4,20.6
+then set s2 "clicks: 2"
+then show m2
+then move m2 16.3,11.9
+then move m2 3.9,20.6
+then set s1 "clicks: 1"
+expect 3 m0+m1+m2 gold
+
+> 2 to 1: with this user, B wins. This is the first result.
+quote The metric is which model's items are clicked/engaged with more.
+then show V
+then move u1 9.7,25.6
+then show w0 from u1
+expect 1 w0 purple "B"
+
+> Each next user compares both lists too. So fewer users can be enough.
+quote uses within-user comparisons (comparing model A vs model B for the same query at the same moment)
+quote can require >100x fewer subscribers to correctly determine ranker preference
+set s1 ""
+set s2 ""
+hide m0+m1+m2
+set l2 ""
+then show u3
+then move u3 14.1,25.6
+then send R u3
+then show w1 from u3
+then show u4
+then move u4 18.5,25.6
+then send R u4
+then show w2 from u4
+then set l1 "Netflix: can need over 100 times fewer users"
+set l2 "than for its best test with split groups"
+expect 2 w0+w2 purple "B"
+expect 1 w1 teal "A"

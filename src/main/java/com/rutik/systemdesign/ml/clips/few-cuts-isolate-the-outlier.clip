@@ -1,0 +1,121 @@
+# Isolation Forest: how do random cuts find the odd one out?
+writer ml-01
+page ml/anomaly_detection/anomaly_detection.md
+stage 36 33.4 10
+example 5.2 the normal number of cuts for 21 dots, c(21) = 5.24 by the formula of the page
+example 21 20 the dots of this drawing, 20 in a crowd and 1 far away
+example 1 2 3 4 5 6 7 8 the cuts of two random trees on these dots
+example 2.5 6.0 0.72 0.45 100 the mean cuts of 100 random trees on these dots, and the scores from the formula of the page
+P plot 18.5,11.6 w=336 h=200 x=0..336 y=0..200 "" ""
+f0 curve P gold hidden "103.6,0.0 103.6,200.0"
+f1 curve P gold hidden "103.6,63.5 336.0,63.5"
+f2 curve P gold hidden "266.2,63.5 266.2,200.0"
+k0 curve P gold hidden "0.0,135.0 336.0,135.0"
+k1 curve P gold hidden "77.3,0.0 77.3,135.0"
+k2 curve P gold hidden "77.3,39.4 336.0,39.4"
+k3 curve P gold hidden "168.6,39.4 168.6,135.0"
+k4 curve P gold hidden "100.4,39.4 100.4,135.0"
+k5 curve P gold hidden "100.4,56.3 168.6,56.3"
+k6 curve P gold hidden "132.6,56.3 132.6,135.0"
+k7 curve P gold hidden "100.4,107.2 132.6,107.2"
+p0 dot P:154,77 blue
+p1 dot P:65,74 blue
+p2 dot P:116,22 blue
+p3 dot P:90,74 blue
+p4 dot P:47,112 blue
+p5 dot P:115,125 blue
+p6 dot P:39,69 blue
+p7 dot P:204,51 blue
+p8 dot P:50,41 blue
+p9 dot P:52,150 blue
+p10 dot P:126,87 purple
+p11 dot P:52,173 blue
+p12 dot P:147,142 blue
+p13 dot P:154,21 blue
+p14 dot P:155,49 blue
+p15 dot P:61,20 blue
+p16 dot P:115,49 blue
+p17 dot P:143,103 blue
+p18 dot P:67,126 blue
+p19 dot P:182,95 blue
+p20 dot P:306,176 orange
+ct text 18.5,23.2 ""
+b1 bar 17,25.6 orange hidden w=130 0 "far dot" ""
+b2 bar 17,27.8 purple hidden w=130 0 "crowd dot" ""
+nl cells 17,26.7 grey hidden "_" side=2 tall=42
+hf text 1.1,30.4 left ""
+lg text 1.1,32.8 left "orange: far dot, purple: a dot in the crowd"
+
+> 21 examples. The orange dot is far away, the purple one stands in the crowd.
+quote Anomalies require **fewer splits to isolate**
+
+> Cut at a random place, and keep only the side with the orange dot. Then again.
+quote each tree repeatedly picks a random feature and a random split
+trace f0
+then dim p1+p3+p4+p6+p8+p9+p11+p15+p18
+set ct "cuts: 1"
+then trace f1
+then dim p2+p7+p13+p14+p16
+set ct "cuts: 2"
+expect 7 p0+p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12+p13+p14+p15+p16+p17+p18+p19+p20
+
+> The third cut leaves it alone. A far dot is soon alone, for most random cuts.
+quote Shallow point -> near `0`; deep point -> very negative
+quote anomalies fall out in a few random cuts
+trace f2
+then dim p0+p5+p10+p12+p17+p19
+set ct "cuts: 3"
+expect 1 p0+p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12+p13+p14+p15+p16+p17+p18+p19+p20
+
+> Start again, now for the purple dot. 4 random cuts, and it still has company.
+quote Count how many random yes/no questions it took to fence this point off by itself
+hide f0+f1+f2
+show p0+p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12+p13+p14+p15+p16+p17+p18+p19+p20
+set ct ""
+then trace k0
+then dim p9+p11+p12+p20
+set ct "cuts: 1"
+then trace k1
+then dim p1+p4+p6+p8+p15+p18
+set ct "cuts: 2"
+then trace k2
+then dim p2+p13
+set ct "cuts: 3"
+then trace k3
+then dim p7+p19
+set ct "cuts: 4"
+expect 7 p0+p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12+p13+p14+p15+p16+p17+p18+p19+p20
+
+> Its neighbors are close, so few cuts go between them. It takes 8 to be alone.
+quote normal points need many splits
+trace k4
+then dim p3
+set ct "cuts: 5"
+then trace k5
+then dim p14+p16
+set ct "cuts: 6"
+then trace k6
+then dim p0+p17
+set ct "cuts: 7"
+then trace k7
+then dim p5
+set ct "cuts: 8"
+expect 1 p0+p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12+p13+p14+p15+p16+p17+p18+p19+p20
+
+> Luck plays a part, so take the mean of 100 trees. Few cuts give a high score.
+quote Defaults: `n_estimators=100`
+quote That path length averaged over all trees in the forest
+hide k0+k1+k2+k3+k4+k5+k6+k7
+show p0+p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12+p13+p14+p15+p16+p17+p18+p19+p20
+set ct "mean cuts of 100 trees, as a score from 0 to 1"
+then show b1+b2
+then fill b1 0.72
+set b1 "2.5 cuts: 0.72"
+then fill b2 0.45
+set b2 "6.0 cuts: 0.45"
+
+> A dot with the normal number of cuts gets 0.5. Near 1 means: odd one out.
+quote **0.5 is the "normal" pivot**
+quote Score near **1** = anomaly (isolated fast)
+show nl
+then set hf "0.5: the normal number of cuts, here 5.2"

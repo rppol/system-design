@@ -1,0 +1,84 @@
+# Training data: how can one join show the model the future?
+writer ml-02
+page ml/case_studies/cross_cutting/feature_store_and_point_in_time_correctness.md
+stage 36 36.4 10
+example 14.53 16 24 0.5 the hours of the events on the time line, and the AUC of a guess
+F cells 28.19,7 red hidden "_" side=126 tall=62 "the future of the event"
+D bar 18.5,8.2 teal w=320 0 "" ""
+t1 text 1.1,1.6 left "one day of user_001"
+v1 cells 3.2,5.8 blue hidden "3" side=24 tall=20
+h1 text 3.4,10 hidden "00:01"
+v2 cells 24.13,5.8 blue hidden "4" side=24 tall=20
+h2 text 28.13,5.8 hidden "16:00"
+E cells 21.88,12.4 orange hidden "14:32" side=50 tall=20
+h5 text 14.08,12.4 hidden "the user leaves"
+h3 text 28.9,15.4 hidden "purchases"
+h4 text 18.5,15.4 hidden "what happened"
+p mark 21.88,7.9 orange hidden
+r1 text 1.1,15.4 left hidden "plain join"
+A cells 18.5,18 grey hidden "user_001 left _" side=100 tall=22
+r2 text 1.1,21 left hidden "as-of join"
+B cells 18.5,23.6 grey hidden "user_001 left _" side=100 tall=22
+c1 cells 24.13,5.8 blue hidden "4" side=24 tall=20
+c2 cells 3.2,5.8 blue hidden "3" side=24 tall=20
+w dot 21.88,8.2 gold hidden
+o bar 21.5,27 purple hidden w=130 0 "plain join, test" ""
+n bar 21.5,29.4 purple hidden w=130 0 "plain join, live" ""
+l1 text 1.1,33 left "blue: purchases in the last 30 days"
+l2 text 1.1,35.2 left ""
+
+> A store keeps each value with its time. At 00:01 this user has 3 purchases.
+quote The feature store records every value change with a timestamp.
+quote user_001 | 30d_purchase_cnt | 3 | 2024-03-15 00:01
+fill D 1/1440
+then show v1+h1
+expect 1 v1 blue "3"
+
+> At 14:32 the user closes the account. At 16:00 an open order makes the count 4.
+quote user_001 | 2024-03-15 14:32 | churned
+quote user_001 | 30d_purchase_cnt | 4 | 2024-03-15 16:00
+fill D 872/1440
+then show E+p
+show h5
+set l2 "orange: the event that the model must learn to foresee"
+then fill D 960/1440
+then show v2+h2
+then fill D 1
+expect 1 v2 blue "4"
+
+> Later you build a training row. A plain join takes the value of today: 4.
+quote This uses feature values as of TODAY, not as of label_timestamp
+show A+r1+h3+h4
+then show c1
+then move c1 28.5,18
+expect 1 c1 blue "4"
+
+> But the 4 came after the user left. No live model can know it at 14:32.
+quote 4 | 2024-03-15 16:00 <-- FUTURE, must exclude
+show F
+then paint v2[0]+c1[0] red
+set l2 "red: came after the event"
+expect 2 v2+c1 red "4"
+
+> So the test looks great, 0.97. In real life the model gets no future: 0.62.
+quote Model learns from the future → 0.97 AUC offline, 0.62 in prod.
+show o+n
+set l1 "bars: AUC, how well the model tells who leaves"
+set l2 "1 is perfect, 0.5 is a coin"
+then fill o 97/100
+set o "AUC 0.97"
+then fill n 62/100
+set n "AUC 0.62"
+
+> As-of join: start at 14:32 and walk back to the first value. That is 3.
+quote looking backward only, never forward
+quote user_001 | 2024-03-15 14:32 | 3 (not 4!) | churned
+show B+r2
+set l1 "blue: known at 14:32, red: came later"
+set l2 "gold: the join walks back in time"
+then show w
+then move w 3.2,8.2
+then show c2
+then move c2 28.5,23.6
+expect 1 c1 red "4"
+expect 1 c2 blue "3"

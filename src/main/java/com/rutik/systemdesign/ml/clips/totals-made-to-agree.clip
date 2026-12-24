@@ -1,0 +1,141 @@
+# Store forecasts and the country forecast: who is right when they disagree?
+writer ml-03
+page ml/case_studies/design_demand_forecasting.md
+stage 36 31.2 10
+example 100 85 15 30 25 the forecasts of this drawing in units per week
+example 2 1.4 4 2.8 5.1 1.9 the usual miss of each forecast in this drawing, and of the two results, worked out from their squares
+example 98 31 33 34 1 8 3 -2 +1 +8 +4 the MinT result for these numbers of 3 stores, from the formula of the page
+tn text 1.1,2.4 left "whole country: 100"
+N bar 17.7,4.8 purple w=300 1 "" ""
+Ng cells 17.7,7 gold hidden "_" side=12 tall=5
+Nb cells 17.7,7 gold hidden "_" side=31 tall=5
+Nm cells 17.7,7 gold hidden "_" side=11 tall=5
+nt text 19.9,7 left ""
+ts text 1.1,9 left "3 stores"
+A cells 7.2,12.7 blue "_" side=89 tall=22
+Ag cells 7.2,14.9 gold hidden "_" side=8 tall=5
+At text 7.2,16.7 ""
+B cells 15.45,12.7 blue "_" side=74 tall=22
+Bg cells 15.45,14.9 gold hidden "_" side=24 tall=5
+Bt text 15.45,16.7 ""
+C cells 23.7,12.7 blue "_" side=89 tall=22
+Cg cells 23.7,14.9 gold hidden "_" side=17 tall=5
+Ct text 23.7,16.7 ""
+G cells 30.45,12.7 red hidden "_" side=44 tall=22
+pA cells 28.35,12.7 teal hidden "_" side=2 tall=22
+pB cells 29.7,12.7 teal hidden "_" side=23 tall=22
+pC cells 31.5,12.7 teal hidden "_" side=11 tall=22
+pN cells 32.4,12.7 teal hidden "_" side=5 tall=22
+tA text 7.35,10.7 hidden "A: 31"
+tB text 16.95,10.7 hidden "B: 33"
+tC text 27,10.7 hidden "C: 34"
+eA text 11.85,14.9 hidden "+1"
+eB text 20.7,14.9 hidden "+8"
+eC text 31.5,14.9 hidden "+4"
+eN text 32.4,7 hidden "-2"
+cA cells 7.2,14.9 gold hidden "_" side=8 tall=5
+cB cells 15.45,14.9 gold hidden "_" side=24 tall=5
+cC cells 23.7,14.9 gold hidden "_" side=17 tall=5
+l1 text 1.1,19.2 left "a longer block is more units per week"
+l2 text 1.1,21.2 left ""
+l3 text 1.1,23.2 left ""
+r1 text 1.1,26.4 left ""
+r2 text 1.1,28.4 left ""
+r3 text 1.1,30.4 left ""
+set A[0] "A: 30"
+set B[0] "B: 25"
+set C[0] "C: 30"
+hide A+B+C
+
+> One forecast is for the whole country, 3 more are for its stores A, B and C.
+quote Store-level forecasts are generated independently and will not sum exactly to the national forecast.
+show A
+then show B
+then show C
+expect 3 A+B+C blue
+
+> They disagree. The stores add up to 85, the country says 100: 15 are missing.
+quote Inconsistency creates phantom inventory or shortages.
+math 30 + 25 + 30 = 85
+math 100 - 85 = 15
+show G
+set l2 "red: the units that no store has"
+then set G[0] "15"
+
+> Each forecast has a usual miss, the gold bar. Store B is the least sure: 4.
+quote the covariance structure of the base forecast errors
+set l3 "gold: the usual miss, drawn 2 times larger"
+show Ng
+set nt "2"
+then show Ag
+set At "1.4"
+then show Bg
+set Bt "4"
+then show Cg
+set Ct "2.8"
+expect 1 nt "2"
+
+> Bottom-up: the country takes the sum, 85. The misses of the stores go in too.
+quote Problem: lower-level forecasts have higher noise; errors accumulate upward.
+hide Ng
+set nt ""
+then fill N 0.85
+set tn "whole country: 85"
+hide G
+set l2 "the misses cancel in part: 1.4, 4 and 2.8 give 5.1"
+then show cA+cB+cC
+then move cA 15.65,7
+move cB 17.25,7
+move cC 19.3,7
+then hide cA+cB+cC
+show Nb
+set nt "5.1"
+then set r1 "bottom-up: country 85, it misses by 5.1"
+
+> Go back. The MinT method shares the 15: the less sure a forecast, the more.
+quote adjusts all hierarchy levels simultaneously
+math 1 + 8 + 4 + 2 = 15
+hide Nb
+set nt ""
+fill N 1
+set tn "whole country: 100"
+show Ng
+show G
+set l2 "red: the units that no store has"
+then set nt "2"
+then hide G
+show pA+pB+pC+pN
+set l2 "teal: the 15 in parts of 1, 8, 4 and 2"
+expect 4 pA+pB+pC+pN teal
+
+> Each part goes to its forecast: B grows by 8, A only by 1, the country loses 2.
+quote so totals add up while total error variance is minimized
+math 25 + 8 = 33
+math 100 - 2 = 98
+then move pN 32.4,4.8
+then fill N 0.98
+hide pN
+set tn "whole country: 98"
+then move B 15.75,12.7
+move Bg 16.95,14.9
+move Bt 16.95,16.7
+move C 26.4,12.7
+move Cg 27.0,14.9
+move Ct 27.0,16.7
+move pA 11.85,12.7
+move pB 20.7,12.7
+move pC 31.5,12.7
+then show eA+eB+eC+eN
+then show tA+tB+tC
+expect 3 pA+pB+pC teal
+
+> 31 + 33 + 34 = 98: all levels agree now, and the country is surer than before.
+quote MinT minimizes total error; bottom-up propagates store-level errors to national
+math 31 + 33 + 34 = 98
+hide Ng+Ag+Bg+Cg
+set At+Bt+Ct ""
+set nt ""
+then show Nm
+set nt "1.9"
+then set r2 "MinT: country 98, it misses by 1.9"
+set r3 "country alone: 100, it misses by 2"

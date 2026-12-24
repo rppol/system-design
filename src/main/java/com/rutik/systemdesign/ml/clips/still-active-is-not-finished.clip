@@ -1,0 +1,135 @@
+# How long do customers stay, when most of them are still here?
+writer ml-03
+page ml/case_studies/design_customer_ltv_prediction.md
+stage 36 33.4 10
+example 1 2 3 4 5 6 8 the customers and the months of this drawing, counted from the bars
+example 90 the days with no order after which the page calls a customer gone
+example 38 66 75 percent that stay longer than 5 months: simple count, survival estimate, real future, from a run on these bars
+N cells 23.8,11.65 grey "_" side=3 tall=154 "today"
+V cells 11.2,11.65 purple hidden below "_" side=3 tall=154 "5 months"
+b0 bar 7.6,5.0 orange w=72 0 "" ""
+b1 bar 13.0,6.9 blue w=216 0 "" ""
+f1 bar 27.4,6.9 teal hidden w=72 0 "" ""
+b2 bar 9.4,8.8 orange w=36 0 "" ""
+b3 bar 12.1,10.7 orange w=126 0 "" ""
+b4 bar 17.5,12.6 blue w=126 0 "" ""
+f4 bar 20.2,12.6 teal hidden w=108 0 "" ""
+b5 bar 20.65,14.5 blue w=63 0 "" ""
+f5 bar 13.45,14.5 teal hidden w=99 0 "" ""
+b6 bar 21.1,16.4 blue w=54 0 "" ""
+f6 bar 12.1,16.4 teal hidden w=90 0 "" ""
+b7 bar 21.55,18.3 blue w=45 0 "" ""
+f7 bar 10.3,18.3 teal hidden w=72 0 "" ""
+G cells 2.2,11.65 gold hidden "_" side=3 tall=154 ""
+m2 text 6.2,2.7 ""
+m4 text 9.4,2.7 ""
+tx text 35.2,20.7 right "time"
+l1 text 1.1,22.8 left "blue: still active, orange: left (no order for 90 days)"
+l2 text 1.1,24.6 left ""
+q text 1.1,26.9 left ""
+r1 text 1.1,28.8 left ""
+r2 text 1.1,30.7 left ""
+r3 text 1.1,32.5 left ""
+
+> 8 customers. A bar runs from the first order to the last one, or to today.
+quote True = churned; False = censored (still active)
+then fill b1 1
+fill b0 1
+then fill b3 1
+fill b2 1
+then fill b4 1
+fill b5 1
+then fill b6 1
+fill b7 1
+expect 3 b0+b2+b3 orange
+expect 5 b1+b4+b5+b6+b7 blue
+
+> How many stay longer than 5 months? Move all bars to the same start.
+quote their total lifetime is unknown, only a lower bound is observed
+hide N
+set tx "months since the first order"
+then move b0 5.8,5.0
+move b2 4.0,8.8
+move b3 8.5,10.7
+move b4 8.5,12.6
+move b5 5.35,14.5
+move b6 4.9,16.4
+move b7 4.45,18.3
+then show V
+set q "longer than 5 months:"
+
+> A simple count takes each bar as finished. Only 3 of 8 pass month 5: 38%.
+quote treating incomplete observations as complete ones
+paint b5+b6+b7 red
+set l2 "red: active, but counted as gone"
+then set r1 "simple count: 38%"
+expect 3 b5+b6+b7 red
+
+> That is unfair. In the calendar, today cuts the 3 red bars. They still buy.
+quote most active customers have not yet churned, so you only observe partial lifetimes
+hide V
+set tx "time"
+move b0 7.6,5.0
+move b2 9.4,8.8
+move b3 12.1,10.7
+move b4 17.5,12.6
+move b5 20.65,14.5
+move b6 21.1,16.4
+move b7 21.55,18.3
+then show N
+expect 3 b5+b6+b7 red
+
+> Better: go month by month. At month 2, 1 of the 8 leaves. So 7/8 stay.
+quote separating the probability of remaining active
+hide N
+set tx "months since the first order"
+paint b5+b6+b7 blue
+set l2 "gold: the month we look at, dim: no longer counted"
+move b0 5.8,5.0
+move b2 4.0,8.8
+move b3 8.5,10.7
+move b4 8.5,12.6
+move b5 5.35,14.5
+move b6 4.9,16.4
+move b7 4.45,18.3
+then show V
+then show G
+then move G 5.8,11.65
+then set m2 "month 2"
+dim b2
+set r2 "survival so far: 7/8"
+
+> From here we cannot see 3 active ones: they drop out, but not as gone.
+quote Survival analysis handles censoring
+set m2 ""
+then move G 6.7,11.65
+then dim b7
+then move G 7.6,11.65
+then dim b6
+then move G 8.5,11.65
+then dim b5
+
+> At month 4, 1 of the 4 we still see leaves, 3/4 stay. 7/8 x 3/4 = 66%.
+quote separating the probability of remaining active
+math 7 / 8 * 3 / 4 * 100 = 66
+then move G 9.4,11.65
+then set m4 "month 4"
+dim b0
+set r2 "survival: 7/8 x 3/4 = 66%"
+expect 3 b1+b3+b4
+
+> Later we see how long they really stay: 6 of 8 pass month 5, 75%.
+quote under-predict LTV
+math 6 / 8 * 100 = 75
+hide G
+set m4 ""
+show b0+b2+b5+b6+b7
+set l2 "teal: what came after today"
+then show f1+f4+f5+f6+f7
+then fill f1 1
+fill f4 1
+fill f5 1
+fill f6 1
+fill f7 1
+then set r3 "real, seen later: 75%"
+expect 5 f1+f4+f5+f6+f7 teal

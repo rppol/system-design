@@ -1,0 +1,105 @@
+# A new feature that few people see: how big is its effect?
+writer ml-03
+page ml/case_studies/design_experimentation_platform.md
+stage 36 32.8 10
+example 20 10 6 4 3 2 1 the users of this drawing, who sees the box and who buys, counted from the dots
+example 30 50 25 75 20 40 percent of buyers in this drawing, the two lifts and the share that sees the box
+tA text 1.1,2 left "A: old page"
+tB text 18.7,2 left "B: new page"
+A cells 9.7,9.2 grey "_" side=164 tall=26
+B cells 27.3,9.2 purple "_" side=164 tall=26
+uA text 9.7,11.8 "old box"
+uB text 27.3,11.8 "new box"
+a0 dot 2.5,4.4 blue hidden
+a1 dot 4.1,4.4 blue hidden
+a2 dot 5.7,4.4 blue hidden
+a3 dot 7.3,4.4 blue hidden
+a4 dot 8.9,4.4 blue hidden
+a5 dot 10.5,4.4 blue hidden
+a6 dot 12.1,4.4 blue hidden
+a7 dot 13.7,4.4 blue hidden
+a8 dot 15.3,4.4 blue hidden
+a9 dot 16.9,4.4 blue hidden
+b0 dot 20.1,4.4 blue hidden
+b1 dot 21.7,4.4 blue hidden
+b2 dot 23.3,4.4 blue hidden
+b3 dot 24.9,4.4 blue hidden
+b4 dot 26.5,4.4 blue hidden
+b5 dot 28.1,4.4 blue hidden
+b6 dot 29.7,4.4 blue hidden
+b7 dot 31.3,4.4 blue hidden
+b8 dot 32.9,4.4 blue hidden
+b9 dot 34.5,4.4 blue hidden
+h1 text 1.1,14.6 left ""
+p1 bar 11.6,16.6 green hidden w=170 0 "A" ""
+p2 bar 11.6,18.4 green hidden w=170 0 "B" ""
+h2 text 1.1,21 left ""
+q1 bar 11.6,23 green hidden w=170 0 "A" ""
+q2 bar 11.6,24.8 green hidden w=170 0 "B" ""
+l1 text 1.1,27.6 left "blue: a user"
+l2 text 1.1,29.4 left ""
+r text 1.1,32 left ""
+
+> 20 users come, 10 for each page. The pages differ only in the box far down.
+quote log the exposure event at the moment the differing behavior actually happened to the user
+show a0+a1+a2+a3+a4+a5+a6+a7+a8+a9
+then show b0+b1+b2+b3+b4+b5+b6+b7+b8+b9
+expect 20 a0+a1+a2+a3+a4+a5+a6+a7+a8+a9+b0+b1+b2+b3+b4+b5+b6+b7+b8+b9 blue
+
+> Only 4 of 10 scroll down to the box, on both pages. The other 6 never see it.
+quote only 40% of eligible users actually scroll far enough for it to render
+then move a1 4.1,9.2
+move a4 8.9,9.2
+move a6 12.1,9.2
+move a8 15.3,9.2
+move b1 21.7,9.2
+move b4 26.5,9.2
+move b6 29.7,9.2
+move b8 32.9,9.2
+
+> The new box works: 3 of its 4 users buy. With the old box it is 1 of 4.
+quote but ONLY for users who saw it
+set l1 "blue: a user, green: a user who buys"
+then paint a4 green
+then paint b1+b4+b8 green
+expect 1 a1+a4+a6+a8 green
+expect 3 b1+b4+b6+b8 green
+
+> The 6 on each page who saw no box buy as they always do: 2 of 6.
+quote measuring users the treatment could never have affected
+then paint a2+a7+b0+b5 green
+expect 2 a0+a2+a3+a5+a7+a9 green
+expect 2 b0+b2+b3+b5+b7+b9 green
+
+> Count all 10: 3 buy on A, 5 on B. The lift, B minus A, is only 20 points.
+quote every eligible-but-never-exposed user is silently averaged into the denominator on both sides
+math 1 + 2 = 3
+math 3 + 2 = 5
+math 50 - 30 = 20
+set h1 "all 10 users"
+show p1+p2
+then fill p1 3/10
+set p1 "3 of 10: 30%"
+then fill p2 5/10
+set p2 "5 of 10: 50%"
+then set h1 "all 10 users: lift 20 points"
+
+> Count only the 4 who saw the box: 1 buys on A, 3 on B. Its real lift: 50 points.
+quote analyze only exposed users in both arms
+math 75 - 25 = 50
+dim a0+a2+a3+a5+a7+a9+b0+b2+b3+b5+b7+b9
+set h2 "only the 4 who saw it"
+set l2 "dim: not counted, never saw the box"
+show q1+q2
+then fill q1 1/4
+set q1 "1 of 4: 25%"
+then fill q2 3/4
+set q2 "3 of 4: 75%"
+then set h2 "only the 4 who saw it: lift 50 points"
+
+> For all users the gain is still 20 points, because only 40% see the box.
+quote must be explicitly "diluted" back down before it is quoted as the *overall* population-wide impact of shipping
+math 50 * 40 / 100 = 20
+show a0+a2+a3+a5+a7+a9+b0+b2+b3+b5+b7+b9
+set l2 ""
+then set r "effect of the box: 50 points, for all users: 50 x 40% = 20"

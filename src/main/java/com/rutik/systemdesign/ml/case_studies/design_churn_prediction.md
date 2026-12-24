@@ -58,7 +58,7 @@ Why this system exists: a subscription business with 8% monthly churn replaces i
 
 **Label distribution:** 8% churn = 400k positive labels per month → significant class imbalance (1:11.5 ratio). Handle with class weighting (`scale_pos_weight`) plus threshold tuning — not synthetic oversampling, which does not help strong GBDTs (see §11).
 
-**Intervention budget:** marketing contacts up to 100k customers per day. Delivery cost for an email + SMS touch is cents, not dollars — budget ~$0.05/contact → $5k/day, ~$150k/month (the retention *offer* itself is the expensive part and is capped separately, see §4.3). Business case: of the ~400k customers who churn each month, a 5% incremental retention lift among those the campaign reaches saves ~20k customers/month; at $150 LTV that is ~$3M/month of avoided LTV loss against ~$150k/month of contact spend. (Note the units: multiply *customers* by LTV, never dollars by dollars.)
+**Intervention budget:** marketing contacts up to 100k customers per day. Delivery cost for an email + SMS touch is cents, not dollars — budget ~$0.05/contact → $5k/day, ~$150k/month (the retention *offer* itself is the expensive part and is capped separately, see §4.3). Business case: if the campaign keeps 5% of the ~400k customers who churn each month, it saves ~20k customers/month (4 saves per 100 of the ~500k distinct customers it contacts); at $150 LTV that is ~$3M/month of avoided LTV loss against ~$150k/month of contact spend. (Note the units: multiply *customers* by LTV, never dollars by dollars.)
 
 **Feature computation:** RFM features (recency, frequency, monetary) require rolling 30-day and 90-day aggregations. At 5M customers × 90-day window from raw event tables = 450M row-scan per feature. On a 50-node Spark cluster: ~45 minutes for full feature computation.
 
@@ -75,11 +75,11 @@ Why this system exists: a subscription business with 8% monthly churn replaces i
 | Positives per training month | 5M × 8% | 400k |
 | Rows in a 24-month training table | 24 snapshots × ~5M at-risk customers | ~120M |
 | Usable rows after the label lag | the newest snapshot needs 30 days of future, so it is always ~1 month behind | 23 labelled months at any time |
-| Minimum detectable uplift in a holdout | `n per arm ≈ 16·p(1−p)/δ²`; p = 0.40 churn among targets, δ = 0.02 | ~9,600 per arm, so a 10% holdout of the 100k/day contact list fills it in ~1 day |
+| Minimum detectable uplift in a holdout | `n per arm ≈ 16·p(1−p)/δ²`; p = 0.40 churn among targets, δ = 0.02 | ~9,600 per arm; a 5% holdout of the ~500k distinct customers contacted per month is ~830 new customers a day, so the arm fills in ~12 days, and its 30-day outcome is known 30 days after that |
 | Contacts per month | 100k/day × 30 | 3M touches, but only ~500k distinct customers (6 touches each) |
 | Offer liability if every target redeems | 500k × $5 offer cap | $2.5M/month ceiling, which is why the offer budget is capped separately from the contact budget |
 
-Two numbers in that table drive most of the design. First, the 1-month label lag means the freshest model is always trained on behaviour at least 30 days old, so any feature whose meaning changes faster than that (a new pricing page, a new plan tier) is invisible to the model until the next cycle. Second, the holdout sizing shows that measuring uplift is cheap at this scale: one day of holdout traffic powers a 2-point detection, so there is no excuse for running retention campaigns without one.
+Two numbers in that table drive most of the design. First, the 1-month label lag means the freshest model is always trained on behaviour at least 30 days old, so any feature whose meaning changes faster than that (a new pricing page, a new plan tier) is invisible to the model until the next cycle. Second, the holdout sizing shows that measuring uplift is cheap at this scale: under two weeks of 5% holdout traffic, plus the 30-day outcome window, powers a 2-point detection, so there is no excuse for running retention campaigns without one.
 
 ---
 
@@ -286,8 +286,8 @@ class TLearner:
             self.model_c.predict_proba(X)[:, 1]
         )
 
-# Intervention strategy: rank customers by (churn_prob × uplift) — expected intervention ROI
-# This prioritizes customers who are both at risk AND responsive to intervention
+# Intervention strategy: rank customers by uplift. It is already the drop in churn probability
+# that the offer causes, so do not multiply it by churn_prob again. Multiply by LTV for value.
 ```
 
 The two-step targeting filter turns model scores into a budgeted contact list:
@@ -307,7 +307,7 @@ flowchart TD
     F1 -->|"no · low risk"| STAY["Sure thing\nwould stay anyway\nno contact"]
     F1 -->|"yes"| F2{"uplift score\n> threshold_u?"}
     F2 -->|"no · zero uplift"| LOST["Lost cause\nchurns regardless\noffer wasted"]
-    F2 -->|"yes · persuadable"| TARGET["Intervention target\nrank by churn_prob × uplift\ncontact within budget"]
+    F2 -->|"yes · persuadable"| TARGET["Intervention target\nrank by uplift\ncontact within budget"]
 
     class ALL io
     class F1,F2 mathOp
@@ -414,7 +414,9 @@ Read the three lines slowly, because each one is an interview answer:
 - **Uplift targeting contacts moderate-risk customers (mean p0 = 0.35) and saves ~9x more than random, ~19x more than risk.** That is the persuadable segment, and it is invisible to any model that only predicts churn.
 - **Sleeping dogs.** Random and risk targeting each contact ~1,200 customers for whom the offer *raises* churn (a reminder that they are paying for something unused). The uplift model avoids almost all of them, because it learned the backfire from the randomized treated arm.
 
-The fix only works because the historical campaign was randomized. Train the same T-learner on a history where offers went only to high-risk customers and the treated and control arms differ in risk as well as treatment, so the "uplift" it learns is mostly selection bias. That is why the 5-10% randomized holdout in §8 is a permanent part of the system, not an experiment that ends. The full CUPED-and-holdout methodology lives in [Experimentation and Online Evaluation](./cross_cutting/experimentation_and_online_evaluation.md).
+<!-- clip riskiest-are-not-the-movable -->
+
+The fix only works because the historical campaign was randomized. Train the same T-learner on a history where offers went only to high-risk customers and the treated and control arms differ in risk as well as treatment, so the "uplift" it learns is mostly selection bias. That is why the 5% randomized holdout (§5 Decision 6) is a permanent part of the system, not an experiment that ends. The full CUPED-and-holdout methodology lives in [Experimentation and Online Evaluation](./cross_cutting/experimentation_and_online_evaluation.md).
 
 **Choosing the budget, not just the ranking.** Sort by predicted uplift, then walk down the list while `uplift × LTV − offer_cost × redemption_rate − contact_cost > 0`. With LTV $150, a $5 offer redeemed by 40% of contacts and $0.05 per contact, the break-even uplift is `(5 × 0.4 + 0.05) / 150 ≈ 1.4` percentage points. Every customer below that line costs more to contact than they return, however risky they look.
 
@@ -484,6 +486,8 @@ The broken table hands the model a perfect separator (0 vs 15 sessions) that can
 ### 4.7 Discrete-Time Hazard Model for Timing (runnable)
 
 A 30-day binary label answers "will they leave this month" and discards every subscriber who joined less than 30 days before the snapshot, because their label is not yet observable (right-censored). A discrete-time hazard model keeps them: expand each subscriber into one row per week at risk, fit a classifier on "cancelled this week", and multiply out the survival curve.
+
+<!-- clip still-active-is-not-finished -->
 
 ```python
 from __future__ import annotations
@@ -625,7 +629,7 @@ Real-time scoring would add < 5ms per prediction but requires: a feature serving
 Calibration is re-fitted monthly on the prior 30-day labeled cohort (30-day churn label lag). Monthly recalibration tracks seasonal churn rate shifts without overfitting to short-term anomalies. See [Calibration](./cross_cutting/model_calibration_and_thresholding.md).
 
 **Decision 6: Keep a permanent randomized holdout, even though it "wastes" offers.**
-A 5% slice of each day's target list is randomly withheld from contact. At 100k targets/day that is 5k customers who would have been contacted, and at the §4.5 break-even of ~1.4pp uplift the holdout forgoes on the order of 70 saves/day (~2,100/month, ~$315k of LTV at $150). The return is the only unbiased uplift label the system ever sees: without it, the T-learner in §4.4 is trained on a treated population chosen by the previous model, and each retrain inherits the last one's targeting bias. Price the holdout as the cost of keeping the uplift model honest; a smaller holdout (2%) is defensible once a stable model exists, zero is not.
+A random 5% of the targeted customers is withheld from contact. The list holds ~500k distinct customers a month (§2), so ~25k of them get no offer, and at the §4.5 break-even of ~1.4pp uplift the holdout forgoes on the order of 350 saves a month (~$52k of LTV at $150). At the 4pp average uplift of the §2 business case it is ~1,000 saves (~$150k). The return is the only unbiased uplift label the system ever sees: without it, the T-learner in §4.4 is trained on a treated population chosen by the previous model, and each retrain inherits the last one's targeting bias. Price the holdout as the cost of keeping the uplift model honest; a smaller holdout (2%) is defensible once a stable model exists, zero is not.
 
 **Comparison table:**
 
@@ -749,7 +753,7 @@ Resolution: make holdout membership a suppression list enforced by the messaging
 *These five are illustrative composites — failure modes that recur across churn programs, written up with representative numbers so the mechanics are concrete. They are not reports of specific, publicly documented incidents, and the company labels and years are scene-setting only. Where a figure is given, treat it as a teaching magnitude, not a measured result.*
 
 **Pitfall 1 — Training on future data (PIT violation), subscription business.**
-Engineering team built churn model using "current" RFM features — the features were computed as of today, not as of the label date. A customer who churned on March 15 had March 16-31 purchase data in their feature vector (because the feature was computed on April 1 when training data was assembled). The model learned "customers who churned have 0 March purchases *after* they churned." AUC was 0.97 offline, 0.61 in production. Root cause discovered 3 months and 2 retrains later via a careful PIT audit. Impact, at this study's scale: 3 months of targeting on a model whose real AUC was 0.61 meant the 100k/day contact list was little better than random. The §4.5 simulation shows ~1,800 more saves per 10,000 contacts for uplift ranking than for random; assume a real gap only a tenth that size (180 per 10k) and the quarter still forgoes ~1,800 saves/day × 90 days ≈ 160k customers, ~$24M of LTV at $150. See [Feature Store](./cross_cutting/feature_store_and_point_in_time_correctness.md), and §4.6 for the runnable version of the bug.
+Engineering team built churn model using "current" RFM features — the features were computed as of today, not as of the label date. A customer who churned on March 15 had March 16-31 purchase data in their feature vector (because the feature was computed on April 1 when training data was assembled). The model learned "customers who churned have 0 March purchases *after* they churned." AUC was 0.97 offline, 0.61 in production. Root cause discovered 3 months and 2 retrains later via a careful PIT audit. Impact, at this study's scale: 3 months of targeting on a model whose real AUC was 0.61 meant the 100k/day contact list was little better than random. The §4.5 simulation shows ~1,800 more saves per 10,000 contacts for uplift ranking than for random; assume a real gap only a tenth that size (180 per 10k). The list reaches ~500k distinct customers a month (§2), so the quarter still forgoes 9,000 saves a month, ~27,000 customers, ~$4M of LTV at $150. See [Feature Store](./cross_cutting/feature_store_and_point_in_time_correctness.md), and §4.6 for the runnable version of the bug.
 
 **Pitfall 2 — Optimizing AUC, ignoring calibration, B2B SaaS customer-success program.**
 A churn model with 0.90 AUC was deployed to drive customer success outreach. CSMs were told to prioritize accounts with > 60% churn probability. The model was miscalibrated: the 60% threshold corresponded to 85% actual churn risk. 40% of genuinely high-risk accounts were scored below the threshold and missed. The health score product had only 0.62 real-world recall at the operational threshold. Resolution: isotonic calibration, threshold re-derivation at 40% calibrated probability to maintain 80% recall. Impact: for a book of 2,000 enterprise accounts at $60k ARR with 10% annual churn, missing 40% of the at-risk accounts leaves ~80 accounts (~$4.8M ARR) without a CSM touch each year. See [Calibration](./cross_cutting/model_calibration_and_thresholding.md).
@@ -801,7 +805,7 @@ magnitude faster, so always calibrate this constant against your own job before 
 | S3 storage (prediction logs) | 60GB/month | ~$1.40/month |
 | **Total** | | **~$40/day (~$1,200/month)** |
 
-At 400k churners/month and 5% intervention conversion rate, the model prevents 20k churns/month. At $150 average LTV: $3M retained value / month. The ML pipeline itself costs about $1.2k/month — a roughly 2,500:1 ratio on that line alone, but that is the wrong denominator to quote to finance. Add the ~$150k/month of contact delivery from §2 and the retention offers themselves (capped at $5 per high-risk customer, §4.3) and the campaign-level return lands around 15-20:1. Quote the campaign number, not the infrastructure number.
+At 400k churners/month and 5% intervention conversion rate, the model prevents 20k churns/month. At $150 average LTV: $3M retained value / month. The ML pipeline itself costs about $1.2k/month — a roughly 2,500:1 ratio on that line alone, but that is the wrong denominator to quote to finance. Add the ~$150k/month of contact delivery from §2 and the retention offers themselves (500k customers x $5 x 40% redeemed, §4.5, is ~$1M/month) and the campaign-level return lands around 2.6:1. Quote the campaign number, not the infrastructure number.
 
 **Sizing the parts that are not Spark:**
 
@@ -832,7 +836,7 @@ Person-period hazard table (§4.7): 5M subscribers x ~13 weeks at risk = ~65M ro
 | Scoring | 20 min on 1 node | ~3.3 h on 1 node | 10 parallel workers; scoring is embarrassingly parallel |
 | SHAP | top-4 for 100k contacted | top-4 for 1M contacted | still < 10 min if limited to contacted rows |
 | Training table | ~120M rows | ~1.2B rows | sample negatives 1:5 and reweight; AUC moves < 0.002 at this size |
-| Holdout | 10k/day | 100k/day | shrink holdout % to 2%; the power calculation in §2 needs only ~10k/arm |
+| Holdout (5%) | ~25k customers/month | ~250k/month | shrink holdout % to 2%; the power calculation in §2 needs only ~10k/arm |
 
 The cost line that grows fastest is not compute: contact delivery and offers scale linearly with the target list. At 50M customers and the same 2% daily contact rate the campaign spend is ~$1.5M/month of delivery before offers, so the uplift gate's job of keeping persuadables-only on the list matters ten times more.
 
@@ -850,7 +854,7 @@ Three-layer validation: (1) offline temporal CV — 5-fold TimeSeriesSplit, no d
 
 **Q: How does a customer move from "churn risk" to "intervention target"?**
 **Short:** Two gates: churn probability above a per-channel threshold, then predicted uplift above a minimum, so the list keeps only customers who are at risk and whom an offer can move.
-The system applies a two-step filter. First filter: churn probability > threshold_p (e.g., p > 0.40 for email, p > 0.65 for phone outreach — higher probability justifies higher intervention cost). Second filter: uplift score > threshold_u (e.g., T-learner uplift > 0.05 — customer is responsive to retention offers). The intersection of high churn risk and positive uplift is the intervention target set. This avoids wasting budget on the two failure modes: customers who won't churn regardless (low churn risk, positive uplift → offer unnecessary) and customers who will churn regardless of intervention (high churn risk, zero uplift → offer wasted).
+The system applies a two-step filter. First filter: churn probability > threshold_p (e.g., p > 0.40 for email, p > 0.65 for phone outreach — higher probability justifies higher intervention cost). Second filter: uplift score > threshold_u (e.g., T-learner uplift > 0.05 — customer is responsive to retention offers). The intersection of high churn risk and positive uplift is the intervention target set. This avoids wasting budget on the two failure modes: customers who won't churn regardless (low churn risk, about zero uplift → offer unnecessary) and customers who will churn regardless of intervention (high churn risk, zero uplift → offer wasted).
 
 **Q: What happens to the model when the churn rate changes seasonally?**
 **Short:** Calibration breaks first because probabilities were fitted to the old base rate; recalibrate monthly, retrain quarterly on a rolling 12-month window, and watch ECE and PSI.
@@ -873,8 +877,8 @@ SHAP serves three roles: (1) model validation — mean absolute SHAP confirms th
 T-learner uplift adds an estimate of treatment effect: P(retained|offer) - P(retained|no offer) for each customer. The three customer segments it identifies: (a) "sure thing" — low churn risk, will stay regardless; (b) "lost cause" — high churn risk, won't respond to any offer; (c) "persuadable" — moderate churn risk, responds to the right offer. Churn scoring alone cannot distinguish (b) from (c). Limitation of T-learner: it requires randomized historical data (customers who did and did not receive offers); if offers were given only to high-risk customers in the past (selection bias), the T-learner is trained on a biased treatment population. Fix: ensure a randomized holdout (5% of high-risk customers receive no offer) exists in the training data.
 
 **Q: How do you retrain the churn model without introducing the past's mistakes?**
-**Short:** A four-gate champion/challenger pipeline: data-quality checks, temporal holdout AUC within 0.005 of champion, ECE at most 0.10, then a 7-day shadow comparison of score distributions.
-Four-gate champion/challenger pipeline: (1) data quality gate — validate training data with Great Expectations (schema, value ranges, label rate within expected bounds); fail pipeline if any check fails. (2) Temporal holdout gate — challenger AUC on the most recent 90-day holdout must be ≥ champion AUC - 0.005. (3) Calibration gate — challenger ECE ≤ 0.10 after isotonic calibration. (4) Shadow period — 7-day shadow scoring where challenger and champion both score production customers; compare score distributions (KS test); promote only if distributions are consistent. See [Drift Monitoring](./cross_cutting/drift_monitoring_and_retraining.md).
+**Short:** A four-gate champion/challenger pipeline: data-quality checks, temporal holdout AUC within 0.005 of champion, ECE at most 0.08, then a 7-day shadow comparison of score distributions.
+Four-gate champion/challenger pipeline: (1) data quality gate — validate training data with Great Expectations (schema, value ranges, label rate within expected bounds); fail pipeline if any check fails. (2) Temporal holdout gate — challenger AUC on the most recent 90-day holdout must be ≥ champion AUC - 0.005. (3) Calibration gate — challenger ECE ≤ 0.08 after isotonic calibration. (4) Shadow period — 7-day shadow scoring where challenger and champion both score production customers; compare score distributions (KS test); promote only if distributions are consistent. See [Drift Monitoring](./cross_cutting/drift_monitoring_and_retraining.md).
 
 **Q: What would you change if churn label latency was 90 days instead of 30 days?**
 **Short:** Retrain quarterly, prefer a survival or hazard model that uses censored customers, lengthen feature windows to 90 days, and rely on input drift monitoring between label refreshes.
@@ -912,4 +916,4 @@ A 30-day binary label discards every subscriber who joined less than 30 days bef
 **Q: How large should the randomized holdout be, and why keep it after the model is stable?**
 **Short:** Size it by power, about 10k per arm to detect a 2-point uplift at 40% churn, and keep it forever because it is the only unbiased source of uplift labels for every retrain.
 
-The rule `n ≈ 16·p(1−p)/δ²` with p = 0.40 and δ = 0.02 gives ~9,600 customers per arm, which a 10% holdout of a 100k/day list fills in one day. Its cost is the saves the holdout forgoes (§5 Decision 6), on the order of $300k of LTV a month here. Dropping it to zero makes the next uplift model learn from a treated population chosen by the last model, so targeting bias compounds across retrains with no metric that can detect it. Shrink it to 2% once the model is stable; never remove it.
+The rule `n ≈ 16·p(1−p)/δ²` with p = 0.40 and δ = 0.02 gives ~9,600 customers per arm. A 5% holdout of ~500k distinct targeted customers a month fills that in ~12 days, and the 30-day outcome comes 30 days later. Its cost is the saves the holdout forgoes (§5 Decision 6), ~$52k to ~$150k of LTV a month here. Dropping it to zero makes the next uplift model learn from a treated population chosen by the last model, so targeting bias compounds across retrains with no metric that can detect it. Shrink it to 2% once the model is stable; never remove it.

@@ -13,7 +13,7 @@
 
 Semi-supervised learning (SSL) trains on a small labeled set `L` together with a large unlabeled set `U`, where typically `|U| >> |L|` (e.g. 40 labeled and 50,000 unlabeled CIFAR-10 images). It sits between supervised learning (all labels) and unsupervised learning (no labels), and it answers one question that dominates real projects: **when the unlabeled data is nearly free, can it lift accuracy that the handful of labels alone cannot reach?**
 
-The answer is conditional. Unlabeled data carries information about the *marginal* distribution `p(x)` — where the data clusters, which manifold it lives on — but nothing directly about `p(y|x)`. SSL only helps when the structure of `p(x)` is informative about `p(y|x)`; that link is exactly what the three SSL assumptions (smoothness, cluster/low-density, manifold; §3) formalize. When those assumptions hold, modern SSL closes most of the gap to fully-supervised training: **FixMatch reaches ~88–94% test accuracy on CIFAR-10 with only 40 labels (4 per class), versus ~95% for the fully-supervised model trained on all 50,000 labels.** When they are violated, SSL can *hurt* — adding unlabeled data drives accuracy *below* the supervised-only baseline.
+The answer is conditional. Unlabeled data carries information about the *marginal* distribution `p(x)` — where the data clusters, which manifold it lives on — but nothing directly about `p(y|x)`. SSL only helps when the structure of `p(x)` is informative about `p(y|x)`; that link is exactly what the three SSL assumptions (smoothness, cluster/low-density, manifold; §3) formalize. When those assumptions hold, modern SSL closes most of the gap to fully-supervised training: **FixMatch reaches ~88% test accuracy on CIFAR-10 with only 40 labels (4 per class) and ~95% with 250, versus ~95% for the fully-supervised model trained on all 50,000 labels.** When they are violated, SSL can *hurt* — adding unlabeled data drives accuracy *below* the supervised-only baseline.
 
 SSL is distinct from two neighbors it is constantly confused with. **Self-supervised pretraining** (SimCLR, MAE, BERT) also uses unlabeled data, but it learns a task-agnostic representation via a pretext task and only sees labels in a separate fine-tuning stage; SSL uses labels and unlabeled data *jointly in one objective*. **Active learning** (the parent module) reduces the *number* of gold labels a human must supply by choosing the most informative ones; SSL exploits unlabeled data *without* asking for more labels. The three are complementary and often stacked.
 
@@ -24,6 +24,8 @@ SSL is distinct from two neighbors it is constantly confused with. **Self-superv
 One-line analogy: a student given ten worked examples and a thousand unworked problems can still learn a lot — the unworked problems reveal which problems look alike, so the ten worked answers "spread" to their neighbors.
 
 Mental model: the labeled points pin down a few locations; the unlabeled cloud reveals the shape of the terrain between them. If the terrain has valleys (dense clusters) separated by ridges (low-density gaps), the decision boundary should run along the ridges — and unlabeled data is what makes the ridges visible. With only labels you would draw a boundary that cuts straight through a valley.
+
+<!-- clip unlabeled-points-show-the-gap -->
 
 Why it matters: labels are the budget-limited resource; raw data is usually abundant and cheap. A team with 200 labeled medical images and 200,000 unlabeled scans can either train on 200 (and overfit) or let the 200,000 shape the representation and the boundary. That is often the difference between a 70% and an 88% classifier at zero extra labeling cost.
 
@@ -214,7 +216,7 @@ xychart-beta
     x-axis "labeled examples" [40, 250, 1000, 4000, 50000]
     y-axis "test accuracy (%)" 20 --> 100
     line "supervised only" [30, 52, 70, 84, 95]
-    line "FixMatch (SSL)" [88, 94, 95, 96, 96]
+    line "FixMatch (SSL)" [88, 95, 95, 96, 96]
 ```
 
 *Upper line = FixMatch (SSL) using the 50,000-image unlabeled pool; lower line = supervised-only on the same labels. SSL's advantage is enormous in the low-label regime (40 labels: ~88% vs ~30%) and vanishes as labels approach the full set — the classic SSL payoff curve.*
@@ -402,7 +404,7 @@ The surprising claim is that the average is *more accurate*, not merely smoother
    compare decay = 0.99:  half-life = ln(0.5)/ln(0.99) = 69 steps
 ```
 
-Ten times less retention per step turns a 693-step memory into a 69-step one — a 10x shorter window. That is the tuning tradeoff in one line: too low and the teacher is just a laggy student with the same jitter you were trying to average out; too high and the teacher is stale, still teaching last epoch's mistakes long after the student has fixed them. `0.999` sits where a ~700-step memory is long enough to smooth SGD noise and short enough to track real progress.
+A decay of `0.99` forgets ten times more per step (1% instead of 0.1%), which turns a 693-step memory into a 69-step one — a 10x shorter window. That is the tuning tradeoff in one line: too low and the teacher is just a laggy student with the same jitter you were trying to average out; too high and the teacher is stale, still teaching last epoch's mistakes long after the student has fixed them. `0.999` sits where a ~700-step memory is long enough to smooth SGD noise and short enough to track real progress.
 
 **Why weights are averaged instead of predictions.** Temporal Ensembling averages *predictions*, which forces you to store one probability vector per training example — on a million-image unlabeled set at 1,000 classes that is a gigabyte-scale table, and each example's target only refreshes when that example is revisited. Mean Teacher averages *weights*, so the storage cost is one extra copy of the model regardless of `|U|`, and the target improves every single step for every example. That is the scaling argument that made Mean Teacher the standard, and it is why §4.4 lists it as such.
 
@@ -511,9 +513,9 @@ Embedding 1M images with a ViT-L takes a few GPU-hours once; every experiment af
 
 ## 7. Real-World Examples
 
-**Image classification with scarce labels (FixMatch/Noisy Student).** The canonical benchmark: CIFAR-10 with 40–250 labels, SVHN, STL-10. FixMatch hits ~88–94% on CIFAR-10 with 40 labels; Noisy Student pushed ImageNet to 88.4% top-1 by self-training a student on ~300M unlabeled JFT images with the teacher's pseudo-labels plus heavy student noise. This is the standard playbook when you have a large unlabeled image pool and a small annotation budget. See `../computer_vision/self_supervised_vision.md` for the pretraining alternative.
+**Image classification with scarce labels (FixMatch/Noisy Student).** The canonical benchmark: CIFAR-10 with 40–250 labels, SVHN, STL-10. FixMatch hits ~88% on CIFAR-10 with 40 labels and ~95% with 250; Noisy Student pushed ImageNet to 88.4% top-1 by self-training a student on ~300M unlabeled JFT images with the teacher's pseudo-labels plus heavy student noise. This is the standard playbook when you have a large unlabeled image pool and a small annotation budget. See `../computer_vision/self_supervised_vision.md` for the pretraining alternative.
 
-**NLP text classification (UDA).** UDA (consistency between original text and its back-translation) matched supervised BERT on IMDb sentiment using only 20 labeled examples per class, because back-translation is a strong, meaning-preserving augmentation. In practice teams combine self-supervised pretraining (BERT) with UDA-style consistency fine-tuning when labels are few.
+**NLP text classification (UDA).** UDA (consistency between original text and its back-translation) matched supervised BERT on IMDb sentiment using only 20 labeled examples in total, because back-translation is a strong, meaning-preserving augmentation. In practice teams combine self-supervised pretraining (BERT) with UDA-style consistency fine-tuning when labels are few.
 
 **Medical imaging.** Labels require radiologists (expensive, slow); unlabeled scans are plentiful. Mean Teacher and FixMatch are widely used for chest X-ray and pathology classification, and consistency under realistic augmentations (rotation, intensity shift) both improves accuracy and regularizes against annotator noise.
 
@@ -575,6 +577,8 @@ Embedding 1M images with a ViT-L takes a few GPU-hours once; every experiment af
 ## 10. Common Pitfalls
 
 ### Pitfall 1 — Confirmation bias from low-threshold pseudo-labels (the central SSL trap)
+
+<!-- clip wrong-guess-becomes-a-label -->
 
 ```python
 # BROKEN: self-training with a LOW confidence bar and no augmentation.
@@ -656,7 +660,7 @@ A team reported that FixMatch on a ResNet-50 lifted a 250-label product classifi
 **Q: What is semi-supervised learning and when does it actually help?**
 **Short:** SSL helps only when smoothness, cluster/low-density, or manifold structure makes the unlabeled data informative about labels.
 
-SSL trains on a small labeled set plus a large unlabeled set jointly, and it helps only when the data's structure (`p(x)`) is informative about the labels (`p(y|x)`). Concretely, that means one of the three assumptions — smoothness, cluster/low-density separation, or manifold — must hold, so the unlabeled cloud reveals where the decision boundary should go. When they hold, methods like FixMatch reach ~88–94% on CIFAR-10 with 40 labels vs ~95% fully-supervised; when they are violated, SSL can perform *worse* than the supervised baseline. Always keep a supervised-only baseline to detect that failure.
+SSL trains on a small labeled set plus a large unlabeled set jointly, and it helps only when the data's structure (`p(x)`) is informative about the labels (`p(y|x)`). Concretely, that means one of the three assumptions — smoothness, cluster/low-density separation, or manifold — must hold, so the unlabeled cloud reveals where the decision boundary should go. When they hold, methods like FixMatch reach ~88% on CIFAR-10 with 40 labels and ~95% with 250, as high as a fully-supervised model; when they are violated, SSL can perform *worse* than the supervised baseline. Always keep a supervised-only baseline to detect that failure.
 
 **Q: What are the three assumptions semi-supervised learning relies on?**
 **Short:** SSL relies on smoothness, cluster/low-density separation, and manifold structure, each licensing a different family of methods.
@@ -746,7 +750,7 @@ Co-training trains two classifiers on two conditionally-independent feature *vie
 **Q: What is UDA (Unsupervised Data Augmentation)?**
 **Short:** UDA enforces consistency between an unlabeled input and its advanced-augmentation version, showing stronger augmentation drives stronger SSL.
 
-UDA is consistency regularization that enforces the same prediction on an unlabeled input and on an *advanced-augmentation* version of it — RandAugment for images, back-translation for text. Its key insight is that consistency is only as strong as the augmentation, so swapping weak noise for state-of-the-art augmentation dramatically improves results; UDA matched supervised BERT on IMDb with ~20 labels per class. It is the method that made consistency-based SSL work well for NLP.
+UDA is consistency regularization that enforces the same prediction on an unlabeled input and on an *advanced-augmentation* version of it — RandAugment for images, back-translation for text. Its key insight is that consistency is only as strong as the augmentation, so swapping weak noise for state-of-the-art augmentation dramatically improves results; UDA matched supervised BERT on IMDb with 20 labels in total. It is the method that made consistency-based SSL work well for NLP.
 
 **Q: Why must you calibrate probabilities before thresholding pseudo-labels?**
 **Short:** Deep networks are systematically overconfident, so calibrating probabilities before thresholding keeps the confidence gate actually meaningful.
@@ -777,11 +781,11 @@ Start the consistency weight near zero and ramp it up over the first epochs, bec
 
 ## 14. Case Study
 
-**Problem: train a 10-class product-image classifier with only 1% of images labeled.** A marketplace has 500,000 catalog images across 10 top-level categories. Only 5,000 (1%) are labeled — 500 per class — the rest (495,000) are unlabeled. A supervised model on 5,000 images plateaus at ~78% test accuracy and overfits; the team needs ~90% for auto-tagging but has no budget to label more. Unlabeled images are free.
+**Problem: train a 10-class product-image classifier with only 1% of images labeled.** A marketplace has 500,000 catalog images across 10 top-level categories. Only 5,000 (1%) are labeled — 500 per class — the rest (495,000) are unlabeled. A supervised model on 5,000 images plateaus at ~78% test accuracy and overfits; the team needs ~90% for auto-tagging but has budget only for a small test set, not for more training labels. Unlabeled images are free.
 
 **Why SSL fits.** Product categories form visual clusters (cluster assumption), photos of the same product under different crops/lighting share a label (smoothness), and standard vision augmentations are strongly label-preserving. The unlabeled pool is same-distribution catalog data, so distribution mismatch is unlikely — but the team will verify.
 
-**Step 1 — Baselines and data hygiene.** Train supervised-only on the 5,000 labels (test accuracy ~78%) as the mandatory comparison. Carve out a *randomly-sampled* 5,000-image gold test set held fixed throughout. Run a quick OOD check on `U` (embed with a pretrained backbone, flag images far from every labeled cluster); ~3% are off-catalog junk and are dropped, leaving ~480,000 clean unlabeled images.
+**Step 1 — Baselines and data hygiene.** Train supervised-only on the 5,000 labels (test accuracy ~78%) as the mandatory comparison. Fit a linear probe on frozen foundation-model embeddings of the same 5,000 labels too (§4.8), and measure the FixMatch gain against the better of the two. Draw a *randomly-sampled* 2,000-image gold test set from the unlabeled pool, label it once, and hold it fixed throughout. Run a quick OOD check on `U` (embed with a pretrained backbone, flag images far from every labeled cluster); ~3% are off-catalog junk and are dropped, leaving ~480,000 clean unlabeled images.
 
 **Step 2 — Self-supervised warm start (optional but strong).** Pretrain the backbone with SimCLR on the 480,000 unlabeled images so the representation is not starting from scratch (`../self_supervised_and_contrastive_learning/self_supervised_and_contrastive_learning.md`). This alone lifts the linear-probe baseline and gives FixMatch a better initialization.
 
@@ -818,9 +822,9 @@ loss, coverage = fixmatch_step(model, x_lab, y_lab, u_weak, u_strong, tau=0.95)
 # once strong augmentation forces genuine generalization instead of memorization.
 ```
 
-**Step 4 — Guardrails.** Monitor gold test accuracy every epoch (not pseudo-label accuracy), track per-class recall to catch a class being erased, and confirm SSL stays *above* the 78% supervised baseline (it does — the delta is the whole justification).
+**Step 4 — Guardrails.** Monitor gold test accuracy every epoch (not pseudo-label accuracy), track per-class recall to catch a class being erased, and confirm SSL stays *above* the better of the two baselines from step 1 (it does, and that delta is the whole justification).
 
-**Outcome.** FixMatch on 1% labels reaches ~89% test accuracy versus ~78% supervised-only and ~92% fully-supervised (all 500,000 labeled, hypothetically) — recovering roughly 80% of the gap to full supervision at zero extra labeling cost. The rare flat-lay category goes from 0.55 to 0.83 F1 after the strong-augmentation fix. Adding an active-learning round on top (gold-label the 500 lowest-confidence images, retrain) nudges it to ~91%, illustrating how SSL and active learning stack.
+**Outcome.** FixMatch on 1% labels reaches ~89% test accuracy versus ~78% supervised-only and ~92% fully-supervised (all 500,000 labeled, hypothetically) — recovering roughly 80% of the gap to full supervision with no extra training labels. The rare flat-lay category goes from 0.55 to 0.83 F1 after the strong-augmentation fix. If the budget allows 500 more labels, an active-learning round on top (label the 500 lowest-confidence images, retrain) nudges it to ~91%, illustrating how SSL and active learning stack.
 
 **Interview discussion points.** Why 1% labels demanded SSL rather than more supervised training; which assumptions justified FixMatch here; why the low-tau self-training run degraded the gold metric while its pseudo-label metric looked great; why the strong-augmentation asymmetry was the fix; how the OOD filter guarded against distribution mismatch; and where active learning and self-supervised pretraining slot into the same pipeline.
 

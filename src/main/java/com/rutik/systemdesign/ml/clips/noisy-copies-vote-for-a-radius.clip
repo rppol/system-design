@@ -1,0 +1,160 @@
+# Randomized smoothing: how can noisy copies prove that no small attack works?
+writer ml-01
+page ml/adversarial_ml_and_robustness/adversarial_ml_and_robustness.md
+stage 36 34.4 10
+example 20 13 12 10 the copies that are drawn and their votes, spread evenly over a normal distribution with sigma 0.25
+P plot 18.5,13.2 hidden w=336 h=196 x=0..336 y=0..196 "" ""
+L curve P purple "240,0 240,196"
+sa text P:232,206 right "the model says A"
+sb text P:248,206 left "says B"
+K1 curve P green hidden "240.0,98.0 239.2,110.2 236.8,122.1 232.9,133.6 227.5,144.6 220.8,154.7 212.7,163.8 203.6,171.9 193.4,178.6 182.5,184.0 171.0,187.9 159.0,190.3 146.9,191.1 134.7,190.3 122.8,187.9 111.2,184.0 100.3,178.6 90.2,171.9 81.0,163.8 73.0,154.7 66.2,144.6 60.8,133.6 56.9,122.1 54.6,110.2 53.8,98.0 54.6,85.8 56.9,73.9 60.8,62.4 66.2,51.4 73.0,41.3 81.0,32.2 90.2,24.1 100.3,17.4 111.2,12.0 122.8,8.1 134.7,5.7 146.9,4.9 159.0,5.7 171.0,8.1 182.5,12.0 193.4,17.4 203.6,24.1 212.7,32.2 220.8,41.3 227.5,51.4 232.9,62.4 236.8,73.9 239.2,85.8 240.0,98.0"
+K2 curve P green hidden "240.0,98.0 239.9,99.3 239.7,100.6 239.2,101.9 238.6,103.0 237.9,104.1 237.0,105.1 236.1,106.0 235.0,106.7 233.8,107.3 232.5,107.7 231.2,108.0 229.9,108.1 228.6,108.0 227.3,107.7 226.1,107.3 224.9,106.7 223.8,106.0 222.8,105.1 221.9,104.1 221.2,103.0 220.6,101.9 220.2,100.6 219.9,99.3 219.8,98.0 219.9,96.7 220.2,95.4 220.6,94.1 221.2,93.0 221.9,91.9 222.8,90.9 223.8,90.0 224.9,89.3 226.1,88.7 227.3,88.3 228.6,88.0 229.9,87.9 231.2,88.0 232.5,88.3 233.8,88.7 235.0,89.3 236.1,90.0 237.0,90.9 237.9,91.9 238.6,93.0 239.2,94.1 239.7,95.4 239.9,96.7 240.0,98.0"
+c0 dot P:68.5,100.5 grey hidden
+c1 dot P:89.3,105.6 grey hidden
+c2 dot P:100.9,85.3 grey hidden
+c3 dot P:109.5,110.7 grey hidden
+c4 dot P:116.7,155.6 grey hidden
+c5 dot P:123.0,67.8 grey hidden
+c6 dot P:128.7,116.2 grey hidden
+c7 dot P:134.1,135.4 grey hidden
+c8 dot P:139.3,79.8 grey hidden
+c9 dot P:144.4,60.6 grey hidden
+c10 dot P:149.4,40.4 grey hidden
+c11 dot P:154.4,128.2 grey hidden
+c12 dot P:159.6,74.1 grey hidden
+c13 dot P:165.0,174.0 grey hidden
+c14 dot P:170.8,52.0 grey hidden
+c15 dot P:177.1,121.9 grey hidden
+c16 dot P:184.3,90.4 grey hidden
+c17 dot P:192.9,22.0 grey hidden
+c18 dot P:204.5,144.0 grey hidden
+c19 dot P:225.3,95.5 grey hidden
+x dot P:146.88,98 gold
+vb bar 21.5,25 blue hidden w=170 0 "copies that say A" ""
+r1 text 1.1,27.4 left ""
+r2 text 1.1,29.2 left ""
+r3 text 1.1,31 left ""
+lg text 1.1,33.8 left "gold: the picture"
+
+> The gold dot is a picture. The model says A on one side of its border, B beyond.
+quote classify x by majority vote over Gaussian-noised copies.
+
+> Make many copies, each with some random noise. 20 of them are drawn here.
+quote Standard deviation of the Gaussian noise added to each of the `10^3-10^5` copies
+show c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 from x
+then set lg "gold: the picture, grey: a noisy copy"
+expect 20 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 grey
+
+> The model labels each copy, and the copies vote: 99% of all copies say A.
+quote Fraction of the noisy copies that still vote for the top class
+quote 0.990          2.326                0.582
+math 0.99 * 100 = 99
+paint c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue
+set lg "gold: the picture, blue: a copy that says A"
+show vb
+then fill vb 0.99
+set vb "99%"
+expect 20 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue
+
+> This share gives a proven circle: noise 0.25 x 2.326 = radius 0.582.
+quote R = sigma * Phi_inverse(p_top)
+quote At `sigma = 0.25`, vary how decisively the top class wins the vote:
+trace K1
+then set r1 "99% say A: circle of 0.582"
+
+> An attacker moves the picture, but stays in the circle. A still wins the vote.
+quote **No** perturbation with `L2 < R` can change the smoothed prediction
+example 63 the share for a move of 0.5 towards a straight border, from the normal distribution
+move x P:226.88,98
+move c0 P:148.5,100.5
+move c1 P:169.3,105.6
+move c2 P:180.9,85.3
+move c3 P:189.5,110.7
+move c4 P:196.7,155.6
+move c5 P:203.0,67.8
+move c6 P:208.7,116.2
+move c7 P:214.1,135.4
+move c8 P:219.3,79.8
+move c9 P:224.4,60.6
+move c10 P:229.4,40.4
+move c11 P:234.4,128.2
+move c12 P:239.6,74.1
+move c13 P:245.0,174.0
+move c14 P:250.8,52.0
+move c15 P:257.1,121.9
+move c16 P:264.3,90.4
+move c17 P:272.9,22.0
+move c18 P:284.5,144.0
+move c19 P:305.3,95.5
+then paint c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12 blue
+paint c13+c14+c15+c16+c17+c18+c19 orange
+fill vb 0.63
+set vb "63%"
+set lg "gold: the picture, blue: says A, orange: says B"
+expect 13 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue
+
+> Start again with a picture close to the border. Only 60% say A: a tiny circle.
+quote 0.600          0.253                0.063
+math 0.6 * 100 = 60
+hide K1
+move x P:229.92,98
+move c0 P:151.5,100.5
+move c1 P:172.3,105.6
+move c2 P:183.9,85.3
+move c3 P:192.5,110.7
+move c4 P:199.7,155.6
+move c5 P:206.0,67.8
+move c6 P:211.8,116.2
+move c7 P:217.2,135.4
+move c8 P:222.4,79.8
+move c9 P:227.4,60.6
+move c10 P:232.4,40.4
+move c11 P:237.5,128.2
+move c12 P:242.7,74.1
+move c13 P:248.1,174.0
+move c14 P:253.8,52.0
+move c15 P:260.1,121.9
+move c16 P:267.3,90.4
+move c17 P:275.9,22.0
+move c18 P:287.5,144.0
+move c19 P:308.3,95.5
+then paint c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11 blue
+paint c12+c13+c14+c15+c16+c17+c18+c19 orange
+fill vb 0.6
+set vb "60%"
+then trace K2
+then set r2 "60% say A: circle of 0.063"
+expect 12 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue
+
+> On the border the vote is even. Then there is no circle: nothing is proven.
+quote a coin-flip vote proves nothing
+quote 0.500          0.000                0.000            no guarantee at all
+math 0.5 * 100 = 50
+hide K2
+move x P:240.00,98
+move c0 P:161.6,100.5
+move c1 P:182.4,105.6
+move c2 P:194.0,85.3
+move c3 P:202.6,110.7
+move c4 P:209.8,155.6
+move c5 P:216.1,67.8
+move c6 P:221.8,116.2
+move c7 P:227.3,135.4
+move c8 P:232.4,79.8
+move c9 P:237.5,60.6
+move c10 P:242.5,40.4
+move c11 P:247.6,128.2
+move c12 P:252.7,74.1
+move c13 P:258.2,174.0
+move c14 P:263.9,52.0
+move c15 P:270.2,121.9
+move c16 P:277.4,90.4
+move c17 P:286.0,22.0
+move c18 P:297.6,144.0
+move c19 P:318.4,95.5
+then paint c0+c1+c2+c3+c4+c5+c6+c7+c8+c9 blue
+paint c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 orange
+fill vb 0.5
+set vb "50%"
+then set r3 "50% say A: no circle"
+expect 10 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19 blue

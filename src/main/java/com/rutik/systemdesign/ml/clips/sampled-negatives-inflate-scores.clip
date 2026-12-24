@@ -1,0 +1,125 @@
+# Training on few non-clicks: why does an ad model say 50% for 1%?
+writer ml-02
+page ml/case_studies/design_ads_click_prediction.md
+stage 36 35.4 10
+example 5 500 505 views of this example
+c text 1.1,2 left "5 clicks"
+n text 1.1,4.6 left "500 views with no click, 5 in each box"
+N1 cells 18.5,7.3 blue "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=26 tall=7
+N2 cells 18.5,12.8 blue "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=26 tall=7
+kt text 33,18.5 right "training rows"
+K cells 18.5,21 grey "_" side=290 tall=26
+m bar 23,24.8 purple w=140 0 "model says" ""
+f bar 23,27.4 orange w=140 0 "after the formula" ""
+l1 text 1.1,30.2 left "green: a click, blue: no click"
+l2 text 1.1,32.3 left ""
+l3 text 1.1,34.4 left ""
+g0 dot 11,2 green
+t0 dot 11,2 green hidden
+g1 dot 13.2,2 green
+t1 dot 13.2,2 green hidden
+g2 dot 15.4,2 green
+t2 dot 15.4,2 green hidden
+g3 dot 17.6,2 green
+t3 dot 17.6,2 green hidden
+g4 dot 19.8,2 green
+t4 dot 19.8,2 green hidden
+k0 dot 5,7.3 blue hidden
+k1 dot 29,8.4 blue hidden
+k2 dot 14,12 blue hidden
+k3 dot 23,15 blue hidden
+k4 dot 8,16.4 blue hidden
+j0 dot 19.9,21 blue hidden
+j1 dot 22.6,21 blue hidden
+j2 dot 25.3,21 blue hidden
+j3 dot 28,21 blue hidden
+j4 dot 30.7,21 blue hidden
+
+> An ad gets 505 views. 5 people click, 500 do not. The true click rate is 1%.
+quote At ~1% CTR, 99% of examples are negatives
+math 100 * 5 / 505 = 0.99
+then show c+n
+expect 5 g0+g1+g2+g3+g4 green
+
+> Too many views have no click. Training keeps all clicks, and 1 of 100 others.
+quote subsampling keeps just 1-in-100 of them
+math 500 / 100 = 5
+then show t0+t1+t2+t3+t4
+then move t0 6.4,21
+move t1 9.1,21
+move t2 11.8,21
+move t3 14.5,21
+move t4 17.2,21
+then show k0+k1+k2+k3+k4
+then dim N1+N2
+move k0 19.9,21
+move k1 22.6,21
+move k2 25.3,21
+move k3 28,21
+move k4 30.7,21
+expect 5 k0+k1+k2+k3+k4 blue
+expect 5 t0+t1+t2+t3+t4 green
+
+> Now 5 of 10 training rows are clicks. So the model says 50%, not 1%.
+quote This correctly converts the overestimated 50% to a realistic ~1%.
+math 100 * 5 / 10 = 50
+then fill m 50/100
+set m "50%"
+
+> One fix is a formula: each blue row counts 100 times. 5 of 505 is 1% again.
+quote Keeping only a fraction q of negatives multiplies the training odds of a click by 1/q
+math 5 * 100 = 500
+set l2 "5 clicks and 5 x 100 others"
+then show j0+j1+j2+j3+j4
+then move j0 5,7.3
+move j1 29,8.4
+move j2 14,12
+move j3 23,15
+move j4 8,16.4
+then show N1+N2
+then fill f 0.99/100
+set f "1%"
+
+> Start again. Now training keeps only 1 of 500, so 1 blue row: 5 of 6 is 83%.
+quote keeping 0.2% of negatives instead of 1%
+math 500 * 0.002 = 1
+math 1 / 0.002 = 500
+math 100 * 5 / 6 = 83
+hide j0+j1+j2+j3+j4+k0+k1+k2+k3+k4+t0+t1+t2+t3+t4
+set l2 ""
+set m ""
+set f ""
+fill m 0
+fill f 0
+then move j0 19.9,21
+move k0 5,7.3
+move t0 11,2
+move t1 13.2,2
+move t2 15.4,2
+move t3 17.6,2
+move t4 19.8,2
+then show t0+t1+t2+t3+t4
+then move t0 6.4,21
+move t1 9.1,21
+move t2 11.8,21
+move t3 14.5,21
+move t4 17.2,21
+then show k0
+then dim N1+N2
+move k0 19.9,21
+then fill m 83/100
+set m "83%"
+expect 1 k0+k1+k2+k3+k4 blue
+
+> The formula still counts 100 for it: 5 of 105 is 4.8%, about 5 times too high.
+quote The correction is only right for the q the model was trained with.
+math 100 * 5 / 105 = 4.8
+math 500 - 100 = 400
+math 0.01 / 0.002 = 5
+set l2 "5 clicks and 1 x 100 others: 400 are missing"
+then show j0
+then move j0 5,7.3
+then show N1
+then fill f 4.8/100
+set f "4.8%"
+then set l3 "true: 1%. A new sampling rate needs a new formula"

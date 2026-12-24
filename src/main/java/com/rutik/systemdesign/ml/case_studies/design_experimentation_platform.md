@@ -106,7 +106,7 @@ n_per_variant = 7.8488 * (0.0291 + 0.03050) / 0.0015^2 = 207,936
 At 20,000,000 users/day per arm:  207,936 / 20,000,000 = 0.010 days
 ```
 
-The math says hours; the platform still runs it a minimum of 7 days to clear one full weekly seasonality cycle and let any novelty effect start decaying (§9). A narrower-traffic experiment tells a different story: a checkout-page experiment scoped to only a 5% holdout-eligible segment (2M DAU, 1M/day/arm) needs the same 207,936 per arm but now takes **~5 days** minimum — still fine. The bind shows up on a 25%-baseline engagement guardrail metric with only a 0.5pp MDE at that same 5% segment: `n_per_variant ≈ 118,511`, which is under a day at 1M/day/arm but would be 24 days at the 5,000-user/day traffic a niche B2B surface actually gets — the platform's power calculator exists precisely to catch that gap before an experiment ships and quietly under-runs.
+The math says minutes; the platform still runs it a minimum of 7 days to clear one full weekly seasonality cycle and let any novelty effect start decaying (§9). A narrower-traffic experiment tells a different story: a checkout-page experiment scoped to only a 5% holdout-eligible segment (2M DAU, 1M/day/arm) needs the same 207,936 per arm but now takes 0.21 days, about 5 hours of traffic, which is still fine. The bind shows up on a 25%-baseline engagement guardrail metric with only a 0.5pp MDE at that same 5% segment: `n_per_variant ≈ 118,511`, which is under a day at 1M/day/arm but would be 24 days at the 5,000 users/day/arm a niche B2B surface actually gets — the platform's power calculator exists precisely to catch that gap before an experiment ships and quietly under-runs.
 
 **Scale numbers at a glance:**
 
@@ -121,7 +121,7 @@ The math says hours; the platform still runs it a minimum of 7 days to clear one
 | Assignment p99 (local) | < 1ms | SDK-side hash + rule match, no network hop |
 | Assignment p99 (RPC fallback) | < 10ms | Cold client / server-side no-cache path |
 | MDE at full-traffic (40M DAU) | ~0.15pp absolute on 3% baseline, < 1 day | Large, company-wide launches |
-| MDE at 5%-segment traffic | Same MDE now needs ~5 days; a 0.5pp guardrail can need 24 days | Why the pre-launch power gate (§4.4) exists |
+| MDE on narrower traffic | Same MDE needs ~5 hours at a 5% segment (1M users/day/arm); a 0.5pp guardrail needs 24 days at 5,000 users/day/arm | Why the pre-launch power gate (§4.4) exists |
 
 ---
 
@@ -142,8 +142,8 @@ flowchart LR
         svc(["Backend ML services<br/>ranking, pricing, matching"])
     end
 
-    cfg["Config service<br/>compiles experiment defs<br/>into a signed bundle"] -->|"push every 30s"| web
-    cfg -->|"sidecar cache pull"| svc
+    cfg["Config service<br/>compiles experiment defs<br/>into a signed bundle"] -->|"at page load,<br/>at app open"| web
+    cfg -->|"sidecar pull<br/>every 30s"| svc
     web -->|"local hash + rule eval<br/>&lt; 1ms"| assign["Local assignment"]
     svc -->|"local hash + rule eval"| assign
     assign --> render["Render / execute<br/>the assigned arm"]
@@ -307,7 +307,7 @@ def resolve_arm(bucket: int, arm_ranges: list[tuple[str, int, int]]) -> str | No
 
 Run against a real config: user `"user_48213"` in experiment `"exp_search_ranker_v3"` always resolves to bucket `7900` (bucket `9453` in an unrelated experiment `"exp_checkout_button_color"` — a different salt reshuffles the space completely, confirmed independent) — 200,000 synthetic users hashed this way land at mean bucket 4995.6 (expected 4999.5) with 49.95% routed to the top half (expected 50%), which is the uniformity a chi-square SRM check (§4.4) is built to police.
 
-**Why this has to be sub-millisecond and local.** At 9.6B evaluations/day (§2), even a 5ms RPC would need roughly 55,000 concurrent in-flight calls sustained around the clock, and it would put the platform's uptime on the critical path of every page load company-wide. The fix used industry-wide is to **push a signed config bundle** (every live experiment's salt, arm ranges, and targeting rules) to the client SDK or the service's local sidecar on a short interval — Uber's engineering write-up on its XP platform reports a roughly 100× latency improvement from moving evaluation from a remote "Parameter Service" RPC to local in-process evaluation against a pushed config (milliseconds to microseconds). The client then does the hash-and-range-lookup above entirely in-process; the network round-trip happens once per config refresh (every ~30s), not once per impression.
+**Why this has to be sub-millisecond and local.** At 9.6B evaluations/day (§2), an RPC design would send 111,000 calls per second on average, around the clock (at 5ms each, about 555 in flight at any moment, and several times that at peak), it would add a network round trip to each decision, and it would put the platform's uptime on the critical path of every page load company-wide. The fix used industry-wide is to **push a signed config bundle** (every live experiment's salt, arm ranges, and targeting rules) to the client SDK or the service's local sidecar on a short interval — Uber's engineering write-up on its XP platform reports a roughly 100× latency improvement from moving evaluation from a remote "Parameter Service" RPC to local in-process evaluation against a pushed config (milliseconds to microseconds). The client then does the hash-and-range-lookup above entirely in-process; the network round-trip happens once per config refresh (every 30s for a service sidecar, at page load on the web, about 3 times a day in the mobile app), not once per impression.
 
 **Sticky assignment across devices and login state.** The unit_id used for hashing is not always the same field: a logged-out visitor hashes on a device/cookie identifier; the moment they log in, the platform must decide whether to re-key onto their stable account ID (breaking device-level stickiness but gaining cross-device consistency) or keep the device-level assignment for the rest of that experiment's life. Most platforms resolve this by hashing on **account ID whenever it is known, falling back to device ID otherwise**, and recording which identifier resolved the assignment so the analysis layer can detect and exclude identity-merge edge cases (the same physical person briefly counted as two units before login) rather than silently averaging them into noise.
 
@@ -378,6 +378,8 @@ print(f"FIXED (exposure-based): control={pa2:.4%} treatment={pb2:.4%} "
 
 Ran output: `control=10.0289%  treatment=17.8884%  lift=7.859pp  z=45.35` on `n_exposed=(79,919, 80,080)` — recovers the true ~8pp effect, and the z-statistic is *larger*, not smaller, despite the much smaller sample, because the diluted analysis was spending most of its statistical power measuring users the treatment could never have affected. This is the general shape of the bug Microsoft's experimentation platform team formalizes as **dilution**: a triggered/exposure-based analysis is more sensitive, but its measured delta must be explicitly "diluted" back down before it is quoted as the *overall* population-wide impact of shipping — quoting the exposed-only 7.9pp as if it applied to all eligible users would overstate the launch's true impact by roughly the same 2.5× the eligibility-based analysis understated it (Dmitriev et al., "A Dirty Dozen: Twelve Common Metric Interpretation Pitfalls," KDD 2017; the dilution-correction formulas are detailed at exp-platform.com's Dilution documentation and in the WSDM 2015 "Diluted Treatment Effect Estimation for Trigger Analysis" paper). The platform's event schema therefore always carries both an `eligible_at` and an `exposed_at` timestamp, and the metric layer defaults every dashboard to the exposed-population view while keeping the eligibility population available for the explicit dilution correction when a launch decision needs the population-wide number.
 
+<!-- clip unseen-users-water-down-the-lift -->
+
 **How badly a given feature dilutes is a direct function of its exposure rate** — not of the true effect size, which the platform never gets to see directly:
 
 ```mermaid
@@ -427,11 +429,13 @@ pre_t, post_t = gen_arm(n_per_arm, lift=0.50)                    # true +$0.50 e
 all_pre, all_post = np.concatenate([pre_c, pre_t]), np.concatenate([post_c, post_t])
 theta = np.cov(all_post, all_pre, ddof=1)[0, 1] / np.var(all_pre, ddof=1)
 
-def cuped_adjust(post, pre, theta):
-    return post - theta * (pre - pre.mean())
+def cuped_adjust(post, pre, theta, pooled_pre_mean):
+    # One mean for BOTH arms. With each arm's own mean, the chance gap between the
+    # arms before the experiment stays in the lift.
+    return post - theta * (pre - pooled_pre_mean)
 
-post_c_adj = cuped_adjust(post_c, pre_c, theta)
-post_t_adj = cuped_adjust(post_t, pre_t, theta)
+post_c_adj = cuped_adjust(post_c, pre_c, theta, all_pre.mean())
+post_t_adj = cuped_adjust(post_t, pre_t, theta, all_pre.mean())
 
 def ttest_report(a, b, label):
     stat, p = stats.ttest_ind(b, a)
@@ -443,7 +447,7 @@ ttest_report(post_c, post_t, "RAW      ")
 ttest_report(post_c_adj, post_t_adj, "CUPED-adj")
 ```
 
-Ran output: `theta=0.8995  rho=0.6331`, variance reduction `40.5%` (matches the `rho^2 = 40.1%` theoretical prediction). The raw test reads `lift=$0.2460  se=$0.1529  z=1.61  p=0.1077` — **not significant**. The CUPED-adjusted test on the *same underlying $0.50 true effect and the same 50,000-per-arm sample* reads `lift=$0.2460  se=$0.1184  z=2.08  p=0.0377` — **significant**. Nothing about the users, the sample size, or the true effect changed between the two rows; only the noise did. CUPED needs a covariate genuinely correlated with the outcome — pulling that covariate from the feature store with the same point-in-time discipline as [Feature Store and Point-in-Time Correctness](cross_cutting/feature_store_and_point_in_time_correctness.md) matters here too: a "pre-period" covariate leaked from *during* the experiment window is not a pre-period covariate, and using it inflates significance in the wrong direction (the adjustment stops being noise-only and starts partially adjusting for the very effect being measured).
+Ran output: `theta=0.8995  rho=0.6331`, variance reduction `40.1%`, which is the `rho^2` that theory predicts. The raw test reads `lift=$0.2460  se=$0.1529  z=1.61  p=0.1077` — **not significant**. The CUPED-adjusted test on the *same underlying effect and the same 50,000-per-arm sample* reads `lift=$0.4146  se=$0.1184  z=3.50  p=0.0005`, which is **significant**. Two things changed. The standard error is smaller, and the lift is closer to the truth: the $0.50 shift is worth about $0.41 after the floor at $0, and the treatment users happened to spend $0.19 less than the control users before the test began, which hid part of the raw lift. CUPED needs a covariate genuinely correlated with the outcome — pulling that covariate from the feature store with the same point-in-time discipline as [Feature Store and Point-in-Time Correctness](cross_cutting/feature_store_and_point_in_time_correctness.md) matters here too: a "pre-period" covariate leaked from *during* the experiment window is not a pre-period covariate, and using it inflates significance in the wrong direction (the adjustment stops being noise-only and starts partially adjusting for the very effect being measured).
 
 **The delta method for ratio metrics with a non-user randomization unit.** Click-through rate is `clicks / impressions`, but the randomization unit is the user, and one user contributes a variable number of impressions with correlated click behavior within that user. Treating each impression as an independent Bernoulli draw badly understates the true variance:
 
@@ -506,7 +510,7 @@ Concretely: a permanent 2% traffic slice (≈800,000 of the 40M DAU) held as an 
 
 **Guardrail metrics with automatic alerting.** Every experiment inherits a standard guardrail panel — p99 latency, error rate, crash rate, unsubscribe/opt-out rate — evaluated continuously (not just at the end of the run) against a pre-registered regression threshold, and a guardrail breach auto-pages the experiment owner and can auto-halt traffic to the offending arm without waiting for a human to notice the dashboard. This is the platform-level enforcement of the guardrail discipline in [Experimentation and Online Evaluation §3](cross_cutting/experimentation_and_online_evaluation.md#3-core-principles) — a primary-metric win that arrived by adding 40ms of latency is a platform-detected regression before it is ever framed as a tradeoff decision.
 
-**Pre-experiment power analysis in the UI.** Before an experiment can launch, the platform requires baseline rate, MDE, and traffic allocation, and it runs the sample-size formula from §2 automatically, refusing to launch (or clearly flagging) an experiment whose configured MDE cannot be reached within a sane duration at the traffic it will actually receive — the same trap the niche-B2B-surface example in §2 illustrates. This single UI gate is what prevents the most common way small teams waste a month: running an experiment that was never powered to detect the effect they were hoping to see.
+**Pre-experiment power analysis in the UI.** Before an experiment can launch, the platform requires baseline rate, MDE, and traffic allocation, and it runs the sample-size formula from §2 automatically and flags an experiment whose configured MDE cannot be reached within a sane duration at the traffic it will actually receive; the owner must confirm a flagged launch. The niche B2B example in §2 needs 23.7 days, just under the 30-day limit, so the UI shows the number and does not flag it. This single UI gate is what prevents the most common way small teams waste a month: running an experiment that was never powered to detect the effect they were hoping to see.
 
 ```python
 import math
@@ -598,16 +602,16 @@ why this file leaves the exact width to the case study that owns the product.*
 |---|---|---|
 | `assign_variant` (§4.1) | Deterministic, sticky, independent across experiments | Bucket 7900 repeats exactly; mean bucket 4995.6 over 200k users |
 | Dilution broken/fixed (§4.2) | Eligibility-based logging dilutes a true 8pp effect to 3.0pp | Fixed version recovers 7.86pp on the same generative data |
-| CUPED (§4.3) | A marginal p=0.108 result becomes p=0.038 on identical data | 40.5% variance reduction, matching theoretical rho^2 = 40.1% |
+| CUPED (§4.3) | A p=0.108 result becomes p=0.0005 on identical data | 40.1% variance reduction, the rho^2 that theory predicts, and a lift corrected for the gap before the test |
 | Delta method (§4.3) | Naive per-event test inflates false positives to 12.6% | Delta method holds the nominal 4.6% (500 null-true replications) |
 | SRM chi-square (§4.4) | A 2% arm-size gap is statistically undeniable | chi2=105.1, p≈0, vs. chi2=0.485, p=0.49 for a healthy split |
-| Power gate (§4.4) | A niche-traffic guardrail metric needs 23.7 days, not "a day" | Flagged in the launch UI before the experiment starts, not after |
+| Power gate (§4.4) | A niche-traffic guardrail metric needs 23.7 days, not "a day" | Shown in the launch UI before the experiment starts, not after |
 
 ---
 
 ## 5. Design Decisions & Tradeoffs
 
-**Decision 1 — SDK-local evaluation against a pushed config, vs. a per-impression assignment RPC.** Local evaluation wins decisively at this scale (§4.1's 9.6B evaluations/day would need ~55,000 sustained concurrent RPCs at 5ms each) and removes the platform from the request-latency critical path. The cost is staleness: a config change takes up to one push interval (~30s) to reach every client, and a client that has not fetched a fresh config in a long time (an app reopened after being backgrounded for days) may briefly evaluate against a stale bundle. The platform accepts this because a 30-second staleness window is immaterial to statistical validity — the bucket a user falls into does not change mid-window — while an RPC-per-impression architecture would be a self-inflicted denial-of-service risk on every product surface company-wide.
+**Decision 1 — SDK-local evaluation against a pushed config, vs. a per-impression assignment RPC.** Local evaluation wins decisively at this scale (§4.1's 9.6B evaluations/day would be 111,000 RPCs per second on average) and removes the platform from the request-latency critical path. The cost is staleness: a config change reaches a service sidecar within ~30s, a web client at its next page load, and a mobile client only at its next app open, which can be hours or days later. The platform accepts this because staleness is immaterial to statistical validity — the bucket a user falls into does not change mid-window — while an RPC-per-impression architecture would be a self-inflicted denial-of-service risk on every product surface company-wide.
 
 **Decision 2 — exposure-based logging as the default, eligibility available as a documented secondary population.** Defaulting every dashboard to the exposed population (§4.2) maximizes sensitivity and avoids the dilution trap by construction, but it means the headline "significant, +7.9pp" number is not automatically the number to multiply by total eligible users when projecting company-wide impact — that requires the explicit dilution correction. The platform makes this an unavoidable two-field display (`exposed_lift` and `population_projected_lift`, the latter computed via the documented dilution formula) rather than trusting every team to remember the distinction, because the cost of getting it wrong (overstating a launch's impact by whatever the exposure rate implies) is a business-metric error, not just a labeling nitpick.
 
@@ -640,7 +644,7 @@ A vendor wins decisively below the scale where warehouse-native, self-serve metr
 
 | # | Decision | What it buys | What it costs |
 |---|---|---|---|
-| 1 | Local evaluation over per-impression RPC | Sub-ms p99, platform off the request critical path | Up to one push-interval (~30s) of config staleness |
+| 1 | Local evaluation over per-impression RPC | Sub-ms p99, platform off the request critical path | Config staleness: ~30s in a sidecar, until the next page load or app open on a client |
 | 2 | Exposure-based logging as default | Sensitivity, no dilution by construction | A second, explicit dilution correction needed for population-wide impact claims |
 | 3 | One shared statistics library | Closes off the naive-t-test and ad hoc CUPED bugs by construction | Slower to extend for a genuinely novel metric shape |
 | 4 | Layers/domains as a platform primitive | Structural collision prevention at 200+ concurrent experiments | Upfront engineering cost; every team must declare a layer |
@@ -729,7 +733,7 @@ A vendor wins decisively below the scale where warehouse-native, self-serve metr
 | Decision | Ships, holds, iterates, or rolls back | Logs the decision + rationale to the registry regardless of outcome |
 | Post-launch | Reviews novelty-decay trend if flagged | 2–4 week guardrail monitoring, offline/online correlation update |
 
-**Launching an experiment.** An owner declares the metric (by registry name+version), the layer/domain it belongs to, the target MDE, and the traffic allocation. The power calculator (§4.4) blocks launch if the configured MDE cannot be reached in a sane duration at the surface's real traffic. A 1% ramp runs for 24–48 hours as a guardrail-only safety check (not a statistical-power check — see §9) before ramping to the allocation the power calculation actually requires.
+**Launching an experiment.** An owner declares the metric (by registry name+version), the layer/domain it belongs to, the target MDE, and the traffic allocation. The power calculator (§4.4) flags the launch if the configured MDE cannot be reached in a sane duration at the surface's real traffic, and the owner must confirm to go on. A 1% ramp runs for 24–48 hours as a guardrail-only safety check (not a statistical-power check — see §9) before ramping to the allocation the power calculation actually requires.
 
 **Daily automated checks, every live experiment.** SRM chi-square (§4.4) on the cumulative population; guardrail metric evaluation against pre-registered thresholds with auto-page on breach; exposure-vs-eligibility ratio tracked to catch a sudden drop in exposure rate (a client-side rendering regression, not a treatment effect); config-push staleness monitored so a stuck client fleet is caught before it silently pollutes an arm with stale-config traffic.
 
@@ -849,15 +853,15 @@ Checking a fixed-horizon test's p-value repeatedly and stopping the first time i
 
 **Q: What does CUPED actually require to work, and when does it not help?**
 **Short:** CUPED needs a pre-period covariate strongly correlated with the outcome, usually the same metric measured before launch, and gives almost nothing when that correlation is near zero.
-It needs a pre-experiment covariate correlated with the post-experiment outcome metric — almost always the same metric measured before the experiment started. §4.3's worked example uses a `rho ≈ 0.63` covariate to cut variance ~40%, turning a non-significant raw result (p = 0.108) into a significant one (p = 0.038) on the exact same underlying data and sample size. It provides essentially no benefit when the covariate is weakly correlated (rho near 0) — a brand-new metric with no pre-period analog gets nothing from CUPED — and it must be a genuinely pre-period value pulled with point-in-time correctness; a covariate that leaks information from during the experiment window is not adjusting for noise anymore, it is partially adjusting for the treatment effect itself.
+It needs a pre-experiment covariate correlated with the post-experiment outcome metric — almost always the same metric measured before the experiment started. §4.3's worked example uses a `rho ≈ 0.63` covariate to cut variance ~40%, turning a non-significant raw result (p = 0.108) into a significant one (p = 0.0005) on the exact same underlying data and sample size. It also corrects the lift for the chance gap between the arms before the test, as long as both arms are centred on the pooled pre-period mean. It provides essentially no benefit when the covariate is weakly correlated (rho near 0) — a brand-new metric with no pre-period analog gets nothing from CUPED — and it must be a genuinely pre-period value pulled with point-in-time correctness; a covariate that leaks information from during the experiment window is not adjusting for noise anymore, it is partially adjusting for the treatment effect itself.
 
 **Q: How does a platform serving 200 concurrent experiments prevent two teams from accidentally colliding on the same traffic?**
 **Short:** Orthogonal layers with independent salts keep assignments unrelated across layers, and within a layer a domain gives conflicting experiments non-overlapping bucket ranges.
 Through layers and domains (§3, §4.1): traffic is partitioned into orthogonal layers (ranking, pricing, checkout UI, …) via independent per-layer salts, so a user's assignment in one layer carries zero information about their assignment in any other layer; within a layer, experiments that must not co-occur share a salt and non-overlapping bucket ranges (a domain), so the platform enforces mutual exclusion structurally rather than relying on a shared spreadsheet of "who owns what percentage of traffic this month." This is the architecture Google published in its KDD 2010 overlapping-experiment-infrastructure paper and that most large-scale platforms still follow.
 
 **Q: Why does assignment happen locally on the client/service instead of via a central RPC, and what does that cost you?**
-**Short:** Central per-impression RPCs would not fit the latency budget or availability needs, so a signed config bundle is evaluated in-process, at the cost of up to one push interval of staleness.
-At company scale, per-impression assignment RPCs do not fit the request-latency budget or the platform's own availability requirements — roughly 9.6B evaluations/day at 5ms each would need tens of thousands of sustained concurrent in-flight calls, and it would put every product surface's latency on the critical path of the experimentation platform's uptime. The fix is pushing a signed config bundle (every live experiment's salt, rules, and bucket ranges) to the client or a local sidecar on a short interval, then evaluating entirely in-process — Uber's engineering write-up reports roughly a 100× latency improvement moving from a remote evaluation RPC to this local-evaluation architecture. The cost is config staleness up to one push interval (commonly ~30 seconds), which is immaterial to statistical validity but means a just-changed experiment configuration is not instantaneous everywhere.
+**Short:** Central per-impression RPCs would not fit the latency budget or availability needs, so a signed config bundle is evaluated in-process, at the cost of config that is stale until the next refresh.
+At company scale, per-impression assignment RPCs do not fit the request-latency budget or the platform's own availability requirements — roughly 9.6B evaluations/day would be 111,000 calls per second on average and several times that at peak, each with a network round trip, and it would put every product surface's latency on the critical path of the experimentation platform's uptime. The fix is pushing a signed config bundle (every live experiment's salt, rules, and bucket ranges) to the client or a local sidecar on a short interval, then evaluating entirely in-process — Uber's engineering write-up reports roughly a 100× latency improvement moving from a remote evaluation RPC to this local-evaluation architecture. The cost is config staleness until the next refresh (about 30 seconds in a sidecar, a page load on the web, an app open on mobile), which is immaterial to statistical validity but means a just-changed experiment configuration is not instantaneous everywhere.
 
 **Q: How do you handle a marketplace or two-sided product where a user-level A/B test violates SUTVA?**
 **Short:** Change the randomization unit rather than the statistics, using switchback or geo randomization for shared supply or prices and cluster randomization for social graphs.
@@ -888,8 +892,8 @@ Because the correlation between an offline proxy (NDCG delta, AUC delta) and the
 Layer/domain enforcement (§3, §4.1) guarantees no single user is in both experiments' treatment arms *within the same layer*, but it does not guarantee two experiments in *different, orthogonal* layers won't interact — a checkout-UI experiment and a pricing experiment are independent by design, yet a user can be in the treatment arm of both simultaneously, and their combined effect on a shared guardrail (say, checkout abandonment) is not automatically decomposed. The platform's guardrail monitoring (§4.4, §8) catches the aggregate regression regardless of which experiment caused it, because guardrails are evaluated per-arm-combination on the metric itself, not assumed to be independent across layers — but attributing the regression to one experiment over the other requires an explicit interaction analysis (`treatment_A × treatment_B` on the guardrail), which is why a genuinely suspected cross-layer interaction is escalated to a manual factorial-design check rather than resolved by the automated dashboard alone.
 
 **Q: Why is the config bundle signed, and what does that actually protect against?**
-**Short:** The signature proves the bundle came from the platform's config service, so a compromised CDN edge or intermediary cannot silently rewrite arm ranges or leak salts.
-The signature lets every client and service verify the bundle came from the platform's own config service and was not tampered with in transit or by a compromised CDN edge — without it, a malicious or buggy intermediary could silently rewrite arm ranges (routing 100% of users to one arm while the dashboard still reports 50/50) or exfiltrate the salt values needed to de-anonymize which arm a specific user is in. It is a supply-chain integrity control for the one artifact that every single assignment decision company-wide depends on, and it costs a negligible amount of verification latency against §4.1's sub-millisecond budget because signature verification happens once per config refresh (~every 30 seconds), not once per evaluation.
+**Short:** The signature proves the bundle came from the platform's config service, so a compromised CDN edge or intermediary cannot silently rewrite arm ranges. It gives no secrecy: anyone who gets the bundle can read it.
+The signature lets every client and service verify the bundle came from the platform's own config service and was not tampered with in transit or by a compromised CDN edge — without it, a malicious or buggy intermediary could silently rewrite arm ranges (routing 100% of users to one arm while the dashboard still reports 50/50) or swap a salt and so move users between arms. A signature does not hide the content: each client that downloads the bundle can read its salts and rules, so nothing secret belongs in it. It is a supply-chain integrity control for the one artifact that every single assignment decision company-wide depends on, and it costs a negligible amount of verification latency against §4.1's sub-millisecond budget because signature verification happens once per config refresh, not once per evaluation.
 
 **Q: When would you reach for interleaving instead of a standard A/B test on this platform, and why is it a different randomization pattern rather than just a different statistical test?**
 **Short:** Use interleaving for early ranker-preference comparisons, since it attributes each click to a ranker per item within one user's list and needs far less traffic than an A/B test.

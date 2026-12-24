@@ -1,0 +1,207 @@
+# When are 9 of 10 trips over? Why adding up the parts gives too much
+writer ml-03
+page ml/case_studies/design_eta_prediction.md
+stage 36 36.6 10
+example 0 1 2 3 4 5 6 9 10 18 20 the parts and the trips of this drawing
+example 60 100 600 420 345 475 520 40 45 50 55 65 70 75 85 110 115 125 seconds in this drawing: 20 trips from a run with the spread of the page
+A cells 18.7,27.4 grey "_" side=332 tall=2
+P cells 20,8.57 gold hidden "_" side=3 tall=106 "p90 of a part: 100 s"
+b0 bar 17,4.2 blue w=180 0 "part 1" ""
+b1 bar 17,5.95 blue w=180 0 "part 2" ""
+b2 bar 17,7.7 blue w=180 0 "part 3" ""
+b3 bar 17,9.45 blue w=180 0 "part 4" ""
+b4 bar 17,11.2 blue w=180 0 "part 5" ""
+b5 bar 17,12.95 blue w=180 0 "part 6" ""
+tt text 33.2,8.8 ""
+tq text 33.2,7 "trip"
+ax text 35.2,29 right "seconds of the whole trip"
+z text 2.5,29 "0"
+S cells 32.5,23.2 gold hidden "_" side=3 tall=80 ""
+st text 34.6,18.3 right ""
+R cells 28.5,23.2 green hidden "_" side=3 tall=80 ""
+rt text 27.7,19.8 right ""
+g0 cells 10.45,4.2 gold hidden "_" side=49 tall=12
+g1 cells 10.45,5.95 gold hidden "_" side=49 tall=12
+g2 cells 10.45,7.7 gold hidden "_" side=49 tall=12
+g3 cells 10.45,9.45 gold hidden "_" side=49 tall=12
+g4 cells 10.45,11.2 gold hidden "_" side=49 tall=12
+g5 cells 10.45,12.95 gold hidden "_" side=49 tall=12
+H text 33,12 ""
+d0 dot 33,12 teal hidden
+d3 dot 33,12 teal hidden
+d12 dot 33,12 teal hidden
+d1 dot 33,12 teal hidden
+d2 dot 33,12 teal hidden
+d4 dot 33,12 teal hidden
+d5 dot 33,12 teal hidden
+d6 dot 33,12 teal hidden
+d7 dot 33,12 teal hidden
+d8 dot 33,12 teal hidden
+d9 dot 33,12 teal hidden
+d10 dot 33,12 teal hidden
+d11 dot 33,12 teal hidden
+d13 dot 33,12 teal hidden
+d14 dot 33,12 teal hidden
+d15 dot 33,12 teal hidden
+d16 dot 33,12 teal hidden
+d17 dot 33,12 teal hidden
+d18 dot 33,12 teal hidden
+d19 dot 33,12 teal hidden
+l1 text 1.1,31.2 left "gold: 9 of 10 drives of a part need less time"
+l2 text 1.1,33 left "blue: a part below its p90"
+r1 text 1.1,35.4 left ""
+
+
+> A trip has 6 parts. Each usually takes 60 s, and 9 of 10 times less than 100 s.
+quote predict a p90 per segment
+quote 90% of trips complete within this time
+then fill b0 60/150
+fill b1 60/150
+fill b2 60/150
+then fill b3 60/150
+fill b4 60/150
+fill b5 60/150
+then show P
+
+
+> Add the 6 p90s: 600 s. Is that also the p90 of the whole trip?
+quote The tempting way to build a trip p90 is to predict a p90 per segment and add them up.
+math 6 * 100 = 600
+show g0+g1+g2+g3+g4+g5
+then move g0 5.0,26.45
+move g1 10.0,26.45
+then move g2 15.0,26.45
+move g3 20.0,26.45
+then move g4 25.0,26.45
+move g5 30.0,26.45
+then show S
+set st "sum: 600"
+expect 6 g0+g1+g2+g3+g4+g5 gold
+
+
+> Trip 1: part 6 is slow, the others are not. The whole trip takes 420 s.
+quote their bad days rarely coincide
+hide g0+g1+g2+g3+g4+g5
+set l2 "blue: below its p90, red: above it, teal: a whole trip"
+set tt ""
+then paint b0+b1+b2+b3+b4 blue
+paint b5 red
+fill b0 60/150
+set b0 "60 s"
+fill b1 40/150
+set b1 "40 s"
+fill b2 45/150
+set b2 "45 s"
+fill b3 75/150
+set b3 "75 s"
+fill b4 85/150
+set b4 "85 s"
+fill b5 115/150
+set b5 "115 s"
+then set tt "420 s"
+then show d0
+then move d0 23.5,26.45
+expect 1 b0+b1+b2+b3+b4+b5 red
+
+
+> Trip 2 has no slow part, trip 3 has 2: 345 s and 475 s. Both are below 600.
+quote the segments do not all run slow at once
+set tt ""
+then paint b0+b1+b2+b3+b4+b5 blue
+fill b0 55/150
+set b0 "55 s"
+fill b1 60/150
+set b1 "60 s"
+fill b2 70/150
+set b2 "70 s"
+fill b3 65/150
+set b3 "65 s"
+fill b4 45/150
+set b4 "45 s"
+fill b5 50/150
+set b5 "50 s"
+then set tt "345 s"
+then show d3
+then move d3 19.75,26.45
+then
+set tt ""
+then paint b0+b2+b3+b4 blue
+paint b1+b5 red
+fill b0 70/150
+set b0 "70 s"
+fill b1 125/150
+set b1 "125 s"
+fill b2 70/150
+set b2 "70 s"
+fill b3 55/150
+set b3 "55 s"
+fill b4 45/150
+set b4 "45 s"
+fill b5 110/150
+set b5 "110 s"
+then set tt "475 s"
+then show d12
+then move d12 26.25,26.45
+expect 2 b0+b1+b2+b3+b4+b5 red
+
+
+> 20 trips are done. 18 of them, 9 of 10, took less than 520 s: the real p90.
+quote the trip's 90th percentile sits well below the sum of the 25 individual 90th percentiles
+then show d1
+show d2
+show d4
+show d5
+show d6
+show d7
+then move d1 31.5,26.45
+move d2 20.25,24.95
+move d4 22.0,26.45
+move d5 31.0,24.95
+move d6 25.25,24.95
+move d7 27.0,24.95
+then show d8
+show d9
+show d10
+show d11
+show d13
+show d14
+then move d8 18.75,24.95
+move d9 15.25,26.45
+move d10 20.75,23.45
+move d11 19.5,21.95
+move d13 23.25,24.95
+move d14 20.75,20.45
+then show d15
+show d16
+show d17
+show d18
+show d19
+then move d15 26.75,23.45
+move d16 19.0,23.45
+move d17 19.75,18.95
+move d18 23.75,23.45
+move d19 12.5,26.45
+then show R
+set rt "520"
+set l1 "gold: p90 of a part, and their sum, green: p90 of the trip"
+expect 20 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19 teal
+
+
+> 600 s means 100 s on all 6 parts of one trip. None of the 20 took that long.
+quote the parts are only partly correlated
+set tt ""
+then paint b0+b1+b2+b3+b4+b5 blue
+fill b0 100/150
+set b0 ""
+fill b1 100/150
+set b1 ""
+fill b2 100/150
+set b2 ""
+fill b3 100/150
+set b3 ""
+fill b4 100/150
+set b4 ""
+fill b5 100/150
+set b5 ""
+then set tt "600 s?"
+then set r1 "sum of the p90s: 600 s, real p90 of the trip: 520 s"

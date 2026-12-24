@@ -1,0 +1,78 @@
+# FGSM and PGD: why do many small steps beat one big step?
+writer ml-01
+page ml/adversarial_ml_and_robustness/adversarial_ml_and_robustness.md
+stage 36 31.9 10
+example 1 5 the big step and the small steps that this drawing needs, computed with the update rule of the page on a round zone
+P plot 14.5,13.2 hidden w=240 h=240 x=-1.2..1.2 y=-1.2..1.2 "" ""
+box curve P blue hidden "-1,-1 1,-1 1,1 -1,1 -1,-1"
+Z curve P red hidden "1.250,-0.350 1.247,-0.311 1.240,-0.272 1.227,-0.235 1.210,-0.200 1.188,-0.167 1.162,-0.138 1.133,-0.112 1.100,-0.090 1.065,-0.073 1.028,-0.060 0.989,-0.053 0.950,-0.050 0.911,-0.053 0.872,-0.060 0.835,-0.073 0.800,-0.090 0.767,-0.112 0.738,-0.138 0.712,-0.167 0.690,-0.200 0.673,-0.235 0.660,-0.272 0.653,-0.311 0.650,-0.350 0.653,-0.389 0.660,-0.428 0.673,-0.465 0.690,-0.500 0.712,-0.533 0.738,-0.562 0.767,-0.588 0.800,-0.610 0.835,-0.627 0.872,-0.640 0.911,-0.647 0.950,-0.650 0.989,-0.647 1.028,-0.640 1.065,-0.627 1.100,-0.610 1.133,-0.588 1.162,-0.562 1.188,-0.533 1.210,-0.500 1.227,-0.465 1.240,-0.428 1.247,-0.389 1.250,-0.350"
+zg text P:1.33,-0.35 left hidden "gibbon"
+bt text P:-1,1.17 left hidden "box: at most 0.03 from the picture"
+s curve P gold hidden "0.000,0.000 0.375,-0.138"
+s0 curve P gold hidden "0.380,0.930 0.514,0.629"
+s1 curve P gold hidden "0.613,0.697 0.714,0.383"
+s2 curve P gold hidden "0.847,0.463 0.888,0.136"
+s3 curve P gold hidden "1.000,0.230 0.972,-0.099"
+s4 curve P gold hidden "0.767,-0.003 0.921,-0.295"
+x dot P:0,0 blue "picture"
+f dot P:0,0 orange hidden
+a dot P:0.3800,0.9300 purple hidden
+r1 text 1.1,26.7 left ""
+r2 text 1.1,28.5 left ""
+lg text 1.1,31.2 left "left and right: first pixel, up and down: second pixel"
+
+> The dot is a picture of a panda, here with 2 pixels. An attacker may move it.
+quote a few imperceptibly modified pixels turn a "panda" into a "gibbon,"
+example 2 pixels, so that the picture fits on a flat drawing
+
+> Each pixel may change by 0.03 at most, so the new picture must stay in the box.
+quote epsilon = 0.03 means each pixel may change by at most
+trace box
+then show bt
+
+> In the red zone the model says gibbon. The attacker wants to get in there.
+quote turn a "panda" into a "gibbon,"
+trace Z
+then show zg
+
+> FGSM looks at the slope once (gold), then moves both pixels by the full 0.03.
+quote needs only one backward pass
+quote every feature moves by exactly `epsilon`
+trace s
+then show f
+then hide s
+move f P:1.0000,-1.0000 trail
+then set r1 "FGSM, 1 step of 0.03: still panda"
+
+> Start again with PGD: a random place in the box, then small steps of 0.007.
+quote random start inside the ball improves attack strength
+quote Per-step size, `0.007`.
+dim f
+show a
+then trace s0
+then move a P:0.6133,0.6967 trail
+hide s0
+then trace s1
+then move a P:0.8467,0.4633 trail
+hide s1
+
+> It looks at the slope again before each step. This step ends outside the box.
+quote re-measuring the gradient at every step
+then trace s2
+then move a P:1.0800,0.2300 trail
+hide s2
+
+> So PGD pulls the picture back to the edge. From there it looks and steps again.
+quote after every step drag the input back inside the epsilon-ball if it wandered out
+move a P:1.0000,0.2300 trail
+then trace s3
+then move a P:0.7667,-0.0033 trail
+hide s3
+
+> One more small step, and it is in the red zone: now the model says gibbon.
+quote PGD beats FGSM at the identical epsilon.
+then trace s4
+then move a P:1.0000,-0.2367 trail
+hide s4
+then set r2 "PGD, 5 steps of 0.007: gibbon"
+paint a red

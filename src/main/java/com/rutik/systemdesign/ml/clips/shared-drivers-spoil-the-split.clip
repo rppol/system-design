@@ -1,0 +1,164 @@
+# Taxi test: why does a split of the riders lie?
+writer ml-02
+page ml/case_studies/cross_cutting/experimentation_and_online_evaluation.md
+stage 36 37 10
+example 1 2 3 4 5 6 7 8 riders, cars and minutes of this example
+m0 text 12,1.7 "2 min"
+m1 text 18,1.7 "4 min"
+m2 text 24,1.7 "6 min"
+m3 text 30,1.7 "8 min"
+mc text 1.1,5 left "free cars"
+r0 user 3.4,12 purple h=26
+r1 user 3.4,15.6 blue h=26
+r2 user 3.4,19.2 purple h=26
+r3 user 3.4,22.8 blue h=26
+b0 bar 22,10.4 purple w=160 0 "" ""
+b1 bar 22,14 blue w=160 0 "" ""
+b2 bar 22,17.6 purple w=160 0 "" ""
+b3 bar 22,21.2 blue w=160 0 "" ""
+p0 bar 22,10.4 blue hidden w=160 0 "" ""
+p1 bar 22,14 purple hidden w=160 0 "" ""
+p2 bar 22,17.6 blue hidden w=160 0 "" ""
+p3 bar 22,21.2 purple hidden w=160 0 "" ""
+c0 car 12,6.6 gold h=24
+c1 car 18,6.6 gold h=24
+c2 car 24,6.6 gold h=24
+c3 car 30,6.6 gold h=24
+q1 dot 5.4,14 blue hidden
+q3 dot 5.4,21.2 blue hidden
+A bar 21,25 purple hidden w=110 0 "new app, average" ""
+B bar 21,27.6 blue hidden w=110 0 "old app, average" ""
+T cells 18.5,30.6 grey hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=22 tall=20
+l1 text 1.1,34 left "purple: new app, blue: old app"
+l2 text 1.1,36.2 left "a longer bar is a longer wait"
+
+> 4 riders want a taxi, 4 cars are free. Two have a new app that asks faster.
+quote treatment of one user affects control users
+expect 2 r0+r2 purple
+expect 2 r1+r3 blue
+expect 4 c0+c1+c2+c3 gold
+send r0 c0 purple
+send r2 c1 purple
+
+> So these two get the near cars. They wait 2 and 4 minutes.
+quote a treated driver who is dispatched faster
+then move c0 8.4,12
+then fill b0 2/8
+set b0 "2 min"
+then move c1 8.4,19.2
+then fill b2 4/8
+set b2 "4 min"
+
+> The near cars are gone for the other two. They wait 6 and 8 minutes.
+quote is not available to control passengers
+show q1+q3
+then move q1 23,7.6
+move q3 29,7.6
+then hide q1+q3
+then move c2 8.4,15.6
+then fill b1 6/8
+set b1 "6 min"
+then move c3 8.4,22.8
+then fill b3 8/8
+set b3 "8 min"
+
+> The test says: 3 against 7 minutes, the new app is great. But it only took cars.
+quote marketplace dynamics (driver supply, passenger demand) violate SUTVA
+math (2 + 4) / 2 = 3
+math (6 + 8) / 2 = 7
+show A+B
+then fill A 3/8
+set A "3 min"
+then fill B 7/8
+set B "7 min"
+
+> Start again. For 30 minutes, ALL riders here have the old app: 5 on average.
+quote 30-minute periods alternating control/treatment in each city-zone
+quote 30-minute periods with a 5-minute burn-in window are used
+math (2 + 4 + 6 + 8) / 4 = 5
+math 30 / 5 = 6
+move c0 12,6.6
+move c1 18,6.6
+move c2 24,6.6
+move c3 30,6.6
+hide A+B
+set A ""
+set B ""
+set b0 ""
+set b1 ""
+set b2 ""
+set b3 ""
+fill A 0
+fill B 0
+fill b0 0
+fill b1 0
+fill b2 0
+fill b3 0
+set l1 "blue: old app"
+set l2 "one box: 5 minutes, grey: does not count"
+then hide b0+b1+b2+b3
+show p0+b1+p2+b3
+paint r0+r2 blue
+show T
+then paint T[1] blue
+then move c0 8.4,12
+then fill p0 2/8
+set p0 "2 min"
+then paint T[2] blue
+then move c1 8.4,15.6
+then fill b1 4/8
+set b1 "4 min"
+then paint T[3] blue
+then move c2 8.4,19.2
+then fill p2 6/8
+set p2 "6 min"
+then paint T[4] blue
+then move c3 8.4,22.8
+then fill b3 8/8
+set b3 "8 min"
+then paint T[5] blue
+show B
+then fill B 5/8
+set B "5 min"
+expect 4 r0+r1+r2+r3 blue
+
+> Then the zone flips: for 30 minutes ALL riders have the new app. Again 5.
+quote Matching algorithm changes require switchback experiments
+move c0 12,6.6
+move c1 18,6.6
+move c2 24,6.6
+move c3 30,6.6
+set p0 ""
+set b1 ""
+set p2 ""
+set b3 ""
+fill p0 0
+fill b1 0
+fill p2 0
+fill b3 0
+then hide p0+b1+p2+b3
+show b0+p1+b2+p3
+paint r0+r1+r2+r3 purple
+set l1 "purple: new app, blue: old app"
+then paint T[7] purple
+then move c0 8.4,12
+then fill b0 2/8
+set b0 "2 min"
+then paint T[8] purple
+then move c1 8.4,15.6
+then fill p1 4/8
+set p1 "4 min"
+then paint T[9] purple
+then move c2 8.4,19.2
+then fill b2 6/8
+set b2 "6 min"
+then paint T[10] purple
+then move c3 8.4,22.8
+then fill p3 8/8
+set p3 "8 min"
+then paint T[11] purple
+show A
+then fill A 5/8
+set A "5 min"
+then set l2 "split riders: 3 against 7. Flip the whole zone: 5 and 5"
+expect 4 r0+r1+r2+r3 purple

@@ -1,0 +1,133 @@
+# Only 2 labels: how do dots without a label help the model?
+writer ml-01
+page ml/active_learning_and_weak_supervision/semi_supervised_learning.md
+stage 36 29.8 10
+example 2 20 22 8 0 the labels, the dots without a label, all dots and the wrong dots of this drawing, counted from their places
+G plot 18.5,11.6 hidden w=336 h=195 x=0..336 y=0..195 "" ""
+x7 cells G:170,142 red hidden "_" side=20 tall=20
+x8 cells G:189,120 red hidden "_" side=20 tall=20
+x9 cells G:200,96 red hidden "_" side=20 tall=20
+x10 cells G:212,75 red hidden "_" side=20 tall=20
+x11 cells G:129,120 red hidden "_" side=20 tall=20
+x12 cells G:130,93 red hidden "_" side=20 tall=20
+x13 cells G:150,69 red hidden "_" side=20 tall=20
+x14 cells G:167,54 red hidden "_" side=20 tall=20
+m0 curve G grey hidden "38,72 168.0,99.0"
+m1 curve G grey hidden "298,126 168.0,99.0"
+L curve G purple hidden "188.6,0 148.1,195"
+N curve G purple hidden "92.5,0.0 92.5,12.0 92.8,24.0 92.5,36.0 91.4,47.9 89.2,59.7 86.7,71.4 85.8,83.4 88.5,95.1 93.6,105.9 99.1,116.6 105.2,126.9 114.2,134.7 125.3,139.0 137.1,137.3 147.1,130.8 154.3,121.3 158.8,110.2 164.5,99.7 170.9,89.5 178.2,80.0 186.1,71.0 194.3,62.2 204.6,56.4 216.5,55.9 227.8,59.8 237.1,67.3 244.1,77.0 246.3,88.7 246.7,100.7 247.0,112.7 244.9,124.5 243.0,136.4 242.1,148.3 241.4,160.3 240.9,172.3 241.2,184.3 241.9,195.0 241.9,195.0"
+p0 dot G:38,72 blue
+p1 dot G:41,95 grey hidden
+p2 dot G:55,122 grey hidden
+p3 dot G:74,136 grey hidden
+p4 dot G:100,153 grey hidden
+p5 dot G:126,159 grey hidden
+p6 dot G:147,155 grey hidden
+p7 dot G:170,142 grey hidden
+p8 dot G:189,120 grey hidden
+p9 dot G:200,96 grey hidden
+p10 dot G:212,75 grey hidden
+p11 dot G:129,120 grey hidden
+p12 dot G:130,93 grey hidden
+p13 dot G:150,69 grey hidden
+p14 dot G:167,54 grey hidden
+p15 dot G:190,39 grey hidden
+p16 dot G:210,35 grey hidden
+p17 dot G:237,39 grey hidden
+p18 dot G:265,50 grey hidden
+p19 dot G:282,76 grey hidden
+p20 dot G:296,99 grey hidden
+p21 dot G:298,126 orange
+ra dot G:38,72 blue
+rb dot G:298,126 orange
+r1 text 1.1,23.1 left ""
+r2 text 1.1,24.9 left ""
+r3 text 1.1,26.7 left ""
+lg text 1.1,29.2 left "blue: kind A, orange: kind B"
+
+> Only 2 examples have a label: one of kind A, one of kind B.
+quote the labeled points pin down a few locations
+expect 1 p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p0 blue
+expect 1 p11+p12+p13+p14+p15+p16+p17+p18+p19+p20+p21 orange
+
+> From these 2 alone, the model puts its line halfway between them.
+quote With only labels you would draw a boundary that cuts straight through a valley.
+trace m0+m1
+then trace L
+
+> 20 more examples come, with no label. They lie in two curved groups.
+quote the unlabeled cloud reveals the shape of the terrain between them
+hide m0+m1
+set lg "blue: kind A, orange: kind B, grey: no label"
+show p1+p2+p19+p20
+then show p3+p4+p17+p18
+then show p5+p6+p15+p16
+then show p7+p8+p13+p14
+then show p9+p10+p11+p12
+expect 20 p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12+p13+p14+p15+p16+p17+p18+p19+p20 grey
+
+> The line cuts through both groups. By their real kinds, 8 of 22 are wrong.
+quote With only labels you would draw a boundary that cuts straight through a valley.
+set lg "blue: kind A, orange: kind B, red box: wrong side"
+paint p1+p2+p3+p4+p5+p6+p7+p8+p9+p10 blue
+paint p11+p12+p13+p14+p15+p16+p17+p18+p19+p20 orange
+then show x7+x8+x9+x10+x11+x12+x13+x14
+then set r1 "with 2 labels alone: 8 of 22 wrong"
+expect 8 x7+x8+x9+x10+x11+x12+x13+x14 red
+
+> Start again, without the real kinds. Each label passes on to the nearest dot.
+quote "spread" to their neighbors
+quote Points in the same cluster share a label
+hide x7+x8+x9+x10+x11+x12+x13+x14+L
+paint p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12+p13+p14+p15+p16+p17+p18+p19+p20 grey
+set lg "blue: kind A, orange: kind B, grey: no label"
+then move ra p1
+move rb p20
+then paint p1 blue
+paint p20 orange
+move ra p2
+move rb p19
+then paint p2 blue
+paint p19 orange
+move ra p3
+move rb p18
+then paint p3 blue
+paint p18 orange
+move ra p4
+move rb p17
+then paint p4 blue
+paint p17 orange
+move ra p5
+move rb p16
+then paint p5 blue
+paint p16 orange
+move ra p6
+move rb p15
+then paint p6 blue
+paint p15 orange
+move ra p7
+move rb p14
+then paint p7 blue
+paint p14 orange
+move ra p8
+move rb p13
+then paint p8 blue
+paint p13 orange
+move ra p9
+move rb p12
+then paint p9 blue
+paint p12 orange
+move ra p10
+move rb p11
+then paint p10 blue
+paint p11 orange
+expect 11 p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p0 blue
+expect 11 p11+p12+p13+p14+p15+p16+p17+p18+p19+p20+p21 orange
+
+> Now the line can run through the empty gap. By the real kinds, 0 are wrong.
+quote unlabeled data is what makes the ridges visible
+quote so the decision boundary should pass through *low-density* regions, not dense ones
+trace N
+then set r2 "plus 20 dots without a label: 0 of 22 wrong"
+set r3 "it works only when each group holds one kind"
+set lg "blue: kind A, orange: kind B"

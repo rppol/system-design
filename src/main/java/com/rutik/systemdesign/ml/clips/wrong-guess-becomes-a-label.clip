@@ -1,0 +1,218 @@
+# Self-training: how does one wrong guess teach the model more wrong ones?
+writer ml-01
+page ml/active_learning_and_weak_supervision/semi_supervised_learning.md
+stage 36 32.7 10
+example 16 5 8 2 13 11 10 3 the dots, labels, passes and right guesses of this drawing, from three rounds of logistic regression on its points
+example 0.95 the high bar, FixMatch uses it on this page
+example 0.5 above it the model says kind A, below it kind B
+P plot 16.6,12.7 w=300 h=192 x=-2.35..3.77 y=0..1.03 "" "how sure the model is that a dot is kind A"
+mid cells P:.71,0.5 grey "_" side=300 tall=1
+bar cells P:.71,0.6 gold hidden "_" side=300 tall=2
+t5 text 32,13.0 left "0.5"
+t6 text 32,11.14 left hidden "0.6"
+c0 curve P purple hidden "-2.350,0.2724 -2.197,0.3022 -2.044,0.3338 -1.891,0.3669 -1.738,0.4014 -1.585,0.4369 -1.432,0.4730 -1.279,0.5094 -1.126,0.5457 -0.973,0.5815 -0.820,0.6165 -0.667,0.6503 -0.514,0.6827 -0.361,0.7134 -0.208,0.7422 -0.055,0.7691 0.098,0.7940 0.251,0.8168 0.404,0.8376 0.557,0.8564 0.710,0.8734 0.863,0.8887 1.016,0.9023 1.169,0.9144 1.322,0.9252 1.475,0.9346 1.628,0.9430 1.781,0.9503 1.934,0.9568 2.087,0.9624 2.240,0.9674 2.393,0.9717 2.546,0.9754 2.699,0.9787 2.852,0.9815 3.005,0.9840 3.158,0.9861 3.311,0.9880 3.464,0.9896 3.617,0.9910 3.770,0.9922"
+c1 curve P purple hidden "-2.350,0.4035 -2.197,0.4454 -2.044,0.4882 -1.891,0.5312 -1.738,0.5736 -1.585,0.6151 -1.432,0.6549 -1.279,0.6927 -1.126,0.7280 -0.973,0.7607 -0.820,0.7906 -0.667,0.8176 -0.514,0.8419 -0.361,0.8635 -0.208,0.8825 -0.055,0.8992 0.098,0.9137 0.251,0.9264 0.404,0.9373 0.557,0.9466 0.710,0.9547 0.863,0.9616 1.016,0.9674 1.169,0.9724 1.322,0.9767 1.475,0.9803 1.628,0.9834 1.781,0.9860 1.934,0.9882 2.087,0.9900 2.240,0.9916 2.393,0.9929 2.546,0.9940 2.699,0.9950 2.852,0.9957 3.005,0.9964 3.158,0.9970 3.311,0.9975 3.464,0.9979 3.617,0.9982 3.770,0.9985"
+c2 curve P purple hidden "-2.350,0.5964 -2.197,0.6333 -2.044,0.6688 -1.891,0.7024 -1.738,0.7340 -1.585,0.7634 -1.432,0.7905 -1.279,0.8152 -1.126,0.8376 -0.973,0.8577 -0.820,0.8757 -0.667,0.8918 -0.514,0.9059 -0.361,0.9184 -0.208,0.9294 -0.055,0.9390 0.098,0.9474 0.251,0.9546 0.404,0.9609 0.557,0.9664 0.710,0.9711 0.863,0.9752 1.016,0.9787 1.169,0.9817 1.322,0.9843 1.475,0.9866 1.628,0.9885 1.781,0.9901 1.934,0.9915 2.087,0.9928 2.240,0.9938 2.393,0.9947 2.546,0.9955 2.699,0.9961 2.852,0.9967 3.005,0.9972 3.158,0.9976 3.311,0.9979 3.464,0.9982 3.617,0.9985 3.770,0.9987"
+c3 curve P purple hidden "-2.350,0.6853 -2.197,0.7155 -2.044,0.7439 -1.891,0.7703 -1.738,0.7948 -1.585,0.8173 -1.432,0.8378 -1.279,0.8564 -1.126,0.8732 -0.973,0.8883 -0.820,0.9018 -0.667,0.9139 -0.514,0.9245 -0.361,0.9340 -0.208,0.9423 -0.055,0.9497 0.098,0.9561 0.251,0.9618 0.404,0.9667 0.557,0.9711 0.710,0.9748 0.863,0.9781 1.016,0.9810 1.169,0.9835 1.322,0.9857 1.475,0.9876 1.628,0.9892 1.781,0.9907 1.934,0.9919 2.087,0.9930 2.240,0.9939 2.393,0.9947 2.546,0.9954 2.699,0.9960 2.852,0.9966 3.005,0.9970 3.158,0.9974 3.311,0.9978 3.464,0.9981 3.617,0.9983 3.770,0.9986"
+f1 curve P purple hidden "-2.350,0.2667 -2.197,0.2978 -2.044,0.3308 -1.891,0.3656 -1.738,0.4018 -1.585,0.4392 -1.432,0.4772 -1.279,0.5155 -1.126,0.5537 -0.973,0.5912 -0.820,0.6277 -0.667,0.6628 -0.514,0.6961 -0.361,0.7276 -0.208,0.7569 -0.055,0.7840 0.098,0.8088 0.251,0.8314 0.404,0.8518 0.557,0.8702 0.710,0.8865 0.863,0.9011 1.016,0.9139 1.169,0.9253 1.322,0.9352 1.475,0.9439 1.628,0.9515 1.781,0.9581 1.934,0.9638 2.087,0.9688 2.240,0.9731 2.393,0.9769 2.546,0.9801 2.699,0.9829 2.852,0.9853 3.005,0.9873 3.158,0.9891 3.311,0.9906 3.464,0.9920 3.617,0.9931 3.770,0.9941"
+x4 cells P:-0.412,0.7033 red hidden "_" side=20 tall=20
+x5 cells P:-0.118,0.7583 red hidden "_" side=20 tall=20
+x2 cells P:-1.421,0.6577 red hidden "_" side=20 tall=20
+x3 cells P:-1.054,0.7437 red hidden "_" side=20 tall=20
+x1 cells P:-1.715,0.7386 red hidden "_" side=20 tall=20
+p0 dot P:-2.106,0.5 orange
+p1 dot P:-1.715,0.5 grey
+p2 dot P:-1.421,0.5 grey
+p3 dot P:-1.054,0.5 grey
+p4 dot P:-0.412,0.5 grey
+p5 dot P:-0.118,0.5 grey
+p6 dot P:0.175,0.5 blue
+p7 dot P:0.762,0.5 grey
+p8 dot P:1.056,0.5 grey
+p9 dot P:1.35,0.5 grey
+p10 dot P:1.649,0.5 blue
+p11 dot P:1.959,0.5 blue
+p12 dot P:2.394,0.5 blue
+p13 dot P:2.902,0.5 grey
+p14 dot P:3.232,0.5 grey
+p15 dot P:3.526,0.5 grey
+sb cells P:-1.112,-0.05 orange "_" side=111 tall=4
+sa cells P:1.850,-0.05 blue "_" side=178 tall=4
+tb text P:-1.112,-0.13 "really kind B"
+ta text P:1.850,-0.13 "really kind A"
+r1 text 1.1,27.6 left ""
+r2 text 1.1,29.4 left ""
+lg text 1.1,32.1 left "label: blue is A, orange is B. grey: no label"
+
+> 16 examples, but only 5 have a label. The strips below show the real kinds.
+quote Train on `L`, predict on `U`
+expect 11 p1+p2+p3+p4+p5+p7+p8+p9+p13+p14+p15 grey
+
+> The model learns from the 5. The height of a dot: how sure it is of kind A.
+quote predict on `U`, keep predictions whose confidence exceeds
+trace c0
+move p0 P:-2.106,0.3208
+move p1 P:-1.715,0.4067
+move p2 P:-1.421,0.4756
+move p3 P:-1.054,0.5626
+move p4 P:-0.412,0.7033
+move p5 P:-0.118,0.7583
+move p6 P:0.175,0.8057
+move p7 P:0.762,0.8788
+move p8 P:1.056,0.9056
+move p9 P:1.35,0.9270
+move p10 P:1.649,0.9441
+move p11 P:1.959,0.9578
+move p12 P:2.394,0.9717
+move p13 P:2.902,0.9824
+move p14 P:3.232,0.9871
+move p15 P:3.526,0.9902
+then set r1 "13 of 16 on the right side of 0.5"
+
+> Dots above a low bar of 0.6 get the label A. But 2 of these 8 are really B.
+quote tau=0.6 admits many WRONG labels
+show bar+t6
+then paint p4+p5+p7+p8+p9+p13+p14+p15 blue
+show x4+x5
+set lg "blue: label A, orange: label B, red box: wrong label"
+expect 2 x4+x5+x2+x3+x1 red
+
+> It learns the wrong labels too. The curve goes up, and 2 more B dots pass.
+quote wrong labels baked into training set
+hide c0
+trace c1
+move p0 P:-2.106,0.4708
+move p1 P:-1.715,0.5800
+move p2 P:-1.421,0.6577
+move p3 P:-1.054,0.7437
+move p4 P:-0.412,0.8566
+move p5 P:-0.118,0.8926
+move p6 P:0.175,0.9203
+move p7 P:0.762,0.9572
+move p8 P:1.056,0.9688
+move p9 P:1.35,0.9774
+move p10 P:1.649,0.9837
+move p11 P:1.959,0.9885
+move p12 P:2.394,0.9929
+move p13 P:2.902,0.9960
+move p14 P:3.232,0.9972
+move p15 P:3.526,0.9980
+move x4 P:-0.412,0.8566
+move x5 P:-0.118,0.8926
+set r1 ""
+then set r1 "11 of 16 on the right side of 0.5"
+then paint p2+p3 blue
+show x2+x3
+expect 4 x4+x5+x2+x3+x1 red
+
+> It learns again. The curve goes up again, and one more B dot gets the label A.
+quote grows MORE confident in its mistakes each round
+hide c1
+trace c2
+move p0 P:-2.106,0.6546
+move p1 P:-1.715,0.7386
+move p2 P:-1.421,0.7923
+move p3 P:-1.054,0.8473
+move p4 P:-0.412,0.9145
+move p5 P:-0.118,0.9352
+move p6 P:0.175,0.9511
+move p7 P:0.762,0.9726
+move p8 P:1.056,0.9795
+move p9 P:1.35,0.9848
+move p10 P:1.649,0.9887
+move p11 P:1.959,0.9918
+move p12 P:2.394,0.9947
+move p13 P:2.902,0.9968
+move p14 P:3.232,0.9977
+move p15 P:3.526,0.9983
+move x2 P:-1.421,0.7923
+move x3 P:-1.054,0.8473
+move x4 P:-0.412,0.9145
+move x5 P:-0.118,0.9352
+set r1 ""
+then set r1 "10 of 16 on the right side of 0.5"
+then paint p1 blue
+show x1
+expect 5 x4+x5+x2+x3+x1 red
+
+> After 3 rounds it says A for all 16 dots: kind B is gone. It agrees with itself.
+quote train/pseudo-label accuracy rises while HELD-OUT test accuracy falls.
+quote accuracy FELL from 0.78 to 0.71 over three rounds
+math 8 + 2 + 1 = 11
+hide c2
+trace c3
+move p0 P:-2.106,0.7326
+move p1 P:-1.715,0.7983
+move p2 P:-1.421,0.8392
+move p3 P:-1.054,0.8805
+move p4 P:-0.412,0.9310
+move p5 P:-0.118,0.9468
+move p6 P:0.175,0.9591
+move p7 P:0.762,0.9760
+move p8 P:1.056,0.9817
+move p9 P:1.35,0.9861
+move p10 P:1.649,0.9894
+move p11 P:1.959,0.9921
+move p12 P:2.394,0.9947
+move p13 P:2.902,0.9967
+move p14 P:3.232,0.9976
+move p15 P:3.526,0.9982
+move x4 P:-0.412,0.9310
+move x5 P:-0.118,0.9468
+move x2 P:-1.421,0.8392
+move x3 P:-1.054,0.8805
+move x1 P:-1.715,0.7983
+then set r2 "11 of 11 right by the labels it made itself"
+
+> Start again with a bar of 0.95. Only 3 dots pass, and all 3 are right.
+quote The high tau admits only reliable pseudo-labels
+hide c3+bar+t6+x4+x5+x2+x3+x1
+set r1 "bar 0.6: from 13 down to 10 of 16 right"
+set r2 ""
+set lg "label: blue is A, orange is B. grey: no label"
+paint p4+p5+p7+p8+p9+p13+p14+p15+p2+p3+p1 grey
+trace c0
+move p0 P:-2.106,0.3208
+move p1 P:-1.715,0.4067
+move p2 P:-1.421,0.4756
+move p3 P:-1.054,0.5626
+move p4 P:-0.412,0.7033
+move p5 P:-0.118,0.7583
+move p6 P:0.175,0.8057
+move p7 P:0.762,0.8788
+move p8 P:1.056,0.9056
+move p9 P:1.35,0.9270
+move p10 P:1.649,0.9441
+move p11 P:1.959,0.9578
+move p12 P:2.394,0.9717
+move p13 P:2.902,0.9824
+move p14 P:3.232,0.9871
+move p15 P:3.526,0.9902
+then move bar P:.71,0.95
+move t6 32,4.61
+set t6 "0.95"
+then show bar+t6
+then paint p13+p14+p15 blue
+expect 3 p13+p14+p15 blue
+
+> It learns from right labels only. The unsure dots stay grey and do no harm.
+quote reliable targets only
+hide c0
+trace f1
+move p0 P:-2.106,0.3172
+move p1 P:-1.715,0.4074
+move p2 P:-1.421,0.4800
+move p3 P:-1.054,0.5714
+move p4 P:-0.412,0.7173
+move p5 P:-0.118,0.7731
+move p6 P:0.175,0.8205
+move p7 P:0.762,0.8917
+move p8 P:1.056,0.9170
+move p9 P:1.35,0.9369
+move p10 P:1.649,0.9524
+move p11 P:1.959,0.9647
+move p12 P:2.394,0.9769
+move p13 P:2.902,0.9860
+move p14 P:3.232,0.9899
+move p15 P:3.526,0.9924
+then set r2 "bar 0.95: still 13 of 16 right"

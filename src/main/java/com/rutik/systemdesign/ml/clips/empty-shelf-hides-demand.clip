@@ -1,0 +1,117 @@
+# A shelf runs empty: why does the next forecast fall?
+writer ml-03
+page ml/case_studies/design_demand_forecasting.md
+stage 36 36 10
+example 1 2 3 4 5 8 10 12 15 40 the days of this drawing, its shop hours and the customers of each day
+example 33 29 8.25 7.25 7 11 what is sold, forecast and lost in this drawing, from a run of the loop
+h text 1.1,2.4 left "each box: a customer who wants 1 unit"
+d0 cells 13,15.9 grey "_|_|_|_|_|_|_|_" side=48 tall=7
+n0 text 13,21.6 "day 1"
+s0 text 13,23.6 ""
+d1 cells 19.3,13.7 grey "_|_|_|_|_|_|_|_|_|_|_|_" side=48 tall=7
+n1 text 19.3,21.6 "day 2"
+s1 text 19.3,23.6 ""
+d2 cells 25.6,17.55 grey "_|_|_|_|_" side=48 tall=7
+n2 text 25.6,21.6 "day 3"
+s2 text 25.6,23.6 ""
+d3 cells 31.9,12.05 grey "_|_|_|_|_|_|_|_|_|_|_|_|_|_|_" side=48 tall=7
+n3 text 31.9,21.6 "day 4"
+s3 text 31.9,23.6 ""
+e1 cells 19.3,8.2 teal hidden "_|_" side=48 tall=7
+e3 cells 31.9,6.55 teal hidden "_|_|_|_|_" side=48 tall=7
+Z cells 22,9.3 gold "_" side=258 tall=2
+zt text 1.1,9.3 left "stock 10"
+z2 text 1.1,11.5 left ""
+st text 1.1,23.6 left ""
+l1 text 1.1,26 left "gold line: units on the shelf each morning"
+l2 text 1.1,27.8 left "grey: did not come yet"
+f text 1.1,30.2 left ""
+K bar 13.6,30.2 orange hidden w=144 0 "day 2" ""
+r1 text 1.1,32.8 left ""
+r2 text 1.1,34.8 left ""
+
+> 40 customers in 4 days. Each morning the shelf is filled up to 10 units.
+quote actual sales = stock level, not true demand
+math 8 + 12 + 5 + 15 = 40
+math 40 / 4 = 10
+show d0+d1+d2+d3
+
+> The first 10 customers of a day buy. On days 2 and 4, 7 go home with nothing.
+quote When stock runs out, actual sales = stock level, not true demand.
+math 2 + 5 = 7
+set l2 "blue: buys, red: finds an empty shelf"
+set st "sold"
+then paint d0[7]+d0[6]+d0[5]+d0[4]+d0[3]+d0[2]+d0[1]+d0[0] blue
+set s0 "8"
+then paint d1[11]+d1[10]+d1[9]+d1[8]+d1[7]+d1[6]+d1[5]+d1[4]+d1[3]+d1[2] blue
+then paint d1[1]+d1[0] red
+set s1 "10"
+then paint d2[4]+d2[3]+d2[2]+d2[1]+d2[0] blue
+set s2 "5"
+then paint d3[14]+d3[13]+d3[12]+d3[11]+d3[10]+d3[9]+d3[8]+d3[7]+d3[6]+d3[5] blue
+then paint d3[4]+d3[3]+d3[2]+d3[1]+d3[0] red
+set s3 "10"
+expect 2 d1 red
+expect 5 d3 red
+
+> The sales data hold only the blue ones: 33, 8.25 a day. The red ones are lost.
+quote lost sales that the sales data then hides
+dim d1[1]+d1[0]+d3[4]+d3[3]+d3[2]+d3[1]+d3[0]
+then set f "33 sold in 4 days: 8.25 a day, so order 8"
+set r1 "orders from sales: 10, 8"
+
+> The same 40 customers come again. With 8 on the shelf, 11 go home: 4 more.
+quote under-forecasting shows up as empty shelves
+math 11 - 7 = 4
+set f ""
+show d1[1]+d1[0]+d3[4]+d3[3]+d3[2]+d3[1]+d3[0]
+move Z 22,11.5
+set zt ""
+then set z2 "stock 8"
+then paint d1[3]+d1[2]+d3[6]+d3[5] red
+set s1 "8"
+set s3 "8"
+expect 4 d1 red
+expect 7 d3 red
+then set f "29 sold in 4 days: 7.25 a day, so order 7"
+set r1 "orders from sales: 10, 8, 7"
+
+> Back to the first run, now with the clock: when is the shelf empty?
+quote scale the sales up to the moment the shelf ran empty to the full day
+set f ""
+move Z 22,9.3
+set z2 ""
+then set zt "stock 10"
+paint d1[3]+d1[2]+d3[6]+d3[5] blue
+set s1+s3 "10"
+set l2 "blue: buys, red: finds an empty shelf, bar: 12 hours"
+then show K
+then fill K 10/12
+then set K "empty: hour 10"
+set r2 "empty at hour 10 on day 2"
+then
+then hide K
+then fill K 0
+set K ""
+name K "day 4"
+then show K
+then fill K 8/12
+then set K "empty: hour 8"
+set r2 "empty at hour 10 on day 2, at hour 8 on day 4"
+
+> 10 in 10 hours is 12 in 12 hours. 10 in 8 hours is 15. So 40 wanted to buy.
+quote Train on estimates of the full demand, never on the capped sales.
+math 10 / 10 * 12 = 12
+math 10 / 8 * 12 = 15
+math 33 + 7 = 40
+set l2 "blue: buys, teal: worked out from the hours"
+hide d1[1]+d1[0]+d3[4]+d3[3]+d3[2]+d3[1]+d3[0]
+then set st "wanted"
+show e1
+set s1 "12"
+then show e3
+set s3 "15"
+then hide K
+then set f "40 wanted in 4 days: 10 a day, so order 10"
+set r2 "orders with the hours: 10, 10"
+expect 7 e1+e3 teal

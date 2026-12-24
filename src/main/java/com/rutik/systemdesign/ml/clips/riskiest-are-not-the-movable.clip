@@ -1,0 +1,238 @@
+# A budget for 4 offers: is it best to pick who is most likely to leave?
+writer ml-03
+page ml/case_studies/design_churn_prediction.md
+stage 36 31.6 10
+example 16 9 8 4 3 2 1 0 the 16 customers of this drawing, its 4 offers and 3 plans, who leaves and who is saved, counted from the dots
+B cells 18.5,9.6 grey "_" side=344 tall=24
+t text 1.1,1.9 left "customers"
+tg text 1.1,11.9 left "gone after a month"
+f0 cells 27.95,1.9 gold hidden "_" side=17 tall=20
+f1 cells 30.05,1.9 gold hidden "_" side=17 tall=20
+f2 cells 32.15,1.9 gold hidden "_" side=17 tall=20
+f3 cells 34.25,1.9 gold hidden "_" side=17 tall=20
+p0 dot 2.75,5.2 grey
+p1 dot 4.85,5.2 orange
+p2 dot 6.95,5.2 blue
+p3 dot 9.05,5.2 grey
+p4 dot 11.15,5.2 purple
+p5 dot 13.25,5.2 orange
+p6 dot 15.35,5.2 blue
+p7 dot 17.45,5.2 grey
+p8 dot 19.55,5.2 orange
+p9 dot 21.65,5.2 blue
+p10 dot 23.75,5.2 grey
+p11 dot 25.85,5.2 orange
+p12 dot 27.95,5.2 purple
+p13 dot 30.05,5.2 blue
+p14 dot 32.15,5.2 orange
+p15 dot 34.25,5.2 grey
+l1 text 1.1,14.4 left "blue: leaves, but an offer keeps them"
+l2 text 1.1,16.2 left "orange: leaves, with or without an offer"
+l3 text 1.1,18 left "grey: stays, with or without an offer"
+l4 text 1.1,19.8 left "purple: stays, but an offer drives them away"
+l5 text 1.1,21.6 left ""
+h1 text 1.1,24.2 left ""
+h2 text 17.8,24.2 left ""
+r1 text 1.1,26.4 left ""
+r2 text 1.1,28.4 left ""
+r3 text 1.1,30.4 left ""
+b1 bar 23.4,26.4 green hidden w=110 0 "" ""
+b2 bar 23.4,28.4 green hidden w=110 0 "" ""
+b3 bar 23.4,30.4 green hidden w=110 0 "" ""
+
+> 16 customers. With no offer, 9 leave in a month: the orange and the blue ones.
+quote who is at risk
+then move p1 4.85,9.6
+move p2 6.95,9.6
+move p5 13.25,9.6
+move p6 15.35,9.6
+move p8 19.55,9.6
+move p9 21.65,9.6
+move p11 25.85,9.6
+move p13 30.05,9.6
+move p14 32.15,9.6
+
+> Start again with 3 offers: blue stays, orange still goes, purple goes due to it.
+quote Positive uplift / low risk, ~0 uplift / high risk, ~0 uplift / negative uplift (the offer triggers the cancel)
+move p1 4.85,5.2
+move p2 6.95,5.2
+move p5 13.25,5.2
+move p6 15.35,5.2
+move p8 19.55,5.2
+move p9 21.65,5.2
+move p11 25.85,5.2
+move p13 30.05,5.2
+move p14 32.15,5.2
+then set l5 "gold frame: gets an offer"
+then show f0+f1+f2
+then move f0 4.85,5.2
+then move f1 6.95,5.2
+then move f2 11.15,5.2
+then move p1 4.85,9.6
+move p4 11.15,9.6
+move p5 13.25,9.6
+move p6 15.35,9.6
+move p8 19.55,9.6
+move p9 21.65,9.6
+move p11 25.85,9.6
+move p13 30.05,9.6
+move p14 32.15,9.6
+
+> Now 4 offers to give. Plan 1: the highest risk of leaving gets them first.
+quote spend the budget on the riskiest customers
+hide f0+f1+f2
+move p1 4.85,5.2
+move p4 11.15,5.2
+move p5 13.25,5.2
+move p6 15.35,5.2
+move p8 19.55,5.2
+move p9 21.65,5.2
+move p11 25.85,5.2
+move p13 30.05,5.2
+move p14 32.15,5.2
+then move f0 27.95,1.9
+move f1 30.05,1.9
+move f2 32.15,1.9
+then set t "highest risk first"
+then move p1 2.75,5.2
+move p5 4.85,5.2
+move p8 6.95,5.2
+move p11 9.05,5.2
+move p14 11.15,5.2
+move p2 13.25,5.2
+move p9 17.45,5.2
+move p13 19.55,5.2
+move p4 21.65,5.2
+move p12 23.75,5.2
+move p0 25.85,5.2
+move p3 27.95,5.2
+move p7 30.05,5.2
+move p10 32.15,5.2
+then show f0+f1+f2+f3
+then move f0 2.75,5.2
+then move f1 4.85,5.2
+then move f2 6.95,5.2
+then move f3 9.05,5.2
+
+> After a month 9 are gone, as with no offers. The 4 offers went to orange ones.
+quote Being right about *who will churn* is not being right about *who to contact*
+then move p1 2.75,9.6
+move p2 13.25,9.6
+move p5 4.85,9.6
+move p6 15.35,9.6
+move p8 6.95,9.6
+move p9 17.45,9.6
+move p11 9.05,9.6
+move p13 19.55,9.6
+move p14 11.15,9.6
+then set h1 "4 offers"
+set r1 "risk first: 0 saved"
+expect 9 p1+p2+p5+p6+p8+p9+p11+p13+p14
+expect 4 p1+p5+p8+p11 orange
+
+> Plan 2: 4 offers at random. One goes to a blue customer, who stays: 8 leave.
+quote saves 105 customers from a 10,000-contact budget and random targeting saves 222
+hide f0+f1+f2+f3
+move p1 2.75,5.2
+move p2 13.25,5.2
+move p5 4.85,5.2
+move p6 15.35,5.2
+move p8 6.95,5.2
+move p9 17.45,5.2
+move p11 9.05,5.2
+move p13 19.55,5.2
+move p14 11.15,5.2
+then move f0 27.95,1.9
+move f1 30.05,1.9
+move f2 32.15,1.9
+move f3 34.25,1.9
+then set t "in no order"
+then move p0 2.75,5.2
+move p1 4.85,5.2
+move p2 6.95,5.2
+move p3 9.05,5.2
+move p4 11.15,5.2
+move p5 13.25,5.2
+move p7 17.45,5.2
+move p8 19.55,5.2
+move p9 21.65,5.2
+move p10 23.75,5.2
+move p11 25.85,5.2
+move p12 27.95,5.2
+move p13 30.05,5.2
+move p14 32.15,5.2
+then show f0+f1+f2+f3
+then move f0 9.05,5.2
+then move f1 17.45,5.2
+then move f2 21.65,5.2
+then move f3 25.85,5.2
+then move p1 4.85,9.6
+move p2 6.95,9.6
+move p5 13.25,9.6
+move p6 15.35,9.6
+move p8 19.55,9.6
+move p11 25.85,9.6
+move p13 30.05,9.6
+move p14 32.15,9.6
+then set r2 "random: 1 saved"
+
+> Plan 3: first those whom an offer changes. Old offers at random showed who.
+quote spend the budget where the offer CHANGES the outcome
+quote The fix only works because the historical campaign was randomized.
+hide f0+f1+f2+f3
+move p1 4.85,5.2
+move p2 6.95,5.2
+move p5 13.25,5.2
+move p6 15.35,5.2
+move p8 19.55,5.2
+move p11 25.85,5.2
+move p13 30.05,5.2
+move p14 32.15,5.2
+then move f0 27.95,1.9
+move f1 30.05,1.9
+move f2 32.15,1.9
+move f3 34.25,1.9
+then set t "most changed by an offer first"
+then move p2 2.75,5.2
+move p6 4.85,5.2
+move p9 6.95,5.2
+move p13 9.05,5.2
+move p0 11.15,5.2
+move p3 13.25,5.2
+move p7 15.35,5.2
+move p10 17.45,5.2
+move p15 19.55,5.2
+move p1 21.65,5.2
+move p5 23.75,5.2
+move p8 25.85,5.2
+move p11 27.95,5.2
+move p14 30.05,5.2
+move p4 32.15,5.2
+move p12 34.25,5.2
+then show f0+f1+f2+f3
+then move f0 2.75,5.2
+then move f1 4.85,5.2
+then move f2 6.95,5.2
+then move f3 9.05,5.2
+then move p1 21.65,9.6
+move p5 23.75,9.6
+move p8 25.85,9.6
+move p11 27.95,9.6
+move p14 30.05,9.6
+then set r3 "change first: 4 saved"
+expect 4 p2+p6+p9+p13 blue
+expect 5 p1+p5+p8+p11+p14 orange
+
+> A simulated test with 10,000 offers: a high risk does not mean an offer helps.
+quote random: saves=    222
+quote churn-risk: saves=    105
+quote uplift: saves=   2044
+quote then spends a 10,000-contact budget
+set h2 "10,000 offers, saved"
+show b1+b2+b3
+then fill b1 105/2044
+set b1 "105"
+then fill b2 222/2044
+set b2 "222"
+then fill b3 1
+set b3 "2,044"

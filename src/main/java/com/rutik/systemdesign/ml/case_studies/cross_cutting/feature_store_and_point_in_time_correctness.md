@@ -24,7 +24,7 @@ Why it matters: in production ML, a 2% offline metric improvement that introduce
 
 **Entity–feature–timestamp triplet.** Every feature value is uniquely identified by (entity_id, feature_name, event_timestamp). The feature store is a function: `(entity_id, feature_name, as_of_timestamp) → value`.
 
-**Write time vs event time.** Features may be written to the store with a delay (ingestion lag). PIT correctness requires using the *event time* of the original observation, not the write time. If a transaction happened at 14:30 but wasn't ingested until 14:45, the feature value is only available to models training on events after 14:45 — not 14:30.
+**Write time vs event time.** Features may be written to the store with a delay (ingestion lag), so each value needs two times: the *event time*, up to which its data runs, and the *write time*, from which a model could read it. The event time picks the newest value. The write time says if serving had it. If a transaction happened at 14:30 but was not ingested until 14:45, a label event at 14:35 must not see it, although 14:30 is earlier: a live model could not have seen it either.
 
 **Two-store architecture.** Offline store (Parquet/Delta Lake on S3 or BigQuery) serves historical point-in-time joins for training. Online store (Redis/DynamoDB/Bigtable) serves current feature values for real-time inference. They are kept in sync by the same feature computation pipeline.
 
@@ -128,7 +128,7 @@ Training Dataset (raw events with label timestamps):
   user_002  | 2024-03-15 09:10 | retained
   user_003  | 2024-03-15 21:00 | churned
 
-Feature Store (historical values with write timestamps):
+Feature Store (historical values with event timestamps):
 
   entity_id | feature          | value | event_time
   --------- | ---------------- | ----- | ----------
@@ -174,6 +174,8 @@ flowchart TD
 
 Each event keeps only the latest feature value stamped strictly before its label time, then drops values that fall outside the freshness tolerance.
 
+<!-- clip join-looks-only-backward -->
+
 ### Dual-Store Sync
 
 ```mermaid
@@ -218,7 +220,7 @@ def pit_join(
 ) -> pd.DataFrame:
     """
     Merge feature values onto events using strictly backward-looking PIT join.
-    Each event gets the most recent feature value that is <= event timestamp.
+    Each event gets the most recent feature value stamped before the event.
     """
     result_rows: list[dict] = []
 
@@ -273,8 +275,8 @@ df_train = events_df.merge(
 ```
 
 ```python
-# CORRECT: always join on (entity_id, feature_timestamp <= label_timestamp)
-# Using Feast-style PIT join or custom implementation above
+# CORRECT: join on entity_id and take the last value before the label event
+# Using a Feast PIT join or the custom implementation above
 from feast import FeatureStore
 
 store = FeatureStore(repo_path="feature_repo/")
@@ -282,7 +284,8 @@ training_df = store.get_historical_features(
     entity_df=events_df[["entity_id", "event_timestamp"]],
     features=["user_stats:30d_purchase_cnt", "user_stats:days_since_last_order"],
 ).to_df()
-# Feast uses event_timestamp as the as_of parameter — PIT correct by default
+# Feast keeps rows with feature timestamp <= event_timestamp: if a feature row can hold
+# the label event itself, pass an event_timestamp just before it
 ```
 
 ### 6.3 Online Feature Serving
@@ -408,7 +411,7 @@ def detect_training_serving_skew(
 
 **Duplicate feature logic across online and offline pipelines.** Team A writes a Spark job to compute "30-day purchase count" for training; Team B writes a Python script to compute the same at serving time. Six months later, they diverge: Spark job counts cancelled orders; Python script doesn't. Every model trained in the interim has training-serving skew. Fix: single feature definition with dual materialization (Chronon/Feathr pattern).
 
-**Using write time instead of event time for PIT joins.** A batch pipeline runs at 02:00 and writes features with timestamp = 02:00. A label event happened at 23:55 the previous day. Naive join uses the 02:00 feature value, which includes data from the label event itself and the following 2 hours. Fix: always propagate and use the *original event time* of the source data, not the pipeline execution time.
+**Stamping a daily value with the start of its day.** A job counts the purchases of March 15 after midnight and stamps the row `2024-03-15 00:00`. A label event at 14:32 on March 15 joins this row, because 00:00 is earlier, and gets purchases made until midnight. Fix: stamp each value with the *end* of the window that it covers, keep the write time in a second column, and join only values for which both times are before the label event.
 
 **Over-fetching in online serving.** A serving endpoint fetches 500 features per request from Redis, taking 30ms when the model uses only 50. Fix: define per-model feature sets; fetch only what the model needs. Use Redis pipelines (batch multi-GET) to fetch in one network round trip.
 
@@ -435,7 +438,7 @@ def detect_training_serving_skew(
 ## 12. Interview Questions with Answers
 
 **Q: What is point-in-time correctness and why does it matter?**
-PIT correctness means that when building a training dataset, each training example uses only feature values that were available at the time of the label event — no information from the future. It matters because violating PIT correctness (using features computed with future data) makes the model appear more accurate in offline evaluation than it actually is. The model learns to predict using signals it will never have in production, so offline AUC of 0.95 can collapse to 0.62 in production. PIT correctness is the primary engineering guarantee that makes offline metrics trustworthy.
+PIT correctness means that when building a training dataset, each training example uses only feature values that were available at the time of the label event — no information from the future. It matters because violating PIT correctness (using features computed with future data) makes the model appear more accurate in offline evaluation than it actually is. The model learns to predict using signals it will never have in production, so offline AUC of 0.97 can collapse to 0.62 in production. PIT correctness is the primary engineering guarantee that makes offline metrics trustworthy.
 
 **Q: Describe the training-serving skew problem and its root causes.**
 Training-serving skew is when the feature distribution at training time differs from the feature distribution at serving time. Root causes: (1) feature logic implemented differently in batch (training) vs online (serving) code; (2) using current feature values for training instead of past values (PIT violation); (3) features that are available during training but missing or stale at serving time; (4) preprocessing applied during training but forgotten during serving. It manifests as a model that looks great offline but degrades immediately in production with no code changes.
@@ -456,10 +459,10 @@ Step 1: check if it is data drift or model drift. Plot input feature distributio
 A freshness SLO is a maximum allowed staleness for a feature value in the online store, e.g., "the 60-second transaction count feature must be updated within 5 minutes of the event." Enforcement: (1) write `feature_written_at` timestamp alongside the feature value in Redis; (2) a monitoring daemon polls a sample of entities every minute and computes `max(now - feature_written_at)` per feature; (3) alert if the staleness exceeds the SLO threshold; (4) the serving layer can also check freshness on read and return a null/default rather than a stale value if staleness exceeds a hard limit.
 
 **Q: How does Feast enforce PIT correctness?**
-Feast's `get_historical_features` API requires an `entity_df` that includes an `event_timestamp` column per entity. Internally, Feast performs an as-of join: for each (entity_id, event_timestamp) pair, it finds the most recent feature row in the offline store with `feature_timestamp <= event_timestamp`. It is not possible to call `get_historical_features` without providing the observation timestamp, so PIT correctness is enforced at the API boundary rather than relying on caller discipline.
+For a training set, pass Feast's `get_historical_features` an `entity_df` with an `event_timestamp` column. Internally, Feast performs an as-of join: for each (entity_id, event_timestamp) pair, it finds the most recent feature row in the offline store with `feature_timestamp <= event_timestamp`. With an `entity_df` the join is backward by design and not a matter of caller discipline. Without one, Feast returns the feature rows of a date range and joins them to no event. By default the join looks at the event timestamp only and uses the optional `created_timestamp_column` to choose between duplicates, so a value that was written late or backfilled can still join. Pass `filter_by_created_timestamp=True` (Feast 0.66 and later, not on the Snowflake offline store) to drop values that were created after the event.
 
 **Q: What is the difference between feature time and write time and why does it matter?**
-Feature time (event time) is when the underlying event that generated the feature value occurred. Write time is when the feature pipeline computed and wrote the value to the store. They differ by ingestion lag. For PIT correctness, you must use feature time for the join condition — not write time. If you use write time, a feature written at 03:00 from data spanning 01:00-02:00 will appear "available" for events that happened at 02:30, even though the feature computation hadn't happened yet. This introduces subtle future leakage proportional to ingestion lag.
+Feature time (event time) is when the underlying event that generated the feature value occurred. Write time is when the feature pipeline computed and wrote the value to the store. They differ by ingestion lag. Take a feature written at 03:00 from data that ends at 02:00. A join on feature time alone gives it to an event at 02:30, although no live model could read it before 03:00, so training sees fresher data than serving does. A join on write time alone gives it only to events after 03:00, which is what serving saw, but it fails after a backfill: a value for last year that was written today joins to no old event. Store both times, take the newest value by feature time, and drop the values that were written after the event.
 
 **Q: When would you not build a feature store?**
 When you have a single model, a small team, and simple features that can be computed at request time (e.g., from a database query in <5ms). The overhead of maintaining two stores, two pipelines, and PIT join logic is only justified when: (a) multiple models share features; (b) feature computation is expensive (Spark-scale aggregations); (c) training-serving skew is a known production problem. For a startup with one model and one data engineer, a feature store adds complexity faster than it removes it.
@@ -471,13 +474,13 @@ New entities (new users, new items) have no feature history in the online store.
 Remove it from the feature set before training. A feature that cannot be reliably provided at serving time should not be in the model regardless of its offline importance. If it cannot be removed (the model degrades unacceptably without it), build an approximation: identify a proxy feature that is available at serving time and correlates with the unavailable feature. Train the model with the proxy instead, validate that offline performance is acceptable, and document the approximation in the model card.
 
 **Q: What is the "as-of" semantics in a PIT join and how does it differ from a regular left join?**
-A regular left join matches all rows where join keys are equal — it does not consider timestamps. An as-of join matches each event to the most recent feature row where `feature_timestamp <= event_timestamp`. SQL does not natively support as-of joins; implementations use window functions (`ROW_NUMBER() OVER (PARTITION BY entity ORDER BY feature_timestamp DESC)` filtered to rows before the event) or specialized APIs (Feast, Tecton). The difference: a regular join on entity_id alone pulls in the latest feature value regardless of when it was computed; an as-of join pulls in the value that was current at the moment of the event.
+A regular left join matches all rows where join keys are equal — it does not consider timestamps. An as-of join matches each event to the most recent feature row where `feature_timestamp <= event_timestamp`. Snowflake, DuckDB and ClickHouse have an `ASOF JOIN`. In other SQL engines, keep the feature rows before the event and rank them with `ROW_NUMBER() OVER (PARTITION BY entity, event ORDER BY feature_timestamp DESC)`, or use an API such as Feast or Tecton. The difference: a regular join on entity_id alone pulls in the latest feature value regardless of when it was computed; an as-of join pulls in the value that was current at the moment of the event.
 
 **Q: How do you version features in a feature store?**
 Feature versioning has two components: schema versioning (the feature's data type, computation logic, or semantics changed) and value versioning (the feature is recomputed with corrected history). Schema changes should create a new feature name (e.g., `30d_purchase_cnt_v2`) to prevent models trained on the old definition from silently receiving the new one. For value corrections (backfill), overwrite historical values in the offline store with corrected values and retrain the model. Track which model version was trained with which feature version in the model registry so rollback decisions are informed.
 
 **Q: A feature pipeline runs at 02:00 daily. Training data has events from 01:55. Is there a PIT issue?**
-Yes, potentially. The feature value written by the 02:00 pipeline reflects data from the full day up to pipeline execution time. If a label event occurred at 01:55 and the feature computation includes data from 02:00-23:59, then the 02:00 feature value includes future data relative to the 01:55 event. The safe practice: write features with the timestamp of the *last event included in the computation*, not the pipeline execution time. For a daily rollup computed at 02:00 covering the previous calendar day, the feature timestamp should be midnight (end of previous day), and any events labeled between midnight and 02:00 should use the day-before feature values (which were computed at the prior day's 02:00 run).
+It depends on the timestamp that the run writes. If the rollup covers the previous calendar day and is stamped 02:00, a backward join does not give it to the 01:55 event, which is right: the value was not in the store yet. If it is stamped midnight, the end of the day it covers, the join gives it to the 01:55 event, and training sees a value that serving did not have for another five minutes or more. If it is stamped with the start of the covered day, the leak is up to a full day. The safe practice: store the end of the covered window and the write time, and require both to be before the event. Events between midnight and the end of the 02:00 run then use the value of the run one day earlier.
 
 **Q: What monitoring do you put on a feature store in production?**
 Four layers: (1) pipeline health — is the batch/stream pipeline completing on schedule? Alert on missed execution windows. (2) freshness — is the online store being updated within the SLO? Monitor `max(now - written_at)` per feature. (3) distribution drift — is the feature value distribution stable compared to the training distribution? Daily PSI report per feature. (4) cardinality — are new categorical values appearing that weren't in training? Alert when an unseen category ratio exceeds 1%. Each layer catches a different class of silent degradation.

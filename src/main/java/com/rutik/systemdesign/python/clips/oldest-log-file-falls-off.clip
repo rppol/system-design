@@ -34,7 +34,7 @@ U user 3.45,3.42 grey hidden h=34 "on call" ""
 n0 value 1.95,1.10 gold hidden "from 00:30"
 c0 value 3.45,1.83 gold hidden "from 00:30"
 a0 value 3.45,2.89 green hidden "from 00:30"
-lg text 0.56,4.75 left "gold: with the error, blue: others, red: missing, green: found"
+lg text 0.56,4.75 left "gold: the error, blue: others, red: missing, green: found"
 r1 text 0.56,4.97 left ""
 r2 text 0.56,5.19 left ""
 

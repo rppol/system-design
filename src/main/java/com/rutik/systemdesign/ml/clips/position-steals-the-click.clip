@@ -1,0 +1,254 @@
+# Two equally good posts: why does the top one look 3 times better?
+writer ml-03
+page ml/case_studies/design_content_feed_ranking.md
+stage 36 30.8 10
+example 1 2 3 4 5 6 8 12 the places, the readers and the clicks of this drawing, counted from the dots
+S1 cells 6.6,4.5 grey "_" side=78 tall=22
+S2 cells 6.6,7.3 grey "_" side=78 tall=22
+S3 cells 6.6,10.1 grey "_" side=78 tall=22
+S4 cells 6.6,12.9 grey "_" side=78 tall=22
+S5 cells 6.6,15.7 grey "_" side=78 tall=22
+n1 text 1.1,4.5 left "1"
+n2 text 1.1,7.3 left "2"
+n3 text 1.1,10.1 left "3"
+n4 text 1.1,12.9 left "4"
+n5 text 1.1,15.7 left "5"
+A cells 6.6,4.5 purple "A" side=70 tall=18
+B cells 6.6,15.7 orange "B" side=70 tall=18
+h0 text 1.1,1.7 left "place"
+c0 text 1.1,18 left "clicks"
+cA text 1.1,20.2 left "on post A"
+cB text 1.1,22.8 left "on post B"
+uA text 21.4,20.2 left ""
+uB text 21.4,22.8 left ""
+M cells 30.6,21.5 grey "_" side=96 tall=34 "the model learns"
+g1 text 1.1,25.4 left "grey dot: a reader, green dot: a click"
+g2 text 1.1,27.4 left ""
+g3 text 1.1,29.4 left ""
+r0 dot 11.6,1.7 grey hidden
+r1 dot 13.35,1.7 grey hidden
+r2 dot 15.1,1.7 grey hidden
+r3 dot 16.85,1.7 grey hidden
+r4 dot 18.6,1.7 grey hidden
+r5 dot 20.35,1.7 grey hidden
+r6 dot 22.1,1.7 grey hidden
+r7 dot 23.85,1.7 grey hidden
+r8 dot 25.6,1.7 grey hidden
+r9 dot 27.35,1.7 grey hidden
+r10 dot 29.1,1.7 grey hidden
+r11 dot 30.85,1.7 grey hidden
+k0 dot 11.6,4.5 green hidden
+k1 dot 15.1,4.5 green hidden
+k2 dot 18.6,4.5 green hidden
+k3 dot 22.1,4.5 green hidden
+k4 dot 25.6,4.5 green hidden
+k5 dot 29.1,4.5 green hidden
+k6 dot 15.1,15.7 green hidden
+k7 dot 20.35,15.7 green hidden
+x0 dot 10.6,22.8 gold hidden
+x1 dot 10.6,22.8 gold hidden
+x2 dot 12.15,22.8 gold hidden
+x3 dot 12.15,22.8 gold hidden
+
+> Posts A and B are equally good. 12 readers look at place 1: half of them click.
+quote post at position 1 gets 3x more clicks than position 5, not because it is 3x better
+show r0+r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11
+then move r0 11.6,4.5
+move r1 13.35,4.5
+move r2 15.1,4.5
+move r3 16.85,4.5
+move r4 18.6,4.5
+move r5 20.35,4.5
+move r6 22.1,4.5
+move r7 23.85,4.5
+move r8 25.6,4.5
+move r9 27.35,4.5
+move r10 29.1,4.5
+move r11 30.85,4.5
+then show k0+k1+k2+k3+k4+k5
+then move k0 10.6,20.2
+move k1 12.15,20.2
+move k2 13.7,20.2
+move k3 15.25,20.2
+move k4 16.8,20.2
+move k5 18.35,20.2
+then set uA "6"
+expect 6 k0+k1+k2+k3+k4+k5 green
+
+> 8 readers stop on the way down. Only 4 look at place 5: again half click.
+quote weight each click by 1/P(user looks at that position)
+then move r0 11.6,7.3
+move r1 13.35,7.3
+move r2 15.1,7.3
+move r3 16.85,7.3
+move r4 18.6,7.3
+move r5 20.35,7.3
+move r6 22.1,7.3
+move r7 23.85,7.3
+move r8 25.6,7.3
+move r9 27.35,7.3
+move r10 29.1,7.3
+move r11 30.85,7.3
+then move r1 13.35,10.1
+move r2 15.1,10.1
+move r3 16.85,10.1
+move r4 18.6,10.1
+move r5 20.35,10.1
+move r6 22.1,10.1
+move r8 25.6,10.1
+move r9 27.35,10.1
+move r10 29.1,10.1
+then move r2 15.1,12.9
+move r3 16.85,12.9
+move r4 18.6,12.9
+move r5 20.35,12.9
+move r6 22.1,12.9
+move r9 27.35,12.9
+then move r2 15.1,15.7
+move r4 18.6,15.7
+move r5 20.35,15.7
+move r6 22.1,15.7
+then show k6+k7
+then move k6 10.6,22.8
+move k7 12.15,22.8
+then set uB "2"
+expect 2 k6+k7 green
+math 12 - 8 = 4
+
+> From raw counts, 6 and 2, the model mistakes a good place for a good post.
+quote Training on raw labels makes the model learn position effects, not content quality.
+send uA M green
+send uB M green
+then set M[0] "A is better"
+paint M[0] red
+set g2 "red: a wrong lesson"
+expect 1 M red "A is better"
+
+> So measure the places: in 1% of feeds the order is random. Here B is on top.
+quote measured in a 1% traffic bucket where positions are assigned randomly
+hide k0+k1+k2+k3+k4+k5+k6+k7
+set uA ""
+set uB ""
+set M[0] ""
+paint M[0] grey
+set g2 ""
+move A 6.6,15.7
+move B 6.6,4.5
+move r0 11.6,1.7
+move r1 13.35,1.7
+move r2 15.1,1.7
+move r3 16.85,1.7
+move r4 18.6,1.7
+move r5 20.35,1.7
+move r6 22.1,1.7
+move r7 23.85,1.7
+move r8 25.6,1.7
+move r9 27.35,1.7
+move r10 29.1,1.7
+move r11 30.85,1.7
+then move k0 11.6,4.5
+move k1 15.1,4.5
+move k2 18.6,4.5
+move k3 22.1,4.5
+move k4 25.6,4.5
+move k5 29.1,4.5
+move k6 15.1,15.7
+move k7 20.35,15.7
+then move r0 11.6,4.5
+move r1 13.35,4.5
+move r2 15.1,4.5
+move r3 16.85,4.5
+move r4 18.6,4.5
+move r5 20.35,4.5
+move r6 22.1,4.5
+move r7 23.85,4.5
+move r8 25.6,4.5
+move r9 27.35,4.5
+move r10 29.1,4.5
+move r11 30.85,4.5
+then show k0+k1+k2+k3+k4+k5
+then move k0 10.6,22.8
+move k1 12.15,22.8
+move k2 13.7,22.8
+move k3 15.25,22.8
+move k4 16.8,22.8
+move k5 18.35,22.8
+then set uB "6"
+expect 1 uB "6"
+
+> Now A gets 2. So place 5 has 1/3 of the looks of place 1, for any post.
+quote click rate at the position divided by click rate at the top
+math 2 / 6 = 0.33
+then move r0 11.6,7.3
+move r1 13.35,7.3
+move r2 15.1,7.3
+move r3 16.85,7.3
+move r4 18.6,7.3
+move r5 20.35,7.3
+move r6 22.1,7.3
+move r7 23.85,7.3
+move r8 25.6,7.3
+move r9 27.35,7.3
+move r10 29.1,7.3
+move r11 30.85,7.3
+then move r1 13.35,10.1
+move r2 15.1,10.1
+move r3 16.85,10.1
+move r4 18.6,10.1
+move r5 20.35,10.1
+move r6 22.1,10.1
+move r8 25.6,10.1
+move r9 27.35,10.1
+move r10 29.1,10.1
+then move r2 15.1,12.9
+move r3 16.85,12.9
+move r4 18.6,12.9
+move r5 20.35,12.9
+move r6 22.1,12.9
+move r9 27.35,12.9
+then move r2 15.1,15.7
+move r4 18.6,15.7
+move r5 20.35,15.7
+move r6 22.1,15.7
+then show k6+k7
+then move k6 10.6,20.2
+move k7 12.15,20.2
+then set uA "2"
+then set g2 "chance to look: place 5 has 1/3 of place 1"
+
+> Back to the first feed. A click at place 5 counts 3 times, as 1 / (1/3) = 3.
+quote A click (label=1) returns 1 / propensity_scores[position]
+hide k0+k1+k2+k3+k4+k5+k6+k7
+set uA ""
+set uB ""
+move A 6.6,4.5
+move B 6.6,15.7
+then move k0 10.6,20.2
+move k1 12.15,20.2
+move k2 13.7,20.2
+move k3 15.25,20.2
+move k4 16.8,20.2
+move k5 18.35,20.2
+move k6 10.6,22.8
+move k7 12.15,22.8
+then show k0+k1+k2+k3+k4+k5+k6+k7
+set uA "6"
+set uB "2"
+set g1 "grey: a reader, green: a click, gold: added weight"
+then show x0+x1+x2+x3
+then move x0 13.7,22.8
+move x1 15.25,22.8
+move x2 16.8,22.8
+move x3 18.35,22.8
+then set uB "6"
+expect 4 x0+x1+x2+x3 gold
+expect 2 k6+k7 green
+
+> 6 against 6: now the model learns that A and B are equally good.
+quote So the mean over many impressions estimates the click rate the post would get at the top.
+send uA M green
+send uB M green
+then set M[0] "A = B"
+paint M[0] green
+set g3 "clicks on B: 2, with the weights: 6"
+expect 1 M green "A = B"

@@ -30,6 +30,8 @@ One-line analogy: active learning is a student who asks the teacher only about t
 
 Mental model (active learning): picture the decision boundary. Random labeling spends budget everywhere, including deep in regions the model already gets right. Active learning spends budget *at the boundary*, where one label resolves the most ambiguity — like a binary search choosing the most informative question each round.
 
+<!-- clip label-at-the-boundary -->
+
 Mental model (weak supervision): a single noisy rule is a weak voter. One rule that's 70% accurate is poor, but ten partially-independent rules that each cover different examples, when their agreements and disagreements are modeled, vote together into a much more accurate signal — and they cover far more data than any human could label by hand.
 
 Why it matters: a fraud team with budget to label 5,000 of 10M transactions can either sample randomly (and learn little about rare fraud) or actively query the ambiguous and likely-positive cases (and learn a sharp boundary). A new NER project with 200 labeled sentences can stall — or bootstrap to tens of thousands of weakly-labeled sentences via gazetteers and patterns, then refine with active learning.
@@ -249,7 +251,7 @@ quadrantChart
     quadrant-4 Prune or fix
     "Refund regex": [0.25, 0.9]
     "Gazetteer ORG": [0.7, 0.85]
-    "Broad keyword": [0.6, 0.55]
+    "Broad keyword": [0.6, 0.35]
     "Zero-shot voter": [0.8, 0.72]
 ```
 

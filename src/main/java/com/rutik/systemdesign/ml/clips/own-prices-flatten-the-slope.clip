@@ -1,0 +1,98 @@
+# Past sales and past prices: why do they hide what a price does?
+writer ml-03
+page ml/case_studies/design_dynamic_pricing.md
+stage 36 32.6 10
+example 0.6 1.8 12 the two slopes of the page without their sign, and the days of this drawing, their places come from the formula of the page
+G plot 19.5,13 w=300 h=196 x=0..300 y=0..196 "price: higher" "units sold: more"
+T curve G purple hidden "4.3,175.4 295.7,20.6"
+U curve G orange hidden "64.3,181.5 295.7,58.5"
+V curve G blue hidden "4.3,137.5 235.7,14.5"
+N curve G red hidden "4.3,123.8 295.7,72.2"
+R curve G green hidden "4.3,175.4 295.7,20.6"
+a dot G:85.7,132.1 grey hidden
+d0 dot G:150.0,98.0 grey hidden
+d1 dot G:183.2,118.3 orange hidden
+d2 dot G:271.1,71.6 orange hidden
+d3 dot G:175.7,97.0 orange hidden
+d4 dot G:131.8,120.3 orange hidden
+d5 dot G:219.6,73.7 orange hidden
+d6 dot G:124.3,99.0 blue hidden
+d7 dot G:80.4,122.3 blue hidden
+d8 dot G:168.2,75.7 blue hidden
+d9 dot G:150.0,98.0 grey hidden
+d10 dot G:28.9,124.4 blue hidden
+d11 dot G:116.8,77.7 blue hidden
+l1 text 1.1,25 left ""
+l2 text 1.1,26.9 left "grey dot: a day, with its price and its sales"
+r1 text 1.1,29.6 left ""
+r2 text 1.1,31.6 left ""
+
+> The real effect: when the price goes up 1%, the units sold fall by 1.8%.
+quote The true elasticity is -1.8.
+quote -1.5 means a 1% rise loses 1.5% of units
+trace T
+set l1 "purple: the real line on a normal day"
+show a
+then move a G:214.3,63.9
+then set r1 "real slope: -1.8"
+
+> A strong day comes: more people buy at the same price. Its line lies higher.
+quote raises sales
+hide a
+show d0
+then move d0 G:150.0,135.9
+trace U
+then paint d0 orange
+set l2 "orange: a strong day, or its line"
+expect 1 d0 orange
+
+> The seller sees the rush and raises the price. So the day lands on the right.
+quote the merchandiser also raises price when they see it
+then move d0 G:227.1,95.0
+
+> A weak day: its line lies lower, the seller cuts the price. It lands left.
+quote cut them when it was weak
+show d9
+set l1 "orange: a strong day, blue: a weak day"
+set l2 "purple: the real line on a normal day"
+then move d9 G:150.0,60.1
+trace V
+then paint d9 blue
+then move d9 G:72.9,101.0
+
+> 12 such days. The best line through the dots falls by only 0.6 for each 1%.
+quote Naive OLS converges to about -0.60.
+quote if it is not, the optimizer confidently walks to the wrong price
+hide U+V+T
+set l2 ""
+then show d1+d2+d3+d4+d5+d6+d7+d8+d10+d11
+then trace N
+set l2 "red: the best line through the dots"
+then set r2 "slope in the sales data: -0.6"
+expect 6 d0+d1+d2+d3+d4+d5 orange
+expect 6 d6+d7+d8+d9+d10+d11 blue
+
+> Now chance sets the price, not the rush. The same 12 days move to other prices.
+quote randomized exploration prices, independent of the demand shock by construction
+dim N
+set l2 "dim red: the best line before"
+set r2 ""
+then move d0 G:64.3,181.5
+move d1 G:235.7,90.4
+move d2 G:150.0,135.9
+move d3 G:235.7,65.1
+move d4 G:150.0,110.6
+move d5 G:64.3,156.2
+move d6 G:150.0,85.4
+move d7 G:64.3,130.9
+move d8 G:235.7,39.8
+move d9 G:235.7,14.5
+move d10 G:64.3,105.6
+move d11 G:150.0,60.1
+
+> Strong and weak days stand at each price now. The best line falls by 1.8 again.
+quote Exploration is unbiased but noisy.
+trace R
+set l2 "green: the best line now, dim red: the one before"
+then set r1 "prices by the seller: slope -0.6, too flat"
+set r2 "prices by chance: slope -1.8, the real one"

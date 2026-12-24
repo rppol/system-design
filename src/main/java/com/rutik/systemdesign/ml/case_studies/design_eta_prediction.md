@@ -37,7 +37,7 @@ One combination rule deserves a warning up front because it looks obviously righ
 
 **Non-functional requirements:**
 - Latency: p99 < 150ms for ETA request (including feature fetch); p99 < 50ms for model inference alone.
-- Throughput: 200k ETA requests/second during peak (major city, rush hour, concurrent events).
+- Throughput: 200k ETA requests/second at the global peak across 50 cities (rush hour, concurrent events); up to 20k/s in one city.
 - Accuracy: mean absolute error (MAE) ≤ 95 seconds on trip duration; coverage of p90 interval ≥ 88% (p90 must contain actual ETA at least 88% of the time).
 - Geographic coverage: 50 cities globally; cross-city model (shared parameters) with city-specific fine-tuning.
 - Freshness: real-time traffic features must be < 2 minutes stale for traffic-sensitive routes.
@@ -65,7 +65,7 @@ One combination rule deserves a warning up front because it looks obviously righ
 
 **Historical training data:** 3 years × 365 days × 10M trips/day ≈ 11B trips. Sampled to 500M for training (stratified by city, time-of-day, day-of-week, weather condition).
 
-**Real-time features:** road segment speeds from GPS probe data. Global road network: ~50M road segments. Each segment's speed updated every 30 seconds = 1.67M segment updates/second globally → requires a streaming aggregation layer (Flink/Kafka Streams).
+**Real-time features:** road segment speeds from GPS probe data. Global road network: ~50M road segments. About 1M active drivers send one ping every 4 seconds = 250k probes/second globally. In a 30-second window that is 7.5M probes, so at most 15% of the segments get a live speed; the others use the historical speed → requires a streaming aggregation layer (Flink/Kafka Streams).
 
 **Model size:** LightGBM ensemble (p50 + p90 models): ~200MB combined. Loaded into memory on serving nodes — no disk I/O at request time.
 
@@ -82,7 +82,7 @@ One combination rule deserves a warning up front because it looks obviously righ
 | Segments scored per request | median route ~30 segments (95% < 40, §11) | ~30 rows per request, so 200k req/s is ~6M segment rows/s |
 | Redis reads per second | 200k req/s × 30 segment lookups, pipelined per request | ~6M key reads/s; at ~100k-200k ops/s per Redis shard that is 30-60 shards before replicas |
 | Label volume | 10M trips/day, each labelled the moment it ends | ~115 labelled trips/s, so hourly MAE per city is statistically tight (a 4k-trip/hour city gives a ±3s MAE confidence interval) |
-| Probe ingest | 1.67M segment updates/s × ~50 bytes | ~83 MB/s into Kafka before replication |
+| Probe ingest | 250k probes/s × ~50 bytes | ~12.5 MB/s into Kafka before replication |
 | Training table | 500M sampled trips × 60 features × 4 bytes | ~120 GB float32 in memory; trains on one large-memory node or a 10-node distributed LightGBM job |
 
 The second row is where designs fail: candidates size the model fleet carefully and forget that the feature store sees 30x the request rate. Pre-aggregating the route into 3-5 super-segments (§11) is as much a Redis-capacity decision as a latency one.
@@ -122,7 +122,7 @@ flowchart TD
 
 *Feature assembly fuses a real-time traffic path (Redis, 30s-fresh) with a batch historical path (S3/DynamoDB); the quantile model then emits p50 and p90, and aggregation fans the same prediction out to three consumers that each read a different quantile.*
 
-**Data flow:** client request → feature assembly (route segments + real-time traffic + batch features) → LightGBM inference (p50, p90 per segment) → aggregation → response.
+**Data flow:** client request → feature assembly (route segments + real-time traffic + batch features) → LightGBM inference (p50 per segment, p90 factor per trip) → aggregation → response.
 
 The 150 ms p99 budget is spent in a fixed order, and the sequence below is where each millisecond goes on a typical 30-segment route:
 
@@ -207,8 +207,9 @@ lgbm_mean = lgb.LGBMRegressor(
     n_estimators=300,
     random_state=42,
 )
-# This model is optimized for average accuracy but not for rider experience:
-# 50% of trips arrive later than predicted → 50% of riders are surprised
+# The share of late trips is an accident of the shape of the data. Trip times have a
+# long right tail, so the mean sits above the median and fewer than half the trips
+# run late, but nobody chose that share and a few very long trips can move it.
 ```
 
 ```python
@@ -253,6 +254,8 @@ def predict_eta_with_uncertainty(
     }
 ```
 
+<!-- clip nine-to-one-pull-finds-p90 -->
+
 The end-to-end ETA is assembled from two independent sub-models, each emitting its own quantiles:
 
 ```mermaid
@@ -266,7 +269,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    SEG["Segment travel time\nLightGBM quantile\np50 + p90"] --> SUM((" + "))
+    SEG["Trip duration\nLightGBM quantile\np50 + p90"] --> SUM(["Combine\np50: add\np90: calibrate"])
     PICK["Pickup wait\nqueuing + supply model\np50 + p90"] --> SUM
     SUM --> P50(["p50 ETA\nrider display"])
     SUM --> P90(["p90 ETA\ndriver commitment"])
@@ -278,7 +281,7 @@ flowchart LR
     class P50,P90,BAND io
 ```
 
-*Trip duration and pickup wait are modeled separately — a trained quantile GBDT and a statistical queuing model — and combined. The medians add approximately; the p90s do not, so the combined p90 comes from a trip-level residual calibration (§4.5), not from adding the two p90 outputs. Carrying a calibrated p50 and p90 through the whole pipeline is what lets the rider see an attractive median while the driver commits to an achievable 90th-percentile time.*
+*Trip duration and pickup wait are modeled separately — a trained quantile GBDT and a statistical queuing model — and combined. The medians add approximately (their sum is a little low when both parts have a long right tail). The sum of the two p90s comes out too high, so the combined p90 comes from a trip-level residual calibration (§4.5), not from adding the two p90 outputs. Carrying a calibrated p50 and p90 through the whole pipeline is what lets the rider see an attractive median while the driver commits to an achievable 90th-percentile time.*
 
 ### 4.3 Real-Time Traffic Feature Pipeline (Flink) — Broken Then Fixed (runnable)
 
@@ -460,11 +463,13 @@ xychart-beta
 
 *The summed construction "wins" on coverage by 9 points and pays for it with 266 extra seconds of band on every trip. Coverage alone would pick the wrong model; band width (and pinball loss, §4.7) picks the right one.*
 
-The broken construction does not *fail* any coverage alert: 98.2% clears the 88% SLO comfortably, which is exactly why it survives in production. Its cost shows up elsewhere: a band 1.7x wider than necessary (632s vs 366s on trips whose median is ~15 minutes), so the driver commitment is ~10 minutes above the median and the rider-facing "arrives by" window is too wide to plan around. The fix keeps the segment model for the *median* (where sums are approximately right) and calibrates the trip-level quantile once on held-out completed trips, which lands at 89.4% against a 90% target. In production the point estimate is the LightGBM p50 head rather than a sum of medians, and the conformal factor is fitted per city and time-of-day bucket and refreshed daily from the previous day's completed trips, which is cheap because ETA labels arrive the instant a trip ends. Pickup wait is combined the same way: calibrate on `actual pickup + actual trip` residuals, never add a pickup p90 to a trip p90. The classifier version of the same post-hoc idea (fit on held-out data, check empirical coverage per slice) is in [Model Calibration and Thresholding](./cross_cutting/model_calibration_and_thresholding.md).
+<!-- clip slow-segments-rarely-line-up -->
+
+The broken construction does not *fail* any coverage alert: 98.2% clears the 88% SLO comfortably, which is exactly why it survives in production. Its cost shows up elsewhere: a band 1.7x wider than necessary (632s vs 366s on trips whose median is ~15 minutes), so the driver commitment is ~10 minutes above the median and the rider-facing "arrives by" window is too wide to plan around. The fix keeps the segment model for the *median* (where sums are approximately right) and calibrates the trip-level quantile once on held-out completed trips, which lands at 89.4% against a 90% target. In production the segment medians come from the LightGBM p50 head, and the conformal factor is fitted per city and time-of-day bucket and refreshed daily from the previous day's completed trips, which is cheap because ETA labels arrive the instant a trip ends. Pickup wait is combined the same way: calibrate on `actual pickup + actual trip` residuals, never add a pickup p90 to a trip p90. The classifier version of the same post-hoc idea (fit on held-out data, check empirical coverage per slice) is in [Model Calibration and Thresholding](./cross_cutting/model_calibration_and_thresholding.md).
 
 ### 4.6 Serving the Quantile Models on Triton's FIL Backend
 
-The two LightGBM heads are tree ensembles, not neural networks, so a DL model server buys nothing over a well-built CPU service; the question is only whether you want batching and multi-model management handled for you. NVIDIA Triton's FIL (Forest Inference Library) backend serves XGBoost, LightGBM, scikit-learn and cuML forests, reads LightGBM's text format (`model.txt`) directly, and runs on CPU or GPU from the same config. A model repository for the p90 head:
+The two LightGBM heads are tree ensembles, not neural networks, so a DL model server buys nothing over a well-built CPU service; the question is only whether you want batching and multi-model management handled for you. NVIDIA Triton's FIL (Forest Inference Library) backend serves XGBoost, LightGBM, scikit-learn and cuML forests, reads LightGBM's text format (`model.txt`) directly, and runs on CPU or GPU from the same config. A model repository for the p90 head, which scores one row per trip (§4.5), never one row per segment:
 
 ```
 eta_p90/
@@ -494,7 +499,7 @@ import tritonclient.http as httpclient
 
 
 def predict_p90_seconds(client: httpclient.InferenceServerClient, rows: np.ndarray) -> np.ndarray:
-    """rows: (n_segments, 60) float32 feature matrix for one route."""
+    """rows: (n_trips, 60) float32, one row of route-level features per trip."""
     inp = httpclient.InferInput("input__0", list(rows.shape), "FP32")
     inp.set_data_from_numpy(rows.astype(np.float32))
     out = httpclient.InferRequestedOutput("output__0")
@@ -505,7 +510,7 @@ def predict_p90_seconds(client: httpclient.InferenceServerClient, rows: np.ndarr
 # client = httpclient.InferenceServerClient(url="eta-triton.internal:8000")
 ```
 
-Three things to know before adopting it. FIL runs in 32-bit floats, so assert parity on ~10k logged requests against `lgb.Booster.predict` before cutover (a few milliseconds of drift on a 900-second trip is fine; a mismatch in feature order is not, and parity is the only test that catches it). The `max_queue_delay_microseconds: 500` setting trades up to 0.5 ms of queueing for batching 30 segment rows of many concurrent requests into one call, which is where most of the CPU saving comes from. And Triton is one option, not a requirement: an in-process FastAPI service calling `Booster.predict` is simpler and is the default in §7; BentoML or KServe are the alternatives when the team already standardises on them. TorchServe is not an option for new work: its repository (`pytorch/serve`) was archived on 2025-08-07 and is read-only.
+Three things to know before adopting it. FIL runs in 32-bit floats, so assert parity on ~10k logged requests against `lgb.Booster.predict` before cutover (a few milliseconds of drift on a 900-second trip is fine; a mismatch in feature order is not, and parity is the only test that catches it). The `max_queue_delay_microseconds: 500` setting trades up to 0.5 ms of queueing for batching the rows of many concurrent requests into one call, which is where most of the CPU saving comes from. And Triton is one option, not a requirement: an in-process FastAPI service calling `Booster.predict` is simpler and is the default in §7; BentoML or KServe are the alternatives when the team already standardises on them. TorchServe is not an option for new work: its repository (`pytorch/serve`) was archived on 2025-08-07 and is read-only.
 
 ### 4.7 Evaluating a Quantile Model Per Slice (runnable)
 
@@ -576,10 +581,10 @@ Alternatives considered: (a) graph neural network over road graph — more accur
 Mean regression produces a single ETA estimate optimized for symmetric loss. Riders are not symmetric — being late by 5 minutes is worse than being early by 5 minutes (riders wait, drivers feel pressure). p90 predictions are used for driver commitments: if the driver is given p90 as their "committed ETA" and 90% of trips complete within this time, the driver is considered on-time 90% of the time. This decouples rider-facing display (p50 = shorter, more attractive ETA) from driver-facing commitment (p90 = achievable in 9/10 trips). The cost: two models instead of one, slightly higher training time.
 
 **Decision 3: Cyclic feature encoding for time-of-day.**
-Naively encoding hour as an integer (0-23) creates a discontinuity: hour 23 and hour 0 (midnight) are adjacent in time but distant in the feature space (23 vs 0 difference = 23). The model may learn a wrong pattern. Cyclic encoding using sin/cos eliminates this: sin(2π×23/24) ≈ sin(2π×0/24) = both near 0, correctly representing midnight continuity. This is a simple but impactful feature engineering choice for any time-series ML system.
+Naively encoding hour as an integer (0-23) creates a discontinuity: hour 23 and hour 0 (midnight) are adjacent in time but distant in the feature space (23 vs 0 difference = 23). The model may learn a wrong pattern. Cyclic encoding uses two features, sin and cos of 2π × hour/24, which put the hours on a circle: hour 23 is (-0.26, 0.97) and hour 0 is (0, 1), so they are neighbours, while noon is (0, -1) on the far side. Both features are needed, because sin alone gives noon and midnight the same value. This is a simple but impactful feature engineering choice for any time-series ML system.
 
 **Decision 4: Separate models per city vs single global model.**
-Alternatives: (a) one model per city — 50 models; highest accuracy per city; but new cities start from scratch (cold start); (b) single global model with city-ID embedding — lower accuracy in established cities; (c) global model + city-specific fine-tuning (transfer learning) — global model provides warm start; city-specific fine-tuning adapts to local road patterns. Decision: option (c). A global model is trained on 500M trips from all cities. City-specific fine-tuning uses the last 30 days of trips for that city, with the global model's weights as initialization. New cities launch with the global model and gain 3+ months of trip data before fine-tuning begins.
+Alternatives: (a) one model per city — 50 models; highest accuracy per city; but new cities start from scratch (cold start); (b) single global model with city-ID embedding — lower accuracy in established cities; (c) global model + city-specific fine-tuning (transfer learning) — global model provides warm start; city-specific fine-tuning adapts to local road patterns. Decision: option (c). A global model is trained on 500M trips from all cities. City-specific fine-tuning uses the last 30 days of trips for that city, with the global model's weights as initialization. New cities launch with the global model. Fine-tuning starts as trips accumulate, within the first 30 days, and the city reaches the accuracy of established cities after about 90 days (§11).
 
 **Decision 5: Real-time traffic freshness SLO of 2 minutes.**
 Traffic changes rapidly at events (concerts, sports games). 2-minute staleness means: during a traffic incident that lasts < 2 minutes, the model may not detect it. This is accepted — incidents shorter than 2 minutes don't materially affect trip-level ETA. For incidents lasting 5+ minutes, the Flink pipeline detects the speed drop within 2 minutes and updates the model input. At 150ms ETA API latency: 2-minute staleness is trivially achievable with Redis TTL-based freshness enforcement.
@@ -712,8 +717,8 @@ Resolution: pool sparse buckets with adjacent hours for calibration; add the str
 
 *These are illustrative composites of recurring failure patterns, not accounts of specific public incidents. The mechanisms are real and common; the company descriptions, dates and impact figures are representative and should not be quoted as measured public record.*
 
-**Pitfall 1 — Symmetric loss producing systematically late arrivals, early-stage ride-hailing startup (2017).**
-ETA model trained with RMSE (symmetric loss) optimized average accuracy but produced p50 predictions at the wrong level. 52% of trips arrived later than predicted (the model was biased toward the mean, which was pulled higher by outlier-long trips). Riders complained about "ETA lies." The model was technically accurate (low RMSE) but behaviorally wrong (more trips were late than early). Resolution: switch to quantile regression and push the display quantile *above* the median — α=0.55, not below it. Predicting p45 would make 55% of trips run longer than displayed, which is the failure being fixed; predicting p55 means the rider arrives earlier than promised more often than later. MAE rises slightly (a displayed quantile above the median is by construction not the MAE-optimal point) in exchange for the arrival-surprise asymmetry the business actually cares about.
+**Pitfall 1: Symmetric loss leaves the share of late arrivals to chance, early-stage ride-hailing startup (2017).**
+ETA model trained with RMSE (symmetric loss) optimized average accuracy and predicted the mean. Outlier-long trips pull the mean above the median, so 42% of trips arrived later than predicted, not 50%, and that share changed from city to city with the length of the tail. Riders complained about "ETA lies." The model was technically accurate (low RMSE), but nobody had chosen how often it may be late. Resolution: switch to quantile regression, where the late share is a setting, and put the display quantile well above the median: at α=0.65, 35% of trips run longer than displayed in every city that is calibrated. MAE rises slightly (a displayed quantile above the median is by construction not the MAE-optimal point) in exchange for the arrival-surprise asymmetry the business actually cares about.
 
 **Pitfall 2 — Training-serving skew from real-time features, Uber-scale platform (2019).**
 ETA model trained on logged feature values from historical trips, but a feature (congestion_ratio = current_speed / historical_p50_speed) was computed differently at training time (using the full day's historical data as "historical_p50") vs serving time (using a 30-day rolling average). The values were correlated but systematically different: training-time congestion_ratio was biased toward 1.0 (the day's average is always 1 by definition); serving-time congestion_ratio could be 0.3 (current speed far below 30-day historical). Model trained on feature range 0.8-1.2; served with feature range 0.2-2.0 → severe extrapolation error. See [Feature Store](./cross_cutting/feature_store_and_point_in_time_correctness.md). Impact, at this study's scale: an extrapolating model on the congested tail of trips (say the 15% of trips where serving-time congestion_ratio < 0.6) with MAE doubling from ~92s to ~180s is ~1.5M trips/day with an ETA that is three minutes off; the fix is to compute the feature with one function, from one store, for both training and serving.
@@ -781,7 +786,7 @@ To size the cost against value, assume (illustrative — substitute your own mar
 Redis (real-time segment speeds):
   hot set: 50M segments x ~64 B (key + speed + n_probes + ts) = ~3.2 GB per region
   reads:   200k req/s x 30 segments = 6M lookups/s, pipelined -> 200k round trips/s
-  writes:  1.67M segment updates/s globally, ~330k/s per region (5 regions)
+  writes:  at most 250k segment updates/s globally (one per probe), ~50k/s per region
   -> sized by ops, not memory: ~10 shards/region at ~600k pipelined ops/s per shard,
      x2 for replicas; memory per shard is under 1 GB.
 
@@ -826,8 +831,8 @@ The asymmetry matters for incident response: a bad model can be rolled back in f
 GNN captures multi-hop spatial dependencies — congestion propagating from segment A to segments B and C downstream. For short trips (< 15 minutes), this long-range dependency is less important — local segment speed is the primary predictor. For long trips, the GNN cuts MAE by roughly 15-20% in relative terms (92s to 75s) — note that is a percentage of the error, not percentage points of anything. The tradeoff: GNN inference at 45ms on CPU consumes almost the entire 50ms model-inference budget, leaving no room for feature assembly or the second quantile head; requiring GPU for serving increases cost by 5x. Decision: GBDT for p50 serving (correct 90%+ of trips), with a GNN research track for long-trip accuracy improvement once GPU serving infra is ready. See [Algorithm Selection](../model_selection_and_algorithm_choice/model_selection_and_algorithm_choice.md).
 
 **Q: What is quantile regression and why is it better than mean regression for ETA?**
-**Short:** It minimises pinball loss to predict a chosen quantile, so p50 is early as often as late and p90 is met 90% of the time, where a mean model is dragged late by right-skewed outlier trips.
-Mean regression (MSE/RMSE loss) minimizes the expected squared error — it predicts the conditional mean ETA. The conditional mean is sensitive to outlier-long trips (stuck in traffic, accident) and produces predictions that are late more often than early (because the mean is pulled above the median by right-skewed distributions). Quantile regression minimizes the pinball loss for a specific quantile α: for α=0.5, it predicts the median (half of trips arrive earlier, half later); for α=0.9, it predicts the value below which 90% of trips complete. The asymmetric loss for α=0.9 penalizes underestimates 9x more than overestimates, producing conservative estimates. The benefit: p50 displays feel accurate (riders are early as often as late); p90 driver commitments are achievable 90% of the time (drivers feel fairly evaluated).
+**Short:** It minimises pinball loss to predict a chosen quantile, so p50 is early as often as late and p90 is met 90% of the time, where the late share of a mean model depends on the skew.
+Mean regression (MSE/RMSE loss) minimizes the expected squared error — it predicts the conditional mean ETA. The conditional mean is sensitive to outlier-long trips (stuck in traffic, accident) which pull it above the median. So fewer than half the trips arrive later than a mean prediction, and the exact share depends on the skew of the data, not on a choice. Quantile regression minimizes the pinball loss for a specific quantile α: for α=0.5, it predicts the median (half of trips arrive earlier, half later); for α=0.9, it predicts the value below which 90% of trips complete. The asymmetric loss for α=0.9 penalizes underestimates 9x more than overestimates, producing conservative estimates. The benefit: p50 displays feel accurate (riders are early as often as late); p90 driver commitments are achievable 90% of the time (drivers feel fairly evaluated).
 
 **Q: How do you handle the cold-start problem for ETA in a new city?**
 **Short:** Start from the global model plus OpenStreetMap road attributes, then fine-tune on city trips; MAE typically moves from about 130s on day 0 to about 92s after 90 days.

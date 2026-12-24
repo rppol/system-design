@@ -108,6 +108,8 @@ Score near **1** = anomaly (isolated fast), near **0.5** = normal, below 0.5 = d
 
 **In plain terms.** "Count how many random yes/no questions it took to fence this point off by itself, compare that against how many it *should* take for a typical point, and turn the shortfall into a 0-to-1 score."
 
+<!-- clip few-cuts-isolate-the-outlier -->
+
 That framing is why the formula looks the way it does. `E[h(x)]` is the raw evidence (a depth, in splits); `c(n)` is the yardstick that makes depths comparable across differently-sized samples; and the `2^(-...)` wrapper squashes a ratio into a bounded, readable score. Without the `c(n)` division, a forest trained on 256-point subsamples and one trained on 1000-point subsamples would report incomparable numbers for the same point.
 
 | Symbol | What it is |
@@ -320,13 +322,13 @@ xychart-beta
 ```mermaid
 xychart-beta
     title "Threshold percentile vs precision and recall (0.1% base rate)"
-    x-axis "Alert threshold percentile" ["p95", "p97", "p99", "p99.5", "p99.9"]
+    x-axis "Alert threshold percentile" ["p95", "p99", "p99.5", "p99.9", "p99.99"]
     y-axis "Metric (0 to 1)" 0 --> 1
-    line "precision" [0.02, 0.03, 0.09, 0.18, 0.55]
-    line "recall" [0.95, 0.90, 0.80, 0.68, 0.42]
+    line "precision" [0.02, 0.08, 0.13, 0.38, 0.78]
+    line "recall" [0.97, 0.85, 0.78, 0.60, 0.35]
 ```
 
-*Rising line = precision, falling line = recall as you tighten the threshold from p95 to p99.9. There is no threshold that is high on both — you pick the point that matches your alert budget. At 0.1% base rate even p99.9 precision is only ~0.55, which is why the loop feeds analyst labels back to improve the detector.*
+*Rising line = precision, falling line = recall as you tighten the threshold from p95 to p99.99. The values are those of the table in §6.2. There is no threshold that is high on both — you pick the point that matches your alert budget. At 0.1% base rate even p99.9 precision is only ~0.38, which is why the loop feeds analyst labels back to improve the detector.*
 
 ### Method selection: labeled? × data shape
 
@@ -444,8 +446,11 @@ The two metrics the threshold trades between:
 
 **Put simply.** "Precision is the analyst's question — am I wasting my afternoon? Recall is the auditor's question — what did we miss? Moving the threshold trades one directly for the other, and nothing else you do that day changes either."
 
-**Walk one example.** Use exactly the dataset from §6.1 — `100,000` normal points and `100`
-anomalies, a `0.1%` base rate — and sweep the reference quantile. The false-positive count is
+<!-- clip alert-bar-moves-precision-recall -->
+
+**Walk one example.** Use the sizes of the dataset from §6.1: `100,000` normal points and `100`
+anomalies, a `0.1%` base rate. The `TP` column is an example of a weaker detector. Sweep the
+reference quantile. The false-positive count is
 forced by arithmetic: a `p99.5` threshold means `0.5%` of `100,000` normal points alert, which
 is `500` false alarms, before you have caught a single fraud:
 
@@ -572,34 +577,7 @@ def cusum(y: np.ndarray, target: float, k: float, h: float) -> np.ndarray:
 
 You **decompose or forecast first, then threshold the residual** — thresholding the raw seasonal value flags every legitimate daily peak. See [`../time_series_forecasting/time_series_forecasting.md`](../time_series_forecasting/time_series_forecasting.md) for STL, Prophet, and DeepAR whose forecast residuals feed this exact pipeline.
 
-### 6.8 Zero-shot residual detection with Chronos-2
-
-```python
-import numpy as np
-import pandas as pd
-from chronos import Chronos2Pipeline
-
-pipe = Chronos2Pipeline.from_pretrained("amazon/chronos-2", device_map="cuda")
-
-
-def tsfm_band_anomalies(context_df: pd.DataFrame, actual_df: pd.DataFrame, h: int = 12) -> pd.DataFrame:
-    """Forecast h steps per series zero-shot, flag actuals outside the 98% band."""
-    pred = pipe.predict_df(
-        context_df, prediction_length=h, quantile_levels=[0.01, 0.5, 0.99],
-        id_column="id", timestamp_column="timestamp", target="target",
-    )
-    out = pred.merge(actual_df[["id", "timestamp", "target"]], on=["id", "timestamp"])
-    width = (out["0.99"] - out["0.01"]).clip(lower=1e-9)
-    out["score"] = (out["target"] - out["0.5"]).abs() / width
-    out["anomaly"] = (out["target"] < out["0.01"]) | (out["target"] > out["0.99"])
-    return out
-```
-
-Three details decide whether this works in production:
-
-- **Forecast in blocks, not per point.** Forecasting `h = 12` steps and re-running every 12 steps cuts model calls 12x versus one-step-ahead. At 100,000 series on 1-minute data that is about 8,300 batched forecasts per minute instead of 100,000.
-- **Keep anomalies out of the context.** If a flagged spike stays in the context window, the next forecast widens its band and the following anomaly is missed. Replace flagged points in the context with the forecast median before the next call.
-- **Calibrate the band.** The model's 98% band is not 98% coverage on your data. Measure the empirical exceedance rate on a clean week and adjust the quantile levels, or apply conformal calibration from [Uncertainty Quantification](../uncertainty_quantification_and_conformal_prediction/uncertainty_quantification_and_conformal_prediction.md), until the false-alarm rate fits the alert budget.
+<!-- clip small-shift-piles-up -->
 
 ### 6.6 Mahalanobis and GMM (probabilistic scores)
 
@@ -701,7 +679,7 @@ Identical inputs by every per-feature measure; `D²` differs by **19x**. Apply t
                                                       transactions -- a few huge charges)
 ```
 
-Customer B is the textbook card-testing / account-takeover shape, and a per-feature `|z| > 3` rule never fires on it — neither feature is even at 3. **The whole value of Mahalanobis is that middle cross term.** Set `rho = 0` and `Σ` becomes diagonal, the cross term vanishes, and `D²` collapses to the plain sum of squared z-scores (`4 + 4 = 8` for both customers) — i.e. Mahalanobis degenerates exactly into the naive check it was supposed to beat.
+Customer B is the textbook account-takeover shape (a few large charges; card testing is the opposite, many small ones), and a per-feature `|z| > 3` rule never fires on it — neither feature is even at 3. **The whole value of Mahalanobis is that middle cross term.** Set `rho = 0` and `Σ` becomes diagonal, the cross term vanishes, and `D²` collapses to the plain sum of squared z-scores (`4 + 4 = 8` for both customers) — i.e. Mahalanobis degenerates exactly into the naive check it was supposed to beat.
 
 **Why the threshold is χ² and not a made-up constant.** If the normal data really is Gaussian, `D²` of a normal point follows a χ² distribution with `d` degrees of freedom by construction — so `chi2.ppf(0.999, d)` is a genuine "0.1% of normal points exceed this" bar, the same contract as the reference quantile in §6.2 but derived analytically instead of empirically. Note it scales with `d`: `13.82` at 2 features, and it keeps climbing as you add features, which is why you cannot carry a threshold across a feature-set change.
 
@@ -740,6 +718,35 @@ print(f"POT anomaly threshold: {z:.1f} ms  ({(latency > z).mean():.5%} flagged)"
 
 EVT is the principled way to threshold **unbounded** signals (latency, loss, traffic) where a fixed z-score or percentile is either too loose or too tight and no Gaussian assumption holds. The shape parameter `xi` characterizes the tail: `xi > 0` is heavy-tailed (Pareto-like), `xi = 0` exponential, `xi < 0` bounded.
 
+### 6.8 Zero-shot residual detection with Chronos-2
+
+```python
+import numpy as np
+import pandas as pd
+from chronos import Chronos2Pipeline
+
+pipe = Chronos2Pipeline.from_pretrained("amazon/chronos-2", device_map="cuda")
+
+
+def tsfm_band_anomalies(context_df: pd.DataFrame, actual_df: pd.DataFrame, h: int = 12) -> pd.DataFrame:
+    """Forecast h steps per series zero-shot, flag actuals outside the 98% band."""
+    pred = pipe.predict_df(
+        context_df, prediction_length=h, quantile_levels=[0.01, 0.5, 0.99],
+        id_column="id", timestamp_column="timestamp", target="target",
+    )
+    out = pred.merge(actual_df[["id", "timestamp", "target"]], on=["id", "timestamp"])
+    width = (out["0.99"] - out["0.01"]).clip(lower=1e-9)
+    out["score"] = (out["target"] - out["0.5"]).abs() / width
+    out["anomaly"] = (out["target"] < out["0.01"]) | (out["target"] > out["0.99"])
+    return out
+```
+
+Three details decide whether this works in production:
+
+- **Forecast in blocks, not per point.** Forecasting `h = 12` steps and re-running every 12 steps cuts model calls 12x versus one-step-ahead. At 100,000 series on 1-minute data that is about 8,300 batched forecasts per minute instead of 100,000.
+- **Keep anomalies out of the context.** If a flagged spike stays in the context window, the next forecast widens its band and the following anomaly is missed. Replace flagged points in the context with the forecast median before the next call.
+- **Calibrate the band.** The model's 98% band is not 98% coverage on your data. Measure the empirical exceedance rate on a clean week and adjust the quantile levels, or apply conformal calibration from [Uncertainty Quantification](../uncertainty_quantification_and_conformal_prediction/uncertainty_quantification_and_conformal_prediction.md), until the false-alarm rate fits the alert budget.
+
 ---
 
 ## 7. Real-World Examples
@@ -764,7 +771,7 @@ EVT is the principled way to threshold **unbounded** signals (latency, loss, tra
 | z-score / IQR | Unimodal, ~Gaussian, stationary | O(n) | Per-feature only | No | Very high | Yes |
 | Mahalanobis | Single Gaussian, good Σ estimate | O(n·d² + d³) | Degrades (Σ ill-conditioned) | No | High | Yes |
 | EVT / POT | Tail is GPD | O(n log n) | Univariate mostly | N/A (tail) | High | Yes (streaming) |
-| Isolation Forest | Anomalies are few and different | O(n·t·log ψ) | Good | Partial | Medium (path/SHAP) | Yes |
+| Isolation Forest | Anomalies are few and different | O(t·ψ·log ψ) | Good | Partial | Medium (path/SHAP) | Yes |
 | LOF | Local density contrast | O(n²) naive | Poor (curse of dim) | **Yes (its strength)** | Medium | No (subsample) |
 | One-Class SVM | Normal is compact in kernel space | O(n²)–O(n³) | Poor, gamma-sensitive | No | Low | No (use SGD variant) |
 | GMM | Normal is a mixture of Gaussians | O(n·K·d·iters) | Moderate | Somewhat | Medium (per-component) | Yes (batched) |
@@ -928,7 +935,7 @@ Semi-supervised (novelty detection) trains on only-normal data and flags anythin
 
 **Q: How does Isolation Forest score anomalies, and why is it fast?**
 **Short:** It scores by how few random splits isolate a point, since anomalies need short paths, and it is fast because each of 100 trees uses just a 256-point subsample.
-It scores a point by how few random splits are needed to isolate it — anomalies fall out in short paths, giving a score near 1, while normal points need many splits (score near 0.5). It normalizes average path length by the expected unsuccessful-BST-search length c(n) ≈ 2·ln(n). It is fast because each tree uses a subsample of just 256 points (max depth 8) and 100 trees, so training is O(n·t·log ψ) and it scales to millions of rows without distance computation or feature scaling.
+It scores a point by how few random splits are needed to isolate it — anomalies fall out in short paths, giving a score near 1, while normal points need many splits (score near 0.5). It normalizes average path length by the expected unsuccessful-BST-search length c(n) ≈ 2·ln(n). It is fast because each tree uses a subsample of just 256 points (max depth 8) and 100 trees, so training is O(t·ψ·log ψ), independent of n, scoring is O(n·t·log ψ), and it scales to millions of rows without distance computation or feature scaling.
 
 **Q: How do you set the threshold on autoencoder reconstruction error?**
 **Short:** Pick a high percentile, such as the 99th, of reconstruction error on a held-out clean validation set rather than a hand-picked absolute MSE value.
@@ -1031,25 +1038,35 @@ from collections import deque
 import numpy as np
 
 
-# FIX: per-metric rolling quantile, fed only by points that were NOT flagged
+# FIX: per-metric rolling quantile. A long run of flagged points never enters the history
 class RollingQuantileThreshold:
-    def __init__(self, window: int = 10_080, q: float = 0.999, warmup: int = 1_440) -> None:
+    def __init__(self, window: int = 10_080, q: float = 0.999, warmup: int = 1_440,
+                 incident: int = 5) -> None:
         self.history: deque[float] = deque(maxlen=window)   # 7 days of 1-minute scores
         self.q = q
         self.warmup = warmup                                  # 1 day before the first alert
+        self.incident = incident                              # this many flags in a row is an incident
+        self.held: list[float] = []
 
     def update_and_check(self, score: float) -> bool:
         if len(self.history) < self.warmup:
             self.history.append(score)
             return False
         threshold = float(np.quantile(self.history, self.q))
-        flagged = score > threshold
-        if not flagged:
-            self.history.append(score)   # an ongoing incident cannot raise its own threshold
-        return flagged
+        if score > threshold:
+            if len(self.held) < self.incident:   # an ongoing incident cannot raise its own threshold
+                self.held.append(score)
+            return True
+        if len(self.held) < self.incident:
+            self.history.extend(self.held)   # lone high points are normal, the quantile needs them
+        self.held.clear()
+        self.history.append(score)
+        return False
 ```
 
-At `q = 0.999` each metric flags about 1 in 1,000 clean points, which is the 0.1% false-positive budget by construction rather than by hand-tuning, and excluding flagged points stops a 30-minute outage from dragging the threshold up until it silences itself. The cost of that exclusion is that a genuine level shift (a new, permanently higher baseline after a deploy) keeps firing until someone re-seeds the history, so pair it with the CUSUM drift layer and a manual "accept new baseline" action. Recomputing the quantile over 10,080 points per sample is fine for one metric; at 100K metrics/second use a streaming quantile sketch such as t-digest instead.
+At `q = 0.999` each metric flags about 1 in 1,000 clean points, which is the 0.1% false-positive budget by construction rather than by hand-tuning, and holding back a run of flagged points stops a 30-minute outage from dragging the threshold up until it silences itself. Do not drop every flagged point: that also removes the clean points that cross the bar by chance, so each window loses its own top 0.1% and the threshold creeps down (in a simulation with this 7-day window, the flag rate on clean data climbed from 0.1% to about 2.6% in 12 weeks). One normal minute ends a run, so an outage that flickers every few minutes is not held back. The other cost of holding back runs is that a genuine level shift (a new, permanently higher baseline after a deploy) keeps firing until someone re-seeds the history, so pair it with the CUSUM drift layer and a manual "accept new baseline" action. Recomputing the quantile over 10,080 points per sample is fine for one metric; at 100K metrics/second use a streaming quantile sketch such as t-digest instead.
+
+<!-- clip incident-raises-its-own-bar -->
 
 **Related.** For the fraud analog of the same score-then-threshold, rules+supervised+unsupervised stack, see [`../case_studies/design_fraud_detection.md`](../case_studies/design_fraud_detection.md); for the drift-monitoring machinery that keeps thresholds honest, see [`../monitoring_and_drift_detection/monitoring_and_drift_detection.md`](../monitoring_and_drift_detection/monitoring_and_drift_detection.md); for the calibration/thresholding primitive shared across classification case studies, see [`../case_studies/cross_cutting/model_calibration_and_thresholding.md`](../case_studies/cross_cutting/model_calibration_and_thresholding.md).
 

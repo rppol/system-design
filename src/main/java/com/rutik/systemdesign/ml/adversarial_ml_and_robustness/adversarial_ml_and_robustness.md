@@ -167,7 +167,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    x(["clean x\nlabel: panda 0.99"])
+    x(["clean x\nlabel: panda 0.58"])
     fw["forward pass f(x)"]
     L["loss L(f(x), y)"]
     g["backprop to the INPUT\ngrad = dL/dx"]
@@ -395,7 +395,7 @@ That table is the whole method, and the last line is the interview point: FGSM d
 
   Now a ONE-PIXEL attack that repaints pixel 5 from 0.74 to 1.00:
     delta = [0, 0, 0, 0, +0.26]
-    L0 = 1        (25x smaller -- an L0 attacker calls this the cheaper attack)
+    L0 = 1        (4x smaller -- an L0 attacker calls this the cheaper attack)
     Linf = 0.26   (8.7x larger -- an Linf budget of 0.03 forbids it outright)
     L2 = 0.26     (5.4x larger)
 ```
@@ -441,6 +441,8 @@ def pgd_attack(
 ```
 
 **Put simply.** "Take many small FGSM steps instead of one big one, and after every step drag the input back inside the epsilon-ball if it wandered out."
+
+<!-- clip small-steps-stay-in-the-box -->
 
 | Symbol | What it is |
 |--------|------------|
@@ -545,10 +547,12 @@ Two readings matter here. First, the standard model is not "somewhat vulnerable"
 
 **The idea behind the certified radius.** Randomized smoothing's `R = sigma * Phi_inverse(p_top)` reads as: "the more decisively the top class survives noise, the further you can prove no attack reaches."
 
+<!-- clip noisy-copies-vote-for-a-radius -->
+
 | Symbol | What it is |
 |--------|------------|
 | `sigma` | Standard deviation of the Gaussian noise added to each of the `10^3-10^5` copies |
-| `p_top` | Fraction of the noisy copies that still vote for the top class |
+| `p_top` | Fraction of the noisy copies that still vote for the top class. The proof uses a lower confidence bound on it, not the raw count |
 | `Phi_inverse` | Inverse standard-normal CDF. Maps a probability to "how many standard deviations out" |
 | `R` | Certified `L2` radius. **No** perturbation with `L2 < R` can change the smoothed prediction |
 
@@ -586,7 +590,7 @@ Two properties fall straight out of the table. `p_top = 0.5` certifies a radius 
 
 **Physical-world stop sign attack (Eykholt 2018):** black-and-white stickers placed on a stop sign caused a traffic-sign classifier to read it as "Speed Limit 45" in 100% of drive-by frames — demonstrating that adversarial perturbations survive printing, lighting, and viewing angle.
 
-**ImageNet "panda -> gibbon" (Goodfellow 2014):** an L-infinity perturbation of epsilon ~0.007 (about 2/255 per pixel), invisible to humans, flipped a confident panda prediction to "gibbon" at 99% confidence. The canonical illustration of FGSM.
+**ImageNet "panda -> gibbon" (Goodfellow 2014):** an L-infinity perturbation of epsilon 0.007 (the smallest step of an 8-bit pixel in GoogLeNet's input scale), invisible to humans, flipped a panda prediction at 57.7% confidence to "gibbon" at 99.3%. The canonical illustration of FGSM.
 
 **Spam and malware evasion:** spammers continuously probe filters ("V1agra", zero-width characters, image-only emails); malware authors perturb binaries to evade ML detectors. These are real, ongoing black-box evasion attacks at industrial scale.
 
@@ -656,7 +660,7 @@ def defended(x):
 # if robust accuracy collapses under any, the defense is gradient masking.
 ```
 
-The 2018 "Obfuscated Gradients" paper broke 7 of 9 ICLR defenses this way. Treat any defense that only blocks white-box gradient attacks as suspect.
+The 2018 "Obfuscated Gradients" paper found that 7 of 9 ICLR defenses relied on this effect, and its adapted attacks broke 6 of them fully and 1 partly. Treat any defense that only blocks white-box gradient attacks as suspect.
 
 ### Pitfall 3: Training-time data trust
 
@@ -816,7 +820,7 @@ Fraud is an adaptive adversary, so a static model degrades as attackers probe an
 
 **Scenario: hardening an abuse/evasion-prone content classifier.** A platform runs a CNN-based image classifier that blocks policy-violating uploads. Clean validation accuracy is 96%, but the abuse team reports a rising rate of violating images getting through. Investigation shows attackers are adding low-amplitude noise patterns that flip the model's decision while leaving the image visually unchanged — a classic black-box evasion campaign, with examples crafted on a public surrogate model and transferred in.
 
-**Step 1 — Quantify the real exposure.** They run AutoAttack at L-infinity epsilon 0.03 on a held-out set:
+**Step 1 — Quantify the real exposure.** They run the 40-step PGD attack from section 6 at L-infinity epsilon 0.03 on a held-out set:
 
 ```python
 robust = evaluate_robustness(model, x_test, y_test, epsilon=0.03)
@@ -830,7 +834,7 @@ Robust accuracy of 4% confirms the model is trivially evadable; the 96% headline
 ```python
 for x, y in loader:
     adversarial_train_step(model, optimizer, x, y, epsilon=0.03)
-# After training: clean ~0.90, robust (AutoAttack) ~0.43
+# After training: clean ~0.90, robust (PGD-40) ~0.43
 ```
 
 Clean accuracy drops from 0.96 to 0.90, but robust accuracy rises from 0.04 to 0.43 — an order-of-magnitude harder target.
@@ -860,7 +864,7 @@ import torch
 def defended(x: torch.Tensor) -> torch.Tensor:
     return model(jpeg_compress(x, quality=75))        # JPEG round-trip is not differentiable
 
-x_adv = pgd_attack(defended, x, y, eps=8 / 255, steps=40)   # gradients through JPEG ~ 0
+x_adv = pgd_attack(defended, x, y, epsilon=8 / 255, steps=40)   # gradients through JPEG ~ 0
 robust_acc = (defended(x_adv).argmax(1) == y).float().mean()  # ~0.70 -- gradient masking
 ```
 
@@ -878,13 +882,15 @@ class JpegBPDA(torch.autograd.Function):
 def defended_bpda(x: torch.Tensor) -> torch.Tensor:
     return model(JpegBPDA.apply(x))
 
-x_adv = pgd_attack(defended_bpda, x, y, eps=8 / 255, steps=40)
+x_adv = pgd_attack(defended_bpda, x, y, epsilon=8 / 255, steps=40)
 robust_acc = (defended(x_adv).argmax(1) == y).float().mean()  # ~0.06 -- the real number
 # The deployed defense: PGD adversarial training (train on pgd_attack(model, x, y) each batch),
 # evaluated with the same adaptive attack; JPEG stays only as a minor extra layer.
 ```
 
 The broken evaluation was silent because nothing failed: PGD ran, returned perturbed images, and reported 0.70. The JPEG step simply returned near-zero gradients, so the attack never found a direction to move in. That is gradient masking, not robustness. BPDA replaces the non-differentiable step with the identity on the backward pass, which gives the attacker a usable gradient again and exposes the true robust accuracy of ~0.06. The rule that follows: score every defense with an attack adapted to it.
+
+<!-- clip hidden-gradient-looks-safe -->
 
 **Step 4 — Monitor and re-train.** They track the rate of low-confidence predictions, near-duplicate query bursts per account, and the moderation-queue catch rate, retraining on freshly labeled evasion examples every two weeks because the adversary keeps adapting.
 

@@ -1,0 +1,132 @@
+# Rolling alert bar: why does the bell go quiet in the middle of an outage?
+writer ml-01
+page ml/anomaly_detection/anomaly_detection.md
+stage 36 33.2 10
+example 11 10,080 1 4 10 15 5 the scores above the bar and the minutes of this drawing, run through the 99.9% quantile of the page
+P plot 18.5,14.6 w=336 h=218 x=0..34 y=2.4..8.8 "" ""
+lt text P:12,9.1 "the last 10,080 scores, highest up"
+rt text P:29.4,9.1 "new"
+dv cells P:24.6,5.6 grey "_" side=1 tall=216
+Z cells P:12.2,2.82 blue "_" side=236 tall=20
+zt text P:12.2,2.82 "all other scores"
+h0 cells P:3.70,3.400 blue "_" side=7 tall=7
+h1 cells P:12.10,3.650 blue "_" side=7 tall=7
+h2 cells P:14.20,3.900 blue "_" side=7 tall=7
+h3 cells P:1.60,4.150 blue "_" side=7 tall=7
+h4 cells P:22.60,4.400 blue "_" side=7 tall=7
+h5 cells P:10.00,4.650 blue "_" side=7 tall=7
+h6 cells P:16.30,4.900 blue "_" side=7 tall=7
+h7 cells P:5.80,5.150 blue "_" side=7 tall=7
+h8 cells P:18.40,5.400 blue "_" side=7 tall=7
+h9 cells P:20.50,5.650 blue "_" side=7 tall=7
+h10 cells P:7.90,5.900 blue "_" side=7 tall=7
+q0 cells P:25.60,7.9 orange hidden "_" side=7 tall=7
+q1 cells P:26.72,8.3 orange hidden "_" side=7 tall=7
+q2 cells P:27.84,7.85 orange hidden "_" side=7 tall=7
+q3 cells P:28.96,8.25 orange hidden "_" side=7 tall=7
+q4 cells P:30.08,8.0 orange hidden "_" side=7 tall=7
+q5 cells P:31.20,8.4 orange hidden "_" side=7 tall=7
+q6 cells P:32.32,7.8 orange hidden "_" side=7 tall=7
+q7 cells P:25.60,8.2 orange hidden "_" side=7 tall=7
+q8 cells P:26.72,7.95 orange hidden "_" side=7 tall=7
+q9 cells P:27.84,8.35 orange hidden "_" side=7 tall=7
+q10 cells P:28.96,7.75 orange hidden "_" side=7 tall=7
+q11 cells P:26.20,7.0 orange hidden "_" side=7 tall=7
+q12 cells P:28.20,6.85 orange hidden "_" side=7 tall=7
+q13 cells P:30.20,6.7 orange hidden "_" side=7 tall=7
+q14 cells P:32.20,6.9 orange hidden "_" side=7 tall=7
+B cells P:17,3.280 gold "_" side=332 tall=2
+bb bell 2.6,27.8 grey h=24 beside "no alarm"
+r1 text 1.1,30.4 left ""
+lg text 1.1,32.5 left "gold: the bar, blue: normal minutes"
+
+> The gold bar lies just under the 11 highest of 10,080 scores: about 0.1%.
+quote window: int = 10_080, q: float = 0.999
+quote each metric flags about 1 in 1,000 clean points, which is the 0.1% false-positive budget
+expect 11 h0+h1+h2+h3+h4+h5+h6+h7+h8+h9+h10 blue
+
+> An outage starts. The first new score is far above the bar, so the bell rings.
+quote each metric flags about 1 in 1,000 clean points
+set lg "gold: the bar, blue: normal minutes, orange: outage"
+then show q0
+then paint bb red
+name bb "minute 1: alarm"
+
+> The score joins the history, up among the highest. So the bar has to move up.
+quote fit the quantile on live traffic that already contains anomalies
+quote the anomalies inflate the upper tail and push the threshold up
+then move q0 P:1.6,7.9
+then move B P:17,3.530
+then show q1+q2+q3
+then name bb "minute 4: alarm"
+then move q1 P:3.1,8.3
+move q2 P:4.6,7.85
+move q3 P:6.1,8.25
+then move B P:17,4.280
+
+> More outage scores join. After 11 of them the bar is above all normal ones.
+quote a detector that quietly desensitizes itself in proportion to how bad the problem gets
+then show q4+q5+q6+q7+q8+q9
+then name bb "minute 10: alarm"
+then move q4 P:7.6,8.0
+move q5 P:9.1,8.4
+move q6 P:10.6,7.8
+move q7 P:12.1,8.2
+move q8 P:13.6,7.95
+move q9 P:15.1,8.35
+then move B P:17,5.780
+then show q10
+then name bb "minute 11: alarm"
+then move q10 P:16.6,7.75
+then move B P:17,7.504
+expect 11 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14 orange
+
+> The outage goes on a bit milder, but the bar is too high now. The bell is quiet.
+quote dragging the threshold up until it silences itself
+then show q11+q12+q13+q14
+then paint bb grey
+name bb "minute 15: no alarm, outage goes on"
+then move q11 P:18.1,7.0
+move q12 P:19.6,6.85
+move q13 P:21.1,6.7
+move q14 P:22.6,6.9
+then move B P:17,7.591
+expect 15 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14 orange
+
+> Start again. Now 5 or more alarms in a row are held back from the history.
+quote holding back a run of flagged points
+quote this many flags in a row is an incident
+hide q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14
+move B P:17,3.280
+name bb "no alarm"
+then move q0 P:25.60,7.9
+move q1 P:26.72,8.3
+move q2 P:27.84,7.85
+move q3 P:28.96,8.25
+move q4 P:30.08,8.0
+move q5 P:31.20,8.4
+move q6 P:32.32,7.8
+move q7 P:25.60,8.2
+move q8 P:26.72,7.95
+move q9 P:27.84,8.35
+move q10 P:28.96,7.75
+move q11 P:26.20,7.0
+move q12 P:28.20,6.85
+move q13 P:30.20,6.7
+move q14 P:32.20,6.9
+set rt "held back"
+then show q0
+then paint bb red
+name bb "minute 1: alarm"
+then show q1+q2+q3+q4
+then name bb "minute 5: alarm"
+
+> The bar stays where it was, and the bell rings until the outage ends.
+quote an ongoing incident cannot raise its own threshold
+quote keeps firing until someone re-seeds the history
+then show q5+q6+q7+q8+q9+q10
+then name bb "minute 11: alarm"
+then show q11+q12+q13+q14
+then name bb "minute 15: still an alarm"
+then set r1 "cost: a new normal level also rings, until you accept it"
+expect 15 q0+q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13+q14 orange

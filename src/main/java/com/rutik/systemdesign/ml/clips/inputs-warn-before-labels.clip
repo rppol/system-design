@@ -1,0 +1,203 @@
+# Fraud model: which alarm rings first when it goes wrong?
+writer ml-02
+page ml/case_studies/cross_cutting/drift_monitoring_and_retraining.md
+stage 36 27.7 10
+example 1..7 the days of this example
+example 0.0 0.7 PSI of the simulated amounts before and after the sale
+Z1 cells 21.4,6.7 orange "_" side=292 tall=32
+Z2 cells 21.4,10.3 grey "_" side=292 tall=40
+D cells 21.4,2 grey "old 1 2 3 4 5 6 7" side=32 tall=20
+C cells 8.8,8.7 teal hidden "_" side=32 tall=74
+F mark D[1] gold hidden
+g0 dot 8.08,11.35 blue
+g1 dot 8.8,9.6 blue
+g2 dot 9.52,11.35 blue
+g3 dot 8.8,7.35 purple
+P cells 23.2,14.7 grey "_ _ _ _ _ _ _" side=32 tall=20
+A cells 23.2,19.9 grey "_ _ _ _ _ _ _" side=32 tall=20
+t0 text 1.1,2 left "day"
+t1 text 1.1,6.7 left "stopped"
+t2 text 1.1,10.3 left "paid"
+t3 text 1.1,14.7 left "PSI"
+t4 text 1.1,19.9 left "AUC"
+l0 text 1.1,22.7 left "blue: honest, purple: fraud, gold mark: today"
+l1 text 1.1,24.8 left "a higher dot is more money"
+l2 text 1.1,26.9 left "old: the payments that the model learned from"
+h00 dot 12.4,3.9 blue hidden
+h01 dot 12.4,3.9 blue hidden
+h02 dot 12.4,3.9 blue hidden
+f0 dot 12.4,3.9 purple hidden
+h10 dot 16,3.9 blue hidden
+h11 dot 16,3.9 blue hidden
+h12 dot 16,3.9 blue hidden
+f1 dot 16,3.9 purple hidden
+h20 dot 19.6,3.9 blue hidden
+h21 dot 19.6,3.9 blue hidden
+h22 dot 19.6,3.9 blue hidden
+f2 dot 19.6,3.9 purple hidden
+h30 dot 23.2,3.9 blue hidden
+h31 dot 23.2,3.9 blue hidden
+h32 dot 23.2,3.9 blue hidden
+f3 dot 23.2,3.9 purple hidden
+h40 dot 26.8,3.9 blue hidden
+h41 dot 26.8,3.9 blue hidden
+h42 dot 26.8,3.9 blue hidden
+f4 dot 26.8,3.9 purple hidden
+h50 dot 30.4,3.9 blue hidden
+h51 dot 30.4,3.9 blue hidden
+h52 dot 30.4,3.9 blue hidden
+f5 dot 30.4,3.9 purple hidden
+h60 dot 34,3.9 blue hidden
+h61 dot 34,3.9 blue hidden
+h62 dot 34,3.9 blue hidden
+f6 dot 34,3.9 purple hidden
+L cells 23.2,17.3 gold hidden "labels" side=42 tall=18
+
+> This model learned: fraud is a big payment. So it stops each big payment.
+quote fraud alerts
+show F
+then show h00+h01+h02+f0
+then move h00 11.68,11.35
+move h01 12.4,9.6
+move h02 13.12,11.35
+move f0 12.4,7.35
+expect 3 h00+h01+h02 blue
+
+> Alarm 1, PSI: do the payments still look like the old ones? So far, yes.
+quote Input distribution monitoring catches drift earlier
+quote < 0.1: stable. 0.1-0.2: moderate shift. > 0.2: significant shift.
+set l1 "PSI: how far the payments moved, over 0.2 is an alarm"
+set l2 "blue-green frame: compares a day with old"
+then show C
+then move C 12.4,8.7
+then set P[0] "0.0"
+paint P[0] green
+then hide C
+then move C 8.8,8.7
+then move F D[2]
+then show h10+h11+h12+f1
+then move h10 15.28,11.35
+move h11 16,9.6
+move h12 16.72,11.35
+move f1 16,7.35
+then show C
+then move C 16,8.7
+then set P[1] "0.0"
+paint P[1] green
+then hide C
+then move C 8.8,8.7
+then move F D[3]
+then show h20+h21+h22+f2
+then move h20 18.88,11.35
+move h21 19.6,9.6
+move h22 20.32,11.35
+move f2 19.6,7.35
+then show C
+then move C 19.6,8.7
+then set P[2] "0.0"
+paint P[2] green
+then hide C
+then move C 8.8,8.7
+expect 3 P green "0.0"
+
+> Day 4: a sale. Honest people pay more, so the model stops them. PSI sees it.
+quote Monitor input distributions (PSI) in near-real-time
+set l1 "PSI over 0.2 is an alarm: red"
+set l2 "a higher dot is more money"
+then move F D[4]
+then show h30+h31+h32+f3
+then move h30 22.48,5.95
+move h31 23.92,5.95
+move h32 23.2,9.6
+move f3 23.2,7.35
+then show C
+then move C 23.2,8.7
+then set P[3] "0.7"
+paint P[3] red
+then hide C
+then move C 8.8,8.7
+expect 1 P red "0.7"
+
+> Alarm 2, AUC, must know what was fraud. These labels come 72 hours late.
+quote If a fraud model gets its labels after 72 hours, the newest row it can learn from is 3 days old.
+quote Output metrics require labels, which arrive with a lag
+set l1 "AUC: how well the model finds fraud, 1 is perfect"
+set l2 ""
+then show L
+then move L 12.4,17.3
+then move L 12.4,19.9
+then hide L
+set A[0] "0.88"
+paint A[0] green
+then move L 26.8,17.3
+then set l2 "on day 4 come the labels for day 1: all looks good"
+expect 1 A green "0.88"
+
+> Days 5 and 6: AUC still tests the days before the sale, so it stays green.
+quote the model may have been making wrong decisions for weeks
+set l2 "PSI red since day 4"
+then move F D[5]
+then show h40+h41+h42+f4
+then move h40 26.08,5.95
+move h41 27.52,5.95
+move h42 26.8,9.6
+move f4 26.8,7.35
+then show C
+then move C 26.8,8.7
+then set P[4] "0.7"
+paint P[4] red
+then hide C
+then move C 8.8,8.7
+then show L
+then move L 16,17.3
+then move L 16,19.9
+then hide L
+set A[1] "0.88"
+paint A[1] green
+then move L 30.4,17.3
+then move F D[6]
+then show h50+h51+h52+f5
+then move h50 29.68,5.95
+move h51 31.12,5.95
+move h52 30.4,9.6
+move f5 30.4,7.35
+then show C
+then move C 30.4,8.7
+then set P[5] "0.7"
+paint P[5] red
+then hide C
+then move C 8.8,8.7
+then show L
+then move L 19.6,17.3
+then move L 19.6,19.9
+then hide L
+set A[2] "0.88"
+paint A[2] green
+then move L 34,17.3
+expect 3 A green "0.88"
+expect 3 P red "0.7"
+
+> Day 7: the labels for day 4 are here. AUC falls, 3 days after PSI rang.
+quote a model that was 0.88 AUC at deployment and is now 0.71 AUC
+math 7 - 4 = 3
+then move F D[7]
+then show h60+h61+h62+f6
+then move h60 33.28,5.95
+move h61 34.72,5.95
+move h62 34,9.6
+move f6 34,7.35
+then show C
+then move C 34,8.7
+then set P[6] "0.7"
+paint P[6] red
+then hide C
+then move C 8.8,8.7
+then show L
+then move L 23.2,17.3
+then move L 23.2,19.9
+then hide L
+set A[3] "0.71"
+paint A[3] red
+then set l1 "PSI, needs no labels: alarm on day 4"
+set l2 "AUC, needs labels: alarm on day 7"
+expect 1 A red "0.71"
