@@ -657,6 +657,8 @@ class TemporalFrameBuffer:
 
 Each camera produces a 2D image; each LiDAR produces a 3D point cloud. Fusion in 3D space is the correct representation for autonomous driving (all objects exist in 3D). BEV transformation lifts camera image features to 3D using depth estimation (LSS — Lift, Splat, Shoot). Camera and LiDAR features are then concatenated in the shared BEV feature map (top-down view, 0.1m resolution, 100m x 100m). The unified BEV feature map drives all downstream detection heads. This "middle fusion" approach outperforms late fusion (merge 2D camera boxes with LiDAR boxes — requires difficult 2D-to-3D projection) and early fusion (concatenate raw pixels and point clouds — sensor modalities are too heterogeneous).
 
+<!-- clip pixel-feature-spreads-along-its-ray -->
+
 ### 2. Safety-First: Radar for Velocity and Adversarial Robustness
 
 Camera and LiDAR fail in specific conditions: cameras fail in direct sunlight glare and heavy rain; LiDAR fails in dense fog and heavy rain. Radar is robust to all weather conditions and provides direct Doppler velocity measurement. Radar is used as the primary velocity source for all tracked objects and as a fallback detection source when camera/LiDAR confidence drops below threshold. Example: for a car 40m ahead in fog, with camera confidence 30%, LiDAR confidence 40% and radar confidence 90%, the radar holds the detection. A pedestrian is the harder case: a person has a radar cross-section of about 1 m², far less than a car, so the radar may see nothing. In fog the planner must also slow down until the car can stop within the range at which LiDAR still finds a person.

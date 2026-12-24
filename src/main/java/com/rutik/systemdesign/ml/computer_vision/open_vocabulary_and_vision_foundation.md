@@ -142,6 +142,8 @@ flowchart LR
 
 The load-bearing difference is not accuracy, it is *where the classifier lives*. In the closed-set pipeline it is a weight matrix baked into `head1` at train time. In the open-vocabulary pipeline it is generated fresh by `tenc2` from whatever text you feed it — `txt2` can grow from 3 classes to 3,000 with no retraining.
 
+<!-- clip the-class-list-is-typed-at-query-time -->
+
 ```mermaid
 flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -256,16 +258,16 @@ sam = sam_model_registry["vit_h"](checkpoint="sam_vit_h_4b8939.pth")
 predictor = SamPredictor(sam)
 predictor.set_image(np.array(image))  # image encoder forward pass, run once per image
 
-masks = {}
+masks = []  # a list, because one label can have several boxes
 for box, label in zip(results["boxes"], results["text_labels"]):
     mask, iou_pred, _ = predictor.predict(
         box=box.numpy(),
         multimask_output=False,  # a box prompt is unambiguous enough for one mask
     )
-    masks[label] = mask[0]
+    masks.append((label, mask[0]))
 ```
 
-`set_image` runs SAM's ViT-H image encoder once — [image_segmentation.md](image_segmentation.md) puts this at roughly 150ms — and every subsequent `predict()` call for a *different box on the same image* reuses that cached encoding, running only the lightweight mask decoder (sub-50ms). This is why a detect-then-segment pipeline processes an image with 20 detected objects almost as fast as one with 2: the expensive step runs once, not per box.
+`set_image` runs SAM's ViT-H image encoder once — [image_segmentation.md](image_segmentation.md) puts this at roughly 150ms on an A100 — and every subsequent `predict()` call for a *different box on the same image* reuses that cached encoding, running only the lightweight mask decoder (about 50ms on a CPU, a few milliseconds on a GPU). On a GPU, 20 boxes at about 4ms each add about 80ms to the 150ms of the encoder, and 2 boxes add about 8ms: the expensive step runs once, not per box.
 
 When the upstream prompt is a single point rather than a box — closer to §4D's genuinely ambiguous case — keep all three candidate masks instead of collapsing to one:
 

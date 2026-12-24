@@ -1,0 +1,263 @@
+# A teacher sorts photos into groups with no names. Why does it not put all in one?
+writer ml-07
+page ml/computer_vision/self_supervised_vision.md
+stage 36 33.6 10
+example 0.00 0.01 0.02 0.03 0.04 0.06 0.07 0.09 0.10 0.11 0.12 0.14 0.16 0.17 0.20 0.23 0.24 0.30 0.44 0.63 0.68 0.70 0.75 1 2 3 4 5 photo A and the average are those of the page, B and C are made up, shares computed with softmax at 0.1 and 0.04
+pt text 1.1,1.8 left "photo:"
+ht text 12.7,4.3 ""
+bt text 28.8,4.3 "photos in the group"
+R0 bar 12.7,6.7 blue w=100 0 "group 1" ""
+n0 cells 28.8,6.7 grey "_" side=130 tall=27
+R1 bar 12.7,10 blue w=100 0 "group 2" ""
+n1 cells 28.8,10 grey "_" side=130 tall=27
+R2 bar 12.7,13.3 blue w=100 0 "group 3" ""
+n2 cells 28.8,13.3 grey "_" side=130 tall=27
+R3 bar 12.7,16.6 blue w=100 0 "group 4" ""
+n3 cells 28.8,16.6 grey "_" side=130 tall=27
+R4 bar 12.7,19.9 blue w=100 0 "group 5" ""
+n4 cells 28.8,19.9 grey "_" side=130 tall=27
+a0 cells 10.5,6.7 gold hidden "_" side=3 tall=20
+a1 cells 8.7,10 gold hidden "_" side=3 tall=20
+a2 cells 8.7,13.3 gold hidden "_" side=3 tall=20
+a3 cells 8.7,16.6 gold hidden "_" side=3 tall=20
+a4 cells 8.7,19.9 gold hidden "_" side=3 tall=20
+A cells 8,1.8 teal hidden "A" side=30 tall=20
+A2 cells 8,1.8 teal hidden "A" side=30 tall=20
+B cells 8,1.8 teal hidden "B" side=30 tall=20
+B2 cells 8,1.8 teal hidden "B" side=30 tall=20
+C cells 8,1.8 teal hidden "C" side=30 tall=20
+C2 cells 8,1.8 teal hidden "C" side=30 tall=20
+r1 text 1.1,23.6 left ""
+r2 text 1.1,25.5 left ""
+r3 text 1.1,27.4 left ""
+l1 text 1.1,30 left ""
+l2 text 1.1,32 left ""
+
+> A teacher model gives each photo a guess: a share for each of 5 groups.
+quote P_t = softmax((g_t(x) - c) / tau_t)
+show A
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.4350
+fill R1 0.2388
+fill R2 0.1600
+fill R3 0.1073
+fill R4 0.0589
+then set R0 "0.44"
+set R1 "0.24"
+set R2 "0.16"
+set R3 "0.11"
+set R4 "0.06"
+set ht "share of the guess"
+set l1 "blue: the guess for the photo"
+
+> Rule 1, sharpen: make the biggest share bigger still. Now the guess is clear.
+quote Sharpening (small tau_t) makes the target confident
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.7451
+fill R1 0.1662
+fill R2 0.0612
+fill R3 0.0225
+fill R4 0.0050
+then set R0 "0.75"
+set R1 "0.17"
+set R2 "0.06"
+set R3 "0.02"
+set R4 "0.01"
+then move A 24.5,6.7
+expect 1 A teal
+
+> But group 1 wins for photos B and C too. All in one group: nothing is learned.
+quote sharpening alone drives it toward 0 (one dimension for every image
+show B
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.8736
+fill R1 0.0125
+fill R2 0.0921
+fill R3 0.0160
+fill R4 0.0059
+then move B 28.8,6.7
+then show C
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.8776
+fill R1 0.0076
+fill R2 0.0125
+fill R3 0.0097
+fill R4 0.0925
+then move C 33.1,6.7
+then paint A[0]+B[0]+C[0] red
+set l2 "red: photos that all got the same group"
+set r1 "sharpen only: all 3 photos in group 1"
+expect 3 A+B+C red
+
+> Start again, with the scores behind the guess. Group 1 is high for all photos.
+quote The center: an EMA of recent teacher outputs.
+hide A+B+C
+set l1 ""
+set l2 ""
+set ht ""
+then show A2
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.3000
+fill R1 0.2400
+fill R2 0.2000
+fill R3 0.1600
+fill R4 0.1000
+then set R0 "0.30"
+set R1 "0.24"
+set R2 "0.20"
+set R3 "0.16"
+set R4 "0.10"
+set ht "score"
+set l1 "blue: the score of the photo"
+then show a0+a1+a2+a3+a4
+set l2 "gold: the average score over many photos"
+
+> Rule 2, center: take the average off. Group 1 loses its lead, and group 2 leads.
+quote subtract off whatever the teacher has been saying lately
+quote Centering removes any dimension that is winning every image
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.0200
+fill R1 0.1400
+fill R2 0.1000
+fill R3 0.0600
+fill R4 0.0000
+then set R0 "0.02"
+set R1 "0.14"
+set R2 "0.10"
+set R3 "0.06"
+set R4 "0.00"
+set ht "score over average"
+set l1 "blue: the score minus the average"
+set l2 ""
+hide a0+a1+a2+a3+a4
+
+> With this rule alone, training goes flat: the same share for all, so no answer.
+quote centering alone drives it toward ln(5) = 1.609 (uniform
+set ht ""
+set l1 ""
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.2000
+fill R1 0.2000
+fill R2 0.2000
+fill R3 0.2000
+fill R4 0.2000
+then set R0 "0.20"
+set R1 "0.20"
+set R2 "0.20"
+set R3 "0.20"
+set R4 "0.20"
+set ht "share of the guess"
+set l1 "blue: the guess for the photo"
+set r2 "center only: 0.20 for each group, no answer"
+
+> Both rules: center, then sharpen. The guess is clear, and it is group 2.
+quote d2 takes over.
+quote divide by a small number so the winner stands out sharply
+set ht ""
+set l1 ""
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.0200
+fill R1 0.1400
+fill R2 0.1000
+fill R3 0.0600
+fill R4 0.0000
+then set R0 "0.02"
+set R1 "0.14"
+set R2 "0.10"
+set R3 "0.06"
+set R4 "0.00"
+set ht "score over average"
+then
+then set ht ""
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.0314
+fill R1 0.6316
+fill R2 0.2324
+fill R3 0.0855
+fill R4 0.0191
+then set R0 "0.03"
+set R1 "0.63"
+set R2 "0.23"
+set R3 "0.09"
+set R4 "0.02"
+set ht "share of the guess"
+set l1 "blue: the guess for the photo"
+then move A2 24.5,10
+
+> Photo B now goes to group 3 and photo C to group 5. Each keeps its own answer.
+quote Together they hold it at the useful middle
+quote Remove either one and DINO collapses.
+show B2
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.0713
+fill R1 0.0915
+fill R2 0.6764
+fill R3 0.1175
+fill R4 0.0432
+then set R0 "0.07"
+set R1 "0.09"
+set R2 "0.68"
+set R3 "0.12"
+set R4 "0.04"
+then move B2 24.5,13.3
+then show C2
+set R0 ""
+set R1 ""
+set R2 ""
+set R3 ""
+set R4 ""
+then fill R0 0.0738
+fill R1 0.0575
+fill R2 0.0948
+fill R3 0.0738
+fill R4 0.7002
+then set R0 "0.07"
+set R1 "0.06"
+set R2 "0.09"
+set R3 "0.07"
+set R4 "0.70"
+then move C2 24.5,19.9
+then paint A2[0]+B2[0]+C2[0] green
+set l2 "green: photos with their own answer"
+set r3 "both rules: 3 photos in 3 groups"
+expect 3 A2+B2+C2 green

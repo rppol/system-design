@@ -1,0 +1,105 @@
+# One pixel shows a car but not how far away it is. How does it get on a map?
+writer ml-07
+page ml/computer_vision/three_d_vision_and_neural_rendering.md
+stage 36 36.6 10
+example 1 0.1 0.2 0.4 0.5 0.6 made-up shares that add up to 1 on each ray, a map of 7 x 6 cells
+G cells 19.8,11.7 grey "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=34 tall=28
+P plot 18.5,12.5 hidden w=360 h=240 x=0..360 y=240..0
+ra curve P blue hidden "44,96 326,96"
+rb curve P purple hidden "231,210 231,16"
+rt curve P grey hidden "231,210 231,16"
+rw curve P purple hidden "231,210 299,16"
+cA camera 2.9,11.7 grey h=26
+na text 2.9,12.7 "A"
+cB camera 23.6,23.1 grey hidden h=26 beside "B"
+a0 cells 12.2,10.1 blue hidden "0.1" side=28 tall=20
+a1 cells 16,10.1 blue hidden "0.2" side=28 tall=20
+a2 cells 19.8,10.1 blue hidden "0.4" side=28 tall=20
+a3 cells 23.6,10.1 blue hidden "0.2" side=28 tall=20
+a4 cells 27.4,10.1 blue hidden "0.1" side=28 tall=20
+b0 cells 23.6,16.5 purple hidden "0.1" side=28 tall=20
+b1 cells 23.6,13.3 purple hidden "0.2" side=28 tall=20
+b2 cells 23.6,10.1 purple hidden "0.4" side=28 tall=20
+b3 cells 23.6,6.9 purple hidden "0.2" side=28 tall=20
+b4 cells 23.6,3.7 purple hidden "0.1" side=28 tall=20
+w0 cells 23.6,16.5 purple hidden "0.1" side=28 tall=20
+w1 cells 27.4,13.3 purple hidden "0.2" side=28 tall=20
+w2 cells 27.4,10.1 purple hidden "0.4" side=28 tall=20
+w3 cells 27.4,6.9 purple hidden "0.2" side=28 tall=20
+w4 cells 31.2,3.7 purple hidden "0.1" side=28 tall=20
+K curve P gold hidden "213,81 249,81 249,111 213,111 213,81"
+s cells 23.6,10.1 green hidden "0.6" side=28 tall=20
+t cells 27.4,10.1 red hidden "0.5" side=28 tall=20
+r1 text 1.1,26 left ""
+r2 text 1.1,27.9 left ""
+r3 text 1.1,29.8 left ""
+l1 text 1.1,32.6 left ""
+l2 text 1.1,34.6 left ""
+
+> A map from above. In one pixel, camera A sees a car: a direction, no distance.
+quote every pixel is a ray leaving the camera
+trace K
+then trace ra
+set l1 "gold frame: where the car is, blue: camera A"
+
+> So the pixel spreads what it saw over the ray: a share for each distance.
+quote predicts, for each pixel, a categorical distribution over depth bins and a context feature
+quote "lifts" each pixel into a frustum of features along its ray
+show a0 from cA
+then show a1 from cA
+then show a2 from cA
+then show a3 from cA
+then show a4 from cA
+set l2 "number: the share that lands in the cell"
+expect 5 a0+a1+a2+a3+a4 blue
+
+> Camera A alone gets it wrong. Its largest share, 0.4, lies one cell too near.
+quote A 2D model only knows the direction of each ray.
+paint a2[0] red
+set l2 "number: the share in the cell, red: the largest, but wrong"
+then set r1 "A alone: most is 0.4, one cell too near"
+
+> Camera B sees the same car from another side. First its smaller shares land.
+quote All frustums from all cameras are "splatted" (sum-pooled) into the BEV grid
+paint a2[0] blue
+set l2 "number: the share that lands in the cell"
+show cB
+then trace rb
+set l1 "gold frame: where the car is, blue: A, purple: B"
+then show b0 from cB
+then show b1 from cB
+then show b3 from cB
+then show b4 from cB
+
+> The map adds up what lands in a cell. At the car: 0.2 + 0.4 = 0.6, the most.
+quote sum-pool frustum points into BEV cells
+math 0.2 + 0.4 = 0.6
+show b2 from cB
+then hide b2+a3
+show s
+set l2 "number: sum of the shares in the cell, green: the most"
+then set r2 "A + B: most is 0.6, at the car"
+expect 1 s green
+
+> Start again. A bump turned camera B. The map is not told, so its ray is off.
+quote A wrong extrinsic shifts one camera's features to the wrong place in the grid with no error.
+hide s+b0+b1+b3+b4+rb
+show a3
+set l1 "purple: where the map thinks B looks, grey: the truth"
+trace rt
+set l2 "number: sum of the shares in the cell"
+then trace rw
+then show w0 from cB
+then show w1 from cB
+then show w3 from cB
+then show w4 from cB
+
+> Now the most is 0.5, one cell off the car. No error tells anybody about it.
+quote A wrong extrinsic shifts one camera's features to the wrong place in the grid with no error.
+math 0.1 + 0.4 = 0.5
+show w2 from cB
+then hide w2+a4
+show t
+set l2 "number: the sum in the cell, red: the most, at a wrong cell"
+then set r3 "A + B at a wrong angle: most is 0.5, one cell off"
+expect 1 t red

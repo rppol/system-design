@@ -1,0 +1,116 @@
+# Two boxes do not touch. How can the loss still say "come nearer"?
+writer ml-07
+page ml/computer_vision/object_detection.md
+stage 36 41 10
+example 0 1 2 6 7 9 23 25 14 16 34 36 squares of the drawing, one square is one box of 10 x 10, small ones 5 x 5
+math 3400 / 3600 = 0.94
+math 2300 / 2500 = 0.92
+math 1400 / 1600 = 0.88
+math 700 / 900 = 0.78
+math 50 / 225 = 0.22
+math 25 / 175 = 0.14
+math 1 - 0 + 34 / 36 = 1.94
+math 1 - 0 + 7 / 9 = 1.78
+math 1 - 0 + 0.92 = 1.92
+math 1 - 0 + 0.88 = 1.88
+G cells 18.5,12.3 gold hidden "_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _" side=32 tall=32
+H cells 26.6,20.4 gold hidden "_ _ _|_ _ _|_ _ _" side=14 tall=14
+hide H[0..1]+H[3..5]+H[7..8]
+T cells 27.5,21.3 green hidden "_" side=32 tall=32
+P cells 9.5,3.3 blue hidden "_" side=32 tall=32
+S cells 26.6,20.4 teal hidden "_" side=14 tall=14
+I bar 16.5,24.8 teal hidden w=110 0 "shared (IoU)" ""
+E bar 16.5,27 gold hidden w=110 0 "empty part" ""
+ls text 1.1,29.2 left ""
+r1 text 1.1,31.7 left ""
+r2 text 1.1,33.6 left ""
+r3 text 1.1,35.5 left ""
+l1 text 1.1,38 left ""
+l2 text 1.1,40 left ""
+
+> A model must move its box onto the right place. The loss says how wrong it is.
+quote zero gradient, no signal about which direction to move
+show T
+then show P
+set l1 "green: the right place, blue: the box of the model"
+expect 1 P blue
+
+> IoU is the shared part of the two boxes. They share nothing, so it is 0.
+quote Zero area when the boxes miss each other
+quote Two disjoint boxes both score IoU 0
+show I
+then set I "0"
+
+> The box comes nearer. IoU stays 0, so the loss does not see that it is better.
+quote whether they are 10 pixels apart or across the image
+move P 20.3,14.1
+then
+then set r1 "IoU alone: 0 when far, 0 when near"
+
+> Go back. Now draw the smallest box around both. Most of it is empty.
+quote charge a penalty for how much empty space the smallest box enclosing both of them wastes
+move P 9.5,3.3
+then show G
+set l2 "gold: the empty part of a box around both"
+then show E
+fill E 34/36
+set E "34 of 36 squares"
+then set ls "GIoU loss: 1 - IoU + empty part = 1.94"
+expect 1 E
+
+> The box comes nearer again. The empty part gets smaller, and so does the loss.
+quote GIoU separates them, 1.7778 versus 1.9444
+then move P 13.1,6.9
+hide G[0]+G[1]+G[2]+G[3]+G[4]+G[5]+G[6]+G[12]+G[18]+G[24]+G[30]
+fill E 23/25
+set E "23 of 25 squares"
+set ls "GIoU loss: 1 - IoU + empty part = 1.92"
+then
+then move P 16.7,10.5
+hide G[7]+G[8]+G[9]+G[10]+G[11]+G[13]+G[19]+G[25]+G[31]
+fill E 14/16
+set E "14 of 16 squares"
+set ls "GIoU loss: 1 - IoU + empty part = 1.88"
+then
+then move P 20.3,14.1
+hide G[14]+G[15]+G[16]+G[17]+G[20]+G[26]+G[32]
+fill E 7/9
+set E "7 of 9 squares"
+set ls "GIoU loss: 1 - IoU + empty part = 1.78"
+expect 9 G gold
+
+> The boxes overlap at last. Now IoU grows too, and the loss falls to 1.08.
+quote overlap [0,0,10,10] [ 5, 5,15,15] 25 175 225 0.1429 -0.0794 1.0794
+math 1 - 0.1429 + 0.2222 = 1.08
+hide G
+set E ""
+set I ""
+set ls ""
+then move P 25.7,19.5
+then show H
+show S
+set l2 "gold: the empty part, small squares, teal: shared"
+fill E 2/9
+fill I 0.143
+then set E "2 of 9 squares"
+set I "1 of 7 squares"
+set ls "GIoU loss: 1 - IoU + empty part = 1.08"
+expect 1 S teal
+
+> On the right place the loss is 0. It fell all the way, also before they touched.
+quote a usable gradient in the no-overlap regime
+quote 0 for a perfect box
+hide H+S
+set E ""
+set I ""
+set ls ""
+then move P 27.5,21.3
+fill E 0
+fill I 1
+then set E "nothing"
+set I "all of it"
+set l2 "here blue lies on top of green"
+set ls "GIoU loss: 1 - IoU + empty part = 0"
+then set r2 "GIoU loss: 1.94 when far, 1.78 when near,"
+set r3 "1.08 with a small overlap, 0 on the right place"
+

@@ -28,7 +28,7 @@ The core mental model: every pixel is a classification problem conditioned on it
 
 **Dilated (atrous) convolution**: insert holes (zeros) between kernel weights, expanding the filter's receptive field without increasing parameters or losing resolution. A 3x3 convolution with dilation rate d=2 has an effective receptive field of 5x5. DeepLab uses dilation rates [6, 12, 18] in ASPP.
 
-**ASPP (Atrous Spatial Pyramid Pooling)**: applies multiple parallel dilated convolutions at different rates to capture context at multiple scales, then concatenates the outputs. The key innovation in DeepLab v3+.
+**ASPP (Atrous Spatial Pyramid Pooling)**: applies multiple parallel dilated convolutions at different rates to capture context at multiple scales, then concatenates the outputs. DeepLab v2 introduced it; DeepLab v3+ adds a decoder that sharpens object edges.
 
 **Dice loss**: designed for binary segmentation with class imbalance. It maximizes the overlap between prediction and ground truth directly, without being overwhelmed by the majority background class.
 
@@ -41,7 +41,7 @@ The core mental model: every pixel is a classification problem conditioned on it
 | Model | Year | mIoU (Cityscapes) | Key Innovation |
 |-------|------|-------------------|----------------|
 | FCN | 2015 | 65.3% | First fully convolutional approach |
-| DeepLab v3+ | 2018 | 82.1% | ASPP, encoder-decoder, CRF optional |
+| DeepLab v3+ | 2018 | 82.1% | ASPP plus a decoder, no CRF step |
 | SegFormer | 2021 | 84.0% | Hierarchical transformer, lightweight head |
 | Mask2Former | 2022 | 84.3% | Universal architecture (all 3 tasks) |
 
@@ -149,7 +149,7 @@ flowchart TD
     class up1,lowcat mathOp
 ```
 
-ASPP runs four parallel dilated convolutions plus global pooling to capture context
+ASPP runs a 1x1 convolution, three dilated 3x3 convolutions and global pooling in parallel to capture context
 at rates 6/12/18 without downsampling, then fuses low-level detail before upsampling
 — dilation buys a large receptive field while keeping boundaries sharp.
 
@@ -159,13 +159,13 @@ The rule that turns a dilation rate into a footprint is `k_eff = k + (k - 1) x (
 
 | Symbol | What it is |
 |--------|-----------|
-| `k` | The real kernel size — how many weights per side. Always 3 in ASPP |
+| `k` | The real kernel size — how many weights per side. 3 in the dilated ASPP branches |
 | `d` | Dilation (atrous) rate. `d = 1` is an ordinary conv; `d = 2` inserts one hole between weights |
 | `k_eff` | The effective footprint the kernel covers after the holes are counted |
 | `(k - 1)` | Number of gaps between weights along one side — 2 for a 3x3 kernel |
 | `(d - 1)` | Holes inserted per gap. This is what grows for free |
 
-**Walk one example.** The four ASPP branches, all with `k = 3` (nine weights each):
+**Walk one example.** The three dilated ASPP branches (`d` = 6, 12, 18), with `d` = 1 and 2 for comparison, all with `k = 3` (nine weights each):
 
 ```
   rate d    k_eff = 3 + 2 x (d - 1)     footprint    learned weights
@@ -642,7 +642,7 @@ The decomposition is what makes PQ useful for debugging rather than just ranking
 
 **Autonomous vehicles (Waymo, Tesla)**: DeepLab v3+ or SegFormer runs at ~10 fps on the vehicle's onboard GPU, labeling every pixel as road, sidewalk, vehicle, pedestrian, or cyclist. The drivable-area mask feeds directly into the motion planning module.
 
-**Medical imaging (nnU-Net)**: nnU-Net is an auto-configuring U-Net framework that automatically determines architecture, preprocessing, and augmentation for any biomedical segmentation task. It won 33 of 53 segmentation challenges at MICCAI 2023 without task-specific modifications.
+**Medical imaging (nnU-Net)**: nnU-Net is an auto-configuring U-Net framework that automatically determines architecture, preprocessing, and augmentation for any biomedical segmentation task. It took first place in 33 of 53 segmentation tasks across 23 public datasets, with no manual tuning per task (Isensee et al., Nature Methods, 2021).
 
 **Satellite land-cover mapping (ESA WorldCover)**: SegFormer trained on Sentinel-2 10m resolution imagery produces global land-use maps (forest, cropland, urban) at 10m/pixel resolution. Trained on 15TB of multi-spectral satellite data; inference on cloud TPU clusters.
 
@@ -662,7 +662,7 @@ The decomposition is what makes PQ useful for debugging rather than just ranking
 | U-Net | Semantic/Binary | Fast | High (medical) | Low | Encoder-decoder skip |
 | Mask R-CNN | Instance | ~5 fps | 37.1 AP | High | Two-stage, accurate |
 | SOLOv2 | Instance | ~12 fps | 39.7 AP | Medium | No RoI pooling |
-| SAM ViT-H | Promptable | ~50ms/img | Near-perfect | High | Not real-time |
+| SAM ViT-H | Promptable | ~150ms/img to encode on an A100, ~50ms per prompt on a CPU | Near-perfect | High | Not real-time |
 
 | Loss | Best For | Weakness |
 |------|----------|----------|
@@ -697,8 +697,10 @@ PASCAL VOC annotates boundary regions as 255 and expects them to be ignored in l
 **Pitfall 2: Using bilinear upsampling vs transposed convolution carelessly**
 Bilinear upsampling is fixed and fast; transposed convolution is learnable but prone to checkerboard artifacts if the kernel size is not divisible by the stride. A medical segmentation model had transposed convolutions with kernel 3, stride 2 — resulting in a 2-pixel periodic checkerboard in the output masks. Fix: use kernel size 2, stride 2 for transposed convolutions, or use bilinear upsampling followed by a conv layer (PixelShuffle for super-resolution).
 
+<!-- clip uneven-stamps-make-a-checkerboard -->
+
 **Pitfall 3: Dice loss instability on small objects**
-Dice loss requires meaningful overlap between prediction and ground truth. For very small objects (< 10px), early in training the prediction is zero everywhere — the denominator is near zero and the gradient is undefined. Fix: start training with cross-entropy for the first 10 epochs to establish basic structure, then switch to combined CE + Dice loss. Alternatively use a smooth term (smooth=1.0) in the Dice formula.
+Dice loss requires meaningful overlap between prediction and ground truth. For very small objects (< 10px), early in training the prediction is near zero everywhere, so the overlap is near zero and the loss stays flat near 1. A crop with no object and no prediction gives 0/0. Fix: start training with cross-entropy for the first 10 epochs to establish basic structure, then switch to combined CE + Dice loss. Alternatively use a smooth term (smooth=1.0) in the Dice formula.
 
 **Pitfall 4: Memory explosion with full-resolution feature maps**
 A naively implemented DeepLab trained on 1024x2048 Cityscapes images with batch size 8 required 48GB VRAM — impossible on a single A100 (40GB). Solution: crop images to 512x1024 during training (standard Cityscapes practice); use output stride 16 instead of 8 (saves 4x memory at ~0.5% mIoU cost); enable mixed precision (AMP).
@@ -777,11 +779,11 @@ PQ = SQ × RQ, where SQ (Segmentation Quality) is the average IoU of matched seg
 
 **Q: What is SAM and what makes it different from traditional segmentation models?**
 **Short:** SAM is a promptable foundation model that segments any point-, box-, or mask-prompted region into a class-agnostic binary mask instead of fixed predefined classes.
-SAM (Segment Anything Model) is a foundation model for promptable segmentation trained on 1 billion masks. Unlike traditional models trained for specific classes on specific datasets, SAM accepts a prompt (point, box, or mask) and segments the indicated region without class labels. The architecture has three components: a ViT-H image encoder (run once per image), a prompt encoder (for points/boxes/masks), and a lightweight mask decoder (run per prompt, < 50ms). SAM does not assign class labels — it only produces binary masks. SAM 2 extends this to video with a memory bank for temporal consistency.
+SAM (Segment Anything Model) is a foundation model for promptable segmentation trained on 1 billion masks. Unlike traditional models trained for specific classes on specific datasets, SAM accepts a prompt (point, box, or mask) and segments the indicated region without class labels. The architecture has three components: a ViT-H image encoder (run once per image), a prompt encoder (for points/boxes/masks), and a lightweight mask decoder (run per prompt, ~50ms on a CPU in a web browser). SAM does not assign class labels — it only produces binary masks. SAM 2 extends this to video with a memory bank for temporal consistency.
 
 **Q: How does Mask R-CNN extend Faster R-CNN?**
 **Short:** Mask R-CNN adds a third parallel head that applies convolutions plus a transposed convolution to each RoI-Aligned region to predict a per-class binary mask.
-Mask R-CNN adds a third parallel head to Faster R-CNN's existing classification and box regression heads. After RoI Align extracts a 14x14 feature map per region proposal, the mask head applies 4 convolutional layers (3x3) to produce a 14x14 feature map, then a 2x transposed convolution produces a 28x28 output with C channels (one per class). During inference, only the mask for the predicted class is used. The mask head is trained independently of the box/class heads, with binary cross-entropy loss per class.
+Mask R-CNN adds a third parallel head to Faster R-CNN's existing classification and box regression heads. After RoI Align extracts a 14x14 feature map per region proposal, the mask head applies 4 convolutional layers (3x3) to produce a 14x14 feature map, then a 2x transposed convolution produces a 28x28 output with C channels (one per class). During inference, only the mask for the predicted class is used. The three heads train together on the sum of their losses, and the mask loss is a binary cross-entropy on the mask of the true class.
 
 **Q: What data augmentation strategies are most important for segmentation?**
 **Short:** Geometric augmentations must be applied identically to image and mask, while color augmentations like brightness and contrast apply only to the image.
@@ -823,10 +825,10 @@ Sliding-window inference runs the model on overlapping crops of a large image an
 2. Set `ignore_index` for boundary or void pixels. Training on ambiguous boundaries hurts both loss convergence and boundary quality.
 3. Use Dice loss or combined CE+Dice for any dataset where foreground pixels are under 10% of total. Pure cross-entropy will converge to predicting background everywhere.
 4. For large images (> 1024px), use sliding window inference with overlap of 50% and average predictions in the overlap region. Running the full image as a single forward pass exceeds GPU memory and produces inconsistent patch boundaries.
-5. Validate with per-class mIoU, not just mean mIoU. A model that scores 0% on one class and 100% on all others will have high mean mIoU if the zero class is rare.
+5. Validate with per-class IoU, not just the mean. On the 19 Cityscapes classes, a model with 0% on one class and 100% on all others still reads 94.7% mIoU.
 6. Use RoI Align (not RoI Pooling) for any instance segmentation work — the quantization error in RoI Pooling degrades mask quality visibly at object boundaries.
 7. For medical imaging, use nnU-Net as the baseline before implementing anything custom. It auto-configures preprocessing, patch size, architecture, and augmentation and wins most challenges without task-specific engineering.
-8. Export the image encoder of SAM separately for repeated inference: encode each image once (~150ms for ViT-H) then run multiple prompt queries in < 10ms each.
+8. Export the image encoder of SAM separately for repeated inference: encode each image once (~150ms for ViT-H on an A100) then run each prompt query against the stored embedding (~50ms on a CPU).
 9. Monitor GPU memory usage and output stride together. Reduce output stride from 16 to 8 only when you have validated that VRAM is not the bottleneck and that the +1 mIoU gain justifies the 4x memory cost.
 10. Annotate a small validation set (500-1000 images) before starting training. Running qualitative visual inspection of predicted masks on held-out images every 5 epochs catches systematic errors (boundary misalignment, class confusion) far faster than waiting for epoch-level mIoU numbers.
 
@@ -848,11 +850,13 @@ Sliding-window inference runs the model on overlapping crops of a large image an
 
 **Problem**: touching nuclei in dense regions produce merged instances — watershed over-segments or under-segments.
 
-**Fix**: replaced watershed with a distance transform + H-maxima local peaks approach. Predicted the distance to the nearest boundary as an additional output channel. Used distance map peaks as watershed seeds. Mask AP@0.5 improved to 0.82.
+**Fix**: kept the watershed and changed its seeds. The model predicts the distance to the nearest boundary as an additional output channel, and the H-maxima peaks of that distance map are the seeds. Mask AP@0.5 improved to 0.82.
 
-**Production deployment**: model runs on CPU (no GPU at lab workstations) with batch inference on patch tiles. TorchScript export + torch.jit.optimize_for_inference reduces per-patch latency from 850ms to 420ms on Intel Xeon. Full slide analysis (100k+ patches per slide) is parallelized across 8 CPU cores using Python multiprocessing, processing a full slide in ~3 minutes.
+**Production deployment**: model runs on CPU (no GPU at lab workstations) with batch inference on patch tiles. TorchScript export + torch.jit.optimize_for_inference reduces per-patch latency from 850ms to 420ms on Intel Xeon. Full slide analysis (about 3,400 patches for a slide of 58,000 x 58,000 pixels) is parallelized across 8 CPU cores using Python multiprocessing, processing a full slide in ~3 minutes.
 
 **BROKEN → FIX: where the watershed seeds come from.** The merged-nuclei problem above is a seeding bug, and the fix is a few lines.
+
+<!-- clip one-blob-gets-one-seed -->
 
 ```python
 import numpy as np

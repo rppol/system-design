@@ -1,0 +1,124 @@
+# A queue keeps old results of a model that changes. Can they still be compared?
+writer ml-07
+page ml/computer_vision/self_supervised_vision.md
+stage 36 36.6 10
+example 6 7.4 4.8 7.9 5.4 7.7 6.1 6.0 6.1 6.1 6.1 one made-up weight that drifts, both copies computed step by step with the formula of the page
+yt text 1.1,1.6 left "number for one test photo"
+P plot 19.3,9 w=300 h=120 x=0..330 y=4..9 "training steps" ""
+g curve P gold hidden "0,6.000 4,6.530 8,6.976 12,7.276 16,7.408 20,7.392 24,7.283 28,7.157 32,7.083 36,7.102 40,7.219 44,7.397 48,7.569 52,7.659 56,7.606 60,7.379 64,6.993 68,6.501 72,5.985 76,5.530 80,5.205 84,5.041 88,5.027 92,5.113 96,5.228 100,5.301 104,5.284 108,5.166 112,4.977 116,4.781 120,4.654 124,4.664 128,4.849 132,5.206 136,5.689 140,6.219 144,6.711 148,7.091 152,7.320 156,7.399 160,7.372 164,7.306 168,7.272 172,7.325 176,7.483 180,7.721 184,7.980 188,8.185 192,8.261 196,8.163 200,7.884 204,7.462 208,6.970 212,6.492 216,6.107 220,5.861 224,5.762 228,5.775 232,5.836 236,5.873 240,5.827 244,5.674 248,5.430 252,5.150 256,4.909 260,4.785 264,4.832 268,5.065 272,5.456 276,5.940 280,6.432 284,6.852 288,7.145 292,7.296 296,7.332 300,7.313 304,7.309 308,7.384 312,7.568 316,7.853 320,8.189"
+f0 curve P orange hidden "0,6.000 4,6.121 8,6.366 12,6.648 16,6.898 20,7.073 24,7.159 28,7.173 32,7.149 36,7.128 40,7.143 44,7.209 48,7.313 52,7.425 56,7.497 60,7.488 64,7.367"
+s0 curve P blue hidden "0,6.000 4,6.001 8,6.005 12,6.009 16,6.015 20,6.020 24,6.026 28,6.030 32,6.035 36,6.039 40,6.043 44,6.048 48,6.054 52,6.060 56,6.067 60,6.072 64,6.077"
+f1 curve P orange hidden "64,7.367 68,7.128 72,6.795 76,6.411 80,6.031 84,5.705 88,5.470 92,5.336 96,5.285 100,5.284 104,5.289 108,5.263 112,5.188 116,5.070 120,4.939 124,4.839 128,4.816"
+s1 curve P blue hidden "64,6.077 68,6.079 72,6.080 76,6.078 80,6.075 84,6.071 88,6.067 92,6.063 96,6.059 100,6.056 104,6.053 108,6.050 112,6.046 116,6.041 120,6.036 124,6.030 128,6.025"
+f2 curve P orange hidden "128,4.816 132,4.904 136,5.115 140,5.432 144,5.816 148,6.213 152,6.571 156,6.850 160,7.035 164,7.136 168,7.185 172,7.224 176,7.292 180,7.410 184,7.576 188,7.764 192,7.930"
+s2 curve P blue hidden "128,6.025 132,6.021 136,6.019 140,6.019 144,6.021 148,6.025 152,6.030 156,6.035 160,6.041 164,6.046 168,6.051 172,6.056 176,6.061 180,6.067 184,6.075 188,6.083 192,6.091"
+f3 curve P orange hidden "192,7.930 196,8.026 200,8.014 204,7.877 208,7.624 212,7.289 216,6.925 220,6.584 224,6.310 228,6.122 232,6.016 236,5.964 240,5.925 244,5.859 248,5.742 252,5.571 256,5.370"
+s3 curve P blue hidden "192,6.091 196,6.100 200,6.108 204,6.114 208,6.118 212,6.120 216,6.120 220,6.120 224,6.118 228,6.117 232,6.116 236,6.115 240,6.114 244,6.112 248,6.110 252,6.107 256,6.102"
+s4 curve P blue hidden "256,6.102 260,6.097 264,6.092 268,6.087 272,6.084 276,6.083 280,6.083 284,6.086 288,6.090 292,6.094 296,6.099 300,6.104 304,6.109 308,6.114 312,6.119 316,6.126 320,6.134"
+c dot P:0,6 orange hidden
+e dot P:0,6 blue hidden
+qt text 1.1,18.9 left ""
+B cells 19.5,21.7 grey hidden "_ _ _ _" side=56 tall=30
+x0 cells 28.5,21.7 orange hidden "7.4" side=46 tall=22
+x1 cells 28.5,21.7 orange hidden "4.8" side=46 tall=22
+x2 cells 28.5,21.7 orange hidden "7.9" side=46 tall=22
+x3 cells 28.5,21.7 orange hidden "5.4" side=46 tall=22
+x4 cells 28.5,21.7 orange hidden "7.7" side=46 tall=22
+y0 cells 28.5,21.7 blue hidden "6.1" side=46 tall=22
+y1 cells 28.5,21.7 blue hidden "6.0" side=46 tall=22
+y2 cells 28.5,21.7 blue hidden "6.1" side=46 tall=22
+y3 cells 28.5,21.7 blue hidden "6.1" side=46 tall=22
+y4 cells 28.5,21.7 blue hidden "6.1" side=46 tall=22
+ol text 10.5,24.1 ""
+nw text 28.5,24.1 ""
+r1 text 1.1,26.6 left ""
+r2 text 1.1,28.5 left ""
+l1 text 1.1,31 left ""
+l2 text 1.1,33 left ""
+l3 text 1.1,35 left ""
+
+> A model turns a photo into a number. As it learns, the same photo gets new ones.
+quote the ones gradient descent actually updates
+then trace g
+set l1 "gold: the model that learns"
+
+> A copy fills a queue with numbers of older photos. We track one photo as a test.
+quote MoCo maintains a FIFO memory queue of 65,536 encoded keys from past batches.
+show B
+set qt "queue, with the test photo as an example in each part"
+show c
+set l2 "orange: a fast copy, 10% of the way to the model a step"
+then follow c f0
+then show x0 from c
+then follow c f1
+then show x1 from c
+move x0 22.5,21.7
+then follow c f2
+then show x2 from c
+move x0 16.5,21.7
+move x1 22.5,21.7
+then follow c f3
+then show x3 from c
+move x0 10.5,21.7
+move x1 16.5,21.7
+move x2 22.5,21.7
+expect 4 x0+x1+x2+x3 orange
+
+> The copy jumps too. The same photo: 7.4 in the oldest part, 5.4 in the newest.
+quote a fast-updating key encoder would make old queue entries stale
+set ol "oldest"
+set nw "newest"
+then paint x0[0]+x2[0] red
+set l3 "red: far from the newest number"
+set r1 "fast copy: 7.4, 4.8, 7.9, 5.4, these do not compare"
+expect 2 x0+x2 red
+
+> Start again with a slow copy: at each step it goes 0.1% of the way.
+quote Each step it just slides one-thousandth of the way toward the query encoder
+math 100 / 1000 = 0.1
+math 100 * ( 1 - 0.9 ) = 10
+hide x0+x1+x2+x3+c+f0+f1+f2+f3
+set ol ""
+set nw ""
+set l3 ""
+set l2 ""
+then show e
+set l2 "blue: a slow copy, 0.1% of the way to the model a step"
+then follow e s0
+then show y0 from e
+then follow e s1
+then show y1 from e
+move y0 22.5,21.7
+then follow e s2
+then show y2 from e
+move y0 16.5,21.7
+move y1 22.5,21.7
+then follow e s3
+then show y3 from e
+move y0 10.5,21.7
+move y1 16.5,21.7
+move y2 22.5,21.7
+expect 4 y0+y1+y2+y3 blue
+
+> The slow copy hardly moves. Old and new numbers are close, so they compare well.
+quote every key in the queue is comparable to the current query
+set ol "oldest"
+set nw "newest"
+then paint y0[0]+y1[0]+y2[0]+y3[0] green
+set l3 "green: close to the newest number"
+set r2 "slow copy: 6.1, 6.0, 6.1, 6.1, all of them compare"
+expect 4 y0+y1+y2+y3 green
+
+> New numbers push the oldest out, and the whole queue still fits together.
+quote After each step, the oldest batch of keys is dequeued and the new batch is enqueued.
+set ol ""
+set nw ""
+then follow e s4
+then hide y0
+then move y1 10.5,21.7
+move y2 16.5,21.7
+move y3 22.5,21.7
+then show y4 from e
+then paint y4[0] green
+set r2 "slow copy: 6.0, 6.1, 6.1, 6.1, all of them compare"
+expect 4 y0+y1+y2+y3+y4 green

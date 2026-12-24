@@ -1,0 +1,128 @@
+# A small dent on a box: why does the model miss it?
+writer ml-07
+page ml/computer_vision/object_detection.md
+stage 36 40.4 10
+example 1 2 3 4 5 6 7 8 1080 the dent drawn as boxes of 5 x 5 pixels, the frame and its tiles drawn to scale
+F cells 18.5,11.9 grey "_" side=320 tall=180
+ft text 1.1,1.6 left "camera frame: 1,920 x 1,080 pixels"
+K cells 10.3,8.5 teal hidden "_" side=106 tall=80
+la cells 12.1,6.7 gold hidden "_" side=11 tall=8
+d cells 7.5,7.1 red hidden "_" side=5 tall=5
+P plot 18.5,11.5 hidden w=360 h=220 x=0..360 y=220..0
+t0 curve P blue hidden "22.0,26.0 124.7,26.0 124.7,128.7 22.0,128.7 22.0,26.0"
+t1 curve P blue hidden "107.3,26.0 210.0,26.0 210.0,128.7 107.3,128.7 107.3,26.0"
+t2 curve P blue hidden "192.7,26.0 295.3,26.0 295.3,128.7 192.7,128.7 192.7,26.0"
+t3 curve P blue hidden "235.3,26.0 338.0,26.0 338.0,128.7 235.3,128.7 235.3,26.0"
+t4 curve P blue hidden "22.0,99.3 124.7,99.3 124.7,202.0 22.0,202.0 22.0,99.3"
+t5 curve P blue hidden "107.3,99.3 210.0,99.3 210.0,202.0 107.3,202.0 107.3,99.3"
+t6 curve P blue hidden "192.7,99.3 295.3,99.3 295.3,202.0 192.7,202.0 192.7,99.3"
+t7 curve P blue hidden "235.3,99.3 338.0,99.3 338.0,202.0 235.3,202.0 235.3,99.3"
+b1 curve P green hidden "108.0,55.0 124.0,55.0 124.0,69.0 108.0,69.0 108.0,55.0"
+b2 curve P purple hidden "106.5,53.0 126.0,53.0 126.0,71.0 106.5,71.0 106.5,53.0"
+n0 text 3.5,9.3 ""
+n1 text 17.7,9.3 ""
+n2 text 22.75,9.3 ""
+n3 text 32.9,9.3 ""
+n4 text 3.5,17 ""
+n5 text 17.7,17 ""
+n6 text 22.75,17 ""
+n7 text 32.9,17 ""
+mt text 1.1,22.4 left ""
+M cells 8,29 grey hidden "_" side=110 tall=110
+s cells 8,29 grey hidden "_" side=106 tall=60
+sk cells 5.3,27.87 teal hidden "_" side=35 tall=27
+sl cells 5.9,27.27 gold hidden "_" side=4 tall=3
+sd cells 4.37,27.4 red hidden "_" side=2 tall=2
+T cells 7.83,8.23 blue hidden "_" side=104 tall=104
+Tk cells 9,8.5 teal hidden "_" side=80 tall=80
+Tl cells 12.1,6.7 gold hidden "_" side=11 tall=8
+Td cells 7.5,7.1 red hidden "_" side=5 tall=5
+zt text 26.7,22.4 ""
+Z cells 26.7,29 red hidden "_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _" side=12 tall=12
+Y cells 26.7,29 red hidden "_ _|_ _" side=12 tall=12
+l1 text 1.1,35.7 left ""
+r1 text 1.1,37.8 left ""
+r2 text 1.1,39.6 left ""
+
+> A camera looks for damage. This box has a dent, 30 x 30 pixels in the frame.
+quote shrinks a 30x30 px damage region to 10x10 px
+show K
+show la
+then show d
+then set zt "the dent, close up"
+then show Z from d
+set l1 "red: dent, square: 5 x 5 pixels, gold: label"
+expect 36 Z red
+
+> The model takes 640 x 640 pixels. So the frame is made 3 times smaller.
+quote letterbox the whole 1920x1080 frame down to the 640 px model input
+quote Downscaling by 3x shrinks a 30x30 px damage region to 10x10 px
+math 1920 / 640 = 3
+set zt ""
+hide Z
+show M
+set mt "model: 640 x 640"
+then show s from F
+then show sk
+show sl
+show sd
+
+> The dent shrinks too: 10 x 10 pixels are left. That is too little to see well.
+quote leaves only about 100 pixels of texture to recognise
+set zt "the dent, for the model"
+show Y from sd
+then set r1 "whole frame: dent 10 x 10 pixels"
+expect 4 Y red
+
+> Start again. Cut the frame into 8 tiles of 640 x 640 pixels that overlap.
+quote run the detector on overlapping native-resolution tiles, then de-duplicate
+quote so 8 tiles per frame
+hide s+sk+sl+sd+Y
+set zt ""
+trace t0
+set n0 "1"
+then trace t1
+set n1 "2"
+then trace t2
+set n2 "3"
+then trace t3
+set n3 "4"
+then trace t4
+set n4 "5"
+then trace t5
+set n5 "6"
+then trace t6
+set n6 "7"
+then trace t7
+set n7 "8"
+then set l1 "red: dent, square: 5 x 5 pixels, gold: label, blue: tile"
+expect 8 t0+t1+t2+t3+t4+t5+t6+t7 blue
+
+> The tile with the dent fits the model as it is. The dent keeps 30 pixels.
+quote tiling keeps it at 30x30 (900 pixels)
+show T+Tk+Tl+Td
+then move T 8,29
+move Tk 9.17,29.27
+move Tl 12.27,27.47
+move Td 7.67,27.87
+then set zt "the dent, for the model"
+show Z from Td
+then set r2 "tiles: dent 30 x 30 pixels"
+expect 36 Z red
+
+> The gold label lies where two tiles overlap. So it is found twice.
+quote objects seen by two overlapping tiles
+set l1 "gold: a label, green and purple: boxes found for it"
+trace b1
+then trace b2
+expect 2 b1+b2
+
+> A clean-up keeps one of the two boxes. The price: 8 model runs for one frame.
+quote keep = batched_nms(b, s, l, iou)
+quote All 8 tiles of a frame take 64ms
+quote # objects seen by two overlapping tiles
+hide b2
+then set l1 "gold: a label, green: the box that stays"
+set r1 "whole frame: dent 10 x 10 pixels, 1 run"
+set r2 "tiles: dent 30 x 30 pixels, 8 runs"
+expect 1 b1+b2

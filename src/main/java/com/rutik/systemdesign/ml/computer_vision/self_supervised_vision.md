@@ -14,6 +14,8 @@ The field has converged on five dominant frameworks: SimCLR (contrastive, large 
 
 **Contrastive learning** (SimCLR, MoCo): teach the model that two augmented views of the same image should produce similar embeddings ("pull together"), while views of different images should be dissimilar ("push apart"). Like learning that a photograph taken from slightly different angles is still the same object.
 
+<!-- clip street-and-studio-pairs-pull-together -->
+
 **Self-distillation** (DINO, BYOL): a teacher network (updated slowly via momentum) generates pseudo-labels for what the student network should output on the same image. The student learns to match the teacher without collapse, because the teacher's gradual updates prevent the trivial solution.
 
 **Masked reconstruction** (MAE): hide 75% of image patches and train the model to reconstruct pixel values of the missing patches. To do so accurately, the model must learn rich semantic features — you cannot reconstruct a face patch without understanding that it belongs to a face.
@@ -30,7 +32,7 @@ Key insight: the best SSL methods learn representations that are at least as goo
 
 **Linear probing vs fine-tuning**: the standard SSL evaluation protocol trains a linear classifier on top of a frozen backbone (linear probe) and reports accuracy. This measures the quality of the learned representation independently of the downstream task. Full fine-tuning allows the backbone to adapt and typically gives 3–8% higher accuracy.
 
-**Temperature**: contrastive losses use a temperature parameter τ to control the sharpness of the similarity distribution. τ=0.07 (SimCLR) makes the distribution sharper, increasing the gradient signal from hard negatives but destabilizing training if too small.
+**Temperature**: contrastive losses use a temperature parameter τ to control the sharpness of the similarity distribution. SimCLR uses τ=0.1 on ImageNet and MoCo uses τ=0.07. A smaller τ makes the distribution sharper, increasing the gradient signal from hard negatives but destabilizing training if too small.
 
 ---
 
@@ -54,7 +56,7 @@ MoCov2 adds a projection head and stronger augmentation (matching SimCLR). MoCov
 ### Self-Distillation: DINO
 
 DINO (Self-DIstillation with NO labels) trains a student-teacher pair where both are identical ViTs:
-- **Teacher**: updated as EMA of the student (momentum m=0.9995).
+- **Teacher**: updated as EMA of the student (momentum rises from 0.996 to 1 on a cosine schedule).
 - **Student**: trained via gradient descent to match the teacher's output distribution.
 - **Centering**: teacher outputs are centered (mean subtracted) to prevent collapse to a single dimension.
 - **Sharpening**: teacher uses a lower temperature (0.04) than the student (0.1) to produce sharper target distributions.
@@ -98,6 +100,8 @@ The two operations pull in opposite directions on purpose. Sharpening (small `ta
     d1 falls from 0.7451 to 0.0314 -- it was only "winning" because it wins
     always, which carries no information about THIS image. d2 takes over.
 ```
+
+<!-- clip sharpen-and-center-hold-the-middle -->
 
 Entropy is the collapse detector: sharpening alone drives it toward 0 (one dimension for every image — full collapse), centering alone drives it toward `ln(5) = 1.609` (uniform — the other collapse). Together they hold it at the useful middle, here 1.0239.
 
@@ -169,7 +173,7 @@ Written out, the loss is `L = || p(z_online) - stopgrad(z_target) ||^2` with bot
 
 Note what the collapsed solution looks like here: if both networks emit the same constant vector for every image, `cos = 1` and the loss is `0.0` — a perfect score for a useless model. Nothing in the loss forbids it. What forbids it is the asymmetry: the extra predictor MLP exists only on the online side, and `stopgrad` means the target cannot chase the online net back down into the constant. Delete the predictor, or delete the `stopgrad`, and the model finds that `0.0` within a few hundred steps.
 
-Without negatives, the trivial solution is for both networks to output a constant. Collapse is prevented by the asymmetry: the predictor on the online side must predict the target, but the target has no corresponding predictor and is updated only via EMA. Batch normalization in the predictor MLP is also critical.
+Without negatives, the trivial solution is for both networks to output a constant. Collapse is prevented by the asymmetry: the predictor on the online side must predict the target, but the target has no corresponding predictor and is updated only via EMA. Batch statistics are not required: BYOL with group normalization and weight standardization in place of BatchNorm reaches 73.9% against 74.3% (arXiv 2010.10241).
 
 ---
 
@@ -193,7 +197,7 @@ flowchart TD
     a2 --> f2["Backbone f\n(shared weights)"]
     f1 --> g1["Projector g\n2-layer MLP → 128-d"]
     f2 --> g2["Projector g\n2-layer MLP → 128-d"]
-    g1 --> loss["NT-Xent loss\npositive: z_i · z_j\nnegatives: other 2(N-1) views\nτ=0.07, batch=4096"]
+    g1 --> loss["NT-Xent loss\npositive: z_i · z_j\nnegatives: other 2(N-1) views\nτ=0.1, batch=4096"]
     g2 --> loss
 
     class x io
@@ -308,7 +312,7 @@ flowchart TD
     class loss mathOp
 ```
 
-*BYOL uses no negatives and no queue. Collapse is blocked by the online-only predictor MLP (plus its BatchNorm) and the stop-gradient EMA target: the asymmetry means a constant output cannot minimize the loss trivially.*
+*BYOL uses no negatives and no queue. A constant output would give a loss of 0, but the online-only predictor MLP and the stop-gradient EMA target keep training away from it.*
 
 ### Contrastive Augmentation Pipeline
 
@@ -355,7 +359,7 @@ from torch import Tensor
 
 
 def nt_xent_loss(z_i: Tensor, z_j: Tensor,
-                  temperature: float = 0.07) -> Tensor:
+                  temperature: float = 0.1) -> Tensor:
     """
     Normalized Temperature-scaled Cross Entropy Loss (SimCLR).
     z_i, z_j: (B, D) L2-normalized projection embeddings
@@ -421,7 +425,7 @@ It is a `2B - 1`-way classification problem invented on the fly: the anchor must
 | `z_j` | Its positive: the *other* augmentation of the same source image |
 | `z_k` | Every other embedding in the batch, all `2(N-1)` of them, used as negatives |
 | `sim(a,b)` | Cosine similarity. Both vectors are unit length, so this is just `a . b`, in `[-1, +1]` |
-| `tau` | Temperature, 0.07. Divides every similarity before the softmax, stretching the gaps |
+| `tau` | Temperature, 0.1 in SimCLR and 0.07 in the example below. Divides every similarity before the softmax, stretching the gaps |
 | `exp(.)/sum exp(.)` | Softmax — turns similarities into a probability over "which one is my partner" |
 | `-log` | Costs 0 when the model is certain and correct, and climbs without bound as it errs |
 
@@ -458,7 +462,8 @@ That ratio is why SimCLR needs batches of 4096–8192. A small batch is almost a
   tau      easy-negative loss     hard-negative loss     what it does
   0.05          0.0000                 0.6227            sharp: obsesses over the
                                                          single hardest negative
-  0.07          0.0000                 0.8767            SimCLR default
+  0.07          0.0000                 0.8767            MoCo default
+  0.10          0.0012                 1.1260            SimCLR default
   0.50          0.7292                 1.7533            flat: every negative gets
                                                          near-equal weight
 
@@ -471,10 +476,12 @@ Small `tau` concentrates the gradient on whichever negative is closest, which is
 ### MoCo Momentum Update
 
 ```python
+import copy
+
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torch import Tensor
-import copy
 
 
 class MoCoModel(nn.Module):
@@ -588,7 +595,9 @@ Unrolling the recursion tells you the memory span — the weight still carried b
 
 That 1000-step window is the number that has to match the queue. The queue holds `K = 65,536` keys; at batch size 256 that is `65536 / 256 = 256` steps of history sitting in the queue. Because the encoder that produced the oldest of those keys is still ~77% (`0.999^256 = 0.7740`) the same encoder as today's, every key in the queue is comparable to the current query. That consistency is the only reason contrasting against stale keys works at all.
 
-Set `m` too low and the guarantee evaporates: `m = 0.9` gives a half-life of 6.6 steps and a 10-step window, so keys from 256 steps ago were produced by an effectively unrelated network (`0.9^256` is about `1e-12` of the old weights) and the loss is contrasting against noise. Set it too high and the key encoder stops tracking the online encoder at all, which stalls learning from the other end.
+<!-- clip old-keys-stay-usable-in-the-queue -->
+
+Set `m` too low and the guarantee evaporates: `m = 0.9` gives a half-life of 6.6 steps and a 10-step window, so keys from 256 steps ago were produced by an effectively unrelated network (`0.9^256` is about `1e-12` of the old weights) and the loss is contrasting against noise. In the MoCo paper, with a shorter queue of 4,096 keys, accuracy falls from 59.0% at `m = 0.999` to 55.2% at `m = 0.9`, and training fails at `m = 0`. Set it too high and the key encoder stops tracking the online encoder at all, which stalls learning from the other end.
 
 ### MAE Training Step
 
@@ -661,7 +670,7 @@ Two lines carry the whole idea. The masking line, `N_visible = int(N * (1 - mask
 
 **In plain terms.** "Throw away three of every four patches, run the expensive encoder on only the survivors, and score the model solely on the patches it was never shown."
 
-Multiplying by `mask` before summing is a masked mean, not a plain mean: the numerator zeroes out every visible patch, and dividing by `mask.sum()` instead of `N` keeps the scale right. Divide by `N` by mistake and the loss silently shrinks by 4x, taking the effective learning rate with it.
+Multiplying by `mask` before summing is a masked mean, not a plain mean: the numerator zeroes out every visible patch, and dividing by `mask.sum()` instead of `N` keeps the scale right. Divide by `N` by mistake and the loss silently shrinks by a quarter (147 / 196 = 0.75), taking the effective learning rate with it.
 
 | Symbol | What it is |
 |--------|-----------|
@@ -792,8 +801,8 @@ def linear_probe_eval(backbone: nn.Module,
 | MoCo v2 | Yes (queue) | No (256) | Medium | 71.1% (ResNet-50) | Medium |
 | BYOL | No | No (4096) | Medium | 74.3% (ResNet-50) | Fast |
 | DINO | No (centering) | No (1024) | Medium | 77.0% (ViT-S/16) | Medium |
-| MAE | No | No (1024) | Low (encoder only) | 73.5% (ViT-B fine-tune 83.1%) | Fast |
-| DINOv2 | No | No | High (14M dataset curation) | 86.5% (ViT-g/14) | Very fast downstream |
+| MAE | No | No (1024) | Low (encoder only) | 68.0% (ViT-B, fine-tune 83.6%) | Fast |
+| DINOv2 | No | No | High (142M curated images) | 86.5% (ViT-g/14) | Very fast downstream |
 | DINOv3 | No | No | Very high (7B teacher, then distillation) | Distilled students for deployment; best dense features of the family | Very fast downstream |
 | I-JEPA | No | No | Medium (no pixel decoder) | Linear probe above MAE at the same size | Fast (16 A100s, under 72 h for ViT-H/14) |
 
@@ -834,19 +843,19 @@ def linear_probe_eval(backbone: nn.Module,
 ## 10. Common Pitfalls
 
 **Pitfall 1: SimCLR with insufficient batch size**
-A team ran SimCLR with batch size 256 on 4 GPUs (effective batch 256, not 4096). With so few negatives per query, the loss had minimal gradient signal to distinguish hard negatives. After 200 epochs, linear probe accuracy was 58% vs expected 71%. Fix: either increase to 4096+ batch size or switch to MoCo which has 65k negatives regardless of batch size.
+A team ran SimCLR with batch size 256 on 4 GPUs (effective batch 256, not 4096). With so few negatives per query, the loss had minimal gradient signal to distinguish hard negatives. After 200 epochs, linear probe accuracy was 62%, against 66.5% for batch 4096 in the SimCLR paper. Fix: either increase to 4096+ batch size or switch to MoCo which has 65k negatives regardless of batch size.
 
 **Pitfall 2: Augmentation too weak — random resize crop is critical**
 An engineer replaced `RandomResizedCrop(scale=(0.08, 1.0))` with `CenterCrop` in SimCLR, thinking it was simpler. The contrastive task became trivially easy (two crops from the same center are nearly identical), and the model learned near-zero-information features. Linear probe accuracy: 38%. The large scale variation in random resize crop is what makes the contrastive task hard enough to force semantic learning.
 
 **Pitfall 3: Using MAE features without fine-tuning**
-MAE's linear probing accuracy (73.5% for ViT-B) is significantly lower than fine-tuning accuracy (83.1%). A team deployed an MAE-pretrained model with a linear head and observed mediocre performance, concluded SSL didn't work, and abandoned it. MAE is designed for fine-tuning, not linear probing — its encoder sees only 25% of patches during training, so the representation is deliberately under-specified until fine-tuned with full patches.
+MAE's linear probing accuracy (68.0% for ViT-B) is significantly lower than fine-tuning accuracy (83.6%). A team deployed an MAE-pretrained model with a linear head and observed mediocre performance, concluded SSL didn't work, and abandoned it. MAE is designed for fine-tuning, not linear probing — its encoder sees only 25% of patches during training, so the representation is deliberately under-specified until fine-tuned with full patches.
 
-**Pitfall 4: BYOL collapse without BatchNorm in predictor**
-A team reimplemented BYOL without BatchNorm in the predictor MLP (replacing with LayerNorm). The model immediately collapsed — both networks output the same constant vector within the first 10 epochs. BatchNorm in the predictor is not optional in BYOL; it provides an implicit centering mechanism that prevents collapse. With Layer Norm or no norm, collapse happens consistently.
+**Pitfall 4: BYOL collapse after the normalization was removed**
+A team reimplemented BYOL and deleted BatchNorm with nothing in its place. The model collapsed: both networks output the same constant vector within the first 10 epochs. The network needs some normalization to train well, but it does not need batch statistics. Fix: keep BatchNorm, or replace it with group normalization plus weight standardization, which reaches 73.9% against 74.3% (arXiv 2010.10241). Keep the predictor and the stop-gradient in both cases.
 
 **Pitfall 5: Evaluating SSL with accuracy instead of linear probe accuracy**
-A team compared a supervised ResNet-50 (76.1% top-1) vs a BYOL-pretrained ResNet-50 evaluated with KNN (only 74.3%) and concluded supervised was better. But BYOL fine-tuned achieves 79.6% — better than supervised. The comparison must use matched protocols. Linear probe and KNN evaluate representation quality; fine-tuning evaluates maximum downstream accuracy. These answer different questions and should not be compared directly.
+A team compared a supervised ResNet-50 (76.1% top-1) vs a BYOL-pretrained ResNet-50 evaluated with a linear probe (74.3%) and concluded supervised was better. But BYOL fine-tuned on all labels reaches 77.7%, better than supervised. The comparison must use matched protocols. Linear probe and KNN evaluate representation quality; fine-tuning evaluates maximum downstream accuracy. These answer different questions and should not be compared directly.
 
 **Pitfall 2 as code: contrastive views that differ only by a flip.**
 
@@ -901,7 +910,7 @@ Contrastive learning trains a model by pulling together representations of diffe
 
 **Q: Why does SimCLR require large batch sizes and how does MoCo solve this?**
 **Short:** SimCLR uses only in-batch samples as negatives so small batches starve it of hard negatives, while MoCo maintains a 65,536-item queue independent of batch size.
-SimCLR's NT-Xent loss uses all 2(N-1) other samples in the batch as negatives for each query. With small batches (256), there are few hard negatives, the gradient signal is weak, and the learned representation is poor. Linear probe accuracy drops from 71.7% (batch 4096) to ~55% (batch 256). MoCo maintains a FIFO memory queue of 65,536 encoded keys from past batches. Every query is contrasted against 65,536 negatives regardless of the current batch size, making MoCo effective with batches as small as 256. The momentum encoder ensures queue features are consistent despite being generated at different training steps.
+SimCLR's NT-Xent loss uses all 2(N-1) other samples in the batch as negatives for each query. With small batches (256), there are few hard negatives, the gradient signal is weak, and the learned representation is poor. After 200 epochs, linear probe accuracy is 66.5% with batch 4096 and 61.9% with batch 256 (SimCLR, Table B.1); longer training narrows the gap. MoCo maintains a FIFO memory queue of 65,536 encoded keys from past batches. Every query is contrasted against 65,536 negatives regardless of the current batch size, making MoCo effective with batches as small as 256. The momentum encoder ensures queue features are consistent despite being generated at different training steps.
 
 **Q: What is the momentum encoder in MoCo and BYOL and why is it needed?**
 **Short:** The momentum encoder is an exponential moving average copy of the main encoder that provides slowly changing, stable targets instead of unstable gradient-updated ones.
@@ -909,7 +918,7 @@ The momentum encoder is a copy of the main encoder updated as an exponential mov
 
 **Q: How does BYOL avoid representation collapse without negative pairs?**
 **Short:** BYOL's online network has an extra predictor MLP the target lacks, and the EMA-updated target changes too slowly for the online network to trivially match by collapsing.
-BYOL prevents collapse through architectural asymmetry: the online network has a predictor MLP that the target network lacks. The online network must learn to predict the target's output through this predictor. If both collapsed to a constant, the predictor could minimize loss trivially, but the asymmetry means the gradient pushes the online network to produce informative outputs. Additionally, BatchNorm in the predictor implicitly centers the outputs across the batch, preventing any single dimension from dominating. The EMA update (not gradient descent) of the target network means it provides a slowly-moving, stable target that the online network cannot "hack."
+BYOL prevents collapse through architectural asymmetry: the online network has a predictor MLP that the target network lacks. The online network must learn to predict the target's output through this predictor. If both collapsed to a constant, the loss would be 0, but with this asymmetry the gradient does not lead there in practice. BatchNorm is helpful and not essential: group normalization with weight standardization reaches 73.9% against 74.3%. The EMA update (not gradient descent) of the target network means it provides a slowly-moving, stable target that the online network cannot "hack."
 
 **Q: What is the masking ratio in MAE and why is 75% better than 50%?**
 **Short:** At 75% masking too little local context remains for texture-copying, forcing the encoder to learn global semantics; 50% masking lets nearby patches interpolate trivially.
@@ -917,7 +926,7 @@ MAE uses a 75% masking ratio — 3 of every 4 patches are hidden. At 75% masking
 
 **Q: What is the difference between linear probing and full fine-tuning evaluation for SSL?**
 **Short:** Linear probing freezes the backbone and trains only a linear head to test raw representation quality, while full fine-tuning adapts all weights to the downstream task.
-Linear probing freezes the entire SSL pretrained backbone and trains only a linear classification head (or uses L-BFGS on extracted features) on the labeled downstream dataset. It measures representation quality in isolation: the features must be linearly separable for the downstream task. Full fine-tuning unfreezes the backbone and adapts all parameters to the downstream task. For contrastive methods (SimCLR, MoCo, BYOL), both evaluations give similar results (3–5% gap). For MAE, fine-tuning significantly outperforms linear probing (83.1% vs 73.5% for ViT-B) because the masked pretraining task produces features that need task-specific adaptation.
+Linear probing freezes the entire SSL pretrained backbone and trains only a linear classification head (or uses L-BFGS on extracted features) on the labeled downstream dataset. It measures representation quality in isolation: the features must be linearly separable for the downstream task. Full fine-tuning unfreezes the backbone and adapts all parameters to the downstream task. For contrastive methods (SimCLR, MoCo, BYOL), both evaluations give similar results (3–5% gap). For MAE, fine-tuning significantly outperforms linear probing (83.6% vs 68.0% for ViT-B) because the masked pretraining task produces features that need task-specific adaptation.
 
 **Q: What are the augmentations used in contrastive learning and why are they chosen?**
 **Short:** SimCLR uses RandomResizedCrop, flip, color jitter, grayscale, and blur, all chosen to be semantically invariant while still creating a non-trivial contrastive task.
@@ -961,7 +970,7 @@ DINOv2's data curation, not just the training objective, is the key differentiat
 
 **Q: What role does the temperature τ play in the contrastive loss, and what breaks if it is too small?**
 **Short:** Temperature scales similarity logits before the softmax; too large flattens the pull between positives, while too small makes gradients explode and training collapse-prone.
-Temperature τ controls the sharpness of the similarity distribution: a smaller τ sharpens it and amplifies the gradient from hard negatives, but too small a value destabilizes training. In NT-Xent/InfoNCE the logits are divided by τ (SimCLR uses 0.07) before the softmax, so τ acts like an inverse gain on the similarity scores. Too large a τ (e.g. 0.5) flattens the distribution, weakening the pull between positives and the push against hard negatives, and accuracy drops. Too small a τ (e.g. 0.01) makes the softmax nearly one-hot, producing exploding gradients and unstable, collapse-prone training. It is one of the most sensitive SSL hyperparameters and should be tuned in a narrow band around 0.05–0.2.
+Temperature τ controls the sharpness of the similarity distribution: a smaller τ sharpens it and amplifies the gradient from hard negatives, but too small a value destabilizes training. In NT-Xent/InfoNCE the logits are divided by τ (SimCLR uses 0.1 on ImageNet, MoCo 0.07) before the softmax, so τ acts like an inverse gain on the similarity scores. Too large a τ (e.g. 0.5) flattens the distribution, weakening the pull between positives and the push against hard negatives, and accuracy drops. Too small a τ (e.g. 0.01) makes the softmax nearly one-hot, producing exploding gradients and unstable, collapse-prone training. It is one of the most sensitive SSL hyperparameters and should be tuned in a narrow band around 0.05–0.2.
 
 **Q: What is dimensional collapse and how does it differ from complete representation collapse?**
 **Short:** Dimensional collapse leaves embeddings varying but confined to a low-dimensional subspace, unlike complete collapse where every input maps to the same constant vector.
@@ -998,11 +1007,11 @@ Register tokens are extra learnable tokens added to the ViT input sequence that 
 2. For contrastive methods, use large batch sizes (4096+) or MoCo's queue to ensure sufficient in-batch diversity. The number of effective negatives determines representation quality.
 3. RandomResizedCrop with scale=(0.08, 1.0) is the single most important augmentation for contrastive SSL. Do not replace it with fixed crops or center crops.
 4. Monitor representation collapse during training: check if the standard deviation of embeddings across the batch approaches zero (all embeddings similar) or if kNN accuracy on a small validation set stagnates early.
-5. For MAE, prefer fine-tuning over linear probing in production — MAE representations are designed to be fine-tuned. The 10% linear probe accuracy gap versus fine-tuning is expected and not a failure.
+5. For MAE, prefer fine-tuning over linear probing in production — MAE representations are designed to be fine-tuned. The gap of about 15 points between linear probe and fine-tuning (ViT-B) is expected and not a failure.
 6. For domain-specific SSL (medical, satellite), pretrain on your domain data even with a small dataset (50k–200k images) — domain-specific features outperform generic ImageNet transfer when target domain statistics differ significantly.
 7. Use LBFGS (not SGD) for linear probe evaluation — it converges in fewer iterations and gives more reliable accuracy estimates. Scikit-learn's LogisticRegression with solver='lbfgs' works on CPU for up to ~1M samples.
 8. Report both linear probe and k-NN accuracy in research comparisons — kNN requires no hyperparameter tuning and is more reproducible; linear probe is the community standard but sensitive to optimizer and hyperparameter choice.
-9. For BYOL and DINO, do not remove BatchNorm from the predictor MLP — it is a collapse prevention mechanism, not optional regularization.
+9. For BYOL, keep the predictor and the stop-gradient, and keep a normalization layer (BatchNorm, or group normalization with weight standardization). For DINO, keep both centering and sharpening; its ViT version has no predictor and no BatchNorm.
 10. When adapting a pretrained SSL model to a new domain, always start with linear probing to establish a baseline, then progressively unfreeze layers (last block → last 3 blocks → full model) to find the minimal fine-tuning needed to meet accuracy requirements.
 
 ---
@@ -1015,11 +1024,11 @@ Register tokens are extra learnable tokens added to the ViT input sequence that 
 
 **Method selection**: DINO was chosen over SimCLR/MoCo because CT scans have strong local texture correlation — DINO's emergent spatial attention is particularly useful for localizing pathology regions. MAE was the runner-up but DINO's linear probe quality is higher.
 
-**Domain-specific augmentations**: Standard color jitter was replaced with Hounsfield unit (HU) window jitter (simulating different radiologist viewing windows: lung window -500 to +1500 HU, bone window -100 to +2000 HU). RandomRotation ± 30 degrees (CT scans have real anatomical rotation variation). Elastic deformations to simulate breathing motion artifact.
+**Domain-specific augmentations**: Standard color jitter was replaced with Hounsfield unit (HU) window jitter (simulating different radiologist viewing windows: lung window -1350 to +150 HU, bone window -500 to +1300 HU). RandomRotation ± 30 degrees (CT scans have real anatomical rotation variation). Elastic deformations to simulate breathing motion artifact.
 
 **Pretraining**: ViT-B/16 backbone, 100 epochs, 1024 batch size, 8× V100. Total wall time: 48 hours. Linear probe after pretraining: 68% macro-F1 (vs 71% supervised ImageNet transfer — near parity with 200k unlabeled data).
 
-**Fine-tuning**: full fine-tuning with layer-wise LR decay (0.65), base LR 5e-5, 100 epochs. Results: 82% macro-F1 — 11% improvement over supervised baseline. Per-class analysis: rare pathology classes (pleural effusion: 180 labels) improved from 42% to 71% F1 — the SSL features captured relevant features from unlabeled data with that pathology.
+**Fine-tuning**: full fine-tuning with layer-wise LR decay (0.65), base LR 5e-5, 100 epochs. Results: 82% macro-F1, 11 points over the supervised baseline. Per-class analysis: rare pathology classes (pleural effusion: 180 labels) improved from 42% to 71% F1 — the SSL features captured relevant features from unlabeled data with that pathology.
 
 **Production**: model exported to ONNX, quantized to INT8 (< 1% F1 drop), deployed on CPU inference cluster. 4 slices processed in parallel per scan; full scan (150 slices) classified in 2.5 seconds.
 
@@ -1041,7 +1050,7 @@ import torch
 # FIX: jitter the viewing window on raw Hounsfield units, identically for all three slices
 def window_jitter(hu_stack: torch.Tensor,
                   center: tuple[float, float] = (-600.0, 400.0),
-                  width: tuple[float, float] = (400.0, 1600.0)) -> torch.Tensor:
+                  width: tuple[float, float] = (400.0, 1800.0)) -> torch.Tensor:
     """hu_stack: (3, H, W) in HU. Ranges are illustrative: set them from your radiologists' windows."""
     c = torch.empty(1).uniform_(*center)
     w = torch.empty(1).uniform_(*width)

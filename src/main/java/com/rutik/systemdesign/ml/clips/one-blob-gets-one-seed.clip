@@ -1,0 +1,107 @@
+# Two nuclei touch in the picture. How does the count get to two?
+writer ml-07
+page ml/computer_vision/image_segmentation.md
+stage 36 33.8 10
+example 1 2 3 4 the two rules, and two made-up nuclei, distances rounded, both runs computed with scikit-image
+P plot 18.5,11.5 hidden w=360 h=220 x=0..360 y=0..220
+K1 curve P gold hidden "110.0,207.0 126.8,205.5 143.2,201.2 158.5,194.0 172.4,184.3 184.3,172.4 194.0,158.5 201.2,143.2 205.5,126.8 207.0,110.0 205.5,93.2 201.2,76.8 194.0,61.5 184.3,47.6 172.4,35.7 158.5,26.0 143.2,18.8 126.8,14.5 110.0,13.0 93.2,14.5 76.8,18.8 61.5,26.0 47.6,35.7 35.7,47.6 26.0,61.5 18.8,76.8 14.5,93.2 13.0,110.0 14.5,126.8 18.8,143.2 26.0,158.5 35.7,172.4 47.6,184.3 61.5,194.0 76.8,201.2 93.2,205.5 110.0,207.0"
+K2 curve P gold hidden "278.0,179.0 290.0,178.0 301.6,174.8 312.5,169.8 322.4,162.9 330.9,154.4 337.8,144.5 342.8,133.6 346.0,122.0 347.0,110.0 346.0,98.0 342.8,86.4 337.8,75.5 330.9,65.6 322.4,57.1 312.5,50.2 301.6,45.2 290.0,42.0 278.0,41.0 266.0,42.0 254.4,45.2 243.5,50.2 233.6,57.1 225.1,65.6 218.2,75.5 213.2,86.4 210.0,98.0 209.0,110.0 210.0,122.0 213.2,133.6 218.2,144.5 225.1,154.4 233.6,162.9 243.5,169.8 254.4,174.8 266.0,178.0 278.0,179.0"
+A cells 18.5,11.5 grey hidden "_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _" side=24 tall=24
+hide A[0]+A[1]+A[5]+A[6]+A[7]+A[8]+A[9]+A[10]+A[11]+A[12]+A[18]+A[19]+A[23]+A[60]+A[66]+A[67]+A[71]+A[72]+A[73]+A[77]+A[78]+A[79]+A[80]+A[81]+A[82]+A[83]
+o0 cells 4.5,11.5 orange hidden "_ _|_ _|_ _|_ _|_ _|_ _|_ _" side=24 tall=24
+hide o0[0]+o0[1]+o0[2]+o0[10]+o0[12]+o0[13]
+o1 cells 10.1,11.5 orange hidden "_ _|_ _|_ _|_ _|_ _|_ _|_ _" side=24 tall=24
+o2 cells 15.7,11.5 orange hidden "_ _|_ _|_ _|_ _|_ _|_ _|_ _" side=24 tall=24
+hide o2[1]+o2[13]
+o3 cells 21.3,11.5 orange hidden "_ _|_ _|_ _|_ _|_ _|_ _|_ _" side=24 tall=24
+hide o3[0]+o3[1]+o3[2]+o3[3]+o3[10]+o3[11]+o3[12]+o3[13]
+o4 cells 26.9,11.5 orange hidden "_ _|_ _|_ _|_ _|_ _|_ _|_ _" side=24 tall=24
+hide o4[0]+o4[1]+o4[12]+o4[13]
+o5 cells 32.5,11.5 orange hidden "_ _|_ _|_ _|_ _|_ _|_ _|_ _" side=24 tall=24
+hide o5[0]+o5[1]+o5[3]+o5[11]+o5[12]+o5[13]
+B cells 11.5,11.5 grey hidden "_ _ 1 1 1 _ _|_ 1 1 2 1 1 _|1 1 2 3 2 1 1|1 2 3 4 3 2 2|1 1 2 3 2 1 1|_ 1 1 2 1 1 _|_ _ 1 1 1 _ _" side=24 tall=24
+hide B[0]+B[1]+B[5]+B[6]+B[7]+B[13]+B[35]+B[41]+B[42]+B[43]+B[47]+B[48]
+D cells 28.3,11.5 grey hidden "_ _ _ _ _|_ 1 1 1 _|1 1 2 1 1|2 2 3 2 1|1 1 2 1 1|_ 1 1 1 _|_ _ _ _ _" side=24 tall=24
+hide D[0]+D[1]+D[2]+D[3]+D[4]+D[5]+D[9]+D[25]+D[29]+D[30]+D[31]+D[32]+D[33]+D[34]
+W cells 21.3,11.5 gold hidden "_" side=4 tall=92
+s1 dot 7,24.6 blue hidden
+s2 dot 9.2,24.6 purple hidden
+st text 1.1,24.6 left ""
+l1 text 1.1,24.6 left ""
+l2 text 1.1,26.8 left ""
+r1 text 1.1,29.6 left ""
+r2 text 1.1,31.8 left ""
+
+> A nucleus is the core of a cell. A lab counts them, and here two of them touch.
+quote segment nuclei in H&E stained tissue slides
+quote touching nuclei in dense regions produce merged instances
+trace K1
+trace K2
+set l1 "gold: the edge of a nucleus"
+
+> A model marks each pixel that belongs to a nucleus. The two marks form one blob.
+quote Two nuclei that touch form one blob in the foreground mask
+show A
+then hide K1+K2
+set l1 "grey: a pixel of a nucleus"
+expect 58 A grey
+
+> The simple rule: pixels that touch are one thing. One colour runs through both.
+quote one seed per connected component of the thresholded foreground
+quote the broken version can only ever return one instance for them
+show o0
+then show o1
+then show o2
+then show o3
+then show o4
+then show o5
+then set l1 "orange: one thing"
+then set r1 "rule 1, pixels that touch: 1 nucleus, wrong"
+
+> Start again. The model also says how far each pixel is from the edge.
+quote The model predicts the distance to the nearest boundary as an additional output channel
+hide o0+o1+o2+o3+o4+o5
+set l1 ""
+then show B
+hide A
+show D
+set l1 "number: pixels to the nearest edge, about"
+
+> The number is highest in the middle of each nucleus. Each top gets a seed.
+quote the distance map has a separate peak at each nucleus centre
+set l1 ""
+set st "seeds:"
+show s1+s2
+then move s1 11.5,11.5
+then paint B[24] blue
+hide s1
+then move s2 28.3,11.5
+then paint D[17] purple
+hide s2
+set st "blue, purple: a seed"
+expect 1 B blue "4"
+expect 1 D purple "3"
+
+> Each seed spreads, from high numbers down to low ones.
+quote the H-maxima peaks of that distance map are the seeds
+set st ""
+then paint B[17]+B[23]+B[25]+B[31] blue
+then
+then paint B[10]+B[38]+B[16]+B[18]+B[30]+B[32]+B[22]+B[26] blue
+paint D[12]+D[22]+D[16]+D[18] purple
+then
+then paint B[27] blue
+paint D[15] purple
+set l1 "blue: nucleus 1, purple: nucleus 2"
+then
+then paint B[2]+B[3]+B[4]+B[8]+B[9]+B[11]+B[12]+B[14]+B[15]+B[19]+B[20]+B[21]+B[28]+B[29]+B[33]+B[34]+B[36]+B[37]+B[39]+B[40]+B[44]+B[45]+B[46] blue
+paint D[6]+D[7]+D[8]+D[10]+D[11]+D[13]+D[14]+D[19]+D[20]+D[21]+D[23]+D[24]+D[26]+D[27]+D[28] purple
+expect 37 B blue
+expect 21 D purple
+
+> A wall goes up where the two colours meet. Now the count is 2.
+quote This is the change that took mask AP@0.5 from 0.74 to 0.82
+show W
+set l2 "gold: the wall between them"
+then set r2 "rule 2, a seed at each top: 2 nuclei, right"
+expect 1 W gold

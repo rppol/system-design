@@ -1,0 +1,143 @@
+# Why does a net print a checkerboard on its own picture?
+writer ml-07
+page ml/computer_vision/image_segmentation.md
+stage 36 38.6 10
+example 1 2 4 how often a cell is printed when all values are 1, computed with torch conv_transpose2d
+h1 text 1.1,1.6 left "small map"
+h2 text 1.1,6.3 left ""
+h3 text 1.1,12.7 left ""
+I0 cells 9.5,4 grey hidden "_" side=26 tall=20
+I1 cells 15.5,4 grey hidden "_" side=26 tall=20
+I2 cells 21.5,4 grey hidden "_" side=26 tall=20
+I3 cells 27.5,4 grey hidden "_" side=26 tall=20
+T0 cells 9.5,10.4 blue hidden "_ _ _" side=26 tall=16
+T1 cells 15.5,8.2 blue hidden "_ _ _" side=26 tall=16
+T2 cells 21.5,10.4 blue hidden "_ _ _" side=26 tall=16
+T3 cells 27.5,8.2 blue hidden "_ _ _" side=26 tall=16
+U0 cells 8,10.4 purple hidden "_ _" side=26 tall=16
+U1 cells 14,10.4 purple hidden "_ _" side=26 tall=16
+U2 cells 20,10.4 purple hidden "_ _" side=26 tall=16
+U3 cells 26,10.4 purple hidden "_ _" side=26 tall=16
+S cells 18.5,14.9 grey hidden "_ _ _ _ _ _ _ _ _" side=26 tall=22
+Z cells 17,14.9 grey hidden "_ _ _ _ _ _ _ _" side=26 tall=22
+g1 text 9.4,18.2 ""
+g2 text 27.4,18.2 ""
+G0 cells 9.4,20.2 grey hidden "_ _ _ _ _ _ _ _ _" side=11 tall=11
+paint G0[2]+G0[4]+G0[6] orange
+G1 cells 9.4,21.7 grey hidden "_ _ _ _ _ _ _ _ _" side=11 tall=11
+paint G1[2]+G1[4]+G1[6] orange
+G2 cells 9.4,23.2 grey hidden "_ _ _ _ _ _ _ _ _" side=11 tall=11
+paint G2[0]+G2[1]+G2[3]+G2[5]+G2[7]+G2[8] orange
+paint G2[2]+G2[4]+G2[6] red
+G3 cells 9.4,24.7 grey hidden "_ _ _ _ _ _ _ _ _" side=11 tall=11
+paint G3[2]+G3[4]+G3[6] orange
+G4 cells 9.4,26.2 grey hidden "_ _ _ _ _ _ _ _ _" side=11 tall=11
+paint G4[0]+G4[1]+G4[3]+G4[5]+G4[7]+G4[8] orange
+paint G4[2]+G4[4]+G4[6] red
+G5 cells 9.4,27.7 grey hidden "_ _ _ _ _ _ _ _ _" side=11 tall=11
+paint G5[2]+G5[4]+G5[6] orange
+G6 cells 9.4,29.2 grey hidden "_ _ _ _ _ _ _ _ _" side=11 tall=11
+paint G6[0]+G6[1]+G6[3]+G6[5]+G6[7]+G6[8] orange
+paint G6[2]+G6[4]+G6[6] red
+G7 cells 9.4,30.7 grey hidden "_ _ _ _ _ _ _ _ _" side=11 tall=11
+paint G7[2]+G7[4]+G7[6] orange
+G8 cells 9.4,32.2 grey hidden "_ _ _ _ _ _ _ _ _" side=11 tall=11
+paint G8[2]+G8[4]+G8[6] orange
+H0 cells 27.4,20.2 grey hidden "_ _ _ _ _ _ _ _" side=11 tall=11
+H1 cells 27.4,21.7 grey hidden "_ _ _ _ _ _ _ _" side=11 tall=11
+H2 cells 27.4,23.2 grey hidden "_ _ _ _ _ _ _ _" side=11 tall=11
+H3 cells 27.4,24.7 grey hidden "_ _ _ _ _ _ _ _" side=11 tall=11
+H4 cells 27.4,26.2 grey hidden "_ _ _ _ _ _ _ _" side=11 tall=11
+H5 cells 27.4,27.7 grey hidden "_ _ _ _ _ _ _ _" side=11 tall=11
+H6 cells 27.4,29.2 grey hidden "_ _ _ _ _ _ _ _" side=11 tall=11
+H7 cells 27.4,30.7 grey hidden "_ _ _ _ _ _ _ _" side=11 tall=11
+l1 text 1.1,34.8 left ""
+l2 text 1.1,36.9 left ""
+
+> A net makes a small map bigger. Each pixel prints a stamp, here 3 cells wide.
+quote transposed convolutions with kernel 3, stride 2
+show I0+I1+I2+I3
+then set h2 "stamps, 3 wide"
+show T0 from I0
+set l1 "blue: a stamp"
+then set h3 "big map: times printed"
+then show S
+then set S[0] "1"
+set S[1] "1"
+set S[2] "1"
+expect 3 S "1"
+
+> The next stamp starts 2 cells further on (stride 2). One cell is printed twice.
+quote prone to checkerboard artifacts if the kernel size is not divisible by the stride
+show T1 from I1
+then set S[2] "2"
+paint S[2] orange
+set S[3] "1"
+set S[4] "1"
+set l2 "grey: printed once, orange: twice"
+expect 1 S orange "2"
+
+> It goes on like this. Now the count jumps up and down: 1, 2, 1, 2.
+quote causing uneven overlap in the output
+show T2 from I2
+then set S[4] "2"
+paint S[4] orange
+set S[5] "1"
+set S[6] "1"
+then show T3 from I3
+then set S[6] "2"
+paint S[6] orange
+set S[7] "1"
+set S[8] "1"
+expect 3 S orange "2"
+expect 6 S grey "1"
+
+> In a picture the stamps overlap across and down. Some cells are printed 4 times.
+quote resulting in a 2-pixel periodic checkerboard in the output masks
+show G0
+then show G1
+then show G2
+set l2 "grey: printed once, orange: twice, red: 4 times"
+then show G3
+then show G4
+then show G5
+then show G6
+then show G7
+then show G8
+set g1 "stamp 3, step 2"
+expect 9 G2+G4+G6 red
+
+> Start again with a stamp 2 cells wide and the same step of 2.
+quote use kernel size 2, stride 2 for transposed convolutions
+hide T0+T1+T2+T3+S
+set l1 ""
+set h2 ""
+then set h2 "stamps, 2 wide"
+show Z
+show U0 from I0
+set l1 "purple: a stamp"
+then set Z[0] "1"
+set Z[1] "1"
+then show U1 from I1
+then set Z[2] "1"
+set Z[3] "1"
+then show U2 from I2
+then set Z[4] "1"
+set Z[5] "1"
+then show U3 from I3
+then set Z[6] "1"
+set Z[7] "1"
+expect 8 Z grey "1"
+
+> The stamps lie side by side. Each cell is printed once, so no pattern comes up.
+quote The common fixes are to use kernel 2 with stride 2
+show H0
+then show H1
+then show H2
+then show H3
+then show H4
+then show H5
+then show H6
+then show H7
+set g2 "stamp 2, step 2"
+expect 64 H0+H1+H2+H3+H4+H5+H6+H7 grey

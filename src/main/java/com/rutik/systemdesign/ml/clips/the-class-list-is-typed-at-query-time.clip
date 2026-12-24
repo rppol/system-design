@@ -1,0 +1,110 @@
+# Nobody trained this detector on the class "resistor". How can it find one?
+writer ml-07
+page ml/computer_vision/open_vocabulary_and_vision_foundation.md
+stage 36 33.4 10
+example 0 1 2 12 a made-up photo with 12 patches, the places on the map are drawn by hand
+P plot 18.5,12.5 hidden w=360 h=240 x=0..360 y=240..0
+it text 8.5,1.7 "a photo"
+I cells 8.5,9 grey "_ B _ R|_ _ P _|R _ B _" side=30 tall=30
+M cells 26.7,11 grey "_" side=176 tall=164
+mt text 26.7,1.7 "the map"
+c0 curve P teal hidden "318.0,87.0 323.6,86.4 328.8,84.5 333.6,81.5 337.5,77.6 340.5,72.8 342.4,67.6 343.0,62.0 342.4,56.4 340.5,51.2 337.5,46.4 333.6,42.5 328.8,39.5 323.6,37.6 318.0,37.0 312.4,37.6 307.2,39.5 302.4,42.5 298.5,46.4 295.5,51.2 293.6,56.4 293.0,62.0 293.6,67.6 295.5,72.8 298.5,77.6 302.4,81.5 307.2,84.5 312.4,86.4 318.0,87.0"
+c1 curve P purple hidden "302.0,157.0 307.6,156.4 312.8,154.5 317.6,151.5 321.5,147.6 324.5,142.8 326.4,137.6 327.0,132.0 326.4,126.4 324.5,121.2 321.5,116.4 317.6,112.5 312.8,109.5 307.6,107.6 302.0,107.0 296.4,107.6 291.2,109.5 286.4,112.5 282.5,116.4 279.5,121.2 277.6,126.4 277.0,132.0 277.6,137.6 279.5,142.8 282.5,147.6 286.4,151.5 291.2,154.5 296.4,156.4 302.0,157.0"
+c2 curve P red hidden "270.0,114.0 275.6,113.4 280.8,111.5 285.6,108.5 289.5,104.6 292.5,99.8 294.4,94.6 295.0,89.0 294.4,83.4 292.5,78.2 289.5,73.4 285.6,69.5 280.8,66.5 275.6,64.6 270.0,64.0 264.4,64.6 259.2,66.5 254.4,69.5 250.5,73.4 247.5,78.2 245.6,83.4 245.0,89.0 245.6,94.6 247.5,99.8 250.5,104.6 254.4,108.5 259.2,111.5 264.4,113.4 270.0,114.0"
+c3 curve P green hidden "216.0,167.0 221.6,166.4 226.8,164.5 231.6,161.5 235.5,157.6 238.5,152.8 240.4,147.6 241.0,142.0 240.4,136.4 238.5,131.2 235.5,126.4 231.6,122.5 226.8,119.5 221.6,117.6 216.0,117.0 210.4,117.6 205.2,119.5 200.4,122.5 196.5,126.4 193.5,131.2 191.6,136.4 191.0,142.0 191.6,147.6 193.5,152.8 196.5,157.6 200.4,161.5 205.2,164.5 210.4,166.4 216.0,167.0"
+d0 dot 20.1,4.7 grey hidden
+d1 dot 20.4,14.5 grey hidden
+d2 dot 21.9,4.1 grey hidden
+d3 dot 30.7,6.1 grey hidden
+d4 dot 23.8,4.8 grey hidden
+d5 dot 21.2,6.2 grey hidden
+d6 dot 29,13.9 grey hidden
+d7 dot 25.1,6.3 grey hidden
+d8 dot 33.1,8.3 grey hidden
+d9 dot 19.9,7.7 grey hidden
+d10 dot 23.1,16.2 grey hidden
+d11 dot 23.1,7.5 grey hidden
+b1 text 1.1,15.6 left ""
+b2 text 1.1,17.5 left ""
+k0 cells 2.3,21.2 teal hidden "_" side=12 tall=12
+w0 cells 2.3,21.2 teal hidden "_" side=12 tall=12
+t0 text 3.7,21.2 left ""
+k1 cells 2.3,23.2 purple hidden "_" side=12 tall=12
+w1 cells 2.3,23.2 purple hidden "_" side=12 tall=12
+t1 text 3.7,23.2 left ""
+k2 cells 2.3,25.2 red hidden "_" side=12 tall=12
+w2 cells 2.3,25.2 red hidden "_" side=12 tall=12
+t2 text 3.7,25.2 left ""
+k3 cells 2.3,27.2 green hidden "_" side=12 tall=12
+w3 cells 2.3,27.2 green hidden "_" side=12 tall=12
+t3 text 3.7,27.2 left ""
+l1 text 1.1,30.2 left ""
+l2 text 1.1,32.2 left ""
+
+> A photo is cut into patches. Each patch becomes a point on a map of meaning.
+quote treats every output patch token as a candidate object representation
+set b1 "R: resistor, P: plug"
+set b2 "B: bolt"
+then show d0 from I[0]
+show d1 from I[1]
+show d2 from I[2]
+show d3 from I[3]
+show d4 from I[4]
+show d5 from I[5]
+show d6 from I[6]
+show d7 from I[7]
+show d8 from I[8]
+show d9 from I[9]
+show d10 from I[10]
+show d11 from I[11]
+set l1 "dot: a patch, looks alike: lies close"
+expect 12 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11
+
+> Type a word. It gets a place on the same map, and the patches near it answer.
+quote each token's embedding is compared against precomputed text-query embeddings via cosine similarity
+show k0
+set t0 "a resistor"
+then show w0
+then move w0 32.3,6.7
+then trace c0
+set l2 "square: a typed word, ring: what counts as near"
+then paint d3+d8 teal
+paint I[3]+I[8] teal
+set t0 "a resistor: 2 boxes"
+expect 2 I teal
+
+> Type a new word. No training is needed: the word brings its own place.
+quote with no retraining
+quote The classifier is no longer a parameter of the model
+show k1
+set t1 "a plug"
+then show w1
+then move w1 30.7,13.7
+then trace c1
+then paint d6 purple
+paint I[6] purple
+set t1 "a plug: 1 box"
+expect 1 I purple
+
+> A part number is rare on the web. It lands far from all patches: nothing found.
+quote The text embedding for "M8x1.25 hex flange bolt" lands nowhere near the visual cluster of images
+show k2
+set t2 "M8x1.25 hex flange bolt"
+then show w2
+then move w2 27.5,9.4
+then trace c2
+then set t2 "M8x1.25 hex flange bolt: 0 boxes"
+expect 0 I red
+
+> So say how the part looks, in plain words. Now the word lands by the bolts.
+quote Rephrasing into visually descriptive, web-common language is nearly free and often closes most of the gap.
+show k3
+set t3 "a small silver bolt"
+dim c2+w2
+then show w3
+then move w3 22.1,14.7
+then trace c3
+then paint d1+d10 green
+paint I[1]+I[10] green
+set t3 "a small silver bolt: 2 boxes"
+expect 2 I green

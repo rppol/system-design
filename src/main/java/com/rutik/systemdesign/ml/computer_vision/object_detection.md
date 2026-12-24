@@ -102,7 +102,7 @@ The denominator is the whole trick. Dividing by the *union* rather than by eithe
 
 **Why the `max(0, ·)` clamp exists.** With disjoint boxes the "inner edges" cross over and `x2 - x1` goes negative; multiplying two negative sides would produce a *positive* phantom intersection. The clamp forces zero. Drop it and two far-apart boxes can report a healthy IoU — a bug that silently corrupts NMS and mAP alike, which is why `.clamp(min=0)` appears on both `inter_w` and `inter_h` in the Section 6 code.
 
-**Non-Maximum Suppression (NMS)**: removes duplicate detections. Sort boxes by confidence score; greedily keep the highest-confidence box; suppress all remaining boxes with IoU > threshold (0.45 is YOLO default). Soft-NMS decays scores instead of hard removal, better for overlapping objects.
+**Non-Maximum Suppression (NMS)**: removes duplicate detections. Sort boxes by confidence score; greedily keep the highest-confidence box; suppress all remaining boxes with IoU > threshold (0.45 is the YOLOv5 default). Soft-NMS decays scores instead of hard removal, better for overlapping objects.
 
 **Read it like this.** "Trust the most confident box, then delete anything that looks too much like it — where 'too much' is a single number you choose."
 
@@ -110,7 +110,7 @@ The threshold is a *precision-recall dial disguised as a hyperparameter*. Nothin
 
 | Symbol | What it is |
 |--------|------------|
-| `iou_threshold` | The cut. Boxes overlapping a kept box by more than this are removed. YOLO default `0.45` |
+| `iou_threshold` | The cut. Boxes overlapping a kept box by more than this are removed. YOLOv5 default `0.45` |
 | `scores` | Per-box confidence. The sort order is everything — NMS never reconsiders a suppressed box |
 | `keep` | Survivor list, built greedily. Each pass takes the top remaining box and prunes its neighbours |
 | lower threshold | Stricter suppression → fewer duplicates, more real objects lost (worse recall) |
@@ -124,18 +124,20 @@ The threshold is a *precision-recall dial disguised as a hyperparameter*. Nothin
   B2 = [125,125,225,225]    5625      14375   0.3913
   B3 = [140,140,240,240]    3600      16400   0.2195
 
+  B2 against B3            7225      12775   0.5656   <- B3 meets B2 if B2 is kept
+
   now slide the threshold -- the boxes never change, only the cut does:
 
   threshold 0.30   suppress B1, B2      keep K, B3        aggressive
-  threshold 0.45   suppress B1          keep K, B2, B3    YOLO default
+  threshold 0.45   suppress B1, B3      keep K, B2        YOLOv5 default
   threshold 0.70   suppress nothing     keep K, B1, B2, B3  permissive
 ```
 
-Move the dial from `0.45` to `0.30` and B2 — potentially a real second pedestrian — vanishes. That single step is exactly the crowd-counting failure in Pitfall 1 of Section 10, where a `0.3` threshold cost 40% recall.
+At `0.45`, K does not remove B3 (0.2195), but the kept B2 does (0.5656). At `0.30`, B2 is gone before it can remove B3. Move the dial from `0.45` to `0.30` and B2 — potentially a real second pedestrian — vanishes. That single step is exactly the crowd-counting failure in Pitfall 1 of Section 10, where a `0.3` threshold cost 40% recall.
 
 <!-- clip one-threshold-two-overlaps -->
 
-**How Soft-NMS changes the verdict.** Instead of deleting, Soft-NMS multiplies the neighbour's score by its non-overlap `(1 - IoU)` and lets it keep competing:
+**How Soft-NMS changes the verdict.** Instead of deleting, Soft-NMS multiplies the neighbour's score by its non-overlap `(1 - IoU)` and lets it keep competing. After the pass against `K`:
 
 ```
   candidate    original score   IoU vs K   decayed score = s x (1 - IoU)
@@ -156,19 +158,19 @@ Nothing is destroyed, so a real object hidden behind a confident neighbour can s
 
 Region Proposal Network (RPN) slides over the feature map, predicting objectness scores and box deltas for k anchors at each location. Top-N proposals (post-NMS, N=1000 during training, 300 at inference) are passed to RoI pooling, which extracts a fixed-size feature map from each proposal. Two heads then predict class probabilities and refined box coordinates.
 
-**Speed**: ~5 fps on V100 GPU; ~0.5 fps on CPU.
+**Speed**: ~26 fps on a V100 GPU (38 ms per image, Detectron2 model zoo).
 **mAP**: ResNet-50-FPN backbone achieves 37.4 mAP on COCO val2017.
 
 ### One-Stage: YOLO
 
-YOLOv8 divides the image into an S×S grid. Each cell predicts B bounding boxes with (x, y, w, h, confidence) plus C class probabilities. Multi-scale prediction heads operate on three FPN levels (large, medium, small objects). YOLOv8 uses anchor-free prediction (predicts offset from center rather than from anchor boxes).
+YOLOv8 makes one prediction at each cell of its feature maps: the distances from the cell centre to the four box edges, plus C class probabilities. It has no separate objectness score, so the best class probability is the confidence. Multi-scale prediction heads operate on three FPN levels (large, medium, small objects). YOLOv8 uses anchor-free prediction (predicts offset from center rather than from anchor boxes).
 
-**Speed**: YOLOv8-L achieves ~100 fps on A100 GPU; ~50 fps on V100; ~3 fps on CPU.
+**Speed**: YOLOv8-L takes 1.3 ms per image on an RTX PRO 6000 (TensorRT FP16) and 101 ms on a CPU (ONNX Runtime), without pre- and post-processing (Ultralytics docs).
 **mAP**: YOLOv8-L achieves 52.9 mAP on COCO val2017.
 
 ### Transformer-Based: DETR
 
-DETR uses a CNN backbone + FPN for feature extraction, then feeds flattened feature tokens into a transformer encoder-decoder. The decoder takes N learned object queries (N=100) and outputs N box predictions. A Hungarian matching loss assigns predictions to ground-truth objects (bipartite matching), eliminating the need for NMS. Empty slots predict the "no-object" class.
+DETR uses a CNN backbone (no FPN) for feature extraction, then feeds the flattened tokens of its stride-32 feature map into a transformer encoder-decoder. The decoder takes N learned object queries (N=100) and outputs N box predictions. A Hungarian matching loss assigns predictions to ground-truth objects (bipartite matching), eliminating the need for NMS. Empty slots predict the "no-object" class.
 
 **Speed**: DETR-R50 achieves ~28 fps on V100.
 **mAP**: 42.0 on COCO val2017.
@@ -176,6 +178,8 @@ DETR uses a CNN backbone + FPN for feature extraction, then feeds flattened feat
 ### NMS-Free Detection: YOLOv10 and YOLO26
 
 NMS has two costs in production: its runtime grows with the number of candidate boxes, and its IoU threshold is a hyperparameter that fails in crowded scenes (Pitfall 1). DETR removed NMS with one-to-one Hungarian matching, but YOLO-style detectors used one-to-many label assignment, which gives each object several positive anchors and so needs NMS at inference. YOLOv10 (Wang et al., NeurIPS 2024) trains two heads with **consistent dual assignments**: a one-to-many head that supplies dense supervision during training and a one-to-one head, matched with the same metric, that is the only head used at inference. Each object then produces one box and NMS is removed. YOLO26 (Ultralytics, January 2026) keeps both heads at inference and removes the Distribution Focal Loss (DFL) head, which simplifies export to TensorRT, CoreML, and edge runtimes. Its `predict`, `val`, and `export` default to the one-to-many head with NMS for accuracy; pass `nms=False` to run the one-to-one head with no NMS, which costs about 0.6 mAP (YOLO26-L: 55.0 with NMS, 54.4 end-to-end).
+
+<!-- clip one-to-one-match-leaves-no-duplicate -->
 
 ### Real-Time DETRs: RT-DETR, D-FINE, RF-DETR
 
@@ -267,7 +271,7 @@ flowchart TD
     neck --> hs["Head · small objects"]
     neck --> hm["Head · medium objects"]
     neck --> hl["Head · large objects"]
-    hs --> out(["per cell: cx, cy, w, h · conf · class probs"])
+    hs --> out(["per cell: 4 box edges · class probs"])
     hm --> out
     hl --> out
 
@@ -276,8 +280,8 @@ flowchart TD
 ```
 
 A single forward pass predicts boxes and classes on three FPN scales at once, so
-small, medium, and large objects each get a dedicated head — this is why YOLO hits
-100+ fps versus Faster R-CNN's two-pass ~5 fps.
+small, medium, and large objects each get a dedicated head. There is no second stage
+per region, which is why YOLO is faster than the two-stage Faster R-CNN.
 
 ### DETR Set Prediction
 
@@ -292,8 +296,8 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    img([Image]) --> bb["ResNet-50 + FPN"]
-    bb --> tok([flattened tokens · HW/32 × dim 256])
+    img([Image]) --> bb["ResNet-50"]
+    bb --> tok([flattened tokens · H/32 · W/32 × dim 256])
     tok --> enc["Transformer Encoder\n6 layers · self-attention"]
     q([N=100 object queries]) --> dec["Transformer Decoder"]
     enc --> dec
@@ -369,8 +373,8 @@ xychart-beta
     bar [37.4, 37.3, 52.9, 42.0, 63.3]
 ```
 
-From the §8 tradeoff table: the nano YOLO matches Faster R-CNN's accuracy at ~100x
-the speed, while transformer detectors (DETR, DINO) push mAP highest at the cost of
+From the §8 tradeoff table: the nano YOLO matches Faster R-CNN's accuracy with
+3.2M parameters against about 42M, while transformer detectors (DETR, DINO) push mAP highest at the cost of
 throughput.
 
 ---
@@ -450,8 +454,8 @@ from numpy.typing import NDArray
 
 def compute_ap(recall: NDArray, precision: NDArray) -> float:
     """
-    Compute Average Precision using 11-point interpolation (VOC) or
-    area under curve. Here: area under PR curve via trapezoidal rule.
+    Average Precision: area under the precision-recall curve, where each
+    recall step takes the best precision at that recall or beyond.
     """
     # Prepend sentinel values
     recall    = np.concatenate([[0.0], recall,    [1.0]])
@@ -483,7 +487,6 @@ def compute_map(predictions: list[dict],
     for cls in range(num_classes):
         tp_list: list[int] = []
         fp_list: list[int] = []
-        score_list: list[float] = []
         n_gt = 0
 
         # Collect per-image GT boxes for this class
@@ -497,35 +500,32 @@ def compute_map(predictions: list[dict],
         if n_gt == 0:
             continue
 
-        # Collect predictions sorted by score
-        for pred in predictions:
-            mask = pred["labels"] == cls
-            if not mask.any():
-                continue
-            boxes  = pred["boxes"][mask]
-            scores = pred["scores"][mask]
-            img_id = pred["image_id"]
+        # One ranking over all images, highest score first
+        ranked = [(score.item(), pred["image_id"], box)
+                  for pred in predictions
+                  for box, score, label in zip(
+                      pred["boxes"], pred["scores"], pred["labels"])
+                  if label == cls]
+        ranked.sort(key=lambda r: -r[0])
 
-            for box, score in sorted(
-                    zip(boxes, scores), key=lambda x: -x[1].item()):
-                score_list.append(score.item())
-                gt_boxes = gt_by_image.get(img_id, None)
-                if gt_boxes is None or len(gt_boxes) == 0:
-                    tp_list.append(0)
-                    fp_list.append(1)
-                    continue
-                iou = compute_iou(box.unsqueeze(0), gt_boxes)
-                max_iou, max_idx = iou.max(dim=1)
-                if max_iou.item() >= iou_threshold:
-                    tp_list.append(1)
-                    fp_list.append(0)
-                    # Remove matched GT (each GT matched once)
-                    mask_gt = torch.ones(len(gt_boxes), dtype=torch.bool)
-                    mask_gt[max_idx] = False
-                    gt_by_image[img_id] = gt_boxes[mask_gt]
-                else:
-                    tp_list.append(0)
-                    fp_list.append(1)
+        for _, img_id, box in ranked:
+            gt_boxes = gt_by_image.get(img_id, None)
+            if gt_boxes is None or len(gt_boxes) == 0:
+                tp_list.append(0)
+                fp_list.append(1)
+                continue
+            iou = compute_iou(box.unsqueeze(0), gt_boxes)
+            max_iou, max_idx = iou.max(dim=1)
+            if max_iou.item() >= iou_threshold:
+                tp_list.append(1)
+                fp_list.append(0)
+                # Remove matched GT (each GT matched once)
+                mask_gt = torch.ones(len(gt_boxes), dtype=torch.bool)
+                mask_gt[max_idx] = False
+                gt_by_image[img_id] = gt_boxes[mask_gt]
+            else:
+                tp_list.append(0)
+                fp_list.append(1)
 
         tp_cumsum = np.cumsum(tp_list)
         fp_cumsum = np.cumsum(fp_list)
@@ -695,13 +695,13 @@ def giou_loss(pred_boxes: Tensor, target_boxes: Tensor) -> Tensor:
     enc_y2 = torch.max(pred_boxes[:, 3], target_boxes[:, 3])
     enc_area = (enc_x2 - enc_x1).clamp(0) * (enc_y2 - enc_y1).clamp(0)
 
-    union_area = (
+    area_sum = (
         (pred_boxes[:, 2] - pred_boxes[:, 0]) *
         (pred_boxes[:, 3] - pred_boxes[:, 1]) +
         (target_boxes[:, 2] - target_boxes[:, 0]) *
-        (target_boxes[:, 3] - target_boxes[:, 1]) -
-        iou * enc_area  # subtract intersection
+        (target_boxes[:, 3] - target_boxes[:, 1])
     )
+    union_area = area_sum / (1 + iou)  # iou = I/U and U = area_sum - I
     giou = iou - (enc_area - union_area) / enc_area.clamp(min=1e-6)
     return (1 - giou).mean()
 ```
@@ -754,6 +754,8 @@ That second term is a repair for IoU's fatal flaw as a *loss*. Two disjoint boxe
   far        [0,0,10,10]  [50,50,60,60]            0    200     3600    0.0000  -0.9444   1.9444
 ```
 
+<!-- clip lost-boxes-get-a-direction -->
+
 Look at the last two rows. IoU calls them identical — both `0.0000`, both flat. GIoU separates them, `1.7778` versus `1.9444`, and the gradient now points the far box toward the near box's position. **That is the entire contribution of GIoU: a usable gradient in the no-overlap regime**, which is exactly the regime a randomly-initialized detector starts in.
 
 Note the enclosing-box term is also what makes GIoU slower to converge early (the Section 8 tradeoff table): while boxes are disjoint the loss is dominated by "shrink the empty space", which drags boxes together before it starts refining edges. Once they overlap, the term shrinks toward zero and GIoU degenerates gracefully into plain IoU.
@@ -772,14 +774,14 @@ Note the enclosing-box term is also what makes GIoU slower to converge early (th
 
 ## 8. Tradeoffs
 
-| Architecture | Speed (V100) | mAP COCO | Anchor-free | NMS-free | Best For |
+| Architecture | Speed | mAP COCO | Anchor-free | NMS-free | Best For |
 |---|---|---|---|---|---|
-| Faster R-CNN R50-FPN | ~5 fps | 37.4 | No | No | High accuracy, offline |
-| YOLOv8-N (nano) | ~500 fps | 37.3 | Yes | No | Edge/mobile |
-| YOLOv8-L (large) | ~100 fps | 52.9 | Yes | No | Real-time production |
+| Faster R-CNN R50-FPN | ~26 fps (V100) | 37.4 | No | No | High accuracy, offline |
+| YOLOv8-N (nano) | 0.33 ms (RTX PRO 6000 TensorRT) | 37.3 | Yes | No | Edge/mobile |
+| YOLOv8-L (large) | 1.3 ms (RTX PRO 6000 TensorRT) | 52.9 | Yes | No | Real-time production |
 | YOLO26-N (nano) | ~590 fps (T4 TensorRT) | 40.1 e2e | Yes | Yes | Edge/mobile, CPU |
 | YOLO26-L (large) | ~160 fps (T4 TensorRT) | 54.4 e2e | Yes | Yes | Real-time production default |
-| DETR-R50 | ~28 fps | 42.0 | Yes | Yes | Crowded scenes |
+| DETR-R50 | ~28 fps (V100) | 42.0 | Yes | Yes | Crowded scenes |
 | DINO-Det Swin-L | ~6 fps | 63.3 | Yes | Yes | SOTA accuracy |
 
 | Loss | Advantage | Disadvantage |
@@ -792,7 +794,7 @@ Note the enclosing-box term is also what makes GIoU slower to converge early (th
 
 ## 9. When to Use / When NOT to Use
 
-**Use Faster R-CNN when**: accuracy is paramount and throughput can be 1-10 fps (medical imaging, satellite analysis, quality control where each image is high-value).
+**Use Faster R-CNN when**: accuracy is paramount and throughput below about 25 fps is enough (medical imaging, satellite analysis, quality control where each image is high-value).
 
 **Use a one-stage YOLO (YOLO26 for new work) when**: real-time is required (robotics, drone tracking, security cameras, sports analytics). Default starting point for most production detection systems.
 
@@ -893,7 +895,7 @@ Standard IoU loss is zero when boxes don't overlap, giving no gradient signal to
 
 **Q: How does NMS work and when does it fail?**
 **Short:** NMS suppresses boxes overlapping a kept high-confidence box beyond an IoU threshold, but it wrongly removes real detections in dense crowds of adjacent objects.
-NMS sorts boxes by confidence, keeps the highest-scoring box, then suppresses all remaining boxes whose IoU with the kept box exceeds a threshold (0.45 is YOLO default). It fails in dense crowds where legitimate adjacent objects have high mutual IoU — the suppression removes real detections. Solutions: Soft-NMS (decays scores by a Gaussian function of IoU instead of hard removal), DIoU-NMS (uses center distance instead of IoU), or DETR (no NMS needed).
+NMS sorts boxes by confidence, keeps the highest-scoring box, then suppresses all remaining boxes whose IoU with the kept box exceeds a threshold (0.45 is the YOLOv5 default). It fails in dense crowds where legitimate adjacent objects have high mutual IoU — the suppression removes real detections. Solutions: Soft-NMS (decays scores by a Gaussian function of IoU instead of hard removal), DIoU-NMS (uses center distance instead of IoU), or DETR (no NMS needed).
 
 **Q: What is an FPN and why is it important for detection?**
 **Short:** A Feature Pyramid Network merges a bottom-up backbone with a top-down pathway so the detector gets both semantic richness and spatial precision at every scale.
@@ -933,7 +935,7 @@ COCO (Common Objects in Context) is the primary detection benchmark with 80 obje
 
 **Q: What is the core difference between one-stage and two-stage object detectors?**
 **Short:** Two-stage detectors first propose regions then classify them for higher accuracy on small objects, while one-stage detectors predict directly for much higher speed.
-Two-stage detectors first generate region proposals and then classify each one, while one-stage detectors predict boxes and classes directly in a single pass over a dense grid. Two-stage models like Faster R-CNN are more accurate on small and overlapping objects because the second stage refines a focused set of proposals, but they run at only ~5 fps. One-stage models like YOLO, SSD, and RetinaNet are far faster (100+ fps) and lean on focal loss to fight the massive background imbalance, trading a few mAP points for speed. Choose two-stage for offline high-accuracy work and one-stage for real-time.
+Two-stage detectors first generate region proposals and then classify each one, while one-stage detectors predict boxes and classes directly in a single pass over a dense grid. Two-stage models like Faster R-CNN are more accurate on small and overlapping objects because the second stage refines a focused set of proposals, but they run slower, at about 26 fps on a V100 for a ResNet-50 FPN. One-stage models like YOLO and SSD skip the second stage and run faster. They must handle the massive background imbalance in training, for example with hard negative mining (SSD) or focal loss (RetinaNet). Choose two-stage for offline high-accuracy work and one-stage for real-time.
 
 **Q: How does YOLOv10 remove NMS while keeping YOLO's dense training signal?**
 **Short:** Consistent dual assignments: a one-to-many head gives dense supervision in training, a one-to-one head matched by the same metric is used alone at inference, so each object yields one box.
@@ -985,10 +987,10 @@ Results: mAP@0.5 = 0.847, mAP@[0.5:0.95] = 0.612. Inference: 15ms per image (67 
 
 **Fix**:
 1. Collected 2,000 additional damage-specific images via targeted annotation.
-2. Used SAHI (Slicing Aided Hyper Inference): sliced each image into overlapping 320x320 patches, ran inference on patches, merged predictions. This improved AP_S for damage class from 0.31 to 0.58.
+2. Used SAHI (Slicing Aided Hyper Inference): sliced each frame into 8 overlapping 640x640 tiles at full resolution, ran the detector on each tile, merged the predictions. This improved AP_S for damage class from 0.31 to 0.58.
 3. Applied class-weighted loss: damage class weight = 3.0.
 
-**Final results**: damage AP = 0.63, overall mAP@0.5 = 0.891. Deployed as TensorRT FP16 engine, 8ms per image (125 fps — headroom for SAHI overhead of 4 patches per image: ~32ms, still 30+ fps).
+**Final results**: damage AP = 0.63, overall mAP@0.5 = 0.891. Deployed as a TensorRT FP16 engine, 8ms per pass. All 8 tiles of a frame take 64ms, about 15 fps, so tiling each frame misses the 60 fps SLA. The full-frame pass therefore runs on each frame, and one tile of a stored frame runs after it: 8 + 8 = 16ms, inside the 16.7ms of a 60 fps frame. A stored frame is done after 8 frames (133ms), so about 7 frames per second get the full tiled pass, one for each package.
 
 **BROKEN → FIX: shrinking the frame to the model's input size.** Small-object recall is mostly decided before the network runs.
 
@@ -1035,4 +1037,6 @@ def detect_sliced(frame: torch.Tensor, detect: Detector, tile: int = 640,
     return b[keep], s[keep], l[keep]
 ```
 
-Downscaling by 3x shrinks a 30x30 px damage region to 10x10 px, which covers barely one cell of the detector's finest stride-8 feature map and leaves only about 100 pixels of texture to recognise; tiling keeps it at 30x30 (900 pixels). For a 1920x1080 frame with 640 px tiles and 20% overlap the start positions are x = 0, 512, 1024, 1280 and y = 0, 440, so 8 tiles per frame, which is the latency bill to check against the 60 fps SLA. Add one full-frame pass to the merge so a package larger than a tile is not cut into pieces.
+<!-- clip tiles-keep-the-dent-big -->
+
+Downscaling by 3x shrinks a 30x30 px damage region to 10x10 px, which covers barely one cell of the detector's finest stride-8 feature map and leaves only about 100 pixels of texture to recognise; tiling keeps it at 30x30 (900 pixels). For a 1920x1080 frame with 640 px tiles and 20% overlap the start positions are x = 0, 512, 1024, 1280 and y = 0, 440, so 8 tiles per frame. At 8 ms per pass that is 64 ms, which does not fit the 16.7 ms of a 60 fps frame, so the tiled pass runs on a stored frame, one tile at a time, next to the full-frame pass. Add one full-frame pass to the merge so a package larger than a tile is not cut into pieces.

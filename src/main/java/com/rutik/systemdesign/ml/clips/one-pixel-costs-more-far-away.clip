@@ -1,0 +1,110 @@
+# Two cameras measure distance. Why are they good near and bad far away?
+writer ml-07
+page ml/computer_vision/three_d_vision_and_neural_rendering.md
+stage 36 33.4 10
+example 1 the wobble of one pixel in both directions, bands drawn from 86.4 / (shift + 1) and 86.4 / (shift - 1) metres
+P plot 20.1,7.9 w=297 h=104 x=0..27 y=0..1 tick=5 "distance, one mark: 5 m" ""
+a0 curve P teal hidden "-0.8,0.79 2,0.5"
+b0c curve P purple hidden "-0.8,0.21 2,0.5"
+a1 curve P teal hidden "-0.8,0.79 8.6,0.5"
+b1c curve P purple hidden "-0.8,0.21 8.6,0.5"
+a2 curve P teal hidden "-0.8,0.79 20,0.5"
+b2c curve P purple hidden "-0.8,0.21 20,0.5"
+b1 cells P:2,0.5 gold hidden "_" side=3 tall=70
+b2 cells P:8.68,0.5 gold hidden "_" side=19 tall=70
+b3 cells P:21.13,0.5 gold hidden "_" side=107 tall=70
+c1 camera 2.9,6.5 grey h=24
+c2 camera 2.9,12.5 grey h=24
+p dot P:2,0.5 blue hidden
+st text 1.1,17 left ""
+F cells 18.5,19.6 grey hidden "_" side=320 tall=30
+m1 cells 6.5,19.6 teal hidden "_" side=4 tall=22
+m2 cells 19.46,19.6 purple hidden "_" side=4 tall=22
+sh text 1.1,22.4 left ""
+t1 text 1.1,24.8 left ""
+t2 text 1.1,26.6 left ""
+t3 text 1.1,28.4 left ""
+l1 text 1.1,30.6 left ""
+l2 text 1.1,32.4 left ""
+
+> Two cameras stand side by side and look at the same point, 2 m away.
+quote Stereo finds depth by seeing the same point from two cameras and measuring how far it shifts.
+quote For two rectified cameras with baseline B, a point that shifts by d pixels between images has depth Z = f B / d
+quote Z = 2.0 m -> d = 43.2 px -> 1 px error = 0.05 m
+show p
+then trace a0+b0c
+set l1 "blue: the point"
+
+> Put one picture over the other: the point is 43 pixels apart.
+quote Z = 2.0 m -> d = 43.2 px -> 1 px error = 0.05 m
+example 43 the page has 43.2
+set st "the two pictures, one over the other"
+show F
+then show m1 from c1
+show m2 from c2
+set l2 "teal: seen by the top camera, purple: by the other"
+then set sh "shift: 43 pixels"
+
+> The point moves away, to 8.6 m and then to 20 m. The shift shrinks to 4 pixels.
+quote Z = 8.6 m -> d = 10.0 px -> 1 px error = 0.86 m
+quote Z = 20.0 m -> d = 4.3 px -> 1 px error = 4.6 m
+example 4 10 the page has 4.3 and 10.0
+hide a0+b0c
+set sh ""
+then move p P:8.6,0.5
+move m2 9.5,19.6
+then trace a1+b1c
+set sh "shift: 10 pixels"
+then
+then hide a1+b1c
+set sh ""
+then move p P:20,0.5
+move m2 7.796,19.6
+then set sh "shift: 4 pixels"
+then trace a2+b2c
+
+> Now suppose the shift is read 1 pixel wrong. At 2 m that costs 0.05 m.
+quote The same one-pixel matching error costs 5 cm at 2 m and 4.6 m at 20 m.
+hide a2+b2c
+set sh ""
+then move p P:2,0.5
+move m2 19.46,19.6
+then set sh "shift: 43 pixels, 1 more or 1 less"
+move m2 19.76,19.6
+then move m2 19.16,19.6
+then move m2 19.46,19.6
+then show b1
+set l1 "blue: the point, gold: where it could be"
+set t1 "at 2 m: about 0.05 m wrong"
+expect 1 b1 gold
+
+> At 8.6 m the same 1 pixel costs about 0.86 m.
+quote Z = 8.6 m -> d = 10.0 px -> 1 px error = 0.86 m
+set sh ""
+then move p P:8.6,0.5
+move m2 9.5,19.6
+then set sh "shift: 10 pixels, 1 more or 1 less"
+show b2
+then move m2 9.8,19.6
+move p P:7.85,0.5
+then move m2 9.2,19.6
+move p P:9.6,0.5
+then move m2 9.5,19.6
+move p P:8.6,0.5
+then set t2 "at 8.6 m: about 0.86 m wrong"
+
+> At 20 m it costs about 4.6 m: 1 pixel out of 4 is a lot, 1 out of 43 is not.
+quote Z = 20.0 m -> d = 4.3 px -> 1 px error = 4.6 m
+set sh ""
+then move p P:20,0.5
+move m2 7.796,19.6
+then set sh "shift: 4 pixels, 1 more or 1 less"
+show b3
+then move m2 8.096,19.6
+move p P:16.2,0.5
+then move m2 7.496,19.6
+move p P:26,0.5
+then move m2 7.796,19.6
+move p P:20,0.5
+then set t3 "at 20 m: about 4.6 m wrong"
+expect 3 b1+b2+b3 gold

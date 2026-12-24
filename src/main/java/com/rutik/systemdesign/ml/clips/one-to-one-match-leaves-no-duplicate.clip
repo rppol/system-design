@@ -1,0 +1,119 @@
+# Why do some detectors draw 3 boxes on one object, and others just one?
+writer ml-07
+page ml/computer_vision/object_detection.md
+stage 36 34 10
+example 1 2 3 4 5 6 0.5 two made-up objects with three boxes each, the scores are made up
+P plot 18.5,12.5 hidden w=360 h=240 x=0..360 y=240..0
+F cells 8.1,13.3 grey "_" side=130 tall=214
+A cells 8.1,7.7 grey hidden "car" side=60 tall=40
+B cells 8.1,18.9 grey hidden "bus" side=60 tall=40
+o1 curve P grey hidden "32.0,39.0 104.0,39.0 104.0,93.0 32.0,93.0 32.0,39.0"
+o2 curve P grey hidden "39.0,45.0 113.0,45.0 113.0,99.0 39.0,99.0 39.0,45.0"
+o3 curve P grey hidden "49.0,53.0 121.0,53.0 121.0,105.0 49.0,105.0 49.0,53.0"
+o4 curve P grey hidden "31.0,151.0 103.0,151.0 103.0,205.0 31.0,205.0 31.0,151.0"
+o5 curve P grey hidden "39.0,157.0 113.0,157.0 113.0,211.0 39.0,211.0 39.0,157.0"
+o6 curve P grey hidden "48.0,165.0 120.0,165.0 120.0,217.0 48.0,217.0 48.0,165.0"
+hs text 30.5,1.9 "score of box"
+S1 bar 30.5,4.9 teal hidden w=80 0.3 "1" ""
+S2 bar 30.5,7.7 teal hidden w=80 0.3 "2" ""
+S3 bar 30.5,10.5 teal hidden w=80 0.3 "3" ""
+S4 bar 30.5,16.1 teal hidden w=80 0.3 "4" ""
+S5 bar 30.5,18.9 teal hidden w=80 0.3 "5" ""
+S6 bar 30.5,21.7 teal hidden w=80 0.3 "6" ""
+G cells 30.5,13.3 gold hidden "_" side=3 tall=196
+q1 text 24.5,5.1 ""
+q3 text 24.5,10.5 ""
+q4 text 24.5,16.1 ""
+q6 text 24.5,21.5 ""
+N value 17.9,13.3 orange hidden "NMS"
+l1 text 1.1,25.2 left ""
+l2 text 1.1,27.2 left ""
+r1 text 1.1,30 left ""
+r2 text 1.1,32 left ""
+
+> The model can draw 6 boxes here, 3 at each object. Each box has a score.
+quote The decoder takes N learned object queries (N=100) and outputs N box predictions.
+show A+B
+then trace o1+o2+o3+o4+o5+o6
+then show S1+S2+S3+S4+S5+S6
+set l1 "grey line: a box that the model can draw"
+expect 6 S1+S2+S3+S4+S5+S6
+
+> Way 1: in training, each object says yes to all its boxes. All 6 scores go up.
+quote One-to-many assignment gives each object several positive predictions
+send A S1 green
+send A S2 green
+send A S3 green
+set l2 "green: yes, this is a good box"
+then fill S1 0.85
+fill S2 0.95
+fill S3 0.8
+then send B S4 green
+send B S5 green
+send B S6 green
+then fill S4 0.8
+fill S5 0.95
+fill S6 0.85
+
+> In use, a score over the gold line draws its box. Each object is found 3 times.
+quote produces duplicates that NMS must remove
+show G
+set l1 "gold: the limit, 0.5, blue: a box that is drawn"
+set l2 ""
+then paint o1+o2+o3+o4+o5+o6 blue
+then set r1 "way 1: 6 boxes for 2 objects"
+expect 6 o1+o2+o3+o4+o5+o6 blue
+
+> So an extra step must run: NMS keeps the best box and deletes its doubles.
+quote produces duplicates that NMS must remove
+show N
+set l2 "red: delete this box"
+then link N q1 red
+link N q3 red
+then dim S1+S3
+hide o1+o3
+then link N q4 red
+link N q6 red
+then dim S4+S6
+hide o4+o6
+then set r1 "way 1: 6 boxes, and NMS leaves 2"
+expect 2 o1+o2+o3+o4+o5+o6 blue
+
+> Start again. Way 2: each object says yes to one box only. The rest learn no.
+quote One-to-one assignment, as in DETR, produces one prediction per object
+unlink N q1+q3+q4+q6
+hide N+G
+set l2 ""
+set l1 "grey line: a box that the model can draw"
+paint o1+o2+o3+o4+o5+o6 grey
+show o1+o3+o4+o6+S1+S3+S4+S6
+fill S1 0.3
+fill S2 0.3
+fill S3 0.3
+fill S4 0.3
+fill S5 0.3
+fill S6 0.3
+then send A S2 green
+send B S5 green
+set l2 "green: yes, this is the box"
+then fill S2 0.95
+fill S5 0.95
+then send A S1 red
+send A S3 red
+send B S4 red
+send B S6 red
+set l2 "green: yes, this is the box, red: no, not you"
+then fill S1 0.06
+fill S3 0.06
+fill S4 0.06
+fill S6 0.06
+
+> In use, only 2 boxes pass the line, one on each object. NMS is not needed.
+quote so there are no duplicates and no NMS
+show G
+set l1 "gold: the limit, 0.5, blue: a box that is drawn"
+set l2 ""
+then paint o2+o5 blue
+hide o1+o3+o4+o6
+then set r2 "way 2: 2 boxes, no NMS"
+expect 2 o1+o2+o3+o4+o5+o6 blue

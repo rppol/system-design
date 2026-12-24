@@ -183,6 +183,8 @@ Perception systems move left to right toward a BEV grid the planner can use. Rec
 
 The same one-pixel matching error costs 5 cm at 2 m and 4.6 m at 20 m. That is why stereo rigs for driving use wide baselines, and why LiDAR or radar covers long range.
 
+<!-- clip one-pixel-costs-more-far-away -->
+
 ### Lift-Splat-Shoot: from camera pixels to a BEV grid
 
 ```mermaid
@@ -208,6 +210,8 @@ flowchart LR
 
 The camera intrinsics and extrinsics enter only at the splat step, which places each frustum point in the shared BEV grid. A wrong extrinsic shifts one camera's features to the wrong place in the grid with no error.
 
+<!-- clip pixel-feature-spreads-along-its-ray -->
+
 ### NeRF versus 3D Gaussian Splatting: the render path
 
 ```mermaid
@@ -232,7 +236,7 @@ flowchart LR
     class proj,tiles,blend gs
 ```
 
-An 800 x 800 NeRF image needs 640,000 rays times 192 samples, about 123 million MLP queries. 3DGS projects each Gaussian once and does a sort and a blend per tile on the GPU rasteriser.
+An 800 x 800 NeRF image needs 640,000 rays times 256 queries (64 to the coarse network, 192 to the fine one), about 164 million MLP queries. 3DGS projects each Gaussian once and does a sort and a blend per tile on the GPU rasteriser.
 
 ---
 
@@ -513,7 +517,7 @@ forward = -to_renderer(c2w)[:3, 2] + 0.0
 print(forward)                                     # [0. 0. 1.] points at the scene
 ```
 
-The matrix multiplies on the right because the flip changes the camera's local axes, not the world. Left-multiplying flips the world instead and mirrors the scene. Add a test that renders one camera's view of the scene centroid and checks it lands in front of the camera with positive depth.
+The matrix multiplies on the right because the flip changes the camera's local axes, not the world. Left-multiplying turns the world instead: it rotates the camera positions half a turn around x and leaves each camera's own axes in the OpenCV convention, so the cameras still look the wrong way. Add a test that renders one camera's view of the scene centroid and checks it lands in front of the camera with positive depth.
 
 **Pitfall 2: relative depth used as metric.** A warehouse team measured pallet heights from Depth Anything V2 output, read as metres. The output is affine-invariant inverse depth, so the numbers were not metres at all. The fix is scale and shift alignment against metric anchors (§6.2), or a metric depth model validated on the site.
 
@@ -582,7 +586,7 @@ BEVFormer keeps learnable queries on the BEV grid. Spatial cross-attention proje
 
 **Q: How does NeRF render a pixel?**
 **Short:** It samples points along the pixel's ray, queries an MLP for colour and density at each, and composites them with the volume rendering equation.
-Each sample contributes `T_i (1 - exp(-sigma_i delta_i)) c_i`, where `T_i` is the light surviving to that sample. The original uses 64 coarse and 128 fine samples per ray, so an 800 x 800 image needs about 123 million MLP queries. Because the whole process is differentiable, the MLP trains by matching rendered pixels to the input photos.
+Each sample contributes `T_i (1 - exp(-sigma_i delta_i)) c_i`, where `T_i` is the light surviving to that sample. The original queries the coarse network at 64 points per ray and the fine network at 192 (the same 64 plus 128 more), so an 800 x 800 image needs about 164 million MLP queries. Because the whole process is differentiable, the MLP trains by matching rendered pixels to the input photos.
 
 **Q: Why does NeRF need positional encoding?**
 **Short:** A plain MLP on raw coordinates learns only smooth, low-frequency functions, so sines and cosines at many frequencies are needed to fit fine detail.
