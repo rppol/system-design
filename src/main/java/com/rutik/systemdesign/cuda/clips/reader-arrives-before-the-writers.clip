@@ -1,0 +1,223 @@
+# GPU barrier: why is the total wrong when one group is fast?
+writer cuda-04
+page cuda/case_studies/ship_one_kernel_across_nvidia_amd_and_apple.md
+stage 36 26.6 10
+example 0 1 2 3 4 5 6 7 9 18 53 the numbers of the groups, their sums and an old 9 in each slot, chosen for this example
+h1 text 7,1.6 "8 groups at work"
+h2 text 19,1.6 "shared slots"
+R cells 19,4.1 purple hidden "_" side=62 tall=21
+S cells 19,11.45 orange "9|9|9|9|9|9|9|9" side=36 tall=17
+b0 bar 8,4.1 blue w=100 0 "0"
+b1 bar 8,6.2 blue w=100 0 "1"
+b2 bar 8,8.3 blue w=100 0 "2"
+b3 bar 8,10.4 blue w=100 0 "3"
+b4 bar 8,12.5 blue w=100 0 "4"
+b5 bar 8,14.6 blue w=100 0 "5"
+b6 bar 8,16.7 blue w=100 0 "6"
+b7 bar 8,18.8 blue w=100 0 "7"
+d0 dot 14.4,4.1 blue
+d1 dot 14.4,6.2 blue
+d2 dot 14.4,8.3 blue
+d3 dot 14.4,10.4 blue
+d4 dot 14.4,12.5 blue
+d5 dot 14.4,14.6 blue
+d6 dot 14.4,16.7 blue
+d7 dot 14.4,18.8 blue
+G cells 24.7,11.45 red hidden "_" side=8 tall=168
+g text 24.7,21.2 hidden "gate"
+T cells 32,4.1 grey hidden "_" side=52 tall=20
+a text 31.7,1.6 hidden "group 0 adds"
+c text 18.5,22.9 ""
+l text 18.5,25 "orange 9: an old number, blue: a new sum"
+
+> Each group of 32 threads adds up its part of a row and has one slot for it.
+quote threadgroup=(tg, 1, 1)
+quote 8 SIMD-groups of 32
+fill b0 0.5
+fill b1 0.25
+fill b2 0.175
+fill b3 0.5
+fill b4 0.3
+fill b5 0.5
+fill b6 0.2
+fill b7 0.125
+
+> The groups do not run in step. Groups 0, 3 and 5 are done first and write.
+quote SIMD-groups in a threadgroup are not in lockstep with each other.
+then fill b0 1
+fill b1 0.5
+fill b2 0.35
+fill b3 1
+fill b4 0.6
+fill b5 1
+fill b6 0.4
+fill b7 0.25
+then move d0 16.3,4.1
+move d3 16.3,10.4
+move d5 16.3,14.6
+then set S[0] "3"
+paint S[0] blue
+set S[3] "4"
+paint S[3] blue
+set S[5] "1"
+paint S[5] blue
+expect 3 S blue
+expect 5 S orange
+
+> Group 0 does not wait for the rest. It reads 8 slots, and 5 are still old.
+quote reach the read while SIMD-groups 1-7 are still summing, so the norm uses stale
+math 3 + 4 + 1 + 9 * 5 = 53
+math 8 - 3 = 5
+move d0 28,4.1
+then show T+a
+then show R
+then move R 19,8.3
+then move R 19,12.5
+then move R 19,16.7
+then move R 19,18.8
+then hide R
+set T[0] "53"
+paint T[0] red
+expect 5 S orange
+
+> The slow groups write now, but the total is out already. 18 would be right.
+quote no threadgroup_barrier before this
+math 3 + 1 + 2 + 4 + 2 + 1 + 3 + 2 = 18
+fill b4 1
+then fill b1 1
+then fill b6 1
+then fill b2 1
+then fill b7 1
+then move d4 16.3,12.5
+move d1 16.3,6.2
+move d6 16.3,16.7
+move d2 16.3,8.3
+move d7 16.3,18.8
+then set S[4] "2"
+paint S[4] blue
+set S[1] "1"
+paint S[1] blue
+set S[6] "3"
+paint S[6] blue
+set S[2] "2"
+paint S[2] blue
+set S[7] "2"
+paint S[7] blue
+set c "total: 53, but the slots add up to 18"
+expect 8 S blue
+
+> Start again, with a barrier: a gate that lets nobody pass before all 8 came.
+quote threadgroup_barrier(metal::mem_flags::mem_threadgroup);
+hide T+a
+set c ""
+set T[0] ""
+paint T[0] grey
+move R 19,4.1
+fill b0 0
+move d0 14.4,4.1
+set S[0] "9"
+paint S[0] orange
+fill b1 0
+move d1 14.4,6.2
+set S[1] "9"
+paint S[1] orange
+fill b2 0
+move d2 14.4,8.3
+set S[2] "9"
+paint S[2] orange
+fill b3 0
+move d3 14.4,10.4
+set S[3] "9"
+paint S[3] orange
+fill b4 0
+move d4 14.4,12.5
+set S[4] "9"
+paint S[4] orange
+fill b5 0
+move d5 14.4,14.6
+set S[5] "9"
+paint S[5] orange
+fill b6 0
+move d6 14.4,16.7
+set S[6] "9"
+paint S[6] orange
+fill b7 0
+move d7 14.4,18.8
+set S[7] "9"
+paint S[7] orange
+then show G+g
+set c "at the gate: 0 of 8 groups"
+then fill b0 1
+fill b1 0.5
+fill b2 0.35
+fill b3 1
+fill b4 0.6
+fill b5 1
+fill b6 0.4
+fill b7 0.25
+then move d0 16.3,4.1
+move d3 16.3,10.4
+move d5 16.3,14.6
+then set S[0] "3"
+paint S[0] blue
+set S[3] "4"
+paint S[3] blue
+set S[5] "1"
+paint S[5] blue
+then move d0 22.9,4.1
+move d3 22.9,10.4
+move d5 22.9,14.6
+then set c "at the gate: 3 of 8 groups"
+expect 3 S blue
+
+> Group 0 is held at the gate. The slow groups come, and the 8th one opens it.
+quote ss = metal::simd_sum(ss); if (lane == 0) { partial[sg] = ss; } threadgroup_barrier
+fill b4 1
+then move d4 16.3,12.5
+then set S[4] "2"
+paint S[4] blue
+move d4 22.9,12.5
+then set c "at the gate: 4 of 8 groups"
+then fill b1 1
+then move d1 16.3,6.2
+then set S[1] "1"
+paint S[1] blue
+move d1 22.9,6.2
+then set c "at the gate: 5 of 8 groups"
+then fill b6 1
+then move d6 16.3,16.7
+then set S[6] "3"
+paint S[6] blue
+move d6 22.9,16.7
+then set c "at the gate: 6 of 8 groups"
+then fill b2 1
+then move d2 16.3,8.3
+then set S[2] "2"
+paint S[2] blue
+move d2 22.9,8.3
+then set c "at the gate: 7 of 8 groups"
+then fill b7 1
+then move d7 16.3,18.8
+then set S[7] "2"
+paint S[7] blue
+move d7 22.9,18.8
+then set c "at the gate: 8 of 8 groups"
+then paint G[0] green
+expect 8 S blue
+
+> Now group 0 may read. All 8 slots are new, so the total is right: 18.
+quote if (sg == 0) { float t = (lane < TG / 32) ? partial[lane] : 0.0f;
+dim G
+set g "open gate"
+then move d0 28,4.1
+then show T+a
+then show R
+then move R 19,8.3
+then move R 19,12.5
+then move R 19,16.7
+then move R 19,18.8
+then hide R
+set T[0] "18"
+paint T[0] green
+set c "with a barrier: 18, without: 53"
+expect 8 S blue

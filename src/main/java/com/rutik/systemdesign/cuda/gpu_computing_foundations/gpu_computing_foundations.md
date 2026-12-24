@@ -146,9 +146,10 @@ would predict.
 | **HBM3 (on-package, GPU<->its own memory)** | 3.35 TB/s (H100 SXM5) | GPU core <-> its own device memory | Not a host link at all — fastest tier in the whole picture |
 
 The ordering that matters for the "should I offload this" decision: **on-device HBM (3.35
-TB/s) >> NVLink GPU-to-GPU (900-1,800 GB/s) >> PCIe host-to-device (~32-64 GB/s)**. Every hop away
-from the GPU's own memory costs roughly an order of magnitude in bandwidth, which is exactly
-why the host/device transfer is the step to scrutinize first when a "GPU-accelerated"
+TB/s) >> NVLink GPU-to-GPU (900-1,800 GB/s) >> PCIe host-to-device (~32-64 GB/s per direction)**. NVLink gives
+about 2-4x less bandwidth than the GPU's own memory, and
+PCIe gives about 7-28x less than NVLink when both directions are counted,
+which is exactly why the host/device transfer is the step to scrutinize first when a "GPU-accelerated"
 pipeline disappoints.
 
 ---
@@ -176,8 +177,9 @@ launch and PCIe transfer are extra and are the subject of Sections 10 and 14:
 CPU core         ~1 ns  (fast!)           ~200 ns  (AVX-512 packs 16 lanes per
                                                    instruction at ~3 GHz, so
                                                    ~625 vector instructions)
-Whole GPU        ~2-4 ns (slower per op,  ~1 ns    (16,896 FP32 lanes across
-(H100, 132 SMs)  no branch prediction)             132 SMs -- one cycle's worth)
+Whole GPU        ~2-4 ns (slower per op,  ~2-4 ns  (16,896 FP32 lanes across
+(H100, 132 SMs)  no branch prediction)             132 SMs: all ops start in
+                                                   one cycle and end together)
 
 Crossover: a GPU loses on latency for a SINGLE operation and wins on throughput
 only once there is enough work to fill all 16,896 lanes -- AND only after the
@@ -188,7 +190,7 @@ is emphatically not. Order-of-magnitude wins are real; they start in the million
 This is the entire argument for GPU computing in one picture, including the part usually left
 out. A CPU core is not scalar: with AVX-512 it retires 16 FP32 lanes per instruction, so the
 comparison is 16 CPU lanes against 16,896 GPU lanes, not 1 against 16,896. The GPU's edge on the
-right-hand column is roughly 200x of raw execution — genuinely large, but small enough that a
+right-hand column is roughly 50-100x of raw execution — genuinely large, but small enough that a
 few microseconds of launch overhead erases it entirely at this problem size. Every "should this
 run on the GPU" question reduces to "which column am I in, and is my column wide enough to pay
 for the trip."
@@ -200,11 +202,11 @@ xychart-beta
     title "Execution time only: single op vs 10,000 independent FP32 ops (ns)"
     x-axis ["CPU: 1 op", "GPU: 1 op", "CPU: 10K ops", "GPU: 10K ops"]
     y-axis "Time (nanoseconds)" 0 --> 200
-    bar [1, 3, 200, 1]
+    bar [1, 3, 200, 3]
 ```
 
 Same scoreboard as the ASCII table above, plotted directly: a CPU wins the leftmost pair (fastest
-single op) and loses the rightmost pair by roughly 200x, because a vectorized CPU core still has
+single op) and loses the rightmost pair by roughly 50-100x, because a vectorized CPU core still has
 only 16 lanes while an H100 has 16,896. Note what the chart cannot show: the ~5 us launch overhead
 is 25x taller than the whole y-axis, which is why this particular workload still belongs on the CPU.
 
@@ -408,11 +410,14 @@ As long as SOME warp is always ready, the ~400-800 cycle memory latency
 is fully hidden and the ALUs never sit idle.
 ```
 
+<!-- clip stalled-warp-hands-the-cycle-to-a-ready-one -->
+
 The number of warps needed to hide a given latency is a simple ratio: if a memory operation
-takes 400 cycles and the SM can issue a new warp's instruction every cycle, you need on the
-order of 400 / (cycles between independent instructions per warp) resident warps to keep the
-pipeline fully fed — this is exactly what
-[occupancy_and_launch_configuration](../occupancy_and_launch_configuration/occupancy_and_launch_configuration.md) quantifies precisely.
+takes 400 cycles and a scheduler can issue one instruction every cycle, you need on the
+order of 400 / (cycles of work a warp has between two waits) other resident warps to keep the
+pipeline fully fed. In the clip each warp has 100 cycles of work, so 4 others fill the wait.
+[occupancy_and_launch_configuration](../occupancy_and_launch_configuration/occupancy_and_launch_configuration.md)
+gives the exact numbers.
 
 ### Kernel Launch Lifecycle — Why the Host Doesn't Wait
 
@@ -438,23 +443,22 @@ call, which is the real synchronization point, not the launch itself.
 #include <cuda_runtime.h>
 
 void vector_add_gpu(const float* h_x, const float* h_y, float* h_out, int n) {
-    float *d_x, *d_y, *d_out;
+    float *d_x, *d_y;
     size_t bytes = n * sizeof(float);
 
     cudaMalloc(&d_x, bytes);
     cudaMalloc(&d_y, bytes);
-    cudaMalloc(&d_out, bytes);
 
     cudaMemcpy(d_x, h_x, bytes, cudaMemcpyHostToDevice);   // PCIe/NVLink cost paid here
     cudaMemcpy(d_y, h_y, bytes, cudaMemcpyHostToDevice);
 
     int threads = 256;
     int blocks = (n + threads - 1) / threads;
-    axpy<<<blocks, threads>>>(1.0f, d_x, d_y, n);          // async launch
+    axpy<<<blocks, threads>>>(1.0f, d_x, d_y, n);          // async launch, result in d_y
 
-    cudaMemcpy(h_out, d_out, bytes, cudaMemcpyDeviceToHost); // blocks; PCIe cost paid again
+    cudaMemcpy(h_out, d_y, bytes, cudaMemcpyDeviceToHost); // blocks; PCIe cost paid again
 
-    cudaFree(d_x); cudaFree(d_y); cudaFree(d_out);
+    cudaFree(d_x); cudaFree(d_y);
 }
 ```
 
@@ -590,7 +594,7 @@ FLOPs grow as `N^3` while bytes grow only as `N^2`, so every doubling of `N` dou
 | Interconnect | Bandwidth | When it matters |
 |--------------|-----------|------------------|
 | PCIe Gen4 x16 | ~32 GB/s per direction | Standard host<->device transfer on most servers |
-| PCIe Gen5 x16 | ~64 GB/s per direction | Newer data-center hosts; still an order of magnitude below NVLink |
+| PCIe Gen5 x16 | ~64 GB/s per direction | Newer data-center hosts; 128 GB/s in both directions, about 7x below the 900 GB/s of NVLink 4 |
 | NVLink 4 / 5 | 900 GB/s (Hopper) / 1,800 GB/s (Blackwell) aggregate | Multi-GPU, in-server GPU<->GPU (see [multi_gpu_programming_and_nccl](../multi_gpu_programming_and_nccl/multi_gpu_programming_and_nccl.md)) |
 | On-device HBM3 | 3.35 TB/s (H100 SXM5) | GPU core <-> its own memory — the number every kernel is actually optimized against |
 
@@ -651,9 +655,10 @@ flowchart LR
     class GPU1,GPU2 train
 ```
 
-This is the bulleted checklist below compiled into one decision path: three questions —
-parallelism, arithmetic intensity, and amortized transfer cost — and every "no" routes back to
-the CPU regardless of how far the workload got.
+This is the bulleted checklist below compiled into one decision path. A "no" on parallelism, on
+resident data, or on amortized transfer cost routes back to the CPU. A "no" on arithmetic
+intensity leads to one more question: huge data that stays on the device can still win on
+bandwidth.
 
 ### Use a GPU when
 
@@ -849,12 +854,12 @@ is to move data to the device once and keep it resident across as many kernel la
 possible.
 
 **Q: When would NVLink matter instead of PCIe, and how much faster is it?**
-**Short:** NVLink matters for GPU-to-GPU communication like distributed-training all-reduce, delivering 900 GB/s aggregate on Hopper and 1,800 GB/s on Blackwell versus PCIe's 32-64 GB/s.
+**Short:** NVLink matters for GPU-to-GPU communication like distributed-training all-reduce, delivering 900 GB/s on Hopper and 1,800 GB/s on Blackwell against 64-128 GB/s for PCIe, both directions counted.
 NVLink matters
 specifically for GPU-to-GPU communication within a multi-GPU server, such as all-reduce during
-distributed training. It delivers 900 GB/s aggregate bandwidth on Hopper and 1,800 GB/s on Blackwell, versus PCIe's
-32-64 GB/s for host-to-device transfer — over an order of magnitude more bandwidth, but only
-for the GPU-to-GPU case.
+distributed training. It delivers 900 GB/s aggregate bandwidth on Hopper and 1,800 GB/s on Blackwell.
+PCIe Gen4 and Gen5 x16 give 64 and 128 GB/s when both directions are counted in the same way, so
+NVLink is about 7-28x faster, but only for the GPU-to-GPU case.
 
 **Q: Can Amdahl's Law and Gustafson's Law give different answers for the "same" workload?**
 **Short:** Yes — Amdahl's Law asks how much faster a fixed-size job gets with more processors, while Gustafson's Law asks how much bigger a job finishes in the same time.

@@ -1,0 +1,185 @@
+# FP16 training: why is the loss multiplied by 65,536?
+writer cuda-06
+page cuda/tensor_cores_and_mixed_precision/tensor_cores_and_mixed_precision.md
+stage 36 27 10
+example 12 a large gradient, over the limit of about 1.0 that the page gives for this scale
+example 1 2 3 4 5 numbers of five training steps
+example 6.6 3.3 1.6 8.2 4.1 4 5 the small gradient times each scale, such as 6.6e-04 and 4.1e-05
+example 6.0 8 2 the smallest FP16 value is 5.960e-08, and one part of two when a scale is halved
+Z0 cells 3.7,8.1 red "_" side=36 tall=30
+ZW cells 16.25,8.1 grey "_" side=207 tall=30
+Z1 cells 30.95,8.1 red "_" side=83 tall=30
+z0 text 4.0,1.5 "turns to 0"
+zw text 16.35,1.5 "FP16 range"
+z1 text 31.15,1.5 "turns to inf"
+K cells 11.6,12.7 grey hidden "scaler _ _" side=62 tall=26
+S cells 30.5,12.7 gold hidden "S=65,536" side=84 tall=22
+q text 34.7,15.2 right hidden "any inf?"
+N cells 28.8,18.1 grey hidden "1 2 3 4 5" side=20 tall=18 below "training steps"
+O cells 11.6,18.1 grey "optimizer _ _" side=62 tall=26
+f1 dot 4.0,5.0 blue hidden
+f2 dot 22.3,5.0 purple hidden
+p1 cells 11.6,18.1 red hidden "0" side=54 tall=20
+p2 cells 18.2,18.1 green hidden "12" side=54 tall=20
+m1 cells 11.6,12.7 green hidden "6.6e-04" side=54 tall=20
+m2 cells 18.2,12.7 red hidden "inf" side=54 tall=20
+o1 cells 11.6,18.1 green hidden "1.0e-08" side=54 tall=20
+o2 cells 18.2,18.1 green hidden "12" side=54 tall=20
+g1 dot 4.0,5.0 blue hidden "1.0e-08"
+g2 dot 22.3,5.0 purple hidden "12"
+h dot 22.1,12.7 red hidden
+l text 18.5,22.3 "FP16 range: 6.0e-08 to 65,504. Not to scale"
+r1 text 18.5,24.3 ""
+r2 text 18.5,26.3 ""
+
+> FP16 holds only this range. Far below it a number turns to 0, above it to inf.
+quote FP16 spans about 6e-8 to 6.5e4, roughly 12 decades
+quote underflow floor
+show g1
+then show g2
+
+> 1.0e-08 falls below the range. The optimizer, which updates the weights, gets 0.
+quote unscaled 1.0e-08 < 2.980e-08 -> rounds to 0, gradient LOST
+show f1+f2
+then move f1 4.0,8.1
+move f2 22.3,8.1
+then show p1 from f1
+show p2 from f2
+then set r1 "no scale: FP16 turned 1.0e-08 to 0"
+expect 1 p1 red "0"
+
+> Start again, but multiply the loss by S. All gradients move right, equally far.
+quote multiply the loss by `S` before backward
+quote x S=65536 6.554e-04 > 6.104e-05 -> a fully normal fp16 value, kept
+math 12 * 65,536 = 786,432
+hide p1+p2+f1+f2
+then show S
+then move g1 15.0,5.0
+move g2 33.3,5.0
+set g1 "6.6e-04"
+set g2 "786,432"
+move f1 15.0,5.0
+move f2 33.3,5.0
+
+> The small one fits now. But the large one is over 65,504 and turns to inf.
+quote any true gradient above ~1.0 now overflows to inf
+quote largest finite value, `65,504`. Anything larger becomes `inf`
+show K+q
+show f1+f2
+then move f1 15.0,8.1
+move f2 33.3,8.1
+then show m1 from f1
+show m2 from f2
+expect 1 m1 green
+expect 1 m2 red "inf"
+
+> The scaler looks for inf and finds one. It skips the whole step and halves S.
+quote throws away that step, halves `S`
+math 65,536 / 2 = 32,768
+math 12 * 32,768 = 393,216
+show N
+set q "inf: skip, halve S"
+then send K[2] N[0] red
+then paint N[0] red
+send K[2] S red
+then set S[0] "S=32,768"
+expect 1 N red
+
+> Still too large. It skips and halves again, until S is 4,096. Four steps lost.
+quote pushes `S` up until something overflows, throws away that step, halves `S`
+math 32,768 / 2 = 16,384
+math 12 * 16,384 = 196,608
+math 16,384 / 2 = 8,192
+math 12 * 8,192 = 98,304
+math 8,192 / 2 = 4,096
+math 12 * 4,096 = 49,152
+hide m1+m2+f1+f2
+move h 22.1,12.7
+then move g1 13.1,5.0
+move g2 31.4,5.0
+set g1 "3.3e-04"
+set g2 "393,216"
+move f1 13.1,5.0
+move f2 31.4,5.0
+then show f1+f2
+then move f1 13.1,8.1
+move f2 31.4,8.1
+set m1[0] "3.3e-04"
+then show m1 from f1
+show m2 from f2
+then show h
+then move h 25.6,12.7
+then hide h
+paint N[1] red
+set S[0] "S=16,384"
+then hide m1+m2+f1+f2
+move h 22.1,12.7
+then move g1 11.2,5.0
+move g2 29.5,5.0
+set g1 "1.6e-04"
+set g2 "196,608"
+move f1 11.2,5.0
+move f2 29.5,5.0
+then show f1+f2
+then move f1 11.2,8.1
+move f2 29.5,8.1
+set m1[0] "1.6e-04"
+then show m1 from f1
+show m2 from f2
+then show h
+then move h 25.6,12.7
+then hide h
+paint N[2] red
+set S[0] "S=8,192"
+then hide m1+m2+f1+f2
+move h 22.1,12.7
+then move g1 9.3,5.0
+move g2 27.6,5.0
+set g1 "8.2e-05"
+set g2 "98,304"
+move f1 9.3,5.0
+move f2 27.6,5.0
+then show f1+f2
+then move f1 9.3,8.1
+move f2 27.6,8.1
+set m1[0] "8.2e-05"
+then show m1 from f1
+show m2 from f2
+then show h
+then move h 25.6,12.7
+then hide h
+paint N[3] red
+set S[0] "S=4,096"
+expect 4 N red
+
+> Now both fit. The division by S is in FP32, so the optimizer gets both back.
+quote Divides gradients by `S` in FP32
+quote so a `1.0e-08` that FP16 cannot hold fits here
+quote the original value back
+math 49,152 / 4,096 = 12
+set q "any inf?"
+hide m1+m2+f1+f2
+move h 22.1,12.7
+then move g1 7.4,5.0
+move g2 25.7,5.0
+set g1 "4.1e-05"
+set g2 "49,152"
+move f1 7.4,5.0
+move f2 25.7,5.0
+then show f1+f2
+then move f1 7.4,8.1
+move f2 25.7,8.1
+set m1[0] "4.1e-05"
+set m2[0] "49,152"
+paint m2[0] green
+then show m1 from f1
+show m2 from f2
+then set q "no inf: divide in FP32"
+then show o1 from m1
+show o2 from m2
+then set l "the optimizer works in FP32: 1.0e-08 fits"
+then paint N[4] green
+set r2 "S=4,096: both kept, after 4 skipped steps"
+expect 2 o1+o2 green
+expect 4 N red
+expect 1 N green

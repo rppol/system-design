@@ -1,0 +1,231 @@
+# Sparse matrix on a GPU: what does one long row cost?
+writer cuda-05
+page cuda/gpu_algorithms_sort_sparse_graph_and_search/gpu_algorithms_sort_sparse_graph_and_search.md
+stage 3.6 2.95 100
+example 0 1 2 3 4 5 6 7 the numbers of the rows and of the four threads in this drawing
+n0 text 0.84,0.78 "0"
+A cells 1.12,0.78 blue "_ _" side=8 tall=13
+n1 text 0.84,0.97 "1"
+B cells 1.18,0.97 blue "_ _ _" side=8 tall=13
+n2 text 0.84,1.16 "2"
+C cells 1.12,1.16 blue "_ _" side=8 tall=13
+n3 text 0.84,1.35 "3"
+D cells 1.6,1.35 blue "_ _ _ _ _ _ _ _ _ _" side=8 tall=13
+n4 text 0.84,1.54 "4"
+E cells 1.12,1.54 blue "_ _" side=8 tall=13
+n5 text 0.84,1.73 "5"
+F cells 1.18,1.73 blue "_ _ _" side=8 tall=13
+n6 text 0.84,1.92 "6"
+G cells 1.12,1.92 blue "_ _" side=8 tall=13
+n7 text 0.84,2.11 "7"
+H cells 1.24,2.11 blue "_ _ _ _" side=8 tall=13
+hd text 0.56,0.6 left "row"
+ck text 2.5,0.72 left "one box: one step"
+dn text 2.5,0.92 left ""
+T cells 2.32,1.54 grey hidden "_ _ _ _" side=80 tall=20
+Y cells 2.32,2.22 grey hidden "0 1 2 3 4 5 6 7" side=34 tall=20 below "one sum for each row"
+p1 value 1.9,1.86 orange hidden "7 of row 3"
+p2 value 2.74,1.86 orange hidden "2 of row 5"
+lg text 0.56,2.72 left "blue: number, gold: end of a row, green: done"
+l2 text 0.56,2.92 left ""
+r1 text 0.56,3.12 left ""
+r2 text 0.56,3.32 left ""
+
+> A sparse matrix keeps only its numbers that are not 0. Row 3 is a long one.
+quote 8 rows, 20 nonzeros, row lengths = [1, 2, 1, 9, 1, 2, 1, 3]
+paint A[1] gold
+paint B[2] gold
+paint C[1] gold
+paint D[9] gold
+paint E[1] gold
+paint F[2] gold
+paint G[1] gold
+paint H[3] gold
+expect 8 A+B+C+D+E+F+G+H gold
+expect 20 A+B+C+D+E+F+G+H blue
+
+> One thread for each row. A thread adds up its row, box by box.
+quote thread-per-row: thread 3 walks 9 entries, threads 0,2,4,6 walk 1
+math 9 + 1 = 10
+set ck "step 1"
+paint A[0] green
+paint B[0] green
+paint C[0] green
+paint D[0] green
+paint E[0] green
+paint F[0] green
+paint G[0] green
+paint H[0] green
+then
+then set ck "step 2"
+paint A[1] green
+paint B[1] green
+paint C[1] green
+paint D[1] green
+paint E[1] green
+paint F[1] green
+paint G[1] green
+paint H[1] green
+set dn "4 of 8 threads done"
+then
+then set ck "step 3"
+paint B[2] green
+paint D[2] green
+paint F[2] green
+paint H[2] green
+set dn "6 of 8 threads done"
+then
+then set ck "step 4"
+paint D[3] green
+paint H[3] green
+set dn "7 of 8 threads done"
+
+> Seven threads are done, but the kernel has to wait for the thread of row 3.
+quote the whole kernel waits for that thread
+dim A+B+C+E+F+G+H
+set dn "7 of 8 threads wait"
+
+then
+then set ck "step 5"
+paint D[4] green
+then
+then set ck "step 6"
+paint D[5] green
+then
+then set ck "step 7"
+paint D[6] green
+then
+then set ck "step 8"
+paint D[7] green
+then
+then set ck "step 9"
+paint D[8] green
+then
+then set ck "step 10"
+paint D[9] green
+set dn "all 8 are done"
+show A+B+C+E+F+G+H
+then set r1 "one thread for each row: 8 threads, 10 steps"
+expect 10 D green
+
+> Start again. Put all rows in one line: 20 numbers and 8 row ends, 28 boxes.
+quote treat SpMV as a merge of the `row_ptr` list and the nonzero list
+math 20 + 8 = 28
+set ck ""
+set dn ""
+hide hd
+paint A[0] blue
+paint A[1] gold
+paint B[0..1] blue
+paint B[2] gold
+paint C[0] blue
+paint C[1] gold
+paint D[0..8] blue
+paint D[9] gold
+paint E[0] blue
+paint E[1] gold
+paint F[0..1] blue
+paint F[2] gold
+paint G[0] blue
+paint G[1] gold
+paint H[0..2] blue
+paint H[3] gold
+then move A 0.76,1.28
+move n0 0.76,1.1
+move B 1.06,1.28
+move n1 1.06,1.1
+move C 1.36,1.28
+move n2 1.36,1.1
+move D 2.08,1.28
+move n3 2.08,1.1
+move E 2.8,1.28
+move n4 2.8,1.1
+move F 3.1,1.28
+move n5 3.1,1.1
+move G 3.4,1.28
+move n6 3.4,1.1
+move H 3.76,1.28
+move n7 3.76,1.1
+expect 8 A+B+C+D+E+F+G+H gold
+expect 20 A+B+C+D+E+F+G+H blue
+
+> Cut the line in 4 equal parts of 7 boxes. Each thread gets one part.
+quote every thread gets the same number of (row-end + nonzero) items, whatever the row lengths
+math 28 / 4 = 7
+show T
+then set T[0] "thread 0"
+set T[1] "thread 1"
+set T[2] "thread 2"
+set T[3] "thread 3"
+expect 4 T grey
+
+> All four walk at once, 7 steps each. A row end fills the sum of that row.
+quote Each thread takes an equal-length diagonal of the merge
+show Y
+set l2 "orange: a part of the sum is still missing"
+then set ck "step 1"
+paint A[0] green
+paint D[0] green
+paint D[7] green
+paint F[2] green
+paint Y[5] orange
+then
+then set ck "step 2"
+paint A[1] green
+paint Y[0] green
+paint D[1] green
+paint D[8] green
+paint G[0] green
+then
+then set ck "step 3"
+paint B[0] green
+paint D[2] green
+paint D[9] green
+paint Y[3] orange
+paint G[1] green
+paint Y[6] green
+then
+then set ck "step 4"
+paint B[1] green
+paint D[3] green
+paint E[0] green
+paint H[0] green
+then
+then set ck "step 5"
+paint B[2] green
+paint Y[1] green
+paint D[4] green
+paint E[1] green
+paint Y[4] green
+paint H[1] green
+then
+then set ck "step 6"
+paint C[0] green
+paint D[5] green
+paint F[0] green
+paint H[2] green
+then
+then set ck "step 7"
+paint C[1] green
+paint Y[2] green
+paint D[6] green
+paint F[1] green
+paint H[3] green
+paint Y[7] green
+expect 6 Y green
+expect 2 Y orange
+
+> A cut went through rows 3 and 5. So threads 1 and 2 add the parts they hold.
+quote Rows that span threads are fixed up at the end.
+math 9 - 2 = 7
+show p1 from T[1]
+show p2 from T[2]
+then
+then move p1 Y[3]
+move p2 Y[5]
+then paint Y[3] green
+paint Y[5] green
+hide p1+p2
+then set r2 "equal parts: 4 threads, 7 steps and a short repair"
+set l2 ""
+expect 8 Y green

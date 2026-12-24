@@ -1,0 +1,180 @@
+# Graph search: how to find the nearest point without looking at all
+writer cuda-02
+page cuda/case_studies/build_a_gpu_ann_search_kernel.md
+stage 3.6 3.57 100
+example 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 distances, counts and names in a small example graph of 14 points
+A cells 0.7,0.89 grey "A" side=20 tall=20
+B cells 1.62,0.85 grey "B" side=20 tall=20
+C cells 2.32,1.04 grey "C" side=20 tall=20
+D cells 2.98,0.66 grey "D" side=20 tall=20
+E cells 3.68,1.0 grey "E" side=20 tall=20
+F cells 0.92,1.62 grey "F" side=20 tall=20
+G cells 1.53,1.7 grey "G" side=20 tall=20
+H cells 2.22,1.67 grey "H" side=20 tall=20
+I cells 3.06,1.67 grey "I" side=20 tall=20
+J cells 3.9,1.75 grey "J" side=20 tall=20
+K cells 0.69,2.42 grey "K" side=20 tall=20
+L cells 1.68,2.4 grey "L" side=20 tall=20
+M cells 2.38,2.29 grey "M" side=20 tall=20
+N cells 3.0,2.42 grey "N" side=20 tall=20
+Q cells 3.55,1.47 orange hidden "Q" side=20 tall=20
+S0 cells 1.55,2.91 grey "_" side=62 tall=26
+S1 cells 2.21,2.91 grey "_" side=62 tall=26
+S2 cells 2.87,2.91 grey "_" side=62 tall=26
+t1 text 1.16,2.91 right "kept"
+t2 text 1.16,3.21 right "new"
+t3 text 3.63,2.67 "out"
+t4 text 2.15,2.67 "best first, name and distance to Q"
+n text 0.6,3.5 left ""
+m text 4.0,3.5 right "scored: 0 of 14"
+l1 text 0.6,3.75 left "grey: not read, blue: scored, not opened"
+l2 text 0.6,3.94 left "gold: open now, purple: opened, green: answer"
+cB cells 1.55,3.21 blue hidden "B:41" side=54 tall=20
+cK cells 1.55,3.21 blue hidden "K:60" side=54 tall=20
+cC cells 1.55,3.21 blue hidden "C:26" side=54 tall=20
+cA cells 1.55,3.21 blue hidden "A:58" side=54 tall=20
+cD cells 1.55,3.21 blue hidden "D:20" side=54 tall=20
+cE cells 1.55,3.21 blue hidden "E:10" side=54 tall=20
+cJ cells 1.55,3.21 blue hidden "J:9" side=54 tall=20
+cI cells 1.55,3.21 blue hidden "I:11" side=54 tall=20
+cN cells 1.55,3.21 blue hidden "N:22" side=54 tall=20
+link H M plain
+link C H plain
+link G L plain
+link M N plain
+link I N plain
+link I J plain
+link E J plain
+link B C plain
+link G H plain
+link D E plain
+link A F plain
+link C D plain
+link F K plain
+link F G plain
+link A B plain
+link L M plain
+link E I plain
+link K L plain
+link J N plain
+link A K plain
+link B D plain
+
+> Points are passages, and each has links to 3 near ones. Which are nearest to Q?
+quote 10 of my 100 million passages point the same way?
+show Q
+then hide Q
+then show Q
+expect 14 A+B+C+D+E+F+G+H+I+J+K+L+M+N grey
+
+> Start at random points, here B and K. The score is the distance to Q.
+quote A graph index (CAGRA) walks from a random
+show Q
+move cK 2.21,3.21
+then paint B[0] blue
+paint K[0] blue
+show cB+cK
+set m "scored: 2 of 14"
+then 
+move cB 1.55,2.91
+move cK 2.21,2.91
+expect 2 B+K blue
+
+> Open the best one, B. A GPU scores its 3 neighbours at once. The worst fall out.
+quote each hop is `search_width x graph_degree` distances that teams of threads compute in parallel
+paint B[0] gold
+paint cB[0] gold
+move cC 2.21,3.21
+move cA 2.87,3.21
+then send B D+C+A
+then paint D[0] blue
+paint C[0] blue
+paint A[0] blue
+show cD+cC+cA
+set m "scored: 5 of 14"
+then move cK 3.63,2.91
+move cA 3.63,3.21
+move cD 1.55,2.91
+move cC 2.21,2.91
+move cB 2.87,2.91
+then hide cK+cA
+then paint B[0] purple
+paint cB[0] purple
+expect 3 D+C+A blue
+
+> Next the best one not opened yet: D. C and B were seen, so only E gets a score.
+quote Visited hash<br/>drop seen ids
+paint D[0] gold
+paint cD[0] gold
+then send D E+C+B
+then paint E[0] blue
+show cE
+set m "scored: 6 of 14"
+set n "C, B: seen, skip"
+then move cB 3.63,2.91
+move cE 1.55,2.91
+move cD 2.21,2.91
+move cC 2.87,2.91
+then hide cB
+then paint D[0] purple
+paint cD[0] purple
+expect 1 E blue
+
+> Now E. J and I join the list, D and C fall out. Each hop comes nearer to Q.
+quote Bitonic merge<br/>into itopk list
+paint E[0] gold
+paint cE[0] gold
+set n ""
+move cI 2.21,3.21
+then send E J+I+D
+then paint J[0] blue
+paint I[0] blue
+show cJ+cI
+set m "scored: 8 of 14"
+set n "D: seen, skip"
+then move cD 3.63,2.91
+move cC 3.63,2.91
+move cJ 1.55,2.91
+move cE 2.21,2.91
+move cI 2.87,2.91
+then hide cD+cC
+then paint E[0] purple
+paint cE[0] purple
+expect 2 J+I blue
+
+> Open J, then I. They bring nothing nearer. All kept points are opened: stop.
+quote every kept node expanded: converged
+paint J[0] gold
+paint cJ[0] gold
+set n ""
+then send J N+I+E
+then paint N[0] blue
+show cN
+set m "scored: 9 of 14"
+set n "I, E: seen, skip"
+then move cN 3.63,3.21
+
+then hide cN
+then paint J[0] purple
+paint cJ[0] purple
+then paint I[0] gold
+paint cI[0] gold
+set n ""
+then send I N+J+E
+then set n "N, J, E: seen, skip"
+then paint I[0] purple
+paint cI[0] purple
+expect 3 cE+cJ+cI purple
+
+> The best 2 are the answer, with 9 of 14 scored. Real: 5,120 of 25 million.
+quote distances per query per shard   40 x 128             =  5,120
+quote 4 shards of 25M vectors
+set t2 "answer"
+then move cJ 1.55,3.21
+move cE 2.21,3.21
+then paint E[0] green
+paint J[0] green
+paint cE[0] green
+paint cJ[0] green
+set n "stop: no kept point left to open"
+expect 2 E+J green

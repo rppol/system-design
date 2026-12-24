@@ -1,0 +1,132 @@
+# GPU kernel: how do two groups keep the Tensor Cores busy?
+writer cuda-01
+page cuda/async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md
+stage 1 27.6 10
+example 1 2 3 4 5 6 numbers of tiles, and six equal steps of time
+math 2 + 2 = 4
+T cells 0.7556,8.7 grey "_" side=164 tall=104 "Tensor Cores: multiply"
+E cells 1.2444,8.7 grey "_" side=164 tall=104 "write out the result"
+le text 1.2444,15.1 ""
+A value 0.6944,6.4 teal "A"
+B value 0.6944,11 orange "B"
+K1 cells 0.8167,8.7 blue hidden "1|1" side=34 tall=42
+K2 cells 0.8167,8.7 blue hidden "2|2" side=34 tall=42
+t1 cells 0.8167,6.4 blue hidden "1" side=34 tall=42
+t2 cells 0.8167,11 blue hidden "2" side=34 tall=42
+t3 cells 0.8167,6.4 blue hidden "3" side=34 tall=42
+t4 cells 0.8167,11 blue hidden "4" side=34 tall=42
+t5 cells 0.8167,6.4 blue hidden "5" side=34 tall=42
+t6 cells 0.8167,11 blue hidden "6" side=34 tall=42
+n1 text 0.7333,17.9 right "together"
+b1 cells 0.9889,17.9 grey "_ _ _ _ _ _" side=24 tall=18
+r1 text 1.2444,17.9 left ""
+n2 text 0.7333,20.5 right "in turn"
+b2 cells 0.9889,20.5 grey "_ _ _ _ _ _" side=24 tall=18
+r2 text 1.2444,20.5 left ""
+l text 1,23.7 "A, B: consumer groups, 1 box: 1 step of time"
+l2 text 1,25.9 "green: Tensor Cores work, gold: they stand still"
+
+> Groups A and B share one big tile. Each multiplies its half: 2 steps of work.
+quote 2 consumers split one output tile along M
+show K1
+then paint b1[0] green
+paint T[0] green
+then
+then
+then paint b1[1] green
+
+> Then both write out at the same time. The Tensor Cores stand still for a step.
+quote both reach the epilogue together and the Tensor Cores idle during it
+move A 1.1833,6.4
+move B 1.1833,11
+move K1 1.3056,8.7
+then paint b1[2] gold
+paint T[0] gold
+then
+
+> The next big tile is the same. In 6 steps the Tensor Cores work only 4.
+quote none (both consumers finish together)
+hide K1
+move A 0.6944,6.4
+move B 0.6944,11
+then show K2
+then paint b1[3] green
+paint T[0] green
+then
+then
+then paint b1[4] green
+then
+then
+then move A 1.1833,6.4
+move B 1.1833,11
+move K2 1.3056,8.7
+then paint b1[5] gold
+paint T[0] gold
+then
+then
+then set r1 "4 of 6 work"
+expect 4 b1 green
+
+> Start again. Now A and B get a tile each, half as big. A multiplies first.
+quote gives the two consumers different output tiles
+quote a full tile each
+hide K2
+paint T[0] grey
+move A 0.6944,6.4
+then show t1
+set le "B waits for its turn"
+then paint b2[0] green
+paint T[0] green
+then
+
+> A writes out while B multiplies. Then they change places, again and again.
+quote while one consumer runs its epilogue the other runs MMA
+set le ""
+move A 1.1833,6.4
+move B 0.6944,11
+move t1 1.3056,6.4
+then show t2
+then paint b2[1] green
+paint T[0] green
+then
+then
+then hide t1
+move A 0.6944,6.4
+move B 1.1833,11
+move t2 1.3056,11
+then show t3
+then paint b2[2] green
+paint T[0] green
+then
+
+> One write-out always hides behind the other multiply. No step is lost.
+quote epilogue of one consumer overlaps MMA of the other
+hide t2
+move A 1.1833,6.4
+move B 0.6944,11
+move t3 1.3056,6.4
+then show t4
+then paint b2[3] green
+paint T[0] green
+then
+then
+then hide t3
+move A 0.6944,6.4
+move B 1.1833,11
+move t4 1.3056,11
+then show t5
+then paint b2[4] green
+paint T[0] green
+then
+then
+then hide t4
+move A 1.1833,6.4
+move B 0.6944,11
+move t5 1.3056,6.4
+then show t6
+then paint b2[5] green
+paint T[0] green
+then
+then
+then set r2 "6 of 6 work"
+expect 6 b2 green

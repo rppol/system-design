@@ -1,0 +1,307 @@
+# Attention: why does the score table never leave the chip?
+writer cuda-02
+page cuda/case_studies/build_a_flash_attention_kernel.md
+stage 3.6 4.19 100
+example 0 the traffic starts at nothing
+math 2 * 8192 * 8192 / 1048576 = 128
+math 128 / 2 = 64
+math 64 * 3 = 192
+math 64 * 5 = 320
+math 64 * 7 = 448
+math 8192 / 128 / 4 = 16
+example 16 32 48 64 80 96 112 128 144 160 176 192 208 224 240 256 sums of 16 MiB, one tile of K and V for one box of Q
+F cells 2.3,1.47 grey "_" side=344 tall=154
+f0 text 0.7,0.84 left "HBM: big, slow memory"
+S cells 1.25,1.66 grey "_|_|_|_" side=92 tall=20 "S: scores"
+P cells 2.3,1.66 grey "_|_|_|_" side=92 tall=20 "P: weights"
+N text 1.77,1.66 ""
+Q cells 3.0,1.66 blue "_|_|_|_" side=14 tall=20 "Q"
+K cells 3.26,1.66 blue "_|_|_|_" side=14 tall=20 "K"
+V cells 3.52,1.66 blue "_|_|_|_" side=14 tall=20 "V"
+O cells 3.8,1.66 grey "_|_|_|_" side=14 tall=20 "O"
+C cells 2.3,2.94 grey "_" side=344 tall=72
+c0 text 0.74,2.74 left "on the chip"
+b bar 2.5,3.5 purple w=150 0 "stored: S and P" "0 MiB"
+g bar 2.5,3.7 blue w=150 0 "fused: K and V" "0 MiB"
+e1 text 0.6,3.93 left "bars: HBM traffic of these tables, one head"
+r1 text 0.6,4.12 left ""
+l1 text 0.6,4.33 left "blue: inputs, purple: S and P, green: output"
+l2 text 0.6,4.52 left "a box of Q: 16 tiles of 128 tokens"
+q cells 3.0,1.3 blue hidden "_" side=14 tall=20
+k0 cells 3.26,1.3 blue hidden "_" side=14 tall=20
+v0 cells 3.52,1.3 blue hidden "_" side=14 tall=20
+k1 cells 3.26,1.54 blue hidden "_" side=14 tall=20
+v1 cells 3.52,1.54 blue hidden "_" side=14 tall=20
+s cells 2.9,3.02 purple hidden "S|S" side=92 tall=20
+t cells 2.9,3.02 purple hidden "S" side=92 tall=20
+o cells 3.6,3.02 green hidden "_|_" side=14 tall=20
+u cells 3.6,3.02 green hidden "_" side=14 tall=20
+
+> Q times K gives S, the score of each token against each other. S goes to HBM.
+quote S and P are simply too big for SRAM and must live in HBM
+show q+k0
+then move q 1.7,3.02
+move k0 1.98,3.02
+then show s
+then move s 1.25,1.42
+then paint S[0..1] purple
+fill b 64/512
+set b "64 MiB"
+hide s
+then move s 2.9,3.02
+then show s
+then move s 1.25,1.9
+then paint S[2..3] purple
+fill b 128/512
+set b "128 MiB"
+then hide s+q+k0
+expect 4 S purple
+
+> Softmax reads S back and writes the weights P. That makes 3 trips: 384 MiB.
+quote softmax reads s while writing p
+math 1 + 2 = 3
+math 128 * 3 = 384
+move k0 3.26,1.3
+move q 3.0,1.3
+then move s 1.25,1.42
+set s[0] "S"
+set s[1] "S"
+then show s
+then move s 2.9,3.02
+fill b 192/512
+set b "192 MiB"
+then set s[0] "P"
+set s[1] "P"
+then move s 2.3,1.42
+then paint P[0..1] purple
+fill b 256/512
+set b "256 MiB"
+then hide s
+then move s 1.25,1.9
+set s[0] "S"
+set s[1] "S"
+then show s
+then move s 2.9,3.02
+fill b 320/512
+set b "320 MiB"
+then set s[0] "P"
+set s[1] "P"
+then move s 2.3,1.9
+then paint P[2..3] purple
+fill b 384/512
+set b "384 MiB"
+then hide s
+expect 4 P purple
+
+> The last product reads P back. 4 trips: 512 MiB for one head of 8192 tokens.
+quote for the S/P intermediates alone
+math 128 * 4 = 512
+example 8192 the length N of the worked example in section 2
+show v0
+then move v0 1.98,3.02
+then move s 2.3,1.42
+then show s
+then move s 2.9,3.02
+fill b 448/512
+set b "448 MiB"
+then hide s
+show o
+then move o 3.8,1.42
+then paint O[0..1] green
+hide o
+then move o 3.6,3.02
+then move s 2.3,1.9
+then show s
+then move s 2.9,3.02
+fill b 512/512
+set b "512 MiB"
+then hide s
+show o
+then move o 3.8,1.9
+then paint O[2..3] green
+hide o
+then move o 3.6,3.02
+then hide v0
+expect 4 O green
+
+> Start again with a fused kernel. A Q tile stays on the chip, K and V tiles pass.
+quote partition the problem into blocks that fit in on-chip SRAM
+quote streamed one tile at a time into shared memory
+math 256 / 4 = 64
+hide S+P
+move v0 3.52,1.3
+paint O[0..3] grey
+then set N "S and P: not stored"
+show q
+then move q 1.7,3.02
+then show k0+v0
+then move k0 1.98,3.02
+move v0 2.2,3.02
+fill g 16/512
+set g "16 MiB"
+then show k1+v1
+hide k0+v0
+then move k1 1.98,3.02
+move v1 2.2,3.02
+move k0 3.26,1.78
+move v0 3.52,1.78
+fill g 32/512
+set g "32 MiB"
+then show k0+v0
+hide k1+v1
+then move k0 1.98,3.02
+move v0 2.2,3.02
+move k1 3.26,2.02
+move v1 3.52,2.02
+fill g 48/512
+set g "48 MiB"
+then show k1+v1
+hide k0+v0
+then move k1 1.98,3.02
+move v1 2.2,3.02
+fill g 64/512
+set g "64 MiB"
+expect 1 k1 blue
+
+> S and P exist for one tile only, on the chip. Just the output O goes out.
+quote they live only in on-chip SRAM
+show t
+then set t[0] "P"
+then show u
+then move u 3.8,1.3
+then paint O[0] green
+hide u+t+k1+v1+q
+expect 1 O green
+
+> But each Q tile reads K and V again. In all 256 MiB, half of the 512.
+quote re-read `K`/`V` tiles once per outer `Q`-tile iteration
+quote 268,435,456 bytes = 256 MiB
+math 256 / 512 = 0.5
+then move u 3.6,3.02
+move k0 3.26,1.3
+move v0 3.52,1.3
+move k1 3.26,1.54
+move v1 3.52,1.54
+move q 3.0,1.54
+then show q
+set t[0] "S"
+then move q 1.7,3.02
+then show k0+v0
+then move k0 1.98,3.02
+move v0 2.2,3.02
+fill g 80/512
+set g "80 MiB"
+then show k1+v1
+hide k0+v0
+show t
+then move k1 1.98,3.02
+move v1 2.2,3.02
+move k0 3.26,1.78
+move v0 3.52,1.78
+fill g 96/512
+set g "96 MiB"
+then show k0+v0
+hide k1+v1
+then move k0 1.98,3.02
+move v0 2.2,3.02
+move k1 3.26,2.02
+move v1 3.52,2.02
+fill g 112/512
+set g "112 MiB"
+then show k1+v1
+hide k0+v0
+then move k1 1.98,3.02
+move v1 2.2,3.02
+fill g 128/512
+set g "128 MiB"
+then set t[0] "P"
+then show u
+then move u 3.8,1.54
+then paint O[1] green
+hide u+t+k1+v1+q
+then move u 3.6,3.02
+move k0 3.26,1.3
+move v0 3.52,1.3
+move k1 3.26,1.54
+move v1 3.52,1.54
+move q 3.0,1.78
+then show q
+set t[0] "S"
+then move q 1.7,3.02
+then show k0+v0
+then move k0 1.98,3.02
+move v0 2.2,3.02
+fill g 144/512
+set g "144 MiB"
+then show k1+v1
+hide k0+v0
+show t
+then move k1 1.98,3.02
+move v1 2.2,3.02
+move k0 3.26,1.78
+move v0 3.52,1.78
+fill g 160/512
+set g "160 MiB"
+then show k0+v0
+hide k1+v1
+then move k0 1.98,3.02
+move v0 2.2,3.02
+move k1 3.26,2.02
+move v1 3.52,2.02
+fill g 176/512
+set g "176 MiB"
+then show k1+v1
+hide k0+v0
+then move k1 1.98,3.02
+move v1 2.2,3.02
+fill g 192/512
+set g "192 MiB"
+then set t[0] "P"
+then show u
+then move u 3.8,1.78
+then paint O[2] green
+hide u+t+k1+v1+q
+then move u 3.6,3.02
+move k0 3.26,1.3
+move v0 3.52,1.3
+move k1 3.26,1.54
+move v1 3.52,1.54
+move q 3.0,2.02
+then show q
+set t[0] "S"
+then move q 1.7,3.02
+then show k0+v0
+then move k0 1.98,3.02
+move v0 2.2,3.02
+fill g 208/512
+set g "208 MiB"
+then show k1+v1
+hide k0+v0
+show t
+then move k1 1.98,3.02
+move v1 2.2,3.02
+move k0 3.26,1.78
+move v0 3.52,1.78
+fill g 224/512
+set g "224 MiB"
+then show k0+v0
+hide k1+v1
+then move k0 1.98,3.02
+move v0 2.2,3.02
+move k1 3.26,2.02
+move v1 3.52,2.02
+fill g 240/512
+set g "240 MiB"
+then show k1+v1
+hide k0+v0
+then move k1 1.98,3.02
+move v1 2.2,3.02
+fill g 256/512
+set g "256 MiB"
+then set t[0] "P"
+then show u
+then move u 3.8,2.02
+then paint O[3] green
+hide u
+then set r1 "fused kernel: no table in HBM, half the traffic"
+expect 4 O green

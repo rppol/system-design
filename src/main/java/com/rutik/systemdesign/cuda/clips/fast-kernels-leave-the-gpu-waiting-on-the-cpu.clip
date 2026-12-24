@@ -1,0 +1,188 @@
+# CUDA graphs: when does the GPU wait for the CPU?
+writer cuda-03
+page cuda/case_studies/optimize_llm_inference_kernels.md
+example 2 a short kernel of this example, below the average of 4.7 us
+example 32 the time that the picture covers, in us
+example 0 the start of the time line
+stage 36 27.6 10
+lc text 0.8,1.6 left "CPU: launches"
+C cells 17.45,4.2 grey "5us 5us 5us 5us 5us 5us" side=48.5 tall=26
+J cells 5.9,4.2 gold hidden "graph" side=80 tall=26
+Q value 17.45,8.6 gold hidden "graph: all launches"
+lg text 0.8,11 left "GPU"
+A bar 21.12,12.7 blue hidden w=283.5 0.001
+a0 dot 4.33,4.2 blue hidden
+a1 dot 9.57,4.2 blue hidden
+a2 dot 14.82,4.2 blue hidden
+a3 dot 20.07,4.2 blue hidden
+a4 dot 25.32,4.2 blue hidden
+a5 dot 30.57,4.2 blue hidden
+b0 dot 4.33,4.2 blue hidden
+b1 dot 9.57,4.2 blue hidden
+b2 dot 14.82,4.2 blue hidden
+b3 dot 20.07,4.2 blue hidden
+b4 dot 25.32,4.2 blue hidden
+b5 dot 30.57,4.2 blue hidden
+k0 bar 8.0,12.7 blue hidden w=21 1
+k1 bar 13.25,12.7 blue hidden w=21 1
+k2 bar 18.5,12.7 blue hidden w=21 1
+k3 bar 23.75,12.7 blue hidden w=21 1
+k4 bar 29.0,12.7 blue hidden w=21 1
+k5 bar 34.25,12.7 blue hidden w=21 1
+g0 bar 10.62,12.7 red hidden w=31 0.001
+g1 bar 15.88,12.7 red hidden w=31 0.001
+g2 bar 21.12,12.7 red hidden w=31 0.001
+g3 bar 26.38,12.7 red hidden w=31 0.001
+g4 bar 31.62,12.7 red hidden w=31 0.001
+r0 dot 4.33,4.2 gold hidden
+r1 dot 9.57,4.2 gold hidden
+r2 dot 14.82,4.2 gold hidden
+r3 dot 20.07,4.2 gold hidden
+r4 dot 25.32,4.2 gold hidden
+r5 dot 30.57,4.2 gold hidden
+z0 text 1.7,14.7 "0"
+z1 text 34,14.7 "32 us"
+z2 text 17.5,14.7 ""
+s1 bar 18.2,18 blue w=100 0.001 "" ""
+s2 bar 18.2,20.3 blue w=100 0.001 "" ""
+s3 bar 18.2,22.6 blue w=100 0.001 "" ""
+l1 text 18.5,25 "blue dot: a launch, gold: recorded in the graph"
+l2 text 18.5,26.8 "blue bar: GPU works, red bar: GPU waits"
+hide s1+s2+s3+C[0]+C[1]+C[2]+C[3]+C[4]+C[5]
+
+> The CPU launches each kernel (a GPU program): about 5 microseconds a launch.
+quote Each launch costs on the order of 5 microseconds of host and driver work
+show C[0]
+then show a0
+then move a0 6.95,12.7
+then hide a0
+show A
+
+> A 13B model: a kernel runs 27 us. The CPU runs ahead, so launches wait in line.
+quote 13B FP16, 115 tok/s         8.7 ms / 320 = 27 us   ~5 us              CPU runs ahead
+then show C[1]
+fill A 5/27
+then show a1
+then move a1 9.57,8.6
+then show C[2]
+fill A 10/27
+then show a2
+then move a2 14.82,8.6
+then show C[3]
+fill A 15/27
+then show a3
+then move a3 20.07,8.6
+then show C[4]
+fill A 20/27
+then show a4
+then move a4 25.32,8.6
+then show C[5]
+fill A 25/27
+then show a5
+then move a5 30.57,8.6
+then fill A 1
+then show s1
+name s1 "27 us kernels"
+then fill s1 1
+set s1 "always busy"
+expect 5 a1+a2+a3+a4+a5
+
+> Start again with a small, quantized model. In this example a kernel takes 2 us.
+quote 7B INT4, ~660 tok/s (S10)   1.5 ms / 320 = 4.7 us  ~5 us
+quote shrinks GPU time per kernel while leaving CPU issue time fixed
+hide A+a1+a2+a3+a4+a5+C[0]+C[1]+C[2]+C[3]+C[4]+C[5]
+then show C[0]
+then show b0
+then move b0 6.95,12.7
+then hide b0
+then show C[1]
+show k0
+then show g0
+fill g0 1
+then show b1
+then move b1 12.2,12.7
+then hide b1
+
+> The CPU still needs 5 us for each launch. So the GPU waits after each kernel.
+quote CPU CANNOT keep up
+quote the GPU starts idling between
+then show C[2]
+show k1
+then show g1
+fill g1 1
+then show b2
+then move b2 17.45,12.7
+then hide b2
+then show C[3]
+show k2
+then show g2
+fill g2 1
+then show b3
+then move b3 22.7,12.7
+then hide b3
+then show C[4]
+show k3
+then show g3
+fill g3 1
+then show b4
+then move b4 27.95,12.7
+then hide b4
+then show C[5]
+show k4
+then show g4
+fill g4 1
+then show b5
+then move b5 33.2,12.7
+then hide b5
+then show k5
+then show s2
+name s2 "2 us kernels"
+then fill s2 2/5
+set s2 "busy 2 of 5 us"
+expect 5 g0+g1+g2+g3+g4 red
+expect 6 k0+k1+k2+k3+k4+k5 blue
+
+> Record all launches of one step once, as a graph. The CPU can then replay it.
+quote capture one full decode step as a CUDA Graph once
+show r0+r1+r2+r3+r4+r5
+then move r0 12.45,8.6
+move r1 14.45,8.6
+move r2 16.45,8.6
+move r3 18.45,8.6
+move r4 20.45,8.6
+move r5 22.45,8.6
+then hide r0+r1+r2+r3+r4+r5
+show Q
+move a0 4.95,4.2
+
+> Now the CPU launches once. The 6 kernels run one by one with almost no gap.
+quote ONE launch call
+quote cudaGraphLaunch call at ~5-10us total
+hide C[0]+C[1]+C[2]+C[3]+C[4]+C[5]+k0+k1+k2+k3+k4+k5+g0+g1+g2+g3+g4
+set z2 ""
+then show J
+set J[0] "graph, 8 us"
+move k0 11.15,12.7
+move k1 13.25,12.7
+move k2 15.35,12.7
+move k3 17.45,12.7
+move k4 19.55,12.7
+move k5 21.65,12.7
+then hide Q
+show a0
+then move a0 10.1,12.7
+then hide a0
+then show k0
+then show k1
+then show k2
+then show k3
+then show k4
+then show k5
+then set z2 "6 kernels done at 20 us, not 32"
+math 8 + 6 * 2 = 20
+example 6 8 the kernels in the picture, and one graph launch inside the 5 to 10 us of the page
+then show s3
+name s3 "2 us, one graph"
+then fill s3 1
+set s3 "almost always busy"
+expect 6 k0+k1+k2+k3+k4+k5 blue

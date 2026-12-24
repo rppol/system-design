@@ -1,0 +1,137 @@
+# Blackwell GPU: how do free processors take work from a busy one?
+writer cuda-04
+page cuda/dynamic_parallelism_and_advanced_kernels/dynamic_parallelism_and_advanced_kernels.md
+stage 36 25 10
+example 0 1 2 3 4 5 6 7 8 9 10 11 12 the tiles t0 to t11 of the page and the time steps
+h text 18.5,1.1 "tiles that have not started"
+Q cells 18.5,3.1 grey "_ _ _ _ _ _ _ _ _ _ _ _" side=24 tall=20
+W cells 20,12.5 grey "_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _" side=38 tall=22
+u0 text 6.2,8.6 right "SM0"
+u1 text 6.2,11.2 right "SM1"
+u2 text 6.2,13.8 right "SM2"
+u3 text 6.2,16.4 right "SM3"
+n0 text 9.5,6.4 "1"
+n1 text 13.7,6.4 "2"
+n2 text 17.9,6.4 "3"
+n3 text 22.1,6.4 "4"
+n4 text 26.3,6.4 "5"
+n5 text 30.5,6.4 "6"
+nl text 6.2,6.4 right "step"
+z cells 13.7,16.4 red "busy" side=122 tall=22
+k0 cells 3.1,3.1 blue "0" side=24 tall=20
+k1 cells 5.9,3.1 blue "1" side=24 tall=20
+k2 cells 8.7,3.1 blue "2" side=24 tall=20
+k3 cells 11.5,3.1 blue "3" side=24 tall=20
+k4 cells 14.3,3.1 blue "4" side=24 tall=20
+k5 cells 17.1,3.1 blue "5" side=24 tall=20
+k6 cells 19.9,3.1 blue "6" side=24 tall=20
+k7 cells 22.7,3.1 blue "7" side=24 tall=20
+k8 cells 25.5,3.1 blue "8" side=24 tall=20
+k9 cells 28.3,3.1 blue "9" side=24 tall=20
+k10 cells 31.1,3.1 blue "10" side=24 tall=20
+k11 cells 33.9,3.1 blue "11" side=24 tall=20
+d dot 11.6,8.6 purple hidden
+s text 18.5,19 "SM: a processor"
+r text 18.5,21.3 ""
+l text 18.5,23.6 "red: another program, orange: tiles of SM3"
+
+> 12 tiles wait for 4 processors. SM3 is busy with another program.
+quote Grid = 12 tiles, 4 SMs, SM3 busy with another kernel
+quote SM3 [busy....] t3 t7 t11 <- tail
+hide z
+then show z
+expect 12 k0+k1+k2+k3+k4+k5+k6+k7+k8+k9+k10+k11
+
+> A fixed split gives tiles 3, 7 and 11 to SM3. The others do 3 tiles each.
+quote Static persistence pins t3, t7 and t11 to SM3
+quote SM0 t0 t4 t8
+paint k3[0]+k7[0]+k11[0] orange
+then move k0 9.5,8.6
+move k1 9.5,11.2
+move k2 9.5,13.8
+then move k4 13.7,8.6
+move k5 13.7,11.2
+move k6 13.7,13.8
+then move k8 17.9,8.6
+move k9 17.9,11.2
+move k10 17.9,13.8
+then set s "SM0, SM1 and SM2 have no work left"
+expect 3 k3+k7+k11 orange
+
+> They may not take the rest. SM3 gets free late and needs 3 more steps.
+quote so the kernel's finish time is set by the one SM another tenant was holding
+move k3 22.1,16.4
+then move k7 26.3,16.4
+then move k11 30.5,16.4
+then set r "fixed split: ends at step 6"
+set s "SM3 works alone"
+
+> Start again. Now each tile is a block of its own. 3 blocks can start.
+quote keeps a **problem-sized grid** (one block or cluster per tile
+set s ""
+set l "red: another program, purple: asked for"
+hide k0+k1+k2+k3+k4+k5+k6+k7+k8+k9+k10+k11
+then move k0 3.1,3.1
+move k1 5.9,3.1
+move k2 8.7,3.1
+move k3 11.5,3.1
+move k4 14.3,3.1
+move k5 17.1,3.1
+move k6 19.9,3.1
+move k7 22.7,3.1
+move k8 25.5,3.1
+move k9 28.3,3.1
+move k10 31.1,3.1
+move k11 33.9,3.1
+paint k3[0]+k7[0]+k11[0] blue
+then show k0+k1+k2+k3+k4+k5+k6+k7+k8+k9+k10+k11
+then move k0 9.5,8.6
+move k1 9.5,11.2
+move k2 9.5,13.8
+
+> The block on SM0 asks for a block that did not start. It gets tile 4.
+quote cancel a not-yet-launched block and take its index
+then show d
+then move d 11.6,4.9
+then move d 14.3,4.9
+then paint k4[0] purple
+hide d
+set s "block 4 will not start, SM0 does its tile"
+then move k4 13.7,8.6
+then paint k4[0] blue
+
+> SM1 and SM2 ask too, then all three again. A request takes one tile.
+quote or a running block steals it
+set s ""
+paint k5[0]+k6[0] purple
+then move k5 13.7,11.2
+move k6 13.7,13.8
+then paint k5[0]+k6[0] blue
+then paint k7[0]+k8[0]+k9[0] purple
+then move k7 17.9,8.6
+move k8 17.9,11.2
+move k9 17.9,13.8
+then paint k7[0]+k8[0]+k9[0] blue
+expect 3 k3+k10+k11
+
+> SM3 gets free and starts block 3. SM0 and SM1 take the last two tiles.
+quote SM3 [busy....] t3
+quote SM0 t0 t4 t7 t10
+quote SM1 t1 t5 t8 t11
+paint k10[0]+k11[0] purple
+then move k3 22.1,16.4
+move k10 22.1,8.6
+move k11 22.1,11.2
+then paint k10[0]+k11[0] blue
+
+> The next request finds nothing left. All is done at step 4, not at step 6.
+quote When no unlaunched indices remain, the request fails and the block exits.
+move d 24.2,8.6
+then show d
+then move d 24.2,4.9
+then move d 18.5,4.9
+then set s "nothing left"
+then move d 24.2,4.9
+then move d 24.2,8.6
+then hide d
+set r "fixed split: step 6, taking work: step 4"

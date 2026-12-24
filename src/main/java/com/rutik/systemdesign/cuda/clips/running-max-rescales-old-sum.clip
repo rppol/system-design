@@ -1,0 +1,158 @@
+# Softmax in tiles: what if a later tile has a bigger score?
+writer cuda-02
+page cuda/case_studies/build_a_flash_attention_kernel.md
+stage 3.6 3.98 100
+example 1 2 3 10 20 30 40 scores and values chosen for this example
+example 0 the sums start at nothing
+B cells 2.3,2.33 grey "_" side=344 tall=206
+b0 text 0.7,1.43 left "on the chip"
+h text 0.6,0.65 left "HBM, big and slow: keys and values"
+H1 cells 1.9,0.98 grey hidden "key key|10 20" side=40 tall=19
+H2 cells 3.2,0.98 grey hidden "key key|30 40" side=40 tall=19
+T1 cells 1.9,0.98 blue "key key|10 20" side=40 tall=19
+T2 cells 3.2,0.98 orange "key key|30 40" side=40 tall=19
+s1 text 1.36,1.67 right "score"
+s2 text 1.36,1.9 right "value"
+s3 text 1.36,2.18 right "weight"
+W cells 1.9,2.18 grey "_ _" side=40 tall=19
+M cells 3.4,1.74 purple "_" side=52 tall=22 "biggest"
+l bar 2.15,2.62 blue w=170 0 "sum" "0"
+O bar 2.15,2.92 blue w=170 0 "output" "0"
+l2 cells 1.973,2.62 orange hidden "_" side=77.5 tall=11
+O2 cells 2.027,2.92 orange hidden "_" side=108.5 tall=11
+l3 cells 2.463,2.62 orange hidden "_" side=77.5 tall=11
+O3 cells 2.345,2.92 orange hidden "_" side=108.5 tall=11
+n text 2.3,3.18 "sum: of weights, output: of weight x value"
+c1 cells 1.68,2.18 blue hidden "0.37" side=40 tall=19
+c2 cells 2.12,2.18 blue hidden "1" side=40 tall=19
+d1 cells 1.68,2.18 orange hidden "0.37" side=40 tall=19
+d2 cells 2.12,2.18 orange hidden "1" side=40 tall=19
+a cells 3.4,2.1 purple hidden "x0.37" side=52 tall=20
+r1 text 0.6,3.57 left ""
+r2 text 0.6,3.77 left ""
+r3 text 0.6,3.97 left ""
+l4 text 0.6,4.18 left "blue: tile 1, orange: tile 2"
+
+> Attention makes a weighted mean of values. The chip has room for one tile.
+quote partition the problem into blocks that fit in on-chip SRAM
+move T1 1.9,1.785
+then show H1
+set T1[0] "1"
+set T1[1] "2"
+expect 4 T1 blue
+
+> The biggest score here is 2. A weight is e to the power (score - biggest).
+quote softmax(x)_i = exp(x_i - max(x)) / sum_j exp(x_j - max(x))
+math 2.718 ^ (1 - 2) = 0.37
+math 2.718 ^ (2 - 2) = 1
+send T1[1] M[0] blue
+then set M[0] "2"
+then set W[0] "0.37"
+paint W[0] blue
+set W[1] "1"
+paint W[1] blue
+expect 2 W blue
+
+> The weights go into a sum, and weight x value into the output.
+quote maintaining a **running max** `m_i` and **running (rescaled) sum** `l_i` per query row
+math 0.37 + 1 = 1.37
+math 0.368 * 10 + 1 * 20 = 23.7
+math 0.368 * 10 = 3.7
+math 1 * 20 = 20
+show c1+c2
+then move c1 1.484,2.62
+move c2 1.932,2.62
+fill l 0.4560
+set l "1.37"
+then set c1[0] "3.7"
+set c2[0] "20"
+then move c1 1.506,2.92
+move c2 1.938,2.92
+fill O 0.2960
+set O "23.7"
+then hide c1+c2
+
+> Tile 2 takes the place of tile 1. Its biggest score is 3, more than 2.
+quote whenever a later tile reveals a bigger max than everything seen so far
+hide T1
+set W[0] ""
+set W[1] ""
+paint W[0..1] grey
+then move T2 1.9,1.785
+then show H2
+set T2[0] "2"
+set T2[1] "3"
+then send T2[1] M[0] orange
+then set M[0] "3"
+then set W[0] "0.37"
+paint W[0] orange
+set W[1] "1"
+paint W[1] orange
+math 2.718 ^ (2 - 3) = 0.37
+expect 4 T2 orange
+expect 2 W orange
+
+> Just add them? The old weights were made against 2: they count too much.
+quote Forgetting to multiply the *previous* accumulator
+quote produces output that is subtly, silently wrong
+math 1.368 + 1.368 = 2.74
+math 23.68 + 0.368 * 30 + 1 * 40 = 74.7
+math 0.368 * 30 = 11
+math 1 * 40 = 40
+math 74.72 / 2.736 = 27.3
+then show d1+d2
+then move d1 2.239,2.62
+move d2 2.667,2.62
+show l3
+set l "2.74"
+then set d1[0] "11"
+set d2[0] "40"
+then move d1 1.989,2.92
+move d2 2.541,2.92
+show O3
+set O "74.7"
+then hide d1+d2
+set r1 "just added: 74.7 / 2.74 = 27.3, wrong"
+
+> Go back. First shrink both old sums by e to the power (2 - 3) = 0.37.
+quote the entire accumulated numerator and denominator are rescaled down by `exp(old_max - new_max)`
+math 0.368 * 1.368 = 0.5
+math 0.368 * 23.68 = 8.7
+hide l3+O3
+set l "1.37"
+set O "23.7"
+move d1 1.68,2.18
+move d2 2.12,2.18
+set d1[0] "0.37"
+set d2[0] "1"
+then show a
+then move a 2.76,2.62
+then fill l 0.1677
+set l "0.5"
+then move a 2.76,2.92
+then fill O 0.1089
+set O "8.7"
+then hide a
+
+> Then add the new tile, and divide once. All 4 scores at once give the same.
+quote before the new tile's contribution is added
+quote mathematically identical to a one-pass softmax
+math 2 + 2 = 4
+math 0.503 + 1.368 = 1.87
+math 8.711 + 0.3679 * 30 + 1 * 40 = 59.7
+math 59.747 / 1.871 = 31.9
+math 2.718 ^ (1 - 3) * 10 + 2.718 ^ (2 - 3) * 20 + 2.718 ^ (2 - 3) * 30 + 40 = 59.7
+then show d1+d2
+then move d1 1.749,2.62
+move d2 2.177,2.62
+show l2
+set l "1.87"
+then set d1[0] "11"
+set d2[0] "40"
+then move d1 1.671,2.92
+move d2 2.223,2.92
+show O2
+set O "59.7"
+then hide d1+d2
+set r2 "shrunk, then added: 59.7 / 1.87 = 31.9"
+then set r3 "all 4 scores in one pass: 31.9"

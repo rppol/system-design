@@ -1,0 +1,205 @@
+# CUDA grid.sync(): why must all blocks fit on the GPU at once?
+writer cuda-06
+page cuda/warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md
+stage 36 25.4 10
+example 0 1 132 counts start at 0, and one box stands for one block on each of the 132 SMs
+example 21 42 rounds after one third and two thirds of the 63 rounds
+math 65,536 - 2 * 1,056 = 63,424
+math 65,536 - 3 * 1,056 = 62,368
+math 2 * 132 = 264
+math 4 * 132 = 528
+math 6 * 132 = 792
+qh text 5.5,1.7 "waiting"
+gh text 17.5,1.7 "on the GPU"
+bh text 24.9,3.3 hidden "grid.sync()"
+dh text 30.9,1.7 "done"
+G cells 17.5,10.0 grey "_ _|_ _|_ _|_ _" side=40 tall=26
+q text 5.5,16.9 "64,480 more"
+a0 cells 5.5,5.5 blue "132 132" side=40 tall=20
+a1 cells 5.5,8.5 blue "132 132" side=40 tall=20
+a2 cells 5.5,11.5 blue "132 132" side=40 tall=20
+a3 cells 5.5,14.5 blue "132 132" side=40 tall=20
+b0 cells 5.5,5.5 blue hidden "132 132" side=40 tall=20
+b1 cells 5.5,8.5 blue hidden "132 132" side=40 tall=20
+b2 cells 5.5,11.5 blue hidden "132 132" side=40 tall=20
+b3 cells 5.5,14.5 blue hidden "132 132" side=40 tall=20
+c0 cells 5.5,5.5 blue hidden "132 132" side=40 tall=20
+c1 cells 5.5,8.5 blue hidden "132 132" side=40 tall=20
+c2 cells 5.5,11.5 blue hidden "132 132" side=40 tall=20
+c3 cells 5.5,14.5 blue hidden "132 132" side=40 tall=20
+B cells 24.5,10.0 gold hidden "_" side=8 tall=116
+d0 dot 22.1,5.5 gold hidden
+d1 dot 22.1,8.5 gold hidden
+d2 dot 22.1,11.5 gold hidden
+d3 dot 22.1,14.5 gold hidden
+p cells 5.5,10.0 purple hidden "65,536" side=66 tall=24 "blocks asked"
+T bar 17.5,19.3 gold hidden w=120 0 "at the barrier" "0 of 65,536"
+l text 18.5,21.3 "1 box: 132 blocks, the GPU has 1,056 places"
+r1 text 18.5,23.3 ""
+r2 text 18.5,25.1 ""
+
+> This GPU has places for 1,056 blocks at a time. The program asks for 65,536.
+quote maxCoopBlocks = blocksPerSM x smCount = 8 x 132 = 1,056 blocks
+quote wantedBlocks = ceil(16,777,216 / 256) = 65,536 blocks
+math 65,536 - 1,056 = 64,480
+move a0 17.5,5.5
+move a1 17.5,8.5
+move a2 17.5,11.5
+move a3 17.5,14.5
+then show b0+b1+b2+b3
+set q "63,424 more"
+
+> In a normal kernel a finished block leaves, and the next one takes its place.
+quote blocks retire and make room for the next wave
+then move a0 30.9,5.5
+paint a0[0..1] green
+then move b0 17.5,5.5
+then move a1 30.9,8.5
+paint a1[0..1] green
+then move b1 17.5,8.5
+then move a2 30.9,11.5
+paint a2[0..1] green
+then move b2 17.5,11.5
+then move a3 30.9,14.5
+paint a3[0..1] green
+then move b3 17.5,14.5
+then show c0+c1+c2+c3
+set q "62,368 more"
+set r1 "normal kernel: any number of blocks, in turns"
+
+> Start again, now with grid.sync(). A block may pass only when ALL are there.
+quote EVERY block in the launch reaches this line before any proceeds past it
+hide a0+a1+a2+a3+b0+b1+b2+b3+c0+c1+c2+c3
+set q ""
+then move a0 17.5,5.5
+move a1 17.5,8.5
+move a2 17.5,11.5
+move a3 17.5,14.5
+move b0 5.5,5.5
+move b1 5.5,8.5
+move b2 5.5,11.5
+move b3 5.5,14.5
+paint a0[0..1] blue
+paint a1[0..1] blue
+paint a2[0..1] blue
+paint a3[0..1] blue
+then show a0+a1+a2+a3+b0+b1+b2+b3+B+bh+T
+set q "63,424 more"
+then show d0
+then move d0 24.5,5.5
+paint a0[0..1] gold
+then hide d0
+fill T 264/65536
+set T "264 of 65,536"
+then show d1
+then move d1 24.5,8.5
+paint a1[0..1] gold
+then hide d1
+fill T 528/65536
+set T "528 of 65,536"
+then show d2
+then move d2 24.5,11.5
+paint a2[0..1] gold
+then hide d2
+fill T 792/65536
+set T "792 of 65,536"
+then show d3
+then move d3 24.5,14.5
+paint a3[0..1] gold
+then hide d3
+fill T 1056/65536
+set T "1,056 of 65,536"
+expect 8 a0+a1+a2+a3 gold
+
+> They wait and keep their places. So the other 64,480 never find a place.
+quote no block can retire until all have reached the barrier
+set l "gold: waits, red: finds no place"
+move b0 8.3,5.5
+move b1 8.3,8.5
+move b2 8.3,11.5
+move b3 8.3,14.5
+then paint b0[0..1] red
+paint b1[0..1] red
+paint b2[0..1] red
+paint b3[0..1] red
+expect 8 b0+b1+b2+b3 red
+
+> CUDA does not let it come to that. It refuses a launch that does not fit.
+quote a barrier that waits for a block the scheduler has not started yet waits forever
+quote returns `cudaErrorCooperativeLaunchTooLarge` for a grid that is too big
+hide a0+a1+a2+a3+b0+b1+b2+b3+B+bh+T
+set q ""
+then show p
+then send p G
+then send G p red
+then paint p[0] red
+set l "65,536 is more than 1,056: launch refused"
+
+> Ask for 1,056 blocks. Then each thread loops, 63 rounds, to read all the data.
+quote ~63 grid-stride iterations per thread, then one legal grid.sync()
+set p[0] "1,056"
+paint p[0] purple
+paint a0[0..1] blue
+paint a1[0..1] blue
+paint a2[0..1] blue
+paint a3[0..1] blue
+name T "rounds"
+set T "0 of 63"
+fill T 0
+then show a0+a1+a2+a3 from p
+then hide p
+show B+bh+T
+set l "1 box: 132 blocks, the GPU has 1,056 places"
+then fill T 1/3
+set T "21 of 63"
+then fill T 2/3
+set T "42 of 63"
+then fill T 1
+set T "63 of 63"
+expect 8 a0+a1+a2+a3 blue
+
+> Now all 1,056 blocks reach the barrier. It opens, and every block goes on.
+quote blocks = min(65,536, 1,056) = 1,056 blocks
+fill T 0
+name T "at the barrier"
+set T "0 of 1,056"
+move d0 22.1,5.5
+move d1 22.1,8.5
+move d2 22.1,11.5
+move d3 22.1,14.5
+then show d0
+then move d0 24.5,5.5
+paint a0[0..1] gold
+then hide d0
+fill T 1/4
+set T "264 of 1,056"
+then show d1
+then move d1 24.5,8.5
+paint a1[0..1] gold
+then hide d1
+fill T 2/4
+set T "528 of 1,056"
+then show d2
+then move d2 24.5,11.5
+paint a2[0..1] gold
+then hide d2
+fill T 3/4
+set T "792 of 1,056"
+then show d3
+then move d3 24.5,14.5
+paint a3[0..1] gold
+then hide d3
+fill T 4/4
+set T "1,056 of 1,056"
+then paint B[0] green
+dim B
+then move a0 30.9,5.5
+move a1 30.9,8.5
+move a2 30.9,11.5
+move a3 30.9,14.5
+paint a0[0..1] green
+paint a1[0..1] green
+paint a2[0..1] green
+paint a3[0..1] green
+set r2 "with grid.sync(): all blocks on the GPU at once"
+expect 8 a0+a1+a2+a3 green

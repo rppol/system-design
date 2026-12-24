@@ -423,6 +423,8 @@ A = (6,2):(8,2)       B = (4,3):(3,1)
 R = A o B = ((2,2),3):((24,2),8)
 ```
 
+<!-- clip composition-walk-splits-at-the-mode-edge -->
+
 Check one value by hand. `B(1,0) = 3`. `A(3)`: split 3 by `(6,2)` to `(3,0)`, offset `3*8 = 24`.
 In `R`, B's first mode of size 4 became `(2,2)`, and coordinate 1 maps to `(1,0)`, which has offset
 24. The split happened because B's stride 3 walks A's first mode (size 6) in steps of 3: two steps
@@ -1175,7 +1177,8 @@ team prints `gA` for `M = K = 256` and checks the shape `(128,64,4)` against the
 **Step 2: the copy.** A TiledCopy with `SM80_CP_ASYNC_CACHEALWAYS<uint128_t>`, a 128-thread
 `(16,8):(8,1)` thread layout, and a `(1,8)` value layout covers a 16 x 64 slab per call: each thread
 moves 8 halves (16 bytes) from a K-major row. `partition_S(gA)` and `partition_D(sA)` give
-`(CPY,CPY_M,CPY_K,k)` and `(CPY,CPY_M,CPY_K)`. `CPY_M = 128 / 16 = 8` copies per stage.
+`(CPY,CPY_M,CPY_K,k)` and `(CPY,CPY_M,CPY_K,PIPE)`, where `PIPE` is the stage mode of `sA`.
+`CPY_M = 128 / 16 = 8` copies per stage.
 
 **Step 3: the MMA.** `make_tiled_mma(SM80_16x8x16_F32F16F16F32_TN{}, Layout<Shape<_2,_2,_1>>{})`
 with the DSL guide's N permutation, and an `ldmatrix` copy built with `make_tiled_copy_A/B` (§6.8).

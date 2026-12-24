@@ -374,7 +374,7 @@ after d=2:      3   4   8   9  11  19  17  22
 step d=4: out[i] = in[i] + in[i-4]  (i >= d)
 after d=4:      3   4   8   9  14  23  25  31   <- inclusive result (running sums)
 
-3 steps = log2(8); each step touches up to 8 elements -> up to 24 adds total
+3 steps = log2(8); only places with i >= d add -> 7 + 6 + 4 = 17 adds
 (> n-1=7 for plain reduction) -- the O(n log n) work cost of Hillis-Steele.
 
 Exclusive scan = inclusive scan shifted right by one position, identity (0) at index 0:
@@ -418,10 +418,10 @@ scan and every element lands one slot too far, silently overwriting its neighbou
   check: exclusive[7] + input[7] = 25 + 6 = 31 = inclusive[7]
 
   step count for n=8 : log2(8) = 3 steps (d = 1, 2, 4)
-  add count for n=8  : 3 steps x 8 elements = 24 adds  (vs n-1 = 7 for a reduction)
+  add count for n=8  : 7 + 6 + 4 = 17 adds  (vs n-1 = 7 for a reduction)
 ```
 
-The last two lines are the price tag: 24 additions to learn all eight partial sums
+The last two lines are the price tag: 17 additions to learn all eight partial sums
 versus 7 additions to learn only the final one — the `O(n log n)` overhead decoded
 immediately below.
 
@@ -550,7 +550,7 @@ __global__ void scanHillisSteele(float* g_data, int n) {
         if (tid >= d) temp[tid] += addend;
         __syncthreads();
     }
-    g_data[tid] = temp[tid];   // inclusive result
+    if (tid < n) g_data[tid] = temp[tid];   // inclusive result
 }
 ```
 
@@ -570,7 +570,7 @@ are still live. The redundant additions are the fee for that.
 |--------|------------|
 | `n` | Elements scanned (one block's worth — `n <= 1024` in the kernel above) |
 | `log2(n)` | Step count — how many doublings of `d` before `d >= n` |
-| `n * log2(n)` | Total additions, since each of `log2(n)` steps touches up to `n` elements |
+| `n * log2(n)` | Upper bound for the additions: each of `log2(n)` steps adds in up to `n` places (exact: `n * log2(n) - (n-1)`) |
 | `d` | Current offset; thread `tid` adds `temp[tid - d]` when `tid >= d` |
 | `addend` | The register copy read *before* the barrier — prevents the read/write race |
 
@@ -671,6 +671,8 @@ Trade 2x more barriers for 10x less arithmetic. At small `n` the barriers domina
 Hillis-Steele wins; at large `n` the arithmetic dominates and Blelloch wins — which is
 the entire step-vs-work tradeoff named in Section 2's key insight.
 
+<!-- clip sums-climb-the-tree-then-walk-back-down -->
+
 ### 6.5 Scan via Library: Thrust and CuPy
 
 ```cpp
@@ -707,7 +709,7 @@ The obvious fix is to make three passes — reduce each block to an aggregate, s
 small array of aggregates, then re-read the input and add each block's exclusive prefix.
 It is correct, and it reads the input **twice**. For a primitive that does one addition
 per element, scan is entirely memory-bound, so a second read of the input is not a
-constant-factor detail: it is most of the runtime.
+detail: it is 4 MB of the 12 MB in the example below, a third of the traffic.
 
 **Decoupled look-back** collapses those three passes into one. Every block, in one pass:
 
@@ -725,8 +727,8 @@ The third flag is `X`: nothing published yet, so spin.
 
 ```
   Block:      B0        B1        B2        B3        B4  <- resolving its prefix
-  flag:       P         A         A         P         X
-  value:      12        5         7         31        --
+  flag:       P         A         A         P         A
+  value:      12        5         7         31        6
                                             ^
                                             |
               B4 walks back and stops HERE: B3 published an INCLUSIVE prefix,
@@ -734,13 +736,16 @@ The third flag is `X`: nothing published yet, so spin.
               B2, B1 or B0 -- each resolved P is a checkpoint that truncates
               every later block's search.
 
-  Had B3 still been flagged A, B4 would accumulate 31 and keep walking left.
+  Had B3 still been flagged A, its value would be its own sum, 7: B4 would add
+  that and keep walking left.
 ```
 
 *The `P` flags are what keep the look-back short. Without them every block would walk all
 the way to block 0 and the scan would be `O(blocks)` per block; with them a block usually
 reads one or two descriptors, so the whole scan runs in a single pass at close to copy
 bandwidth.*
+
+<!-- clip look-back-stops-at-the-first-prefix -->
 
 **The memory-model requirement is the correctness crux, and it is easy to get wrong.**
 A descriptor is a *pair* — a flag and a value — and a successor that sees the flag must be
@@ -990,6 +995,8 @@ until fewer than 32 threads remain active. Note what the fix skips: rewriting th
 modulo test as the strided index `2*s*tid` also kills the divergence, but replaces it
 with 2-way-and-doubling bank conflicts. Sequential addressing is the version that has
 neither.
+
+<!-- clip fix-one-defect-gain-another -->
 
 1. **Forgetting `__syncthreads()` between reduction/scan steps.** Every step reads
    values another thread wrote in the previous step; skipping the barrier produces a

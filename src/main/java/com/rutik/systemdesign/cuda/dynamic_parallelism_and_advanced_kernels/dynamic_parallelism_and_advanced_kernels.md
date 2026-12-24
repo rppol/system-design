@@ -334,6 +334,8 @@ SM3  [busy....] t3  t7  t11  <- tail     SM3  [busy....] t3
      finish waits on SM3                      tiles flow to free SMs
 ```
 
+<!-- clip free-sms-steal-the-busy-sms-tiles -->
+
 Static persistence pins t3, t7 and t11 to SM3, so the kernel's finish time
 is set by the one SM another tenant was holding. With CLC, SMs 0-2 steal
 those indices while SM3 is busy.
@@ -417,7 +419,7 @@ sequenceDiagram
     Producer->>Queue: __threadfence() (publish the write)
     Producer->>Queue: atomicExch(ready[slot], 1)
     loop until ready
-        Consumer->>Queue: atomicCAS(ready[slot], 1, 0)
+        Consumer->>Queue: atomicCAS(ready[slot], 1, 2)
     end
     Queue-->>Consumer: ready[slot] was 1 -- claimed
     Consumer->>Queue: __threadfence() (pair with producer's fence)
@@ -428,7 +430,10 @@ sequenceDiagram
 The two `__threadfence()` calls are not decorative: without the producer's
 fence, the "ready" flag can become visible before the data write does;
 without the consumer's fence, the data read can be hoisted ahead of the flag
-check. Both are required, not either one.
+check. Both are required, not either one. After the read, the consumer sets the
+slot back to 0, so a producer can use it again (Section 6.3).
+
+<!-- clip flag-overtakes-the-data -->
 
 ### Resident-block sizing for a persistent kernel (ASCII grid)
 
@@ -490,8 +495,8 @@ without a relaunch.
 ```
 
 Launching more than 216 blocks does not help — the extra blocks cannot be resident, so they
-queue behind the first 216 and, worse, will deadlock any grid-wide barrier the kernel relies on
-because the blocks it is waiting for are not running yet. Launching fewer leaves SMs idle. The
+queue behind the first 216 and, worse, will deadlock a busy-wait across the grid, because the
+blocks it is waiting for are not running yet (a cooperative launch of that size is refused). Launching fewer leaves SMs idle. The
 formula has exactly one right answer, which is unusual in CUDA launch configuration and is the
 reason both API calls in it are mandatory rather than nice-to-have.
 
@@ -499,7 +504,7 @@ reason both API calls in it are mandatory rather than nice-to-have.
 Launch *fewer* blocks than SM-capacity and compute sits idle; launch *more*
 than the device can run at once and blocks queue behind each other, turning
 a bounded resident loop into unpredictable time-sliced scheduling — a
-correctness hazard for any pattern (`grid.sync()`) assuming every block runs
+correctness hazard for any pattern (a grid-wide busy-wait) assuming every block runs
 *right now*.
 
 ---
@@ -623,6 +628,11 @@ void launchPersistentWorker(const WorkItem* d_queue, unsigned long long numItems
     cudaOccupancyMaxActiveBlocksPerMultiprocessor(
         &blocksPerSM, persistentWorkerChunked, threadsPerBlock, /*dynSmem=*/0);
 
+    // The counter keeps its value between launches: without this reset a second
+    // launch finds the queue already drained.
+    const unsigned long long zero = 0;
+    cudaMemcpyToSymbol(g_nextWorkItem, &zero, sizeof(zero));
+
     int residentBlocks = numSMs * blocksPerSM;   // fills the GPU once, no more
     persistentWorkerChunked<<<residentBlocks, threadsPerBlock>>>(
         d_queue, numItems, d_results);
@@ -692,49 +702,51 @@ later or get stolen.
 struct RingBuffer {
     WorkItem* slots;
     unsigned int capacity;
-    unsigned int head;      // next slot index a producer will claim
-    unsigned int tail;      // next slot index a consumer will drain
-    int* ready;             // per-slot readiness flags, 0 or 1
+    unsigned int head;      // next ticket for a producer
+    unsigned int tail;      // next ticket for a consumer
+    int* ready;             // per slot: 0 empty, 1 full, 2 being written or read
 };
 
 __device__ void producerPush(RingBuffer* rb, const WorkItem& item) {
     unsigned int slot = atomicAdd(&rb->head, 1u) % rb->capacity;
+    while (atomicCAS(&rb->ready[slot], 0, 2) != 0) {}   // full ring: wait for
+                                         // a consumer to empty this slot
     rb->slots[slot] = item;
     __threadfence();                    // publish data BEFORE flag visible
     atomicExch(&rb->ready[slot], 1);
 }
 
-__device__ bool consumerTryPop(RingBuffer* rb, WorkItem* out) {
-    unsigned int slot = rb->tail % rb->capacity;
-    if (atomicCAS(&rb->ready[slot], 1, 0) == 0) {
-        return false;                    // producer hasn't published yet
-    }
+__device__ bool consumerPop(RingBuffer* rb, WorkItem* out, unsigned int numTasks) {
+    unsigned int ticket = atomicAdd(&rb->tail, 1u);
+    if (ticket >= numTasks) return false;   // every item has its consumer
+    unsigned int slot = ticket % rb->capacity;
+    while (atomicCAS(&rb->ready[slot], 1, 2) != 1) {}   // not published yet
     __threadfence();                    // pair with producer's fence: data
                                          // read cannot be hoisted above this
     *out = rb->slots[slot];
-    atomicAdd(&rb->tail, 1u);
+    __threadfence();                    // finish the read BEFORE the slot is free
+    atomicExch(&rb->ready[slot], 0);
     return true;
 }
 
 // Even-indexed blocks produce work items from an input task list; odd-
-// indexed blocks drain the ring buffer and process items concurrently.
+// indexed blocks drain the ring buffer and process items concurrently. The
+// grid needs two blocks or more, and it must fit on the device at once, because
+// each side waits for the other.
 __global__ void producerConsumerKernel(RingBuffer* rb, const Task* tasks,
-                                        int numTasks, Result* results,
-                                        int* remaining) {
+                                        int numTasks, Result* results) {
     bool isProducer = (blockIdx.x % 2 == 0);
 
     if (isProducer) {
-        for (int i = blockIdx.x / 2; i < numTasks; i += gridDim.x / 2) {
+        int producers = (gridDim.x + 1) / 2;
+        for (int i = blockIdx.x / 2 * blockDim.x + threadIdx.x; i < numTasks;
+             i += producers * blockDim.x) {
             producerPush(rb, generateWorkItem(tasks[i]));
         }
     } else {
         WorkItem item;
-        while (atomicAdd(remaining, 0) > 0) {
-            if (consumerTryPop(rb, &item)) {
-                Result r = processItem(item);
-                results[item.id] = r;
-                atomicSub(remaining, 1);
-            }
+        while (consumerPop(rb, &item, numTasks)) {
+            results[item.id] = processItem(item);
         }
     }
 }
@@ -1008,8 +1020,9 @@ __global__ void producerConsumerFixed(float* data, float* out) {
 **Other common pitfalls:**
 - **Sizing a persistent kernel's grid larger than resident-block capacity.**
   Extra blocks queue behind the resident set and never run concurrently —
-  any grid-wide-simultaneity assumption (busy-wait, `grid.sync()`) hangs
-  waiting on a block that hasn't even started.
+  a busy-wait across the whole grid hangs waiting on a block that hasn't even
+  started. With `grid.sync()` the cooperative launch is refused instead
+  (`cudaErrorCooperativeLaunchTooLarge`).
 - **Forgetting `nvcc -rdc=true` and the `libcudadevrt` link** for any file
   issuing a device-side launch — the build fails or silently produces a
   kernel that cannot launch children.
@@ -1092,12 +1105,14 @@ downstream failure.
 
 **Q: Why do persistent kernels risk hanging if you don't size the grid to
 actual occupancy?**
-**Short:** A persistent kernel's blocks loop until the queue drains and never yield, so more blocks than the device can run simultaneously queue forever and deadlock.
-A persistent kernel's blocks never complete on their own
-— they loop until the queue drains — so if the launch has more blocks than
-the device can run simultaneously, the excess blocks queue forever behind a
-resident set that never yields, deadlocking any grid-wide assumption
-(busy-wait signaling, `grid.sync()`).
+**Short:** When resident blocks wait for every block of the grid, a block that did not fit can never start, because its place frees only when a resident block exits.
+A resident block keeps its place on the SM until it exits. With a plain work
+queue, the extra blocks only start late and find the queue drained. The hang
+comes when the resident blocks busy-wait for the whole grid: they wait for
+blocks that cannot start before they exit. A kernel with `grid.sync()` does not
+get that far, its cooperative launch is refused with
+`cudaErrorCooperativeLaunchTooLarge`. So size the grid to what the device can
+run at once.
 
 **Q: Why does a fixed-grid persistent kernel finish late when another kernel holds some SMs, and what does Cluster Launch Control change?**
 **Short:** Its static work split pins each block's share to an SM it may not get; CLC launches a problem-sized grid and lets running blocks steal unlaunched block indices instead.
@@ -1260,9 +1275,11 @@ identical arithmetic work.
 - **Batch dynamic-parallelism launches by region, never by individual output
   element** — one child grid per refined AMR block or partition, not one per
   thread (the primary BROKEN→FIX in Section 10).
-- **Set `cudaDeviceSetLimit` for both sync depth and pending-launch count
-  explicitly**, before the first launch that might recurse, rather than
-  relying on defaults that may not match your worst-case fan-out.
+- **Set the pending-launch count with `cudaDeviceSetLimit` explicitly**,
+  before the first launch that might recurse, rather than relying on a
+  default that may not match your worst-case fan-out. The sync-depth limit
+  serves CDP1 only, and a device of compute capability 9.0 or higher answers
+  it with `cudaErrorUnsupportedLimit`.
 - **Size persistent kernels with `cudaOccupancyMaxActiveBlocksPerMultiprocessor`,
   not a guessed constant** — hardcoding risks idle SMs or oversubscription
   that breaks grid-wide synchronization.
@@ -1322,6 +1339,8 @@ flowchart LR
 // BROKEN: ~20,972 flagged cells each launch their own 8x8 child grid. At
 // ~5us overhead/launch that is ~105ms of pure overhead EVERY TIMESTEP --
 // vs ~18ms of actual refined-cell compute, nearly 6x the useful work.
+// The host must also raise cudaLimitDevRuntimePendingLaunchCount from its
+// 2048 default first, or launches fail while the pool is full.
 __global__ void detectAndRefine(float* grid, int width, int height,
                                  float errorThreshold) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;

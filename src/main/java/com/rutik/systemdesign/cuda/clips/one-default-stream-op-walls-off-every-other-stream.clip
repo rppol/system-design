@@ -1,0 +1,174 @@
+# CUDA streams: what does one launch without a stream do?
+writer cuda-06
+page cuda/streams_events_and_concurrency/streams_events_and_concurrency.md
+stage 36 26.6 10
+example 0 1 2 3 4 names of the streams and of the kernels A1 to B3, stream 0 is the default stream
+example 10 20 30 40 a short kernel takes 10 ms as in the timeline of the page, A2 takes two such blocks
+L1 text 0.9,4.3 left "stream 1"
+L2 text 0.9,7.3 left "stream 2"
+L3 text 0.9,10.3 left "stream 3"
+L0 text 0.9,13.3 left "stream 0"
+gh text 21.3,1.4 "the GPU runs"
+dh text 30.7,1.4 "done"
+G cells 21.3,8.8 grey "_|_|_|_" side=60 tall=26
+D cells 30.7,8.8 grey "_|_|_|_" side=92 tall=26
+wt text 14.7,16.2 right hidden "X waits for 3 streams:"
+W cells 19.2,16.2 grey hidden "_ _ _" side=20 tall=17
+a1 cells 14.7,4.3 blue hidden "A1" side=28 tall=20
+a2 cells 13.3,7.3 blue hidden "A2" side=56 tall=20
+a3 cells 14.7,10.3 blue hidden "A3" side=28 tall=20
+x cells 14.7,13.3 purple hidden "X" side=28 tall=20
+b1 cells 14.7,4.3 blue hidden "B1" side=28 tall=20
+b2 cells 14.7,7.3 blue hidden "B2" side=28 tall=20
+b3 cells 14.7,10.3 blue hidden "B3" side=28 tall=20
+g1 cells 17.1,4.3 gold hidden "_" side=6 tall=26
+g2 cells 17.1,7.3 gold hidden "_" side=6 tall=26
+g3 cells 17.1,10.3 gold hidden "_" side=6 tall=26
+g0 cells 17.1,13.3 gold hidden "_" side=6 tall=26
+d1 dot 25.5,4.3 green hidden
+d2 dot 25.5,7.3 green hidden
+d3 dot 25.5,10.3 green hidden
+e1 dot 25.5,13.3 green hidden
+e2 dot 25.5,13.3 green hidden
+e3 dot 25.5,13.3 green hidden
+T bar 18.5,18.8 orange w=200 0 "time" "0 ms"
+l text 18.5,20.9 "short block: 10 ms, long block: 20 ms"
+r1 text 18.5,23.2 ""
+r2 text 18.5,25.4 ""
+
+> Three streams, three kernels. Nothing orders them, so all three run at once.
+quote operations in stream A and stream B may run in any relative order, including simultaneously
+show a1+a2+a3
+then move a1 21.3,4.3
+move a2 21.3,7.3
+move a3 21.3,10.3
+expect 3 a1+a2+a3 blue
+
+> The next launch, X, names no stream. So it lands in stream 0, the default.
+quote issued to stream `0` (the default stream, e.g. a bare `kernel<<<g,b>>>(...)` with no stream argument)
+quote an omitted stream argument doesn't raise an error
+show x
+then paint x[0] gold
+show g0+wt+W
+set l "gold: held, green: done"
+expect 1 x gold
+
+> Work launched after X must wait for X. So B1, B2 and B3 are held as well.
+quote blocks all *later*-issued work on every other stream until it completes
+show g1+g2+g3 from x
+then show b1+b2+b3
+paint b1[0]+b2[0]+b3[0] gold
+expect 3 b1+b2+b3 gold
+
+> At 10 ms A1 and A3 are done. X still waits for A2, and two streams stand idle.
+quote implicitly waits for *all* prior work on the device
+fill T 1/4
+set T "10 ms"
+then move a1 33.7,4.3
+move a3 33.7,10.3
+paint a1[0]+a3[0] green
+then show d1+d3
+then move d1 25.5,16.2
+move d3 25.5,14.9
+then move d1 16.8,16.2
+move d3 25.5,16.2
+then hide d1
+paint W[0] green
+set W[0] "1"
+move d3 19.2,16.2
+then hide d3
+paint W[1] green
+set W[1] "3"
+expect 2 W green
+
+> At 20 ms A2 is done too. Only now X may start, and it runs alone.
+quote it both waits for all prior device work
+fill T 2/4
+set T "20 ms"
+then move a2 32.3,7.3
+paint a2[0] green
+then show d2
+then move d2 25.5,16.2
+then move d2 21.6,16.2
+then hide d2
+paint W[2] green
+set W[2] "2"
+then hide g0
+then paint x[0] purple
+move x 21.3,13.3
+expect 3 W green
+
+> X is done at 30 ms. That opens the other streams, and B1 to B3 end at 40 ms.
+quote synchronizes with every blocking stream on the device
+fill T 3/4
+set T "30 ms"
+then move x 33.7,13.3
+paint x[0] green
+then show e1+e2+e3
+then move e1 25.5,4.3
+move e2 25.5,7.3
+move e3 25.5,10.3
+then move e1 17.1,4.3
+move e2 17.1,7.3
+move e3 17.1,10.3
+then hide e1+e2+e3+g1+g2+g3
+paint b1[0]+b2[0]+b3[0] blue
+then move b1 21.3,4.3
+move b2 21.3,7.3
+move b3 21.3,10.3
+then fill T 1
+set T "40 ms"
+then move b1 30.7,4.3
+move b2 27.9,7.3
+move b3 30.7,10.3
+paint b1[0]+b2[0]+b3[0] green
+set r1 "X in stream 0: all done after 40 ms"
+expect 7 a1+a2+a3+x+b1+b2+b3 green
+
+> Start again, and give X a stream of its own. Now it has no one to wait for.
+quote Pass the stream argument to every launch and every async API call, every time.
+hide a1+a2+a3+x+b1+b2+b3+wt+W
+fill T 0
+set T "0 ms"
+set L0 "stream 4"
+set l "each kernel names its stream"
+then move a1 14.7,4.3
+move a2 13.3,7.3
+move a3 14.7,10.3
+move x 14.7,13.3
+move b1 14.7,4.3
+move b2 14.7,7.3
+move b3 14.7,10.3
+paint a1[0]+a2[0]+a3[0]+b1[0]+b2[0]+b3[0] blue
+paint x[0] purple
+then show a1+a2+a3+x
+then move a1 21.3,4.3
+move a2 21.3,7.3
+move a3 21.3,10.3
+move x 21.3,13.3
+then show b1+b2+b3
+expect 3 b1+b2+b3 blue
+
+> Each stream goes on when its own kernel ends. All is done after 30 ms, not 40.
+quote (no ordering relative to other chunks) -- this is what overlaps.
+fill T 1/4
+set T "10 ms"
+then move a1 33.7,4.3
+move a3 33.7,10.3
+move x 33.7,13.3
+paint a1[0]+a3[0]+x[0] green
+then move b1 21.3,4.3
+move b3 21.3,10.3
+then fill T 2/4
+set T "20 ms"
+then move b1 30.7,4.3
+move b3 30.7,10.3
+move a2 32.3,7.3
+paint a2[0]+b1[0]+b3[0] green
+then move b2 21.3,7.3
+then fill T 3/4
+set T "30 ms"
+then move b2 27.9,7.3
+paint b2[0] green
+set r2 "X in its own stream: all done after 30 ms"
+expect 7 a1+a2+a3+x+b1+b2+b3 green

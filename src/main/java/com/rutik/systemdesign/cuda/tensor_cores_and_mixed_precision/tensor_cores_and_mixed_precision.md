@@ -28,7 +28,7 @@ Historically, this is also where the "GPU vs CPU" and "AI accelerator vs general
 - **Only specific input precisions are accepted**: FP16, BF16, TF32, FP8 (E4M3 and E5M2 variants), and INT8/INT4 depending on generation. Plain FP32 and FP64 are never native Tensor Core *inputs* — FP64 is supported only via a dedicated FP64 Tensor Core path on Ampere+ at roughly 2× ordinary FP64 CUDA-core throughput, still far below the FP16/BF16 rate.
 - **Accumulation always happens in a wider format than the inputs.** FP16/BF16/TF32 inputs accumulate in FP32; FP8 inputs typically accumulate in FP16 or FP32 depending on the library. This is not optional — it is what keeps summing hundreds of K-dimension products from losing all precision.
 - **Precision decides *whether* Tensor Cores engage; alignment decides *how fast* they run.** cuBLAS from 11.0 onward uses Tensor Cores wherever it can for a supported dtype, with no hard dimension or alignment requirement outside FP8 — the old "M/N/K must be multiples of 8 or you fall back to CUDA cores" rule is gone. What remains is a performance cliff, not a functional one: peak throughput needs the operands and their leading dimensions aligned to 16 bytes, which for 2-byte FP16/BF16 is a multiple of 8 elements. Miss it and cuBLAS picks a kernel that cannot issue wide vector loads and has to handle a ragged tile, so you keep the Tensor Cores and lose much of their benefit — with no error, only a number in the profile.
-- **TF32 is the format Ampere and later use for FP32 Tensor Core matmuls**, and whether it is on by default depends on the layer you are calling from: cuBLAS/cuDNN permit it, PyTorch ships with `torch.backends.cudnn.conv.fp32_precision = "tf32"` for convolutions but `torch.backends.cuda.matmul.fp32_precision = "ieee"` for matmuls, so an FP32 `torch.matmul` is exact FP32 until you opt in. TF32 occupies a 32-bit register (so existing FP32 code needs zero source changes) but only the top 19 bits — 1 sign, 8 exponent, 10 mantissa — participate in the Tensor Core multiply, giving FP32's dynamic range at roughly FP16's mantissa precision.
+- **TF32 is the format Ampere and later use for FP32 Tensor Core matmuls**, and whether it is on by default depends on the layer you are calling from: cuDNN permits it, cuBLAS GEMMs need an explicit opt-in (`CUBLAS_COMPUTE_32F_FAST_TF32` or `CUBLAS_TF32_TENSOR_OP_MATH`), and PyTorch ships with `torch.backends.cudnn.conv.fp32_precision = "tf32"` for convolutions but `torch.backends.cuda.matmul.fp32_precision = "ieee"` for matmuls, so an FP32 `torch.matmul` is exact FP32 until you opt in. TF32 occupies a 32-bit register (so existing FP32 code needs zero source changes) but only the top 19 bits — 1 sign, 8 exponent, 10 mantissa — participate in the Tensor Core multiply, giving FP32's dynamic range at roughly FP16's mantissa precision.
 - **FP16 has a narrow dynamic range (5 exponent bits) and needs loss scaling.** Small gradient values common in deep learning routinely underflow FP16's smallest representable magnitudes; multiplying the loss by a scale factor before backward (and dividing gradients by the same factor before the optimizer step) shifts those values into FP16's representable range without changing the math.
 - **BF16 needs no loss scaling.** It trades FP16's extra mantissa bits for FP32's full 8-bit exponent range, so it can represent the same *magnitudes* as FP32 (just with less precision) — the underflow problem loss scaling solves for FP16 simply does not occur in BF16.
 - **The library stack has three altitudes**: raw `mma.sync` PTX (compiler/library-internal), the `nvcuda::wmma` fragment API (what a kernel author writes by hand), and CUTLASS/cuBLAS/cuDNN (production libraries that generate the tiling, pipelining, and epilogue code around `mma.sync` so you rarely hand-write WMMA in a real system).
@@ -149,7 +149,7 @@ Three alignment levels are easy to conflate — what the library *requires*, wha
 |----------|------------------------|-----|
 | Training from scratch, general | BF16 (autocast) | No loss scaling needed; matches FP32 dynamic range; standard on A100+ |
 | Training on Volta-only hardware | FP16 + dynamic loss scaling | BF16 Tensor Cores did not exist before Ampere |
-| Ordinary FP32 code, no source changes | TF32 (automatic on Ampere+) | "Free" 4-8x speedup over true FP32 with acceptable precision loss for most training/inference |
+| Ordinary FP32 code, no source changes | TF32 (default for convolutions, one opt-in for matmuls) | "Free" 4-8x speedup over true FP32 with acceptable precision loss for most training/inference |
 | Post-training quantized inference (weights + activations) | INT8 (with calibration) or FP8 E4M3 | Highest throughput; requires calibration or quantization-aware training to bound accuracy loss — see [`../../llm/optimization_and_quantization/`](../../llm/optimization_and_quantization/optimization_and_quantization.md) |
 | LLM training at very large scale (H100+) | FP8 via Transformer Engine (mixed E4M3/E5M2 per-tensor) | Automatic per-layer precision/scale selection; 2x throughput over BF16 with comparable convergence |
 | Numerically sensitive reductions (softmax, layernorm, loss) | FP32 (kept out of autocast) | These ops are cheap in FLOPs but precision-sensitive; `torch.autocast` already excludes them by default |
@@ -174,7 +174,7 @@ The full vocabulary and numbers table across all four stacks is the [Cross-Vendo
 WMMA warp-level MMA (m16n16k16): D = A x B + C, one nvcuda::wmma::mma_sync() call
 
   A fragment: M=16 x K=16 (fp16)        B fragment: K=16 x N=16 (fp16)
-  row-major, held across all 32 lanes   col-major, held across all 32 lanes
+  row-major, held across all 32 lanes   row-major, held across all 32 lanes
   of one warp (layout is opaque)        of the SAME warp (layout is opaque)
 
          K=16                                   N=16
@@ -320,10 +320,10 @@ quadrantChart
     FP16: [0.35, 0.55]
     BF16: [0.85, 0.30]
     FP8 E4M3: [0.25, 0.15]
-    FP8 E5M2: [0.55, 0.08]
+    FP8 E5M2: [0.33, 0.08]
 ```
 
-Plotting the same exponent/mantissa bit counts from the table above as coordinates makes the range-vs-precision tradeoff visible at a glance: BF16 sits directly below FP32 (same range, coarser mantissa), while E4M3 and E5M2 sit in mirror-image corners of the low-precision region — exactly the "trades range for precision" / "trades precision for range" split described above.
+Plotting the same exponent/mantissa bit counts from the table above as coordinates makes the range-vs-precision tradeoff visible at a glance: BF16 sits directly below FP32 (same range, coarser mantissa), while E5M2 sits below FP16 (the same 5 exponent bits, 2 mantissa bits instead of 10) and E4M3 sits to its left and higher, with one exponent bit less and one mantissa bit more. That is the "trades range for precision" / "trades precision for range" split described above.
 
 ---
 
@@ -346,7 +346,7 @@ __global__ void wmma_gemm_kernel(const half *A, const half *B, float *C,
     // Fragment declarations: opaque per-warp storage, NOT indexable by the
     // programmer -- only load_matrix_sync/mma_sync/store_matrix_sync touch them.
     wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> aFrag;
-    wmma::fragment<wmma::matrix_b, 16, 16, 16, half, wmma::col_major> bFrag;
+    wmma::fragment<wmma::matrix_b, 16, 16, 16, half, wmma::row_major> bFrag;  // B is stored by rows, stride N
     wmma::fragment<wmma::accumulator, 16, 16, 16, float> accFrag;
 
     wmma::fill_fragment(accFrag, 0.0f);
@@ -370,7 +370,7 @@ __global__ void wmma_gemm_kernel(const half *A, const half *B, float *C,
 }
 ```
 
-The fragment types encode the tile shape (`16, 16, 16`), the element type (`half`), and the source-matrix layout (`row_major`/`col_major`) at compile time — `mma_sync` is the only line that actually issues the hardware MMA instruction; everything else is address arithmetic and memory movement around it.
+The fragment types encode the tile shape (`16, 16, 16`), the element type (`half`), and the source-matrix layout (`row_major`/`col_major`) at compile time, and that layout must match how the matrix lies in memory: a `col_major` fragment loaded from a row-major matrix holds the transposed tile, with no error. `mma_sync` is the only line that actually issues the hardware MMA instruction; everything else is address arithmetic and memory movement around it.
 
 The host-side launch configuration is the part most often gotten wrong when adapting an ordinary CUDA-core GEMM launch to WMMA — the grid must be sized in units of 16×16 *output tiles per warp*, not in units of threads per output element:
 
@@ -382,9 +382,9 @@ dim3 gridDim((M + (blockDim.x / 32 * 16) - 1) / (blockDim.x / 32 * 16),
              (N + (blockDim.y * 16) - 1) / (blockDim.y * 16));
 
 wmma_gemm_kernel<<<gridDim, blockDim>>>(A, B, C, M, N, K);
-// CUDA_CHECK(cudaGetLastError()) immediately after any kernel launch --
-// an invalid launch configuration for WMMA (e.g. blockDim.x not a multiple
-// of 32) fails at launch time, not silently.
+// CUDA_CHECK(cudaGetLastError()) immediately after any kernel launch. It does
+// not catch a blockDim.x that is not a multiple of 32: that launch is legal,
+// but a warp split over two tiles breaks the WMMA rules and gives wrong results.
 ```
 
 A common off-by-one here is forgetting that `blockDim.x` must itself be a multiple of `warpSize` (32) — WMMA fragments are a warp-wide construct, so a block dimension that splits a warp across two output tiles produces incorrect results with no compiler diagnostic.
@@ -500,30 +500,32 @@ for batch in dataloader:
 |--------|------------|
 | `S` | The scale factor. A power of two, so multiplying is exact — it only shifts the exponent, never touches the mantissa |
 | `scaler.scale(loss)` | Computes `S × loss`. Every gradient in the backward pass is then `S × g` by linearity |
-| `scaler.unscale_` | Divides gradients by `S`, restoring the true `g` before clipping or the optimizer step |
-| underflow floor | FP16's smallest subnormal, `2^-24 = 5.96e-08`. Anything smaller becomes exactly `0` |
+| `scaler.unscale_` | Divides gradients by `S` in FP32, restoring the true `g` before clipping or the optimizer step. The parameters and their `.grad` stay FP32 under autocast, so a `1.0e-08` that FP16 cannot hold fits here; `unscale_` refuses FP16 gradients with an error |
+| underflow floor | FP16's smallest subnormal, `2^-24 = 5.96e-08`. Below half of it a value becomes exactly `0` |
 | overflow ceiling | FP16's largest finite value, `65,504`. Anything larger becomes `inf` |
 | `scaler.update()` | Halves `S` after an `inf`/`NaN` is seen, grows it after N clean steps — the "dynamic" part |
 
 **Walk one example.** Push a realistic late-block gradient through the format with and without a scale of `S = 65536`:
 
 ```
-  fp16 smallest subnormal  2^-24  =   5.960e-08     <- below this, exactly 0
+  fp16 smallest subnormal  2^-24  =   5.960e-08     <- below half of this, exactly 0
   fp16 smallest normal     2^-14  =   6.104e-05
   fp16 largest finite               =  65,504
 
   a late-block gradient          g =   1.0e-08
 
-    unscaled   1.0e-08  <  5.960e-08   -> rounds to 0, gradient LOST
+    unscaled   1.0e-08  <  2.980e-08   -> rounds to 0, gradient LOST
     x S=65536  6.554e-04  >  6.104e-05 -> a fully normal fp16 value, kept
-    unscale_   6.554e-04 / 65536       =  1.0e-08, the original value back
+    unscale_   6.554e-04 / 65536       =  1.0e-08, the original value back (in fp32)
 
   what the same S costs at the top end:
     largest gradient still representable  65,504 / 65,536  =  0.9995
     any true gradient above ~1.0 now overflows to inf
 ```
 
-That last pair of lines is why the scale is *dynamic* rather than a constant compiled in. `S` slides a fixed-width window (FP16 spans about 6e-8 to 6.5e4, roughly 12 decades) up and down the real number line; it cannot widen the window. Set `S` too low and small gradients still flush to zero; set it too high and large ones saturate to `inf`. `GradScaler` resolves this empirically — it pushes `S` up until something overflows, throws away that step, halves `S`, and climbs again — which is also why an occasional skipped step early in training is normal behaviour and not a bug. BF16, whose window already spans FP32's ~76 decades, needs no window-sliding at all.
+That last pair of lines is why the scale is *dynamic* rather than a constant compiled in. `S` slides a fixed-width window (FP16 spans about 6e-8 to 6.5e4, roughly 12 decades) up and down the real number line; it cannot widen the window. Set `S` too low and small gradients still flush to zero; set it too high and large ones saturate to `inf`. `GradScaler` resolves this empirically — it pushes `S` up until something overflows, throws away that step, halves `S`, and climbs again — which is also why an occasional skipped step early in training is normal behaviour and not a bug. The clip shows the slide on the number line. BF16, whose window already spans FP32's ~76 decades, needs no window-sliding at all.
+
+<!-- clip loss-scale-slides-small-gradients-into-the-fp16-window -->
 
 On Ampere and later, **BF16 needs none of the `GradScaler` machinery**:
 
@@ -557,7 +559,7 @@ process-wide shorthand, `torch.set_float32_matmul_precision("high")`, which turn
 for matmuls. Set precision through exactly one of these surfaces — PyTorch does not support
 mixing settings across them.
 
-At the raw CUDA level, cuBLAS is the opposite of PyTorch's matmul default: `CUBLAS_DEFAULT_MATH` already permits TF32 for FP32 GEMMs on Ampere and later, and you opt *out* with a pedantic compute type (`CUBLAS_COMPUTE_32F_PEDANTIC`) to force true FP32. So the same FP32 matmul is exact through `torch.matmul` and TF32 through a direct `cublasGemmEx` — a real source of "the same model gives different numbers in C++ and Python."
+At the raw CUDA level, cuBLAS has the same default as PyTorch's matmul: `CUBLAS_DEFAULT_MATH` and `CUBLAS_COMPUTE_32F` compute with at least the requested number of mantissa bits, so an FP32 GEMM does not use TF32. You opt *in* with the compute type `CUBLAS_COMPUTE_32F_FAST_TF32` (`cublasGemmEx`, `cublasLtMatmul`) or with `cublasSetMathMode(handle, CUBLAS_TF32_TENSOR_OP_MATH)` for the older entry points. Setting `NVIDIA_TF32_OVERRIDE=0` turns TF32 off in all NVIDIA libraries, whatever the program asks for.
 
 ### 6.7 Benchmarking mixed-precision throughput end to end
 
@@ -624,7 +626,7 @@ BF16               ~270                  yes
 FP16               ~270                  yes
 ```
 
-The FP32-vs-TF32 gap alone (roughly 8x on this shape) is why leaving TF32 enabled is the single highest-leverage "free" optimization available on Ampere+ for any code that has not been explicitly ported to BF16/FP16 autocast.
+The FP32-vs-TF32 gap alone (roughly 8x on this shape) is why turning TF32 on is the single highest-leverage "free" optimization available on Ampere+ for any code that has not been explicitly ported to BF16/FP16 autocast.
 
 ### 6.8 Querying which kernel cuBLASLt actually chose
 
@@ -776,7 +778,7 @@ teaches the TMA copies and the producer/consumer split that this name encodes.
 - **PyTorch Automatic Mixed Precision (AMP)**: `torch.autocast` + `torch.amp.GradScaler("cuda")`, the industry-standard training recipe since 2019; used in virtually every large-scale PyTorch training run since Ampere-generation GPUs became standard. `torch.compile` composes with `autocast` transparently — the compiled graph still respects the per-op precision allowlist established at trace time.
 - **NVIDIA Transformer Engine (Hopper/Blackwell)**: automatically selects FP8 E4M3 vs E5M2 per tensor and computes per-tensor scaling factors on the fly, used inside Megatron-LM and NeMo to train trillion-parameter models at roughly 2× the throughput of BF16 with comparable convergence. It exposes drop-in replacement layers (`te.Linear`, `te.LayerNormLinear`) that a Megatron-LM or NeMo model swaps in for the standard PyTorch layer with minimal code change.
 - **TensorRT-LLM / vLLM FP8 inference**: production LLM-serving stacks quantize weights and KV-cache to FP8 E4M3 for inference, using calibration to bound accuracy loss — see [`../../llm/optimization_and_quantization/`](../../llm/optimization_and_quantization/optimization_and_quantization.md) for the quantization-specific mechanics. Storing the KV-cache itself in FP8 rather than FP16 roughly halves KV-cache memory, directly increasing the batch size (and therefore throughput) a fixed amount of HBM can serve.
-- **CUTLASS-based FlashAttention kernels**: FlashAttention's CUDA kernels are hand-tuned around `mma.sync`/CUTLASS primitives to fuse the softmax directly onto the Tensor Core accumulator, avoiding an HBM round-trip for the attention-score matrix — see [`../cuda_math_and_dnn_libraries/`](../cuda_math_and_dnn_libraries/cuda_math_and_dnn_libraries.md). FlashAttention-3 specifically targets Hopper's 4th-generation Tensor Cores and asynchronous `mma.sync` pipelines to reach roughly 75% of the H100's peak FP8 FLOP/s for the attention operation alone.
+- **CUTLASS-based FlashAttention kernels**: FlashAttention's CUDA kernels are hand-tuned around `mma.sync`/CUTLASS primitives to fuse the softmax directly onto the Tensor Core accumulator, avoiding an HBM round-trip for the attention-score matrix — see [`../cuda_math_and_dnn_libraries/`](../cuda_math_and_dnn_libraries/cuda_math_and_dnn_libraries.md). FlashAttention-3 specifically targets Hopper's 4th-generation Tensor Cores and asynchronous `wgmma` pipelines to reach up to 740 TFLOP/s in FP16, about 75% of the H100's peak, and close to 1.2 PFLOP/s in FP8, for the attention operation alone.
 - **Megatron-LM mixed-precision training loop**: NVIDIA's reference large-model training framework implements FP16/BF16 autocast plus a custom, more aggressive dynamic loss-scaling schedule than PyTorch's default `GradScaler`, tuned for multi-thousand-GPU runs where a single skipped step is expensive because it wastes an entire distributed all-reduce's worth of compute across every participating GPU.
 - **Deep Learning frameworks' automatic channel padding**: NVIDIA's cuDNN and several vision-model training recipes automatically pad the first convolution's 3-channel RGB input to a Tensor-Core-friendly multiple internally, precisely because a from-scratch model author would otherwise hit the exact BROKEN pattern in §10 on the very first layer of the network.
 - **Blackwell (GB200/B200) FP4/FP6 training experiments**: the 5th-generation Tensor Core's addition of FP4 and FP6 pushes the same precision-vs-range tradeoff introduced by FP8's E4M3/E5M2 split one step further, and NVIDIA's own published GB200 NVL72 benchmarks report roughly 4x the training throughput of an equivalent H100 generation largely attributable to the narrower precision paths plus a larger NVLink domain — an illustration that the precision ladder in §4.1 is still actively extending downward, not a settled endpoint.
@@ -845,7 +847,7 @@ FP32 CUDA-core throughput (~67 TFLOP/s, NVIDIA's published H100 non-Tensor-Core 
 
 | Precision | Speed vs FP32 (dense matmul, roughly) | Numerical safety | Setup cost |
 |-----------|-----------------------------------------|-------------------|------------|
-| TF32 | ~4-8x | High — full FP32 exponent range, precision loss usually below training noise floor | None (often on by default) |
+| TF32 | ~4-8x | High — full FP32 exponent range, precision loss usually below training noise floor | None (one opt-in for matmuls) |
 | BF16 | ~8-16x | High — full FP32 exponent range, coarser mantissa; no loss scaling needed | Low — `autocast(dtype=bfloat16)` |
 | FP16 | ~8-16x | Medium — narrow exponent range; requires loss scaling to avoid gradient underflow | Medium — `autocast` + `GradScaler` |
 | FP8 (E4M3/E5M2) | ~16-32x | Lower — needs per-tensor/per-channel scaling and usually calibration; mainly inference/late-stage training | High — Transformer Engine or explicit quantization pipeline |
@@ -959,7 +961,7 @@ __global__ void safe_dot_fp16_fp32acc(const half *a, const half *b,
 
 Additional pitfalls:
 - **Forgetting `GradScaler` with FP16 autocast**: training silently produces gradually degrading loss curves (or immediate NaNs) as small gradients round to zero — `scaler.scale(loss).backward()` is not optional for FP16, only for BF16.
-- **Assuming TF32 is FP32**: a numerical unit test comparing GPU output to a CPU FP32 reference can fail spuriously at the default TF32 tolerance; either relax the tolerance intentionally or disable TF32 for the test.
+- **Assuming TF32 is FP32**: a numerical unit test comparing GPU output to a CPU FP32 reference can fail when TF32 is on; either relax the tolerance intentionally or disable TF32 for the test.
 - **Padding with garbage instead of zero**: padding a GEMM's K dimension for alignment (as in the fix above) must zero-fill the padding region — padding with uninitialized memory silently corrupts every output element.
 - **Not checking `compute_XX`/`sm_XX` target**: WMMA code compiled for `sm_70` (Volta) does not expose BF16 or TF32 fragment types — a wrong `-arch` flag produces a compile error or, worse, a silently slower code path if a fallback exists.
 - **Expecting an FP8 `wmma::fragment` to exist**: it does not, on any architecture. FP8 Tensor Cores are reachable only through `mma.sync` PTX, CUTLASS, or a vendor library, so a hand-written FP8 kernel cannot be built on the WMMA API no matter how new the `-arch` target is.
@@ -1011,8 +1013,8 @@ nvcc -arch=sm_90a flash_gemm.cu -o flash_gemm
 The most common cause is a dimension or leading dimension that is not 16-byte aligned (a multiple of 8 elements at FP16/BF16's two bytes each). Since cuBLAS 11.0 that no longer kicks you off Tensor Cores entirely, but it does force the library to pick a kernel that cannot issue 128-bit vector loads and must handle a ragged edge tile, so throughput lands far below the GPU's advertised peak with no error raised. Check the actual M/N/K of the failing call, not just the "obvious" batch dimension. Padding the offending dimension to a multiple of 16 (64 by convention) with zeros is the standard fix. The other cause, and the one that really does leave Tensor Cores idle, is a dtype with no Tensor Core path: plain FP32 with TF32 disabled, or FP64, unless cuBLAS floating-point emulation (BF16x9 for FP32, the Ozaki fixed-point scheme for FP64) is enabled.
 
 **Q: Why did my FP32 unit test start failing after I upgraded to an Ampere GPU?**
-**Short:** TF32 truncates FP32 to about FP16 precision and is on by default for convolutions and cuBLAS GEMMs on Ampere+, though `torch.matmul` leaves it off unless enabled explicitly.
-TF32 truncates FP32's 23 mantissa bits down to 10 before the Tensor Core multiply, producing results that differ from true FP32 at roughly FP16 precision — and on Ampere and later it is enabled by default for *convolutions* in PyTorch (`torch.backends.cudnn.conv.fp32_precision` is `"tf32"`) and for FP32 GEMMs issued straight through cuBLAS. It is *not* on by default for `torch.matmul`, where `torch.backends.cuda.matmul.fp32_precision` is `"ieee"`, so a failing matmul test usually means something in the stack turned it on explicitly (`torch.set_float32_matmul_precision("high")` is the common culprit). Either relax the test's tolerance to account for TF32 or pin the precision explicitly — `torch.backends.cudnn.conv.fp32_precision = "ieee"` on the PyTorch side, a pedantic compute type such as `CUBLAS_COMPUTE_32F_PEDANTIC` on the cuBLAS side.
+**Short:** TF32 truncates FP32 to about FP16 precision and is on by default for convolutions on Ampere+, while `torch.matmul` and cuBLAS GEMMs leave it off unless enabled explicitly.
+TF32 truncates FP32's 23 mantissa bits down to 10 before the Tensor Core multiply, producing results that differ from true FP32 at roughly FP16 precision — and on Ampere and later it is enabled by default for *convolutions* in PyTorch (`torch.backends.cudnn.conv.fp32_precision` is `"tf32"`). It is *not* on by default for `torch.matmul`, where `torch.backends.cuda.matmul.fp32_precision` is `"ieee"`, or for a direct cuBLAS GEMM, so a failing matmul test usually means something in the stack turned it on explicitly (`torch.set_float32_matmul_precision("high")` is the common culprit). Either relax the test's tolerance to account for TF32 or pin the precision explicitly — `torch.backends.cudnn.conv.fp32_precision = "ieee"` on the PyTorch side, `CUBLAS_COMPUTE_32F` in place of `CUBLAS_COMPUTE_32F_FAST_TF32` on the cuBLAS side.
 
 **Q: My FP16 training run is producing NaN losses after a few hundred steps — why?**
 **Short:** FP16's narrow 5-bit exponent range lets small gradients underflow to zero, eventually producing NaN/Inf; fix with `GradScaler` loss scaling or switch to BF16, which needs none.
@@ -1039,12 +1041,12 @@ Summing hundreds or thousands of K-dimension products in the same narrow format 
 Loss scaling multiplies the loss by a constant (or dynamically adjusted) factor before `backward()`, shifting gradient magnitudes up into FP16's representable range, then divides the gradients by the same factor before the optimizer reads them. BF16 has the same 8-bit exponent range as FP32, so the small-magnitude underflow problem loss scaling exists to solve for FP16's narrow 5-bit exponent simply does not occur in BF16 — which is why BF16 training code has no `GradScaler` at all.
 
 **Q: What is the difference between static and dynamic loss scaling?**
-**Short:** Static fixes one scale factor requiring manual tuning; dynamic starts large, halves on detecting Inf/NaN while skipping that step, and grows back after clean runs.
-Static loss scaling fixes one scale factor for the entire run, requiring manual tuning to avoid both underflow (scale too low) and overflow (scale too high). Dynamic loss scaling (PyTorch's `GradScaler` default) starts at a large scale, halves it whenever it detects an Inf/NaN in the unscaled gradients (skipping that optimizer step entirely), and grows it back by a small factor after a run of clean steps — self-tuning to the largest scale that doesn't overflow.
+**Short:** Static fixes one scale factor requiring manual tuning; dynamic starts large, halves on detecting Inf/NaN while skipping that step, and doubles again after a run of clean steps.
+Static loss scaling fixes one scale factor for the entire run, requiring manual tuning to avoid both underflow (scale too low) and overflow (scale too high). Dynamic loss scaling (PyTorch's `GradScaler` default) starts at a large scale, halves it whenever it detects an Inf/NaN in the unscaled gradients (skipping that optimizer step entirely), and doubles it again after 2,000 clean steps in a row — self-tuning to the largest scale that doesn't overflow.
 
 **Q: What is TF32 and why is it described as a "free" speedup?**
 **Short:** A 19-bit compute format Tensor Cores consume from ordinary FP32 storage with zero source changes, trading FP16-level mantissa precision for 4-8x throughput on Ampere+.
-TF32 is a 19-bit compute format — FP32's 8 exponent bits, FP16's 10 mantissa bits — that Tensor Cores consume while the data still lives in ordinary 32-bit FP32 storage, so existing FP32 model code needs zero source changes to benefit; the truncation to 19 bits happens only inside the Tensor Core multiply. It trades some mantissa precision (roughly FP16-level) for FP32's full dynamic range and a 4-8x throughput gain. "Free" is about the source diff, not about it being automatic: cuBLAS permits TF32 by default on Ampere and later and PyTorch enables it for convolutions, but PyTorch leaves it *off* for matmuls, so a large part of the win needs one explicit opt-in line.
+TF32 is a 19-bit compute format — FP32's 8 exponent bits, FP16's 10 mantissa bits — that Tensor Cores consume while the data still lives in ordinary 32-bit FP32 storage, so existing FP32 model code needs zero source changes to benefit; the truncation to 19 bits happens only inside the Tensor Core multiply. It trades some mantissa precision (roughly FP16-level) for FP32's full dynamic range and a 4-8x throughput gain. "Free" is about the source diff, not about it being automatic: PyTorch enables TF32 for convolutions by default on Ampere and later, but PyTorch matmuls and direct cuBLAS GEMMs leave it *off*, so a large part of the win needs one explicit opt-in line.
 
 **Q: What is the difference between FP8 E4M3 and E5M2, and when do you use each?**
 **Short:** E4M3 has more mantissa precision and a smaller range, suiting forward-pass weights and activations; E5M2 trades precision for wider range, suiting backward-pass gradients.
@@ -1187,8 +1189,8 @@ This single change let cuBLAS select its fully vectorized Tensor Core kernel for
 The colleague's older recipe used torch.autocast(dtype=torch.float16) with
 NO GradScaler, because their Volta-era codebase predated widespread
 GradScaler adoption. On this model, gradient magnitudes in the later
-transformer blocks are frequently below fp16's smallest representable
-normal magnitude (~6.1e-5) by step ~400, rounding to exactly zero and
+transformer blocks are frequently below about 3.0e-8, half of fp16's
+smallest subnormal, by step ~400, rounding to exactly zero and
 eventually producing a division-by-zero-adjacent NaN in the optimizer's
 second-moment estimate.
 ```
@@ -1228,8 +1230,8 @@ scaler.update()
 ```
                           Before fix          After both fixes
 FFN + LM head TFLOP/s     140 TFLOP/s          ~270 TFLOP/s per A100
-Tensor Core utilization   LM head: ~3% of peak LM head: near FFN's level
-                          FFN: healthy          FFN: healthy (padded to 50304)
+Tensor Core utilization   LM head: ~3% of peak LM head: near FFN's level (padded to 50304)
+                          FFN: healthy          FFN: healthy (unchanged)
 Training stability        NaN at step ~400     Stable through full run (bf16)
 Step time (8xA100)        1.85 s/step          1.55 s/step  (~16% faster)
 ```

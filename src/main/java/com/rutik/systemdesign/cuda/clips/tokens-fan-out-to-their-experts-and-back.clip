@@ -1,0 +1,120 @@
+# Mixture of experts on many GPUs: how does a token reach its experts?
+writer cuda-03
+page cuda/case_studies/optimize_moe_expert_parallel_dispatch.md
+example 1 2 3 the tokens, the experts and their counts in this example, with 2 experts for each token
+stage 36 31.4 10
+t1 value 4.3,6.2 grey "token 1"
+t2 value 4.3,13.8 grey "token 2"
+t3 value 4.3,21.4 grey "token 3"
+g1 text 29.5,1.9 "GPU 1: expert 1"
+g2 text 29.5,13.9 "GPU 2: expert 2"
+g3 text 29.5,18.9 "GPU 3: expert 3"
+S1 cells 29.5,7.9 grey hidden "_|_|_" side=44 tall=30
+S2 cells 29.5,16.3 grey hidden "_" side=44 tall=30
+S3 cells 29.5,23.0 grey hidden "_|_" side=44 tall=30
+b1 bar 34.1,7.9 orange hidden w=36 0.001
+b2 bar 34.1,16.3 purple hidden w=36 0.001
+b3 bar 34.1,23.0 blue hidden w=36 0.001
+c1 value 19.0,7.9 orange hidden "3 rows"
+c2 value 19.0,16.3 purple hidden "1 row"
+c3 value 19.0,23.0 blue hidden "2 rows"
+r0 value 4.3,6.2 orange hidden "1"
+r1 value 4.3,6.2 blue hidden "1"
+r2 value 4.3,13.8 orange hidden "2"
+r3 value 4.3,13.8 purple hidden "2"
+r4 value 4.3,21.4 orange hidden "3"
+r5 value 4.3,21.4 blue hidden "3"
+v text 18.5,27.2 ""
+l1 text 18.5,29 "colour of a row: its expert. Green: a result"
+l2 text 18.5,30.8 "one sending GPU is drawn, all send at once"
+
+> A router picks 2 experts for each token. So each token becomes 2 rows to send.
+quote Each token is replicated to `k` destinations
+quote The router decides, at runtime
+show r0+r1+r2+r3+r4+r5
+then move r0 11.0,4.5
+move r1 11.0,7.9
+then move r2 11.0,12.1
+move r3 11.0,15.5
+then move r4 11.0,19.7
+move r5 11.0,23.1
+expect 6 r0+r1+r2+r3+r4+r5
+
+> Nobody knew these numbers before. So counts go first, and each GPU makes room.
+quote You cannot send a ragged payload until every receiver knows how many bytes to expect
+show c1 from r0
+show c2 from r3
+show c3 from r1
+then move c1 29.5,7.9
+move c2 29.5,16.3
+move c3 29.5,23.0
+then hide c1+c2+c3
+show S1+S2+S3
+expect 6 S1+S2+S3
+
+> The sender puts its rows in the order of the experts: one block for each GPU.
+quote Tokens arrive in token order; the grouped GEMM needs them in expert order.
+then move r0 19.0,4.5
+then move r1 19.0,21.3
+then move r2 19.0,7.9
+then move r3 19.0,16.3
+then move r4 19.0,11.3
+then move r5 19.0,24.7
+
+> The blocks cross the network. They are not equal: 3 rows, 1 row and 2 rows.
+quote Token counts per expert are unequal and unknown until the router runs
+then move r0 S1[0]
+move r2 S1[1]
+move r4 S1[2]
+then move r3 S2
+then move r1 S3[0]
+move r5 S3[1]
+set v "on the way out: 1 byte per number"
+quote = 234.9 MB   (FP8)
+quote 1 byte and 2 bytes per element
+example 1 3 2 rows for the experts 1, 2 and 3
+expect 3 r0+r2+r4 orange
+expect 2 r1+r5 blue
+
+> Each expert computes its rows in one launch. More rows take more time.
+quote launch one persistent kernel over all groups
+quote a 2x-loaded expert makes the grouped GEMM on its rank take twice as long
+show b1+b2+b3
+then fill b1 1/3
+fill b2 1/3
+fill b3 1/3
+then paint r3+r0+r1 green
+fill b1 2/3
+fill b3 2/3
+then paint r2+r5 green
+fill b1 1
+then paint r4 green
+expect 6 r0+r1+r2+r3+r4+r5 green
+
+> Each result goes home to its token. The way back carries twice the bytes.
+quote return each token's `top_k` partial outputs to its origin GPU
+quote 469.8 MB   (BF16, k partials returning)
+then move r0 11.0,4.5
+then move r1 11.0,7.9
+then move r2 11.0,12.1
+then move r3 11.0,15.5
+then move r4 11.0,19.7
+then move r5 11.0,23.1
+set v "on the way back: 2 bytes per number"
+
+> The token adds its 2 results, each with its weight, and becomes one row again.
+quote where they are weighted-summed into one vector
+then move r0 t1
+move r1 t1
+then hide r0+r1
+paint t1 green
+then move r2 t2
+move r3 t2
+then hide r2+r3
+paint t2 green
+then move r4 t3
+move r5 t3
+then hide r4+r5
+paint t3 green
+set v "a real layer, per GPU: 234.9 MB out, 469.8 MB back"
+expect 3 t1+t2+t3 green

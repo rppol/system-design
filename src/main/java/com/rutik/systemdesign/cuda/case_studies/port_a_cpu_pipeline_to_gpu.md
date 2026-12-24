@@ -423,6 +423,8 @@ void launch_simulate_asian_paths(const GpuOptionParams* d_options, int num_optio
 
 The first engineering draft ported only the innermost time step, keeping the existing CPU "barrier check" bookkeeping code untouched to minimize the risk of a logic error — a reasonable-sounding incremental strategy that turned out to be the single worst design decision in the project:
 
+<!-- clip state-crosses-the-bus-every-step -->
+
 ```cpp
 // BROKEN: first draft -- copies per-path state back to host every single time
 // step "to let the existing CPU barrier-check code run unmodified." The state
@@ -466,7 +468,7 @@ void simulate_option_broken(const GpuOptionParams& opt, long num_paths,
 // so per-path state never leaves the device between steps at all -- there is
 // no "per step" transfer to eliminate because there is no per-step host
 // round trip left in the design. One H2D copy of option parameters in, one
-// D2H copy of final payoffs out, per shard (Section 4.4). This is not a
+// D2H copy of final payoffs out, per shard (Section 4.5). This is not a
 // tuning tweak on top of the broken version -- it is a different kernel
 // granularity (one launch per 252-step path, not one launch per step).
 void simulate_option_fixed(const GpuOptionParams* d_options, int num_options,
@@ -555,7 +557,7 @@ def price_portfolio_gpu_prototype(s0, k, r, sigma, t, num_steps, paths_per_optio
 
 Even with the data-resident fix, the portfolio is split into 8 shards of 625 options each, for three reasons — and it is worth being precise about their relative weight, because the obvious one is the weakest:
 
-1. **Device memory** (the binding reason). The payoff array for the whole book is `5,000 x 1,000,000 x 4 B = 20 GB`. Sharded, it is `625 x 1,000,000 x 4 B = 2.5 GB` per shard, and the double buffer holds two of them: 5 GB instead of 20 GB. That is what makes the design portable down to the 24 GB L4 in §10's sensitivity table.
+1. **Device memory** (the binding reason). The payoff array for the whole book is `5,000 x 1,000,000 x 4 B = 20 GB`. Sharded, it is `625 x 1,000,000 x 4 B = 2.5 GB` per shard, and the double buffer holds two of them: 5 GB. Unsharded, 20 GB nearly fills the 24 GB L4 in §10's sensitivity table, leaves no room for a second buffer, and one quarter of 20% growth brings it to 24 GB.
 2. **Pipelining.** Shard boundaries are the natural place to overlap the next shard's (tiny) H2D copy and the previous shard's D2H copy with the current shard's compute, so the already-small transfer cost in §2 disappears entirely behind compute.
 3. **Resilience** — real, but small once you do the arithmetic. The entire GPU phase is 14.8 s, so one shard is ~1.9 s; a mid-run fault costs ~1.9 s of recompute, not the 12.9-minute run. The §1 requirement ("a fault must not force a full 4.2-hour re-run") is satisfied by the port itself, not by the sharding: after the port there is no multi-hour GPU phase left to lose. See [`../streams_events_and_concurrency/streams_events_and_concurrency.md`](../streams_events_and_concurrency/streams_events_and_concurrency.md) for why two streams (not one) is the minimum needed for real H2D/compute/D2H overlap.
 
@@ -589,6 +591,12 @@ void price_portfolio_pipelined(const std::vector<GpuOptionParams>& book,
     for (int shard = 0; shard < NUM_SHARDS; ++shard) {
         const int buf = shard % 2;
         cudaStream_t s = streams[buf];
+        // This buffer still holds shard N-2. Wait for its copy, then save it on the
+        // host, or the copy below overwrites it. Shard N-1 keeps running meanwhile.
+        if (shard >= 2) {
+            CUDA_CHECK(cudaStreamSynchronize(s));
+            save_payoffs(shard - 2, h_payoffs_pinned[buf]);   // checkpoint only, the CPU aggregates later
+        }
         // `book` is a pageable std::vector, so this H2D is not truly async --
         // acceptable ONLY because it is 625 * 24 B = 15 KB. The 2.5 GB payoff
         // buffer on the way back is the one that had to be pinned.
@@ -606,14 +614,13 @@ void price_portfolio_pipelined(const std::vector<GpuOptionParams>& book,
         CUDA_CHECK(cudaMemcpyAsync(h_payoffs_pinned[buf], d_payoffs[buf],
             (long)options_per_shard * paths_per_option * sizeof(float),
             cudaMemcpyDeviceToHost, s));
-        // Checkpoint -- but NOT here. The D2H above is asynchronous, so reading
-        // h_payoffs_pinned[buf] on this line would persist a half-written buffer,
-        // silently, with no error anywhere. Record a cudaEvent after the copy and
-        // wait on it (or use cudaLaunchHostFunc) before writing the checkpoint, so
-        // a fault on shard N+1 does not lose shards 0..N -- and so shard N's
-        // checkpoint is actually shard N's data.
+        // Do not read h_payoffs_pinned[buf] here: the copy above is asynchronous, so
+        // a save on this line would write a half-filled buffer with no error.
     }
-    for (int b = 0; b < 2; ++b) CUDA_CHECK(cudaStreamSynchronize(streams[b]));
+    for (int shard = NUM_SHARDS - 2; shard < NUM_SHARDS; ++shard) {   // the last two
+        CUDA_CHECK(cudaStreamSynchronize(streams[shard % 2]));
+        save_payoffs(shard, h_payoffs_pinned[shard % 2]);
+    }
 }
 ```
 
@@ -626,7 +633,7 @@ void price_portfolio_pipelined(const std::vector<GpuOptionParams>& book,
 | Which stages to port | RNG + SDE stepping + payoff (95%) as one fused kernel | Port only the 68% SDE-stepping hotspot | Porting only 68% caps the Amdahl ceiling at 3.1x; porting the full 95% raises it to 20x -- the extra engineering effort to also fuse RNG and payoff pays for itself many times over |
 | Where random numbers are generated | On-device, cuRAND Philox inside the kernel | Generate on host (existing Mersenne Twister), transfer to device | Host-generated randoms would need to cross PCIe every step; on-device generation eliminates an entire transfer category and removes the RNG stage from the critical path entirely |
 | Per-step state placement | Registers, resident for the kernel's whole 252-step lifetime | Global-memory array of per-path state, updated each step | Registers cost zero extra memory traffic; the global-memory version would still be transfer-bound against HBM even without PCIe in the picture |
-| Portfolio granularity | 8 shards (625 options each), double-buffered across 2 streams | One kernel launch for the entire 5,000-option portfolio | A single launch needs the full 20 GB payoff array resident; sharding cuts that to 5 GB (2 x 2.5 GB double-buffered), which is what keeps the design runnable on a 24 GB card. It also creates the stream-overlap boundaries and bounds fault blast radius to ~1.9 s -- in that order of importance |
+| Portfolio granularity | 8 shards (625 options each), double-buffered across 2 streams | One kernel launch for the entire 5,000-option portfolio | A single launch needs the full 20 GB payoff array resident; sharding cuts that to 5 GB (2 x 2.5 GB double-buffered), which keeps room to grow and to double-buffer on a 24 GB card. It also creates the stream-overlap boundaries and bounds fault blast radius to ~1.9 s -- in that order of importance |
 | Prototype language | Numba CUDA first, hand-written CUDA C++ second | Skip the Python prototype, write CUDA C++ directly | The Numba prototype validated the algorithm and produced a first speedup estimate in under a day; committing to hand-written CUDA C++ only after the algorithm was proven avoided debugging two unknowns (algorithm correctness and kernel mechanics) simultaneously |
 | Precision | FP32 throughout the simulation, FP64 only for the final discount/aggregation on CPU | FP64 throughout to match the CPU reference bit-for-bit | Risk Validation's tolerance is 1e-4 relative (statistical, not bit-exact); FP32 comfortably clears that bar for this SDE and roughly doubles achievable throughput -- see [`./cross_cutting/numerical_precision_and_determinism.md`](./cross_cutting/numerical_precision_and_determinism.md) |
 | Serial-fraction handling | Leave aggregation/discount/Greeks/I/O on CPU, unported | Port the netting and reporting logic to CUDA as well | It is 5% of runtime but would require replicating a large legacy accounting codebase in CUDA for a return capped at 5% of 4.2h = 756s -- a poor engineering trade relative to the 95% already captured |
@@ -714,7 +721,7 @@ Cutover criteria: 21 consecutive shadow nights with a tolerance-breach rate unde
 ### Monitoring
 
 - **Wall-clock time per shard and per full run** — a shard is ~1.9 s of GPU work (14.8 s of compute over 8 shards), so alert at 5 s per shard, and separately at 900 s for the full run (the 772 s total is dominated by the 756 s CPU tail, which is what a full-run alert is really watching). Do not size the shard alert off the total: the two numbers measure different stages, and a threshold derived from `772 / 8` would let a 40x GPU-side stall pass unnoticed.
-- **GPU utilization (DCGM `DCGM_FI_DEV_GPU_UTIL_RATIO`, 0 to 1) and idle-time fraction** — the fixed pipeline should read near 1.0 during the compute phase; a return to the 70%+ idle pattern seen in the broken pilot is the earliest signal of a transfer-overlap regression.
+- **GPU utilization (DCGM `DCGM_FI_DEV_GPU_UTIL_RATIO`, 0 to 1) and idle-time fraction** — the fixed pipeline should read near 1.0 during the 14.8 s compute phase, so the job samples it and exports the phase mean; a return to the 70%+ idle pattern seen in the broken pilot is the earliest signal of a transfer-overlap regression.
 - **Shadow-mode tolerance breach rate** (above) — continues to run indefinitely, even after cutover, as a standing correctness canary comparing a 5% CPU-priced sample against the GPU-priced full book every night.
 - **Fallback trigger**: if the GPU node reports unhealthy at job start, the orchestrator automatically falls back to the CPU pipeline for that night and pages the on-call engineer — satisfying the "no hard GPU dependency" requirement from §1.
 
@@ -722,10 +729,11 @@ Alerting rule (Prometheus-style, fed by DCGM and the job's own exported metrics)
 
 ```
 # Fires if the fixed pipeline regresses toward the broken pilot's idle pattern.
+# The job samples utilization itself and exports the mean when the phase ends:
+# the phase lasts 14.8 s, too short for a scrape interval or a 5-minute average.
 ALERT GpuIdleDuringComputePhase
-  IF avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO{job="mc_pricer"}[5m]) < 0.4
-     AND job_phase{job="mc_pricer"} == "compute"
-  FOR 2m
+  IF mc_pricer_compute_phase_gpu_util_ratio < 0.4
+  FOR 0m
   LABELS { severity = "page" }
   ANNOTATIONS {
     summary = "GPU utilization under 40% during the compute phase",

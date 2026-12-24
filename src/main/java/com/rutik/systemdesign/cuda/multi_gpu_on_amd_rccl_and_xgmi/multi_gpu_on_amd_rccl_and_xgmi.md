@@ -434,7 +434,7 @@ export TORCH_NCCL_HIGH_PRIORITY=1   # make every RCCL stream high priority
 export GPU_MAX_HW_QUEUES=2          # HIP runtime: limit hardware queues
 ```
 
-The guide's reasoning: hardware efficiency is best with 4 or fewer HIP streams, and these two settings give two compute streams and two RCCL streams.
+The guide's reasoning: hardware efficiency is best with 4 or fewer HIP streams, and these two settings give two compute streams and two RCCL streams. HIP 7.17.0 (ROCm 10.2.0) treats all streams as normal priority by default, so the first setting has no effect there and compute and RCCL streams share the same two queues. Measure the pair on your ROCm version.
 
 ### 6.5 rocSHMEM inside a kernel
 
@@ -740,8 +740,8 @@ Work bottom-up. `amd-smi topology` shows link type and hop count for every pair;
 A ring-style all-reduce sends `2(N-1)/N x S` bytes per GPU. At N=8 and S=1.074 GB that is 1.879 GB, and with all seven links at 64 GB/s per direction the ceiling is 448 GB/s, so the floor is 4.19 ms. At N=4 each GPU sends 1.611 GB but uses only three links, 192 GB/s, giving 8.39 ms. The smaller group sends fewer bytes and still takes twice as long, because on a mesh the link count falls faster than the byte count. Use the floor to judge rccl-tests results.
 
 **Q: Why does AMD recommend `TORCH_NCCL_HIGH_PRIORITY=1` and `GPU_MAX_HW_QUEUES=2` for FSDP on MI300X?**
-**Short:** AMD reports that RCCL and compute HIP streams do not always overlap well under FSDP; high-priority RCCL streams and two hardware queues give two compute and two RCCL streams, which runs best.
-FSDP depends on all-gather and reduce-scatter running during forward and backward compute. AMD's workload guide states that on MI300X the RCCL streams and compute streams do not always overlap well, that hardware efficiency is highest with four or fewer HIP streams, and that these two settings make every RCCL stream high priority and cap the runtime at two hardware queues. The guide also notes that RCCL queries node topology at startup on MI300 systems, so manual channel tuning is often unnecessary after these two are set.
+**Short:** AMD's guide aims at two compute and two RCCL streams: priority puts RCCL in its own queues, and the cap is two for each priority. HIP 7.17.0 ignores stream priority, so measure.
+FSDP depends on all-gather and reduce-scatter running during forward and backward compute. AMD's workload guide states that on MI300X the RCCL streams and compute streams do not always overlap well, that hardware efficiency is highest with four or fewer HIP streams, and that these two settings make every RCCL stream high priority and cap the runtime at two hardware queues. HIP 7.17.0 (ROCm 10.2.0) disables stream priority, so on that version the first setting has no effect and all streams share two queues. The guide also notes that RCCL queries node topology at startup on MI300 systems, so manual channel tuning is often unnecessary after these two are set.
 
 **Q: What decides whether RCCL uses its symmetric-memory path for all-reduce, all-gather and reduce-scatter?**
 **Short:** A check at ncclCommInitRank: all local ranks must be peer-to-peer capable, NCCL_CUMEM_ENABLE=1 and NCCL_WIN_ENABLE=1 must hold, and GIN must be available or the communicator must be a single-node team.
@@ -833,7 +833,7 @@ dist.init_process_group(backend="nccl")   # loads RCCL on ROCm
 train_loop(local_rank)
 ```
 
-The two environment variables come from AMD's FSDP guidance for MI300X: high-priority RCCL streams and a cap of two hardware queues, which gives two compute and two RCCL streams. The team also set `kernel.numa_balancing=0` on the node, as AMD's RCCL troubleshooting steps require before measurement.
+The two environment variables come from AMD's FSDP guidance for MI300X: high-priority RCCL streams and a cap of two hardware queues, which gives two compute and two RCCL streams on versions that honor stream priority. On ROCm 10.2.0 the priority setting has no effect (section 6.4), so measure with and without the queue cap. The team also set `kernel.numa_balancing=0` on the node, as AMD's RCCL troubleshooting steps require before measurement.
 
 What to report after the fix, using the numbers this module has already established:
 

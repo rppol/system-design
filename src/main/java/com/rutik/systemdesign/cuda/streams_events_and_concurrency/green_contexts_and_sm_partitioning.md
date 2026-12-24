@@ -63,7 +63,7 @@ flowchart LR
     q -->|"hardware slices,<br/>operator-provisioned"| mig(["MIG<br/>SMs + memory + L2"])
 
     gc --> gcr(["SMs partitioned,<br/>memory/L2 still shared"])
-    mps --> mpsr(["Spatial sharing,<br/>shared address space"])
+    mps --> mpsr(["Spatial sharing, own<br/>address spaces, shared faults"])
     mig --> migr(["Full hardware isolation,<br/>K8s / GPU Operator territory"])
 
     class q warn
@@ -74,7 +74,7 @@ flowchart LR
 | Mechanism | Granted by | Isolates | Scope | Provisioned by |
 |---|---|---|---|---|
 | **Green context** | The CUDA driver/runtime | SM count only | One process | The application itself |
-| **MPS** | The MPS control daemon | Nothing by default — shared address space | Multiple processes, one GPU | An operator starting the daemon |
+| **MPS** | The MPS control daemon | Each client's GPU address space (Volta+), and SMs only with static partitioning (a thread percentage is only a limit); faults, memory bandwidth and L2 are shared | Multiple processes, one GPU | An operator starting the daemon |
 | **MIG** | The GPU's hardware partitioning unit | SMs, memory slices, and L2 | Multiple processes/tenants | An operator, typically via Kubernetes + the GPU Operator |
 
 MIG's Kubernetes provisioning — the device plugin, DRA partitionable devices, choosing `1g.10gb` vs `7g.80gb` profiles — is a cluster-operations concern, not a kernel-programming one, and is owned by [`devops/ml_platform_and_gpu_infrastructure`](../../devops/ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md); that page also carries the full MIG-vs-MPS-vs-time-slicing isolation comparison at the operator's altitude. Nothing about MIG's provisioning is re-taught here — a green context is what a kernel author reaches for when the unit of isolation is "which SMs run *my* kernel inside *my own process*," which is a strictly narrower and cheaper question than "which tenant gets which hardware slice."
@@ -107,7 +107,7 @@ The driver models more than just SMs under the same descriptor mechanism, though
 
 ### H100 SXM: 132 SMs Split Three Ways, One Peel at a Time
 
-An H100 SXM device carries 132 SMs. Compute capability 9.0 requires `smCount` to be a **multiple of 8** per partition, and `cuDevSmResourceSplitByCount` produces groups that are all the *same* size for a single call — so the diagram below builds three differently-sized partitions with three successive by-count calls, each peeling a group off the remainder the previous call left behind. (`cuDevSmResourceSplit` can produce the same three sizes in one call, and NVIDIA's driver API notes recommend a single call wherever possible; the peel form is shown because it makes the rounding visible one step at a time.) `minCount` is a floor: each call is guaranteed *at least* the requested SMs, aligned **up**.
+An H100 SXM device carries 132 SMs. Compute capability 9.0 requires `smCount` to be a **multiple of 8** per partition (the leftover `remainder` set has no such rule, and no co-scheduling guarantee), and `cuDevSmResourceSplitByCount` produces groups that are all the *same* size for a single call — so the diagram below builds three differently-sized partitions with three successive by-count calls, each peeling a group off the remainder the previous call left behind. (`cuDevSmResourceSplit` can produce the same three sizes in one call, and NVIDIA's driver API notes recommend a single call wherever possible; the peel form is shown because it makes the rounding visible one step at a time.) `minCount` is a floor: each call is guaranteed *at least* the requested SMs, aligned **up**.
 
 ```
 H100 SXM -- 132 SMs total, CC 9.0 granularity = multiple of 8, three successive splits
@@ -353,7 +353,7 @@ The same release adds topology queries for multi-chip GPUs: CUDA APIs expose the
 
 - **Latency-critical decode reserved against a batch prefill/compaction job, in one inference process.** A serving process running both an autoregressive decode loop (must stay latency-bound, sensitive to any SM contention) and a throughput-oriented prefill or KV-cache-compaction kernel (happy to use whatever is left) creates two green contexts — a fixed-size reservation for decode, the remainder for prefill — so a burst of prefill work can never starve decode's SM allocation the way it could under stream priority alone.
 - **Background maintenance kernels that must never starve the foreground.** A cache-eviction, defragmentation, or garbage-collection kernel running periodically inside the same process as the main serving path gets its own small green context, guaranteeing it always has *some* SMs to make forward progress without ever being able to grow into the foreground's allocation.
-- **Co-locating two distinct models in one process without standing up MPS.** Two smaller models served from the same process (rather than two separate OS processes coordinated through the MPS daemon) can each get a fixed SM partition, achieving the spatial-sharing goal MPS exists for but without the multi-process control-plane overhead, at the cost of losing MPS's process-level fault isolation.
+- **Co-locating two distinct models in one process without standing up MPS.** Two smaller models served from the same process (rather than two separate OS processes coordinated through the MPS daemon) can each get a fixed SM partition, achieving the spatial-sharing goal MPS exists for but without the multi-process control-plane overhead, at the cost of losing the separate processes and the separate GPU address spaces that MPS clients have.
 - **Deterministic-SM-count benchmarking inside a single process.** A performance-regression harness that wants to measure a kernel's behavior at a fixed SM count (16, 32, 64, …) without physically reconfiguring the device or rebooting into a different MIG profile can carve out exactly that many SMs via a green context and re-run the same kernel across several partition sizes in one process lifetime.
 - **GH200-class superchip partitioning**, per the Programming Guide's own worked example — splitting a Hopper-generation device's SM pool into fixed 8-SM-minimum groups for multiple concurrent workloads sharing the same physical GPU within one application.
 
@@ -365,7 +365,7 @@ The same release adds topology queries for multi-chip GPUs: CUDA APIs expose the
 |---|---|---|---|---|
 | Stream priority | Scheduling hint only — no eviction of running blocks | N/A — not a partition | One process | One flag on stream creation |
 | **Green context** | Hard SM-count partition; memory/L2 still shared | Coarse — multiple of 2 (CC 7.x/8.x) or 8 (CC 9.0+) | One process | Five driver/runtime calls, done once at startup |
-| MPS | Spatial sharing across processes; shared address space, weak isolation | Percentage-of-SMs via client limits | Multiple processes, one GPU | Control daemon + per-process env config |
+| MPS | Spatial sharing across processes; own GPU address space per client (Volta+), shared faults and memory bandwidth | Percentage-of-SMs via client limits | Multiple processes, one GPU | Control daemon + per-process env config |
 | MIG | Full hardware isolation — SMs, memory, L2 | Fixed hardware profiles (e.g. `1g.10gb` … `7g.80gb` on A100) | Multiple tenants | Operator-provisioned, typically via Kubernetes |
 
 ### SM Isolation vs. Memory-Subsystem Isolation
@@ -385,7 +385,7 @@ quadrantChart
     MIG: [0.9, 0.9]
 ```
 
-The green context sits far right on compute isolation and far bottom on memory isolation — exactly the "blind spot" quadrant label calls out. That gap is not a defect in the feature; it is the feature's stated scope. A team that reads "green context = isolation" without reading the axis it does *not* cover ships a decode partition that is still starved by a neighbor's HBM-saturating prefill kernel, because nothing about the SM fence stops that neighbor from consuming all the memory bandwidth both partitions share.
+The green context sits far right on compute isolation and far bottom on memory isolation — in the "Memory still shared" quadrant. That gap is not a defect in the feature; it is the feature's stated scope. A team that reads "green context = isolation" without reading the axis it does *not* cover ships a decode partition that is still starved by a neighbor's HBM-saturating prefill kernel, because nothing about the SM fence stops that neighbor from consuming all the memory bandwidth both partitions share.
 
 ---
 
@@ -395,8 +395,8 @@ The green context sits far right on compute isolation and far bottom on memory i
 
 - A kernel needs a **guaranteed minimum SM count**, not merely scheduling preference — the exact case stream priority cannot deliver, per the parent module's own limit statement.
 - The isolation only needs to hold **within one process** — a serving process, a benchmarking harness, a single application co-locating two workloads it fully controls.
-- The workload is compute-bound enough that **SM contention, not memory-bandwidth contention, is the actual bottleneck being protected against** — see §8's blind spot.
-- You are choosing between green contexts and MPS for co-locating trusted work in one address space, and prefer to avoid the operational overhead of standing up and configuring the MPS control daemon.
+- The workload is compute-bound enough that **SM contention, not memory-bandwidth contention, is the actual bottleneck being protected against** — see the quadrant chart in §8.
+- You are choosing between green contexts and MPS for co-locating trusted work that can run in one process, and prefer to avoid the operational overhead of standing up and configuring the MPS control daemon.
 
 ### Do NOT reach for a green context when
 
@@ -544,7 +544,7 @@ Nothing prevents it — the CUDA driver explicitly permits multiple green contex
 
 **Q: When would you reach for MPS instead of a green context, or MIG instead of either?**
 **Short:** MPS for trusted multi-process spatial sharing; MIG for hardware-enforced multi-tenant isolation including memory — green context is single-process only.
-A green context only helps inside one process — it has no effect across process boundaries. MPS is the right tool when trusted processes need to spatially share one GPU through a control daemon, still with a shared address space and no memory isolation. MIG is the right tool when the requirement is hardware-enforced isolation — separate SMs, memory slices, and L2 — typically for genuinely untrusted multi-tenant workloads, provisioned by an operator rather than application code. Reaching for a green context to solve a cross-process or cross-tenant isolation problem is a category error; it was never designed to reach outside its own process.
+A green context only helps inside one process — it has no effect across process boundaries. MPS is the right tool when trusted processes need to spatially share one GPU through a control daemon, where each client has its own GPU address space (Volta+), but clients share faults and memory bandwidth. MIG is the right tool when the requirement is hardware-enforced isolation — separate SMs, memory slices, and L2 — typically for genuinely untrusted multi-tenant workloads, provisioned by an operator rather than application code. Reaching for a green context to solve a cross-process or cross-tenant isolation problem is a category error; it was never designed to reach outside its own process.
 
 **Q: Is a green context's SM partition fixed for its lifetime, or can it be resized?**
 **Short:** Fixed — the descriptor is set at `cuGreenCtxCreate` time, and resizing means destroying and recreating the context, not a live adjustment.
@@ -630,6 +630,8 @@ flowchart LR
 
 **Measured baseline**: under light load, decode's p50 latency per token is 12 ms. When a large prefill batch (a burst of new sessions) lands, decode's p99 spikes to 340 ms, because prefill's already-resident blocks are never evicted for decode's higher-priority stream — exactly the limit the parent module's stream-priority section states. The spike is not rare: a burst of 8+ new sessions arriving inside a 2-second window happens tens of times per hour in production traffic, and every occurrence produces a latency-SLO violation for every active decode session at that moment.
 
+<!-- clip resident-blocks-keep-the-sms-until-a-fence-holds-some-back -->
+
 **BROKEN → FIX, with measured numbers:**
 
 ```cpp
@@ -679,6 +681,8 @@ struct FixedServer {
         cuGreenCtxStreamCreate(&decode_stream, decode_ctx, CU_STREAM_NON_BLOCKING, 0);
 
         // Prefill gets the remainder (84 SMs -- everything decode didn't take).
+        // A remainder need not be a multiple of 8, but it has no co-scheduling
+        // guarantee, so do not run large thread-block clusters on it.
         CUdevResourceDesc prefill_desc;
         cuDevResourceGenerateDesc(&prefill_desc, &after_decode, 1);
         cuGreenCtxCreate(&prefill_ctx, prefill_desc, device, CU_GREEN_CTX_NONE);
@@ -705,9 +709,9 @@ struct FixedServer {
 | Stream priority only (132 SMs shared) | 12 ms | 340 ms | None — prefill gets full device when decode idle |
 | Green context (48 SMs decode / 84 SMs prefill) | 13 ms | 19 ms | Prefill capped at 84 SMs even when decode is fully idle |
 
-**What the fix actually traded away.** The 84-SM prefill partition is a **static** ceiling — prefill cannot borrow decode's 48 SMs during the (common) periods when no decode session is active, unlike the priority-only design where prefill could freely use all 132 SMs whenever decode had nothing queued. Measured prefill batch throughput during decode-idle windows: 132-SM shared design processes a batch in 6.2 seconds; the 84-SM partitioned design takes 9.1 seconds for the same batch — a **47% throughput regression exactly when the isolation was not needed**. This is the real cost of a hard partition versus a hint: it protects the worst case unconditionally, at the price of giving up the best case entirely. The mitigation actually shipped was not a fixed 48/84 split but two pairs of green contexts sized for peak-hours (48/84) and off-peak (16/116) traffic, switched by recreating the contexts at a scheduled low-traffic boundary — accepting green contexts' fixed-for-lifetime limitation (§6, Best Practice 4) as a known constraint rather than fighting it.
+**What the fix actually traded away.** The 84-SM prefill partition is a **static** ceiling — prefill cannot borrow decode's 48 SMs during the (common) periods when no decode session is active, unlike the priority-only design where prefill could freely use all 132 SMs whenever decode had nothing queued. Measured prefill batch throughput during decode-idle windows: 132-SM shared design processes a batch in 6.2 seconds; the 84-SM partitioned design takes 9.1 seconds for the same batch — **47% more time, or 32% less throughput, exactly when the isolation was not needed**. This is the real cost of a hard partition versus a hint: it protects the worst case unconditionally, at the price of giving up the best case entirely. The mitigation actually shipped was not a fixed 48/84 split but two pairs of green contexts sized for peak-hours (48/84) and off-peak (16/116) traffic, switched by recreating the contexts at a scheduled low-traffic boundary — accepting green contexts' fixed-for-lifetime limitation (§6, Best Practice 4) as a known constraint rather than fighting it.
 
-**Resolution**: partitioning decode and prefill into separate green contexts converts decode's tail-latency protection from a scheduling preference into a hardware-enforced guarantee, at a measured 47% prefill throughput cost during decode-idle periods — an explicit, quantified tradeoff the team accepted because the SLO violation cost (340 ms p99 spikes reaching paying customers) was judged worse than the throughput cost (an internal batch-processing metric with slack in its own budget).
+**Resolution**: partitioning decode and prefill into separate green contexts converts decode's tail-latency protection from a scheduling preference into a hardware-enforced guarantee, at the cost of 32% less prefill throughput during decode-idle periods — an explicit, quantified tradeoff the team accepted because the SLO violation cost (340 ms p99 spikes reaching paying customers) was judged worse than the throughput cost (an internal batch-processing metric with slack in its own budget).
 
 **Discussion questions:**
 1. If decode session count varied dramatically over the day, how would you decide when it's worth recreating the green contexts with a different split, given that resizing means destroy-and-recreate rather than a live adjustment?

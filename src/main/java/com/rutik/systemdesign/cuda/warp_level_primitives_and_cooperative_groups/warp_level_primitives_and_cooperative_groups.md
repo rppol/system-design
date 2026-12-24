@@ -102,8 +102,9 @@ performance bug.
 - **Grid-wide synchronization requires a cooperative launch.** `cg::this_grid().sync()` is
   only legal if the kernel was launched with `cudaLaunchCooperativeKernel` (not `<<<...>>>`),
   and only if the *entire* grid can be simultaneously resident on the device — occupancy
-  bounds how many blocks you may launch, or the grid sync deadlocks waiting for blocks that
-  will never be scheduled.
+  bounds how many blocks you may launch. A larger cooperative launch is refused with
+  `cudaErrorCooperativeLaunchTooLarge`, because its grid sync would wait for blocks that can
+  never be scheduled.
 
 ---
 
@@ -254,6 +255,8 @@ downstream of a divergent branch, pass the mask you computed *before* that branc
 `__ballot_sync` on the branch predicate is the usual source — rather than `0xffffffff`
 (see §10).
 
+<!-- clip shuffle-folds-the-warp-in-five-steps -->
+
 **What the formula is telling you.** "Halve the surviving population five times and you
 are down to one — so a 32-lane warp needs exactly `log2(32) = 5` exchanges, and the
 offsets are just the sizes of the halves you keep folding."
@@ -372,7 +375,7 @@ launch case covered in §6.
 ```cpp
 // Reduces 32 lane values to one, in-register, in 5 instructions.
 // Every lane must call this with the SAME mask (0xffffffff = full warp,
-// or __activemask() if this runs after a divergent branch).
+// or a mask computed before the branch if this runs after one, never __activemask()).
 __device__ __forceinline__ float warpReduceSum(float val) {
     for (int offset = 16; offset > 0; offset >>= 1) {
         val += __shfl_down_sync(0xffffffff, val, offset);
@@ -533,10 +536,13 @@ __device__ int warpAggregatedAtomicAdd(int* counter, bool active) {
     int      count  = __popc(mask);                    // how many lanes want to increment
     int      base   = 0;
     int      lane   = threadIdx.x & 31;
+    if (mask == 0) return -1;                          // no lane wants a slot
     if (lane == leader) {
         base = atomicAdd(counter, count);               // ONE atomic for the whole warp
     }
-    base = __shfl_sync(mask, base, leader);              // broadcast the base index to all
+    // All 32 lanes make this call, so the mask is the full warp, not `mask`:
+    // a lane that calls with a mask that does not name it is undefined behavior.
+    base = __shfl_sync(0xffffffff, base, leader);        // broadcast the base index to all
     // rank of this lane among active lanes = popcount of active lanes below it
     int rank = __popc(mask & ((1u << lane) - 1));
     return active ? base + rank : -1;
@@ -576,7 +582,7 @@ active lane writes to `base`, clobbering each other.
   lane 0: base = atomicAdd(counter, 16)  -> returns 1000, counter becomes 1016
           one global atomic issued for the entire warp
 
-  broadcast base = 1000 to all lanes via __shfl_sync(mask, base, 0)
+  broadcast base = 1000 to all lanes via __shfl_sync(0xffffffff, base, 0)
 
   lane 10: below = (1 << 10) - 1        = 0x3FF  (bits 0..9)
            mask & below                 = bits 0,2,4,6,8
@@ -594,6 +600,8 @@ active lane writes to `base`, clobbering each other.
 The reduction factor is exactly `__popc(mask)` — the number of atomics you collapsed
 into one. That is why this pattern pays off precisely when contention is worst (many
 lanes hitting the same address) and does nothing when only one lane is active.
+
+<!-- clip leader-books-sixteen-slots-with-one-atomic -->
 
 ### 6.6 Cooperative Groups: tiled partitions and `cg::reduce`
 
@@ -643,8 +651,12 @@ __global__ void gridReduceKernel(const float* __restrict__ in, float* __restrict
     cg::thread_block block = cg::this_thread_block();
     cg::thread_block_tile<32> warp = cg::tiled_partition<32>(block);
 
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    float v = (idx < n) ? in[idx] : 0.0f;
+    // Grid-stride loop: the grid is clamped, so each thread takes many elements.
+    float v = 0.0f;
+    for (int idx = blockIdx.x * blockDim.x + threadIdx.x; idx < n;
+         idx += gridDim.x * blockDim.x) {
+        v += in[idx];
+    }
     float warpSum = cg::reduce(warp, v, cg::plus<float>());
 
     __shared__ float smem[32];
@@ -680,8 +692,9 @@ void launchGridReduce(const float* d_in, float* d_blockSums, float* d_result,
                                                       // wait for a block that never runs
 
     void* args[] = {&d_in, &d_blockSums, &d_result, &n};
-    cudaLaunchCooperativeKernel((void*)gridReduceKernel,
-                                dim3(blocks), dim3(threads), args);
+    // Returns cudaErrorCooperativeLaunchTooLarge if blocks > maxCoopBlocks.
+    CUDA_CHECK(cudaLaunchCooperativeKernel((void*)gridReduceKernel,
+                                           dim3(blocks), dim3(threads), args));
 }
 ```
 
@@ -692,7 +705,9 @@ waits forever."
 `maxCoopBlocks = blocksPerSM * smCount` is not a performance heuristic; it is a
 correctness bound. An ordinary `<<<...>>>` launch can oversubscribe freely, because
 blocks retire and make room for the next wave. Grid sync forbids that: no block can
-retire until all have reached the barrier, so all must be co-resident. The `min()` on the
+retire until all have reached the barrier, so all must be co-resident. The runtime checks
+this at launch and returns `cudaErrorCooperativeLaunchTooLarge` for a grid that is too big, so
+the endless wait is the reason for the rule and not what you see. The `min()` on the
 next line is what keeps a large input legal — clamp the grid and let each block loop over
 multiple elements with a grid-stride, rather than asking for blocks that cannot fit.
 
@@ -713,7 +728,7 @@ occupancy query returning 8 resident blocks per SM, and `n = 16,777,216` (2^24) 
   resident threads = 1,056 x 256                        =   270,336 threads
 
   wantedBlocks  = ceil(16,777,216 / 256)                =    65,536 blocks
-  65,536 > 1,056  ->  the naive launch is ILLEGAL, grid.sync() would hang
+  65,536 > 1,056  ->  the launch is refused, grid.sync() could never finish
 
   blocks = min(65,536, 1,056)                           =     1,056 blocks
   elements each thread must cover = 16,777,216 / 270,336 =     62.06
@@ -727,6 +742,8 @@ as extra blocks reappears as extra loop iterations per thread. That is the whole
 engineering consequence of the residency bound — and the reason the alternative in
 Section 8 (two ordinary kernel launches, ~5-10us each) stays the safe default whenever
 the ceiling is inconvenient.
+
+<!-- clip grid-sync-waits-for-a-block-that-never-starts -->
 
 ### 6.8 Numba mapping (where the concept maps cleanly)
 
@@ -914,7 +931,7 @@ __global__ void blockReduceBroken(float* data) {
 
 ```cpp
 // FIX: stop the shared-memory loop at 32 (one warp's worth), then finish with shuffles.
-// Removes the last 5 __syncthreads() calls and all shared-memory traffic below s = 32.
+// Removes 6 of the 8 __syncthreads() calls in the loop and all shared-memory traffic below s = 32.
 __global__ void blockReduceFixed(float* data) {
     __shared__ float smem[256];
     int tid = threadIdx.x;
@@ -980,9 +997,9 @@ __device__ float warpReduceFixed(float val, unsigned mask = 0xffffffff) {
   must use the `__shfl_xor_sync` all-reduce form (§6.2) or an explicit broadcast shuffle
   afterward, not the down-shuffle form.
 - **Launching a grid-sync kernel without checking `cudaOccupancyMaxActiveBlocksPerMultiprocessor`.**
-  If the requested block count exceeds what can be simultaneously resident,
-  `cg::this_grid().sync()` waits forever for blocks the scheduler will never place — a silent
-  hang, not a crash, that is easy to misdiagnose as a logic bug.
+  If the requested block count exceeds what can be simultaneously resident, the launch returns
+  `cudaErrorCooperativeLaunchTooLarge` and the kernel never runs. Code that ignores the return
+  value then reads an old or empty result, which is easy to misdiagnose as a logic bug.
 - **Assuming a tile smaller than 32 behaves identically to a full-warp shuffle for `width`.**
   `__shfl_down_sync`'s optional `width` parameter (default 32) partitions the warp into
   independent sub-groups of that width; forgetting to set `width` when using raw intrinsics
@@ -1051,12 +1068,12 @@ A named C++ object with `.shfl_down()`, `.any()`, `.all()`, and `.reduce()` meth
 A library function that reduces a value across an entire Cooperative Groups group (warp, tile, or block) using the fastest available instruction sequence for that group's size, replacing the manual `log2(N)`-step shuffle loop with one call. It supports operators like `cg::plus`, `cg::less`, and `cg::greater` out of the box.
 
 **Q: What has to be true before you can call `cg::this_grid().sync()`?**
-**Short:** The kernel must launch via `cudaLaunchCooperativeKernel` with a total block count not exceeding what the device can run simultaneously, or the sync hangs.
-The kernel must be launched with `cudaLaunchCooperativeKernel` (never the `<<<...>>>` syntax), and the launch's total block count must not exceed the number of blocks the device can run simultaneously. If either condition is violated, the grid sync either fails to launch or hangs waiting for blocks that will never be scheduled.
+**Short:** The kernel must launch via `cudaLaunchCooperativeKernel` with a total block count not exceeding what the device can run at once, or the launch is refused.
+The kernel must be launched with `cudaLaunchCooperativeKernel` (never the `<<<...>>>` syntax), and the launch's total block count must not exceed the number of blocks the device can run simultaneously. A larger launch returns `cudaErrorCooperativeLaunchTooLarge`: blocks that wait at the grid barrier keep their places, so a block without a place could never arrive.
 
 **Q: How do you compute the maximum safe block count for a cooperative (grid-sync) launch?**
-**Short:** Call `cudaOccupancyMaxActiveBlocksPerMultiprocessor` and multiply by the SM count — exceeding that product for a grid-sync kernel is a silent hang, not a crash.
-Call `cudaOccupancyMaxActiveBlocksPerMultiprocessor` for the kernel and multiply by the device's SM count (`cudaDevAttrMultiProcessorCount`) — that product is the hard ceiling on concurrently resident blocks. Launching more than this for a grid-sync kernel is a silent-hang bug, not a crash.
+**Short:** Call `cudaOccupancyMaxActiveBlocksPerMultiprocessor` and multiply by the SM count; a larger cooperative launch fails with `cudaErrorCooperativeLaunchTooLarge`.
+Call `cudaOccupancyMaxActiveBlocksPerMultiprocessor` for the kernel and multiply by the device's SM count (`cudaDevAttrMultiProcessorCount`) — that product is the hard ceiling on concurrently resident blocks. A larger cooperative launch returns `cudaErrorCooperativeLaunchTooLarge` and does not run, so check the return value and clamp the grid.
 
 **Q: Why would you replace two separate kernel launches with one kernel using `cg::this_grid().sync()`?**
 **Short:** To remove the per-launch overhead and the global-memory round trip between launches, which matters for iterative algorithms like Jacobi solvers with many passes.
@@ -1095,7 +1112,7 @@ Because issuing an asynchronous bulk copy and returning consumes almost no regis
   `__ballot_sync` on the branch predicate *before* the branch and carry it in. Never
   substitute `__activemask()` for a mask you should have derived from program logic.
 - Prefer the xor-butterfly all-reduce over "down-shuffle then broadcast" whenever every lane
-  needs the result — it is the same instruction count with one fewer conceptual step.
+  needs the result — it takes 5 shuffles, where the other form takes 5 plus a broadcast.
 - Profile before reaching for warp-aggregated atomics — the pattern adds a ballot, a
   popcount, and a broadcast shuffle, which only pays off when Nsight Compute shows the plain
   atomic is actually contended.
@@ -1117,8 +1134,8 @@ Because issuing an asynchronous bulk copy and returning consumes almost no regis
 **Scenario**: A histogram kernel bins 100M sensor readings into 256 buckets. The first
 implementation has every thread call `atomicAdd(&histogram[bucket], 1)` directly against
 global memory. Profiling on an A100 shows the kernel is almost entirely atomic-unit-bound:
-Nsight Compute reports over 90% of warps stalled on "atomic conflict," and the kernel is
-8x slower than the achievable memory-bandwidth-bound time for reading 100M 4-byte values.
+Nsight Compute reports over 90% of warps stalled on "atomic conflict," and the
+kernel takes 41.2 ms to read 100M 1-byte values, which is only 2.4 GB/s.
 
 ```mermaid
 flowchart LR
@@ -1186,7 +1203,7 @@ stream — consecutive samples almost always land in the same bin):**
 |--------|------------------------------|----------------------------|
 | Kernel time | 41.2 ms | 5.1 ms |
 | Atomic-unit stall (Nsight Compute) | 91% | 12% |
-| Achieved DRAM throughput | 9% of peak | 71% of peak |
+| Input read rate (100 MB / kernel time) | 2.4 GB/s | 19.6 GB/s |
 | Atomic operations issued | ~100,000,000 | ~3,900,000 (3,125,000 warps x ~1.25 distinct bin values present per warp) |
 
 **The distribution is doing the work here, and you must check it before you claim the win.**

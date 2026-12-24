@@ -468,6 +468,8 @@ __global__ void tiledMatMul(const float* __restrict__ A,
 }
 ```
 
+<!-- clip one-slab-loaded-then-used-by-the-whole-block -->
+
 ### 6.2 The same tile in Python (Numba CUDA)
 
 ```python

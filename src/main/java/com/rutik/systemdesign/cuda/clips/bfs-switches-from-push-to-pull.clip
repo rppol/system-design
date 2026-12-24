@@ -1,0 +1,85 @@
+# Graph search on a GPU: who should ask, the found ones or the missing ones?
+writer cuda-05
+page cuda/gpu_algorithms_sort_sparse_graph_and_search/gpu_algorithms_sort_sparse_graph_and_search.md
+stage 3.6 2.9 100
+example 3 4 5 6 10 15 the counts of checks and vertices in this small drawn graph, counted with a program
+example 0 1 2 the counts of checks and vertices in this small drawn graph
+S value 2.3,0.72 orange "S"
+A value 1.2,1.42 grey "A"
+B value 2.3,1.42 grey "B"
+C value 3.4,1.42 grey "C"
+D value 0.8,2.42 grey "D"
+E value 1.55,2.42 grey "E"
+F value 2.3,2.42 grey "F"
+G value 3.05,2.42 grey "G"
+H value 3.8,2.42 grey "H"
+c text 0.56,0.62 left ""
+lg text 0.56,2.84 left "grey: missing, blue: new, orange: frontier, green: done"
+r1 text 0.56,3.06 left ""
+r2 text 0.56,3.26 left ""
+
+> A search starts at S and finds A, B and C: the frontier, the newest points.
+quote Each frontier vertex visits its neighbors and claims unvisited ones
+link A S plain
+link B S plain
+link C S plain
+link A D plain
+link A E plain
+link A F plain
+link A G plain
+link B E plain
+link B F plain
+link B G plain
+link B H plain
+link C D plain
+link C F plain
+link C G plain
+link C H plain
+link G H plain
+send S A+B+C
+then paint A+B+C orange
+paint S green
+expect 3 A+B+C orange
+
+> Push: the frontier asks. A asks all its 5 neighbors, and 4 of them are new.
+quote Top-down checks every edge out of the frontier
+send A S+D+E+F+G
+then paint D+E+F+G blue
+set c "push: 5 checks, 4 new"
+expect 4 D+E+F+G blue
+
+> Then B and C ask all of theirs: 10 more checks, and only H is new.
+quote wasteful when the frontier is a large part of the graph and most neighbors are already visited
+math 15 - 5 = 10
+send B S+E+F+G+H
+send C S+D+F+G+H
+then paint H blue
+set c "push: 15 checks, 5 new"
+set r1 "push: 15 checks for 5 new points"
+expect 5 D+E+F+G+H blue
+
+> Go back. Now pull: the missing ones ask. D, E, F and G ask A: yes, stop.
+quote each unvisited vertex scan its neighbors and stop at the first one in the frontier
+paint D+E+F+G+H grey
+set c ""
+then send D+E+F+G A
+then paint D+E+F+G blue
+set c "pull: 4 checks, 4 new"
+expect 4 D+E+F+G blue
+
+> H asks G: not in the frontier. It asks B: yes. So it never asks C.
+quote stop at the first one in the frontier
+send H G
+then set c "pull: 5 checks, 4 new"
+then send H B
+then paint H blue
+set c "pull: 6 checks, 5 new"
+set r2 "pull: 6 checks for the same 5"
+expect 5 D+E+F+G+H blue
+
+> The five are the next frontier. BFS pushes when it is small, pulls when large.
+quote Switches between the two by frontier size
+paint A+B+C green
+paint D+E+F+G+H orange
+expect 5 D+E+F+G+H orange
+expect 4 S+A+B+C green

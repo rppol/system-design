@@ -549,7 +549,10 @@ Without the fence, the compiler and memory subsystem are free to have the
 write to `partialSums[blockIdx.x]` still in flight when the atomic counter
 increment becomes visible to the block that reads `doneCount ==
 blocksTotal` — the counter and the data it is guarding travel through
-different memory paths, and only the fence ties their visibility together.
+different memory paths, and only the fence ties their visibility together. The clip shows
+the same mistake with a one-word flag.
+
+<!-- clip flag-overtakes-the-data -->
 
 ### 6.4 The CUDA C++ memory model — `cuda::atomic` / `cuda::atomic_ref`
 
@@ -924,6 +927,8 @@ previous phase as complete, returns at once, and the consumer reads the prior la
 The result is wrong numbers with no error and no sanitizer report. The BROKEN→FIX pair for a
 pipelined loop, with the parity derived from the iteration count, is in
 [async_data_movement_and_warp_specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) (§10).
+
+<!-- clip stuck-parity-reads-last-lap -->
 
 ---
 

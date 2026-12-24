@@ -25,7 +25,7 @@ This module is about the *library-vs-custom-kernel decision* as much as it is ab
 - **Default to the library.** For any operation matching a library's scope — dense GEMM/GEMV, standard convolution, FFT, sparse matmul, RNG — call cuBLAS/cuDNN/cuFFT/cuSPARSE/cuRAND first. Writing a competitive replacement from scratch is a multi-week-to-multi-month undertaking that these libraries have already solved per architecture.
 - **Libraries are hand-tuned to within a few percent of peak.** cuBLAS and cuDNN select kernel variants via a combination of precomputed heuristics (shape → best-known kernel) and, for cuBLASLt/cuDNN's `find`-style APIs, runtime autotuning that benchmarks several candidate kernels on your exact shapes and caches the winner.
 - **CUTLASS is the middle ground, not a replacement for cuBLAS.** It is an open-source C++ template library exposing the same tiling, pipelining, and Tensor-Core dispatch abstractions cuBLAS/cuDNN use internally, letting you assemble a *custom* GEMM or convolution (with your own fused epilogue, quantization scheme, or unusual data layout) that still reaches near-cuBLAS performance — because it reuses the same well-tuned building blocks rather than starting from a naive loop nest.
-- **cuBLAS is column-major — this is the single most common cuBLAS integration bug.** Every cuBLAS routine assumes Fortran-style column-major storage; C/C++/NumPy/PyTorch arrays are row-major by default. Passing a row-major matrix into `cublasSgemm` unmodified without adjusting transpose flags or operand order silently computes the *transpose* of what you intended — no crash, no error, just a wrong (and easy to overlook) result.
+- **cuBLAS is column-major — this is the single most common cuBLAS integration bug.** Every cuBLAS routine assumes Fortran-style column-major storage; C/C++/NumPy/PyTorch arrays are row-major by default. Passing a row-major matrix into `cublasSgemm` unmodified without adjusting transpose flags or operand order silently reads the elements in the wrong places: a square matrix becomes its transpose, any other shape a reshuffle. No crash, no error, just a wrong (and easy to overlook) result.
 - **The only lever a custom kernel has over a library is fusion.** You beat cuBLAS/cuDNN not by writing a faster matmul or convolution in isolation, but by fusing multiple operations into one kernel so intermediate tensors never round-trip through HBM — this is the entire reasoning behind FlashAttention fusing softmax into the attention matmul.
 - **Deep-learning frameworks are thin dispatchers over this exact library stack.** `torch.matmul`, `tf.nn.conv2d`, and JAX's `jnp.dot` do not contain their own GEMM/convolution implementations — they trace down through a dispatch layer (ATen for PyTorch, XLA for JAX/TensorFlow) into cuBLAS/cuBLASLt, cuDNN, or a CUTLASS-based kernel, chosen by shape, dtype, and hardware.
 - **CuPy is a NumPy-shaped front door onto the same libraries, not a reimplementation.** `cupy.dot`, `cupy.linalg.*`, and CuPy's DNN-adjacent primitives call directly into cuBLAS and cuDNN under the hood — the value CuPy adds is a familiar array API, not a competing math kernel.
@@ -85,13 +85,13 @@ The precision ladder the hardware exposes (see [`tensor_cores_and_mixed_precisio
 | TF32 | automatic for FP32 GEMMs under `CUBLAS_COMPUTE_32F_FAST_TF32` | none |
 | INT8 | `cublasLtMatmul` with an INT8 epilogue scale | per-tensor scale, calibration-derived |
 | FP8 (E4M3 / E5M2) | **`cublasLtMatmul` only** — `cublasGemmEx` has no FP8 path, and there is no `nvcuda::wmma` FP8 fragment type on any architecture | **per-tensor scale factors, passed as device pointers** in the matmul descriptor |
-| FP4 / FP6 (NVFP4, MXFP4, MXFP6, MXFP8) | CUTLASS block-scaled kernels, or a framework that generates them | **block scale factor per 16 or 32 K-elements** |
+| FP4 / FP6 (NVFP4, MXFP4, MXFP6, MXFP8) | `cublasLtMatmul` for NVFP4 and MXFP8 on compute capability 10.0 and above (MXFP4 on 10.7), CUTLASS block-scaled kernels, or a framework that generates them | **block scale factor per 16 or 32 K-elements** |
 
 Three things follow from that table.
 
 **FP8 is a cuBLASLt-shaped API, not a cuBLAS-shaped one.** Because FP8's dynamic range is too narrow to survive an unscaled GEMM, the scale factors are not an optional epilogue — they are part of the operation. `cublasLtMatmul` takes `CUBLASLT_MATMUL_DESC_A_SCALE_POINTER`, `..._B_SCALE_POINTER` and `..._D_SCALE_POINTER` as *device* pointers, so the scales can be recomputed each step by the same kernel that produced the tensor, without a host round-trip. There is also an amax output pointer (`CUBLASLT_MATMUL_DESC_AMAX_D_POINTER`) so the GEMM itself reports the maximum absolute value of its output, which is exactly what the next step's scale needs. That feedback loop is what NVIDIA's Transformer Engine automates.
 
-**FP4 does not appear in cuBLAS at all — it lives in CUTLASS.** Block-scaled narrow precision needs a scale factor interleaved with the operands every 16 or 32 elements along K, which is a layout decision, not a parameter. CUTLASS encodes the whole combination in a dispatch policy name (`KernelTmaWarpSpecialized1SmNvf4Sm100`), and frameworks reach FP4 by generating or selecting one of those kernels rather than by setting a flag on a BLAS call. If you want FP4 today and you are not writing CUTLASS, the realistic path is a serving stack that already ships the kernels.
+**FP4 needs block scaling, and cuBLASLt and CUTLASS both offer it.** Block-scaled narrow precision needs a scale factor for every 16 or 32 elements along K. In cuBLASLt the operand type is `CUDA_R_4F_E2M1`, the scale mode is `CUBLASLT_MATMUL_MATRIX_SCALE_VEC16_UE4M3` for NVFP4 (`..._VEC32_UE8M0` for FP8), and it runs on compute capability 10.0 and above with A transposed and B not transposed. CUTLASS encodes the whole combination in a dispatch policy name (`KernelTmaWarpSpecialized1SmNvf4Sm100`) and is the route when the kernel needs an epilogue of your own or MXFP6.
 
 **cuDNN's fused attention is the FP8 path most people actually use.** The cuDNN graph API exposes a fused scaled-dot-product-attention engine that keeps the score matrix on-chip and applies FP8 scaling inside the fusion; PyTorch's `torch.nn.functional.scaled_dot_product_attention` dispatches to it (alongside its FlashAttention and memory-efficient backends) depending on dtype, head dimension, and mask shape. Checking *which* backend a given call selected — with `torch.backends.cuda.sdp_kernel` context managers or the profiler — is the first diagnostic when attention is slower than expected, because a single unsupported argument silently drops the call onto the math fallback.
 
@@ -167,7 +167,7 @@ Both entry points — Python via a framework dispatcher, and CUDA C++ via a dire
 
 ### Row-Major vs Column-Major — the cuBLAS Convention Gotcha
 
-cuBLAS assumes **column-major** (Fortran-order) storage: consecutive memory addresses walk down a *column* first. C/C++ arrays, NumPy, and PyTorch tensors default to **row-major**: consecutive addresses walk across a *row* first. The same flat byte buffer, read under the wrong convention, does not error — it silently represents the **transpose** of the matrix you meant.
+cuBLAS assumes **column-major** (Fortran-order) storage: consecutive memory addresses walk down a *column* first. C/C++ arrays, NumPy, and PyTorch tensors default to **row-major**: consecutive addresses walk across a *row* first. The same flat byte buffer, read under the wrong convention, does not error — it silently represents a different matrix: the **transpose** when the matrix is square, a reshuffle of its elements when it is not.
 
 ```
 2x3 matrix, logical values:            Same flat buffer, read as ROW-MAJOR
@@ -185,7 +185,7 @@ bytes either way):
                                         col-major reading of a 2x3 shape gives:
                                             | 1  3  5 |
                                             | 2  4  6 |
-                                        -- the TRANSPOSE of A, silently
+                                        -- neither A nor its 3x2 transpose
 ```
 
 The fix is never "convert the buffer" — it is to tell cuBLAS the truth about the layout via the transpose flags (`CUBLAS_OP_T`) and, for a full row-major GEMM `C = A @ B`, to compute the mathematically equivalent column-major product `C^T = B^T @ A^T` by swapping operand order, which is exactly what Section 10's fix does.
@@ -224,7 +224,12 @@ byte range. Only the meaning changes.
 
   full col-major reading of the same 6 bytes as a 2x3:
       | buf[0] buf[2] buf[4] |     | 1  3  5 |
-      | buf[1] buf[3] buf[5] |  =  | 2  4  6 |   <- exactly A-transpose
+      | buf[1] buf[3] buf[5] |  =  | 2  4  6 |   <- neither A nor A^T
+
+  the same bytes read col-major with SWAPPED dimensions, as a 3x2:
+      | buf[0] buf[3] |     | 1  4 |
+      | buf[1] buf[4] |  =  | 2  5 |   <- exactly A^T, which the Section 10 fix uses
+      | buf[2] buf[5] |     | 3  6 |
 
   agreement check across all 6 coordinates (row-major addr vs col-major addr):
     (0,0) -> 0 vs 0   AGREE       (1,0) -> 3 vs 1   differ
@@ -234,8 +239,8 @@ byte range. Only the meaning changes.
   2 of 6 coordinates agree; the other 4 are silently misread.
 ```
 
-Only the first and last elements agree — they are the two fixed points of the
-transpose — so 4 of 6 values land at the wrong coordinate. That is why a wrapper
+Only the first and last elements agree, because both formulas give address 0 and address 5
+for them, so 4 of 6 values land at the wrong coordinate. That is why a wrapper
 that "looks right" on a spot-check of `C[0][0]` still fails everywhere else, and
 why Best Practice 2 insists on a correctness test against a known full result
 rather than a single-element check.
@@ -321,7 +326,7 @@ Scale that FLOP formula to the shape used throughout this module:
 is that constant divided by a different achieved throughput — the work never changes,
 only how fast the kernel gets through it.
 
-`cublasSgemm` is fixed to FP32 in, FP32 out, FP32 accumulate. For mixed precision — FP16/BF16 inputs with FP32 accumulation, or INT8/FP8 quantized paths — reach for the more general `cublasGemmEx`, which lets you specify input type, output type, and compute type independently and lets the library route through Tensor Cores when the shapes and types qualify:
+`cublasSgemm` is fixed to FP32 in, FP32 out, FP32 accumulate. For mixed precision — FP16/BF16 inputs with FP32 accumulation, or INT8 inputs — reach for the more general `cublasGemmEx` (FP8 needs `cublasLtMatmul`, §4), which lets you specify input type, output type, and compute type independently and lets the library route through Tensor Cores when the shapes and types qualify:
 
 ```cpp
 #include <cublas_v2.h>
@@ -605,6 +610,8 @@ Stream-K        132 CTAs, 62-63 iters each   SMs busy: 132 / 132 = 100%
              contiguous run of 62 or 63 (8192 / 132 = 62.06) iterations across tile edges
 ```
 
+<!-- clip stream-k-spreads-the-k-loop-over-idle-sms -->
+
 Data-parallel finishes in 128 iteration-times with 52% of the chip idle. Split-K = 2
 finishes in 64 iteration-times plus a reduction. Stream-K finishes in 63 iteration-times
 plus a small fix-up, with every SM busy.
@@ -794,7 +801,7 @@ No matmul or convolution loop lives anywhere between the Python call and the lib
 
 | Library | Scope | Autotuned? | Precision range |
 |---------|-------|-----------|------------------|
-| cuBLAS | Dense BLAS L1-L3 | Heuristic table, some runtime search via cuBLASLt | FP64/FP32/FP16/BF16/TF32/INT8/FP8 (GemmEx paths) |
+| cuBLAS | Dense BLAS L1-L3 | Heuristic table, some runtime search via cuBLASLt | FP64/FP32/FP16/BF16/TF32/INT8 (GemmEx paths), FP8 and FP4 only through cuBLASLt |
 | cuDNN | Convolution, RNN, normalization, fused attention | Yes — algorithm search via `benchmark`-style APIs | FP32/FP16/BF16/TF32/INT8 |
 | CUTLASS | GEMM/conv building blocks | Manual — you choose the tile config, or sweep it yourself | Same range as the underlying Tensor-Core generation supports |
 
@@ -937,21 +944,22 @@ cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
 
   The lesson generalizes past GEMM: before writing *any* CUDA kernel for a standard dense math operation, check whether cuBLAS/cuDNN/cuFFT/cuSPARSE already implements it — the naive-to-tuned gap is rarely closable by incremental hand-tuning in less time than the library call takes to try first.
 
-- **BROKEN: row-major data fed to cuBLAS with no transpose adjustment, producing a silently transposed result.**
+- **BROKEN: row-major data fed to cuBLAS with no transpose adjustment, producing a silently wrong result.**
 
 ```cpp
 // BROKEN -- A and B are ordinary row-major C arrays (or row-major PyTorch/
 // NumPy tensors handed off via a raw pointer). cublasSgemm interprets that
-// same flat buffer as COLUMN-MAJOR by default -- no error, no crash, just
-// C = A^T * B^T instead of C = A * B.
+// same flat buffer as COLUMN-MAJOR by default -- no error, no crash. For
+// square matrices the caller reads back B * A instead of A * B. For other
+// shapes the elements of A and B are reshuffled and C is no known product.
 cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
             M, N, K, &alpha,
-            d_A_rowmajor, M,      // interpreted as A^T (M x K read as K x M)
-            d_B_rowmajor, K,      // interpreted as B^T
-            &beta, d_C, M);       // C comes out transposed relative to intent
+            d_A_rowmajor, M,      // rows of A read as if they were columns
+            d_B_rowmajor, K,      // the same for B
+            &beta, d_C, M);       // C is written column-major too
 ```
 
-  Downstream code that expects `C[i][j]` in row-major layout silently reads `C[j][i]` instead — a bug that produces plausible-looking-but-wrong numbers rather than a crash, which is exactly what makes it dangerous in a training loop that "converges" on subtly wrong gradients.
+  The numbers have the right shape and a plausible size, and nothing crashes, which is exactly what makes it dangerous in a training loop that "converges" on subtly wrong gradients.
 
 ```cpp
 // FIX -- exploit the identity C = A @ B  <=>  C^T = B^T @ A^T. Since a
@@ -1003,9 +1011,9 @@ cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
 **Short:** A naive GEMM re-reads global memory with no tiling or reuse, so it's bandwidth-bound while cuBLAS uses shared-memory tiling and Tensor Cores to land within a few percent of peak.
 Every thread re-reads its row/column of the input matrices directly from global memory with no data reuse and no shared-memory tiling, so the kernel is bound by global-memory bandwidth rather than compute. cuBLAS lands within a few percent of peak on the identical hardware and shape because it applies shared-memory tiling, register blocking, and Tensor-Core dispatch that a naive implementation has none of.
 
-**Q: Why did calling `cublasSgemm` on ordinary row-major C/NumPy/PyTorch data produce a transposed result with no error message?**
-**Short:** cuBLAS assumes column-major storage while C/NumPy/PyTorch default to row-major, so the same buffer represents a different matrix and silently computes the transpose.
-cuBLAS assumes column-major storage for every input, while C/C++/NumPy/PyTorch default to row-major, and the exact same flat memory buffer represents a different logical matrix under each convention. There is no runtime check for this mismatch — it silently computes the transpose of the intended product, which is why the standard fix is to swap operand order and dimensions (`C^T = B^T @ A^T`) rather than physically transposing any data.
+**Q: Why did calling `cublasSgemm` on ordinary row-major C/NumPy/PyTorch data produce a wrong result with no error message?**
+**Short:** cuBLAS assumes column-major storage while C/NumPy/PyTorch default to row-major, so the same buffer is read as a different matrix, and every address is still valid.
+cuBLAS assumes column-major storage for every input, while C/C++/NumPy/PyTorch default to row-major, and the exact same flat memory buffer represents a different logical matrix under each convention. There is no runtime check for this mismatch: a square operand is read as its transpose, a non-square one as a reshuffle of its elements, and the product is wrong either way. The standard fix is to swap operand order and dimensions (`C^T = B^T @ A^T`) rather than physically transposing any data.
 
 **Q: Your FP64 GEMM results differ slightly between runs after you turned on cuBLAS FP64 emulation. Why, and what is the fix?**
 **Short:** Fixed-point emulation's path depends on the workspace it gets; set one with cublasSetWorkspace() and use one handle per stream to get reproducible results.
@@ -1075,9 +1083,9 @@ CuPy is a NumPy/SciPy-shaped array API that dispatches its linear-algebra and DN
 **Short:** Only `cublasLtMatmul` has an FP8 path, because FP8 needs per-tensor scale factors that are part of the operation rather than an optional epilogue.
 `cublasLtMatmul` — `cublasGemmEx` has no FP8 path at all. The reason is that FP8's dynamic range is too narrow to survive an unscaled GEMM, so scale factors are not decoration on the result, they are part of the operation. cuBLASLt takes them as *device* pointers on the matmul descriptor (`CUBLASLT_MATMUL_DESC_A_SCALE_POINTER` and its B/D siblings), so a scale can be recomputed each step by the kernel that produced the tensor without a host round-trip, and it can return the output's maximum absolute value through an amax pointer so the next step's scale is available immediately. That feedback loop is precisely what NVIDIA's Transformer Engine automates for you. If you are trying to enable FP8 and nothing changes, check first that you are on the Lt API and not the legacy one.
 
-**Q: Why does FP4 appear in CUTLASS but not in cuBLAS?**
-**Short:** Block-scaled FP4 interleaves a scale factor every 16 or 32 K-elements, which is a layout decision baked into the kernel rather than a parameter a fixed BLAS API can accept.
-Because block scaling is a layout, not a flag. NVFP4 and the MX formats carry a scale factor for every 16 or 32 contiguous elements along K, interleaved with the operands, and a fixed-signature BLAS call has no way to express that — the layout has to be compiled into the kernel. CUTLASS does exactly that, encoding the whole combination in a dispatch-policy name such as `KernelTmaWarpSpecialized1SmNvf4Sm100`, and frameworks reach FP4 by selecting or generating one of those kernels. The practical consequence is that if you want FP4 today and are not writing CUTLASS yourself, your realistic path is a serving stack that already ships the kernels rather than a flag on a library call.
+**Q: How do you run an FP4 GEMM, and why is `cublasGemmEx` not enough?**
+**Short:** Use cuBLASLt with an FP4 block-scale mode or a CUTLASS block-scaled kernel, because FP4 needs one scale factor for every 16 or 32 elements along K and `cublasGemmEx` takes no scales.
+Use `cublasLtMatmul` with a block-scale mode, or a CUTLASS kernel. NVFP4 and the MX formats carry a scale factor for every 16 or 32 contiguous elements along K, and `cublasGemmEx` has no argument for them. cuBLASLt takes `CUDA_R_4F_E2M1` operands with the scale mode `CUBLASLT_MATMUL_MATRIX_SCALE_VEC16_UE4M3` on compute capability 10.0 and above, with A transposed and B not transposed. CUTLASS encodes the combination in a dispatch-policy name such as `KernelTmaWarpSpecialized1SmNvf4Sm100` and lets you write your own epilogue. If you write neither, use a serving stack that ships such kernels.
 
 **Q: How do you tell which backend `scaled_dot_product_attention` actually chose, and why does it matter?**
 **Short:** Check with the profiler or the SDPA backend context manager; one unsupported argument silently drops the call to the math fallback instead of the fused kernel.
@@ -1205,7 +1213,8 @@ cublasLtMatmul(ltHandle, matmulDesc,
 | Engineering effort | N/A (baseline) | ~1 day (epilogue descriptor change, no new kernel authored) |
 
 **The idea behind it.** The win here is subtraction, not acceleration. Nobody made a GEMM
-faster — one kernel was deleted, and the block got exactly that kernel's duration back.
+faster on purpose: one kernel was deleted, and the block got its 186 us back. Linear 1 also ran 11 us
+shorter.
 
 That framing is what the junior engineer's instinct got wrong. Rewriting Linear 1 targets
 the 412 us term, where cuBLAS has already taken everything available; deleting the GELU
@@ -1217,7 +1226,7 @@ launch targets the 186 us term, where 100% of the time was recoverable.
 | `gelu_elementwise_kernel` | The separate `186 us` launch: read the full tensor, apply GELU, write it back |
 | fused epilogue | `CUBLASLT_EPILOGUE_GELU_BIAS` — GELU applied in-register before the GEMM's write |
 | before wall time | Sum of all three kernel durations |
-| after wall time | Linear 1 (slightly slower, now doing more work) plus Linear 2 |
+| after wall time | Linear 1 with GELU included (401 us) plus Linear 2 (409 us) |
 | speedup | Before divided by after |
 
 **Walk one example.** The measured durations straight from the `nsys` table above:
@@ -1242,8 +1251,8 @@ launch targets the 186 us term, where 100% of the time was recoverable.
 
 Note that Linear 1 went 412 us -> 401 us while taking on *more* arithmetic. The GELU's
 FLOPs were never the cost; its 186 us was almost entirely the round-trip of the
-activation tensor through HBM, so folding it in removed 197 us total — more than the
-GELU kernel's own 186 us, because the separate launch's overhead vanished too.
+activation tensor through HBM. Folding it in removed 197 us in total: the 186 us of the GELU
+kernel and the 11 us that Linear 1 became shorter.
 
 **Discussion questions:**
 1. Why did each individual kernel's "near-peak" profiler reading fail to reveal the actual bottleneck, and what profiling view (per-kernel duration vs end-to-end timeline) would have caught it faster?

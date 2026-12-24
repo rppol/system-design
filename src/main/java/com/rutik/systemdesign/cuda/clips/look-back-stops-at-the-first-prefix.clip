@@ -1,0 +1,95 @@
+# GPU radix sort: how does a tile find its place in the output?
+writer cuda-03
+page cuda/case_studies/implement_gpu_radix_sort_and_top_k.md
+example 815 the count that this example gives to tile 4
+example 0..4 the numbers of the tiles
+quote word:   [P:812]    [P:1640]   [L:803]    [L:829]    [ ? ]
+stage 36 26.3 10
+T cells 22,2 grey "0 1 2 3 4" side=52 tall=26
+lt text 0.8,2 left "tile"
+W cells 22,8.6 grey "812 1640 803 _ _" side=52 tall=34
+lw text 0.8,8.6 left "posted"
+M mark W[4] blue hidden ""
+lo text 0.8,15.4 left "output:"
+lp text 0.8,17.1 left "one digit"
+z0 text 8.2,19.1 left "slot 0"
+z1 text 30.1,19.1 left ""
+A cells 13.6,16.2 grey "_" side=108 tall=38
+B cells 21.95,16.2 grey "_" side=51 tall=38
+C cells 27.55,16.2 grey "_" side=53 tall=38
+D cells 33.2,16.2 grey "_" side=52 tall=38
+v3 value W[3] orange hidden "829"
+v2 value W[2] orange hidden "803"
+v1 value W[1] green hidden "1640"
+v4 value T[4] blue hidden "815"
+r text 18.5,21.6 ""
+l1 text 18.5,23.9 "orange: keys of this tile only"
+l2 text 18.5,25.6 "green: keys of this tile and all before it"
+paint W[0]+W[1] green
+paint W[2] orange
+
+> Tile 4 has 815 keys with one digit. How many keys of earlier tiles go before?
+quote count of this digit in all earlier tiles
+quote is a prefix sum across tiles
+paint T[4] blue
+then show v4
+then move v4 D
+set r "tile 4: which slot is my first one?"
+
+> First it posts its own count, so that later tiles can use it at once.
+quote tile 4 publishes:   [L:its count] first
+quote later tiles may use this now
+send T[4] W[4] orange
+then set W[4] "815"
+paint W[4] orange
+expect 2 W orange
+
+> Then it walks left. Tile 3 has posted nothing yet, so it waits for a number.
+quote predecessor not published: spin
+show M
+then move M W[3]
+then set r "tile 4 waits for a number"
+then
+then
+send T[3] W[3] orange
+then set W[3] "829"
+paint W[3] orange
+set r ""
+expect 3 W orange
+
+> 829 counts only the keys of tile 3. Add it and walk on. Tile 2: add 803.
+quote local count only: keep walking
+quote tile 4 walks left:  829 (L) + 803 (L) + 1640 (P, stop)  = 3272 keys before it
+show v3
+then move v3 C
+then paint C orange
+set r "before tile 4: 829"
+then move M W[2]
+then show v2
+then move v2 B
+then paint B orange
+set r "before tile 4: 829 + 803 = 1632"
+math 829 + 803 = 1632
+
+> 1640 is the sum of tiles 0 and 1 together. So the walk can stop here.
+quote inclusive prefix found
+quote stops at the first inclusive prefix it finds
+move M W[1]
+then show v1
+then move v1 A
+then paint A green
+set r "before tile 4: 1632 + 1640 = 3272"
+set z1 "slot 3272"
+math 1632 + 1640 = 3272
+paint M green
+
+> Tile 4 knows its place and posts its full sum. Later tiles can stop at it.
+quote then [P:3272 + its count]
+math 3272 + 815 = 4087
+hide M
+send T[4] W[4] green
+then set W[4] "4087"
+paint W[4] green
+set r "tile 4 found its place with 3 reads, not 4"
+example 3 4 the reads of tiles 3, 2 and 1 against one read for each earlier tile
+expect 3 W green

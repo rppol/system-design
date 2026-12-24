@@ -1,0 +1,132 @@
+# CuTe layouts: why does one list of 4 become a table of 2 by 2?
+writer cuda-04
+page cuda/cute_layout_algebra/cute_layout_algebra.md
+stage 36 24.6 10
+example 0 1 2 3 4 5 6 8 10 16 18 22 24 26 32 34 40 42 the addresses of the 12 places, 8 x place in the row + 2 x row, and the way between them
+h text 18.5,1.1 "12 places, each with its memory address"
+A cells 18.5,4.9 grey "0 8 16 24 32 40" side=40 tall=22
+B cells 18.5,9.3 grey "2 10 18 26 34 42" side=40 tall=22
+d dot 7.5,2.9 orange hidden
+r text 18.5,11.9 "one place to the right: +8, one row down: +2"
+l0 cells 11.9,14.6 blue hidden "0" side=40 tall=24
+l1 cells 16.3,14.6 blue hidden "24" side=40 tall=24
+l2 cells 20.7,14.6 blue hidden "2" side=40 tall=24
+l3 cells 25.1,14.6 blue hidden "26" side=40 tall=24
+e1 text 14.1,17 hidden "+24"
+e2 text 18.5,17 hidden "-22"
+e3 text 22.9,17 hidden "+24"
+K cells 18.5,16.9 purple hidden "_ _|_ _" side=40 tall=24
+M cells 30,16.9 gold hidden "_ _|_ _" side=40 tall=24
+p1 text 12.8,16.9 hidden "+8"
+p2 text 24.2,16.9 hidden "+8"
+s text 18.5,21 ""
+q text 18.5,23.2 ""
+
+> A layout is a rule: it gives each place its address in memory.
+quote A = (6,2):(8,2)
+show d
+then move d 29.5,2.9
+then move d 33.2,2.9
+then move d 33.2,7.3
+then move d 7.5,7.3
+then move d 29.5,7.3
+then hide d
+
+> A second layout picks places. It starts at the first and goes 3 further.
+quote B's stride 3 walks A's first mode (size 6) in steps of 3
+quote `B(1,0) = 3`. `A(3)`: split 3 by `(6,2)`
+hide r
+move d 7.5,2.9
+then show d
+then paint A[0] blue
+show l0 from A[0]
+then move d 11.9,2.9
+then move d 16.3,2.9
+then move d 20.7,2.9
+then paint A[3] blue
+show l1 from A[3]
+expect 2 A blue
+
+> The next 3 do not fit into the row. The walk goes on in the second row.
+quote two steps fit inside the mode, then the walk crosses into A's second mode
+then move d 25.1,2.9
+then move d 29.5,2.9
+then move d 33.2,2.9
+then move d 33.2,7.3
+then move d 7.5,7.3
+then paint B[0] blue
+show l2 from B[0]
+then move d 11.9,7.3
+then move d 16.3,7.3
+then move d 20.7,7.3
+then paint B[3] blue
+show l3 from B[3]
+expect 2 B blue
+
+> The 4 addresses have no single step: +24, then -22, then +24.
+quote composition splits B's modes wherever they cross A's mode boundaries
+math 24 - 0 = 24
+math 2 - 24 = -22
+math 26 - 2 = 24
+hide d
+show e1
+then show e2
+then show e3
+
+> As a table of 2 by 2 each way has one step: +24 to the right, +2 down.
+quote In `R`, B's first mode of size 4 became `(2,2)`
+math 2 - 0 = 2
+hide e1+e2+e3
+then move l0 4.8,15.5
+move l1 9.2,15.5
+move l2 4.8,18.3
+move l3 9.2,18.3
+then set s "right +24, down +2"
+
+> The same walk also starts at the next two places. That gives 2 more tables.
+quote A = (6,2):(8,2) B = (4,3):(3,1)
+move d 11.9,2.9
+show K+M
+then show d
+then paint A[1] purple
+set K[0] "8"
+then move d 25.1,2.9
+then paint A[4] purple
+set K[1] "32"
+then move d 33.2,2.9
+then move d 33.2,7.3
+then move d 11.9,7.3
+then paint B[1] purple
+set K[2] "10"
+then move d 25.1,7.3
+then paint B[4] purple
+set K[3] "34"
+then hide d
+then move d 16.3,2.9
+then show d
+then paint A[2] gold
+set M[0] "16"
+then move d 29.5,2.9
+then paint A[5] gold
+set M[1] "40"
+then move d 33.2,2.9
+then move d 33.2,7.3
+then move d 16.3,7.3
+then paint B[2] gold
+set M[2] "18"
+then move d 29.5,7.3
+then paint B[5] gold
+set M[3] "42"
+then hide d
+expect 4 K purple
+expect 4 M gold
+
+> Next table: +8. So 4 became (2,2), and three steps describe all 12 addresses.
+quote ((2,2),3):((24,2),8)
+quote CuTe expresses that crossing as a new sub-mode.
+math 8 - 0 = 8
+math 4 * 3 = 12
+show p1
+then show p2
+then set s "right +24, down +2, next table +8"
+then set q "sizes ((2,2),3), steps ((24,2),8)"

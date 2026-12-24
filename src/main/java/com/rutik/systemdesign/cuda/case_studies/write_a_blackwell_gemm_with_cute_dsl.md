@@ -143,7 +143,9 @@ time**. Compare the ratio directly:
 
 The lesson this shape teaches, and the reason it is the right reference for a Blackwell kernel:
 **you cannot fix this kernel by moving fewer bytes.** Every optimization that matters is about
-keeping the MMA pipe fed, not about the memory system. See
+keeping the MMA pipe fed, not about the memory system. The 402.7 MB is a floor: it counts each matrix
+once. The 2,048 output tiles stage 256 x 8192 of A and 128 x 8192 of B each, 12.9 GB of requests in
+total, so the floor holds only while L2 serves the repeats. See
 [`cross_cutting/roofline_and_arithmetic_intensity.md`](cross_cutting/roofline_and_arithmetic_intensity.md)
 for the model itself.
 
@@ -163,7 +165,7 @@ FP16, which is the natural TMA box inner extent):
   SMEM available per SM on CC 10.0: 228 KB (opt-in carveout)
   reserve ~8 KB for mbarriers, the tmem holding buffer and epilogue metadata
 
-  usable / per-stage = 220 KB / 32 KB = 6 stages    (192 KB), 36 KB left over
+  usable / per-stage = 220 KB / 32 KB = 6 stages    (192 KB), 28 KB left over
 ```
 
 (The latency and bandwidth figures each level of that budget is judged against — registers,
@@ -198,6 +200,8 @@ registers, and a maximum of 32 resident blocks. So do not hard-code an SM count:
 `cudaDeviceProp::multiProcessorCount` and derive the persistent grid from it. The 148 used here
 is the commonly reported B200 figure and every conclusion below is a ratio that survives a
 different one.
+
+<!-- clip persistent-block-pulls-the-next-tile -->
 
 Twenty-eight waves means twenty-eight cold starts: every wave, a fresh CTA launches with empty
 shared memory, issues its first TMA, and stalls for the full HBM latency before its MMA warp has
@@ -495,9 +499,10 @@ if warp_idx == self.tma_warp_id:
 
 One warp. One `cute.copy` per operand per K-tile. The `mcast_mask` is what makes the cluster pay
 off: with `cluster_shape_mn = (2, 1)`, both CTAs need the same B tile, so a single TMA fetch
-multicasts it into both CTAs' shared memory and HBM is read once instead of twice. On this shape
-that halves B traffic — 134 MB down to 67 MB — which does not matter for time (the kernel is 9.7x
-past the ridge) but does matter for L2 pressure when several GEMMs run concurrently.
+multicasts it into both CTAs' shared memory and the cluster requests it once instead of twice. An
+output tile stages 128 x 8192 x 2 B = 2.1 MB of B, so over 2,048 tiles the requests for B fall from
+8.6 GB to 4.3 GB. The B matrix itself is 134 MB, and L2 serves the repeats, so the gain is less L2
+traffic, which matters most when several GEMMs run concurrently.
 
 `ab_producer.tail()` is not optional bookkeeping. A producer that exits the loop and returns while
 stages are still in flight leaves consumers waiting on barriers whose producer is gone.
@@ -539,11 +544,13 @@ for k_tile in range(k_tile_cnt):
     peek_ab_full_status = ab_consumer.try_wait()
 ```
 
-What makes this bug expensive is its signature. The very first output tile a CTA computes is
-*correct* — TMEM happened to be zero. Every subsequent tile carries the residue of the previous
-one. So a one-tile unit test passes, a small `M=N=K=256` smoke test passes, and the full 8192
-matrix comes back with the first 256 rows right and everything below wrong by an amount that
-looks like a numerics problem. Engineers lose days to this chasing FP16 accumulation error.
+<!-- clip accumulate-flag-adds-the-last-tile -->
+
+What makes this bug expensive is its signature. The first output tile in each of the two
+accumulator stages is *correct*, because TMEM happened to be zero. Every later tile carries the
+residue of the tile that used the same stage before it. So a one-tile unit test passes, a small `M=N=K=256` smoke test passes, and the full 8192
+matrix comes back with the first two tiles of each CTA right and all later tiles wrong by an amount
+that looks like a numerics problem. Engineers lose days to this chasing FP16 accumulation error.
 
 **FIX — clear it before the loop, set it inside:**
 
@@ -780,12 +787,12 @@ cuobjdump --dump-sass ./kernel.cubin | grep -c UTCHMMA
 
 ## 9. Common Pitfalls & War Stories
 
-- **The accumulate flag (§4.6).** Correct on the first output tile of each CTA, wrong on every
-  subsequent one. Because a persistent kernel reuses the same TMEM allocation across tiles, the
-  error is "previous tile's result added in", which has the statistical signature of a numerics
+- **The accumulate flag (§4.6).** Correct on the first output tile in each accumulator stage,
+  wrong on every later one. Because a persistent kernel reuses the same TMEM allocation across tiles, the
+  error is "an earlier tile's result added in", which has the statistical signature of a numerics
   bug rather than a control bug. Quantified: on the 8192 reference shape a single CTA processes
-  ~14 tiles, so **13 of 14 output tiles are wrong** while a 256-cubed unit test is perfectly
-  clean.
+  ~28 tiles (2,048 tiles over 74 two-CTA clusters) in 2 accumulator stages, so **26 of 28 output
+  tiles are wrong** while a 256-cubed unit test is perfectly clean.
 
 - **Releasing the TMEM accumulator stage after the store instead of before it.** Costs 10-20% of
   achieved throughput on a many-tile shape, and shows up in `ncu` as high compute SOL with
@@ -964,9 +971,9 @@ that plumbing.
 
 The accumulate flag. On a persistent kernel each CTA computes many output tiles reusing one TMEM
 allocation, so if `tcgen05.Field.ACCUMULATE` is not cleared before the first K-tile of each output
-tile, every tile after the first accumulates the previous tile's finished result. The signature is
-exactly "first tile correct, everything after wrong" and it survives any small-shape unit test,
-because a small shape has one tile. Second candidate for the same signature is the tile scheduler
+tile, every later tile in the same stage accumulates the finished result of an earlier tile. The
+signature is "first tiles correct, everything after wrong" and it survives any small-shape unit
+test, because in a small shape each CTA has one tile. Second candidate for the same signature is the tile scheduler
 computing an overlapping or skipping tile coordinate. Both are found by a full-tensor comparison
 against an FP32 reference — which is why the harness never spot-checks.
 
@@ -983,11 +990,11 @@ latency, so it does comfortably. Past that point extra depth is pure cost. In pr
 **Q: Why does the TMA multicast mask matter on a 2-CTA cluster?**
 
 Because both CTAs of the cluster need the same B tile (and, depending on the layout, the same A
-tile). Without multicast each CTA issues its own TMA and HBM is read twice for identical bytes.
+tile). Without multicast each CTA issues its own TMA and requests identical bytes a second time.
 `cpasync.create_tma_multicast_mask` makes one fetch land in both CTAs' shared memory. On this
-shape that halves B traffic from 134 MB to 67 MB. It does not change the runtime — the kernel is
-9.7x past the roofline ridge, so HBM is idle 90% of the time — but it halves L2 and HBM pressure,
-which is what you care about when several kernels are resident at once, and it is free.
+shape that halves the requests for B from 8.6 GB to 4.3 GB over all output tiles. B itself
+is only 134 MB, so most of these requests are repeats that L2 can serve. The gain is less L2
+traffic, which is what you care about when several kernels are resident at once, and it is free.
 
 **Q: What is the difference between a thread block cluster and a cooperative grid launch?**
 

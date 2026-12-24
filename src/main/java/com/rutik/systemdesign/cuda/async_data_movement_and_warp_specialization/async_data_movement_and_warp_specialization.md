@@ -162,6 +162,8 @@ expected count. This is what lets one producer thread arrive once and the TMA en
 | Warp-specialized persistent ping-pong | Hopper | 1 producer, 2 consumers on different output tiles | epilogue of one consumer overlaps MMA of the other |
 | Blackwell warp-specialized | Blackwell | MMA warp, scheduler warp, mainloop-load warp, epilogue-load warp, epilogue warps | MMA writes TMEM buffer i+1 while the epilogue drains buffer i |
 
+<!-- clip ping-pong-hides-the-epilogue -->
+
 ### 4.5 Hopper vs Blackwell
 
 | Aspect | Hopper (sm_90a) | Blackwell data center (sm_100a) |
@@ -213,6 +215,8 @@ flowchart LR
 Four stages, two consumer warpgroups. The table shows which parity each side waits on for each
 k-tile. Stage is `k % 4`. The consumer waits on parity `(k / 4) & 1`. The producer waits on the
 opposite parity, so its first lap passes at once.
+
+<!-- clip full-and-empty-flags-ring -->
 
 ```
 stage:            0          1          2          3
@@ -407,11 +411,15 @@ flight plus the one being consumed, which gives 4 to 5 stages. At 32 KB each, 5 
 This is why CUTLASS Hopper GEMMs commonly land on 4 to 7 stages. A deeper pipeline does not
 help once latency is covered, and it costs shared memory that could hold a larger tile.
 
+<!-- clip enough-stages-hide-the-latency -->
+
 ### 6.3 `mbarrier` phase and parity
 
 An `mbarrier` is an 8-byte object in shared memory. Its state for `.layout::v0` holds an
 expected arrival count (1 to 2^20 - 1), a pending arrival count, a tx-count in bytes, and a
 phase bit.
+
+<!-- clip count-and-bytes-both-reach-zero -->
 
 ```
 init(count = 1)              phase 0   pending 1   tx 0
@@ -905,9 +913,8 @@ CUTLASS encodes this in its pipeline state: the producer start state has phase 1
 
 **2. `expect_tx` does not match the bytes TMA delivers.** A kernel computed the expected bytes
 for an edge tile from the valid rows only. TMA writes the full box, zero-filling the
-out-of-bounds part, and performs complete-tx for the full box. The tx-count then passes through
-zero before all bytes land, or ends below zero. The phase either completes with half a tile in
-shared memory, or never completes.
+out-of-bounds part, and performs complete-tx for the full box. The tx-count then ends below zero,
+so the phase never completes and the consumers spin forever.
 
 ```cuda
 // BROKEN: residue-sized expectation on edge tiles
@@ -934,6 +941,8 @@ is undefined. Every cluster kernel that touches peer shared memory ends with `cl
 once. A consumer that arrives on `empty[s]` right after issuing the MMA lets the producer's TMA
 overwrite operands the Tensor Cores have not read yet. The result is silently wrong numbers,
 worse under load. Release stage k-1 only after `wgmma.wait_group 1` (or 0) returns.
+
+<!-- clip stage-refilled-while-still-read -->
 
 **6. Skipping `cp.async.commit_group` in tail iterations.** See §6.1. `wait_group N` counts
 groups. Skip the empty commits and the last N tiles are read before they land. It passes when
@@ -967,6 +976,8 @@ to 0 once and never updated. The first lap ran correctly. From the second lap on
 `try_wait.parity 0` asked about a phase that had already completed, returned at once, and the
 consumer read the previous lap's tile. Nothing hung and `compute-sanitizer` reported nothing:
 the kernel produced plausible, wrong numbers that looked like a precision bug.
+
+<!-- clip stuck-parity-reads-last-lap -->
 
 ```cuda
 // BROKEN: parity fixed at 0 for the whole loop
@@ -1017,7 +1028,7 @@ Every `mbarrier` begins in phase 0, and phase 0 of `empty[s]` completes only whe
 **Q: What happens if the bytes passed to expect_tx differ from the bytes TMA delivers?**
 **Short:** The phase completes too early with a partial tile, or never completes and the kernel hangs, because a phase needs pending arrivals and tx-count both at zero.
 
-An `mbarrier` phase completes when the pending arrival count and the tx-count both reach zero. `expect_tx` raises the tx-count by the announced bytes, and each TMA completion lowers it by the bytes copied. If the announcement is too large, tx never reaches zero and the consumers spin forever. If it is too small, tx crosses zero while bytes are still in flight and consumers read a partial tile, or it ends negative and never completes. The classic cause is an edge tile: TMA zero-fills out-of-bounds elements and counts the full box, so the producer must announce the full box size for every tile. Compute the byte count from the box shape, never from the valid residue.
+An `mbarrier` phase completes when the pending arrival count and the tx-count both reach zero. `expect_tx` raises the tx-count by the announced bytes, and each TMA completion lowers it by the bytes copied. If the announcement is too large, tx never reaches zero and the consumers spin forever. If it is too small, tx ends negative and the phase never completes either. The exception is a count that equals the bytes of the first copy to land, for example A announced without B: tx is zero while B is in flight, and consumers read a partial tile. The classic cause is an edge tile: TMA zero-fills out-of-bounds elements and counts the full box, so the producer must announce the full box size for every tile. Compute the byte count from the box shape, never from the valid residue.
 
 **Q: Why does a warp-specialized pipeline need two barriers per stage instead of one?**
 **Short:** There are two hazards per stage: consumers must not read before the data lands (full barrier), and the producer must not overwrite before consumers finish (empty barrier).
@@ -1177,9 +1188,8 @@ cuda::ptx::cp_async_bulk_tensor(cuda::ptx::space_shared, cuda::ptx::space_global
 
 On the last row band, TMA wrote the full 128-row box (rows 4000 to 4095 zero-filled) and
 performed complete-tx for 16384 bytes of A. The barrier expected 4096 + 16384 = 20480 bytes and
-received 32768. Depending on the order of the two completions, the tx-count either crossed zero
-early, so consumers read a stage whose B tile had not landed, or ended at -12288 and the phase
-never completed. Every warp in the last row band spun in `try_wait`, and the launch timed out.
+received 32768. The first completion of 16384 left 4096 and the second one left -12288. The
+tx-count was never zero, so the phase never completed. Every warp in the last row band spun in `try_wait`, and the launch timed out.
 
 ```cuda
 // FIX: the box is always full, so the byte count is a constant

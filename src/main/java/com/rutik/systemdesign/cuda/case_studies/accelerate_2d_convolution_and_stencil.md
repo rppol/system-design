@@ -47,7 +47,7 @@ common case.
 
 ### Non-Functional Requirements
 
-- Achieve **>= 85% of theoretical HBM bandwidth** (H100 SXM5, ~3 TB/s HBM3) for the
+- Achieve **>= 80% of theoretical HBM bandwidth** (H100 SXM5, ~3 TB/s HBM3) for the
   memory-bound regime (`r <= 4`) — see [Roofline & Arithmetic Intensity](./cross_cutting/roofline_and_arithmetic_intensity.md)
   for why this is the correct target metric instead of GFLOP/s.
 - Bit-tolerant correctness: every output must match the CPU reference within `1e-4` relative
@@ -383,15 +383,17 @@ output (Section 2), a 16x reduction in redundant global traffic. **Measured: ~2,
 effective (72% of peak), a 3.36x speedup over the naive kernel and 2.76x over
 constant-memory-only.**
 
+<!-- clip load-the-border-once -->
+
 **BROKEN -> FIX #2 — the off-by-one halo clamp bug.** The single most common bug in this
 kernel family is not a crash — it is a silent one-row/one-column boundary error, because the
 clamp bound is off by exactly one:
 
 ```cuda
 // BROKEN: clamp bound uses `height` instead of `height - 1`. For any apron row where
-// gr == height (the row immediately below the image — this happens for every block whose
-// output tile touches the bottom edge, since the apron extends RADIUS rows past it), the
-// clamp does NOT catch it: min(max(height, 0), height) == height, which is one row PAST
+// gr >= height (the rows below the image, which every block on the bottom edge
+// loads, since the apron extends RADIUS rows past its output tile), the
+// clamp does NOT catch it: min(max(gr, 0), height) == height, which is one row PAST
 // the last valid row (valid rows are 0..height-1). The read `in[height * width + cc]`
 // is out of bounds by exactly one row's worth of floats.
 int cr_broken = min(max(gr, 0), height);        // BUG: should be height - 1
@@ -410,10 +412,10 @@ s_tile[sy][sx] = in[cr * width + cc];
 ```
 
 The bug is invisible on every interior tile (where `gr`/`gc` never leave `[0, dim)`) and
-even on most boundary tiles, because it only fires for the specific apron rows/columns that
-land exactly at `dim` (one past the last valid index) — the *last* halo row of the
-*bottom-most* row of blocks, and the *last* halo column of the *right-most* column of
-blocks. `compute-sanitizer --tool memcheck` catches this immediately as an out-of-bounds
+on every tile that touches only the top or the left edge, because it only fires for apron
+rows/columns at or past `dim`, which the bad clamp maps to `dim` (one past the last valid index): the halo rows below
+the image in the *bottom-most* row of blocks, and the halo columns past the right edge in the
+*right-most* column of blocks. `compute-sanitizer --tool memcheck` catches this immediately as an out-of-bounds
 global read; without it, the read may land in adjacent, unrelated device memory and produce
 a subtly wrong pixel instead of a crash (Section 9's war story). See
 [`debugging_correctness_and_numerics`](../debugging_correctness_and_numerics/debugging_correctness_and_numerics.md) for
@@ -431,12 +433,14 @@ Nsight Compute's shared-memory bank-conflict counter.
 half-warps read two 16-word runs separated by the row stride `S`, so they land on disjoint
 banks only when `S % 32 == 16`. `S = 20` collides on 4 banks; `S = 21` collides on **5**
 (strictly worse); the smallest padded stride that is actually conflict-free here is `S = 48`,
-which triples the tile's shared-memory footprint. The fix that costs nothing is the one this
+which makes the tile's shared-memory footprint 2.4x larger. The fix that costs nothing is the one this
 shape is really asking for: make `blockDim.x >= 32` (e.g. a `32 x 8` tile) so every warp
 stays inside a single tile row and the stride drops out of the analysis entirely. See
 [`shared_memory_and_bank_conflicts`](../shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md) for the
 general padding technique and the cases where `+1` *is* the right answer (a warp striding
 down a column, where the conflict is 32-way rather than 2-way).
+
+<!-- clip second-half-warp-lands-on-the-same-banks -->
 
 ### 4.4 Separable Filters — O(K^2) to O(2K)
 
@@ -522,7 +526,7 @@ one output, reusing shared-memory reads (and, for the boundary-clamped apron loa
 read-only data cache) across them.
 
 ```cuda
-// Each thread computes TWO vertically-adjacent outputs, halving the number of thread
+// Each thread computes TWO outputs, TILE rows apart in the same column, halving the number of thread
 // blocks needed (and the per-block halo-loading overhead paid) for the same output area.
 #define APRON_H (2 * TILE + 2 * RADIUS)                    // 36 rows: two stacked output tiles + halo
 
@@ -878,11 +882,11 @@ calculator confirms does not spill — see
 **The off-by-one clamp bug, in production (quantified).** A consumer photo-editing feature
 shipped the tiled Gaussian-blur kernel with the `min(max(gr, 0), height)` bug from Section
 4.3 (missing the `- 1`). Because the device allocator's rounding happened to place a
-padding region immediately after the output buffer for the specific image dimensions used
+padding region immediately after the input buffer for the specific image dimensions used
 in that release (a coincidence of `cudaMalloc`'s allocation granularity, not a guarantee),
 the one-row out-of-bounds read did not crash — it silently read a stale value from adjacent
 memory, producing a faint discolored line in the bottom two pixel rows of every processed
-photo whose height was not evenly divisible by `TILE=16`. The bug shipped for 11 days and
+photo with that allocation layout. The bug shipped for 11 days and
 touched an estimated 4.2 million processed images before a nightly SSIM visual-regression
 job (Runbook 2) flagged the anomaly; the fix was the one-character `height - 1` change in
 Section 4.3. The lesson: an out-of-bounds read that happens not to segfault is *more*
@@ -1000,10 +1004,10 @@ shared-memory region into whatever happened to be there.
 
 The classic version clamps an apron index with `min(max(idx, 0), dim)` instead of
 `min(max(idx, 0), dim - 1)` — off by exactly one at the upper bound, since valid indices run
-`0` to `dim-1` inclusive. It only fires for the specific apron rows/columns that land exactly
-at `dim` (the bottom-most halo row of bottom-edge tiles, the right-most halo column of
-right-edge tiles), so it passes on every interior tile and most boundary tiles, making it
-easy to ship undetected. It is dangerous specifically because the resulting out-of-bounds
+`0` to `dim-1` inclusive. It only fires for apron rows/columns at or past `dim` (the halo
+rows below the image in bottom-edge tiles, the halo columns past the right edge in
+right-edge tiles), so it passes on every interior tile and on tiles that touch only the top
+or the left edge, making it easy to ship undetected. It is dangerous specifically because the resulting out-of-bounds
 read does not reliably crash — depending on allocator layout it can silently read adjacent
 memory and produce a subtly wrong pixel, which is exactly what happened in the production
 war story in Section 9 (11 days, ~4.2M images, caught only by an SSIM regression job).

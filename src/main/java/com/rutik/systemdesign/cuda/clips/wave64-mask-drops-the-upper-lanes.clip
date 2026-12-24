@@ -1,0 +1,166 @@
+# From NVIDIA to AMD: how do 24 valid entries become 0?
+writer cuda-04
+page cuda/case_studies/port_an_llm_kernel_to_amd_mi300.md
+stage 36 28.4 10
+example 0 7 8 15 16 23 24 31 32 39 40 47 48 55 56 63 the lanes in groups of 8, and the output slots
+math 3 * 8 = 24
+O cells 18.5,4.9 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=10 tall=20
+ol text 18.5,1.3 "output list: 24 slots"
+L cells 18.5,10.9 grey "0-7 8-15 16-23 24-31 32-39 40-47 48-55 56-63" side=38 tall=22
+M cells 10.1,18.2 grey "0 0 0 0" side=38 tall=22
+H cells 26.9,18.2 grey "0 0 0 0" side=38 tall=22
+ml text 10.1,20.4 "lower 32 bits"
+hl text 26.9,20.4 "upper 32 bits"
+a value 24.8,10.9 green hidden "8"
+b value 29,10.9 green hidden "8"
+c value 33.2,10.9 green hidden "8"
+d dot 24.8,13.4 orange hidden ""
+e dot 24.8,8.7 orange hidden ""
+f dot 29,8.7 orange hidden ""
+g dot 33.2,8.7 orange hidden ""
+n text 18.5,23 "8 lanes in each box, green: valid"
+r text 18.5,25.2 ""
+l text 18.5,27.2 ""
+
+> An MI300X runs 64 lanes together. Lanes 40 to 63 hold an entry to keep.
+quote lane 0 ........... 31 | 32 ...... 39 | 40 ........... 63
+quote On MI300X the wavefront has 64 lanes
+paint L[5] green
+then paint L[6] green
+then paint L[7] green
+expect 3 L green
+
+> Each lane has one bit in a 64-bit word. The 24 valid lanes set theirs.
+quote HIP's `__ballot_sync` returns `unsigned long long`
+quote -> __popcll = 24 (correct)
+show a+b+c
+then move a 24.8,18.2
+move b 29,18.2
+move c 33.2,18.2
+then set H[1..3] "8"
+paint H[1..3] green
+hide a+b+c
+set n "number in a box: bits that are set, of 8"
+expect 3 H green "8"
+
+> Code for 32 lanes keeps the word in 32 bits. The upper half falls off.
+quote storing it in `unsigned int` drops lanes 32 to 63
+hide hl
+set n ""
+then move H 26.9,21.9
+then paint H[1..3] red
+set r "count in the word: 0, it should be 24"
+expect 3 H red "8"
+
+> Where may a lane write? It counts the valid lanes before it: always 0.
+set l "number at a dot: slot of its 8 lanes"
+quote int before = __popc(mask & ((1u << lane) - 1));
+show d
+then move d 2,15.8
+then move d 18.5,15.8
+then move d 24.8,13.4
+then hide d
+show e
+then set e "0"
+then move d 29,13.4
+then show d
+then move d 2,15.8
+then move d 18.5,15.8
+then move d 29,13.4
+then hide d
+show f
+then set f "0"
+then move d 33.2,13.4
+then show d
+then move d 2,15.8
+then move d 18.5,15.8
+then move d 33.2,13.4
+then hide d
+show g
+then set g "0"
+expect 3 e+f+g orange "0"
+
+> So all 24 write into slot 0, each one over the last. No error appears.
+set l ""
+quote the second half of the wavefront overwrites the first. Nothing faults.
+move e O[0]
+then hide e
+paint O[0] red
+then move f O[0]
+then hide f
+then move g O[0]
+then hide g
+set l "32 bits: 1 slot written, 23 entries lost"
+math 24 - 1 = 23
+expect 1 O red
+
+> Start again with a 64-bit copy: the word stays whole, and the count is 24.
+quote lane_mask_t mask = __ballot(valid); // full 64-bit ballot on CDNA
+hide H
+paint O[0] grey
+set r ""
+set l ""
+set e+f+g ""
+move e 24.8,8.7
+move f 29,8.7
+move g 33.2,8.7
+move H 26.9,18.2
+move a 24.8,10.9
+move b 29,10.9
+move c 33.2,10.9
+set H[1..3] "0"
+paint H[1..3] grey
+then show H+hl
+then show a+b+c
+then move a 24.8,18.2
+move b 29,18.2
+move c 33.2,18.2
+then set H[1..3] "8"
+paint H[1..3] green
+hide a+b+c
+set r "count in the word: 24"
+expect 3 H green "8"
+
+> The counts differ now: 0, 8 and 16 valid lanes stand before each group.
+set l "number at a dot: first slot of its 8 lanes"
+quote int before = __popcll(mask & ((lane_mask_t{1} << lane) - 1));
+move d 24.8,13.4
+then show d
+then move d 2,15.8
+then move d 22.7,15.8
+then move d 24.8,13.4
+then hide d
+show e
+then set e "0"
+then move d 29,13.4
+then show d
+then move d 2,15.8
+then move d 26.9,15.8
+then move d 29,13.4
+then hide d
+show f
+then set f "8"
+then move d 33.2,13.4
+then show d
+then move d 2,15.8
+then move d 31.1,15.8
+then move d 33.2,13.4
+then hide d
+show g
+then set g "16"
+
+> So each valid lane has a slot of its own, and all 24 entries are kept.
+set l ""
+quote if (valid) out_idx[before] = slot_ids[threadIdx.x];
+move e O[0]
+then paint O[0..7] green
+hide e
+then move f O[8]
+then paint O[8..15] green
+hide f
+then move g O[16]
+then paint O[16..23] green
+hide g
+set r "64 bits: 24 entries in 24 slots"
+set l "32 bits: count 0, all in slot 0, 23 lost"
+expect 24 O green

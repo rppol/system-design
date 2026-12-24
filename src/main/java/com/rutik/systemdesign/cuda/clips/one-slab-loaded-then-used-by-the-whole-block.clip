@@ -1,0 +1,137 @@
+# Matrix multiply on a GPU: how does one load serve a whole block?
+writer cuda-03
+page cuda/case_studies/optimize_matrix_multiplication_kernel.md
+example 0 4 8 12 16 20 24 this example has a K of three slabs with 8 numbers each
+example 1 2 3 the threads of the first row, and the slabs in their order
+stage 36 34.6 10
+la text 5.9,13.3 "A in HBM"
+A1 cells 3.5,20.5 blue "_" side=20 tall=124
+A2 cells 5.9,20.5 blue "_" side=20 tall=124
+A3 cells 8.3,20.5 blue "_" side=20 tall=124
+lb text 16.7,4.9 right "B in HBM"
+B1 cells 24.1,2.5 purple "_" side=124 tall=20
+B2 cells 24.1,4.9 purple "_" side=124 tall=20
+B3 cells 24.1,7.3 purple "_" side=124 tall=20
+ls text 16.7,11.1 right ""
+C cells 24.1,20.5 grey "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _" side=12 tall=12 below "64 threads x 64 values"
+lc text 33.4,13.1 "C, HBM"
+W cells 33.8,20.5 grey "_" side=44 tall=124
+w cells 28.5,20.5 green hidden "_" side=40 tall=124
+E cells 15.5,20.5 grey hidden "_" side=22 tall=126
+F cells 24.1,11.9 grey hidden "_" side=126 tall=22
+p1 dot 18.5,2.5 red hidden
+p2 dot 20.1,2.5 red hidden
+p3 dot 21.7,2.5 red hidden
+n1 dot 5.9,14.9 red hidden
+n2 dot 5.9,14.9 red hidden
+n3 dot 5.9,14.9 red hidden
+a1 cells 3.5,20.5 blue hidden "_" side=20 tall=124
+a2 cells 5.9,20.5 blue hidden "_" side=20 tall=124
+a3 cells 8.3,20.5 blue hidden "_" side=20 tall=124
+b1 cells 24.1,2.5 purple hidden "_" side=124 tall=20
+b2 cells 24.1,4.9 purple hidden "_" side=124 tall=20
+b3 cells 24.1,7.3 purple hidden "_" side=124 tall=20
+g text 24.1,9.7 ""
+s bar 17.5,30.5 green w=110 0 "sums ready" "0 of 24 per value"
+r1 text 18.5,32.5 ""
+r2 text 18.5,34.3 ""
+
+> Each value in C needs a row of A and a column of B. Each thread loads its own.
+quote re-fetch every element of `A` and `B` from HBM for every output element
+show n1+p1
+then move n1 18.5,14.9
+move p1 18.5,14.9
+then hide p1
+set r1 "no sharing: the same row of A, loaded 1 time"
+set r2 "one value takes 8 + 8 = 16 numbers per slab pair"
+math 8 + 8 = 16
+then show n2+p2
+then move n2 20.1,14.9
+move p2 20.1,14.9
+then hide p2
+set r1 "no sharing: the same row of A, loaded 2 times"
+then show n3+p3
+then move n3 21.7,14.9
+move p3 21.7,14.9
+then hide p3
+set r1 "no sharing: the same row of A, loaded 3 times"
+expect 3 n1+n2+n3 red
+
+> Better: the block copies a slab of A and B to shared memory once, and all wait.
+quote once per block lets every thread in the block reuse it
+quote whole tile must be resident before anyone reads it
+hide n1+n2+n3
+set r1 ""
+set r2 ""
+show E+F
+set ls "shared memory"
+then show a1
+then move a1 15.5,20.5
+dim A1
+then set g "all threads wait for B"
+then
+show b1
+then move b1 24.1,11.9
+dim B1
+then set g "slabs: 64 x 8 each"
+
+> Now each row of threads uses the same A numbers, each column the same B numbers.
+quote reused across all TN=8 of its output columns
+quote then every thread in the block reads
+move a1 29.4,20.5
+then hide a1
+then move b1 24.1,25.8
+then hide b1
+fill s 4/24
+count s 0..4 "# of 24 per value"
+then fill s 8/24
+count s 4..8 "# of 24 per value"
+quote BK = 8 reduction depth per shared-memory slab.
+set g ""
+
+> The slab is not needed again. The sums stay in registers, and slab 2 comes in.
+quote accumulator, persists across k-loop
+show a2+b2
+then move a2 15.5,20.5
+move b2 24.1,11.9
+dim A2+B2
+then set g "slabs: 64 x 8 each"
+then move a2 29.4,20.5
+then hide a2
+then move b2 24.1,25.8
+then hide b2
+fill s 12/24
+count s 8..12 "# of 24 per value"
+then fill s 16/24
+count s 12..16 "# of 24 per value"
+set g ""
+
+> After the last slab the tile is done, and the block writes it to HBM once.
+quote no -- K exhausted
+show a3+b3
+then move a3 15.5,20.5
+move b3 24.1,11.9
+dim A3+B3
+then set g "slabs: 64 x 8 each"
+then move a3 29.4,20.5
+then hide a3
+then move b3 24.1,25.8
+then hide b3
+fill s 20/24
+count s 16..20 "# of 24 per value"
+then fill s 24/24
+count s 20..24 "# of 24 per value"
+set g ""
+then show w
+then move w W
+then paint W[0] green
+hide w
+quote Block computes a 64x64 tile of C using 64 threads
+quote a 64x64 tile (as used in register blocking) cuts it by roughly 64x
+math 2 * 64 * 8 = 1024
+math 2 * 64 * 64 * 8 = 65536
+quote TM=TN=8 (each thread owns 64 output elements)
+math 64 * 64 = 4096
+math 8 + 8 = 16
+set r1 "slabs in shared memory: 64 x 8 x 2 = 1,024 loads"
+set r2 "no sharing: 4,096 values x 16 = 65,536 loads"

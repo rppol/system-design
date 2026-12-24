@@ -1,0 +1,197 @@
+# Blackwell GPU: why are only the first tiles of a matrix right?
+writer cuda-04
+page cuda/case_studies/write_a_blackwell_gemm_with_cute_dsl.md
+stage 36 26.4 10
+example 0 1 2 3 4 5 6 7 9 11 12 13 15 small numbers for the slices of three tiles, and their sums, chosen for this example
+h1 text 5,1.4 "slices"
+h2 text 34.2,1.4 "right"
+h4 text 29.6,1.4 "output"
+F cells 15,11 orange "_" side=76 tall=66 "flag"
+f text 15,9.3 "add"
+A cells 23.4,11 grey "0" side=48 tall=48 "accumulator"
+O cells 30.3,11 grey below "_|_|_" side=44 tall=44
+n0 text 34.2,6.2 "6"
+n1 text 34.2,11 "5"
+n2 text 34.2,15.8 "4"
+s00 cells 2.2,6.2 blue "2" side=22 tall=24
+s01 cells 5,6.2 blue "1" side=22 tall=24
+s02 cells 7.8,6.2 blue "3" side=22 tall=24
+s10 cells 2.2,11 blue "1" side=22 tall=24
+s11 cells 5,11 blue "2" side=22 tall=24
+s12 cells 7.8,11 blue "2" side=22 tall=24
+s20 cells 2.2,15.8 blue "1" side=22 tall=24
+s21 cells 5,15.8 blue "1" side=22 tall=24
+s22 cells 7.8,15.8 blue "2" side=22 tall=24
+c value 23.4,11 blue hidden "sum"
+r text 18.5,20.8 ""
+q text 18.5,23 ""
+l text 18.5,25.2 "add: old + new, overwrite: only the new number"
+
+> A block makes tile after tile, each a sum of slices. Here: one accumulator.
+quote a persistent kernel reuses the same TMEM allocation across tiles
+move s00 15,12.6
+then move s00 23.4,11
+then set A[0] "2"
+hide s00
+
+> The flag says "add", so each slice goes on top. The first tile is right: 6.
+quote The first output tile in each of the two accumulator stages is correct, because TMEM happened to be zero.
+math 2 + 1 + 3 = 6
+move s01 15,12.6
+then move s01 23.4,11
+then set A[0] "3"
+hide s01
+then move s02 15,12.6
+then move s02 23.4,11
+then set A[0] "6"
+hide s02
+then show c
+then move c O[0]
+then hide c
+set O[0] "6"
+paint O[0] green
+expect 1 O green "6"
+
+> The box keeps its 6. So the first slice of tile 2 is added on top of tile 1.
+quote ADDS into whatever the TMEM allocation happened to hold
+math 6 + 1 = 7
+move c 23.4,11
+move s10 15,12.6
+then move s10 23.4,11
+then set A[0] "7"
+hide s10
+
+> Tile 2 comes out as 11, not 5. Tile 3 carries both older tiles: 15, not 4.
+quote Every later tile carries the residue of the tile that used the same stage before it.
+quote Persistent CTA, 6-stage A/B pipeline, 2 accumulator stages.
+math 1 + 2 + 2 = 5
+math 6 + 5 = 11
+math 1 + 1 + 2 = 4
+math 11 + 4 = 15
+move s11 15,12.6
+then move s11 23.4,11
+then set A[0] "9"
+hide s11
+then move s12 15,12.6
+then move s12 23.4,11
+then set A[0] "11"
+hide s12
+then show c
+then move c O[1]
+then hide c
+set O[1] "11"
+paint O[1] red
+then move c 23.4,11
+then move s20 15,12.6
+then move s20 23.4,11
+then set A[0] "12"
+hide s20
+then move s21 15,12.6
+then move s21 23.4,11
+then set A[0] "13"
+hide s21
+then move s22 15,12.6
+then move s22 23.4,11
+then set A[0] "15"
+hide s22
+then show c
+then move c O[2]
+then hide c
+set O[2] "15"
+paint O[2] red
+set r "always add: 6, 11, 15"
+set q "with 2 accumulators: 1 and 2 right, 3 on top of 1"
+expect 2 O red
+
+> Start again. Before each tile, the code sets the flag to "overwrite".
+quote FIRST K-tile overwrites the accumulator, every later one adds to it.
+quote tiled_mma.set(tcgen05.Field.ACCUMULATE, False)
+set f "overwrite"
+set q ""
+paint F[0] green
+set O[0..2] ""
+paint O[0..2] grey
+move c 23.4,11
+move s00 2.2,6.2
+move s01 5,6.2
+move s02 7.8,6.2
+move s10 2.2,11
+move s11 5,11
+move s12 7.8,11
+move s20 2.2,15.8
+move s21 5,15.8
+move s22 7.8,15.8
+then show s00+s01+s02+s10+s11+s12+s20+s21+s22
+
+> The first slice replaces the old 15. Then the flag goes back to "add".
+quote tiled_mma.set(tcgen05.Field.ACCUMULATE, True) # from here on, accumulate
+move s00 15,12.6
+then move s00 23.4,11
+then set A[0] "2"
+hide s00
+set f "add"
+paint F[0] orange
+then move s01 15,12.6
+then move s01 23.4,11
+then set A[0] "3"
+hide s01
+then move s02 15,12.6
+then move s02 23.4,11
+then set A[0] "6"
+hide s02
+then show c
+then move c O[0]
+then hide c
+set O[0] "6"
+paint O[0] green
+expect 1 O green "6"
+
+> The same for tile 2 and tile 3. Nothing is left of the tile before: 5 and 4.
+quote the first MMA of each output tile OVERWRITES TMEM (ACCUMULATE=False);
+move c 23.4,11
+set f "overwrite"
+paint F[0] green
+then move s10 15,12.6
+then move s10 23.4,11
+then set A[0] "1"
+hide s10
+set f "add"
+paint F[0] orange
+then move s11 15,12.6
+then move s11 23.4,11
+then set A[0] "3"
+hide s11
+then move s12 15,12.6
+then move s12 23.4,11
+then set A[0] "5"
+hide s12
+then show c
+then move c O[1]
+then hide c
+set O[1] "5"
+paint O[1] green
+then move c 23.4,11
+set f "overwrite"
+paint F[0] green
+then move s20 15,12.6
+then move s20 23.4,11
+then set A[0] "1"
+hide s20
+set f "add"
+paint F[0] orange
+then move s21 15,12.6
+then move s21 23.4,11
+then set A[0] "2"
+hide s21
+then move s22 15,12.6
+then move s22 23.4,11
+then set A[0] "4"
+hide s22
+then show c
+then move c O[2]
+then hide c
+set O[2] "4"
+paint O[2] green
+set r "always add: 6, 11, 15"
+set q "overwrite first: 6, 5, 4"
+expect 3 O green

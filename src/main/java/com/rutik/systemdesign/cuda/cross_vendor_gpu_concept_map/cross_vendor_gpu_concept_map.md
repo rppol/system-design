@@ -306,9 +306,9 @@ flowchart LR
     class b4,m4,x4 vk
 ```
 
-Caption: each red concept means the same thing in all four columns. The number under each name
-is what a port must re-derive. Colours are per vendor: green NVIDIA, orange AMD, blue Apple,
-purple Vulkan.
+Caption: `Lockstep bundle`, `Group-local memory` and `Matrix unit` mean the same thing in all four
+stacks. The number under each name is what a port must re-derive. The names have a colour per
+vendor: green NVIDIA, orange AMD, blue Apple, purple Vulkan.
 
 ### Mask width per lockstep bundle
 
@@ -595,6 +595,8 @@ single-thread loop (or a second tree level) is correct for every legal subgroup 
   Width-agnostic loop:  for (int off = warpSize / 2; off > 0; off >>= 1)
   CDNA                : 32, 16, 8, 4, 2, 1 -> 6 steps -> 2^6 = 64 lanes -> correct
 ```
+
+<!-- clip fold-from-16-stops-at-lane-31 -->
 
 The number 32 never appears in the broken loop. It hides inside the starting offset, which is
 why a text search for `32` during a port does not find it.

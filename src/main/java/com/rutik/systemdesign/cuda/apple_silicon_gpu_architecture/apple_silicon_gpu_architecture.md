@@ -336,6 +336,8 @@ register-file sizes; the shape is the one Apple's M3 tech talk walks through wit
 `shadeGlass` ray-tracing example. The lesson for kernel authors: a rarely taken heavy branch no
 longer caps occupancy for the whole kernel on Apple9+.
 
+<!-- clip peak-registers-or-current-registers -->
+
 ### 5.5 Bandwidth across the current lineup
 
 ```mermaid
@@ -940,8 +942,8 @@ second against a roofline of 153 / 4 = 38 tokens per second, about 24%.
 2. Each matrix-vector kernel launched one threadgroup of 256 threads per 256 output rows. For a
    4,096-row projection that is 16 threadgroups, 4,096 threads, well under the 10,240-20,480
    threads an M5 wants resident.
-3. A ballot-based early-exit for zero blocks used an unmasked `simd_ballot` popcount and
-   sometimes skipped real work, which surfaced as rare wrong tokens.
+3. A ballot-based early-exit for zero blocks used an unmasked `simd_ballot` popcount. Garbage
+   bits made it miss the exit for some all-zero blocks, so the kernel did work it could skip.
 
 ```swift
 // BROKEN: discrete-GPU loading path. 8 GB resident for 4 GB of weights.
@@ -974,7 +976,7 @@ let weights = device.makeBuffer(bytesNoCopy: raw!, length: length,
 
 ```metal
 // BROKEN: unmasked ballot. Undefined high bits make the count non-zero for all-zero blocks
-// some of the time, so the zero-skip logic and the work split disagree.
+// some of the time, so the zero-skip does not fire. The results stay right, the time is lost.
 bool any_nonzero = popcount(static_cast<ulong>(simd_ballot(w != 0))) > 0;
 
 // FIX: simd_any reads only active lanes and needs no mask.
@@ -983,7 +985,7 @@ bool any_nonzero_fixed = simd_any(w != 0);
 
 **Re-launch shape.** The team split each output row across one SIMD-group (32 lanes stride the
 row, then `simd_sum`), with 8 SIMD-groups per threadgroup: a 4,096-row projection becomes 512
-threadgroups and 16,384 threads, inside the M5's 10K-20K target.
+threadgroups and 131,072 threads, enough to keep the M5's 10K-20K threads resident all the time.
 
 **Result (team-measured; the method, not the exact numbers, is the lesson).**
 
@@ -991,8 +993,8 @@ threadgroups and 16,384 threads, inside the M5's 10K-20K target.
 |-------|------------------------|-----------------------------|----------|----------------------------|
 | Port as-is | 8 GB | 4,096 | 9 | 24% |
 | Shared buffer, no blit | 4 GB | 4,096 | 12 | 32% |
-| Plus row-per-SIMD-group launch | 4 GB | 16,384 | 24 | 63% |
-| Plus FP16 dequant path | 4 GB | 16,384 | 27 | 71% |
+| Plus row-per-SIMD-group launch | 4 GB | 131,072 | 24 | 63% |
+| Plus FP16 dequant path | 4 GB | 131,072 | 27 | 71% |
 
 **Lessons.** The algorithm transferred from CUDA unchanged; the three regressions all came from
 CUDA *assumptions*: that the GPU has its own memory, that a launch sized for a big data-center

@@ -101,7 +101,8 @@ places an error can surface**, and a correct launch checks both:
    `cudaGetLastError()` immediately after the launch — this call *is* synchronous and clears
    the last-error flag.
 2. **Execution error, reported only after the kernel actually runs** — an out-of-bounds
-   write, a misaligned access, an assertion failure inside the kernel, a divide-by-zero.
+   write, a misaligned access, an assertion failure inside the kernel. An integer divide by
+   zero is not one of them: it gives an unspecified value and no error.
    Because the launch already returned control to the host, the host does not know about
    this yet. You must force the host to wait with `cudaDeviceSynchronize()`, *then* check
    `cudaGetLastError()` again.
@@ -316,14 +317,14 @@ what each one implies about *where* to look, not just its name.
 | `cudaError_t` | What it means | Where to look first |
 |---|---|---|
 | `cudaErrorMemoryAllocation` | `cudaMalloc`/`cudaMallocAsync` could not satisfy the request — device out of memory. | Check total allocation vs `cudaMemGetInfo`; look for a leaked allocation from a prior iteration. |
-| `cudaErrorIllegalAddress` | A kernel dereferenced an out-of-bounds or unaligned device pointer. **Sticky** — see below. | Re-run under `compute-sanitizer --tool memcheck`; check every array-index bounds guard. |
+| `cudaErrorIllegalAddress` | A kernel dereferenced an invalid device address. (An unaligned one gives `cudaErrorMisalignedAddress`.) **Sticky** — see below. | Re-run under `compute-sanitizer --tool memcheck`; check every array-index bounds guard. |
 | `cudaErrorLaunchOutOfResources` | The requested `<<<blocks, threads>>>` needs more registers or shared memory per block than the SM has, given the block size. | Reduce `threads`, reduce shared-memory-per-block request, or add `__launch_bounds__` to cap register usage. |
 | `cudaErrorNoKernelImageForDevice` | The binary has no compiled code path (SASS/PTX) for this GPU's compute capability. | Check the `-gencode`/`-arch` flags used to compile; add the target `sm_XX`/`compute_XX`. |
 | `cudaErrorInvalidConfiguration` | Grid or block dimensions exceed hardware limits, or a dimension is zero. | Check `blocks`/`threads` computation — a ceil-div bug or a stray `0` is the usual cause. |
 | `cudaErrorInvalidValue` | A Runtime API argument is invalid (e.g. negative size to `cudaMalloc`). | Check the argument that produced it — usually an upstream `int` overflow or unset variable. |
 | `cudaErrorCudartUnloading` | The CUDA Runtime is tearing down (often during process exit) and a call raced it. | Usually benign at shutdown; if seen mid-run, check for a destructor ordering bug. |
 
-### Sticky Errors and Context Reset
+### Sticky Errors and Process Restart
 
 `cudaErrorIllegalAddress` and a handful of other execution-time errors (asserts, misaligned
 accesses, some double-free patterns inside a kernel) are **"sticky"**: once one occurs, the
@@ -344,16 +345,17 @@ CUDA_CHECK(cudaMemcpy(h_out, d_result, sz, cudaMemcpyDeviceToHost));
 //     because nothing forced a sync between the two.
 ```
 
+<!-- clip error-surfaces-three-calls-later -->
+
 **The fix is the same discipline as the async section above**: sync-and-check immediately
 after every kernel launch during development (or under `compute-sanitizer`), so the sticky
 error is attributed to the launch that actually caused it, not to an innocent bystander call
-made later. Once sticky, the context must be destroyed and recreated before anything works
-again: `cudaDeviceReset()` is the Runtime API that does it (the Driver API equivalent is
-`cuCtxDestroy` followed by a fresh `cuCtxCreate`). It is a demolition, not a repair — every
-device allocation, stream, and event on that device in this process becomes invalid, and any
-other host thread still holding those handles breaks with it. That is why the practical
-recovery in almost every production codebase is to let the process exit and restart rather
-than to reset in place.
+made later. Once sticky, the error stays for the life of the process: the Runtime API
+reference says that "the process must be terminated and relaunched" to use CUDA again. So the
+recovery is to let the process exit and have a supervisor start a new one. Do not count on
+`cudaDeviceReset()` for this. It destroys the `cudaMalloc` allocations, streams, and events of
+the process on that device (allocations by `cudaMallocAsync()` stay), but the reference does
+not name it as a way out of `cudaErrorIllegalAddress`.
 
 ---
 

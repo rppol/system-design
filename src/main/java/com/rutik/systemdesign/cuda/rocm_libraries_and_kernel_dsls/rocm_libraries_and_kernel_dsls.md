@@ -561,7 +561,7 @@ The ROCm workload-optimization guide gives the rules behind those configs:
 | Knob | AMD guidance (MI300X / MI350X) |
 |---|---|
 | `num_stages` | 2 for a single GEMM; 1 for two fused GEMMs (flash attention); 2 for GEMM plus an elementwise op; 1 for kernels with no GEMM. MI350X's 160 KB LDS may allow 3 or 4 for single-GEMM kernels |
-| `waves_per_eu` | Hint to the compiler to cut VGPRs so `n` waves fit per SIMD. Each SIMD has 512 VGPRs allocated in blocks of 16; a kernel at 170 VGPRs rounds to 176 and fits only 2 waves because 176 x 3 > 512. Setting `waves_per_eu=3` asks LLVM to squeeze it to 3 |
+| `waves_per_eu` | Hint to the compiler to cut VGPRs so `n` waves fit per SIMD. Each SIMD has 512 VGPRs allocated in blocks of 8; a kernel at 170 VGPRs rounds to 176 and fits only 2 waves because 176 x 3 > 512. Setting `waves_per_eu=3` asks LLVM to squeeze it to 3 |
 | `matrix_instr_nonkdim` | 16 selects `mfma_16x16`, 32 selects `mfma_32x32`. For GEMM on MI300X the guide says 16x16 typically wins even for large tiles |
 | `BLOCK_M/N/K` | MI300X has 64 KB of LDS per CU, MI350X has 160 KB, so MI350X can try larger tiles |
 | Grid | MI300X has 8 XCDs with 38 active CUs each (304 total); MI350X has 32 active per XCD (256 total) |
@@ -608,7 +608,7 @@ AITER compiles some kernels ahead of time and others on first use through a runt
 | Wavefront size, CDNA 3 / CDNA 4 | 64 | ROCm GPU specs table |
 | LDS per CU, MI300X / MI355X | 64 KiB / 160 KiB | ROCm GPU specs table |
 | Active CUs, MI300X / MI355X | 304 (38 per XCD) / 256 (32 per XCD) | ROCm GPU specs table |
-| VGPRs per SIMD, allocation granularity | 512, blocks of 16 | ROCm workload-optimization guide |
+| VGPRs per SIMD, allocation granularity | 512, blocks of 8 | LLVM AMDGPU backend guide (GFX90A, GFX942) |
 | MI300X peak HBM bandwidth | 5.3 TB/s | AMD MI300X product page |
 | MI300X peak FP16 / FP8 (dense) | 1.3 PFLOPs / 2.61 PFLOPs | AMD MI300X product page |
 | TunableOp per-candidate budget | 100 iterations or 30 ms, whichever is smaller | PyTorch TunableOp docs |
@@ -784,7 +784,7 @@ hipBLASLt applies the epilogue in the same kernel, while results are still in re
 **Q: What does `waves_per_eu` do, and when does setting it help?**
 **Short:** It tells the AMDGPU compiler to cut VGPR usage until n waves fit per SIMD, which helps when a kernel sits just above a VGPR occupancy boundary.
 
-Each SIMD on MI300X has 512 VGPRs allocated in blocks of 16. A kernel using 170 VGPRs rounds up to 176, and 176 x 3 exceeds 512, so only 2 waves fit. Setting `waves_per_eu=3` asks LLVM to bring usage down to fit 3 waves, which helps if the kernel is latency-bound and the compiler can do it without spilling. It hurts when the kernel needs the registers: spills go to scratch memory and cost far more than the occupancy gained. Read `.vgpr_count` from the ISA (`AMDGCN_ENABLE_DUMP=1`) before and after.
+Each SIMD on MI300X has 512 VGPRs allocated in blocks of 8. A kernel using 170 VGPRs rounds up to 176, and 176 x 3 exceeds 512, so only 2 waves fit. Setting `waves_per_eu=3` asks LLVM to bring usage down to fit 3 waves, which helps if the kernel is latency-bound and the compiler can do it without spilling. It hurts when the kernel needs the registers: spills go to scratch memory and cost far more than the occupancy gained. Read `.vgpr_count` from the ISA (`AMDGCN_ENABLE_DUMP=1`) before and after.
 
 **Q: Which `matrix_instr_nonkdim` should a GEMM use on MI300X?**
 **Short:** AMD's MI300X guidance says 16, selecting mfma_16x16, typically beats 32 (mfma_32x32) for GEMM even at large tile sizes, so start at 16 and let autotune confirm.

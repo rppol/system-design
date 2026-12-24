@@ -1,0 +1,129 @@
+# One sum on a GPU: why do two runs give two answers?
+writer cuda-02
+page cuda/case_studies/cross_cutting/numerical_precision_and_determinism.md
+stage 3.6 3.68 100
+example 3 4 100000000 -100000000 100 1 0 8 2 three numbers chosen for this example, the names of the runs, and the FP32 step at 100 million
+n0 text 1.12,0.66 "thread A"
+S0 cells 1.12,1.02 grey "_" side=106 tall=30
+n1 text 2.3,0.66 "thread B"
+S1 cells 2.3,1.02 grey "_" side=106 tall=30
+n2 text 3.48,0.66 "thread C"
+S2 cells 3.48,1.02 grey "_" side=106 tall=30
+T cells 2.3,2.22 grey "0" side=120 tall=30
+t text 1.58,2.22 right "total"
+g text 3.48,2.22 ""
+P0 cells 1.12,1.68 grey hidden "_" side=106 tall=30
+P1 cells 2.3,1.68 grey hidden "_" side=106 tall=30
+P2 cells 3.48,1.68 grey hidden "_" side=106 tall=30
+M cells 1.71,2.16 grey hidden "_" side=106 tall=28
+R cells 2.3,2.62 grey hidden "_" side=106 tall=28
+u text 1.06,2.16 right hidden "A + B"
+w text 1.66,2.62 right hidden "then C"
+r0 text 0.6,3.02 left ""
+r1 text 0.6,3.21 left ""
+r2 text 0.6,3.4 left ""
+r3 text 0.6,3.59 left ""
+l1 text 0.6,3.85 left "blue: a number to add, green: sum of the first run"
+l2 text 0.6,4.04 left "red: another sum than before, or a lost number"
+v0 cells 1.12,1.02 blue "100,000,000" side=94 tall=22
+v1 cells 2.3,1.02 blue "-100,000,000" side=94 tall=22
+v2 cells 3.48,1.02 blue "1" side=94 tall=22
+
+> Three threads add to one total. The hardware lets one in at a time.
+quote are serialized by the hardware, but the *order* in which they arrive
+move v0 2.3,1.88
+then hide v0
+set T[0] "100,000,000"
+expect 2 v1+v2 blue
+
+> Run 1: the next is B, so 100 million goes away again. Then C adds 1: total 1.
+quote it depends on scheduling, which can vary run to run
+move v1 2.3,1.88
+then hide v1
+set T[0] "0"
+then move v2 2.3,1.88
+then hide v2
+set T[0] "1"
+then paint T[0] green
+set r0 "run 1, order A B C: total 1"
+expect 1 T green
+
+> Run 2: C comes before B. Near 100 million FP32 has steps of 8: the 1 is lost.
+quote floating-point addition is not associative
+paint T[0] grey
+set T[0] "0"
+move v0 1.12,1.02
+move v1 2.3,1.02
+move v2 3.48,1.02
+then show v0+v1+v2
+then move v0 2.3,1.88
+then hide v0
+set T[0] "100,000,000"
+then move v2 2.3,1.88
+then paint v2[0] red
+move v2 3.48,1.88
+set g "lost"
+expect 1 v2 red
+
+> Then B comes: total 0. The same numbers and the same code, but another answer.
+quote a different arrival order produces a different low-order-bit
+move v1 2.3,1.88
+then hide v1
+set T[0] "0"
+then paint T[0] red
+set r1 "run 2, order A C B: total 0"
+expect 1 T red
+
+> Now a fixed tree. Each thread puts its number in its own place. C is first here.
+quote each block writes its partial sum to its own slot
+hide T+t+v2
+set g ""
+move v0 1.12,1.02
+move v1 2.3,1.02
+move v2 3.48,1.02
+then show P0+P1+P2
+show M+R+u+w
+show v0+v1
+paint v2[0] blue
+then show v2
+then move v2 3.48,1.68
+then move v0 1.12,1.68
+then move v1 2.3,1.68
+expect 3 v0+v1+v2 blue
+
+> A and B are always added first, then C. The order of arrival plays no part.
+quote arrival order of the blocks does not matter
+then move v0 1.6,2.16
+move v1 1.84,2.16
+then hide v0+v1
+set M[0] "0"
+then move v2 2.3,2.62
+then hide v2
+set R[0] "1"
+paint R[0] green
+set r2 "tree, order C A B: total 1"
+expect 1 R green
+
+> Once more, and now B is first. The tree adds the same pairs, so the total is 1.
+quote Every run sums the same
+quote pairs, and each block writes its partial sum to its own slot
+paint R[0] grey
+set R[0] ""
+set M[0] ""
+move v0 1.12,1.02
+move v1 2.3,1.02
+move v2 3.48,1.02
+then show v0+v1+v2
+then move v1 2.3,1.68
+then move v2 3.48,1.68
+then move v0 1.12,1.68
+then move v0 1.6,2.16
+move v1 1.84,2.16
+then hide v0+v1
+set M[0] "0"
+then move v2 2.3,2.62
+then hide v2
+set R[0] "1"
+paint R[0] green
+set r3 "tree, order B C A: total 1"
+expect 1 R green

@@ -85,7 +85,7 @@ quadrantChart
     quadrant-3 Under-tuned, idle headroom
     quadrant-4 ILP-bound, correct as-is
     Reduction unrolled x8: [0.85, 0.25]
-    Reduction unrolled x4 fixed: [0.35, 0.50]
+    Reduction unrolled x4 fixed: [0.35, 0.53]
     FlashAttention kernel: [0.80, 0.30]
     GEMM microkernel: [0.90, 0.20]
 ```
@@ -268,15 +268,25 @@ capability 7.0, 8.0, 9.0, 10.0, 10.3.  Block size fixed at 256 threads/block (8 
   Regs/thread   Regs/block (256thr)   Blocks/SM        Warps/SM   Occ.      Bar
   ------------- ---------------------- ----------------- ---------- --------- --------------------
   1   -   32     up to  8,192           8 (warp-slot cap) 64         100 %    ####################
-  33  -   64     up to 16,384           4                 32          50 %    ##########
-  65  -  128     up to 32,768           2                 16          25 %    #####
+  33  -   40     up to 10,240           6                 48          75 %    ###############
+  41  -   48     up to 12,288           5                 40        62.5 %    ############
+  49  -   64     up to 16,384           4                 32          50 %    ##########
+  65  -   80     up to 20,480           3                 24        37.5 %    #######
+  81  -  128     up to 32,768           2                 16          25 %    #####
   129 -  255     up to 65,280           1                  8        12.5 %    ##
 
-  Cliffs happen at 32, 64, and 128 regs/thread: crossing a cliff loses one whole RESIDENT
-  BLOCK (8 warps) at a time — not a gradual decline. A kernel compiled to 128 regs/thread
-  sits at 25% occupancy even though it is only "a few registers" past the 64-reg cliff at
-  65 regs/thread.
+  The hardware rounds regs/thread up to a multiple of 8. Blocks/SM = floor(65,536 / (256 x
+  rounded regs)), so the cliffs fall after 32, 40, 48, 64, 80 and 128 regs/thread. Crossing one
+  loses at least one whole RESIDENT BLOCK (8 warps), not a few warps.
+  81 and 128 regs/thread give the same 25% occupancy; 80 gives 37.5%.
 ```
+
+The step of 8 comes from an NVIDIA moderator in the
+[developer forum](https://forums.developer.nvidia.com/t/365269) (April 2, 2026): a warp gets
+registers in units of 256, which is 8 for each of its 32 threads. The Nsight Compute Profiling
+Guide says only that registers "are allocated by the HW in fixed-size chunks". Its metrics
+`launch__registers_per_thread` and `launch__registers_per_thread_allocated` show both numbers
+for your kernel.
 
 *Caption*: the step-function shape is the reason "shave a handful of registers" is either
 free (you're mid-band) or the single highest-leverage change available (you're one register
@@ -285,14 +295,14 @@ over a cliff). Always check which side of a cliff a kernel sits on before optimi
 ```mermaid
 xychart-beta
     title "Occupancy vs Registers per Thread (256-thread block, 65536-reg SM)"
-    x-axis ["1-32", "33-64", "65-128", "129-255"]
+    x-axis ["1-32", "33-40", "41-48", "49-64", "65-80", "81-128", "129-255"]
     y-axis "Occupancy %" 0 --> 100
-    bar [100, 50, 25, 12.5]
+    bar [100, 75, 62.5, 50, 37.5, 25, 12.5]
 ```
 
 *Caption*: the same data as the table above, redrawn as bars — each register-count band is
-a flat plateau, and the drop between bands is a cliff, not a slope, because a whole
-resident block is lost at once.
+a flat plateau, and the drop between bands is a cliff, not a slope, because at least
+one whole resident block is lost at once.
 
 ### What Limits Occupancy — A Worked Example
 
@@ -361,6 +371,7 @@ SM budget: 65,536 registers | 164 KB shared (A100 opt-in pool) | 32 block slots 
 
   Now shave registers hard, 40 -> 20 regs/thread:
     128 x 20 = 2,560 regs/block -> 65536/2560 = 25.6 -> 25 blocks
+    (the hardware rounds 20 up to 24: 3,072 regs/block, 21 blocks)
     min(25, 3, 32, 16) is STILL 3.  Occupancy is STILL 18.75%.
   The register work bought nothing. Only shrinking the 48 KB tile moves this kernel.
 ```
@@ -369,6 +380,8 @@ The un-bound resources are paid for whether or not they are used: an SM holding 
 blocks has `65,536 - 3 x 5,120 = 50,176` registers sitting completely idle. FlashAttention
 takes that deal deliberately — 18.75% occupancy buys a tile big enough that the Tensor Cores
 never wait on HBM, which is the §7 point restated as arithmetic.
+
+<!-- clip register-drawer-fits-fewer-blocks -->
 
 ```mermaid
 flowchart LR
@@ -423,6 +436,8 @@ flowchart TD
 Zero or one resident warp per scheduler means every stall risks the "IDLE" branch; enough
 resident warps (or enough independent work packed into each warp via ILP) keeps the SM's
 ALUs busy through the ~400-800 cycle memory latency instead of leaving them idle.
+
+<!-- clip stalled-warp-hands-the-cycle-to-a-ready-one -->
 
 ---
 
@@ -533,7 +548,7 @@ time:
   --------------- ------------------ ------------------------------ ---------- -----------
    2                512               65536/512  = 128 regs/thread    16          25 %
    4               1024               65536/1024 =  64 regs/thread    32          50 %
-   6               1536               65536/1536 =  42 regs/thread    48          75 %
+   6               1536               65536/1536 =  42 regs/thread    48          75 %   (40 in practice: steps of 8)
    8               2048               65536/2048 =  32 regs/thread    64         100 %
 
   Every doubling of B halves the allowance. "Get me to 100% occupancy" on a 256-thread
@@ -705,6 +720,8 @@ card short of complete, you still pay for the whole round."
   Launching 660 blocks and giving each ~6% more work FINISHES SOONER than launching 700.
 ```
 
+<!-- clip forty-stragglers-cost-a-second-wave -->
+
 **Why the tail stops mattering as grids grow.** The waste is bounded by one wave, so it is a
 *fixed* cost divided by a growing grid: a 40-block overshoot costs 47 percentage points of
 efficiency at 700 blocks, while a 607-block remainder costs only 1.3 points at 3907 — and a
@@ -786,6 +803,9 @@ luck.
 ## 10. Common Pitfalls
 
 **BROKEN → FIX: register-bound kernel capped at 25% occupancy**
+
+The register counts, spill bytes and times in this example and in §14 are illustrative. Read
+the real count for your kernel from `ptxas -v`; a loop this short can need far fewer.
 
 ```cpp
 // BROKEN: aggressive 8-way manual unrolling keeps 8 partial-sum accumulators plus loop
@@ -903,12 +923,12 @@ pushing higher can force register spilling or destroy the ILP a compute-bound ke
 on, making the "more occupied" kernel slower.
 
 **Q: Why does a kernel using 128 registers/thread get capped at ~25% occupancy?**
-**Short:** 128 regs/thread allows only 512 resident threads (16 of 64 warps) on a 65,536-register SM — a full occupancy-halving cliff, not a gradual decline.
+**Short:** 128 regs/thread allows only 512 resident threads on a 65,536-register SM, which is 16 of 64 warps: half of what 64 regs/thread allows.
 With 65,536
 32-bit registers per SM and 128 regs/thread, only 65536/128 = 512 threads (16 warps) can be
-resident, and 16/64 = 25% of the 64-warp ceiling on a modern SM. Crossing from 64 to 128
-registers/thread is a full occupancy-halving cliff, not a gradual decline, because thread
-blocks are resident as whole units.
+resident, and 16/64 = 25% of the 64-warp ceiling on a modern SM. Going from 64 to 128
+registers/thread halves the occupancy, and it falls in steps, because thread blocks are
+resident as whole units.
 
 **Q: What are the three resources that limit occupancy?**
 **Short:** Registers, shared memory, and fixed block/warp slot counts — whichever yields the fewest resident blocks is the binding limiter.
@@ -940,7 +960,7 @@ If the forced register cap is
 below the kernel's natural register need, the compiler spills the excess to local memory;
 the extra global-memory traffic from spilling can cost more than the latency-hiding benefit
 of the additional resident warps gains — the classic anti-pattern this module documents with
-a measured 21% slowdown in §10.
+a 21% slowdown in the §10 example.
 
 **Q: Why must block size be a multiple of 32?**
 **Short:** A warp is the hardware's 32-thread scheduling unit; a non-multiple block wastes an entire warp's masked-off lanes for its whole lifetime.
@@ -1098,8 +1118,7 @@ reduced per-thread ILP.
 ### Scenario
 
 A batch-normalization kernel for a training pipeline processes 64M `float` elements per
-call, computing `(x - mean) / sqrt(var + eps) * gamma + beta` per element with a small
-running-statistics update folded in. An engineer profiles it and finds it slower than a
+call, computing `(x - mean) / sqrt(var + eps) * gamma + beta` per element. An engineer profiles it and finds it slower than a
 similar elementwise kernel elsewhere in the codebase, despite doing "less obviously
 expensive" work per element.
 
@@ -1113,7 +1132,7 @@ flowchart LR
     B --> C["Write result to HBM"]
     C --> D{"ptxas -v:\nregisters/thread?"}
     D -->|"96 regs -> 25% occ"| BAD["Few resident warps ->\nstalls poorly hidden"]
-    D -->|"56 regs -> 50-62% occ, 0 spill"| GOOD["Enough resident warps ->\nstalls hidden, no spill tax"]
+    D -->|"40 regs -> 75% occ, 0 spill"| GOOD["Enough resident warps ->\nstalls hidden, no spill tax"]
 
     class A,B,C stage
     class GOOD good
@@ -1123,8 +1142,8 @@ flowchart LR
 ### Investigation
 
 `nvcc --ptxas-options=-v` on the original kernel reports **96 registers/thread** — driven by
-keeping `mean`, `var`, `rstd (1/sqrt(var+eps))`, `gamma`, `beta`, and two temporaries for the
-running-statistics update all live simultaneously across a modestly unrolled loop. With
+keeping `mean`, `var`, `rstd (1/sqrt(var+eps))`, `gamma`, `beta`, six pointers and the index
+arithmetic live at the same time. With
 256-thread blocks: `65536 / (256 x 96) = 2.67 -> 2` blocks/SM = 16 warps/SM = **25%
 occupancy**. Nsight Compute confirms the "Warp State Statistics" view shows most stalled
 cycles attributed to `stall_long_scoreboard` (waiting on the HBM loads), with too few

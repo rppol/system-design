@@ -1265,7 +1265,7 @@ The dynamic ranges, verified from `torch.finfo` on 2.14.1:
 
 bf16 has the *same exponent range as fp32* and fewer mantissa bits. fp16 trades range for
 precision. Gradients in a deep network are routinely in the 1e-6 to 1e-8 range, which is
-**below fp16's smallest normal value** — they flush to zero and the parameter never updates.
+**below fp16's smallest normal value** — they lose most of their bits, below about 3.0e-8 they turn to zero, and the parameter never updates.
 Nothing errors; the model just learns worse.
 
 `GradScaler` fixes it by multiplying the loss by a large constant before backward (so gradients
@@ -1292,9 +1292,11 @@ double after 2000 consecutive clean steps. So the first few iterations of every 
 legitimately produce skipped steps while the scaler finds the ceiling; a warning about an
 inf/nan on step 3 is not a bug.
 
+<!-- clip loss-scale-slides-small-gradients-into-the-fp16-window -->
+
 **The clipping trap is the one that bites.** `clip_grad_norm_` on scaled gradients clips the
 *scaled* norm, which means your effective clip threshold is `1.0 / scale` — off by a factor of
-65536, i.e. no clipping at all early on and wild clipping later. You must call
+65536, so almost every step is clipped to a tiny fraction of its size. You must call
 `scaler.unscale_(opt)` first. The same applies to any gradient inspection: logging a gradient
 norm without unscaling logs a meaningless number that changes when the scaler changes.
 
@@ -1992,9 +1994,9 @@ A launch is a write to a stream queue that returns immediately. Timing a loop of
 The DMA engine needs a physical address the OS will not page out, so only pinned host memory can be copied asynchronously. From pageable memory the driver stages through an internal pinned buffer, which is both synchronous and slower. `non_blocking=True` does not error in that case — it is simply ignored, which is why the flag has a reputation for doing nothing. Set `pin_memory=True` on the `DataLoader` so workers write batches into pinned memory, then `non_blocking=True` on the `.to("cuda")`. Note pinning is not free: pinned pages cannot be swapped, so a large `prefetch_factor` across many workers can exhaust host memory. And in the device-to-host direction `non_blocking=True` is a correctness hazard — the destination is not populated when the call returns.
 
 **Q: Why does fp16 training need a `GradScaler` when bf16 does not?**
-**Short:** bf16 has fp32's exponent range while fp16's smallest normal is 6.1e-5, so typical gradients around 1e-7 flush to zero without loss scaling.
+**Short:** bf16 has fp32's exponent range while fp16's smallest value above zero is 6.0e-8, so gradients around 1e-8 turn to zero without loss scaling.
 
-Verified from `torch.finfo`: fp16's max is 65504 and its smallest normal is 6.10e-5, while bf16 spans the same 3.39e38 range as fp32 with fewer mantissa bits. Deep-network gradients routinely sit between 1e-6 and 1e-8 — below fp16's normal range — so they underflow to zero and those parameters simply stop learning, with no error anywhere. `GradScaler` multiplies the loss by a large factor (default `init_scale=65536.0`) before backward so gradients land in range, then unscales before the step, halving the scale on any inf/nan and doubling it after 2000 clean steps. bf16 trades mantissa bits for range, and for gradients range is what matters, so no scaler is needed. On Ampere and later, use bf16 and delete the scaler.
+Verified from `torch.finfo`: fp16's max is 65504 and its smallest normal is 6.10e-5, while bf16 spans the same 3.39e38 range as fp32 with fewer mantissa bits. Deep-network gradients routinely sit between 1e-6 and 1e-8 — below fp16's normal range — so they lose precision, turn to zero below about 3.0e-8 (half of fp16's smallest value above zero), and those parameters simply stop learning, with no error anywhere. `GradScaler` multiplies the loss by a large factor (default `init_scale=65536.0`) before backward so gradients land in range, then unscales before the step, halving the scale on any inf/nan and doubling it after 2000 clean steps. bf16 trades mantissa bits for range, and for gradients range is what matters, so no scaler is needed. On Ampere and later, use bf16 and delete the scaler.
 
 **Q: What does `torch.autocast` actually cast?**
 **Short:** Not the model — it casts individual operators' inputs by an allowlist, so GEMMs run in low precision while reductions, norms and losses stay fp32.

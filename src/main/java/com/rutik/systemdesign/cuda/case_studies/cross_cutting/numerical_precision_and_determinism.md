@@ -194,10 +194,12 @@ causes, roughly ordered by how often they bite in practice:
        if (i < n) atomicAdd(out, x[i]);       // order of arrival is not fixed
    }
 
-   // DETERMINISTIC: fixed-topology tree reduction — every run sums the same
-   // pairs in the same order, so the result is bit-identical run over run
-   // (still may differ from a CPU sequential sum, per Section 2).
-   __global__ void sum_tree(const float* x, float* out, int n) {
+   // DETERMINISTIC: fixed-topology tree reduction. Every run sums the same
+   // pairs, and each block writes its partial sum to its own slot, so the
+   // arrival order of the blocks does not matter. For a fixed grid and block
+   // size the result is bit-identical run over run (it still may differ from
+   // a CPU sequential sum, per Section 2).
+   __global__ void sum_tree(const float* x, float* partials, int n) {
        extern __shared__ float sdata[];
        int tid = threadIdx.x;
        int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -207,30 +209,34 @@ causes, roughly ordered by how often they bite in practice:
            if (tid < s) sdata[tid] += sdata[tid + s];
            __syncthreads();
        }
-       if (tid == 0) atomicAdd(out, sdata[0]);   // only one atomic per block: fixed
-                                                   // block count -> fixed set of partial
-                                                   // sums, but their arrival order across
-                                                   // blocks is still nondeterministic;
-                                                   // true determinism needs a fixed-order
-                                                   // final combine (e.g. write per-block
-                                                   // partials and sum them sequentially).
+       if (tid == 0) partials[blockIdx.x] = sdata[0];
+   }
+
+   // Launched with one block of one thread: adds the partial sums in index order.
+   __global__ void combine(const float* partials, float* out, int blocks) {
+       float sum = 0.0f;
+       for (int b = 0; b < blocks; ++b) sum += partials[b];
+       *out = sum;
    }
    ```
-   Note the comment in `sum_tree`: eliminating nondeterminism *within* a block is easy (fixed
-   tree), but the final cross-block combine still needs a fixed-order pass (write partials to an
-   array indexed by `blockIdx.x`, then sum that array sequentially or with another fixed tree) to
-   be fully deterministic end to end.
+   The tree fixes the order *within* a block. The step that is easy to miss is the combine: a last
+   `atomicAdd(out, sdata[0])` per block would add the partial sums in arrival order again and undo
+   the work. The array indexed by `blockIdx.x` gives each partial a fixed place.
+
+<!-- clip arrival-order-changes-the-sum -->
 
 2. **Some cuDNN/cuBLAS algorithms are inherently non-deterministic.** Certain convolution and
    GEMM algorithms (particularly ones that use atomic-based reductions across thread blocks
    internally, and some Winograd convolution variants) trade determinism for speed by design.
    cuDNN exposes both — you must explicitly request the deterministic variant.
 
-3. **Non-deterministic reductions in library primitives.** `cub::DeviceReduce`,
-   Thrust reductions, and multi-GPU NCCL all-reduce can select tree topologies or ring-vs-tree
-   algorithms based on runtime heuristics (buffer size, GPU count, link topology), which can
-   change the summation order between runs or between different NCCL versions/topologies even
-   with identical input data.
+3. **Library reductions that guarantee less than you assume.** `cub::DeviceReduce` is
+   `run_to_run` deterministic by default: the same input on the same GPU gives the same bits. A
+   GPU with another architecture can use other tile sizes and give other low-order bits, unless you
+   require `cuda::execution::determinism::gpu_to_gpu` (for floating point: `float` and `double` with
+   plus, min or max). `not_guaranteed` allows a faster atomic kernel that can differ per run.
+   Multi-GPU NCCL all-reduce can select ring or tree algorithms by buffer size, GPU count and link
+   topology, so another NCCL version or topology can change the summation order.
 
 4. **Uninitialized memory / race-condition bugs masquerading as "precision issues."** A genuine
    data race (missing `__syncthreads()`, a read-after-write hazard) produces run-to-run varying
@@ -253,8 +259,9 @@ a training divergence), not by default in production.
 - Fix the grid/block configuration. Occupancy-driven, input-size-dependent launch configs that
   change the number of partial sums between runs break determinism even with a "fixed" reduction
   tree, because the tree shape itself changes.
-- Prefer `cub::DeviceReduce` and Thrust's algorithms only when their documentation states a
-  deterministic guarantee for your CUDA/library version — do not assume it.
+- Use `cub::DeviceReduce` with its default `run_to_run` guarantee for one GPU model, and require
+  `gpu_to_gpu` when results must match across GPU models. For other library algorithms, look up the
+  guarantee in the documentation of your version and do not assume it.
 
 **In PyTorch / cuDNN / cuBLAS (the common case in practice):**
 

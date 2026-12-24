@@ -1,0 +1,154 @@
+# GPU radix sort: why does a shared counter break the order?
+writer cuda-03
+page cuda/case_studies/implement_gpu_radix_sort_and_top_k.md
+example 11 12 21 23 four keys with two decimal digits, so that each digit can be read
+example 0..3 the numbers of the four places in the output
+stage 36 33 10
+S cells 22,2.8 grey "_ _ _ _" side=44 tall=36
+P cells 22,8.3 grey "_ _ _ _" side=44 tall=36
+O cells 22,21.4 grey "_ _ _ _" side=44 tall=36
+B cells 22,28 grey hidden "_ _ _ _" side=44 tall=36
+ls text 0.8,2.8 left "input"
+lp text 0.8,8.3 left ""
+lo text 0.8,21.4 left "output"
+lb text 0.8,28 left ""
+t0 text 14.8,24.7 "0"
+t1 text 19.6,24.7 "1"
+t2 text 24.4,24.7 "2"
+t3 text 29.2,24.7 "3"
+C1 cells 6.5,14.8 orange hidden "0" side=40 tall=26 "bucket 1: next slot"
+C2 cells 30,14.8 purple hidden "2" side=40 tall=26 "bucket 2: next slot"
+Q cells 18.5,14.8 grey hidden "_" side=44 tall=38 "asks"
+R cells 22,2.8 grey hidden "_ _ _ _" side=44 tall=26
+lr text 0.8,1.9 left ""
+lq text 0.8,3.7 left ""
+s1 value S[0] blue "12"
+s2 value S[1] blue "11"
+s3 value S[2] blue "23"
+s4 value S[3] blue "21"
+p1 value S[0] blue hidden "12"
+p2 value S[1] blue hidden "11"
+p3 value S[2] blue hidden "23"
+p4 value S[3] blue hidden "21"
+a1 value P[2] orange hidden "12"
+a2 value P[0] orange hidden "11"
+a3 value P[3] purple hidden "23"
+a4 value P[1] purple hidden "21"
+b1 value P[2] orange hidden "12"
+b2 value P[0] orange hidden "11"
+b3 value P[3] purple hidden "23"
+b4 value P[1] purple hidden "21"
+d1 dot 14.8,5.4 orange hidden
+d3 dot 14.8,5.4 purple hidden
+v text 18.5,32.2 ""
+
+> A radix sort never compares keys. Pass 1 puts them in order of the last digit.
+quote Each pass sorts by one digit and relies on the previous passes for everything below it.
+show p1+p2+p3+p4
+then move p2 P[0]
+move p4 P[1]
+then move p1 P[2]
+then move p3 P[3]
+then set lp "after pass 1"
+dim s1+s2+s3+s4
+expect 4 p1+p2+p3+p4 blue
+
+> Pass 2 looks at the first digit only. 11 and 12 are equal there: one bucket.
+quote both keys have digit 0x01, same bucket
+quote keys with the same digit must leave the pass in the order they entered it
+paint p1+p2 orange
+paint p3+p4 purple
+then show C1+C2+Q
+expect 2 p1+p2 orange
+
+> Each thread asks a shared counter for the next slot. 12 happens to ask first.
+quote out[atomicAdd(&bin_cursor[d], 1u)] = in[i];
+quote The order inside a bucket is the order in which the atomics happened to land
+show a1
+then move a1 Q
+then send Q C1 orange
+then send C1 Q orange
+set C1[0] "1"
+then move a1 O[0]
+expect 1 C1 orange "1"
+
+> 11 asks later, so it gets slot 1. Now 12 stands before 11.
+quote <- either order can win: not sorted
+show a2
+then move a2 Q
+then send Q C1 orange
+then send C1 Q orange
+set C1[0] "2"
+then move a2 O[1]
+then paint a1+a2 red
+expect 2 a1+a2 red
+
+> 21 and 23 are lucky. The output is not sorted: pass 2 undid the work of pass 1.
+quote destroys that order, so the result passes a one-byte test and fails on real keys
+show a4
+then move a4 Q
+then send Q C2 purple
+then send C2 Q purple
+set C2[0] "3"
+then move a4 O[2]
+then show a3
+then move a3 Q
+then send Q C2 purple
+then send C2 Q purple
+set C2[0] "4"
+example 4 the counter of bucket 2 after slots 2 and 3
+then move a3 O[3]
+then set v "12 before 11: wrong"
+
+> Go back: pass 2 with no counter. Each key counts equal first digits before it.
+quote The fix is to compute each key's rank inside its bucket from input order.
+quote count of this digit earlier in this tile (input order)
+hide C1+C2+Q+S+s1+s2+s3+s4
+set ls ""
+set v ""
+show B
+then move a1 B[0]
+move a2 B[1]
+move a4 B[2]
+move a3 B[3]
+set lo ""
+then set lb "counter: wrong"
+set lo "output"
+show R
+set lr "slot = start of"
+set lq "bucket + count"
+then set R[0] "0+0"
+paint R[0] orange
+set R[1] "2+0"
+paint R[1] purple
+then show d1
+then move d1 24.4,5.4
+then set R[2] "0+1"
+paint R[2] orange
+hide d1
+then show d3
+then move d3 29.2,5.4
+then set R[3] "2+1"
+paint R[3] purple
+hide d3
+
+> 12 is first again, but its slot is 0 + 1. Slot 0 stays free for 11.
+quote rounds run in input order, warps are scanned in warp order
+quote global start of its digit
+math 0 + 1 = 1
+show b1
+then move b1 O[1]
+then show b2
+then move b2 O[0]
+expect 2 b1+b2 orange
+
+> Now the order of arrival does not matter. The keys come out sorted.
+quote Only the position assignment must be ordered.
+quote so equal digits leave in input order
+show b3+b4
+then move b3 O[3]
+then move b4 O[2]
+then paint b1+b2+b3+b4 green
+set lo "count: sorted"
+expect 4 b1+b2+b3+b4 green
+expect 2 a1+a2 red

@@ -1,0 +1,157 @@
+# Matrix product on a GPU: how do all processors get work?
+writer cuda-04
+page cuda/cuda_math_and_dnn_libraries/cuda_math_and_dnn_libraries.md
+stage 36 26.8 10
+example 0 1 2 3 4 5 10 a small case with two tiles of ten steps on five processors
+h text 18.5,1.1 "2 tiles, 10 steps for each"
+Q cells 18.5,2.9 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=13 tall=18
+W cells 14,11 grey "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=13 tall=18
+u0 text 4.6,6.6 right "SM 1"
+u1 text 4.6,8.8 right "SM 2"
+u2 text 4.6,11 right "SM 3"
+u3 text 4.6,13.2 right "SM 4"
+u4 text 4.6,15.4 right "SM 5"
+OA cells 32.4,8.8 blue "_" side=54 tall=26 "tile A"
+OB cells 32.4,14.3 purple "_" side=54 tall=26 "tile B"
+a0 cells 10.0,2.9 blue hidden "_ _ _ _ _ _ _ _ _ _" side=13 tall=18
+b0 cells 27.0,2.9 purple hidden "_ _ _ _ _ _ _ _ _ _" side=13 tall=18
+a1 cells 5.75,2.9 blue hidden "_ _ _ _ _" side=13 tall=18
+a2 cells 14.25,2.9 blue hidden "_ _ _ _ _" side=13 tall=18
+b1 cells 22.75,2.9 purple hidden "_ _ _ _ _" side=13 tall=18
+b2 cells 31.25,2.9 purple hidden "_ _ _ _ _" side=13 tall=18
+a3 cells 4.9,2.9 blue hidden "_ _ _ _" side=13 tall=18
+a4 cells 11.7,2.9 blue hidden "_ _ _ _" side=13 tall=18
+a5 cells 16.8,2.9 blue hidden "_ _" side=13 tall=18
+b3 cells 20.2,2.9 purple hidden "_ _" side=13 tall=18
+b4 cells 25.3,2.9 purple hidden "_ _ _ _" side=13 tall=18
+b5 cells 32.1,2.9 purple hidden "_ _ _ _" side=13 tall=18
+i2 text 24.6,11 hidden "idle"
+i3 text 24.6,13.2 hidden "idle"
+i4 text 24.6,15.4 hidden "idle"
+c cells 5.5,11 orange hidden "_" side=3 tall=112
+d0 dot 27,6.6 gold hidden
+d1 dot 27,8.8 gold hidden
+d2 dot 27,11 gold hidden
+d3 dot 27,13.2 gold hidden
+d4 dot 27,15.4 gold hidden
+t text 14,17.6 ""
+k1 bar 18,19.7 red hidden w=140 0 "one SM a tile" ""
+k2 bar 18,21.7 orange hidden w=140 0 "halves" ""
+k3 bar 18,23.7 green hidden w=140 0 "Stream-K" ""
+r text 18.5,25.7 "SM: a processor, gold dot: the sum it made"
+
+> A tile of the result is a sum of many steps. Here: 2 tiles, 5 processors.
+quote A tiled GEMM normally gives each CTA one `BM x BN` output tile and the whole K loop for it
+show a0+b0
+expect 2 OA+OB
+
+> One processor for each tile: 3 of the 5 have no work. It takes 10 steps.
+quote That leaves the GPU under-filled whenever the tile count is small
+move a0 14.0,6.6
+move b0 14.0,8.8
+then show i2+i3+i4
+then show c
+set t "time: 0 steps"
+then move c 14.0,11
+then set t "time: 5 steps"
+then move c 22.5,11
+then set t "time: 10 steps"
+then show d0+d1
+then move d0 OA[0]
+move d1 OB[0]
+then hide d0+d1
+then set OA[0] "1 part"
+set OB[0] "1 part"
+expect 3 i2+i3+i4 "idle"
+
+> Cut each sum in half: 4 work, 1 is idle. Then the 2 parts must be added.
+quote Split-K = 2 128 CTAs, 64 iters each
+hide a0+b0+i2+i3+i4+c
+set t ""
+set OA[0] ""
+set OB[0] ""
+move c 5.5,11
+move d0 27,6.6
+move d1 27,8.8
+move d2 27,11
+move d3 27,13.2
+move d4 27,15.4
+then show a1+a2+b1+b2
+then move a1 9.75,6.6
+move a2 9.75,8.8
+move b1 9.75,11
+move b2 9.75,13.2
+then show i4
+then show c
+set t "time: 0 steps"
+then move c 8.9,11
+then set t "time: 2 steps"
+then move c 14.0,11
+then set t "time: 5 steps"
+then show d0+d1+d2+d3
+then move d0 OA[0]
+move d1 OA[0]
+move d2 OB[0]
+move d3 OB[0]
+then hide d0+d1+d2+d3
+then set OA[0] "2 parts"
+set OB[0] "2 parts"
+expect 1 i4 "idle"
+
+> Stream-K puts all 20 steps in one line and cuts it into 5 equal runs of 4.
+quote the total MAC-iteration count is divided evenly
+math 10 * 2 = 20
+math 20 / 5 = 4
+hide a1+a2+b1+b2+i4+c
+set t ""
+set OA[0] ""
+set OB[0] ""
+move c 5.5,11
+move d0 27,6.6
+move d1 27,8.8
+move d2 27,11
+move d3 27,13.2
+move d4 27,15.4
+then show a3+a4+a5+b3+b4+b5
+then move a3 8.9,6.6
+then move a4 8.9,8.8
+then move a5 7.2,11
+move b3 10.6,11
+then move b4 8.9,13.2
+then move b5 8.9,15.4
+
+> SM 3 ends tile A and begins tile B. All work, and it takes only 4 steps.
+quote so a CTA may start or finish mid-tile
+quote each CTA walks a contiguous run
+then show c
+set t "time: 0 steps"
+then move c 8.9,11
+then set t "time: 2 steps"
+then move c 12.3,11
+then set t "time: 4 steps"
+then show d0+d1+d2+d3+d4
+then move d0 OA[0]
+move d1 OA[0]
+move d2 OA[0]
+move d3 OB[0]
+move d4 OB[0]
+then move d2 OB[0]
+then hide d0+d1+d2+d3+d4
+then set OA[0] "3 parts"
+set OB[0] "3 parts"
+
+> A real case: 64 tiles of 128 steps, 132 processors. 128, then 64, then 63 steps.
+quote There are `8 x 8 = 64` output tiles, each with `8192 / 64 = 128` K-iterations
+quote Stream-K finishes in 63 iteration-times plus a small fix-up, with every SM busy.
+quote Split-K = 2 finishes in 64 iteration-times plus a reduction.
+quote with 132 SMs
+math 64 / 128 = 0.5
+math 63 / 128 = 0.492
+set t "small case: 10, 5 and 4 steps"
+show k1+k2+k3
+then fill k1 1
+set k1 "128 steps"
+then fill k2 0.5
+set k2 "64 steps"
+then fill k3 0.492
+set k3 "63 steps"

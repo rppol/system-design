@@ -5,8 +5,8 @@
 > **Design intuition**: Every other case study in this section optimizes a kernel that owns its
 > data. An MoE dispatch kernel does not. The router decides, at runtime, that token 4,001 belongs
 > to experts 17, 88, 103, 140, 166, 199, 221 and 244 — and seven of those live on other GPUs. So
-> the kernel's job is not "compute faster", it is "get 234 MB of activations to seven different
-> destinations, in a pattern nobody knew a microsecond ago, without the SMs sitting idle while it
+> the kernel's job is not "compute faster", it is "get 234 MB of activations to up to 63 other
+> GPUs, in a pattern nobody knew a microsecond ago, without the SMs sitting idle while it
 > happens." The arithmetic is trivial. The data movement is the algorithm.
 >
 > This is also the only case study here that is not single-GPU, and that is the point. A
@@ -55,12 +55,12 @@ parallelism strategy that puts EP next to TP/PP/DP. **This file owns the kernels
 
 ### Non-Functional Requirements
 
-- **Dispatch and combine together must consume at most 12 SMs** on a B200 (148 SMs — query it, see §2), leaving the
+- **Dispatch and combine together must consume at most 12 SMs** on the internode path of a B200 (148 SMs — query it, see §2), leaving the
   rest for the expert GEMMs. This is a *budget*, treated as a hard requirement, not a
-  nice-to-have — see §2.
-- Intranode dispatch bandwidth **at or above 700 GB/s** against NVLink 5's ~900 GB/s
-  per-direction ceiling (78% of wire). DeepEP measures 726 GB/s dispatch and 740 GB/s combine on
-  SM100 at EP 8 intranode, which is the bar.
+  nice-to-have — see §2. The faster NVLink needs more SMs: the intranode cap is 24.
+- Intranode dispatch bandwidth **at or above 640 GB/s** within those 24 SMs, against NVLink 5's
+  ~900 GB/s per-direction ceiling (71% of wire). DeepEP V2 measures 643 GB/s dispatch and 675 GB/s
+  combine on SM100 at EP 8 intranode with 24 SMs, and 726 and 740 GB/s with 64 SMs.
 - Correctness gate: bitwise-identical expert assignment against a CPU reference, and combined
   output within BF16 tolerance of a single-GPU reference that runs every expert locally.
 - No token dropped, ever. A dropped token is a silent accuracy regression that no unit test
@@ -128,24 +128,25 @@ selection stays on the local rank is `1/64`, so essentially all `k` copies leave
 
 ### Time on the wire, both regimes
 
-Using DeepEP's measured figures — 726 GB/s dispatch intranode over NVLink on SM100, 61 GB/s
-internode RDMA at EP 8x4 with ConnectX-7:
+Using DeepEP's measured figures — 726 GB/s dispatch and 740 GB/s combine intranode over NVLink on
+SM100, 61 GB/s both ways internode RDMA on SM90 at EP 8x4 with ConnectX-7 and 6 SMs:
 
 ```
   TRAINING (bandwidth-bound):
-    intranode  234.9 MB / 726 GB/s =  324 us
-    internode  234.9 MB /  61 GB/s = 3,850 us   <-- 12x worse, and this is the real path
+                 dispatch                     combine
+    intranode    234.9 MB / 726 GB/s = 324 us    469.8 MB / 740 GB/s =  635 us
+    internode    234.9 MB / 61 GB/s = 3,850 us   469.8 MB /  61 GB/s = 7,700 us  <-- 12x worse
 
   DECODE (latency-bound):
-    intranode    7.34 MB / 726 GB/s =  10.1 us
-    internode    7.34 MB /  61 GB/s =  120 us
+    intranode    7.34 MB / 726 GB/s = 10.1 us    14.68 MB / 740 GB/s = 19.8 us
+    internode    7.34 MB / 61 GB/s =  120 us     14.68 MB /  61 GB/s =  241 us
 ```
 
 Note the shape change. In training the transfer is large enough that raw bandwidth decides
 everything, and the fix is more wire and better overlap. In decode the transfer is 7 MB — small
 enough that *fixed overheads* dominate: kernel launch, the count-exchange round trip, the host
 round trip if there is one. That is why DeepEP historically shipped two kernel families and why
-its v2 unifies them behind one `ElasticBuffer` interface rather than pretending one code path
+its v2 unifies them behind one interface (`EPBuffer`) rather than pretending one code path
 serves both.
 
 ### Expert compute, for comparison
@@ -165,12 +166,12 @@ serves both.
       t_compute = 2.89e12 / (0.60 * 4.5e15) = 1,070 us
 ```
 
-So on the internode path: **3,850 us of communication against 1,070 us of compute.** Communication
-is 3.6x the compute and cannot be hidden behind it — no amount of overlap saves you when the thing
-you are overlapping with is a quarter as long. That is the number that justifies FP8 dispatch,
-device-initiated sends, and topology-aware routing all at once. Intranode the ratio inverts
-(324 us comm against 1,070 us compute), which is why an EP group that fits inside one NVLink
-domain is a fundamentally different engineering problem from one that does not.
+So on the internode path: **11,550 us of communication (3,850 out, 7,700 back) against 1,070 us of
+compute.** Communication is 10.8x the compute and cannot be hidden behind it — no amount of overlap
+saves you when the thing you are overlapping with is a tenth as long. That is the number that
+justifies FP8 dispatch, device-initiated sends, and topology-aware routing all at once. Intranode
+the ratio inverts (959 us comm against 1,070 us compute), which is why an EP group that fits inside
+one NVLink domain is a fundamentally different engineering problem from one that does not.
 
 ### The SM budget
 
@@ -192,8 +193,8 @@ domain is a fundamentally different engineering problem from one that does not.
 Eleven milliseconds per forward pass, bought back by making a communication kernel use twenty
 fewer SMs. This is the concrete form of the "communication kernels compete with compute kernels"
 claim, and it is why the SM count in DeepEP's benchmark table is published alongside the
-bandwidth — a dispatch kernel that hits 800 GB/s on 64 SMs may be a worse kernel than one that
-hits 726 GB/s on up to 64.
+bandwidth — a dispatch kernel that hits 726 GB/s on 64 SMs may be a worse choice than one that
+hits 643 GB/s on 24.
 
 Bandwidth ceilings and their conventions (NVLink 5 at 1.8 TB/s *bidirectional aggregate*,
 ~900 GB/s *per direction*) come from
@@ -232,35 +233,39 @@ a ragged payload until every receiver knows how many bytes to expect, so there i
 latency-bound collective sitting in front of a large, bandwidth-bound one. At 7 MB of decode
 payload, the round trip to exchange 64 integers can be a meaningful fraction of the whole layer.
 
+<!-- clip tokens-fan-out-to-their-experts-and-back -->
+
 ### Where the time actually goes
 
 ```
 Internode training step, one MoE layer, EP=64 across 8 nodes. Times from Section 2.
 Naive ordering (each stage waits for the previous one to finish):
 
-  router  count  xchg   permute      dispatch          grouped GEMM        combine
-  |--30--|--18--|--45--|----60-----|-----3850--------|------1070--------|---3850----|
-                                                                          total 8923 us
+  router  count  xchg   permute   dispatch     grouped GEMM           combine
+  |--30--|--18--|--45--|---60----|----3850----|----1070----|-----------7700-----------|
+                                                                        total 12,773 us
 
-Fused + overlapped (dispatch for micro-batch n overlaps GEMM for n-1, combine likewise):
+Fused + overlapped (dispatch for micro-batch n overlaps GEMM for n-1):
 
   |--30--|--18--|--45--|--fused into dispatch--|
-                       |========= dispatch 3850 ==========|
-                                  |===== GEMM 1070 =====|          (hidden)
-                                            |======= combine 3850 =======|
-                                                                  total ~7800 us
+                       |=== dispatch 3850 ===|
+                         |= GEMM 1070 =|                      (hidden)
+                                             |=========== combine 7700 ===========|
+                                                                      total ~11,650 us
 
 The permutation disappears into the dispatch kernel (nothing to hide it behind otherwise),
 and the GEMM hides entirely inside the dispatch of the next micro-batch. What does NOT hide
-is the wire time itself -- 7700 us of the 7800 is two transfers that must happen. When
-communication is 3.6x compute, overlap buys the compute back and nothing more.
+is the wire time itself -- 11,550 us of the 11,650 is two transfers that must happen. When
+communication is 10.8x compute, overlap buys the compute back and nothing more.
 ```
 
 That diagram is the honest version of the "just overlap it" advice. Overlap converts the
-1,070 us of compute from additive to free. It does not touch the 7,700 us of transfer, and the
+1,070 us of compute from additive to free. It does not touch the 11,550 us of transfer, and the
 only levers that do are: fewer bytes (FP8, and a smaller `k` if the model allows), a better
 topology (keep the EP group inside an NVLink domain), or a wire that starts moving earlier
 (device-initiated).
+
+<!-- clip overlap-hides-compute-not-the-wire -->
 
 ---
 
@@ -289,7 +294,7 @@ __global__ void countTokensPerExpert(const int* __restrict__ topk_ids,
 ```
 
 With 256 experts the contention is real — 32,768 atomics landing on 1 KB of memory — but the
-kernel is 32 microseconds and it is not worth a shared-memory privatized histogram until it is.
+kernel takes about 18 microseconds (§3) and it is not worth a shared-memory privatized histogram until it is.
 If it ever is, that optimization is exactly the one taught in
 [`parallel_patterns_reduction_scan_histogram`](../parallel_patterns_reduction_scan_histogram/parallel_patterns_reduction_scan_histogram.md).
 
@@ -515,8 +520,10 @@ device-initiated dispatch removes all three by putting the send *inside* the per
 template <int H>
 __global__ void fusedDispatch(ncclDevComm devComm,
                               const __nv_bfloat16* __restrict__ x,
+                              const float* __restrict__ inv_scale,    // [num_tokens]
                               const int* __restrict__ topk_ids,
-                              const int* __restrict__ expert_offsets,
+                              const int* __restrict__ expert_offsets, // this rank's first
+                                                                      // row in e's window
                               int* __restrict__ cursor,
                               ncclWindow_t win,
                               int num_pairs, int k, int experts_per_rank) {
@@ -525,20 +532,28 @@ __global__ void fusedDispatch(ncclDevComm devComm,
 
     const int e         = topk_ids[pair];
     const int dst_rank  = e / experts_per_rank;
-    const int slot      = (threadIdx.x == 0) ? atomicAdd(&cursor[e], 1) : 0;
-    const int dstSlot   = __shfl_sync(0xffffffffu, slot, 0);
 
-    // Address the PEER's window as if it were local memory (LSA mode).
-    __nv_fp8_e4m3* peerRow =
-        (__nv_fp8_e4m3*)ncclGetLsaPointer(devComm, win, dst_rank)
-        + (size_t)(expert_offsets[e] + dstSlot) * H;
+    // One slot per block. A warp shuffle is not enough: it reaches only 32 threads.
+    __shared__ int s_slot;
+    if (threadIdx.x == 0) s_slot = atomicAdd(&cursor[e], 1);
+    __syncthreads();
+    const int dstSlot = s_slot;
+
+    // Address the PEER's window as if it were local memory (LSA mode). FP8 is
+    // 1 byte, so the row offset is in bytes. LSA reaches only ranks in the
+    // NVLink domain; other ranks need GIN.
+    __nv_fp8_e4m3* peerRow = (__nv_fp8_e4m3*)ncclGetPeerPointer(
+        win, (size_t)(expert_offsets[e] + dstSlot) * H, dst_rank);
 
     const __nv_bfloat16* srcRow = x + (size_t)(pair / k) * H;
+    const float inv = inv_scale[pair / k];   // per token; the scale travels in its own window
     for (int i = threadIdx.x; i < H; i += blockDim.x) {
-        peerRow[i] = __nv_fp8_e4m3(__bfloat162float(srcRow[i]) * INV_SCALE);
+        peerRow[i] = __nv_fp8_e4m3(__bfloat162float(srcRow[i]) * inv);
     }
 }
 ```
+
+<!-- clip row-leaves-when-its-slot-is-known -->
 
 Three things changed, and only one of them is the obvious one:
 
@@ -574,11 +589,13 @@ def check_moe_layer(rank, world, layer, x, topk_ids, topk_w):
 
     out = layer.forward_ep(x, topk_ids, topk_w)          # the EP path under test
 
-    # 1. Not one token lost. The count identity is the cheapest strong check
-    #    there is, and it fails loudly on the atomicAdd race in 4.2.
-    assert int(layer.last_dispatch_rows) == x.shape[0] * topk_ids.shape[1], \
-        f"rank {rank}: dispatched {layer.last_dispatch_rows} rows, "         \
-        f"expected {x.shape[0] * topk_ids.shape[1]}"
+    # 1. Not one token lost. Every (token, expert) pair must own a slot of its
+    #    own. A row COUNT cannot see the race in 4.2: two rows in one slot
+    #    still count as two dispatched rows. For the fused kernel of 4.6, check
+    #    that the (dst_rank, slot) pairs are all different.
+    slots = layer.last_dst_slot.flatten().sort().values
+    want  = torch.arange(x.shape[0] * topk_ids.shape[1], device=slots.device)
+    assert torch.equal(slots, want), f"rank {rank}: a slot is shared or empty"
 
     # 2. Value check against the FP32 reference, BF16 tolerance.
     torch.testing.assert_close(out.float(), ref, atol=2e-2, rtol=2e-2)
@@ -590,7 +607,7 @@ def check_moe_layer(rank, world, layer, x, topk_ids, topk_w):
 ```
 
 Check 1 is the one people skip and the one that matters. A value comparison on a few tokens will
-pass while 0.2% of tokens are being dropped by a permutation race; the row-count identity fails
+pass while 0.2% of tokens are being dropped by a permutation race; the unique-slot check fails
 immediately and points straight at the kernel. Launch-safety wrappers for every kernel here follow
 [`cross_cutting/cuda_error_handling_and_launch_config_patterns.md`](cross_cutting/cuda_error_handling_and_launch_config_patterns.md).
 
@@ -605,14 +622,14 @@ immediately and points straight at the kernel. Launch-safety wrappers for every 
 | Expert GEMM | Grouped/ragged GEMM, one launch | One GEMM per expert in a Python loop | With 4 local experts the loop costs 4 launches and 4 tails; the grouped kernel is one persistent launch over all groups |
 | Send issue point | Device-initiated, fused into permute | Host-launched `all_to_all_single` | Removes the kernel-retire, host-notify and schedule serialization points, and folds the 88 us gather into the send |
 | Bulk path | Keep CE collectives in reserve | Device-initiated for everything | CE collectives run at **zero SM cost** and reach ~780 GB/s AllGather on 8 Blackwell GPUs versus ~620 GB/s for the SM path. For a large, non-latency-critical transfer that is the better trade |
-| SM budget | 12 SMs, hard cap | Whatever the kernel needs | Twenty extra SMs cost 184 us per layer of GEMM time (§2). The budget is a first-class requirement |
+| SM budget | 12 SMs internode, 24 intranode, hard cap | Whatever the kernel needs | Twenty extra SMs cost 184 us per layer of GEMM time (§2). The budget is a first-class requirement |
 | Combine accumulate | FP32 accumulator | BF16 accumulator | Costs nothing in a memory-bound kernel, saves ~3 bits on an 8-term sum |
 | Overlap control | Explicit event handle to the caller | Implicit stream ordering | The caller knows what independent work exists; the library does not. DeepEP exposes exactly this via `EventOverlap` |
 
 The row that generalizes beyond MoE is the fourth one, and it has an edge people fall off: device
 initiation is a **latency** optimization that costs **occupancy**. On the intranode path, where
-communication is a third of compute and easily hidden, spending 12 SMs to start a transfer earlier
-can be a net loss. On the internode path, where communication is 3.6x compute, it is obviously
+communication is shorter than compute and can hide behind it, spending SMs to start a transfer
+earlier can be a net loss. On the internode path, where communication is 10.8x compute, it is
 right. Measure which regime you are in before choosing.
 
 ---
@@ -621,11 +638,11 @@ right. Measure which regime you are in before choosing.
 
 - **DeepSeek's DeepEP** is the reference implementation and the reason most of this is public. Its
   measured numbers on SM100 are 726 GB/s dispatch and 740 GB/s combine intranode over NVLink at
-  EP 8 (using up to 64 SMs), and 90 GB/s dispatch / 91 GB/s combine internode over ConnectX-7 at
+  EP 8 (using 64 SMs; 643 and 675 GB/s with 24), and 90 GB/s dispatch / 91 GB/s combine internode over ConnectX-7 at
   EP 8x2 using **12 SMs**. The v2 rewrite unified the old high-throughput and low-latency kernel
-  families behind one `ElasticBuffer` interface and — this is the fact most people have stale —
+  families behind one interface, `EPBuffer` since V2.5, and — this is the fact most people have stale —
   **moved off NVSHMEM onto the NCCL Gin backend**, described as header-only and lightweight. It
-  requires Hopper (SM90) or later, CUDA 12.3+, PyTorch 2.10+ and NCCL 2.30.4+.
+  requires Hopper (SM90) or later, CUDA Toolkit 13.1+, PyTorch 2.10+ and NCCL 2.32.3+ (V2.6 README).
 - **NVIDIA NCCL 2.28** shipped both halves of what this case study uses: the device API (LSA,
   Multimem, GIN) for kernel-initiated transfers, and Copy Engine collectives for the zero-SM bulk
   path. NVIDIA's framing is that kernels "initiate data movement directly, integrating
@@ -646,7 +663,7 @@ right. Measure which regime you are in before choosing.
 
 | Tool | Role here |
 |---|---|
-| NCCL 2.28+ device API | `ncclCommWindowRegister`, `ncclDevCommCreate`, and the device-side `ncclGetLsaPointer` / `ncclGin::put` used in §4.6 |
+| NCCL 2.28+ device API | `ncclCommWindowRegister`, `ncclDevCommCreate`, and the device-side `ncclGetPeerPointer` used in §4.6, and `ncclGin::put` for ranks outside the NVLink domain |
 | NCCL Copy Engine collectives | The zero-SM AllGather/AlltoAll path for bulk transfers |
 | DeepEP | Production dispatch/combine kernels and the benchmark numbers this case study sizes against |
 | CUTLASS / cuBLASLt grouped GEMM | The ragged per-expert FFN in one persistent launch |
@@ -692,14 +709,14 @@ NCCL_DEBUG=INFO python train_moe.py --steps 1 2>&1 | grep -E "via|NET/"
 | Dispatch bandwidth far below `nccl-tests` `busbw` | Too few SMs, or a payload too small to amortize | Kernel SM count; message size per peer |
 | No overlap on the `nsys` timeline | A host synchronization inside the loop | The `.tolist()` in §4.4, or an implicit sync from a `.item()` / `.cpu()` |
 | Wildly uneven per-rank time | Routing skew — some experts got far more tokens | Per-expert histogram; this is a *model* problem, see `llm/mixture_of_experts` |
-| Correct loss, slightly worse than dense | Dropped tokens | The row-count identity in §4.7 |
+| Correct loss, slightly worse than dense | Dropped tokens | The unique-slot check in §4.7 |
 | Intermittent garbage in expert inputs | Missing barrier after device-initiated writes | `ncclLsaBarrierSession` placement |
 | Internode much worse than the DeepEP table | Transport fell back off IB, or wrong NIC affinity | `NCCL_DEBUG=INFO` transport lines |
 
 ### Rollout checklist
 
 1. Run `nccl-tests` on the exact allocation. Record `busbw`. Every later number is a fraction of it.
-2. Run the correctness gate (§4.7) — **row-count identity first**, values second.
+2. Run the correctness gate (§4.7) — **unique-slot check first**, values second.
 3. Profile with `nsys` at 2 layers, not 61. Overlap bugs are visible in two.
 4. Record achieved dispatch/combine GB/s *and* SM count together. Either alone is misleading.
 5. Re-run at both regimes: a training-shaped batch and a decode-shaped one. They fail differently.
@@ -712,11 +729,11 @@ NCCL_DEBUG=INFO python train_moe.py --steps 1 2>&1 | grep -E "via|NET/"
   overwritten. Quantified: with `T_train * k = 32,768` pairs across 256 experts, the collision
   probability is high enough that a fraction of a percent of tokens is lost every step — enough
   to cost a measurable amount of final model quality, and small enough that loss curves look
-  normal. The row-count identity catches it in one line; nothing else does.
+  normal. The unique-slot check of §4.7 catches it; a count of the rows does not.
 
 - **`recv_counts.tolist()` in the hot loop.** A device-to-host copy that stalls the CPU until the
   count exchange completes, deleting every overlap opportunity downstream. On the internode
-  training shape this turns a 7,800 us layer into an 8,900 us one — **14% of the whole layer**,
+  training shape this turns an 11,650 us layer into a 12,770 us one, **about 10% more**,
   bought back by removing one line of Python. It is invisible in `ncu` (the kernels are all fine)
   and glaring in `nsys` (a gap where the GPU does nothing).
 
@@ -730,10 +747,11 @@ NCCL_DEBUG=INFO python train_moe.py --steps 1 2>&1 | grep -E "via|NET/"
   the layer's output. Accumulating eight FP8 values loses several bits with nothing downstream to
   recover them.
 
-- **Optimizing bandwidth while ignoring SMs.** A dispatch kernel at 800 GB/s on 64 SMs against one
-  at 726 GB/s on up to 64: the second is better on any real layer, because the 52 SMs it gives back are
-  worth 184 us of GEMM time per layer (§2) against a 74 GB/s wire difference worth ~30 us. Publish
-  both numbers or the comparison is meaningless.
+- **Optimizing bandwidth while ignoring SMs.** DeepEP V2 dispatches at 726 GB/s with 64 SMs and at
+  643 GB/s with 24. The slower one is better when the GEMM needs the device: the 40 SMs it gives
+  back are worth about 560 us of GEMM time per layer (1,732 us on 84 SMs against 1,174 us on 124,
+  by the §2 scaling), against a wire difference of about 100 us (42 us in dispatch, 61 us in
+  combine). Publish both numbers or the comparison is meaningless.
 
 - **Forgetting the barrier after device-initiated writes.** The receiver's GEMM reads its window
   before the sender's stores have been made visible. Nondeterministic, load-dependent, and it
@@ -758,17 +776,17 @@ Sizing an MoE training run on Blackwell, from the §2 configuration:
 | Quantity | Value | Derivation |
 |---|---|---|
 | Wire bytes per layer per rank | 234.9 MB dispatch + 469.8 MB combine | `T * k * H * bytes` |
-| Layer time, internode, overlapped | ~7,800 us | §3 timeline |
-| Layer time, intranode, overlapped | ~1,400 us | Communication hides inside compute |
+| Layer time, internode, overlapped | ~11,650 us | §3 timeline |
+| Layer time, intranode, overlapped | ~1,270 us | 1,174 us GEMM on 124 SMs plus 93 us router, count and exchange; the 1,061 us of transfer at 24 SMs hides |
 | MoE layers | 61 | Configuration |
-| Forward pass, internode | ~476 ms | `7,800 us * 61` |
-| Forward pass, intranode | ~85 ms | `1,400 us * 61` |
-| SM tax of communication | 12 of 148 SMs = 8.1% | The budget from §1 |
+| Forward pass, internode | ~711 ms | `11,650 us * 61` |
+| Forward pass, intranode | ~77 ms | `1,270 us * 61` |
+| SM tax of communication, internode | 12 of 148 SMs = 8.1% | The budget from §1 |
 | Cost of a 32-SM dispatch instead | +11.2 ms per forward pass | §2 |
 
 Three planning conclusions, in order of how much money they are worth:
 
-1. **Topology dominates everything else.** A 5.6x difference between the intranode and internode
+1. **Topology dominates everything else.** A 9x difference between the intranode and internode
    forward pass swamps every kernel-level optimization in this file combined. If the EP group can
    be made to fit inside one NVLink domain — fewer experts per layer, a different EP/TP split,
    a larger NVLink domain — do that before tuning a kernel.
@@ -776,7 +794,7 @@ Three planning conclusions, in order of how much money they are worth:
    top-8 to top-6 is a 25% wire reduction for free, but it is a model-architecture decision owned
    by [`llm/mixture_of_experts`](../../llm/mixture_of_experts/mixture_of_experts.md). Bring it the
    bandwidth arithmetic; do not decide it in a kernel review.
-3. **FP8 dispatch is worth 324 us per layer internode** on this shape and costs a per-token scale
+3. **FP8 dispatch is worth 3,850 us per layer internode** on this shape (it halves 469.8 MB of BF16) and costs a per-token scale
    plus a quantization pass you were doing anyway. Take it.
 
 What does *not* show up on this table, and should be checked before trusting it: routing skew.
@@ -804,9 +822,10 @@ not fit.
 
 Router and counting are noise, tens of microseconds. The count exchange is small but latency-bound
 and matters in decode. Then dispatch and combine, which on an internode EP group are the entire
-budget — on a reference shape, roughly 3,850 microseconds each against 1,070 microseconds of
-expert GEMM. That ratio is the whole diagnosis: communication is 3.6x compute, so overlapping
-perfectly buys back the compute and leaves you with 7,700 microseconds of unavoidable transfer.
+budget — on a reference shape, roughly 3,850 microseconds out in FP8 and 7,700 back in BF16,
+against 1,070 microseconds of expert GEMM. That ratio is the whole diagnosis: communication is
+10.8x compute, so overlapping perfectly buys back the compute and leaves you with 11,550
+microseconds of unavoidable transfer.
 What I would fix first is not a kernel at all — it is the topology. Getting the EP group inside
 one NVLink domain changes 61 GB/s into 726 GB/s, a 12x improvement that no kernel optimization
 approaches. After that: FP8 dispatch, then removing host synchronization from the loop, then SM
@@ -818,9 +837,10 @@ A dropped or overwritten token, usually from a non-atomic slot reservation in th
 kernel. It is dangerous specifically because it does not look like a bug: the model still trains,
 loss still descends, and the only symptom is that the final number is slightly worse than it
 should be. A fixed capacity factor produces the same class of failure by design rather than by
-accident. The defense is a row-count identity check — dispatched rows must equal
-`num_tokens * top_k`, exactly — run in the correctness gate rather than a value comparison on a
-handful of tokens, which will pass while 0.2% of tokens are being lost.
+accident. The defense is a check that the `num_tokens * top_k` destination slots are all different
+and leave no gap. Run it in the correctness gate. A row count passes, because two rows in one slot
+still count as two, and a value comparison on a handful of tokens passes while 0.2% of tokens are
+being lost.
 
 **Q: Why send activations in FP8 but return results in BF16?**
 
@@ -850,9 +870,10 @@ bandwidth-bound training one.
 Because it is subtracted directly from the GEMM. On a 148-SM B200, a dispatch kernel using 32 SMs
 instead of 12 leaves 116 instead of 136 for the expert FFNs, which stretches a 1,070-microsecond
 grouped GEMM to about 1,254 — 184 microseconds per layer, or 11.2 milliseconds per forward pass
-across 61 layers. That is a much larger effect than the bandwidth difference between a 12-SM and a
-64-SM kernel usually is. It is why DeepEP publishes SM count in the same table as bandwidth, and
-why a kernel that hits 726 GB/s on up to 64 SMs beats one that hits 800 GB/s on 64.
+across 61 layers. DeepEP V2's intranode table shows the trade: 726 GB/s with 64 SMs or 643 GB/s
+with 24. The extra bandwidth saves about 100 microseconds of wire time per layer (dispatch and
+combine), and the extra 40 SMs cost about 560 microseconds of GEMM time. It is why DeepEP publishes SM count in the same table
+as bandwidth.
 
 **Q: What is a grouped GEMM and why not just use a batched GEMM?**
 

@@ -1,0 +1,153 @@
+# Sum on a GPU: how does one repair bring a new fault?
+writer cuda-03
+page cuda/case_studies/implement_high_performance_reduction.md
+example 0..15 sixteen words, sixteen threads in two warps of eight lanes, and eight banks
+example 16 the words of the example
+stage 36 34 10
+U cells 9.6,4 grey "_ _ _ _ _ _ _ _" side=17 tall=22 "warp 0: threads 0-7"
+V cells 27.4,4 grey "_ _ _ _ _ _ _ _" side=17 tall=22 "warp 1: threads 8-15"
+B cells 18.5,18.9 grey "_ _ _ _ _ _ _ _" side=36 tall=36
+m0 text 4.5,21.8 "0"
+m1 text 8.5,21.8 "1"
+m2 text 12.5,21.8 "2"
+m3 text 16.5,21.8 "3"
+m4 text 20.5,21.8 "4"
+m5 text 24.5,21.8 "5"
+m6 text 28.5,21.8 "6"
+m7 text 32.5,21.8 "7"
+mb text 18.5,23.5 "8 memory banks: each one serves 1 word per round"
+a0 value 4.5,14.9 blue hidden "0"
+a2 value 12.5,14.9 blue hidden "2"
+a4 value 20.5,14.9 blue hidden "4"
+a6 value 28.5,14.9 blue hidden "6"
+a8 value 4.5,14.9 blue hidden "8"
+a10 value 12.5,14.9 blue hidden "10"
+a12 value 20.5,14.9 blue hidden "12"
+a14 value 28.5,14.9 blue hidden "14"
+b0 value 4.5,14.9 blue hidden "0"
+b2 value 12.5,14.9 blue hidden "2"
+b4 value 20.5,14.9 blue hidden "4"
+b6 value 28.5,14.9 blue hidden "6"
+b8 value 4.5,11.4 orange hidden "8"
+b10 value 12.5,11.4 orange hidden "10"
+b12 value 20.5,11.4 orange hidden "12"
+b14 value 28.5,11.4 orange hidden "14"
+c0 value 4.5,14.9 blue hidden "0"
+c1 value 8.5,14.9 blue hidden "1"
+c2 value 12.5,14.9 blue hidden "2"
+c3 value 16.5,14.9 blue hidden "3"
+c4 value 20.5,14.9 blue hidden "4"
+c5 value 24.5,14.9 blue hidden "5"
+c6 value 28.5,14.9 blue hidden "6"
+c7 value 32.5,14.9 blue hidden "7"
+t1 text 0.8,26 left "1: every 2nd thread"
+t2 text 0.8,28.2 left ""
+t3 text 0.8,30.4 left ""
+R1 cells 18.5,26 grey "_ _" side=34 tall=16
+R2 cells 18.5,28.2 grey hidden "_ _" side=34 tall=16
+R3 cells 16.6,30.4 grey hidden "_" side=34 tall=16
+w1 text 23,26 left ""
+w2 text 23,28.2 left ""
+w3 text 23,30.4 left ""
+z text 18.5,33 "first word of each pair drawn, a box = one round"
+
+> Rule 1: every second thread adds a pair of words. Half of each warp idles.
+quote masks off part of every warp
+quote This is warp divergence in its purest form
+paint U[0]+U[2]+U[4]+U[6]+V[0]+V[2]+V[4]+V[6] blue
+dim U[1]+U[3]+U[5]+U[7]+V[1]+V[3]+V[5]+V[7]
+then show a0 from U[0]
+show a2 from U[2]
+show a4 from U[4]
+show a6 from U[6]
+then move a0 B[0]
+move a2 B[2]
+move a4 B[4]
+move a6 B[6]
+then paint R1[0] blue
+expect 4 U blue
+
+> Each warp needs its own round. So 8 reads take 2 rounds.
+quote pays the full instruction cost while doing half the useful work
+hide a0+a2+a4+a6
+show a8 from V[0]
+show a10 from V[2]
+show a12 from V[4]
+show a14 from V[6]
+then move a8 B[0]
+move a10 B[2]
+move a12 B[4]
+move a14 B[6]
+then paint R1[1] blue
+set w1 "half-empty warps"
+expect 2 R1 blue
+
+> Rule 2: threads 0 to 7 take words 0, 2, 4 and so on. Warp 0 is full now.
+quote is now contiguous
+quote int index = 2 * s * tid;
+hide a8+a10+a12+a14
+show R2
+set t2 "2: thread x 2"
+show U[1]+U[3]+U[5]+U[7]
+paint U[1]+U[3]+U[5]+U[7] blue
+paint V[0]+V[2]+V[4]+V[6] grey
+dim V[0..7]
+then show b0 from U[0]
+show b2 from U[1]
+show b4 from U[2]
+show b6 from U[3]
+show b8 from U[4]
+show b10 from U[5]
+show b12 from U[6]
+show b14 from U[7]
+expect 8 U blue
+expect 8 b0+b2+b4+b6+b8+b10+b12+b14
+
+> But words 0 and 8 are in the same bank. The orange ones wait: 2 rounds again.
+quote a stride that shares a factor with 32 folds many lanes onto one bank
+quote bandwidth barely moves
+math 8 mod 8 = 0
+then move b0 B[0]
+move b2 B[2]
+move b4 B[4]
+move b6 B[6]
+then hide b0+b2+b4+b6
+paint R2[0] blue
+then move b8 B[0]
+move b10 B[2]
+move b12 B[4]
+move b14 B[6]
+then paint R2[1] orange
+set w2 "words queue"
+expect 1 R2 orange
+
+> Rule 3: threads 0 to 7 take words 0 to 7. All lanes, all banks: 1 round.
+quote contiguous active lanes AND conflict-free addresses at once
+quote consecutive active lanes land in consecutive, distinct banks
+hide b8+b10+b12+b14
+show R3
+set t3 "3: thread = word"
+show c0 from U[0]
+show c1 from U[1]
+show c2 from U[2]
+show c3 from U[3]
+show c4 from U[4]
+show c5 from U[5]
+show c6 from U[6]
+show c7 from U[7]
+then move c0 B[0]
+move c1 B[1]
+move c2 B[2]
+move c3 B[3]
+move c4 B[4]
+move c5 B[5]
+move c6 B[6]
+move c7 B[7]
+then paint c0+c1+c2+c3+c4+c5+c6+c7 green
+paint R3[0] green
+set w3 "full warp, no queue"
+set z "a real GPU: 32 lanes, 32 banks, queues up to 8 deep"
+quote Shared memory has 32 banks of 4 bytes each
+quote up to an 8-way shared-memory bank conflict
+expect 1 R3 green
+expect 8 c0+c1+c2+c3+c4+c5+c6+c7 green

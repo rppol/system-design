@@ -1,0 +1,146 @@
+# AMD MI300X: why is the same tile fetched twice?
+writer cuda-01
+page cuda/amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md
+stage 1 39.2 10
+example 0 1 2 3 four jobs of this small picture, and the numbers of two chiplets
+leg text 1,1.7 "blue jobs need tile B1, orange jobs tile B2"
+X0 cells 0.7528,14.7 grey "_" side=166 tall=132
+x0 text 0.5333,22.6 left "chiplet 0"
+X1 cells 1.2472,14.7 grey "_" side=166 tall=132
+x1 text 1.4667,22.6 right "chiplet 1"
+L0 cells 0.7528,17.9 grey "_ _" side=46 tall=38
+l0 text 0.575,17.9 "L2"
+L1 cells 1.2472,17.9 grey "_ _" side=46 tall=38
+l1 text 1.0694,17.9 "L2"
+S cells 1,26.3 grey "_" side=344 tall=44 below "Infinity Cache, shared by all 8 compute chiplets"
+s1 value 0.8889,26.3 blue "B1"
+s2 value 1.1111,26.3 orange "B2"
+a1 value 0.6833,17.9 blue hidden "B1"
+a2 value 0.8222,17.9 orange hidden "B2"
+b1 value 1.1778,17.9 blue hidden "B1"
+b2 value 1.3167,17.9 orange hidden "B2"
+c2 value 1.1778,17.9 orange hidden "B2"
+j0 value 0.7083,4.7 blue "job 0"
+j1 value 0.9028,4.7 blue "job 1"
+j2 value 1.0972,4.7 orange "job 2"
+j3 value 1.2917,4.7 orange "job 3"
+d0 dot 0.6556,10.6 blue hidden
+d1 dot 1.15,10.6 blue hidden
+d2 dot 0.85,10.6 orange hidden
+d3 dot 1.3444,10.6 orange hidden
+e2 dot 1.15,10.6 orange hidden
+e1 dot 0.85,10.6 blue hidden
+old bar 1.0833,31.7 red w=130 0 "in turn" "0 trips"
+new bar 1.0833,33.9 green w=130 0 "new order" ""
+two text 1,36.3 "2 of the 8 compute chiplets are drawn"
+amd text 1,38.5 ""
+h0 cells 0.6833,14.7 green hidden "hit" side=36 tall=20
+h1 cells 1.1778,14.7 green hidden "hit" side=36 tall=20
+
+> An MI300X has 8 compute chiplets, each with its own L2. Jobs are dealt in turn.
+quote The MI300X has 8 XCDs
+quote Each XCD carries its own hardware scheduler, asynchronous compute engines and a 4 MB L2.
+quote a dispatch order that spreads consecutive program IDs across the 8 XCDs
+move j0 0.6556,10.6
+then move j1 1.15,10.6
+then move j2 0.85,10.6
+then move j3 1.3444,10.6
+
+> Job 0 needs tile B1. Its L2 does not have it (a miss), so B1 must be fetched.
+quote two workgroups on different XCDs that read the same tile each miss in their own L2 and both go to the Infinity Cache
+show d0
+then move d0 0.6833,17.9
+then set L0[0] "miss"
+paint L0[0] red
+then move d0 s1
+then hide d0
+set L0[0] ""
+paint L0[0] grey
+show a1 from s1
+fill old 1/4
+set old "1 trip"
+expect 1 a1+b1
+
+> Job 1 needs B1 too. The copy in the other L2 does not help: a second trip.
+quote two workgroups on different XCDs that read the same tile each miss in their own L2 and both go to the Infinity Cache
+show d1
+then move d1 1.1778,17.9
+then set L1[0] "miss"
+paint L1[0] red
+then move d1 s1
+then hide d1
+set L1[0] ""
+paint L1[0] grey
+show b1 from s1
+fill old 2/4
+set old "2 trips"
+expect 2 a1+b1
+
+> Jobs 2 and 3 do the same with B2. Now both caches hold the same two tiles.
+quote each miss in their own L2 and both go to the Infinity Cache
+math 2 + 2 = 4
+show d2+d3
+then move d2 0.8222,17.9
+move d3 1.3167,17.9
+then set L0[1] "miss"
+set L1[1] "miss"
+paint L0[1]+L1[1] red
+then move d2 s2
+move d3 s2
+then hide d2+d3
+set L0[1] ""
+set L1[1] ""
+paint L0[1]+L1[1] grey
+show a2+b2 from s2
+fill old 1
+set old "4 trips"
+expect 4 a1+a2+b1+b2
+
+> Start again in a new order: 0, 2, 1, 3. Jobs with the same tile now meet.
+quote it recommends remapping program IDs "so consecutive tiles land on the same XCD"
+hide a1+a2+b1+b2
+move j0 0.7083,4.7
+move j2 0.9028,4.7
+move j1 1.0972,4.7
+move j3 1.2917,4.7
+then move j0 0.6556,10.6
+then move j2 1.15,10.6
+then move j1 0.85,10.6
+then move j3 1.3444,10.6
+move d0 0.6556,10.6
+move d1 1.15,10.6
+move d2 0.85,10.6
+move d3 1.3444,10.6
+
+> Jobs 0 and 2 miss, and each fetches its tile once: 2 trips.
+quote Keep L2 reuse inside one XCD
+show d0+e2
+then move d0 0.6833,17.9
+move e2 1.1778,17.9
+then set L0[0] "miss"
+set L1[0] "miss"
+paint L0[0]+L1[0] red
+then move d0 s1
+move e2 s2
+then hide d0+e2
+set L0[0] ""
+set L1[0] ""
+paint L0[0]+L1[0] grey
+show a1 from s1
+show c2 from s2
+fill new 2/4
+set new "2 trips"
+
+> Jobs 1 and 3 find their tile in the L2 of their chiplet: a hit, with no trip.
+quote Keep L2 reuse inside one XCD
+quote AMD's tutorial numbers (about 5M to 3.1M L2 misses after XCD remapping)
+show e1+d3
+then move e1 a1
+move d3 c2
+then show h0+h1
+then move e1 0.85,10.6
+move d3 1.3444,10.6
+then hide e1+d3
+then set amd "AMD's own example: 5M L2 misses before, 3.1M after"
+expect 1 a1+a2 blue
+expect 2 h0+h1 green "hit"

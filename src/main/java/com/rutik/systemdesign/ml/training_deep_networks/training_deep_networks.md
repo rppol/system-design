@@ -280,6 +280,8 @@ gradients do not underflow fp16, then unscales before clipping; if any gradient 
 inf/nan the step is skipped and the scale factor is halved. bfloat16 has the fp32
 exponent range, so it skips the scaling dance entirely.
 
+<!-- clip loss-scale-slides-small-gradients-into-the-fp16-window -->
+
 ### Gradient Clipping — Taming Norm Spikes
 
 ```mermaid

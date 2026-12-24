@@ -173,7 +173,7 @@ flowchart LR
     class ship train
 ```
 
-*Translation is two boxes on the left. The red boxes are where straight ports break: the wave64 audit catches wrong answers, the LDS budget catches launch failures. The loop from the profiler back to the LDS budget is where performance is won.*
+*Translation is two boxes on the left. Straight ports break at the next two: the wave64 audit catches wrong answers, the LDS budget catches launch failures. The loop from the profiler back to the LDS budget is where performance is won.*
 
 ### Which path each kernel takes
 
@@ -290,6 +290,8 @@ __device__ int compact_valid_slots(const int* slot_ids, int n_valid_upto,
                                      ^ lanes 32..63 reuse ids 0..31: prefix sums collide
 ```
 
+<!-- clip wave64-mask-drops-the-upper-lanes -->
+
 *The truncated mask is not a little wrong; for this input it is completely wrong. The 24 valid slots sit entirely in the half that the 32-bit copy throws away.*
 
 This fix handles one wavefront. The test that proves it launches 64 threads with valid slots only in lanes 40 to 63, the case the broken version gets wrong. The same audit covers three more patterns:
@@ -300,10 +302,10 @@ This fix handles one wavefront. The test that proves it launches 64 threads with
 
 ### 4.3 Fitting the tiles into 64 KB of LDS
 
-AMD's tuning guide gives the occupancy calculation. Each SIMD (execution unit) has 512 VGPRs, allocated in blocks of 16. A kernel's occupancy is the smaller of its VGPR limit and its LDS limit:
+AMD's tuning guide gives the occupancy calculation. Each SIMD (execution unit) has 512 VGPRs, allocated in blocks of 8 (the guide rounds to 16, the compiler to 8). A kernel's occupancy is the smaller of its VGPR limit and its LDS limit:
 
 ```
-  occ_vgpr = floor(512 / round_up(vgprs_per_lane, 16))        waves per SIMD
+  occ_vgpr = floor(512 / round_up(vgprs_per_lane, 8))         waves per SIMD
   occ_lds  = floor(65536 / lds_bytes_per_workgroup)           workgroups per CU (MI300X)
   occ      = min(floor(occ_vgpr x 4 / nW), occ_lds) x nW / 4   waves per SIMD
              where nW = waves per workgroup, and 4 = SIMDs per CU
@@ -512,6 +514,8 @@ The same source runs on H100, where the AMD-only keys are ignored. The AMD-speci
 | XCD remap + `GROUP_M` | 8 XCDs, group 4 to 8 | In AMD's tutorial kernel, L2 misses fell from about 5M to about 3.1M and throughput rose by about 67 TFLOPS |
 | Grid size | at least 1,024 workgroups | The guide's minimum for MI300X; small-M decode shapes need split-K or a GEMV kernel instead |
 
+<!-- clip same-tile-missed-in-two-l2s -->
+
 For the plain projections outside the fusion, PyTorch's hipBLASLt path is tuned with TunableOp: one run with `PYTORCH_TUNABLEOP_ENABLED=1` writes `tunableop_results.csv` with the fastest kernel per GEMM shape, and production runs with `PYTORCH_TUNABLEOP_TUNING=0` to reuse it.
 
 ### 4.6 Attention: use the library path, keep the port as the oracle
@@ -598,13 +602,13 @@ def achieved_gbps(fn, bytes_moved: int, iters: int = 50, warmup: int = 10) -> fl
 # Decode attention for one layer: B sequences x L cached tokens x 8 KV heads x 128 dims
 # x 2 (K and V) x 2 bytes, plus a negligible Q and output.
 B, L = 16, 8192
-kv_bytes = B * L * 8 * 128 * 2 * 2                 # 268,435,456 B = 268 MB
+kv_bytes = B * L * 8 * 128 * 2 * 2                 # 536,870,912 B = 537 MB
 peak = 5300.0 if torch.version.hip else 3350.0      # GB/s, nameplate
 # gbps = achieved_gbps(lambda: decode_attn_layer(...), kv_bytes)
 # assert gbps / peak >= baseline_fraction - 0.05     # regression gate vs the stored baseline
 ```
 
-The gate compares against a stored per-architecture baseline fraction, never against nameplate peak directly, because the achievable fraction differs by GPU and by ROCm release. One layer at `B = 16` and 8K context moves 268 MB, about 51 us at 5.3 TB/s, which is long enough to time reliably with events.
+The gate compares against a stored per-architecture baseline fraction, never against nameplate peak directly, because the achievable fraction differs by GPU and by ROCm release. One layer at `B = 16` and 8K context moves 537 MB, about 101 us at 5.3 TB/s, which is long enough to time reliably with events.
 
 ---
 
@@ -881,7 +885,7 @@ ROCm's precision tables list `__hip_fp8_e4m3_fnuz` for CDNA 3 and the OCP `__hip
 
 **Q: What do `waves_per_eu` and `matrix_instr_nonkdim` do in an AMD Triton config?**
 **Short:** waves_per_eu asks the compiler to reduce VGPR use so that many wavefronts fit per SIMD, and matrix_instr_nonkdim selects the MFMA shape, 16 for mfma_16x16 or 32 for mfma_32x32.
-Each SIMD has 512 VGPRs allocated in blocks of 16, so a kernel at 176 VGPRs fits only 2 waves per SIMD because 176 x 3 exceeds 512. Setting `waves_per_eu=3` makes the backend try to fit under 170. `matrix_instr_nonkdim=16` picks the 16x16 MFMA family, which AMD reports usually outperforms 32x32 for GEMM on MI300X. Both are autotuning dimensions, not fixed settings, and NVIDIA builds ignore them.
+Each SIMD has 512 VGPRs allocated in blocks of 8, so a kernel at 176 VGPRs fits only 2 waves per SIMD because 176 x 3 exceeds 512. Setting `waves_per_eu=3` makes the backend try to fit in 168. `matrix_instr_nonkdim=16` picks the 16x16 MFMA family, which AMD reports usually outperforms 32x32 for GEMM on MI300X. Both are autotuning dimensions, not fixed settings, and NVIDIA builds ignore them.
 
 **Q: What is XCD-aware remapping and why does it help a GEMM on MI300X?**
 **Short:** In SPX mode workgroups are dealt round-robin to the 8 XCDs, each with its own 4 MB L2; remapping program ids keeps neighbouring tiles on one XCD so they share operands in the same L2.

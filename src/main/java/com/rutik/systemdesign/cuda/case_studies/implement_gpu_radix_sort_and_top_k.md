@@ -223,7 +223,10 @@ radix path and the `kWarp*` algorithms are the warp-select path, with `kAuto` ch
 The scatter is the expensive half. Keys with the same digit inside one tile go to consecutive
 addresses, so a tile writes 256 runs of about 16 keys each for uniform input. Each run is about
 64 bytes, so a write fills half of a 128-byte line on average. This is why the tile must be large:
-a larger tile gives longer runs and better-coalesced writes. The sector and line sizes are in
+a larger tile gives longer runs and better-coalesced writes. The kernel must first order the whole
+tile by digit in shared memory, as CUB's Onesweep does. The baseline in section 4.2 stores one
+256-key round at a time, about one key per bucket, so its runs form only if L2 merges the rounds.
+The sector and line sizes are in
 [`cross_cutting/cuda_memory_hierarchy_reference.md`](cross_cutting/cuda_memory_hierarchy_reference.md).
 
 ---
@@ -310,6 +313,8 @@ to be the input order, because the input order holds the result of every earlier
      stable scatter         0x0101   0x0102     <- keeps pass-1 order: sorted
      atomic scatter         0x0102   0x0101     <- either order can win: not sorted
 ```
+
+<!-- clip atomic-scatter-undoes-the-low-byte -->
 
 This bug survives a surprising amount of testing. A test with keys below 256 runs one pass, and a
 single pass of the broken kernel is a correct partition, so the test passes. A test that only
@@ -473,6 +478,8 @@ Onesweep removes the per-pass histogram kernel and the counts scan with two chan
   tile 4 publishes:   [L:its count] first, then [P:3272 + its count]
 ```
 
+<!-- clip look-back-stops-at-the-first-prefix -->
+
 A tile does not wait for its predecessor to finish. It adds local counts while it walks and stops
 at the first inclusive prefix it finds. The status word packs a 2-bit flag and a 30-bit count into
 one 32-bit value, so a single atomic store publishes both. That is why no extra fence is needed
@@ -625,6 +632,8 @@ The kernel always writes exactly `k` outputs: all keys strictly above the k-th k
 needs "lowest index wins", replace the atomic tie counter with a block scan over the tie flags in
 index order. The `k` outputs are unsorted. Sort them with a block-level sort if the caller asks for
 `sorted=True`. At `k = 50` that sort is a rounding error.
+
+<!-- clip keep-only-the-bucket-with-the-kth -->
 
 This version re-reads the full row on all 4 counting passes and the gather, which is the 196 us
 line in section 2. The fix, used by AIR Top-K, is to write the candidates that match the prefix
@@ -877,7 +886,7 @@ temporary storage that `temp_bytes` reports. Plan for 2x the input in total. For
 
 Three planning conclusions, in order of value:
 
-1. **Bits and bytes per key decide the time.** The table spans 5.5x between a 24-bit keys-only sort
+1. **Bits and bytes per key decide the time.** The table spans 7.1x between a 24-bit keys-only sort
    and a 64-bit key with a payload. Shrink the key and the payload before you tune a kernel.
 2. **Top-k is a read, not a sort.** Budget it at about 2 reads of the input. If a profile shows it
    near the sort number, something is sorting.

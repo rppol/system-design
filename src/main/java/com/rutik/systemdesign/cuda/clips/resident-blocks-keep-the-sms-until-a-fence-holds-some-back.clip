@@ -1,0 +1,109 @@
+# One GPU, two jobs. The urgent one has priority: why does it still wait?
+writer cuda-05
+page cuda/streams_events_and_concurrency/green_contexts_and_sm_partitioning.md
+stage 3.6 3.92 100
+example 4 SMs in each box of this drawing
+example 0 100 200 moments of the wait of 340 ms
+dt text 0.7,0.64 left "decode: high priority"
+pt text 3.84,0.64 right "prefill: low priority"
+D cells 1.28,2.36 grey "_ _ _ _|_ _ _ _|_ _ _ _" side=25 tall=20
+R cells 2.875,2.36 grey "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=25 tall=20
+F cells 1.86,2.36 gold hidden "_" side=3 tall=84
+g1 text 1.28,2.86 ""
+g2 text 2.875,2.86 ""
+g text 2.3,2.86 "132 SMs (GPU cores), each box is 4"
+d cells 1.28,1.1 blue "_ _ _ _|_ _ _ _|_ _ _ _" side=25 tall=20
+r cells 2.875,1.1 orange hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=25 tall=20
+p cells 2.44,1.1 orange hidden "_ _ _ _|_ _ _ _|_ _ _ _" side=25 tall=20
+n cells 2.44,1.1 orange hidden "_ _ _ _|_ _ _ _|_ _ _ _" side=25 tall=20
+b bar 2.36,3.14 blue w=140 0 "decode takes" "0 ms"
+lg text 0.56,3.4 left "blue: decode, orange: prefill"
+l2 text 0.56,3.6 left "red: decode has to wait, or SMs with no work"
+r1 text 0.56,3.82 left ""
+r2 text 0.56,4.02 left ""
+r3 text 0.56,4.22 left ""
+
+> Decode writes the next piece of a chat answer. The user waits, so it is urgent.
+quote decode's p50 latency per token is 12 ms
+move d 1.28,2.36
+then fill b 12/340
+set b "12 ms"
+expect 12 d blue
+
+> Many new chats come. Prefill reads their long prompts and fills all 132 SMs.
+quote When a large prefill batch (a burst of new sessions) lands
+hide d
+set b "0 ms"
+fill b 0
+show r
+then move r 2.875,2.36
+show p
+then move p 1.28,2.36
+then show n
+expect 33 r+p orange
+
+> Decode comes first in line, but nothing throws out a block that runs. It waits.
+quote because prefill's already-resident blocks are never evicted for decode's higher-priority stream
+move d 1.28,1.1
+then show d
+then send d D "go?"
+then send D d "full" red
+then paint d[0..11] red
+fill b 100/340
+set b "100 ms"
+then fill b 200/340
+set b "200 ms"
+expect 12 d red
+
+> A prefill block ends. Now priority counts: decode goes in before prefill.
+quote decode's p99 spikes to 340 ms
+quote changes which *ready* block the scheduler picks next
+fill b 1
+set b "340 ms"
+hide p
+then paint d[0..11] blue
+then move d 1.28,2.36
+then set r1 "priority only: up to 340 ms in a burst"
+expect 12 d blue
+expect 12 n orange
+
+> Start again with a fence, a green context: 48 SMs are for decode alone.
+quote Green context (48 SMs decode / 84 SMs prefill)
+math 132 - 48 = 84
+hide d+r+n
+set b "0 ms"
+fill b 0
+set g ""
+then move d 1.28,1.1
+move r 2.875,1.1
+move p 2.44,1.1
+show F
+set g1 "48 SMs: decode"
+set g2 "84 SMs: prefill"
+expect 1 F gold
+
+> The same burst comes, but it fills only its own 84 SMs. The rest has to queue.
+quote prefill's kernels are not eligible to run
+show r
+then move r 2.875,2.36
+then show p
+expect 21 r orange
+expect 12 p orange
+
+> Decode finds its SMs free at once: 19 ms, not 340.
+quote | 13 ms | 19 ms |
+quote | 12 ms | 340 ms |
+show d
+then move d 1.28,2.36
+then fill b 19/340
+set b "19 ms"
+set r2 "with a fence: 19 ms in the same burst"
+expect 12 d blue
+
+> The price: with no decode work, its 48 SMs stay empty, while prefill waits.
+quote prefill cannot borrow decode's 48 SMs
+hide d
+then paint D[0..11] red
+set r3 "price: 48 idle SMs when decode has no work"
+expect 12 D red
+expect 12 p orange

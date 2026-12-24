@@ -665,7 +665,7 @@ Cores or by the CUDA cores around them.
 | Symptom | Read this metric | What the value means | Fix, and which module owns it |
 |---|---|---|---|
 | High DRAM SOL, low compute SOL | `dram__throughput.avg.pct_of_peak_sustained_elapsed` near the roof | Memory-bound — but confirm it isn't wasted bandwidth before concluding "already optimal" | Coalesce the access pattern — [`memory_coalescing_and_access_patterns`](../memory_coalescing_and_access_patterns/memory_coalescing_and_access_patterns.md) |
-| High DRAM SOL, sectors-per-request well above 4.0 on a global load | `l1tex__average_t_sectors_per_request_pipe_lsu_mem_global_op_ld.ratio` | The memory pipe is busy but most of the fetched bytes are wasted — the §6.6 88%-SOL/25%-efficiency case | Same as above — coalescing, not fewer bytes requested |
+| High DRAM SOL, sectors-per-request well above 4.0 on a global load, or a low store efficiency | `l1tex__average_t_sectors_per_request_pipe_lsu_mem_global_op_ld.ratio` for loads, `smsp__sass_average_data_bytes_per_sector_mem_global_op_st.pct` for stores | The memory pipe is busy but most of the fetched bytes are wasted — the §6.6 case with 88% SOL and 25% store efficiency | Same as above — coalescing, not fewer bytes requested |
 | Both SOL bars low, `long_scoreboard` dominates the stall histogram | `smsp__average_warps_issue_stalled_long_scoreboard_per_issue_active.ratio` | Warps are parked waiting on global memory latency with nothing else to hide it | Raise occupancy or restructure to expose more independent memory requests — [`occupancy_and_launch_configuration`](../occupancy_and_launch_configuration/occupancy_and_launch_configuration.md) |
 | Both SOL bars low, `barrier` dominates the stall histogram | `smsp__average_warps_issue_stalled_barrier_per_issue_active.ratio` | Warps in a block are waiting at `__syncthreads` for slower siblings — tiling or shared-memory access imbalance | Rebalance shared-memory access patterns — [`shared_memory_and_bank_conflicts`](../shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md) |
 | High compute SOL, low memory SOL, on a matmul-shaped kernel | `sm__pipe_tensor_op_hmma_cycles_active.avg.pct_of_peak_sustained_active` near 0% | Compute-bound and not using Tensor Cores — the arithmetic is going through CUDA cores instead | Route the matmul through Tensor Cores — see [`tensor_cores_and_mixed_precision`](../tensor_cores_and_mixed_precision/tensor_cores_and_mixed_precision.md) |
@@ -896,8 +896,8 @@ computation.
 Nsight Systems (`nsys`) is a low-overhead, whole-application timeline profiler that shows where time goes across CPU, transfers, and kernel launches; Nsight Compute (`ncu`) is a high-overhead, per-kernel deep profiler that explains why one specific kernel is slow. Always run `nsys` first to find the dominant kernel or phase, then `ncu` on just that kernel — reversing the order buries the signal in 10-100x replay overhead applied to kernels that don't matter.
 
 **Q: Why is running `ncu --set full` on an entire application an anti-pattern?**
-**Short:** `ncu` replays every captured launch at 10-100x slowdown, so applying the full metric set app-wide can turn a 50ms step into a 30-second replay drowning the target kernel.
-`ncu` instruments and replays every kernel launch it captures, at 10-100x slowdown per launch, so applying the full metric set to an entire run (rather than one named kernel) can turn a 50ms step into a 30-second replay while drowning the one kernel that matters in metrics for dozens that don't. Scope it with `-k kernelname --launch-count 1` after `nsys` has already identified the target.
+**Short:** `ncu` replays every captured launch at 10-100x slowdown, so applying the full metric set app-wide can turn a 50 ms step into 0.5 to 5 seconds of replay that drowns the target kernel.
+`ncu` instruments and replays every kernel launch it captures, at 10-100x slowdown per launch, so applying the full metric set to an entire run (rather than one named kernel) can turn a 50 ms step into 0.5 to 5 seconds of replay while drowning the one kernel that matters in metrics for dozens that don't. Scope it with `-k kernelname --launch-count 1` after `nsys` has already identified the target.
 
 **Q: What do the two SOL (Speed-Of-Light) bars in an `ncu` report mean, and how do you read them together?**
 **Short:** SOL Memory is DRAM throughput vs peak bandwidth and SOL Compute is SM issue throughput vs peak rate; high-memory/low-compute means memory-bound, the reverse means compute-bound.
@@ -1073,8 +1073,9 @@ kernel pinned against, and did the change move that roof or a different one?
 ```
 
 The extra `expf`/`logf` tripled SOL Compute and bought nothing — 2.93x of a number that was
-never binding is still not binding — and then cost 42% of the runtime, because at 41% SOL
-Compute the arithmetic no longer fits inside the memory stalls that were hiding it. That is
+never binding is still not binding — and then cost 42% more runtime. At 66% and 41% neither
+unit is full. The math sits between two loads of the same warp, and it is now longer than the
+wait that used to hide it. So each warp asks for its next load later, and DRAM gets gaps. That is
 the sharper form of the module's lesson: adding math to a memory-bound kernel can never make
 it faster, and once the added math exceeds what memory latency hides, it makes it slower.
 Note the trap in the stall column: `long scoreboard` *fell* from 58% to 44%, which looks like
@@ -1082,13 +1083,15 @@ an improvement — it is not. The memory waits did not shrink; the added arithme
 the scheduler other work to attribute cycles to, so the same stalls occupy a smaller share of
 a longer run.
 
+<!-- clip extra-math-outgrows-the-memory-stall -->
+
 **Step 3 — hypothesize.** SOL Memory *fell* (94% → 66%) rather than rising, which rules out
 a new coalescing regression — a regression that wasted bytes would push DRAM throughput up,
 not down. The fall is exactly the 1.42x kernel lengthening applied to unchanged traffic. SOL
 Compute nearly tripled (14% → 41%) — a code change added meaningfully more arithmetic per
 element. Reviewing the diff between releases confirms it:
-a numerically-stabilized variant of the attention scaling was added, replacing a single
-multiply with an extra `expf`/`logf` pair per element, "to be safe" against overflow that
+a numerically-stabilized rescale of each product was added, an extra `expf`/`logf` pair per
+element, "to be safe" against overflow that
 was never actually observed in this kernel's dynamic range.
 
 ```mermaid
@@ -1121,11 +1124,14 @@ __global__ void attention_gemv_kernel_regressed(
     float scale, int seq_len, int head_dim) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= seq_len) return;
-    float score = dot(q, &k[i * head_dim], head_dim) * scale;
-    // "defensive" numerically-stabilized rescale -- unnecessary here, this kernel's
-    // dynamic range was already verified safe without it:
-    float stabilized = expf(logf(fabsf(score) + 1e-12f)) * (score < 0 ? -1.0f : 1.0f);
-    out[i] = stabilized;
+    float score = 0.0f;
+    for (int d = 0; d < head_dim; ++d) {
+        float p = q[d] * k[i * head_dim + d];
+        // "defensive" numerically-stabilized rescale of every product -- unnecessary
+        // here, this kernel's dynamic range was already verified safe without it:
+        score += expf(logf(fabsf(p) + 1e-12f)) * (p < 0 ? -1.0f : 1.0f);
+    }
+    out[i] = score * scale;
 }
 
 // FIX -- profiler confirms the kernel is and remains memory-bound; the stabilization

@@ -1,0 +1,142 @@
+# GPU: more math, the same data. Why does the memory look less busy?
+writer cuda-05
+page cuda/profiling_and_performance_analysis/profiling_and_performance_analysis.md
+stage 3.6 3.1 100
+example 1 2 6 the warps and loads of this small model
+example 0 an empty meter
+a1 text 0.56,0.9 left "warp 1"
+a2 text 0.56,1.22 left "warp 2"
+am text 0.56,1.64 left "memory"
+at text 1.12,0.64 left "time goes to the right"
+L0 cells 1.264,0.9 blue hidden "_" side=24.8 tall=22
+M0 cells 1.264,1.64 blue hidden "_" side=24.8 tall=22
+p0 cells 1.48,0.9 orange hidden "_" side=10.4 tall=22
+q0 cells 1.624,0.9 orange hidden "_" side=10.4 tall=22
+L1 cells 1.552,1.22 blue hidden "_" side=24.8 tall=22
+M1 cells 1.552,1.64 blue hidden "_" side=24.8 tall=22
+p1 cells 1.768,1.22 orange hidden "_" side=10.4 tall=22
+q1 cells 1.912,1.22 orange hidden "_" side=10.4 tall=22
+L2 cells 1.84,0.9 blue hidden "_" side=24.8 tall=22
+M2 cells 1.84,1.64 blue hidden "_" side=24.8 tall=22
+p2 cells 2.056,0.9 orange hidden "_" side=10.4 tall=22
+q2 cells 2.2,0.9 orange hidden "_" side=10.4 tall=22
+L3 cells 2.128,1.22 blue hidden "_" side=24.8 tall=22
+M3 cells 2.128,1.64 blue hidden "_" side=24.8 tall=22
+p3 cells 2.344,1.22 orange hidden "_" side=10.4 tall=22
+q3 cells 2.488,1.22 orange hidden "_" side=10.4 tall=22
+L4 cells 2.416,0.9 blue hidden "_" side=24.8 tall=22
+M4 cells 2.416,1.64 blue hidden "_" side=24.8 tall=22
+p4 cells 2.632,0.9 orange hidden "_" side=10.4 tall=22
+q4 cells 2.776,0.9 orange hidden "_" side=10.4 tall=22
+L5 cells 2.704,1.22 blue hidden "_" side=24.8 tall=22
+M5 cells 2.704,1.64 blue hidden "_" side=24.8 tall=22
+p5 cells 2.92,1.22 orange hidden "_" side=10.4 tall=22
+q5 cells 3.064,1.22 orange hidden "_" side=10.4 tall=22
+z0 cells 1.84,0.9 orange hidden "_" side=24.8 tall=22
+z1 cells 2.128,1.22 orange hidden "_" side=24.8 tall=22
+z2 cells 2.704,0.9 orange hidden "_" side=24.8 tall=22
+z3 cells 2.992,1.22 orange hidden "_" side=24.8 tall=22
+z4 cells 3.568,0.9 orange hidden "_" side=24.8 tall=22
+z5 cells 3.856,1.22 orange hidden "_" side=24.8 tall=22
+i0 cells 1.84,1.64 red hidden "_" side=24.8 tall=22
+i1 cells 2.704,1.64 red hidden "_" side=24.8 tall=22
+lg text 0.56,1.94 left "blue: a load, orange: math, red: memory is idle"
+l2 text 0.56,2.12 left "wide orange: the extra math"
+ti text 0.56,2.38 left "real kernel, before: 0.59 ms"
+bm bar 2.5,2.58 blue w=120 0.94 "memory meter" "94%"
+bc bar 2.5,2.78 orange w=120 0.14 "math meter" "14%"
+r1 text 0.56,3.04 left ""
+r2 text 0.56,3.24 left ""
+
+> Two warps, groups of threads, load data from memory in turns. Then they do math.
+quote the warp is parked waiting on a global-memory load to return
+show L0+M0
+then show p0
+then show L1+M1
+then show p1
+then show L2+M2
+then show p2
+then show L3+M3
+then show p3
+then show L4+M4
+then show p4
+then show L5+M5
+then show p5
+expect 6 L0+L1+L2+L3+L4+L5 blue
+
+> Twice the math. It fits in the wait for the other load, so no load comes later.
+quote once the added math exceeds what memory latency hides, it makes it slower
+show q0+q1
+then show q2+q3
+then show q4+q5
+expect 6 M0+M1+M2+M3+M4+M5 blue
+
+> Twice again. Now the math pushes the next load back, and memory gets gaps.
+quote the added math
+move L2 2.128,0.9
+move M2 2.128,1.64
+move p2 2.344,0.9
+move q2 2.488,0.9
+move L3 2.416,1.22
+move M3 2.416,1.64
+move p3 2.632,1.22
+move q3 2.776,1.22
+move L4 2.704,0.9
+move M4 2.704,1.64
+move p4 2.92,0.9
+move q4 3.064,0.9
+move L5 2.992,1.22
+move M5 2.992,1.64
+move p5 3.208,1.22
+move q5 3.352,1.22
+then show z0+z1+i0
+then move L4 2.992,0.9
+move M4 2.992,1.64
+move p4 3.208,0.9
+move q4 3.352,0.9
+move L5 3.28,1.22
+move M5 3.28,1.64
+move p5 3.496,1.22
+move q5 3.64,1.22
+then show z2+z3+i1
+then show z4+z5
+expect 2 i0+i1 red
+expect 6 M0+M1+M2+M3+M4+M5 blue
+
+> 6 loads as before, but over more time. In the case here, the meter falls to 66%.
+quote SOL Memory (DRAM throughput)        66%             94%
+quote SOL Compute (SM throughput)         41%             14%
+quote Kernel time                         0.84 ms         0.59 ms
+fill bm 0.66
+fill bc 0.41
+set bm "66%"
+set bc "41%"
+set ti "real kernel, with the extra math: 0.84 ms"
+set r1 "with the extra math: 0.84 ms, memory 66%, math 41%"
+expect 2 i0+i1 red
+
+> Take the extra math out. The gaps close, and the same loads end sooner.
+quote | Kernel time | 0.84 ms | 0.59 ms |
+quote | SOL Compute | 41% | 15% |
+hide z0+z1+z2+z3+z4+z5
+hide q0+q1+q2+q3+q4+q5
+hide i0+i1
+then move L2 1.84,0.9
+move M2 1.84,1.64
+move p2 2.056,0.9
+move L3 2.128,1.22
+move M3 2.128,1.64
+move p3 2.344,1.22
+move L4 2.416,0.9
+move M4 2.416,1.64
+move p4 2.632,0.9
+move L5 2.704,1.22
+move M5 2.704,1.64
+move p5 2.92,1.22
+fill bm 0.94
+fill bc 0.15
+set bm "94%"
+set bc "15%"
+set ti "real kernel, measured again: 0.59 ms"
+set r2 "measured again without it: 0.59 ms, 94%, math 15%"
+expect 6 M0+M1+M2+M3+M4+M5 blue

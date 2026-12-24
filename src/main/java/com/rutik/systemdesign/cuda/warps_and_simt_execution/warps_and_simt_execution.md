@@ -55,7 +55,7 @@ This module covers: why 32 is the magic number, how the warp scheduler hides mem
 - **Predication** — for short, cheap bodies, let the compiler convert `if`/`else` into predicated select instructions (or write the select explicitly) so there's no branch at all; both outcomes are computed, one is discarded per lane.
 - **Warp-aligned branching** — restructure indexing so the predicate is uniform *within* a warp (decide by `warpId`, `blockIdx`, or a precomputed bucket, not by `threadIdx.x % small_number`); zero divergence even with an unbalanced global split.
 - **Data reordering / sorting / compaction** — sort or bucket work items by predicate before launch (e.g., separate a sparse matrix's short rows from its long rows) so each warp's work is internally uniform; classic technique in sparse linear algebra and ray tracing.
-- **Warp-vote-guided compaction** — use `__ballot_sync`/`__activemask()` to detect at runtime whether a warp is actually uniform for a given predicate, and skip the divergent path entirely when it is (see [Warp-Level Primitives & Cooperative Groups](../warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md)).
+- **Warp-vote-guided compaction** — use `__ballot_sync` or `__all_sync` to detect at runtime whether a warp is actually uniform for a given predicate, and skip the divergent path entirely when it is (see [Warp-Level Primitives & Cooperative Groups](../warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md)).
 - **Persistent-thread / work-queue kernels** — launch exactly as many warps as there are physical resident slots and have each pull uniform-sized work items from a queue, decoupling "how much work" from "how divergent the control flow is."
 
 ### On other vendors
@@ -270,7 +270,7 @@ questions:
   1000       32      1024       24       2.344 %           75.00 %
   1024       32      1024        0       0.000 %            0.00 %
 
-  The 87.5% figure quoted above is the LAST warp's own idle fraction (28 of its 32 lanes).
+  The 87.5% figure is the LAST warp's own idle fraction (28 of its 32 lanes).
   Spread across the whole 100-thread block it is 28/128 = 21.875% of reserved capacity.
   Both are true; the first is the more alarming number, the second is what occupancy loses.
 ```
@@ -400,14 +400,15 @@ __global__ void activeMaskDemo(int* leaderFlags) {
 
     if (lane < 20) {                      // only lanes 0-19 enter this region
         unsigned mask = __activemask();   // mask of lanes active AT THIS LINE
-        // mask == 0x000FFFFF (bits 0-19 set) for this warp, this instruction
+        // usually 0x000FFFFF (bits 0-19), but converged lanes only: a snapshot,
+        // not a list of the lanes that took the branch
         int leaderLane = __ffs(mask) - 1; // lowest set bit -> elected leader
         leaderFlags[threadIdx.x] = (lane == leaderLane) ? 1 : 0;
     }
 }
 ```
 
-`__activemask()` reflects the *hardware truth* of which lanes are live at that exact instruction — it is the mechanism that makes warp-vote and warp-shuffle intrinsics correct under divergence: functions like `__ballot_sync(mask, pred)` take the mask as an explicit argument precisely so the caller states which lanes must be present, rather than the intrinsic silently guessing. Full treatment of shuffle/vote/ballot-based patterns lives in [Warp-Level Primitives & Cooperative Groups](../warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md).
+`__activemask()` reflects the *hardware truth* of which lanes are live at that exact instruction — it reports who happens to be here and synchronizes nothing. Do not pass it on to a `_sync` intrinsic: functions like `__ballot_sync(mask, pred)` take the mask as an explicit argument precisely so the caller states which lanes *must* be present. Compute that mask from the branch condition with a `__ballot_sync` before the branch. Full treatment of shuffle/vote/ballot-based patterns lives in [Warp-Level Primitives & Cooperative Groups](../warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md).
 
 ### Warp-aggregated atomics — the active mask paying for itself
 
@@ -428,11 +429,12 @@ __global__ void histogramNaive(const float* values, int* bins, int n) {
 
 __global__ void histogramWarpAggregated(const float* values, int* bins, int n) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    // Compute the mask BEFORE the guard splits the warp.
+    unsigned activeMask = __ballot_sync(0xFFFFFFFF, idx < n);
     if (idx >= n) return;
     int bin = histogramBinIndex(values[idx]);
 
     // Ask: which OTHER active lanes in this warp want the same bin?
-    unsigned activeMask = __activemask();
     unsigned sameBinMask = __match_any_sync(activeMask, bin);
     int leaderLane = __ffs(sameBinMask) - 1;
     int count = __popc(sameBinMask);          // how many lanes share this bin
@@ -444,7 +446,7 @@ __global__ void histogramWarpAggregated(const float* values, int* bins, int n) {
 }
 ```
 
-`__match_any_sync` (Volta+) returns a mask of every active lane whose value equals the calling lane's own value — here, every lane targeting the same histogram bin. Collapsing up to 32 atomics into 1 is exactly the technique CUB and Thrust use internally for warp-aggregated atomics, and it is a direct application of the same active-mask machinery that drives divergence bookkeeping, just aimed at reducing atomic contention instead of branch cost.
+`__match_any_sync` (Volta+) returns a mask of every active lane whose value equals the calling lane's own value — here, every lane targeting the same histogram bin. Collapsing up to 32 atomics into 1 is exactly the technique CUB and Thrust use internally for warp-aggregated atomics, and it is a direct application of the same lane-mask machinery that drives divergence bookkeeping, just aimed at reducing atomic contention instead of branch cost.
 
 ### `__syncwarp()` and Independent Thread Scheduling
 
@@ -466,21 +468,24 @@ __device__ int warpReduceSum_legacy(volatile int* sdata, int tid) {
     return sdata[tid];
 }
 
-// FIX: make every step's cross-lane dependency explicit with __syncwarp().
-// This forces every active lane in the mask to reach the sync point before
-// any of them proceeds, restoring the guarantee the legacy code assumed
-// for free.
-__device__ int warpReduceSum_fixed(volatile int* sdata, int tid) {
-    sdata[tid] += sdata[tid + 16]; __syncwarp();
-    sdata[tid] += sdata[tid + 8];  __syncwarp();
-    sdata[tid] += sdata[tid + 4];  __syncwarp();
-    sdata[tid] += sdata[tid + 2];  __syncwarp();
-    sdata[tid] += sdata[tid + 1];  __syncwarp();
-    return sdata[tid];
+// FIX: split each step into a read and a write, with a __syncwarp() after
+// both. One __syncwarp() per step is not enough: within `sdata[l] += ...`
+// lane 16 can write slot 16 before lane 0 has read it.
+__device__ int warpReduceSum_fixed(int* sdata, int lane) {
+    int v = sdata[lane];
+    for (int offset = 16; offset > 0; offset >>= 1) {
+        if (lane + offset < 32) v += sdata[lane + offset];
+        __syncwarp();                     // every lane has read the old slots
+        sdata[lane] = v;
+        __syncwarp();                     // every lane has written its slot
+    }
+    return v;                             // the full sum is in lane 0 only
 }
 ```
 
-`__syncwarp(mask = 0xFFFFFFFF)` (mask defaults to "all lanes") is a warp-scoped barrier plus memory fence: every thread named in `mask` must arrive before any of them continues past the call, and the compiler is forbidden from reordering shared-memory accesses across it. On current architectures the *preferred* fix for this exact reduction pattern is not `volatile` + `__syncwarp()` at all but a warp-shuffle reduction (`__shfl_down_sync`), which needs no shared memory and no explicit sync — see [Warp-Level Primitives & Cooperative Groups](../warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md) — but the `__syncwarp()` form here is the minimal fix for legacy code that cannot be rewritten immediately.
+`__syncwarp(mask = 0xFFFFFFFF)` (mask defaults to "all lanes") is a warp-scoped barrier plus memory fence: every thread named in `mask` must arrive before any of them continues past the call, and the compiler is forbidden from reordering shared-memory accesses across it. It orders nothing *between* two calls, so a lane that reads a slot and the lane that overwrites it need a `__syncwarp()` between the read and the write. The clip shows that race on two lanes. On current architectures the *preferred* fix for this exact reduction pattern is not `volatile` + `__syncwarp()` at all but a warp-shuffle reduction (`__shfl_down_sync`), which needs no shared memory and no explicit sync — see [Warp-Level Primitives & Cooperative Groups](../warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md) — but the `__syncwarp()` form here is the minimal fix for legacy code that cannot be rewritten immediately.
+
+<!-- clip drifting-lanes-race-on-the-last-warp -->
 
 ### Numba CUDA — the same warp mechanics in Python
 
@@ -672,6 +677,10 @@ Kernel: checkerboardKernel                     Kernel: warpAlignedKernel
 ----------------------------------------       ----------------------------------------
 ```
 
+The clip shows both splits in one block: 128 threads on each path, first with 16 passes, then with 8.
+
+<!-- clip split-moves-from-lanes-to-whole-warps -->
+
 Occupancy barely moves between the two kernels (it is governed by registers/shared-memory/block-size limits — see [Occupancy & Launch Configuration](../occupancy_and_launch_configuration/occupancy_and_launch_configuration.md)) while warp and branch efficiency move from roughly 50% to roughly 100%, confirming the fix eliminated divergence rather than merely changing some unrelated resource limit.
 
 ```mermaid
@@ -734,25 +743,29 @@ __device__ int warpReduce_broken(volatile int* sdata, int tid) {
 }
 ```
 
-**FIX — explicit `__syncwarp()` between every cross-lane dependency**
+**FIX — explicit `__syncwarp()` between every cross-lane read and write**
 
 ```cuda
-__device__ int warpReduce_fixed(volatile int* sdata, int tid) {
-    sdata[tid] += sdata[tid + 16]; __syncwarp();
-    sdata[tid] += sdata[tid + 8];  __syncwarp();
-    sdata[tid] += sdata[tid + 4];  __syncwarp();
-    sdata[tid] += sdata[tid + 2];  __syncwarp();
-    sdata[tid] += sdata[tid + 1];  __syncwarp();
-    return sdata[tid];
+__device__ int warpReduce_fixed(int* sdata, int lane) {
+    int v = sdata[lane];
+    for (int offset = 16; offset > 0; offset >>= 1) {
+        if (lane + offset < 32) v += sdata[lane + offset];  // read
+        __syncwarp();
+        sdata[lane] = v;                                    // write
+        __syncwarp();
+    }
+    return v;                                               // sum in lane 0
 }
 ```
+
+The barrier between the read and the write is the one people leave out. With a single `__syncwarp()` at the end of each `sdata[l] += sdata[l + offset]`, a fast lane still overwrites its slot before a slower lane has read it.
 
 `compute-sanitizer --tool synccheck` (see [Debugging, Correctness & Numerics](../debugging_correctness_and_numerics/debugging_correctness_and_numerics.md)) is the tool that catches this class of bug automatically — it flags illegal or missing warp/block synchronization rather than relying on the bug manifesting as an intermittent wrong answer, which is otherwise exactly what a missing `__syncwarp()` looks like: correct 999 times out of 1000, then silently wrong under a different scheduling interleave.
 
 Other common pitfalls:
 - **Block sizes not a multiple of 32** — a 100-thread block still occupies 4 full warps (128 slots), permanently wasting 28 lanes of the last warp on every launch.
 - **Assuming `__syncwarp()` with no mask argument is free** — it still enforces a memory fence and a convergence point; do not sprinkle it where no cross-lane dependency exists.
-- **Treating `__activemask()` as "all lanes of the warp"** — inside already-divergent code it returns only the *currently* active subset, not all 32; passing the wrong mask to `__shfl_sync`/`__ballot_sync` produces undefined behavior for lanes not present in that mask.
+- **Treating `__activemask()` as "all lanes of the warp"** — inside already-divergent code it returns only the *currently* converged subset, which can be smaller than the set that took the branch; passing the wrong mask to `__shfl_sync`/`__ballot_sync` produces undefined behavior for lanes not present in that mask.
 - **Data-dependent loop trip counts** — a per-thread `for` loop whose bound depends on input data (e.g., neighbor-list length) diverges exactly like an `if`/`else`, just with more paths; pad to a common bound or restructure as a warp-cooperative loop.
 
 ---
@@ -787,8 +800,8 @@ No — divergence cost depends on the number of distinct paths a warp must execu
 Independent Thread Scheduling (ITS), introduced with Volta (compute capability 7.0), gives each thread in a warp its own program counter and call stack, rather than one shared per-warp PC. This lets threads within a warp interleave divergent execution more flexibly and guarantees forward progress for every thread, including threads waiting on a peer within the same warp — something the old shared-PC model could not safely support.
 
 **Q: Why did `__syncwarp()` become necessary on Volta and later, when older code never needed it?**
-**Short:** Pre-Volta lockstep execution made cross-lane writes implicitly visible next instruction; ITS removes that guarantee, so shared-memory warp reductions now need `__syncwarp()`.
-Pre-Volta hardware executed all active lanes of a warp in strict lockstep within a divergent path, so a value written by one lane was implicitly visible to another lane on the very next instruction. Independent Thread Scheduling removes that implicit guarantee, so any code relying on cross-lane visibility within a warp (classic shared-memory warp reductions) must add an explicit `__syncwarp()` between steps, or it can silently read stale data.
+**Short:** Pre-Volta lockstep execution made cross-lane writes implicitly visible next instruction; ITS removes that guarantee, so shared-memory warp reductions now need `__syncwarp()` after each read and each write.
+Pre-Volta hardware executed all active lanes of a warp in strict lockstep within a divergent path, so a value written by one lane was implicitly visible to another lane on the very next instruction. Independent Thread Scheduling removes that implicit guarantee, so any code relying on cross-lane visibility within a warp (classic shared-memory warp reductions) must add an explicit `__syncwarp()` between the read and the write of each step and again after the write, or a lane can silently read a slot too early or too late.
 
 **Q: What breaks if you keep using implicit warp-synchronous code (no `__syncwarp()`) on a Volta+ GPU?**
 **Short:** A lane can read a shared-memory value before a peer lane has written it, producing an intermittent heisenbug that `compute-sanitizer`'s synccheck tool is built to catch.
@@ -859,7 +872,7 @@ Pre-Volta hardware tracked divergence with an explicit per-warp SIMT stack that 
 3. **Prefer warp-aligned restructuring over predication when bodies are non-trivial.** Sorting/bucketing data so a predicate is warp-uniform beats predication's "pay for both paths always" cost whenever the bodies are more than a handful of instructions.
 4. **Add `__syncwarp()` to every warp-synchronous idiom you maintain on Volta+ hardware.** Do not assume old lockstep-reliant code (shared-memory reductions, spin-waits on a peer lane) is still safe; verify with `compute-sanitizer --tool synccheck`.
 5. **Prefer warp-shuffle primitives over `volatile` shared-memory tricks for new code.** `__shfl_down_sync` and friends need no explicit `__syncwarp()` and no shared memory at all for intra-warp reductions — see [Warp-Level Primitives & Cooperative Groups](../warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md).
-6. **Pass the correct active mask to warp intrinsics.** Never assume `0xFFFFFFFF` inside already-divergent code; use `__activemask()` or `cooperative_groups::coalesced_threads()` to get the true live set.
+6. **Pass the correct active mask to warp intrinsics.** Never assume `0xFFFFFFFF` inside already-divergent code; compute the mask with a `__ballot_sync` on the branch condition before the branch, or use `cooperative_groups::coalesced_threads()` when any group of converged lanes will do.
 7. **Restructure data-dependent loop trip counts before optimizing anything else in that kernel.** Padding to a common bound or reassigning work per-warp (not per-thread) removes an entire class of divergence that predication cannot fix.
 8. **Check for coupled coalescing problems whenever you find a divergence problem driven by `threadIdx.x % k`.** The same modulo pattern that causes divergence frequently also produces a strided (non-coalesced) memory access — see [Memory Coalescing & Access Patterns](../memory_coalescing_and_access_patterns/memory_coalescing_and_access_patterns.md).
 9. **Verify predicate-vs-branch compiler decisions on hot loops with `cuobjdump --dump-sass` before trusting intuition.** Whether a given `if` compiled to a predicated `SEL`/`FSEL` or a real branch with reconvergence handling is an architecture- and optimization-level-dependent compiler decision, not something you can reliably predict from source code alone.
@@ -869,7 +882,7 @@ Pre-Volta hardware tracked divergence with an explicit per-warp SIMT stack that 
 
 ## 14. Case Study
 
-**Scenario:** A sparse linear-algebra kernel computes `y = A * x` where `A` is a `100,000 × 100,000` matrix stored in CSR format with highly variable row lengths (most rows have 5-20 nonzeros, but a small fraction — hub nodes in a graph-derived matrix — have 2,000+). A naive one-thread-per-row SpMV kernel is profiled at 38 GB/s effective bandwidth on an A100 (peak HBM bandwidth ~2 TB/s), far below the memory-bound roofline expectation.
+**Scenario:** A sparse linear-algebra kernel computes `y = A * x` where `A` is a `100,000 × 100,000` matrix stored in CSR format with highly variable row lengths (most rows have 5-20 nonzeros, but a small fraction — hub nodes in a graph-derived matrix — have 2,000+). A naive one-thread-per-row SpMV kernel is profiled at 3 GB/s effective bandwidth on an A100 (peak HBM bandwidth ~2 TB/s), far below the memory-bound roofline expectation.
 
 **Diagram — the divergence source:**
 
@@ -944,7 +957,7 @@ __global__ void spmvCsrVector(const int* rowPtr, const int* colIdx,
 
 | Metric | Naive (one thread/row) | CSR-vector (one warp/row) |
 |--------|--------------------------|------------------------------|
-| Effective bandwidth | 38 GB/s | 410 GB/s |
+| Effective bandwidth | 3 GB/s | 35 GB/s (about 14 MB of values, column indices and `x` reads) |
 | Warp execution efficiency (Nsight Compute) | 11% | 89% |
 | Kernel time (100K × 100K, ~1.2M nonzeros) | 4.8 ms | 0.41 ms |
 | Divergence source | Per-lane row length (data-dependent) | Only between-warp row-length variance remains |

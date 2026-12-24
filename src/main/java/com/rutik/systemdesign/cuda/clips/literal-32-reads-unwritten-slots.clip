@@ -1,0 +1,151 @@
+# From NVIDIA to AMD: why does the same sum change with each run?
+writer cuda-04
+page cuda/case_studies/ship_one_kernel_across_nvidia_amd_and_apple.md
+stage 36 21.4 10
+example 0 1 2 5 3 7 9 8 4 17 15 sums of the groups and old numbers, chosen for this example
+c text 18.5,1.6 "slots = 256 threads / 32 = 8"
+n text 18.5,3.8 "8 warps, 32 threads in each"
+W cells 18.5,6 blue "_ _ _ _ _ _ _ _" side=38 tall=22
+A cells 18.5,6 blue hidden "2 2 2 2" side=80 tall=22
+S cells 18.5,12.2 grey below "_ _ _ _ _ _ _ _" side=38 tall=22 "shared memory of the block"
+m cells 18.5,6 blue hidden "1 1 1 1 1 1 1 1" side=38 tall=22
+w0 cells 5.9,6 blue hidden "2" side=38 tall=22
+w1 cells 14.3,6 blue hidden "2" side=38 tall=22
+w2 cells 22.7,6 blue hidden "2" side=38 tall=22
+w3 cells 31.1,6 blue hidden "2" side=38 tall=22
+v value 31.1,6 green hidden "64"
+d dot 1.6,9.4 purple hidden ""
+t text 18.5,16.2 ""
+r text 18.5,18.2 ""
+l text 18.5,20.2 ""
+
+> 256 threads add up one row. An NVIDIA GPU runs them as 8 warps of 32.
+quote NVIDIA, warp = 32
+quote -> 8 partial sums
+quote 256-thread block, the cross-warp reduction step
+then set W[0..7] "1"
+set l "blue: the sum of one group of threads"
+expect 8 W "1"
+
+> Each warp writes its sum into its own slot. The code made 8 slots.
+quote NVIDIA: writes partial[0..7], reads partial[0..7]
+quote constexpr int NWARPS = 256 / 32;
+show m
+then move m 18.5,12.2
+then set S[0..7] "1"
+paint S[0..7] blue
+hide m
+expect 8 S blue "1"
+
+> Then one warp reads all 8 slots and adds them. The total is right: 8.
+quote reads partial[0..7]
+show d
+set t "total: 0"
+then move d 16.4,9.4
+then set t "total: 4"
+then move d 35.4,9.4
+then set t "total: 8, right"
+hide d
+
+> The same code on an AMD MI300X: 64 threads in a group, so only 4 groups.
+quote AMD CDNA, wavefront = 64
+quote -> 4 partial sums
+hide W
+set t ""
+set S[0] "5"
+set S[1] "0"
+set S[2] "3"
+set S[3] "1"
+set S[4] "5"
+set S[5] "0"
+set S[6] "3"
+set S[7] "1"
+paint S[0..7] orange
+set l "orange: old numbers of another program"
+then show A
+set n "4 groups, 64 threads in each"
+expect 4 A blue "2"
+expect 8 S orange
+
+> The 4 groups write 4 slots. The other 4 slots keep the old numbers.
+quote CDNA: writes partial[0..3]
+show w0+w1+w2+w3
+then move w0 S[0]
+move w1 S[1]
+move w2 S[2]
+move w3 S[3]
+then set S[0..3] "2"
+paint S[0..3] blue
+hide w0+w1+w2+w3
+expect 4 S blue "2"
+expect 4 S orange
+
+> The code still reads 8 slots, because the 32 is fixed in it. 17 is wrong.
+quote On CDNA the final reduction reads four shared-memory slots that nobody wrote in this launch
+math 2 * 4 = 8
+math 8 + 5 + 0 + 3 + 1 = 17
+move d 1.6,9.4
+then show d
+set t "total: 0"
+then move d 16.4,9.4
+then set t "total: 8"
+then move d 35.4,9.4
+then set t "total: 17, wrong"
+hide d
+set r "run 1: 17"
+
+> Run it again: other old numbers, so another wrong total, and no error.
+quote sometimes right, usually wrong, and different between runs.
+math 8 + 0 + 7 + 0 + 0 = 15
+move d 1.6,9.4
+set S[4] "0"
+set S[5] "7"
+set S[6] "0"
+set S[7] "0"
+set t ""
+then show d
+set t "total: 0"
+then move d 16.4,9.4
+then set t "total: 8"
+then move d 35.4,9.4
+then set t "total: 15, wrong"
+hide d
+set r "run 1: 17, run 2: 15"
+
+> The fix: the code asks the chip for its width, 64. So it makes 4 slots.
+quote constexpr int NWARPS = THREADS / WARP; // one source of truth for the width
+math 256 / 64 = 4
+set t ""
+hide n
+move d 1.6,9.4
+show v
+then move v 29.6,2.3
+then hide v
+set c "slots = 256 threads / 64 = 4"
+hide S[4..7]
+set S[0..3] ""
+paint S[0..3] grey
+show n
+move w0 5.9,6
+move w1 14.3,6
+move w2 22.7,6
+move w3 31.1,6
+set l ""
+set r "before, with 32: 17, then 15"
+expect 4 S grey
+
+> 4 groups write 4 slots, and only these are read: 8 in every run.
+quote ss = lane < NWARPS ? partial[lane] : 0.f;
+show w0+w1+w2+w3
+then move w0 S[0]
+move w1 S[1]
+move w2 S[2]
+move w3 S[3]
+then set S[0..3] "2"
+paint S[0..3] blue
+hide w0+w1+w2+w3
+then show d
+set t "total: 0"
+then move d 16.4,9.4
+then set t "total: 8, right in every run"
+hide d

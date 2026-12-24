@@ -114,7 +114,7 @@ the unsanitized time, and scale from there.
 | First run after allocation gives NaN/garbage, later runs look fine | Read of uninitialized global memory (default cudaMalloc content is unspecified) | `initcheck` |
 | Crash reports the wrong kernel or line number | Asynchronous execution error surfacing at a later synchronization point | `CUDA_LAUNCH_BLOCKING=1` + rerun |
 | Every CUDA call after one launch returns the same error | Sticky error has poisoned the context | Restart the process; do not try to recover in-process |
-| GPU result differs from CPU reference in low-order digits | FMA contraction, tree-order reduction, TF32 default | [numerical_precision_and_determinism](../case_studies/cross_cutting/numerical_precision_and_determinism.md) — not a bug by itself |
+| GPU result differs from CPU reference in low-order digits | FMA contraction, tree-order reduction, TF32 (default for convolutions) | [numerical_precision_and_determinism](../case_studies/cross_cutting/numerical_precision_and_determinism.md) — not a bug by itself |
 
 ### 4.4 Which Tool for This Symptom? — Quick Decision
 
@@ -179,7 +179,7 @@ flowchart TD
     SYNC --> GDB
     INIT --> GDB
     GDB --> NUM{"Logic is correct, but the\nnumeric VALUE looks off vs CPU?"}
-    NUM -->|"yes"| NUMDOC["Numerical precision reference\nFMA, reduction order, TF32 default\n(not a bug by itself)"]
+    NUM -->|"yes"| NUMDOC["Numerical precision reference\nFMA, reduction order,\nTF32 default for convolutions\n(not a bug by itself)"]
 
     class START io
     class Q1,Q2,Q3,NUM mathOp
@@ -508,7 +508,7 @@ far above and real bugs slip through.
 | unit roundoff `u` | `2^-p` — max relative error of one correctly-rounded operation |
 | decimal digits | `p * log10(2)` — how many decimal digits you can trust |
 | exponent bits | Sets *range*, not precision; why BF16 survives overflow that FP16 does not |
-| TF32 | 10 stored mantissa bits with FP32's 8 exponent bits — the silent Ampere+ default |
+| TF32 | 10 stored mantissa bits with FP32's 8 exponent bits; on Ampere+ the default for cuDNN convolutions, an opt-in for matmuls |
 
 **Walk one example.** The four formats a CUDA numerics bug lives among:
 
@@ -528,7 +528,7 @@ far above and real bugs slip through.
 ```
 
 This is the arithmetic behind the "moved to an A100 and lost accuracy with zero code
-change" trap: switching FP32 to TF32 silently drops you from 7.2 trustworthy decimal
+change" trap for a model with convolutions: switching FP32 to TF32 silently drops you from 7.2 trustworthy decimal
 digits to 3.3. A test asserting `rtol=1e-5` passes under FP32 (`u = 6e-8`) and fails
 under TF32 (`u = 4.9e-4`) without a single line of source changing.
 
@@ -593,9 +593,10 @@ the CPU is the less accurate side. That inverts the usual triage instinct — re
 ```python
 import torch
 
-# TF32 is the SILENT DEFAULT for FP32 matmul/conv on Ampere+ — a debugging trap
+# TF32 is the silent default for FP32 CONVOLUTIONS on Ampere+, a debugging trap
 # when a model "loses accuracy" moving from Volta/CPU to an A100/H100 with zero
-# code change. Opt out explicitly to compare against a true FP32 reference:
+# code change. FP32 matmuls use TF32 only when something turned it on. Set both
+# to compare against a true FP32 reference:
 torch.backends.cuda.matmul.fp32_precision = "ieee"
 torch.backends.cudnn.conv.fp32_precision = "ieee"
 # or, one policy for every backend at once:
@@ -866,15 +867,15 @@ change FMA contraction, reduction order or precision, so it cannot make GPU outp
 CPU reference, or match a different GPU generation, bit-for-bit.
 
 **Q: Why is TF32 described as a "silent" debugging trap on Ampere and later?**
-**Short:** TF32 silently carries only 10 mantissa bits inside FP32 Tensor Core math on Ampere+, changing numerics with no code change and no warning; opt out with `fp32_precision = "ieee"`.
+**Short:** On Ampere+ FP32 convolutions run in TF32 by default, with only 10 mantissa bits and no warning; matmuls do so only after an opt-in. Set `fp32_precision = "ieee"` to turn it off.
 Because it changes numerics with no code change and no warning. From Ampere onward, FP32
 matrix multiplies and convolutions routed through Tensor Cores may run in TF32: the tensors
 are still stored as full FP32, but the multiply-accumulate internally carries only TF32's 10
 stored mantissa bits — 3.3 trustworthy decimal digits instead of FP32's 7.2. Whether it is
-on by default depends on the layer you call from — cuBLAS permits it and PyTorch's cuDNN
-convolution path uses it, while `torch.matmul` stays exact until you opt in — so a model can
-lose precision, and gain several times the throughput, purely from moving to newer hardware.
-Pin it explicitly with `torch.backends.cuda.matmul.fp32_precision = "ieee"` (or
+on by default depends on the layer you call from: PyTorch's cuDNN convolution path uses it,
+while `torch.matmul` and direct cuBLAS GEMMs stay FP32 until you opt in. So a model with
+convolutions can lose precision, and gain throughput, purely from moving to newer hardware.
+Pin it explicitly with `torch.backends.cudnn.conv.fp32_precision = "ieee"` (or
 `torch.backends.fp32_precision = "ieee"` for every backend at once).
 
 **Q: How do you compile a kernel for `cuda-gdb` line-level debugging, and what does it cost?**

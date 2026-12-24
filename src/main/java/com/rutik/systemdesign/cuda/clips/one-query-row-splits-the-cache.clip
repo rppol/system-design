@@ -1,0 +1,241 @@
+# One query, a long cache: how can the whole GPU help?
+writer cuda-02
+page cuda/case_studies/build_a_flash_attention_kernel.md
+stage 3.6 3.84 100
+example 0 1 2 3 4 5 6 7 8 the tiles, the SMs and the biggest scores of this example
+c0 text 0.6,0.65 left "KV cache of one head, 8 tiles"
+e0 cells 1.1,0.94 blue "_ _" side=36 tall=24
+e1 cells 1.9,0.94 blue "_ _" side=36 tall=24
+e2 cells 2.7,0.94 blue "_ _" side=36 tall=24
+e3 cells 3.5,0.94 blue "_ _" side=36 tall=24
+B0 cells 0.98,1.83 grey "_" side=80 tall=72
+n0 text 0.98,2.07 "SM 1"
+B1 cells 1.86,1.83 grey "_" side=80 tall=72
+n1 text 1.86,2.07 "SM 2"
+B2 cells 2.74,1.83 grey "_" side=80 tall=72
+n2 text 2.74,2.07 "SM 3"
+B3 cells 3.62,1.83 grey "_" side=80 tall=72
+n3 text 3.62,2.07 "SM 4"
+w1 text 1.86,1.7 "idle"
+w2 text 2.74,1.7 "idle"
+w3 text 3.62,1.7 "idle"
+J cells 2.3,2.78 grey hidden "_" side=344 tall=70 "last small pass"
+b1 bar 2.3,3.36 blue w=140 0 "one block" "0 tiles"
+b2 bar 2.3,3.56 green w=140 0 "four blocks" "0 tiles"
+l0 text 0.6,3.82 left "SM: a processor of the GPU. Bars: waiting time"
+l1 text 0.6,4.01 left "blue: tile to read, grey: read, gold: biggest max"
+l2 text 0.6,4.2 left "green: query and output, purple: max and sum"
+q0 cells 3.86,0.65 green "q" side=22 tall=20
+q1 cells 3.86,0.65 green hidden "q" side=22 tall=20
+q2 cells 3.86,0.65 green hidden "q" side=22 tall=20
+q3 cells 3.86,0.65 green hidden "q" side=22 tall=20
+A cells 0.9,0.94 blue hidden "_" side=36 tall=24
+D cells 1.3,0.94 blue hidden "_" side=36 tall=24
+t0 cells 0.81,0.94 blue hidden "_" side=36 tall=24
+t1 cells 1.67,0.94 blue hidden "_" side=36 tall=24
+t2 cells 2.53,0.94 blue hidden "_" side=36 tall=24
+t3 cells 3.39,0.94 blue hidden "_" side=36 tall=24
+r0 cells 0.98,1.62 purple hidden "max:1" side=58 tall=20
+r1 cells 1.86,1.62 purple hidden "max:3" side=58 tall=20
+r2 cells 2.74,1.62 purple hidden "max:2" side=58 tall=20
+r3 cells 3.62,1.62 purple hidden "max:2" side=58 tall=20
+f0 bar 1.17,1.86 purple hidden w=32 0 "sum" ""
+f1 bar 2.05,1.86 purple hidden w=32 0 "sum" ""
+f2 bar 2.93,1.86 purple hidden w=32 0 "sum" ""
+f3 bar 3.81,1.86 purple hidden w=32 0 "sum" ""
+O1 cells 0.98,1.62 green hidden "output" side=60 tall=20
+T bar 2.3,2.99 purple hidden w=84 0 "total" ""
+O cells 3.56,2.99 green hidden "output" side=56 tall=20
+
+> The model writes one token. Its query must meet the key of each older token.
+quote one new token attending to a growing KV cache
+move q0 0.74,1.66
+
+> One query means one block of threads. It reads all 8 tiles, and 3 SMs stay idle.
+quote launches far too few CTAs to occupy a full GPU
+paint B0[0] blue
+show f0
+then show A
+then move A 1.14,1.66
+paint e0[0] grey
+fill b1 1/8
+fill f0 1/8
+set b1 "1 tile"
+then show D
+hide A
+then move D 1.14,1.66
+paint e0[1] grey
+move A 1.7,0.94
+fill b1 2/8
+fill f0 2/8
+set b1 "2 tiles"
+then show A
+hide D
+then move A 1.14,1.27
+then move A 1.14,1.66
+paint e1[0] grey
+move D 2.1,0.94
+fill b1 3/8
+fill f0 3/8
+set b1 "3 tiles"
+then show D
+hide A
+then move D 1.14,1.27
+then move D 1.14,1.66
+paint e1[1] grey
+move A 2.5,0.94
+fill b1 4/8
+fill f0 4/8
+set b1 "4 tiles"
+then show A
+hide D
+then move A 1.14,1.27
+then move A 1.14,1.66
+paint e2[0] grey
+move D 2.9,0.94
+fill b1 5/8
+fill f0 5/8
+set b1 "5 tiles"
+then show D
+hide A
+then move D 1.14,1.27
+then move D 1.14,1.66
+paint e2[1] grey
+move A 3.3,0.94
+fill b1 6/8
+fill f0 6/8
+set b1 "6 tiles"
+then show A
+hide D
+then move A 1.14,1.27
+then move A 1.14,1.66
+paint e3[0] grey
+move D 3.7,0.94
+fill b1 7/8
+fill f0 7/8
+set b1 "7 tiles"
+then show D
+hide A
+then move D 1.14,1.27
+then move D 1.14,1.66
+paint e3[1] grey
+fill b1 8/8
+fill f0 8/8
+set b1 "8 tiles"
+then hide D
+paint B0[0] grey
+hide q0
+then show O1
+
+> Start again. Flash-Decoding cuts the cache into slices, one block for each.
+quote Flash-Decoding instead splits the *KV-cache dimension* across multiple CTAs
+paint e0[0..1] blue
+paint e1[0..1] blue
+paint e2[0..1] blue
+paint e3[0..1] blue
+then move e0 1.01,0.94
+move e1 1.87,0.94
+move e2 2.73,0.94
+move e3 3.59,0.94
+show q1+q2+q3
+hide O1+f0
+fill f0 0
+show q0
+then move q1 1.62,1.66
+move q2 2.5,1.66
+move q3 3.38,1.66
+hide w1+w2+w3
+then paint B0[0] blue
+paint B1[0] blue
+paint B2[0] blue
+paint B3[0] blue
+
+> All 4 read at the same time, 2 tiles each. Each keeps its own max and sums.
+quote computes partial online-softmax results per slice
+math 8 / 4 = 2
+show f0+f1+f2+f3
+then show t0+t1+t2+t3
+then move t0 1.14,1.66
+move t1 2.02,1.66
+move t2 2.9,1.66
+move t3 3.78,1.66
+paint e0[0] grey
+paint e1[0] grey
+paint e2[0] grey
+paint e3[0] grey
+fill b2 1/8
+set b2 "1 tile"
+fill f0 0.4
+fill f1 0.3
+fill f2 0.45
+fill f3 0.35
+then hide t0+t1+t2+t3
+then move t0 1.21,0.94
+move t1 2.07,0.94
+move t2 2.93,0.94
+move t3 3.79,0.94
+then show t0+t1+t2+t3
+then move t0 1.14,1.66
+move t1 2.02,1.66
+move t2 2.9,1.66
+move t3 3.78,1.66
+paint e0[1] grey
+paint e1[1] grey
+paint e2[1] grey
+paint e3[1] grey
+fill b2 2/8
+set b2 "2 tiles"
+fill f0 0.8
+fill f1 0.6
+fill f2 0.9
+fill f3 0.7
+then hide t0+t1+t2+t3+q0+q1+q2+q3
+paint B0[0] grey
+paint B1[0] grey
+paint B2[0] grey
+paint B3[0] grey
+show r0+r1+r2+r3
+expect 4 r0+r1+r2+r3 purple
+
+> The max differs, so the sums do not fit yet. A last pass finds the biggest: 3.
+quote does a final lightweight reduction across slices to combine them
+show J
+then move r0 0.98,2.6
+move f0 1.17,2.8
+move r1 1.86,2.6
+move f1 2.05,2.8
+move r2 2.74,2.6
+move f2 2.93,2.8
+move r3 3.62,2.6
+move f3 3.81,2.8
+then paint r1[0] gold
+fill b2 2.4/8
+set b2 "2 and a bit"
+expect 1 r1 gold
+
+> It shrinks each sum to that max and adds them. One output, and a shorter wait.
+quote rescaled down by `exp(old_max - new_max)`
+math 2.718 ^ (1 - 3) = 0.14
+math 2.718 ^ (2 - 3) = 0.37
+set r0[0] "x0.14"
+set r1[0] "x1"
+set r2[0] "x0.37"
+set r3[0] "x0.37"
+then
+then fill f0 0.108
+fill f1 0.600
+fill f2 0.331
+fill f3 0.258
+then
+then show T
+then fill f0 0
+fill T 0.0411
+then fill f1 0
+fill T 0.2697
+then fill f2 0
+fill T 0.3958
+then fill f3 0
+fill T 0.4941
+then
+then show O from T
+expect 1 O green

@@ -162,6 +162,8 @@ DEVICE-INITIATED -- a kernel issues put() the instant ITS tile is ready:
 
 *Same total work, same wire, same bytes — the only variable that changed is when the first byte is allowed to leave. That variable is the entire value proposition of the device API.*
 
+<!-- clip row-leaves-when-its-slot-is-known -->
+
 ### Symmetric memory window registration and device-side addressing
 
 ```mermaid

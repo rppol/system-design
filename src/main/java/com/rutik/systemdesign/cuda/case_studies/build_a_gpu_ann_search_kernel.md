@@ -225,6 +225,8 @@ flowchart LR
 is the design: the kernel keeps all search state on chip and touches global memory only to read
 graph rows and vectors.
 
+<!-- clip walk-the-graph-toward-the-query -->
+
 ---
 
 ## 4. Component Deep Dives
@@ -348,6 +350,8 @@ overlap: a node near the query is a neighbor of most nodes near the query. Two t
 id at the same time, both read `EMPTY`, both return "new", both compute the distance, and both
 copies enter the kept list. The final top-10 then holds the same passage twice. The prompt gets 9
 distinct passages, recall@10 drops, and nothing reports an error.
+
+<!-- clip two-teams-claim-the-same-id -->
 
 The fix makes the claim atomic. `atomicCAS` either installs the id or returns what is already
 there, so exactly one caller sees "new":
@@ -531,6 +535,8 @@ The table depends on the list's center, so it is rebuilt for every (query, probe
 why one block per (query, probe) is the natural decomposition: build the table into shared memory
 once, then scan the whole list against it.
 
+<!-- clip code-becomes-a-distance-by-lookup -->
+
 ```cuda
 constexpr int PQ_DIM  = 96;
 constexpr int PQ_BOOK = 256;                 // pq_bits = 8
@@ -696,7 +702,7 @@ def ground_truth(corpus_fp16: torch.Tensor, queries: torch.Tensor, k: int = 10,
     best_i = torch.zeros((queries.shape[0], k), dtype=torch.int64, device="cuda")
     for start in range(0, corpus_fp16.shape[0], chunk):
         block = corpus_fp16[start:start + chunk].cuda(non_blocking=True)
-        s = (queries @ block.T).float()                      # (B, chunk) in FP32
+        s = queries.float() @ block.float().T                # cast first: an FP16 product rounds the scores
         s_top, i_top = torch.topk(s, k, dim=1)
         all_s = torch.cat([best_s, s_top], dim=1)
         all_i = torch.cat([best_i, i_top + start], dim=1)
@@ -836,9 +842,10 @@ compute-sanitizer --tool racecheck python bench_ann.py --index custom_graph --ba
 ## 9. Common Pitfalls & War Stories
 
 - **One thread per candidate (section 4.1).** The kernel is correct and slow: each warp load
-  fetches 32 sectors to use 64 bytes, 6.25% efficiency. Moving to teams of 8 lanes makes every
-  row read four full 128-byte lines. On a bandwidth-bound hop, that is the difference between
-  reading the 7.9 MB per query of section 2 and reading several times more through partial sectors.
+  touches 32 sectors to use 64 bytes. The other 15 elements of each sector serve later loop steps
+  only while the sector stays in L1. So the kernel needs 8x as many load instructions as a team of
+  8 lanes (2 bytes per lane against 16), and it reads each evicted sector from HBM again, on top of
+  the 7.9 MB per query of section 2. A team reads full 128-byte lines and needs each of them once.
 
 - **Duplicate passages in the prompt (section 4.2).** A check-then-set visited table lets two teams
   insert the same id. The LLM receives the same passage twice and one of 10 slots is gone. With

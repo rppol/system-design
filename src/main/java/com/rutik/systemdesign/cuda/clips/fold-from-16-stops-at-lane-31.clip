@@ -1,0 +1,168 @@
+# AMD GPU: why do the probabilities add up to 2 and not to 1?
+writer cuda-04
+page cuda/cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md
+stage 36 25.6 10
+example 0 7 8 15 16 23 24 31 32 39 40 47 48 55 56 63 1 the lanes in groups of 8, and a value of 1 in each lane
+L cells 18.5,1.7 grey "0-7 8-15 16-23 24-31 32-39 40-47 48-55 56-63" side=38 tall=18
+V cells 18.5,4.5 blue "8 8 8 8 8 8 8 8" side=38 tall=24
+Z cells 3.8,12 grey below "_" side=38 tall=24 "lane 0"
+Y cells 20.6,12 grey below "_" side=38 tall=24 "lane 32"
+T cells 11.8,12 grey below "_" side=44 tall=24 "total"
+a cells 12.2,4.5 purple hidden "8" side=38 tall=24
+b cells 16.4,4.5 purple hidden "8" side=38 tall=24
+c cells 29,4.5 purple hidden "8" side=38 tall=24
+d cells 33.2,4.5 purple hidden "8" side=38 tall=24
+e cells 8,4.5 purple hidden "16" side=38 tall=24
+f cells 24.8,4.5 purple hidden "16" side=38 tall=24
+g cells 3.8,4.5 purple hidden "32" side=38 tall=24
+h cells 20.6,4.5 purple hidden "32" side=38 tall=24
+R cells 26.9,4.5 purple hidden "8 8 8 8" side=38 tall=24
+o text 18.5,16.9 ""
+b1 bar 18.5,19.3 red w=150 0 "start at 16" "row sum"
+b2 bar 18.5,21.6 green w=150 0 "start at 32" "row sum"
+l text 18.5,24.2 "number in a box: the sum of its 8 lanes"
+
+> An MI300X adds up 64 lanes. Each lane holds a 1 here, so 64 is right.
+quote CDNA wavefront (64)
+paint L[0..7] blue
+
+> The code comes from a 32-lane GPU. First, each lane adds the one 16 further on.
+quote for (int off = 16; off > 0; off >>= 1) v += shfl_down(v, off);
+math 8 + 8 = 16
+set o "distance: 16 lanes"
+show a+b+c+d
+then move a 12.2,7.9
+move b 16.4,7.9
+move c 29,7.9
+move d 33.2,7.9
+then move a 3.8,7.9
+move b 8,7.9
+move c 20.6,7.9
+move d 24.8,7.9
+then move a V[0]
+move b V[1]
+move c V[4]
+move d V[5]
+then set V[0..1] "16"
+set V[4..5] "16"
+hide a+b+c+d
+dim V[2..3]+V[6..7]
+set l "dim: lanes that are not used again"
+expect 4 V blue "16"
+
+> Then the one 8 further on, then 4, 2 and 1. Lane 0 ends with 32, not 64.
+quote offsets visited : 16, 8, 4, 2, 1 -> 5 steps
+quote result : lane 0 holds the sum of lanes 0..31 only
+math 16 + 16 = 32
+set o "distance: 8 lanes"
+show e+f
+then move e 8,7.9
+move f 24.8,7.9
+then move e 3.8,7.9
+move f 20.6,7.9
+then move e V[0]
+move f V[4]
+then set V[0] "32"
+set V[4] "32"
+hide e+f
+dim V[1]+V[5]
+then set o "distance: 4, 2, 1: into the first lane of the box"
+show g+h
+then move g Z[0]
+move h Y[0]
+then set Z[0] "32"
+set Y[0] "32"
+hide g+h
+expect 1 Z "32"
+expect 1 Y "32"
+
+> The code reads only lane 0. The upper half sits in lane 32 and gets lost.
+quote lanes 32..63 never reach lane 0
+set o "the loop has ended"
+move g Z[0]
+then show g
+then move g T[0]
+then set T[0] "32"
+hide g
+paint T[0] red
+then paint Y[0] red
+expect 1 Y red "32"
+
+> Each result is divided by this total. Half the total: a row sums to 2.0.
+quote the denominator is about half the true value
+math 64 / 32 = 2.0
+set o "64 / 32 = 2.0"
+fill b1 1
+then set b1 "row sum 2.0"
+
+> Start again, from half of the real width: 32. The upper half comes down first.
+quote for (int off = warpSize / 2; off > 0; off >>= 1)
+math 64 / 2 = 32
+set Z[0] ""
+set Y[0] ""
+set T[0] ""
+paint T[0]+Y[0] grey
+set V[0..7] "8"
+show V[0..7]
+set l "number in a box: the sum of its 8 lanes"
+set o "distance: 32 lanes"
+move a 12.2,4.5
+move b 16.4,4.5
+move e 8,4.5
+move g 3.8,4.5
+set a[0] "16"
+set b[0] "16"
+set e[0] "32"
+set g[0] "64"
+then
+show R
+then move R 26.9,7.9
+then move R 10.1,7.9
+then move R 10.1,4.5
+then set V[0..3] "16"
+hide R
+dim V[4..7]
+expect 4 V blue "16"
+
+> Then 16, 8, 4, 2 and 1. Six distances, and lane 0 has all 64.
+quote CDNA : 32, 16, 8, 4, 2, 1 -> 6 steps -> 2^6 = 64 lanes -> correct
+math 32 + 32 = 64
+set o "distance: 16 lanes"
+show a+b
+then move a 12.2,7.9
+move b 16.4,7.9
+then move a 3.8,7.9
+move b 8,7.9
+then move a V[0]
+move b V[1]
+then set V[0..1] "32"
+hide a+b
+dim V[2..3]
+then set o "distance: 8 lanes"
+show e
+then move e 8,7.9
+then move e 3.8,7.9
+then move e V[0]
+then set V[0] "64"
+hide e
+dim V[1]
+then set o "distance: 4, 2, 1: into the first lane of the box"
+show g
+then move g Z[0]
+then set Z[0] "64"
+hide g
+expect 1 Z "64"
+
+> Now the total is right, and each row sums to 1.0. No crash had shown the fault.
+quote row sum of probabilities | about 2.0 | 1.0 within 1e-5
+quote each wave contributes half its data; no crash, no warning
+math 64 / 64 = 1.0
+math 1.0 / 2.0 = 0.5
+set o "64 / 64 = 1.0"
+show g
+then move g T[0]
+then set T[0] "64"
+hide g
+paint T[0] green
+fill b2 0.5
+then set b2 "row sum 1.0"

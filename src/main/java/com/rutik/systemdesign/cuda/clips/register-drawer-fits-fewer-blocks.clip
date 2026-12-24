@@ -1,0 +1,137 @@
+# GPU: your code uses half the registers. Why does no extra block fit?
+writer cuda-05
+page cuda/occupancy_and_launch_configuration/occupancy_and_launch_configuration.md
+stage 3.6 3.36 100
+example 0 1 2 3 4 5 6 the numbers of the blocks in this drawing, and an empty start
+qt text 0.7,0.74 left "blocks that wait:"
+B1 value 2.06,0.74 grey "1"
+B2 value 2.42,0.74 grey "2"
+B3 value 2.78,0.74 grey "3"
+B4 value 3.14,0.74 grey "4"
+B5 value 3.5,0.74 grey "5"
+B6 value 3.86,0.74 grey "6"
+rt text 0.7,1.14 left "registers: 0 of 65,536 used"
+st text 0.7,1.86 left "shared memory: 0 of 164 KB used"
+DR cells 2.3,1.44 grey "_" side=322 tall=36
+DS cells 2.3,2.62 grey "_" side=322 tall=36
+r1 cells 0.825,1.44 blue hidden "1" side=22.0 tall=30
+r2 cells 1.075,1.44 blue hidden "2" side=22.0 tall=30
+r3 cells 1.325,1.44 blue hidden "3" side=22.0 tall=30
+r4 cells 1.575,1.44 blue hidden "4" side=22.0 tall=30
+s1 cells 1.168,2.62 blue hidden "1" side=90.7 tall=30
+s2 cells 2.105,2.62 blue hidden "2" side=90.7 tall=30
+s3 cells 3.041,2.62 blue hidden "3" side=90.7 tall=30
+s4 cells 3.432,2.2 grey hidden "4" side=90.7 tall=30
+q1 cells 0.762,1.44 blue hidden "_" side=9.5 tall=30
+q2 cells 0.887,1.44 blue hidden "_" side=9.5 tall=30
+q3 cells 1.012,1.44 blue hidden "_" side=9.5 tall=30
+q4 cells 1.137,1.44 blue hidden "_" side=9.5 tall=30
+q5 cells 1.262,1.44 blue hidden "_" side=9.5 tall=30
+q6 cells 1.387,1.44 blue hidden "_" side=9.5 tall=30
+t1 cells 0.934,2.62 blue hidden "1" side=43.8 tall=30
+t2 cells 1.402,2.62 blue hidden "2" side=43.8 tall=30
+t3 cells 1.871,2.62 blue hidden "3" side=43.8 tall=30
+t4 cells 2.339,2.62 blue hidden "4" side=43.8 tall=30
+t5 cells 2.807,2.62 blue hidden "5" side=43.8 tall=30
+t6 cells 3.276,2.62 blue hidden "6" side=43.8 tall=30
+lg text 0.56,3.02 left "blue: used by a block, red: does not fit"
+e1 text 0.56,3.22 left ""
+e2 text 0.56,3.42 left ""
+e3 text 0.56,3.62 left ""
+
+> A block of 128 threads sits on a GPU core and takes registers and shared memory.
+quote T = 128 threads/block (4 warps), R = 40 regs/thread, S = 48 KB shared/block
+quote 128 x 40 = 5,120 regs
+hide B1
+show r1 from B1
+show s1 from B1
+then set rt "registers: 5,120 of 65,536 used"
+set st "shared memory: 48 of 164 KB used"
+expect 2 r1+s1 blue
+
+> Two more blocks come in. Then only 20 KB of shared memory are free.
+quote 164/48     =  3.42 ->  3
+math 2 * 48 = 96
+math 3 * 48 = 144
+math 164 - 144 = 20
+math 2 * 5120 = 10240
+math 3 * 5120 = 15360
+hide B2
+show r2 from B2
+show s2 from B2
+then set rt "registers: 10,240 of 65,536 used"
+set st "shared memory: 96 of 164 KB used"
+then hide B3
+show r3 from B3
+show s3 from B3
+then set rt "registers: 15,360 of 65,536 used"
+set st "shared memory: 144 of 164 KB used"
+expect 3 s1+s2+s3 blue
+
+> Block 4 needs 48 KB, and 20 are free. It must wait, with most registers empty.
+quote an SM holding 3 of these blocks has `65,536 - 3 x 5,120 = 50,176` registers sitting completely idle
+show r4 from B4
+show s4 from B4
+then paint s4[0] red
+then
+then hide r4
+paint B4 red
+set e1 "3 blocks fit: too little shared memory for 4"
+expect 1 s4 red
+
+> You change the code: 20 registers for each thread, not 40. The parts shrink.
+quote Now shave registers hard, 40 -> 20 regs/thread
+math 3 * 2560 = 7680
+paint B4 grey
+hide s4
+hide r1+r2+r3
+show q1+q2+q3
+then set rt "registers: 7,680 of 65,536 used"
+expect 3 q1+q2+q3 blue
+
+> Block 4 tries again. Its shared memory is still too large, so nothing changed.
+quote The register work bought nothing.
+paint s4[0] grey
+show q4 from B4
+show s4 from B4
+then paint s4[0] red
+then
+then hide q4
+paint B4 red
+set e2 "half the registers: still 3 blocks"
+expect 1 B4 red
+expect 3 s1+s2+s3 blue
+
+> Now cut the shared memory of each block in half: 24 KB. Three more fit.
+quote Only shrinking the 48 KB tile moves this kernel.
+math 48 / 2 = 24
+math 3 * 24 = 72
+math 4 * 24 = 96
+math 5 * 24 = 120
+math 4 * 2560 = 10240
+math 5 * 2560 = 12800
+math 6 * 24 = 144
+math 6 * 2560 = 15360
+paint B4 grey
+hide s4
+hide s1+s2+s3
+show t1+t2+t3
+set st "shared memory: 72 of 164 KB used"
+then hide B4
+show q4 from B4
+show t4 from B4
+then set rt "registers: 10,240 of 65,536 used"
+set st "shared memory: 96 of 164 KB used"
+then hide B5
+show q5 from B5
+show t5 from B5
+then set rt "registers: 12,800 of 65,536 used"
+set st "shared memory: 120 of 164 KB used"
+then hide B6
+show q6 from B6
+show t6 from B6
+then set rt "registers: 15,360 of 65,536 used"
+set st "shared memory: 144 of 164 KB used"
+then set e3 "half the shared memory: 6 blocks"
+set qt "no block waits"
+expect 6 t1+t2+t3+t4+t5+t6 blue

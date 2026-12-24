@@ -1,0 +1,105 @@
+# GPU warps: why does the same half-and-half split cost 16 passes or 8?
+writer cuda-06
+page cuda/warps_and_simt_execution/warps_and_simt_execution.md
+stage 36 29.4 10
+example 0 1 2 the number of passes starts at 0, and a warp needs one or two
+math 8 * 32 = 256
+math 8 * 2 = 16
+math 256 / 2 = 128
+h1 text 14.6,2.5 "one row: a warp, 8 of its 32 lanes drawn"
+h2 text 30.4,2.5 "passes"
+Z cells 15.5,12.25 grey hidden "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _" side=20 tall=17
+P cells 30.4,12.25 grey "_ _|_ _|_ _|_ _|_ _|_ _|_ _|_ _" side=28 tall=17
+ra text 9.5,21.5 ""
+rb text 25.5,21.5 ""
+v0 cells 7.1,12.25 green hidden "_|_|_|_|_|_|_|_" side=20 tall=17
+v1 cells 9.5,12.25 orange hidden "_|_|_|_|_|_|_|_" side=20 tall=17
+v2 cells 11.9,12.25 green hidden "_|_|_|_|_|_|_|_" side=20 tall=17
+v3 cells 14.3,12.25 orange hidden "_|_|_|_|_|_|_|_" side=20 tall=17
+v4 cells 16.7,12.25 green hidden "_|_|_|_|_|_|_|_" side=20 tall=17
+v5 cells 19.1,12.25 orange hidden "_|_|_|_|_|_|_|_" side=20 tall=17
+v6 cells 21.5,12.25 green hidden "_|_|_|_|_|_|_|_" side=20 tall=17
+v7 cells 23.9,12.25 orange hidden "_|_|_|_|_|_|_|_" side=20 tall=17
+w0 cells 15.5,4.9 green hidden "_ _ _ _ _ _ _ _" side=20 tall=17
+w1 cells 15.5,7.0 orange hidden "_ _ _ _ _ _ _ _" side=20 tall=17
+w2 cells 15.5,9.1 green hidden "_ _ _ _ _ _ _ _" side=20 tall=17
+w3 cells 15.5,11.2 orange hidden "_ _ _ _ _ _ _ _" side=20 tall=17
+w4 cells 15.5,13.3 green hidden "_ _ _ _ _ _ _ _" side=20 tall=17
+w5 cells 15.5,15.4 orange hidden "_ _ _ _ _ _ _ _" side=20 tall=17
+w6 cells 15.5,17.5 green hidden "_ _ _ _ _ _ _ _" side=20 tall=17
+w7 cells 15.5,19.6 orange hidden "_ _ _ _ _ _ _ _" side=20 tall=17
+ia cells 2.9,12.25 green hidden "A|A|A|A|A|A|A|A" side=24 tall=17
+ib cells 2.9,12.25 orange hidden "B|B|B|B|B|B|B|B" side=24 tall=17
+ic cells 2.9,12.25 green hidden "A|B|A|B|A|B|A|B" side=24 tall=17
+paint ic[1] orange
+paint ic[3] orange
+paint ic[5] orange
+paint ic[7] orange
+c text 18.5,23.5 ""
+T1 bar 16.5,25.9 purple hidden w=150 0 "split by lane" ""
+T2 bar 16.5,28.1 blue hidden w=150 0 "split by warp" ""
+
+> A block of 256 threads runs as 8 warps. One instruction drives a whole warp.
+quote A block of 256 threads is exactly 8 warps (`256 / 32`)
+quote The warp scheduler issues a single instruction for the warp
+show Z
+expect 64 Z grey
+
+> The lane number picks the path: even lanes take A, odd lanes take B.
+quote every single warp diverges, every single time this kernel runs
+quote the predicate splits the whole grid exactly 50/50
+set ra "even lane: path A"
+then show v0+v2+v4+v6
+then show v1+v3+v5+v7
+set rb "odd lane: path B"
+expect 32 v0+v2+v4+v6 green
+expect 32 v1+v3+v5+v7 orange
+
+> One instruction serves one path. While path A runs, all odd lanes stand idle.
+quote pass 1: issue path-A instructions -- 16 lanes execute,  16 lanes idle
+dim v1+v3+v5+v7
+set c "0 passes"
+show ia
+then move ia 28.8,12.25
+then set c "8 passes"
+expect 32 v0+v2+v4+v6 green
+expect 0 v1+v3+v5+v7 orange
+
+> Then path B runs, and the even lanes stand idle. Each warp needed 2 passes: 16.
+quote pass 2: issue path-B instructions -- 16 lanes execute,  16 lanes idle
+show v1+v3+v5+v7
+dim v0+v2+v4+v6
+show ib
+then move ib 32.0,12.25
+then set c "16 passes"
+expect 16 ia+ib
+
+> Start again. Now the number of the warp picks the path. Still 128 threads each.
+quote decide the path by warpId, so all 32 lanes of a given warp agree
+hide v0+v1+v2+v3+v4+v5+v6+v7+ia+ib
+set c ""
+set ra "even warp: path A"
+set rb ""
+then show w0+w2+w4+w6
+then show w1+w3+w5+w7
+set rb "odd warp: path B"
+expect 32 w0+w2+w4+w6 green
+expect 32 w1+w3+w5+w7 orange
+
+> Each warp has only one path now. No lane stands idle, and 1 pass is enough.
+quote each warp is internally uniform, even though the kernel as a whole is a perfect 50/50 split
+set c "0 passes"
+show ic
+then move ic 28.8,12.25
+then set c "8 passes"
+expect 64 w0+w1+w2+w3+w4+w5+w6+w7
+
+> The same split, but 8 passes and not 16. The kernel takes 218 us, not 412.
+quote Duration                     412 us            Duration                     218 us
+quote wall-clock speedup = 412 / 218  = 1.890 x
+set c "16 passes by lane, 8 passes by warp"
+show T1+T2
+then fill T1 1
+set T1 "412 us"
+then fill T2 218/412
+set T2 "218 us"

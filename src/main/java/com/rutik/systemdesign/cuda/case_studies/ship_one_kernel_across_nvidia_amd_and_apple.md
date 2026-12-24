@@ -99,7 +99,7 @@ xychart-beta
     bar [100, 63, 280, 547, 1093]
 ```
 
-The chart is the performance contract in one picture: a backend is "done" when its measured time is close to its own bar, not when it matches another vendor's bar. An Apple backend at 547 us is a success; an MI300X backend at 200 us is a failure.
+The chart is the performance contract in one picture: a backend is judged against its own bar, not against another vendor's bar. The CI gate (§4.6) asks for 80% of the measured copy bandwidth, which is a little less than 80% of peak. An Apple backend at 547 us is a success; an MI300X backend at 200 us is a failure.
 
 ### Parallelism per device
 
@@ -172,7 +172,7 @@ flowchart LR
     class CI io
 ```
 
-The contract (purple) is the only artifact every backend depends on. Four implementations (orange) cover three vendors with overlap on purpose: Triton and the C++ kernel both run on NVIDIA and AMD, because the Python stack and the C++ engine are separate products. The CI (red) compares every implementation on every device it targets against the same FP32 reference. No implementation is ever checked against another implementation — only against the reference — so a bug shared by two backends cannot hide behind their agreement.
+The contract (purple) is the only artifact every backend depends on. Four implementations (orange) cover three vendors with overlap on purpose: Triton and the C++ kernel both run on NVIDIA and AMD, because the Python stack and the C++ engine are separate products. The CI (blue) compares every implementation on every device it targets against the same FP32 reference. No implementation is ever checked against another implementation — only against the reference — so a bug shared by two backends cannot hide behind their agreement.
 
 ### The runtime dispatcher
 
@@ -353,6 +353,8 @@ BROKEN code: NWARPS = 256 / 32 = 8 (literal), but wid = tid / warpSize
   NVIDIA:  writes partial[0..7], reads partial[0..7]                 -> correct
   CDNA:    writes partial[0..3], reads partial[0..7]                 -> 4 stale LDS values
 ```
+
+<!-- clip literal-32-reads-unwritten-slots -->
 
 Caption: the bug needs two sources of truth for the warp width — a literal 32 in one line and `warpSize` in another. On NVIDIA they agree, so every NVIDIA test passes. On CDNA the final reduction reads four shared-memory slots that nobody wrote in this launch, so the result depends on what the previous kernel left in LDS: sometimes right, usually wrong, and different between runs.
 
@@ -547,6 +549,8 @@ ADD_RMSNORM_BODY_BROKEN = """
 # threadgroup memory. It passes on a lightly loaded GPU and fails under load.
 ```
 
+<!-- clip reader-arrives-before-the-writers -->
+
 ```python
 # FIX: barriers around the shared partial sums; FP32 h kept in registers
 import mlx.core as mx
@@ -668,7 +672,7 @@ void main() {
 }
 ```
 
-This fallback uses FP32 buffers to avoid depending on the 16-bit storage feature, and it re-reads `x` and `res` in the second loop instead of holding `h` in registers, so it moves about 1.5x the bytes of the tuned backends. It exists for coverage, not speed: any conformant driver can run it. On Apple Silicon Macs, Khronos now recommends KosmicKrisp, a conformant Vulkan driver in Mesa built on Metal 4 that requires macOS 26 or later; MoltenVK, the older layered implementation that converts SPIR-V to MSL at run time, is deprecated by Khronos and maintained by the community on a best-effort basis, and remains the recommended option for Intel-based Macs and iOS. Vulkan compute in depth: [`../vulkan_compute_fundamentals/vulkan_compute_fundamentals.md`](../vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) and [`../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md`](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md).
+This fallback uses FP32 buffers to avoid depending on the 16-bit storage feature, and it re-reads `x` and `res` in the second loop instead of holding `h` in registers, so it makes 6 FP32 accesses per element (24 B) where the tuned backends make 4 FP16 accesses (8 B): 3x the bytes. It exists for coverage, not speed: any conformant driver can run it. On Apple Silicon Macs, Khronos now recommends KosmicKrisp, a conformant Vulkan driver in Mesa built on Metal 4 that requires macOS 26 or later; MoltenVK, the older layered implementation that converts SPIR-V to MSL at run time, is deprecated by Khronos and maintained by the community on a best-effort basis, and remains the recommended option for Intel-based Macs and iOS. Vulkan compute in depth: [`../vulkan_compute_fundamentals/vulkan_compute_fundamentals.md`](../vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) and [`../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md`](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md).
 
 ### 4.6 Dispatcher, per-vendor tuning table and the CI matrix
 

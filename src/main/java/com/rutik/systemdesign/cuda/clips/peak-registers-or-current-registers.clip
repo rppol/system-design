@@ -1,0 +1,90 @@
+# Apple GPU: why do more threads fit since Apple9?
+writer cuda-01
+page cuda/apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md
+stage 1 33.6 10
+example 1 2 3 4 5 6 7 8 names of the groups, and 8 registers for one box
+math 384 / 8 = 48
+math 96 / 8 = 12
+math 24 / 8 = 3
+math 4 * 96 = 384
+math 4 + 4 = 8
+h text 1,1.7 "groups of threads, waiting to run"
+F cells 1,16.5 grey "_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _" side=24 tall=26 below "register file: 384 registers"
+G1 cells 0.65,4.1 blue "1 1 1" side=24 tall=22
+G2 cells 0.8833,4.1 blue "2 2 2" side=24 tall=22
+G3 cells 1.1167,4.1 blue "3 3 3" side=24 tall=22
+G4 cells 1.35,4.1 blue "4 4 4" side=24 tall=22
+G5 cells 0.65,7.1 blue "5 5 5" side=24 tall=22
+G6 cells 0.8833,7.1 blue "6 6 6" side=24 tall=22
+G7 cells 1.1167,7.1 blue "7 7 7" side=24 tall=22
+G8 cells 1.35,7.1 blue "8 8 8" side=24 tall=22
+X cells 1.1167,12 orange hidden "1 1 1 1 1 1 1 1 1" side=24 tall=22
+l1 text 1,25.9 "1 box = 8 registers, blue: in use now"
+l2 text 1,27.9 ""
+r1 text 1,30.5 ""
+r2 text 1,32.7 ""
+
+> A group of 32 threads uses 24 registers most of the time, and 96 in one branch.
+quote registers used:     20     24        96          24      16
+quote SIMD-group<br/>32 threads
+move G1 0.65,12
+then show X
+paint G1[0..2] orange
+set l2 "orange: in the heavy branch"
+then
+then
+then
+then
+then hide X
+paint G1[0..2] blue
+set l2 ""
+
+> Before Apple9, each group reserves its peak, 96, for its whole life.
+quote each SIMD-group reserves 96 for its whole life
+quote a SIMD-group allocated its *maximum* register count up front and held it for its whole life
+set l2 "gold: reserved, but empty"
+paint F[3..11] gold
+then move G2 0.65,15
+then paint F[15..23] gold
+then move G3 0.65,18
+then paint F[27..35] gold
+then move G4 0.65,21
+then paint F[39..47] gold
+expect 36 F gold
+
+> 4 groups fill the file. Group 5 must wait, though 3 of 4 boxes are empty.
+quote -> 4 SIMD-groups resident
+math 36 / 48 = 0.75
+move G5 0.65,8.9
+then move G5 0.65,7.1
+then set r1 "before Apple9: 4 groups fit"
+expect 36 F gold
+
+> Start again on Apple9. A group holds only the registers that it uses now.
+quote registers are allocated and freed as the program runs
+paint F[3..11]+F[15..23]+F[27..35]+F[39..47] grey
+set l2 ""
+then move G2 0.8833,12
+then move G3 1.1167,12
+then move G4 1.35,12
+expect 0 F gold
+
+> So the other 4 groups fit too, and half of the file is still free.
+quote -> more SIMD-groups resident
+math 8 * 24 = 192
+math 192 / 384 = 0.5
+move G5 0.65,15
+then move G6 0.8833,15
+then move G7 1.1167,15
+then move G8 1.35,15
+then set h "no group waits"
+set r2 "Apple9: 8 groups fit in this example"
+
+> Group 1 enters the heavy branch and grows to 96. All 8 groups still fit.
+quote only the ones inside shadeGlass() hold 96
+math 7 * 24 + 96 = 264
+move X 0.8833,18
+then show X
+paint G1[0..2] orange
+set l2 "orange: in the heavy branch"
+expect 12 X+G1 orange "1"

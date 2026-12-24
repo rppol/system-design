@@ -1,0 +1,133 @@
+# GPU memory is slow: what does the GPU do while a load takes 400 cycles?
+writer cuda-05
+page cuda/gpu_computing_foundations/gpu_computing_foundations.md
+stage 3.6 3.72 100
+example 0 1 2 3 4 5 the numbers of the warps in this drawing
+example 100 200 300 a made-up warp that does 100 cycles of math between two loads
+example 10 the boxes of the time line in this drawing
+G gear 2.3,0.8 grey h=30 "1 of 4 schedulers"
+M memory 3.62,0.8 grey h=30 "GPU memory"
+R text 1.0,1.0 "ready"
+P cells 2.3,2.18 grey "_" side=62 tall=62 "works"
+W0 value 1.0,1.42 blue "0"
+W1 value 1.0,1.8 blue hidden "1"
+W2 value 1.0,2.18 blue hidden "2"
+W3 value 1.0,2.56 blue hidden "3"
+W4 value 1.0,2.94 blue hidden "4"
+q text 3.62,1.8 ""
+T cells 2.3,3.36 grey "_ _ _ _ _ _ _ _ _ _" side=29 tall=20 "time: each box is 100 cycles"
+lg text 0.56,3.66 left "blue: ready or works, orange: waits for memory, red: idle"
+r1 text 0.56,3.88 left ""
+r2 text 0.56,4.08 left ""
+
+> A warp is 32 threads that run together. It works for 100 cycles.
+quote the hardware groups 32 threads
+move W0 2.3,2.18
+then paint T[0] blue
+expect 1 T blue
+
+> Then it loads from memory. It waits 400 cycles, and no other warp is here.
+quote A global memory load stalls a warp for roughly **400-800 cycles**
+math 4 * 100 = 400
+move W0 3.62,1.42
+paint W0 orange
+then
+then paint T[1] red
+set q "100 of 400"
+then
+then paint T[2] red
+set q "200 of 400"
+then
+then paint T[3] red
+set q "300 of 400"
+then
+then paint T[4] red
+set q "400 of 400"
+expect 4 T red
+
+> The data is here. It works again, and the next wait empties 4 more boxes.
+quote stalls a warp for roughly **400-800 cycles**
+math 4 + 4 = 8
+set q ""
+paint W0 blue
+move W0 2.3,2.18
+then paint T[5] blue
+then move W0 3.62,1.42
+paint W0 orange
+then
+then paint T[6] red
+set q "100 of 400"
+then
+then paint T[7] red
+set q "200 of 400"
+then
+then paint T[8] red
+set q "300 of 400"
+then
+then paint T[9] red
+set q "400 of 400"
+then set r1 "1 warp: 2 of 10 boxes used"
+expect 8 T red
+expect 2 T blue
+
+> Start again with 5 warps on this scheduler. While 0 waits, 1 is ready and works.
+quote keeping many more warps resident on the SM than can execute at once
+set q ""
+paint T[0..9] grey
+paint W0 blue
+move W0 1.0,1.42
+show W1+W2+W3+W4
+then move W0 2.3,2.18
+then paint T[0] blue
+then move W0 3.62,1.42
+paint W0 orange
+move W1 2.3,2.18
+then paint T[1] blue
+expect 2 T blue
+
+> Each time a warp leaves for memory, the next ready warp takes its place.
+quote the warp scheduler always has a ready warp to swap in
+move W1 3.62,1.8
+paint W1 orange
+move W2 2.3,2.18
+then paint T[2] blue
+then move W2 3.62,2.18
+paint W2 orange
+move W3 2.3,2.18
+then paint T[3] blue
+then move W3 3.62,2.56
+paint W3 orange
+move W4 2.3,2.18
+then paint T[4] blue
+expect 5 T blue
+expect 4 W0+W1+W2+W3 orange
+
+> Now warp 0 has waited its 400 cycles and is ready again. No cycle is lost.
+quote fully hidden and the ALUs never sit idle
+move W4 3.62,2.94
+paint W4 orange
+move W0 2.3,2.18
+paint W0 blue
+then paint T[5] blue
+then move W0 3.62,1.42
+paint W0 orange
+move W1 2.3,2.18
+paint W1 blue
+then paint T[6] blue
+then move W1 3.62,1.8
+paint W1 orange
+move W2 2.3,2.18
+paint W2 blue
+then paint T[7] blue
+then move W2 3.62,2.18
+paint W2 orange
+move W3 2.3,2.18
+paint W3 blue
+then paint T[8] blue
+then move W3 3.62,2.56
+paint W3 orange
+move W4 2.3,2.18
+paint W4 blue
+then paint T[9] blue
+then set r2 "5 warps: 10 of 10 boxes used, same wait of 400"
+expect 10 T blue

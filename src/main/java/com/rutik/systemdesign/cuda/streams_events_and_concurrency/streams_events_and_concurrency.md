@@ -60,8 +60,8 @@ unlocked by a specific programming pattern**, not an automatic consequence of ca
 `cudaMemcpyAsync` or using non-default streams. Three conditions must all hold at once:
 (1) host memory must be **pinned** (page-locked), or `cudaMemcpyAsync` silently degrades to
 a blocking, synchronous copy; (2) operations must be issued on **non-default streams** (or
-the **legacy default stream**, which implicitly synchronizes with every other stream on the
-device, serializing everything back together); and (3) the work must be split into enough
+per-thread default streams), and none on the **legacy default stream**, which synchronizes with
+every blocking stream on the device and serializes everything back together; and (3) the work must be split into enough
 independent chunks that the pipeline has something to overlap — one giant, monolithic
 transfer and one giant, monolithic kernel cannot overlap with themselves.
 
@@ -84,7 +84,9 @@ transfer and one giant, monolithic kernel cannot overlap with themselves.
 - **The legacy (null) default stream is a global synchronization point.** Any operation
   issued to stream `0` (the default stream, e.g. a bare `kernel<<<g,b>>>(...)` with no
   stream argument) implicitly waits for *all* prior work on the device and blocks all
-  *later*-issued work on every other stream until it completes — the single most common
+  *later*-issued work on every other stream until it completes. The exception is a stream
+  created with `cudaStreamNonBlocking`, which neither waits for stream `0` nor holds it back.
+  Streams from plain `cudaStreamCreate` are blocking streams, so this is the single most common
   reason "I used streams and got zero concurrency."
 - **Per-thread default stream changes this per host thread.** Compiling with
   `--default-stream per-thread` (or `#define CUDA_API_PER_THREAD_DEFAULT_STREAM` before
@@ -110,9 +112,9 @@ transfer and one giant, monolithic kernel cannot overlap with themselves.
 
 | Stream kind | Created via | Synchronizes with |
 |-------------|-------------|--------------------|
-| **Legacy default (null) stream** | Implicit — omit the stream argument | Every other stream on the device (both directions) |
-| **Per-thread default stream** | `--default-stream per-thread` compile flag | Only that host thread's own operations; independent of other threads' default streams |
-| **Non-default (explicit) stream** | `cudaStreamCreate` / `cudaStreamCreateWithFlags` | Nothing implicitly — full programmer control via events |
+| **Legacy default (null) stream** | Implicit — omit the stream argument | Every blocking stream on the device (both directions); not with `cudaStreamNonBlocking` streams |
+| **Per-thread default stream** | `--default-stream per-thread` compile flag | Only that host thread's own operations; independent of other threads' default streams. It still synchronizes with the legacy default stream if a program uses both |
+| **Non-default (explicit) stream** | `cudaStreamCreate` / `cudaStreamCreateWithFlags` | The legacy default stream only (it is a blocking stream by default); everything else is up to you via events |
 | **Non-blocking non-default stream** | `cudaStreamCreateWithFlags(&s, cudaStreamNonBlocking)` | Explicitly opts *out* of synchronizing with the legacy default stream even if legacy semantics are active elsewhere in the process |
 | **Priority stream** | `cudaStreamCreateWithPriority` | Same as non-default; priority only affects scheduling order among *ready* blocks, not correctness |
 
@@ -133,9 +135,9 @@ flowchart LR
     Q -->|"omitted,<br/>per-thread flag set"| PerThread("Per-thread<br/>default stream")
     Q -->|"explicit stream<br/>handle passed"| NonDefault("Non-default<br/>stream")
 
-    Legacy --> LegacyR("Syncs with EVERY<br/>other stream")
+    Legacy --> LegacyR("Syncs with every<br/>blocking stream")
     PerThread --> PerThreadR("Own stream per<br/>host thread")
-    NonDefault --> NonDefaultR("Full control via<br/>events, no auto-sync")
+    NonDefault --> NonDefaultR("Order set by events,<br/>no sync with peers")
 
     class Q mathOp
     class Legacy,PerThread,NonDefault req
@@ -146,7 +148,10 @@ flowchart LR
 
 The single most common concurrency bug traces back to the left branch of this
 decision: an omitted stream argument doesn't raise an error, it silently routes the
-operation onto the globally-synchronizing legacy default stream.
+operation onto the globally-synchronizing legacy default stream. The clip shows what one such
+launch does to three streams that overlap.
+
+<!-- clip one-default-stream-op-walls-off-every-other-stream -->
 
 ### 4.2 Concurrency Patterns
 
@@ -238,7 +243,7 @@ ASYMPTOTIC LIMIT -- as chunk count N grows much larger than 3 streams/stages:
 engine, compute/SMs, D2H copy engine) sits idle two-thirds of the time because a stage can
 only start once the *same chunk's* previous stage has completely finished, and no other
 chunk is in flight to fill the gap. In the overlapped case, three independent streams keep
-all three engines simultaneously busy from `t=20ms` onward: while stream 2 is still copying
+all three engines simultaneously busy from `t=20ms` to `t=30ms`: while stream 2 is still copying
 in, stream 1 is computing, and stream 0 is already copying its result back out. The
 concrete 3-chunk case yields 1.8x; **feeding the pipeline with many more, smaller chunks
 pushes the achievable speedup toward the theoretical 3x ceiling**, because the fixed
@@ -308,20 +313,20 @@ sequenceDiagram
     Host->>S1: enqueue chunk1 H2D/kernel/D2H
     Host->>S2: enqueue chunk2 H2D/kernel/D2H
 
-    par Stream 0 -- compute stage
-        S0->>SM: run kernel on chunk0
-    and Stream 1 -- H2D stage
-        S1->>HD: copy chunk1 in
-    and Stream 2 -- D2H stage
-        S2->>DH: copy chunk2 result out
+    par Stream 0 -- D2H stage
+        S0->>DH: copy chunk0 result out
+    and Stream 1 -- compute stage
+        S1->>SM: run kernel on chunk1
+    and Stream 2 -- H2D stage
+        S2->>HD: copy chunk2 in
     end
 
     Note over HD,DH: t=20-30ms window -- all three engines busy on different chunks at once
 ```
 
 This is the same `t=20-30 ms` window from the timeline above, redrawn as three
-concurrent actor threads: Stream 0 is mid-kernel while Stream 1 is still copying data
-in and Stream 2 is already copying a finished result out — no single stream ever runs
+concurrent actor threads: Stream 0 is already copying a finished result out while Stream 1
+is mid-kernel and Stream 2 is still copying data in — no single stream ever runs
 two stages at once, but three streams together keep all three engines simultaneously busy.
 
 ### Stream Timeline as a Queue Model
@@ -378,7 +383,7 @@ Legacy (null) default stream -- ONE synchronizing stream for the whole process
   Thread 1: kernelA<<<>>>()  --\
   Thread 2: kernelB<<<>>>()  ---+--> ALL land on stream 0, which implicitly
   Stream S (explicit):      --/     waits for prior work and blocks later work
-                                     on every OTHER stream too.
+                                     on every other BLOCKING stream too.
   Result: no concurrency between threads' default-stream work, and any
   explicit stream S is forced to sync around stream-0 operations.
 
@@ -514,7 +519,9 @@ def overlapped_pipeline_torch(h_pinned_in: torch.Tensor, num_chunks: int, factor
             d_chunks[c] = d_chunk
 
     torch.cuda.synchronize()                                    # wait for ALL streams
-    return [d.to("cpu", non_blocking=True) for d in d_chunks]   # D2H, async per-tensor
+    out = [d.to("cpu", non_blocking=True) for d in d_chunks]    # D2H, async per-tensor
+    torch.cuda.synchronize()                                    # copies done, safe to read
+    return out
 ```
 
 ### Timing with Events
@@ -761,10 +768,11 @@ being mysterious — it is a `1/N` decay:
 ```
 
 That asymmetry is the practical lesson hiding in the curve: the first handful of chunks buy
-almost all the available win, and everything past roughly `N = 8` is chasing tenths. It is
-why production pipelines settle on 3-4 streams and spend the remaining engineering effort on
-the kernel instead — 4 streams already captures `2.00 / 3.00`, two-thirds of the theoretical
-maximum, for a fraction of the buffer-management complexity that 16 streams demands.
+almost all the available win, and everything past roughly `N = 8` is chasing tenths. The
+count that matters is chunks, not streams. A three-stage pipeline has at most three chunks in
+flight, so production pipelines keep 3-4 streams and feed them more chunks: 4 chunks capture
+`2.00 / 3.00` of the maximum, and 12 chunks on the same 3-4 streams capture `2.57 / 3.00`,
+with device buffers for the streams only.
 
 ---
 
@@ -876,7 +884,7 @@ than more concurrency.
    nothing signals the mistake.
 2. **Everything landing on the default stream.** Forgetting the `<<<g,b,0,stream>>>` fourth
    launch argument (or the trailing stream argument on `cudaMemcpyAsync`) silently routes
-   the operation to the legacy default stream, which synchronizes with every other stream —
+   the operation to the legacy default stream, which synchronizes with every blocking stream —
    one missed argument re-serializes an otherwise-correct multi-stream design.
 3. **Calling `cudaDeviceSynchronize` between every stage "to be safe."** This collapses all
    concurrency back to serial execution; use `cudaStreamSynchronize` (one stream) or
@@ -888,8 +896,8 @@ than more concurrency.
    on an internal driver thread; calling back into the CUDA API from it is undefined
    behavior and a well-known way to deadlock a process.
 6. **Reusing a single pinned buffer across all in-flight chunks.** If chunk 0 and chunk 1
-   share one host buffer, chunk 1's H2D copy can race with chunk 0's kernel still reading
-   from the same memory — each chunk needs its own buffer (or an event-gated reuse scheme)
+   share one host buffer, the CPU can write chunk 1 into it while chunk 0's H2D copy still
+   reads it — each chunk needs its own buffer (or an event-gated reuse scheme)
    for the pipeline to be both fast *and* correct.
 
 **BROKEN → FIX: async copy issued from pageable memory**
@@ -931,8 +939,8 @@ void fixed_overlap(int num_chunks, int chunk_n) {
                          cudaMemcpyHostToDevice, streams[s]);
         scale_kernel<<<(chunk_n + 255) / 256, 256, 0, streams[s]>>>(d_buf[s], 2.0f, chunk_n);
     }
-    // Measured: ~1.8-2.4x wall-clock reduction vs the serial/pageable baseline,
-    // consistent with Section 5's timeline for this chunk count.
+    // Two equal stages (H2D, kernel), 4 chunks: 4 x 2 = 8 stage-times serially,
+    // 4 + 2 - 1 = 5 overlapped, so about 1.6x by Section 5's formula.
     for (int s = 0; s < num_chunks; ++s) cudaStreamSynchronize(streams[s]);
     cudaFreeHost(h_data);
 }
@@ -994,8 +1002,8 @@ void fixed_explicit_streams(int num_chunks, int chunk_n, float* h_pinned,
 Pageable host memory forces the driver to stage the copy through an internal pinned bounce buffer first, which serializes the transfer in practice even though the API call itself is non-blocking. The code still produces the correct result — it just delivers none of the expected speedup, making this a silent performance bug rather than a crash. The fix is allocating the host buffer with `cudaHostAlloc`/`cudaMallocHost` so the DMA engine can transfer directly.
 
 **Q: Why does putting all my kernels and copies on the default stream give zero concurrency, even with multiple `cudaMemcpyAsync` calls?**
-**Short:** The legacy null stream implicitly synchronizes with every other stream on the device in both directions, blocking all concurrency for anything issued to it.
-The legacy (null) default stream implicitly synchronizes with every other stream on the device in both directions. Any operation issued without an explicit stream argument lands there, and it both waits for all prior device work and blocks all later work on every other stream — the single most common reason a multi-stream design measures no speedup at all.
+**Short:** The legacy null stream implicitly synchronizes with every blocking stream on the device in both directions, so work issued to it runs alone.
+The legacy (null) default stream implicitly synchronizes with every blocking stream on the device in both directions; only streams created with `cudaStreamNonBlocking` are exempt. Any operation issued without an explicit stream argument lands there, and it both waits for all prior device work and blocks all later work on those streams — the single most common reason a multi-stream design measures no speedup at all.
 
 **Q: Does `cudaStreamSynchronize` block the whole GPU or just other streams?**
 **Short:** It blocks the host thread until only that one stream's queued operations complete, leaving other streams unaffected — cheaper than `cudaDeviceSynchronize`.
@@ -1031,11 +1039,11 @@ A stream is an in-order, asynchronous queue of GPU operations issued from the ho
 
 **Q: How many copy engines does a typical data-center GPU like the A100 or H100 have, and why does that matter?**
 **Short:** Query `cudaDeviceProp::asyncEngineCount` rather than assume — A100 and H100 both report 3, letting H2D, compute, and D2H run at once for a 3x overlap speedup.
-Query it rather than assume: `cudaDeviceProp::asyncEngineCount` reports `1` if the device can overlap a copy in one direction with kernel execution and `2` or more if it can do H2D, D2H, and compute simultaneously — A100 and H100 both report `3`. Two or more is what allows a well-pipelined program to have H2D, compute, and D2H running at once on three different chunks, which is the mechanism behind the 3x asymptotic overlap speedup; on a part reporting `1`, the ceiling is 2x instead, because the two transfer directions must share one engine.
+Query it rather than assume: `cudaDeviceProp::asyncEngineCount` reports `1` if the device can overlap a copy in one direction with kernel execution and `2` or more if it can do H2D, D2H, and compute simultaneously — A100 and H100 both report `3`. Two or more is what allows a well-pipelined program to have H2D, compute, and D2H running at once on three different chunks, which is the mechanism behind the 3x asymptotic overlap speedup; on a part reporting `1`, the ceiling is 1.5x with three equal stages, because the one copy engine must do both transfers of each chunk (2 of the 3 stage-times).
 
 **Q: What is the practical difference between the legacy default stream and the per-thread default stream?**
-**Short:** The legacy default stream implicitly synchronizes with every other stream process-wide; the per-thread default stream gives each host thread its own private one.
-The legacy default stream is a single, process-wide stream that implicitly synchronizes with every other stream on the device. The per-thread default stream, enabled via a compile flag, instead gives each host thread its own regular, non-synchronizing default stream — explicit non-default streams behave identically either way.
+**Short:** The legacy default stream implicitly synchronizes with every blocking stream process-wide; the per-thread default stream gives each host thread its own private one.
+The legacy default stream is a single, process-wide stream that implicitly synchronizes with every blocking stream on the device. The per-thread default stream, enabled via a compile flag, instead gives each host thread its own regular, non-synchronizing default stream — explicit non-default streams behave identically either way.
 
 **Q: How do CUDA stream priorities actually affect scheduling?**
 **Short:** `cudaStreamCreateWithPriority` tags a stream so the scheduler prefers dispatching its ready blocks first — a hint, not a preemption guarantee for running blocks.
@@ -1174,23 +1182,25 @@ struct PhotoPipeline {
     void submit_photo(const float* decoded_photo, int n, int photo_index) {
         int slot = photo_index % NUM_STREAMS;
         cudaStream_t s = streams[slot];
+        // Wait for the photo that used this slot before, and take its result,
+        // or the memcpy overwrites a buffer that its H2D copy still reads.
+        if (photo_index >= NUM_STREAMS) {
+            CUDA_CHECK(cudaStreamSynchronize(s));
+            consume_result(h_pinned_out[slot], photo_index - NUM_STREAMS);
+        }
         memcpy(h_pinned_in[slot], decoded_photo, n * sizeof(float));  // CPU-side, cheap
         cudaMemcpyAsync(d_buf[slot], h_pinned_in[slot], n * sizeof(float),
                          cudaMemcpyHostToDevice, s);
         filter_kernel<<<(n + 255) / 256, 256, 0, s>>>(d_buf[slot], n);
         cudaMemcpyAsync(h_pinned_out[slot], d_buf[slot], n * sizeof(float),
                          cudaMemcpyDeviceToHost, s);
-        // Slot reuse is safe because the loop waits (below) before the slot
-        // is reassigned every NUM_STREAMS-th photo -- a simple, sufficient
-        // synchronization scheme for this fixed-size ring.
-        if (photo_index >= NUM_STREAMS) cudaStreamSynchronize(s);
     }
 };
 // Measured: pinned H2D/D2H at ~28 GB/s effective (close to full PCIe Gen4
 // bandwidth) drops each transfer to ~0.43 ms; with 4 streams pipelining
 // photos, steady-state throughput approaches the compute-bound ceiling of
-// 1 / 8 ms = 125 photos/sec/GPU -- 2 GPUs comfortably clear the 200/sec target,
-// versus needing 2x that many GPUs under the serial, pageable baseline.
+// 1 / 8 ms = 125 photos/sec/GPU -- 2 GPUs clear the 200/sec target with 25%
+// headroom, against 4% for the same 2 GPUs under the serial, pageable baseline.
 ```
 
 **Metrics comparison:**

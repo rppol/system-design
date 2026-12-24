@@ -1,0 +1,135 @@
+# GPU error codes: why does an innocent copy get the blame?
+writer cuda-02
+page cuda/case_studies/cross_cutting/cuda_error_handling_and_launch_config_patterns.md
+stage 3.6 3.1 100
+example 1 2 3 4 5 numbers of the five lines of this small program
+h1 text 1.47,0.66 "program on the CPU"
+h2 text 3.24,0.66 "GPU"
+a1 text 2.12,0.98 ""
+L1 cells 1.47,0.98 grey "_" side=138 tall=24
+t1 text 0.84,0.98 left "1 badKernel launch"
+a2 text 2.12,1.28 ""
+L2 cells 1.47,1.28 grey "_" side=138 tall=24
+t2 text 0.84,1.28 left "2 cudaGetLastError"
+a3 text 2.12,1.58 ""
+L3 cells 1.47,1.58 grey "_" side=138 tall=24
+t3 text 0.84,1.58 left "3 other work"
+a4 text 2.12,1.88 ""
+L4 cells 1.47,1.88 grey "_" side=138 tall=24
+t4 text 0.84,1.88 left "4 cudaMemcpy"
+a5 text 2.12,2.18 ""
+L5 cells 1.47,2.18 grey "_" side=138 tall=24
+t5 text 0.84,2.18 left "5 cudaMalloc"
+G cells 3.24,1.58 grey "_" side=146 tall=146
+m text 3.34,1.6 "its memory"
+e text 3.03,1.04 ""
+M cells 3.11,1.82 blue "_ _ _ _" side=22 tall=22
+X cells 3.76,1.82 grey "_" side=22 tall=22
+E cells 3.34,1.04 grey "ok" side=70 tall=19
+D dot 0.64,0.98 blue
+K cells 1.47,0.98 purple hidden "badKernel" side=84 tall=20
+w dot 2.72,1.6 purple hidden
+r1 text 0.6,2.6 left ""
+r2 text 0.6,2.79 left ""
+l1 text 0.6,3.06 left "green: returns ok, red: returns the error"
+l2 text 0.6,3.25 left "gold: waits for the GPU, blue dot: line that runs"
+
+> Line 1 starts a kernel. The launch only puts it in a queue, and the CPU goes on.
+quote the host thread queues the launch and moves on immediately
+show K
+then move K 3.34,1.34
+then move D 0.64,1.28
+paint L1[0] green
+expect 1 L1 green
+
+> Line 2 asks for errors. The kernel has not run yet, so the answer is: ok.
+quote may still report cudaSuccess (async!)
+send a2 e "?"
+then send e a2 "ok" green
+then paint L2[0] green
+expect 1 L2 green
+
+> The CPU goes on with line 3. Meanwhile the kernel writes into its memory.
+quote before the kernel has even started running on the device
+move D 0.64,1.58
+show w
+then move w 2.72,1.82
+then paint M[0] purple
+move w 2.98,1.82
+then paint M[1] purple
+move w 3.24,1.82
+paint L3[0] green
+expect 2 M purple
+
+> Line 4 is a copy. It must wait for the kernel, which now writes past its memory.
+quote surfaced at the next call that happened to synchronize
+move D 0.64,1.88
+then paint L4[0] gold
+then paint M[2] purple
+move w 3.5,1.82
+then paint M[3] purple
+move w 3.76,1.82
+then paint X[0] red
+paint E[0] red
+set E[0] "error"
+hide w
+expect 1 L4 gold
+
+> So the copy gets the error of the kernel. It looks guilty, but it did nothing.
+quote it *looks* like the copy itself is broken
+send e a4 "error" red
+then paint L4[0] red
+set r1 "no wait: the error shows at line 4"
+expect 1 L4 red
+
+> The error stays. Each later call gets it too, until the process starts anew.
+quote every subsequent Runtime API call in that process returns
+move D 0.64,2.18
+then send a5 e "?"
+then send e a5 "error" red
+then paint L5[0] red
+expect 2 L4+L5 red
+
+> Start again. To find the bug, wait for the GPU right after each launch.
+quote sync-and-check immediately after every kernel launch during development
+paint L1[0] grey
+paint L2[0] grey
+paint L3[0] grey
+paint L4[0] grey
+paint L5[0] grey
+hide K
+set t2 "2 wait for the GPU"
+paint M[0..3] blue
+paint X[0] grey
+paint E[0] grey
+set E[0] "ok"
+move D 0.64,0.98
+move w 2.72,1.6
+then move K 1.47,0.98
+then show K
+then move K 3.34,1.34
+then move D 0.64,1.28
+paint L1[0] green
+then paint L2[0] gold
+show w
+then move w 2.72,1.82
+then paint M[0] purple
+move w 2.98,1.82
+then paint M[1] purple
+move w 3.24,1.82
+then paint M[2] purple
+move w 3.5,1.82
+then paint M[3] purple
+move w 3.76,1.82
+then paint X[0] red
+paint E[0] red
+set E[0] "error"
+hide w
+expect 1 L2 gold
+
+> Now the error comes out at line 2, right behind the launch that made it.
+quote so the sticky error is attributed to the launch that actually caused it
+send e a2 "error" red
+then paint L2[0] red
+set r2 "wait after the launch: it shows at line 2"
+expect 1 L2 red

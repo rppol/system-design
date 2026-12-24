@@ -1,0 +1,152 @@
+# Matrix product on a GPU: why should one block of threads stay?
+writer cuda-04
+page cuda/case_studies/write_a_blackwell_gemm_with_cute_dsl.md
+stage 36 28.6 10
+example 1 2 3 4 5 6 7 8 9 10 11 12 four tiles, and one time step for each load, multiply and write
+h1 text 3.2,1.3 "tiles"
+h2 text 34,1.3 "done"
+B cells 19.1,9.1 grey "_" side=226 tall=98
+b text 19.1,1.3 "one block of threads"
+S cells 19.1,9.9 grey "_ _ _" side=68 tall=54
+s1 text 11.9,6 "load"
+s2 text 19.1,6 "multiply"
+s3 text 26.3,6 "write"
+t1 value 3.2,4.2 blue "1"
+t2 value 3.2,7.8 blue "2"
+t3 value 3.2,11.4 blue "3"
+t4 value 3.2,15.0 blue "4"
+n text 18.5,16.8 "time step 0"
+k1 text 9.9,19.6 right "new blocks"
+A cells 22.3,19.6 grey "_ _ _ _ _ _ _ _ _ _ _ _" side=16 tall=18
+k2 text 9.9,22 right "one block"
+C cells 16.3,22 grey "_ _ _ _ _ _" side=16 tall=18
+l text 18.5,24.8 "green: the math unit works, orange: it waits"
+r text 18.5,27 ""
+
+> For each tile, a block of threads loads the data, multiplies and writes.
+quote issues its first TMA, and stalls for the full HBM latency before its MMA warp has
+example 0 the clock starts at nothing
+move t1 11.9,9.9
+then set n "time step 1"
+paint A[0] orange
+paint S[1] grey
+then move t1 19.1,9.9
+then set n "time step 2"
+paint A[1] green
+paint S[1] green
+then move t1 26.3,9.9
+then set n "time step 3"
+paint A[2] orange
+paint S[1] grey
+
+> The next tile gets a new block. It starts empty, so it has to load first.
+quote every wave, a fresh CTA launches with empty shared memory
+move t1 34,4.2
+then hide B+S+b+s1+s2+s3
+then show B+S+b+s1+s2+s3
+then move t2 11.9,9.9
+then set n "time step 4"
+paint A[3] orange
+paint S[1] grey
+
+> So the math unit works in only 4 of the 12 time steps.
+quote Twenty-eight waves means twenty-eight cold starts
+move t2 19.1,9.9
+then set n "time step 5"
+paint A[4] green
+paint S[1] green
+then move t2 26.3,9.9
+then set n "time step 6"
+paint A[5] orange
+paint S[1] grey
+then move t2 34,7.8
+then hide B+S+b+s1+s2+s3
+then show B+S+b+s1+s2+s3
+then move t3 11.9,9.9
+then set n "time step 7"
+paint A[6] orange
+paint S[1] grey
+then move t3 19.1,9.9
+then set n "time step 8"
+paint A[7] green
+paint S[1] green
+then move t3 26.3,9.9
+then set n "time step 9"
+paint A[8] orange
+paint S[1] grey
+then move t3 34,11.4
+then hide B+S+b+s1+s2+s3
+then show B+S+b+s1+s2+s3
+then move t4 11.9,9.9
+then set n "time step 10"
+paint A[9] orange
+paint S[1] grey
+then move t4 19.1,9.9
+then set n "time step 11"
+paint A[10] green
+paint S[1] green
+then move t4 26.3,9.9
+then set n "time step 12"
+paint A[11] orange
+paint S[1] grey
+then move t4 34,15.0
+expect 4 A green
+
+> Start again with a block that stays. Only tile 1 finds it empty.
+quote the first tile is the only cold one
+set n "time step 0"
+hide t1+t2+t3+t4
+then move t1 3.2,4.2
+move t2 3.2,7.8
+move t3 3.2,11.4
+move t4 3.2,15.0
+then show t1+t2+t3+t4
+then move t1 11.9,9.9
+then set n "time step 1"
+paint C[0] orange
+paint S[1] grey
+
+> It takes the next tile by itself: tile 2 loads while tile 1 is multiplied.
+quote then walks a tile scheduler
+move t1 19.1,9.9
+move t2 11.9,9.9
+then set n "time step 2"
+paint C[1] green
+paint S[1] green
+
+> Tile 1 is written while tile 2 is multiplied. The math unit has no gap now.
+quote the prologue for tile `n+1` overlaps the epilogue of tile `n`
+move t1 26.3,9.9
+move t2 19.1,9.9
+move t3 11.9,9.9
+then set n "time step 3"
+paint C[2] green
+paint S[1] green
+then move t1 34,4.2
+move t2 26.3,9.9
+move t3 19.1,9.9
+move t4 11.9,9.9
+then set n "time step 4"
+paint C[3] green
+paint S[1] green
+then move t2 34,7.8
+move t3 26.3,9.9
+move t4 19.1,9.9
+then set n "time step 5"
+paint C[4] green
+paint S[1] green
+then move t3 34,11.4
+move t4 26.3,9.9
+then set n "time step 6"
+paint C[5] orange
+paint S[1] grey
+expect 4 C green
+
+> 4 tiles take 6 steps, not 12. Only the first one met an empty block.
+quote the first tile is the only cold one
+math 4 + 2 = 6
+math 4 * 3 = 12
+move t4 34,15.0
+then set n "4 tiles are done"
+set r "new blocks: 12 steps, one block: 6 steps"
+paint S[1] grey

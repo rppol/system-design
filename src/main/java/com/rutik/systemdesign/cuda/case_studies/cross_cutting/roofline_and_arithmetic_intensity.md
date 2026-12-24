@@ -58,6 +58,8 @@ A kernel to the **left** of the ridge point is **memory-bound** — its arithmet
 
 *Schematic, log-ish spacing (not to scale) — the roof drawn here is H100 FP32 / FP64-Tensor-Core (67 TFLOP/s, ridge = 20 FLOP/byte), the roof a kernel written in plain CUDA C++ actually runs under. Read the two axes in different units: the horizontal axis is arithmetic intensity in FLOP/byte, while the y-ticks are the **attainable rate** at that point — for anything left of the ridge that is just `AI x 3.35 TB/s`, which is why SAXPY's 0.083 FLOP/byte becomes 0.28 TFLOP/s and the Tw=32 tiled GEMM's 8 FLOP/byte becomes 26.8 TFLOP/s. Anything right of the ridge is pinned at the flat roof regardless of how far right it sits. Tensor Core precisions (TF32/BF16/FP16/FP8) have their own, much higher roofs and ridge points — see the table below; the same kernels would sit further left relative to those roofs.*
 
+<!-- clip blocking-slides-gemm-past-the-ridge -->
+
 ---
 
 ## Computing Arithmetic Intensity
@@ -92,7 +94,7 @@ H100 SXM, HBM3 at 3.35 TB/s. Dense (non-sparse) FLOP/s per precision path — sp
 Reading the table like a kernel author, not a marketing sheet:
 
 - **The ridge point moves with the precision path you actually issue instructions on**, not with the chip. A kernel classified compute-bound at FP32 (ridge 20) is deeply memory-bound if you mentally compare it against the BF16 Tensor Core ridge (295) instead — a common and invalidating mistake when reading a Nsight Compute roofline chart that auto-selects the wrong reference roof.
-- **Moving from FP32 CUDA cores to Tensor Cores does not just raise the roof — it raises the bar.** A kernel with AI = 64 clears the FP32 ridge (20) comfortably and is compute-bound there, but the same kernel run through Tensor Core MMA instructions (ridge 295) is now memory-bound at that higher roof — which is exactly why naive "port the GEMM to WMMA" ports without also increasing tile/register blocking often show *no* speedup: the roof went up, but the kernel didn't move right to match it.
+- **Moving from FP32 CUDA cores to Tensor Cores does not just raise the roof — it raises the bar.** A kernel with AI = 64 clears the FP32 ridge (20) comfortably and is compute-bound there, but the same kernel with BF16 inputs on Tensor Cores (ridge 295) is memory-bound at that higher roof. BF16 elements have half the bytes, so its AI is 128, which allows 128 x 3.35 = 429 of the 989 TFLOP/s. That is why a "port the GEMM to WMMA" without deeper blocking gets only part of the new roof. A kernel that was memory-bound before the port gains only from the smaller elements, not from the faster math: the roof went up, but the kernel didn't move right to match it.
 - **FP8 nearly doubles the bar again** (590.7 vs. 295.2) — the same reasoning applies to INT8/FP8 quantized-matmul kernels covered in `optimize_llm_inference_kernels.md`.
 
 ---
@@ -153,14 +155,17 @@ reused Tw times before eviction):
     Tw = 32 (1024 threads/block): AI ~= 8    FLOP/byte
 
 Register-blocked on top of tiling (each thread computes an RxR micro-tile
-of output instead of one element — the CUTLASS/cuBLAS-style structure),
-multiplying reuse by another factor of R:
+of output instead of one element — the CUTLASS/cuBLAS-style structure,
+multiplying reuse by another factor of R, because the block now covers
+(Tw x R) x (Tw x R) outputs. Thin slabs of A and B stream through shared
+memory. At Tw = 32, R = 8 the 65,536 outputs take 256 KB, the whole register
+file of an SM, so a real kernel keeps a part of them in shared memory):
   AI ~= 0.25 x Tw x R FLOP/byte
 
     Tw = 32, R = 8:  AI ~= 0.25 x 32 x 8 = 64 FLOP/byte
 ```
 
-This is the number that matters: **AI = 64 clears the FP32/FP64-Tensor-Core ridge (20) by 3x** — register-blocked tiled GEMM is genuinely compute-bound on FP32 CUDA cores, which is exactly the point where [`optimize_matrix_multiplication_kernel.md`](../optimize_matrix_multiplication_kernel.md)'s optimization ladder stops chasing memory traffic and starts chasing FLOP throughput (double buffering, `__launch_bounds__`, avoiding bank conflicts in the tile load). But 64 is still short of the BF16 Tensor Core ridge (295) — a WMMA/`mma` port of this same kernel needs deeper blocking again (or larger tiles + FP8) to be compute-bound *there*, which is the "raises the bar" point from the ridge table above.
+This is the number that matters: **AI = 64 clears the FP32/FP64-Tensor-Core ridge (20) by 3x** — register-blocked tiled GEMM is genuinely compute-bound on FP32 CUDA cores, which is exactly the point where [`optimize_matrix_multiplication_kernel.md`](../optimize_matrix_multiplication_kernel.md)'s optimization ladder stops chasing memory traffic and starts chasing FLOP throughput (double buffering, `__launch_bounds__`, avoiding bank conflicts in the tile load). But the same blocking with BF16 inputs gives AI = 128 (half the bytes per element), still short of the BF16 Tensor Core ridge (295) — a WMMA/`mma` port of this same kernel needs deeper blocking again (or larger tiles + FP8) to be compute-bound *there*, which is the "raises the bar" point from the ridge table above.
 
 **A fourth data point worth knowing without re-deriving it**: attention (FlashAttention-style fused softmax-attention) behaves like GEMM at large batch — K/V tiles are reused across many queries, AI grows and the kernel is compute-bound — but at batch size 1 (a single decode step), each K/V element is read once and used for one query, collapsing AI back toward SAXPY-like territory. This is the same batching argument [`../../../llm/optimization_and_quantization/gpu_architecture_and_roofline.md`](../../../llm/optimization_and_quantization/gpu_architecture_and_roofline.md) develops in depth for transformer decode; [`build_a_flash_attention_kernel.md`](../build_a_flash_attention_kernel.md) and [`optimize_llm_inference_kernels.md`](../optimize_llm_inference_kernels.md) apply it at the kernel level.
 

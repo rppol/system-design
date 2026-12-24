@@ -114,6 +114,8 @@ and production inference engines (vLLM, TensorRT-LLM, PyTorch's
 improvements on exactly this launch-bound decode regime, for what is close to
 a drop-in change once the graph is captured.
 
+<!-- clip fast-kernels-leave-the-gpu-waiting-on-the-cpu -->
+
 **In plain terms.** "You are charged a flat fee per conversation with the driver, not per unit
 of work. Sixty tiny errands cost sixty fees; one errand list costs one fee."
 

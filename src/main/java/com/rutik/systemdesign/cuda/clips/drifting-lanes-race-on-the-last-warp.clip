@@ -1,0 +1,147 @@
+# Sum in one GPU warp: why does the last step need a barrier?
+writer cuda-03
+page cuda/case_studies/implement_high_performance_reduction.md
+example 0 1 2 the numbers of the lanes and slots that are drawn
+example 7 the values in slots 0 and 1, and slot 2 holds a 2
+stage 36 26.4 10
+hp text 0.8,2.2 left "program"
+h0 text 11.6,2.2 "lane 0"
+h1 text 15.8,2.2 "lane 1"
+c1 text 0.8,6.5 left "read next"
+c2 text 0.8,11.3 left ""
+c3 text 0.8,16.1 left "write own"
+G cells 13.7,11.3 gold hidden "_" side=90 tall=17
+d0 dot 11.6,3.9 blue
+d1 dot 15.8,3.9 purple
+A cells 22.5,6.5 blue "7" side=50 tall=36 "lane 0"
+B cells 27.9,6.5 purple "7" side=50 tall=36 "lane 1"
+S cells 27.9,16.1 grey "7 7 2" side=50 tall=36 below "shared slots 0, 1, 2"
+a1 value S[1] blue hidden "7"
+a2 value S[2] purple hidden "2"
+a3 value A blue hidden "14"
+a4 value B purple hidden "9"
+b1 value S[2] purple hidden "2"
+b2 value B purple hidden "9"
+b3 value S[1] purple hidden "9"
+b4 value A red hidden "16"
+e1 value S[2] purple hidden "2"
+e2 value S[1] blue hidden "7"
+e3 value A blue hidden "14"
+e4 value B purple hidden "9"
+r1 text 18.5,21 ""
+r2 text 18.5,23 ""
+r3 text 18.5,25 ""
+
+> Each lane adds the next slot to its own. Slot 0 must end with 7 + 7 = 14.
+quote sdata[tid] += sdata[tid + k];
+math 7 + 7 = 14
+math 7 + 2 = 9
+move d0 11.6,6.5
+move d1 15.8,6.5
+show a1+a2
+then move a1 A
+move a2 B
+then hide a1+a2
+set A[0] "7+7"
+set B[0] "7+2"
+
+> On old GPUs all lanes went in step: all had read before one of them wrote.
+quote where a warp genuinely shared one program counter
+move d0 11.6,16.1
+move d1 15.8,16.1
+show a3+a4
+then move a3 S[0]
+move a4 S[1]
+then hide a3+a4
+set S[0] "14"
+set S[1] "9"
+paint S[1] purple
+paint S[0] green
+then set r1 "in step: 14, right"
+expect 1 S green "14"
+
+> Start again. Now each lane has its own program counter. Lane 1 runs ahead.
+quote gives every thread its own program counter
+hide d0+d1
+set A[0] "7"
+set B[0] "7"
+set S[0] "7"
+set S[1] "7"
+paint S[0]+S[1] grey
+then move d0 11.6,3.9
+move d1 15.8,3.9
+then show d0+d1
+then move d1 15.8,6.5
+show b1
+then move b1 B
+then hide b1
+set B[0] "7+2"
+then move d1 15.8,16.1
+show b2
+then move b2 S[1]
+then hide b2
+set S[1] "9"
+paint S[1] purple
+
+> Lane 0 reads slot 1 too late: it gets 9, not 7. A wrong sum, with no error.
+quote the write and the read are unordered
+quote usually still produces a plausible-looking number
+math 7 + 9 = 16
+move d0 11.6,6.5
+show b3
+then move b3 A
+then hide b3
+set A[0] "7+9"
+then move d0 11.6,16.1
+show b4
+then move b4 S[0]
+then hide b4
+set S[0] "16"
+paint S[0] red
+then set r2 "lane 1 ahead: 16, wrong"
+expect 1 S red "16"
+
+> Start again, with a barrier after the read. Lane 1 is first and has to wait.
+quote put an explicit `__syncwarp()` between the read and the write at every step
+hide d0+d1
+set A[0] "7"
+set B[0] "7"
+set S[0] "7"
+set S[1] "7"
+paint S[0]+S[1] grey
+then move d0 11.6,3.9
+move d1 15.8,3.9
+show G
+set c2 "barrier"
+then show d0+d1
+then move d1 15.8,6.5
+show e1
+then move e1 B
+then hide e1
+set B[0] "7+2"
+then move d1 15.8,9.5
+paint d1 gold
+
+> Lane 0 reads the old 7. Now all have read, so the barrier opens and both write.
+quote so no lane can overwrite a slot a lower lane has not yet read
+move d0 11.6,6.5
+show e2
+then move e2 A
+then hide e2
+set A[0] "7+7"
+then move d0 11.6,9.5
+then paint G green
+paint d1 purple
+then dim G
+move d0 11.6,16.1
+move d1 15.8,16.1
+show e3+e4
+then move e3 S[0]
+move e4 S[1]
+then hide e3+e4
+set S[0] "14"
+set S[1] "9"
+paint S[1] purple
+paint S[0] green
+then set r3 "with __syncwarp(): 14, right"
+expect 1 S green "14"

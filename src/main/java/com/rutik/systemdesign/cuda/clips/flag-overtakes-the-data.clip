@@ -1,0 +1,108 @@
+# GPU: the flag says ready. Why does the reader still get the old result?
+writer cuda-05
+page cuda/dynamic_parallelism_and_advanced_kernels/dynamic_parallelism_and_advanced_kernels.md
+stage 3.6 3.76 100
+example 0 1 2 the flag values and the numbers of the two SMs in this drawing
+P cpu 1.05,0.86 grey h=36 "producer" "on SM 1"
+C cpu 3.55,0.86 grey h=36 "consumer" "on SM 2"
+D cells 1.4,2.82 grey "old" side=84 tall=34 below "result"
+F cells 3.05,2.82 grey "0" side=84 tall=34 below "flag"
+d value 1.05,1.62 blue hidden "new"
+f value 1.55,1.62 orange hidden "1"
+G cells 1.7,1.98 gold hidden "_" side=60 tall=7
+g text 2.08,1.99 left hidden "fence"
+a value 3.83,1.62 red hidden "old"
+b value 3.83,1.62 blue hidden "new"
+m text 2.23,3.11 "GPU memory"
+lg text 0.56,3.5 left "blue: new result, orange: flag, red: old result read"
+r1 text 0.56,3.71 left ""
+r2 text 0.56,3.91 left ""
+r3 text 0.56,4.11 left ""
+
+> The producer writes a new result. Then it writes the flag: 1 means ready.
+quote write WorkItem into slots[slot]
+show d from P
+then show f from P
+expect 1 d blue
+expect 1 f orange
+
+> A GPU may let one write overtake another one. Here the flag lands first.
+quote the "ready" flag can become visible before the data write does
+move d 1.17,2.05
+move f F[0]
+then set F[0] "1"
+paint F[0] orange
+hide f
+expect 1 F orange "1"
+expect 1 D grey "old"
+
+> The consumer is on another SM, another group of GPU cores. It asks: ready? Yes.
+quote write to g_sharedResult can become visible to other SMs AFTER the flag
+send C F "ready?" grey
+then send F C "1" orange
+expect 1 d blue
+
+> So it reads the result. The new one is still on its way: it gets the old one.
+quote stale g_sharedResult
+send C D "read" grey
+then show a from D
+then paint C red
+set C "wrong result"
+then set r1 "no fence: the flag is first, it reads old"
+expect 1 a red "old"
+
+> The new result lands now. That is too late, and no error tells you.
+quote silently corrupts data
+move d D[0]
+then set D[0] "new"
+paint D[0] blue
+hide d
+expect 1 D blue "new"
+
+> Start again, with a fence between the two writes. The flag has to wait.
+quote __threadfence() (publish the write)
+hide a
+set r1 "without fence: the flag is first, it reads old"
+set D[0] "old"
+paint D[0] grey
+set F[0] "0"
+paint F[0] grey
+paint C grey
+set C "on SM 2"
+move d 1.05,1.62
+move f 1.55,1.62
+then show G+g
+then show d from P
+then show f from P
+then move d 1.05,2.2
+then send C F "ready?" grey
+then send F C "0" grey
+expect 1 F grey "0"
+expect 1 f orange
+
+> The result lands. Only then does the fence let the flag go.
+quote guaranteed globally visible before the flag is observed
+move d D[0]
+then set D[0] "new"
+paint D[0] blue
+hide d
+then hide G+g
+then move f F[0]
+then set F[0] "1"
+paint F[0] orange
+hide f
+expect 1 D blue "new"
+expect 1 F orange "1"
+
+> The consumer asks again and gets a 1. Now it reads the new result.
+quote now guaranteed fresh
+quote __threadfence() (pair with producer's fence)
+send C F "ready?" grey
+then send F C "1" orange
+then send C D "read" grey
+then show b from D
+then paint C green
+then set r2 "with fence: the result is first, it reads new"
+set r3 "the consumer has a fence too: ask first, then read"
+expect 1 b blue "new"
+expect 1 C green

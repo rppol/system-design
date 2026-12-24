@@ -1,0 +1,153 @@
+# Turn a matrix on a GPU: why is it faster to copy each number twice?
+writer cuda-05
+page cuda/memory_coalescing_and_access_patterns/memory_coalescing_and_access_patterns.md
+stage 3.6 3.84 100
+example 1 2 3 4 16 a small model with 4 threads and rows of 4 numbers
+it text 1.22,0.68 "in: GPU memory"
+ot text 3.38,0.68 "out: GPU memory"
+O cells 3.38,1.3 grey "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=26 tall=20
+K cells 2.3,2.92 grey hidden "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=26 tall=20 below "tile: shared memory on the chip"
+Ia cells 1.22,0.94 blue "a1 a2 a3 a4" side=26 tall=20
+Ib cells 1.22,1.18 orange "b1 b2 b3 b4" side=26 tall=20
+Ic cells 1.22,1.42 green "c1 c2 c3 c4" side=26 tall=20
+Id cells 1.22,1.66 purple "d1 d2 d3 d4" side=26 tall=20
+wt text 0.62,2.14 left "4 threads"
+W cells 2.3,1.96 grey "_ _ _ _" side=26 tall=20
+ra cells 1.22,0.94 blue hidden "a1 a2 a3 a4" side=26 tall=20
+v1 cells 1.85,1.96 blue hidden "a1" side=26 tall=20
+v2 cells 2.15,1.96 blue hidden "a2" side=26 tall=20
+v3 cells 2.45,1.96 blue hidden "a3" side=26 tall=20
+v4 cells 2.75,1.96 blue hidden "a4" side=26 tall=20
+ta cells 1.22,0.94 blue hidden "a1 a2 a3 a4" side=26 tall=20
+tb cells 1.22,1.18 orange hidden "b1 b2 b3 b4" side=26 tall=20
+tc cells 1.22,1.42 green hidden "c1 c2 c3 c4" side=26 tall=20
+td cells 1.22,1.66 purple hidden "d1 d2 d3 d4" side=26 tall=20
+ga1 cells 1.85,2.56 blue hidden "a1" side=26 tall=20
+gb1 cells 1.85,2.8 orange hidden "b1" side=26 tall=20
+gc1 cells 1.85,3.04 green hidden "c1" side=26 tall=20
+gd1 cells 1.85,3.28 purple hidden "d1" side=26 tall=20
+ga2 cells 2.15,2.56 blue hidden "a2" side=26 tall=20
+gb2 cells 2.15,2.8 orange hidden "b2" side=26 tall=20
+gc2 cells 2.15,3.04 green hidden "c2" side=26 tall=20
+gd2 cells 2.15,3.28 purple hidden "d2" side=26 tall=20
+ga3 cells 2.45,2.56 blue hidden "a3" side=26 tall=20
+gb3 cells 2.45,2.8 orange hidden "b3" side=26 tall=20
+gc3 cells 2.45,3.04 green hidden "c3" side=26 tall=20
+gd3 cells 2.45,3.28 purple hidden "d3" side=26 tall=20
+ga4 cells 2.75,2.56 blue hidden "a4" side=26 tall=20
+gb4 cells 2.75,2.8 orange hidden "b4" side=26 tall=20
+gc4 cells 2.75,3.04 green hidden "c4" side=26 tall=20
+gd4 cells 2.75,3.28 purple hidden "d4" side=26 tall=20
+n text 3.08,2.14 left ""
+lg text 0.56,3.76 left "a trip here carries 4 numbers side by side, on a GPU 8"
+r1 text 0.56,3.96 left ""
+r2 text 0.56,4.16 left ""
+
+> Each row of "in" becomes a column of "out". Four threads read row a in one trip.
+quote must be transposed into `B` such that `B[j][i] = A[i][j]`
+quote Coalesced read: consecutive threadIdx.x -> consecutive x -> unit stride.
+show ra
+then move ra 2.3,1.96
+then set n "read: 1 trip"
+expect 4 ra blue
+
+> In "out" they belong to 4 rows, far apart. So the write needs 4 trips.
+math 4 * 4 = 16
+quote addresses N floats (4096 * 4 = 16384 bytes) apart
+set n ""
+hide ra
+show v1+v2+v3+v4
+then
+then move v1 2.93,0.94
+then set n "write: 1 trip"
+math 32 / 4 = 8
+move v2 2.93,1.18
+then set n "write: 2 trips"
+move v3 2.93,1.42
+then set n "write: 3 trips"
+move v4 2.93,1.66
+then set n "write: 4 trips"
+then set r1 "straight: 16 write trips here, 32 for 32 GPU threads"
+quote 32 lanes -> 32 separate 32 B sector fetches
+expect 4 v1+v2+v3+v4 blue
+
+> Start again, with a tile on the chip. Each row goes there first, one trip each.
+quote stage a TILE x TILE block through shared memory
+hide v1+v2+v3+v4
+set n ""
+show K
+then show ta
+then move ta 2.3,1.96
+then move ta 2.3,2.56
+then set n "read: 1 trip"
+then show tb
+then move tb 2.3,1.96
+then move tb 2.3,2.8
+then set n "read: 2 trips"
+then show tc
+then move tc 2.3,1.96
+then move tc 2.3,3.04
+then set n "read: 3 trips"
+then show td
+then move td 2.3,1.96
+then move td 2.3,3.28
+then set n "read: 4 trips"
+expect 16 ta+tb+tc+td
+
+> When the tile is full, the threads take a column: one number from each row.
+quote the strided access, now happens in
+show ga1+gb1+gc1+gd1
+then move ga1 1.85,1.96
+move gb1 2.15,1.96
+move gc1 2.45,1.96
+move gd1 2.75,1.96
+expect 4 ga1+gb1+gc1+gd1
+
+> In "out" these 4 lie side by side, in one row. So the write is one trip.
+quote consecutive threadIdx.x -> consecutive outX -> unit
+move ga1 2.93,0.94
+move gb1 3.23,0.94
+move gc1 3.53,0.94
+move gd1 3.83,0.94
+then set n "write: 1 trip"
+expect 4 ga1+gb1+gc1+gd1
+
+> The other 3 columns go the same way: 4 trips write it all, not 16.
+quote Both the read from
+math 4 * 4 = 16
+show ga2+gb2+gc2+gd2
+then move ga2 1.85,1.96
+move gb2 2.15,1.96
+move gc2 2.45,1.96
+move gd2 2.75,1.96
+then
+then move ga2 2.93,1.18
+move gb2 3.23,1.18
+move gc2 3.53,1.18
+move gd2 3.83,1.18
+then set n "write: 2 trips"
+then show ga3+gb3+gc3+gd3
+then move ga3 1.85,1.96
+move gb3 2.15,1.96
+move gc3 2.45,1.96
+move gd3 2.75,1.96
+then
+then move ga3 2.93,1.42
+move gb3 3.23,1.42
+move gc3 3.53,1.42
+move gd3 3.83,1.42
+then set n "write: 3 trips"
+then show ga4+gb4+gc4+gd4
+then move ga4 1.85,1.96
+move gb4 2.15,1.96
+move gc4 2.45,1.96
+move gd4 2.75,1.96
+then
+then move ga4 2.93,1.66
+move gb4 3.23,1.66
+move gc4 3.53,1.66
+move gd4 3.83,1.66
+then set n "write: 4 trips"
+then set r2 "tile: 4 write trips here, 4 for 32 GPU threads"
+quote 4 sectors, 100%
+expect 16 ga1+gb1+gc1+gd1+ga2+gb2+gc2+gd2+ga3+gb3+gc3+gd3+ga4+gb4+gc4+gd4

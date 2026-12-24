@@ -87,12 +87,12 @@ conflict behavior around that fixed cost changes.
 Block size (all rungs): 256 threads/block (occupancy-friendly default; see
     ../occupancy_and_launch_configuration/occupancy_and_launch_configuration.md)
 
-N = 2^10 (1,024):    4 blocks           -- single kernel launch fully reduces
+N = 2^10 (1,024):    4 blocks           -- 4 partial sums, so one small combine step
 N = 2^20 (1,048,576): 4,096 blocks (first-add-during-load halves this to 2,048)
 N = 2^24 (16.7M):     65,536 blocks (32,768 with first-add-during-load)
 N = 2^28 (268.4M):    1,048,576 blocks (524,288 with first-add-during-load)
 
-Every rung above 1 block requires a SECOND combine step (partial sums, one
+Every grid of more than 1 block requires a SECOND combine step (partial sums, one
 per block, must themselves be summed) -- Section 4 shows the two idiomatic
 ways to do this: a second, smaller kernel launch, or grid-level atomics via
 cooperative groups (rung 7).
@@ -251,7 +251,7 @@ The second defect is the `%` itself: integer modulo has no single-instruction fo
 | Avg active threads/warp (`smsp__thread_inst_executed_per_inst_executed.ratio`) | ~20 of 32 — the divergence signature |
 | Shared-memory bank conflicts (`l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum`) | zero |
 
-### 4.2 Rung 2 — Interleaved Addressing with Strided Index (still bank-conflicted)
+### 4.2 Rung 2 — Interleaved Addressing with Strided Index (adds bank conflicts)
 
 ```cuda
 // RUNG 2 — FIX divergence and the modulo, but INTRODUCE bank conflicts
@@ -314,6 +314,8 @@ __global__ void reduce3_sequentialAddressing(const float* __restrict__ g_idata,
 ```
 
 **This is the single line every senior-interview answer must reach.** Reversing the loop (`s` starts at `blockDim.x/2` and halves, instead of starting at 1 and doubling) and testing `tid < s` instead of a modulo/multiply produces the *same* tree shape (Section 3's diagram) but now: (1) active threads are always the contiguous prefix `0..s-1` — full warps retire cleanly as `s` drops below 32, and (2) `sdata[tid]` and `sdata[tid+s]` are accessed at **unit stride across the active range** — for any fixed `s` the two address sets are the contiguous ranges `0..s-1` and `s..2s-1`, so consecutive active lanes land in consecutive, *distinct* banks with zero repeats, for every value of `s`. It keeps rung 1's conflict-free banking while also getting rung 2's contiguous active prefix, which is what neither of the first two rungs managed on its own.
+
+<!-- clip fix-one-defect-gain-another -->
 
 **BROKEN -> FIX, measured side by side (A100, N = 2^24):**
 
@@ -466,6 +468,8 @@ __global__ void reduce5_unrollLastWarp(const float* __restrict__ g_idata,
 
 **What you must not do is remove the barrier entirely.** The textbook version of this rung — a `volatile float*` and six bare `sdata[tid] += sdata[tid + k];` lines with no synchronization — was correct on pre-Volta hardware, where a warp genuinely shared one program counter. **Independent Thread Scheduling, introduced with Volta (compute capability 7.0) and present on every architecture since, gives each thread its own PC**; the compiler and the hardware are both free to let lanes drift apart between those lines, and the same code is a data race on any GPU it will actually run on today. `volatile` does not save it — `volatile` only forces the loads and stores to be issued, it says nothing about *when* other lanes issue theirs. The barrier is what carries correctness, which is why the `__syncwarp()` above appears twice per step: once after the read of `sdata[tid + offset]` and once after the write back to `sdata[tid]`, so no lane can overwrite a slot a lower lane has not yet read.
 
+<!-- clip drifting-lanes-race-on-the-last-warp -->
+
 **Measured (A100, N = 2^24):**
 
 | Metric | Rung 4 | Rung 5 | Improvement |
@@ -523,11 +527,11 @@ __global__ void reduce6_completeUnroll(const float* __restrict__ g_idata,
 // Host-side dispatch -- one instantiation per supported block size, chosen
 // at launch time; each instantiation is a SEPARATE, fully-specialized kernel.
 void launchReduce6(const float* d_in, float* d_out, int n, int block_size) {
+    if (block_size != 512 && block_size != 128) block_size = 256;  // before grid and shmem use it
     int grid = (n + block_size * 2 - 1) / (block_size * 2);
     size_t shmem = block_size * sizeof(float);
     switch (block_size) {
         case 512: reduce6_completeUnroll<512><<<grid, 512, shmem>>>(d_in, d_out, n); break;
-        case 256: reduce6_completeUnroll<256><<<grid, 256, shmem>>>(d_in, d_out, n); break;
         case 128: reduce6_completeUnroll<128><<<grid, 128, shmem>>>(d_in, d_out, n); break;
         default:  reduce6_completeUnroll<256><<<grid, 256, shmem>>>(d_in, d_out, n); break;
     }
@@ -590,6 +594,8 @@ __global__ void reduce7_warpShuffle(const float* __restrict__ g_idata,
 ```
 
 **What this removes versus rung 6.** `__shfl_down_sync` reads a register value directly from another lane in the same warp via the hardware crossbar — no shared-memory read, no shared-memory write, no bank-conflict possibility (there is no memory access at all), and the value never leaves registers for the whole 5-step warp collapse (`log2(32) = 5` steps to go from 32 lanes to 1). This is strictly less traffic through the memory subsystem than even the fully-unrolled shared-memory version in rung 6, at the same instruction count. Combined with the grid-stride load (each thread accumulates a private running sum over as many elements as `gridDim.x * blockDim.x` allows before ever touching shared memory), this rung reduces the number of blocks needed at all — a single well-sized grid (e.g. one block per SM: 108 blocks on an A100, 132 on an H100, instead of 32,768) does dramatically less block-launch and shared-memory bookkeeping. Note that "fewer blocks" is not automatically "faster"; see the 21%-of-peak discussion below.
+
+<!-- clip shuffle-folds-the-warp-in-five-steps -->
 
 **Grid-level combine — two idiomatic options:**
 
@@ -665,9 +671,9 @@ Option A is simpler and portable; Option B avoids the second kernel-launch laten
 
 | Rung | Defect removed | Kernel time (A100, N=2^24) | GB/s | % of HBM2 peak |
 |---|---|---:|---:|---:|
-| 1. Interleaved `%` | baseline (divergent + bank-conflicted) | 2.35 ms | 28.6 | 1.8% |
-| 2. Interleaved strided index | divergence fixed; bank conflicts remain | 1.98 ms | 33.9 | 2.1% |
-| 3. Sequential addressing | divergence AND bank conflicts fixed | 0.68 ms | 98.7 | 6.2% |
+| 1. Interleaved `%` | baseline (divergent, slow modulo, no bank conflicts) | 2.35 ms | 28.6 | 1.8% |
+| 2. Interleaved strided index | divergence and modulo fixed; bank conflicts added | 1.98 ms | 33.9 | 2.1% |
+| 3. Sequential addressing | bank conflicts fixed, still no divergence | 0.68 ms | 98.7 | 6.2% |
 | 4. First add during load | idle-thread waste (half of every block) | 0.39 ms | 172 | 10.8% |
 | 5. Unroll last warp | block-scope `__syncthreads()` narrowed to warp-scope `__syncwarp()` in the last 6 levels | 0.31 ms | 216 | 13.5% |
 | 6. Complete unroll (templated) | loop-counter/branch overhead | 0.285 ms | 235 | 14.7% |
@@ -799,7 +805,7 @@ Every new rung must pass `verify_rung()` (Section 4.3) against the FP64 CPU refe
 
 **Pitfall: assuming rung 7 alone gets you to peak bandwidth.** A team implemented the full warp-shuffle kernel (rung 7), measured 21% of peak HBM2 bandwidth, and filed a ticket believing something was still broken relative to `cupy.sum`'s ~88%. Nothing was broken — the gap is **grid sizing**, an eighth axis this ladder does not by itself solve: CUB's `AgentReduce` policy launches a much larger, size-and-architecture-tuned grid with several elements coarsened per thread via a grid-stride loop, which keeps far more memory requests in flight simultaneously than a "one block per SM" hand-rolled launch config. **Fix:** for a standalone reduction, stop optimizing hand-written kernel code once you reach rung 7 and switch to tuning grid size against measured achieved bandwidth (or just call CUB) rather than assuming more kernel-level cleverness is available.
 
-**Pitfall: TF32 silently changing FP32 reduction accuracy after a GPU generation upgrade.** Reduction itself does not involve a matmul, so it is not directly subject to TF32 — but a team using `cub::DeviceReduce` as part of a larger pipeline that *also* called `torch.matmul` upstream saw an "accuracy regression" after moving from a V100 to an A100 and initially suspected the reduction kernel. The actual cause was a TF32 path upstream — and the trap is that PyTorch's two TF32 switches have **opposite defaults**: `torch.backends.cuda.matmul.fp32_precision` is `"ieee"`, so `torch.matmul` is *not* the culprit people assume, while `torch.backends.cudnn.conv.fp32_precision` is `"tf32"`, so the convolution layers feeding the matmul silently were. A direct cuBLAS call is a third case again, since cuBLAS's own default math mode permits TF32 on Ampere and later. **Fix:** when a numeric regression appears after a GPU generation change, audit every op in the pipeline for TF32/mixed-precision defaults — "we never turned TF32 on" is not the same statement as "TF32 is off" (see [`./cross_cutting/numerical_precision_and_determinism.md`](./cross_cutting/numerical_precision_and_determinism.md) §4), not just the most recently touched kernel.
+**Pitfall: TF32 silently changing FP32 reduction accuracy after a GPU generation upgrade.** Reduction itself does not involve a matmul, so it is not directly subject to TF32 — but a team using `cub::DeviceReduce` as part of a larger pipeline that *also* called `torch.matmul` upstream saw an "accuracy regression" after moving from a V100 to an A100 and initially suspected the reduction kernel. The actual cause was a TF32 path upstream — and the trap is that PyTorch's two TF32 switches have **opposite defaults**: `torch.backends.cuda.matmul.fp32_precision` is `"ieee"`, so `torch.matmul` is *not* the culprit people assume, while `torch.backends.cudnn.conv.fp32_precision` is `"tf32"`, so the convolution layers feeding the matmul silently were. A direct cuBLAS call is not the cause either: its default math mode keeps at least the requested number of mantissa bits, and TF32 needs `CUBLAS_TF32_TENSOR_OP_MATH`. **Fix:** when a numeric regression appears after a GPU generation change, audit every op in the pipeline for TF32/mixed-precision defaults — "we never turned TF32 on" is not the same statement as "TF32 is off" (see [`./cross_cutting/numerical_precision_and_determinism.md`](./cross_cutting/numerical_precision_and_determinism.md) §4), not just the most recently touched kernel.
 
 ---
 

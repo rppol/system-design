@@ -1,0 +1,196 @@
+# GPU scan: how can many threads build a running sum at once?
+writer cuda-05
+page cuda/parallel_patterns_reduction_scan_histogram/parallel_patterns_reduction_scan_histogram.md
+stage 3.6 3.1 100
+I cells 2.3,0.86 grey "3 1 4 1 5 9 2 6" side=38 tall=24 "input"
+T cells 2.3,1.8 grey "3 1 4 1 5 9 2 6" side=38 tall=28
+g1 cells 2.3,2.05 gold hidden "_ _ _ _" side=80 tall=4
+example 0 1 2 3 4 5 6 8 9 14 22 23 25 31 the sums between the steps, traced with the code of section 6.4
+g2 cells 2.3,2.05 gold hidden "_ _" side=164 tall=4
+g3 cells 2.3,2.05 gold hidden "_" side=332 tall=4
+p1 value 0.83,2.3 orange hidden "3"
+p2 value 1.67,2.3 orange hidden "4"
+p3 value 2.51,2.3 orange hidden "5"
+p4 value 3.35,2.3 orange hidden "2"
+p5 value 1.25,2.3 orange hidden "4"
+p6 value 2.93,2.3 orange hidden "14"
+p7 value 2.09,2.3 orange hidden "9"
+p8 value 3.77,1.42 blue hidden "0"
+p9 value 2.09,2.3 orange hidden "9"
+p10 value 2.09,1.42 blue hidden "0"
+p11 value 1.25,2.3 orange hidden "4"
+p12 value 3.77,1.42 blue hidden "9"
+p13 value 2.93,2.3 orange hidden "14"
+p14 value 1.25,1.42 blue hidden "0"
+p15 value 0.83,2.3 orange hidden "3"
+p16 value 2.09,1.42 blue hidden "4"
+p17 value 1.67,2.3 orange hidden "4"
+p18 value 2.93,1.42 blue hidden "9"
+p19 value 2.51,2.3 orange hidden "5"
+p20 value 3.77,1.42 blue hidden "23"
+p21 value 3.35,2.3 orange hidden "2"
+lg text 0.56,2.7 left "gold line: one group, orange: the sum of a group"
+l2 text 0.56,2.9 left "blue: sum of all numbers left of the group"
+l3 text 0.56,3.1 left "each round runs on all pairs at once"
+r text 0.56,3.34 left ""
+
+> Each place wants the sum of all numbers left of it. First go up: add pairs.
+quote Climb the reduction tree once to build every subtree's total,
+show g1
+then show p1 from T[0]
+show p2 from T[2]
+show p3 from T[4]
+show p4 from T[6]
+then move p1 1.25,2.3
+move p2 2.09,2.3
+move p3 2.93,2.3
+move p4 3.77,2.3
+then move p1 T[1]
+move p2 T[3]
+move p3 T[5]
+move p4 T[7]
+then set T[1] "4"
+paint T[1] orange
+hide p1
+set T[3] "5"
+paint T[3] orange
+hide p2
+set T[5] "14"
+paint T[5] orange
+hide p3
+set T[7] "8"
+paint T[7] orange
+hide p4
+expect 4 T orange
+
+> Then pairs of pairs, then the two halves. The last box has the whole sum: 31.
+quote 3+1+4+1 = 9        ^ sum of all 8 = 31
+hide g1
+show g2
+then show p5 from T[1]
+show p6 from T[5]
+then move p5 2.09,2.3
+move p6 3.77,2.3
+then move p5 T[3]
+move p6 T[7]
+then set T[3] "9"
+paint T[3] orange
+hide p5
+set T[7] "22"
+paint T[7] orange
+hide p6
+then hide g2
+show g3
+then show p7 from T[3]
+then move p7 3.77,2.3
+then move p7 T[7]
+then set T[7] "31"
+paint T[7] orange
+hide p7
+expect 1 T orange "31"
+
+> Put 0 in the last box and go down. The left half gets the 0, the right 0 + 9.
+quote at each node the left child receives the parent's incoming value
+quote Zeroing the root before the descent is what makes the output *exclusive*
+set T[7] "0"
+paint T[7] blue
+then show p8 from T[7]
+show p9 from T[3]
+then move p8 2.09,1.42
+move p9 3.77,2.3
+then move p8 T[3]
+move p9 T[7]
+then set T[3] "0"
+set T[7] "9"
+paint T[3] blue
+paint T[7] blue
+hide p8+p9
+expect 2 T blue
+
+> The same in each half: left gets the value, right gets it plus the left sum.
+quote the right child receives that value plus the left child's old subtree total
+hide g3
+show g2
+then show p10 from T[3]
+show p11 from T[1]
+show p12 from T[7]
+show p13 from T[5]
+then move p10 1.25,1.42
+move p11 2.09,2.3
+move p12 2.93,1.42
+move p13 3.77,2.3
+then move p10 T[1]
+move p11 T[3]
+move p12 T[5]
+move p13 T[7]
+then set T[1] "0"
+set T[3] "4"
+paint T[1] blue
+paint T[3] blue
+hide p10+p11
+set T[5] "9"
+set T[7] "23"
+paint T[5] blue
+paint T[7] blue
+hide p12+p13
+expect 4 T blue
+
+> And in each pair. Now each box has the sum of all numbers left of it.
+quote exclusive    :  0    3    4    8    9   14   23   25
+hide g2
+show g1
+then show p14 from T[1]
+show p15 from T[0]
+show p16 from T[3]
+show p17 from T[2]
+show p18 from T[5]
+show p19 from T[4]
+show p20 from T[7]
+show p21 from T[6]
+then move p14 0.83,1.42
+move p15 1.25,2.3
+move p16 1.67,1.42
+move p17 2.09,2.3
+move p18 2.51,1.42
+move p19 2.93,2.3
+move p20 3.35,1.42
+move p21 3.77,2.3
+then move p14 T[0]
+move p15 T[1]
+move p16 T[2]
+move p17 T[3]
+move p18 T[4]
+move p19 T[5]
+move p20 T[6]
+move p21 T[7]
+then set T[0] "0"
+set T[1] "3"
+paint T[0] blue
+paint T[1] blue
+hide p14+p15
+set T[2] "4"
+set T[3] "8"
+paint T[2] blue
+paint T[3] blue
+hide p16+p17
+set T[4] "9"
+set T[5] "14"
+paint T[4] blue
+paint T[5] blue
+hide p18+p19
+set T[6] "23"
+set T[7] "25"
+paint T[6] blue
+paint T[7] blue
+hide p20+p21
+then hide g1
+expect 8 T blue
+
+> Check one: 3 + 1 + 4 + 1 = 9. No thread waited for a long chain of sums.
+quote = inclusive[2] = 8
+math 8 - 1 = 7
+paint I[0..3] green
+paint T[4] green
+set r "up 3 rounds, down 3 rounds: 7 additions each way"
+expect 4 I green
+expect 1 T green "9"

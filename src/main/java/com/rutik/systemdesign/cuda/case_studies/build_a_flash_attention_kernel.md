@@ -115,6 +115,8 @@ Worked example: N = 8192, d = 128, M = Br = 128, fp16
   pushing the kernel toward the COMPUTE roof instead of the memory roof.
 ```
 
+<!-- clip score-matrix-never-leaves-the-chip -->
+
 ### Why This Is an Arithmetic-Intensity Argument
 
 Arithmetic intensity is FLOPs moved per byte of HBM traffic. Naive attention's `S`/`P` traffic does essentially zero extra FLOPs per byte beyond the softmax's elementwise `exp` — an intensity near the bottom of the roofline, deep in memory-bound territory. FlashAttention fuses `QK^T`, softmax, and `PV` into one pass over each tile: for a `Br x Bc` block it performs `2 x Br x Bc x d` FLOPs (QK^T) plus softmax plus `2 x Br x Bc x d` FLOPs (PV) while only moving a `Bc x d` K/V tile (plus the resident `Q`/`O` tile) from HBM — arithmetic intensity now scales with `Br`, and grows as the tile size grows. See [`./cross_cutting/roofline_and_arithmetic_intensity.md`](./cross_cutting/roofline_and_arithmetic_intensity.md) for the formal ridge-point derivation of where a kernel crosses from memory-bound to compute-bound.
@@ -265,9 +267,9 @@ The textbook attention implementation computes the full score matrix, applies so
 
 ```python
 # BROKEN (for anything beyond short sequences): materialize-then-softmax
-# attention. Mathematically correct, but the full N x N score matrix is
-# written to and read from HBM THREE separate times (see Section 2 for the
-# exact byte counts).
+# attention. Mathematically correct, but the N x N matrices cross the HBM bus
+# FOUR times: write s, read s, write p, read p (see Section 2 for the exact
+# byte counts).
 def naive_attention(q, k, v, scale):
     s = (q @ k.transpose(-2, -1)) * scale     # [B, H, N, N] materialized in HBM
     p = torch.softmax(s, dim=-1)              # reads all of s, writes all of p
@@ -315,6 +317,8 @@ m_i <- m_i_new ;  l_i <- l_i_new ;  O_i <- O_i_new
 ```
 
 After the last `K`/`V` tile: `O_i <- O_i / l_i` — a single final division, done once per row, not once per tile. The correction factor `alpha = exp(m_i - m_i_new)` is what makes this *exactly* equal to a one-pass softmax over the full row: whenever a later tile reveals a bigger max than everything seen so far, the entire accumulated numerator and denominator are rescaled down by `exp(old_max - new_max)` before the new tile's contribution is added, so the final result is identical to having known the true global max from the start. This is the same idea as "log-sum-exp" streaming aggregation used in numerically stable softmax implementations, extended to also carry a running weighted sum (`O_i`), not just a running scalar.
+
+<!-- clip running-max-rescales-old-sum -->
 
 ### 4d. The Fused Kernel — CUDA C++ Sketch
 
@@ -559,6 +563,8 @@ def flash_attention_bwd(q, k, v, o, do, L, scale, causal):
             q_i, o_i, do_i, L_i = q[i], o[i], do[i], L[i]
 
             s_ij = (q_i @ k_j.transpose(-2, -1)) * scale  # RECOMPUTED, not stored
+            if causal and i == j:                         # diagonal tile: hide later keys
+                s_ij = s_ij.masked_fill(later_keys(i, j), float("-inf"))
             p_ij = torch.exp(s_ij - L_i[:, None])         # exact: L_i already
                                                            # encodes the true row max/sum
 
@@ -651,6 +657,8 @@ The diagram makes the FlashAttention-3 win concrete: on Ampere, the warp that co
 **AMD's Composable Kernel (CK) FlashAttention port** and Triton's ROCm/HIP backend bring the same tiling and online-softmax design to AMD MI-series GPUs, following the non-overlap boundary noted in [`README.md` §2](../README.md) — the CUDA-native focus of this section means the ROCm-specific programming details live in [`../gpu_portability_hip_sycl_and_beyond/`](../gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md), while the algorithm this file describes is identical across vendors: fuse, tile, and never materialize the `N x N` matrix.
 
 **Flash-Decoding (Dao, Haziza, Massa, Sizov — 2023)** extends this file's fusion technique specifically to the decode-regime bottleneck identified in Section 2: at `Br=1` (single query token) the standard FlashAttention parallelization — one CTA per Q-tile — launches far too few CTAs to occupy a full GPU, since there is only one Q-tile total per (batch, head). Flash-Decoding instead splits the *KV-cache dimension* across multiple CTAs (each handling a slice of the cached `K`/`V`), computes partial online-softmax results per slice, and does a final lightweight reduction across slices to combine them — turning an under-parallelized decode step into one with enough concurrent CTAs to saturate the GPU's SMs, directly addressing the low-occupancy failure mode that plain FlashAttention hits at `Br=1`.
+
+<!-- clip one-query-row-splits-the-cache -->
 
 ---
 
@@ -759,9 +767,9 @@ A release blocks fleet-wide rollout (Rollout Playbook, above) if any cell in thi
 
 **Incorrect rescale of the running accumulator — the single most dangerous bug class in this kernel.** Forgetting to multiply the *previous* accumulator `acc`/`l_i` by the correction factor `alpha = exp(m_i - m_new)` before adding the new tile's contribution produces output that is subtly, silently wrong rather than `NaN` — and the bug is invisible whenever the sequence fits in a single `K`/`V` tile (`N <= Bc`), because there is no "previous" accumulator to rescale in that case. It only surfaces once `N > Bc` triggers a second loop iteration, which is exactly why the correctness harness in Section 8 must test multiple sequence lengths straddling the tile boundary (`N = Bc - 1`, `N = Bc`, `N = Bc + 1`, `N = 3*Bc`), not just one large `N`.
 
-**Wrong shared-memory layout on the transposed load — a 4x slowdown, not a correctness bug.** When `sK` is staged into shared memory in a layout that a later transpose-style access reads column-wise (needed to feed `K^T` into the `QK^T` GEMM), an unpadded `[128][128]` half tile gives every row a 256-byte stride; since a bank is 4 bytes wide and there are 32 banks, `(row * 256 / 4) % 32 == 0` for every row, so all 32 lanes of the warp land on bank 0 — a 32-way conflict. This does not change the numerical result, only the wall-clock time, which is why it is easy to miss without profiling: a kernel that "works" but silently runs 4x slower than it should. The classic `+1` element pad is the FP32 fix and is the *wrong* fix here: one extra `half` shifts the row stride to 258 bytes, breaking the 16-byte alignment that `ldmatrix` and vectorized `cp.async` loads require. Pad by 8 halves (16 bytes) instead, or do what CUTLASS and the production FlashAttention kernels do and XOR-swizzle the shared-memory layout, which removes the conflict with no padding at all. See [`../shared_memory_and_bank_conflicts/`](../shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md) and [`./cross_cutting/cuda_memory_hierarchy_reference.md`](./cross_cutting/cuda_memory_hierarchy_reference.md) for why the 32-bank structure causes this specific failure mode.
+**Wrong shared-memory layout on the transposed load — a 4x slowdown, not a correctness bug.** When `sK` is staged into shared memory in a layout that a later transpose-style access reads column-wise (needed to feed `K^T` into the `QK^T` GEMM), an unpadded `[128][128]` half tile gives every row a 256-byte stride; since a bank is 4 bytes wide and there are 32 banks, `(row * 256 / 4) % 32 == 0` for every row, so all 32 lanes of the warp land on bank 0 — a 32-way conflict. This does not change the numerical result, only the wall-clock time, which is why it is easy to miss without profiling: a kernel that "works" but silently runs 4x slower than it should. The classic `+1` element pad is the FP32 fix and is the *wrong* fix here: one extra `half` shifts the row stride to 258 bytes, breaking the 16-byte alignment that `ldmatrix` and vectorized `cp.async` loads require. Pad by 8 halves (16 bytes) instead: each row then starts 4 banks after the one before it, so the 8 rows of 16 bytes that one `ldmatrix` reads cover all 32 banks (a plain 32-row column read is still 4-way). Or do what CUTLASS and the production FlashAttention kernels do and XOR-swizzle the shared-memory layout, which removes the conflict with no padding at all. See [`../shared_memory_and_bank_conflicts/`](../shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md) and [`./cross_cutting/cuda_memory_hierarchy_reference.md`](./cross_cutting/cuda_memory_hierarchy_reference.md) for why the 32-bank structure causes this specific failure mode.
 
-**Oversized tile causing occupancy collapse.** A team increased `Br`/`Bc` from 128 to 256 expecting the higher arithmetic intensity (Section 2) to translate directly into higher throughput, and measured a 40% *slowdown* instead. Nsight Compute traced it to two resources moving together: the shared-memory tile footprint is linear in `Br`/`Bc` at fixed `d`, so it doubled, and register usage per thread rose from roughly 64 to 130 because the `S_ij`/`P_ij` row buffers each thread holds got wider. Between them the SM went from 2 resident CTAs to 1, removing the warp-level latency hiding the kernel had been relying on — and at that point the extra arithmetic intensity had nothing to hide the remaining HBM latency behind. The lesson generalizes beyond this kernel: a design change that improves one term of the roofline argument (arithmetic intensity) can still lose on wall-clock time if it degrades a different resource (occupancy/latency hiding) more than it gains — see [`../occupancy_and_launch_configuration/`](../occupancy_and_launch_configuration/occupancy_and_launch_configuration.md) for the occupancy-vs-register-pressure tradeoff in general.
+**Oversized tile causing occupancy collapse.** A team increased `Br`/`Bc` from 64 to 128 on an A100, expecting the higher arithmetic intensity (Section 2) to translate directly into higher throughput, and measured a 40% *slowdown* instead. Nsight Compute traced it to two resources moving together: the shared-memory tile footprint is linear in `Br`/`Bc` at fixed `d`, so it doubled, and register usage per thread rose from roughly 64 to 130 because the `S_ij`/`P_ij` row buffers each thread holds got wider. Between them the SM went from 2 resident CTAs to 1, removing the warp-level latency hiding the kernel had been relying on — and at that point the extra arithmetic intensity had nothing to hide the remaining HBM latency behind. The lesson generalizes beyond this kernel: a design change that improves one term of the roofline argument (arithmetic intensity) can still lose on wall-clock time if it degrades a different resource (occupancy/latency hiding) more than it gains — see [`../occupancy_and_launch_configuration/`](../occupancy_and_launch_configuration/occupancy_and_launch_configuration.md) for the occupancy-vs-register-pressure tradeoff in general.
 
 **Computing the full block then masking for causal attention, instead of early-exiting.** A first implementation computed every `Br x Bc` block for every `(query-tile, key-tile)` pair and applied the causal mask afterward (`s = where(mask, s, -inf)`), which is numerically correct but wastes roughly half of all matmul FLOPs — every block entirely above the diagonal is computed in full only to be discarded. The fix (Section 4d/4e's `hi_tile`/`hi` early-exit) skips those blocks' `K`/`V` loads and matmuls entirely, which is a pure performance fix with zero numerical difference — a good example of a correctness-preserving optimization that is easy to miss because the "mask afterward" version looks simpler and is not wrong, merely slow.
 
@@ -874,17 +882,20 @@ per-token KV-cache read cost from Section 2's decode-regime analysis:
     kv_cache_bytes = 10 GiB (Section 2)  ->  time_per_step ~= 3.6 ms/step
     max decode steps/sec (single sequence, KV-bandwidth-bound) ~= 279 steps/sec
 
-  Batching B concurrent sequences shares the KV-cache read cost across the
-  batch IF the kernel/scheduler batches the HBM read (continuous batching,
-  as in vLLM) rather than serializing per-sequence reads:
-    effective tokens/sec at B=32 concurrent sequences, same context length
-    ~= 279 x 32 = 8,928 tokens/sec/GPU (upper bound; real systems achieve
-    60-70% of this due to scheduling and other-layer overhead -- consistent
-    with the 65% target MBU used for fleet sizing in
-    design_gpu_inference_platform.md)
+  Batching B concurrent sequences does NOT share this read, because each
+  sequence has its own KV cache:
+    time_per_step(B) ~= B x 3.6 ms, for B tokens
+    -> the total stays at ~279 tokens/sec per GPU at
+       this context length, whatever B is (an upper bound)
+    -> B is also capped by capacity: 80 GB of HBM holds at most 7 caches of
+       10 GiB, before any model weights
+  What a batch does share is the read of the model weights, so batching pays
+  most at short contexts, where the weights are most of the bytes per step.
+  Shorter caches raise the ceiling in proportion: at N = 4,096 one cache is
+  1.25 GiB, and the same bandwidth reads ~2,235 of them per second.
 ```
 
-This is precisely why a faster attention *kernel* (FlashAttention-3 vs -2) has a much smaller effect on decode throughput than it does on prefill/training throughput: decode's bottleneck is HBM bandwidth over the KV cache, which kernel fusion does not change (Section 2's decode-regime note) — the levers that matter there are GQA/MQA (fewer KV-cache bytes per token), quantized KV-cache storage (INT8/FP8, halving or quartering the bytes), and batching strategy (PagedAttention), not tile size or warp-specialization. Kernel-fusion technique and KV-cache-bandwidth technique are complementary, not substitutes — this file optimizes the former, `design_gpu_inference_platform.md` operationalizes the latter at fleet scale.
+This is precisely why a faster attention *kernel* (FlashAttention-3 vs -2) has a much smaller effect on decode throughput than it does on prefill/training throughput: decode's bottleneck is HBM bandwidth over the KV cache, which kernel fusion does not change (Section 2's decode-regime note) — the levers that matter there are GQA/MQA (fewer KV-cache bytes per token), quantized KV-cache storage (INT8/FP8, halving or quartering the bytes), and shorter contexts, not tile size or warp-specialization; batching helps only as far as the shared read of the weights matters. Kernel-fusion technique and KV-cache-bandwidth technique are complementary, not substitutes — this file optimizes the former, `design_gpu_inference_platform.md` operationalizes the latter at fleet scale.
 
 At production LLM scale, the gap between a memory-bound naive attention kernel and an IO-aware fused kernel is not a marginal percentage — it is the difference between a training run that fits in a monthly cluster budget and one that does not, and between an inference deployment that meets its TTFT SLA and one that OOMs at the context lengths customers actually send.
 
@@ -946,7 +957,7 @@ Run the tolerance-bounded comparison against a naive FP32 reference (Section 8) 
 
 **Q: Does FlashAttention help inference decode as much as it helps training/prefill?**
 
-Not nearly as much, because decode's dominant cost is fundamentally different: with a single query token (`Br=1`) attending to a large KV cache, there is no `O(N^2)` intermediate matrix to eliminate in the first place — the bottleneck is simply reading the accumulated KV cache from HBM once per step, which costs about 3.6 ms for a 10 GiB KV cache on H100 regardless of how the attention math is fused. The levers that actually move decode throughput are GQA/MQA (fewer KV-cache bytes per token), quantized KV-cache storage, and batching (PagedAttention) — FlashAttention's fusion technique matters most where the `N^2` term is large, which is prefill and training, not single-token decode.
+Not nearly as much, because decode's dominant cost is fundamentally different: with a single query token (`Br=1`) attending to a large KV cache, there is no `O(N^2)` intermediate matrix to eliminate in the first place — the bottleneck is simply reading the accumulated KV cache from HBM once per step, which costs about 3.6 ms for a 10 GiB KV cache on H100 regardless of how the attention math is fused. The levers that actually move decode throughput are GQA/MQA (fewer KV-cache bytes per token), and quantized KV-cache storage; batching shares only the read of the weights, so it helps most at short contexts. FlashAttention's fusion technique matters most where the `N^2` term is large, which is prefill and training, not single-token decode.
 
 **Q: How does grouped-query attention (GQA) change the kernel, and why doesn't it change the online-softmax math?**
 

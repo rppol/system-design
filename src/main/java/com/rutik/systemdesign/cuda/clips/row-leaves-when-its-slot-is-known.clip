@@ -1,0 +1,90 @@
+# Sending from a GPU kernel: why does the first row land so early?
+writer cuda-03
+page cuda/case_studies/optimize_moe_expert_parallel_dispatch.md
+example 1 2 3 4 5 6 7 the rows and the time steps of this example, each action takes one step
+stage 36 33 10
+hi text 4.1,2.1 "rows"
+hb text 12.5,2.1 "send buffer"
+hp text 31.5,2.1 "other GPU"
+B cells 12.5,10.0 grey "_|_|_|_" side=62 tall=30
+S cells 31.5,10.0 grey "_|_|_|_" side=62 tall=30
+K cells 5.5,20.7 blue "kernel" side=70 tall=28
+H cells 22,20.7 grey "CPU" side=60 tall=28
+a1 value 4.1,4.9 blue "row 1"
+a2 value 4.1,8.3 blue "row 2"
+a3 value 4.1,11.7 blue "row 3"
+a4 value 4.1,15.1 blue "row 4"
+b1 value 4.1,4.9 blue hidden "row 1"
+b2 value 4.1,8.3 blue hidden "row 2"
+b3 value 4.1,11.7 blue hidden "row 3"
+b4 value 4.1,15.1 blue hidden "row 4"
+T cells 18.5,26.3 grey "1 2 3 4 5 6 7" side=40 tall=20 "time steps, the CPU starts the copy"
+U cells 18.5,30.7 grey hidden "1 2 3 4 5 6 7" side=40 tall=20 "time steps, the kernel sends"
+
+> The kernel finds a slot for each row and puts it in a buffer, one by one.
+quote the permutation kernel must retire before the send starts
+move a1 B[0]
+paint T[0] blue
+then move a2 B[1]
+paint T[1] blue
+then move a3 B[2]
+paint T[2] blue
+then move a4 B[3]
+paint T[3] blue
+expect 4 a1+a2+a3+a4
+
+> The rows wait: first the kernel has to end, then the CPU starts the copy.
+quote the host must learn the counts, and the collective must be scheduled
+paint K[0] grey
+send K H "done"
+paint T[4] blue
+then paint H[0] blue
+send H B[3]
+paint T[5] blue
+
+> Now all rows leave together. Row 1 was ready in step 1, and it lands in step 7.
+quote three serialization points stacked on top of a transfer
+move a1 S[0]
+move a2 S[1]
+move a3 S[2]
+move a4 S[3]
+paint T[6] blue
+then paint T[6] green
+paint a1+a2+a3+a4 green
+paint S[0]+S[1]+S[2]+S[3] green
+set T "the CPU starts the copy: row 1 lands in step 7"
+paint H[0] grey
+expect 1 T green
+
+> Start again. The kernel itself sends each row as soon as the row has a slot.
+quote The row leaves the moment it is ready -- not when the kernel ends.
+quote the write lands in the peer's memory
+hide a1+a2+a3+a4+B
+paint S[0]+S[1]+S[2]+S[3] grey
+set hb "slot found"
+hide H
+then show b1+b2+b3+b4+U
+paint K[0] blue
+then move b1 12.5,4.9
+paint U[0] blue
+then move b1 S[0]
+move b2 12.5,8.3
+paint U[1] blue
+then paint U[1] green
+move b2 S[1]
+move b3 12.5,11.7
+paint U[2] blue
+then move b3 S[2]
+move b4 12.5,15.1
+paint U[3] blue
+then move b4 S[3]
+paint U[4] blue
+expect 1 U green
+
+> A signal at the end says: all rows are there, you may read them.
+quote a write into a peer's window is not visible to that peer until you signal
+send K S[3] "ready" green
+paint U[5] blue
+then paint S[0]+S[1]+S[2]+S[3] green
+paint b1+b2+b3+b4 green
+set U "the kernel sends: row 1 lands in step 2"

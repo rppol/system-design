@@ -826,7 +826,7 @@ __device__ int compact_ids(const float* probs, float threshold, int* out_ids,
 
 The same source is correct on wave64 (CDNA), wave32 (RDNA) and, compiled with `nvcc -D__HIP_PLATFORM_NVIDIA__`, on NVIDIA. The full-wave mask `~0ull` is valid on wave32 too, where the upper 32 bits are simply unused, as HIP documents.
 
-**Step 5: launch bounds and occupancy.** The three `__launch_bounds__(256, 2)` became `__launch_bounds__(256, 4)` by HIP's CDNA formula (`(2 x 256) / (64 x 2)`). The softmax kernel had been compiled at 152 VGPRs (rounded to 160, 3 waves per EU); with the new bound the compiler held it at 128 VGPRs, 4 waves per EU. A tiny per-row reduction kernel launched with 32-thread blocks was rewritten to process 2 rows per 64-lane wave instead of 1 row per half-empty wave.
+**Step 5: launch bounds and occupancy.** The three `__launch_bounds__(256, 2)` became `__launch_bounds__(256, 4)` by HIP's CDNA formula (`(2 x 256) / (64 x 2)`). The softmax kernel had been compiled at 152 VGPRs (3 waves per EU); with the new bound the compiler held it at 128 VGPRs, 4 waves per EU. A tiny per-row reduction kernel launched with 32-thread blocks was rewritten to process 2 rows per 64-lane wave instead of 1 row per half-empty wave.
 
 **Step 6: CI that would have caught it.**
 

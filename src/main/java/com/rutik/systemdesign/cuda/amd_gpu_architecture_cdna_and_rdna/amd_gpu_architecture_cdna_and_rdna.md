@@ -31,7 +31,7 @@ This module is the hardware half of Phase 8. It gives you the numbers you need t
 
 - **Wavefront width is a per-architecture constant, not a language constant.** HIP reports `warpSize` 64 on `gfx9` targets (all CDNA) and 32 on `gfx10` and later (RDNA). HIP does not support wave64 on `gfx10+` even though the RDNA hardware can run it; the RDNA compiler option `-mwavefrontsize64` is not supported by the HIP runtime.
 - **A CU is four SIMDs.** On CDNA each CU holds 4 SIMD units of 16 lanes; a wave64 instruction runs 16 lanes per cycle over 4 cycles. With 4 SIMDs the CU can issue a new vector instruction to some SIMD every cycle when enough waves are resident.
-- **Register budgets are per SIMD (execution unit), not per CU.** Each CDNA EU has 512 VGPRs per lane, allocated in blocks of 16. A thread may use up to 256 vector registers plus 256 accumulation registers (AGPRs) for MFMA results. Occupancy is "waves per EU", and `__launch_bounds__` in HIP takes a minimum waves-per-EU value, not CUDA's minimum blocks per SM.
+- **Register budgets are per SIMD (execution unit), not per CU.** Each CDNA EU has 512 VGPRs per lane, allocated in blocks of 8. A thread may use up to 256 vector registers plus 256 accumulation registers (AGPRs) for MFMA results. Occupancy is "waves per EU", and `__launch_bounds__` in HIP takes a minimum waves-per-EU value, not CUDA's minimum blocks per SM.
 - **LDS is smaller per CU on CDNA 3 than CUDA users expect, and bigger on CDNA 4.** 64 KB per CU on MI300X / MI325X; 160 KB per CU on MI350X / MI355X; 128 KB on RDNA 3 and RDNA 4 parts, but that pool belongs to a WGP (its two CUs share one LDS) and one workgroup can allocate at most 64 KB of it. Tile sizes tuned for one do not transfer to the others.
 - **Matrix Cores are a separate pipeline.** MFMA instructions run on Matrix Core units that execute alongside other VALU work. The tile shapes are encoded in the instruction name (`v_mfma_f32_16x16x4f16` is a 16x16 output tile with K = 4 over FP16 inputs and FP32 accumulation).
 - **The L2 is per XCD; the Infinity Cache is per package.** Each XCD has a 4 MB, 16-way L2 with 16 channels; it is the lowest level where the hardware keeps coherence automatically. The 256 MB Infinity Cache sits on the IODs as a memory-side last-level cache in front of HBM.
@@ -331,13 +331,13 @@ for d in range(torch.cuda.device_count()):
 
 ### 6.2 Occupancy: waves per execution unit
 
-The ROCm MI300 / MI350 workload-optimization guide gives the rule: each execution unit (SIMD) has **512 VGPRs**, allocated in **blocks of 16**. Waves per EU from registers is `floor(512 / roundup16(vgprs))`.
+Each execution unit (SIMD) has **512 VGPRs**, allocated in **blocks of 8** on `gfx90a`, `gfx942` and `gfx950` (LLVM AMDGPU backend; the ROCm workload-optimization guide rounds to 16). Waves per EU from registers is `floor(512 / roundup8(vgprs))`.
 
 ```
   VGPRs used   rounded   waves per EU   waves per CU (x4 EUs)
   ----------   -------   ------------   ---------------------
        64         64          8               32
-      100        112          4               16
+      100        104          4               16
       128        128          4               16
       170        176          2                8   <- AMD's worked example
       256        256          2                8
@@ -413,6 +413,8 @@ The L2 doubled its line to 128 B in CDNA 3 and serves up to 2 KB per clock per X
 
 The ROCm tuning guide asks for **at least 1,024 workgroups** per kernel on MI300X, and it recommends remapping program IDs "so consecutive tiles land on the same XCD", combined with a `GROUP_SIZE_M` swizzle. In AMD's tutorial GEMM this "dropped L2 misses from ~5M to ~3.1M and added ~67 TFLOPS on top of the pipelined baseline". For `P` workgroups per XCD, pick `GROUP_SIZE_M` to minimize `GROUP_SIZE_M + ceil(P / GROUP_SIZE_M)`; for `P = 32`, values 4, 6 or 8 all reach the optimum.
 
+<!-- clip same-tile-missed-in-two-l2s -->
+
 A Triton remap that groups tiles per XCD, written for a launch that is a multiple of 8 programs and for a dispatch order that spreads consecutive program IDs across the 8 XCDs:
 
 ```python
@@ -468,14 +470,16 @@ Cross-workgroup communication inside one kernel (a split-K reduction with a flag
 
 ### 6.10 Queues and concurrency
 
-The command processor feeds kernels to the ACEs from hardware queues, and multiple ACEs let several kernels run at once. The HIP runtime caps hardware queues per device per process with `GPU_MAX_HW_QUEUES`, default **4**: "If an application allocates more HIP streams than this number, then HIP runtime reuses the same hardware queues for the new streams in a round-robin manner." Stream 5 shares a queue with stream 1, so work on the two serializes even though the API says they are independent. This is the AMD-specific twist on [Streams, Events and Concurrency](../streams_events_and_concurrency/streams_events_and_concurrency.md): more than 4 streams per device buys nothing and can create false dependencies. AMD's own FSDP guidance goes the other way and sets `GPU_MAX_HW_QUEUES=2` with high-priority RCCL streams.
+The command processor feeds kernels to the ACEs from hardware queues, and multiple ACEs let several kernels run at once. The HIP runtime caps hardware queues per device per process with `GPU_MAX_HW_QUEUES`, default **4**: "If an application allocates more HIP streams than this number, then HIP runtime reuses the same hardware queues for the new streams in a round-robin manner." Stream 5 shares a queue with stream 1, so the two can block each other even though the API says they are independent. Up to ROCm 10.0 every kernel packet waited for all packets before it in the queue, so the two streams ran one after the other. Since ROCm 10.1 HIP leaves out that wait when the stream's own order does not need it (`DEBUG_CLR_AQL_BARRIER_OPT`, on by default), so independent kernels in one queue can overlap, but a later kernel of one stream can still wait for a kernel of the other. This is the AMD-specific twist on [Streams, Events and Concurrency](../streams_events_and_concurrency/streams_events_and_concurrency.md): more than 4 streams per device share queues and can create false dependencies. AMD's own FSDP guidance goes the other way and sets `GPU_MAX_HW_QUEUES=2` with high-priority RCCL streams. HIP 7.17.0 (ROCm 10.2.0) treats all streams as normal priority, so the priority part has no effect there.
+
+<!-- clip stream-five-waits-behind-stream-one -->
 
 ---
 
 ## 7. Real-World Examples
 
 - **AMD's MI300X / MI350X tuning guide (ROCm docs).** The XCD remap plus `GROUP_SIZE_M` swizzle in AMD's tutorial GEMM cut L2 misses from about 5M to about 3.1M and added about 67 TFLOPS on top of the pipelined baseline. The same guide recommends a minimum of 1,024 workgroups per launch on MI300X.
-- **AMD's multi-GPU guidance for MI300X.** The tuning guide advises avoiding 2-GPU and 4-GPU collectives on MI300X and using either 1 GPU or 8-GPU collectives, because of the bandwidth between 2 and 4 GPUs. It also recommends 4 or fewer HIP streams and `GPU_MAX_HW_QUEUES=2` with high-priority RCCL streams for FSDP overlap. The link-level detail is in [Multi-GPU on AMD: RCCL and xGMI](../multi_gpu_on_amd_rccl_and_xgmi/multi_gpu_on_amd_rccl_and_xgmi.md).
+- **AMD's multi-GPU guidance for MI300X.** The tuning guide advises avoiding 2-GPU and 4-GPU collectives on MI300X and using either 1 GPU or 8-GPU collectives, because of the bandwidth between 2 and 4 GPUs. It also recommends 4 or fewer HIP streams and `GPU_MAX_HW_QUEUES=2` with high-priority RCCL streams for FSDP overlap (HIP 7.17.0 disables stream priority). The link-level detail is in [Multi-GPU on AMD: RCCL and xGMI](../multi_gpu_on_amd_rccl_and_xgmi/multi_gpu_on_amd_rccl_and_xgmi.md).
 - **PyTorch on ROCm.** ROCm 10.2.0 lists PyTorch 2.15.0, JAX 0.11.2, vLLM 0.32.0 and SGLang 0.5.21 as supported. PyTorch's HIP notes document TF32 on MI300 (`gfx942`) through hipBLASLt and state that the TF32 path "has hardware-level numerical differences from the NVIDIA implementation".
 - **hipBLASLt on ROCm 10.2.0.** Complex GEMM (CGEMM, ZGEMM) was added for `gfx950` and `gfx942`, and the `gfx942` solution catalogs now stay compressed on disk (about 194 MB instead of about 3.8 GB). Per-architecture catalogs are one visible cost of native-ISA code objects: every target ships its own tuned kernels.
 
@@ -544,14 +548,14 @@ The row to remember is the RDNA one: a kernel that passes every test on a wave32
 
 ## 10. Common Pitfalls
 
-**Pitfall 1: Hard-coded warp of 32 in a CUDA-ported reduction.** The classic `for (offset = 16; offset > 0; offset /= 2)` shuffle reduction sums only lanes 0-31 of a wave64. On MI300X every block's partial sum silently drops half of its values. No error, no crash, wrong answer.
+**Pitfall 1: Hard-coded warp of 32 in a CUDA-ported reduction.** The classic `for (offset = 16; offset > 0; offset /= 2)` shuffle reduction adds up 32 lanes only. On a wave64, lane 0 ends with the sum of lanes 0-31 and lane 32 with the sum of lanes 32-63. Code that then takes lane 0 of each wave silently drops half of the values on MI300X. No error, no crash, wrong answer.
 
 ```cpp
-// BROKEN: CUDA-era warp reduction, assumes 32 lanes
+// BROKEN: half-finished port. The ids use warpSize, the shuffle loop still assumes 32 lanes
 __device__ float warp_sum(float v) {
     for (int offset = 16; offset > 0; offset /= 2)
-        v += __shfl_down(v, offset);          // stops after lanes 0..31
-    return v;                                  // on wave64, lanes 32..63 are never added
+        v += __shfl_down(v, offset);          // lane 0 gets lanes 0..31
+    return v;                                  // on wave64, lanes 32..63 end up in lane 32
 }
 
 __global__ void block_sum(const float* x, float* out, int n) {
@@ -559,12 +563,12 @@ __global__ void block_sum(const float* x, float* out, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     float v = (i < n) ? x[i] : 0.0f;
     v = warp_sum(v);
-    int lane = threadIdx.x % 32, wid = threadIdx.x / 32;   // wrong lane / warp ids on wave64
-    if (lane == 0) partial[wid] = v;
+    int lane = threadIdx.x % warpSize, wid = threadIdx.x / warpSize;
+    if (lane == 0) partial[wid] = v;           // the sum in lane 32 is never stored
     __syncthreads();
     if (threadIdx.x == 0) {
         float s = 0.0f;
-        for (int w = 0; w < blockDim.x / 32; ++w) s += partial[w];
+        for (int w = 0; w < blockDim.x / warpSize; ++w) s += partial[w];
         atomicAdd(out, s);
     }
 }
@@ -595,7 +599,7 @@ __global__ void block_sum(const float* x, float* out, int n) {
 }
 ```
 
-**Pitfall 2: An LDS tile that fit on NVIDIA does not fit on MI300X.** A kernel that requests 96 KiB of dynamic LDS launches on MI355X (160 KiB per CU) and fails on MI300X (64 KiB). Worse, a kernel tuned to exactly 64 KiB on MI300X leaves 96 KiB idle per CU on MI355X, where AMD suggests 3 or 4 pipeline stages for single-GEMM kernels. Query `sharedMemPerBlock` and pick the tile per target.
+**Pitfall 2: An LDS tile that fit on NVIDIA does not fit on MI300X.** A kernel that requests 96 KiB of dynamic LDS launches on MI355X (160 KiB per CU) and fails on MI300X (64 KiB). Worse, a kernel tuned to exactly 64 KiB on MI300X leaves 32 KiB idle per CU on MI355X (two workgroups use 128 of 160 KiB), where AMD suggests 3 or 4 pipeline stages for single-GEMM kernels. Query `sharedMemPerBlock` and pick the tile per target.
 
 **Pitfall 3: Assuming one shared L2.** A GEMM with a row-major tile order that reused B panels well on a monolithic GPU can lose much of that reuse on MI300X, because neighbouring tiles that read the same B panel are spread over 8 private L2s. AMD's tutorial numbers (about 5M to 3.1M L2 misses after XCD remapping) show the size of the effect.
 
@@ -607,7 +611,7 @@ __global__ void block_sum(const float* x, float* out, int n) {
 
 **Pitfall 7: Expecting MI355X to speed up FP64 matrix code.** FP64 matrix throughput per CU halved (256 to 128 FLOP/clk), giving about 0.5x on MI355X versus MI300X. An HPC team that migrated a DGEMM-bound solver without checking the table loses half its throughput.
 
-**Pitfall 8: Eight streams that behave like four.** A pipeline that creates one stream per pipeline stage (8 streams) to overlap copies and kernels gets the overlap of 4, because `GPU_MAX_HW_QUEUES` defaults to 4 and streams 5 to 8 reuse queues 1 to 4 round-robin. The profiler timeline shows kernels on "independent" streams running back to back. Keep the stream count at or below the hardware queue count, or raise it deliberately and measure.
+**Pitfall 8: Eight streams that behave like four.** A pipeline that creates one stream per pipeline stage (8 streams) to overlap copies and kernels gets the overlap of 4 up to ROCm 10.0, because `GPU_MAX_HW_QUEUES` defaults to 4 and streams 5 to 8 reuse queues 1 to 4 round-robin. The profiler timeline shows kernels on "independent" streams running back to back. ROCm 10.1 and later let independent kernels in a shared queue overlap, but a later kernel can still wait for the other stream. Keep the stream count at or below the hardware queue count, or raise it deliberately and measure.
 
 **Pitfall 9: Testing only on Radeon.** A team develops on RDNA 4 workstations (`warpSize` 32) and ships to MI300X (`warpSize` 64). Every 32-lane assumption passes locally and fails in production. Correctness CI needs a CDNA runner, even a small partition of one.
 
@@ -650,7 +654,7 @@ The ROCm GPU specifications list 64 KiB for MI300X and MI325X, 160 KiB for MI350
 HIP's porting guide gives the conversion for CDNA in CU mode: `MIN_WARPS_PER_EXECUTION_UNIT = (MIN_BLOCKS_PER_MULTIPROCESSOR * MAX_THREADS_PER_BLOCK) / (warpSize * 2)`, and for RDNA in WGP mode divide by `warpSize * 4` instead. The compiler derives a register cap from it: available registers divided by the waves-per-EU value. `amdclang++` has no `--maxregcount`, so launch bounds are the per-kernel register control. A hipified kernel that keeps CUDA's numbers gets a different, usually wrong, register cap.
 
 **Q: How do you compute register-limited occupancy on a CDNA GPU?**
-**Short:** Each SIMD has 512 VGPRs per lane allocated in blocks of 16, so waves per SIMD is 512 divided by the rounded-up VGPR count, times 4 SIMDs per CU.
+**Short:** Each SIMD has 512 VGPRs per lane allocated in blocks of 8, so waves per SIMD is 512 divided by the rounded-up VGPR count, times 4 SIMDs per CU.
 AMD's MI300 / MI350 tuning guide gives the example: 170 VGPRs round up to 176, and since 176 x 3 > 512 the kernel gets 2 waves per EU, 8 per CU. At 128 VGPRs it gets 4 per EU. AGPRs used for MFMA accumulators share the same 512-register budget, so GEMM kernels hit the limit sooner than their CUDA versions. In Triton on ROCm the `waves_per_eu` hint asks the compiler to cut VGPRs to reach a target.
 
 **Q: Why does a binary compiled for MI300X fail to launch on MI355X, when CUDA binaries often run on newer GPUs?**
@@ -701,9 +705,9 @@ CDNA 3 LDS has 32 banks of 4 bytes; CDNA 4 and RDNA 2 to 4 have 64. With a row s
 **Short:** Use it when binary size or build time matters more than peak speed, because one code object runs on both targets but may be slower and cannot use FP8 instructions.
 LLVM documents that generic processor code objects run on every processor they support, "may not perform as well as those for the non-generic processors", and require code object V6 or later. `gfx9-4-generic` covers `gfx942` and `gfx950` but excludes FP8 and BF8 instructions and XF32 formats. That suits tools, tests and non-hot kernels. Hot kernels should ship per-target code objects.
 
-**Q: Why can a program with eight HIP streams overlap only four streams' worth of work?**
+**Q: Why can eight HIP streams fail to overlap fully?**
 **Short:** The HIP runtime allocates at most GPU_MAX_HW_QUEUES hardware queues per device, default 4, and maps extra streams onto existing queues round-robin.
-HIP's environment-variable reference says that when an application allocates more streams than this number, the runtime "reuses the same hardware queues for the new streams in a round-robin manner". Work on two streams that share a queue serializes even though the API treats them as independent. AMD's FSDP guidance even lowers the value to 2 and uses high-priority RCCL streams. Size the stream count to the queue count, and confirm overlap in a trace.
+HIP's environment-variable reference says that when an application allocates more streams than this number, the runtime "reuses the same hardware queues for the new streams in a round-robin manner". Up to ROCm 10.0, work on two streams that share a queue serializes; since ROCm 10.1 independent kernels in it can overlap, but false waits stay possible. AMD's FSDP guidance even lowers the value to 2. Size the stream count to the queue count, and confirm overlap in a trace.
 
 **Q: What does the scalar unit in a CDNA Compute Unit do, and why should a CUDA programmer care?**
 **Short:** It executes wave-uniform work such as kernel arguments, loop counters, branches and uniform constant loads once per wave, using SGPRs instead of 64 copies in VGPRs.
@@ -720,7 +724,7 @@ HIP's hardware-implementation page describes write-through L1s and coherence "th
 - Query `gcnArchName`, `multiProcessorCount`, `warpSize` and `sharedMemPerBlock` per device at startup; never hard-code 64, 304 or 64 KiB.
 - Use block sizes that are multiples of 64 on CDNA; 256 threads (4 wave64s, one per SIMD) is the usual starting point.
 - Size LDS tiles per target: 64 KiB per CU on `gfx942`, 160 KiB on `gfx950`, 128 KiB per two-CU WGP on RDNA (64 KiB max per workgroup). Give each target its own tile configuration or autotune.
-- Read the VGPR and AGPR counts from the compiler (or `llvm-objdump`) and compute waves per EU with the 512 / roundup16 rule before profiling.
+- Read the VGPR and AGPR counts from the compiler (or `llvm-objdump`) and compute waves per EU with the 512 / roundup8 rule before profiling.
 - Keep L2 reuse inside one XCD: group neighbouring tiles by XCD and measure L2 hit rate before and after.
 - Launch at least 1,024 workgroups per kernel on MI300X; split K or use stream-K for skinny GEMMs.
 - Record FP8 variant (FNUZ or OCP) with every FP8 tensor and convert at load time.
@@ -738,7 +742,7 @@ HIP's hardware-implementation page describes write-through L1s and coherence "th
 
 **Step 2: count workgroups and waves.** `(8192 / 128)^2 = 4,096` workgroups, comfortably above 1,024. But 128 threads is only 2 wave64s per workgroup; the CUDA kernel assumed 4 warps of 32 and split the tile into 4 warp tiles. On CDNA two of those warp tiles collapse into one wave and the per-warp tiling math is wrong.
 
-**Step 3: registers and LDS.** The compiler reports 168 VGPRs (rounded to 176) including the MFMA accumulator. That gives 2 waves per EU. The tile uses `2 x (128 + 128) x 32 x 2 B = 32 KiB` of LDS, so 2 workgroups per CU on MI300X.
+**Step 3: registers and LDS.** The compiler reports 170 VGPRs (rounded to 176) including the MFMA accumulator. That gives 2 waves per EU. The tile uses `2 x (128 + 128) x 32 x 2 B = 32 KiB` of LDS, so 2 workgroups per CU on MI300X.
 
 **Step 4: the epilogue bug.** The warp-level reduction used for a fused row-sum (for a following RMSNorm) had 32-lane assumptions baked in.
 
@@ -764,14 +768,14 @@ __device__ float row_sum_epilogue(float v) {
 }
 ```
 
-**Step 5: retune for wave64 and XCDs.** The team moved to 256-thread workgroups (4 wave64s, one per SIMD). A `256 x 128 x 64` double-buffered tile needs `2 x (256 + 128) x 64 x 2 B = 96 KiB`, which does not fit MI300X's 64 KiB, so they used `256 x 128 x 32` at 48 KiB (1 workgroup per CU). They switched to `mfma_16x16` instructions, as AMD's guide suggests for MI300X GEMMs, and an XCD-grouped tile order with `GROUP_SIZE_M = 8`.
+**Step 5: retune for wave64 and XCDs.** The team moved to 256-thread workgroups (4 wave64s, one per SIMD). A `256 x 128 x 64` double-buffered tile needs `2 x (256 + 128) x 64 x 2 B = 96 KiB`, which does not fit MI300X's 64 KiB, so they used `256 x 128 x 32` at 48 KiB (1 workgroup per CU, so 1 wave per SIMD). They switched to `mfma_16x16` instructions, as AMD's guide suggests for MI300X GEMMs, and an XCD-grouped tile order with `GROUP_SIZE_M = 8`.
 
 ```
   stage                                   % of 1,307.4 TF dense FP16 peak (illustrative)
   --------------------------------------  ----------------------------------------------
   hipify only (128 threads, CUDA tiles)   31%
   + 256-thread workgroups, wave64 tiling  48%
-  + mfma_16x16, 2 waves/EU kept           58%
+  + mfma_16x16                            58%
   + XCD-grouped tile order                64%
 ```
 

@@ -144,7 +144,7 @@ achieved GFLOP/s in §4; see also
   3. Shared-mem tiled          8         22.3      memory-bound, much closer to ridge
   4. Register-blocked         16         22.3      memory-bound but nearly at the ridge
   5. Tensor Core (WMMA)    ~1000        330       right of the (much higher) ridge -- but
-                                                     only because both operands fit in L2
+                                                     only because L2 serves the re-reads
                                                      at this shape (see §4.5)
 ```
 
@@ -231,7 +231,10 @@ flowchart TD
 Each pass through the loop moves one `BK`-deep slab of `A` and `B` from HBM into shared memory
 once (coalesced, amortized across the whole thread block), then every thread in the block reads
 its slice of that shared-memory slab into registers and performs its micro-tile of FMAs before
-the next slab is fetched — HBM traffic per FLOP shrinks every time `BM`/`BN`/`TM`/`TN` grow.
+the next slab is fetched — HBM traffic per FLOP shrinks when `BM` and `BN` grow, and shared-memory
+reads per FLOP shrink when `TM` and `TN` grow.
+
+<!-- clip one-slab-loaded-then-used-by-the-whole-block -->
 
 ### Tiling Grid — Block Tile, Warp/Thread Micro-Tile
 
@@ -302,7 +305,7 @@ __global__ void sgemm_naive_broken(int M, int N, int K, float alpha,
     float acc = 0.0f;
     for (int k = 0; k < K; ++k) {
         // A[row*K+k]: row varies across the warp -> 32 different rows, stride K floats
-        // each -> 32 separate 128-byte transactions instead of 1 (scattered access)
+        // each -> 32 separate requests, one 32-byte sector each (scattered access)
         acc += A[row * K + k] * B[k * N + col];
     }
     // C[row*N+col]: row varies across the warp, col constant -> stride N floats,
@@ -319,9 +322,10 @@ void launch_naive_broken(int M, int N, int K, float alpha, const float* dA,
 }
 ```
 
-**Roofline reading**: AI = 0.25 FLOP/byte (§2). Because the access pattern above forces every
-128-byte transaction to serve only 4 useful bytes (1 lane) instead of 32 lanes, the *effective*
-bandwidth achieved is roughly 1/32 of the 3 TB/s HBM3 peak — about 94 GB/s. Measured throughput:
+**Roofline reading**: AI = 0.25 FLOP/byte (§2). Each lane fetches its own 32-byte sector and uses
+4 bytes of it, so 7/8 of the bytes moved are waste. One load also becomes 32 requests instead of
+one, which limits how many sectors per second an SM can ask for. This file models the two losses
+together as an *effective* bandwidth of 1/32 of the 3 TB/s HBM3 peak, about 94 GB/s. Measured throughput:
 
 ```
 Achieved effective bandwidth ~= 3 TB/s / 32  ~= 94 GB/s
@@ -597,16 +601,17 @@ cublasGemmEx(handle, CUBLAS_OP_N, CUBLAS_OP_N, N, M, K,
 e.g. 128x128, further split into warp tiles and MMA-fragment tiles) is not by itself enough to
 clear that ridge: a 128x128 FP16 block tile is `(BM*BN)/(BM+BN)` = 16384/256 = 64 FLOP/byte
 (twice the FP32 figure for the same tile, because a `half` is 2 bytes rather than 4). What
-clears the ridge at this shape is **L2 residency**: `A` and `B` are 4096*4096*2 = 33.5 MB each,
-so both operands live inside the H100's 50 MB L2 and the block tiles' re-reads are served from
-L2, not HBM. DRAM traffic then collapses toward the compulsory minimum — read `A` and `B` once,
-write FP32 `C` once: 33.5 + 33.5 + 67.1 = 134 MB — putting the kernel at
-137.4e9 / 134e6 ~= 1,000 FLOP/byte, far to the right of the 330 ridge and unambiguously
-compute-bound on Tensor Core math throughput. At a shape whose operands do *not* fit in L2, the
+clears the ridge at this shape is **L2 reuse**. `A` and `B` are 4096*4096*2 = 33.5 MB each, so
+both together (67 MB) do not fit in the H100's 50 MB L2. The working set can fit: all of `B`, plus
+the rows of `A` that the running blocks use, about 1 MB for each row of 128x128 tiles. In that best
+case the re-reads come from L2, not HBM, and DRAM traffic falls toward the compulsory minimum:
+read `A` and `B` once, write FP32 `C` once, 33.5 + 33.5 + 67.1 = 134 MB. That puts the kernel at
+137.4e9 / 134e6 ~= 1,000 FLOP/byte, far to the right of the 330 ridge, so it is compute-bound on
+Tensor Core math throughput. At a shape whose working set does *not* fit in L2, the
 64 FLOP/byte block-tile figure is the one that binds and the same kernel is memory-bound again:
 
 ```
-Measured (M=N=K=4096, FP16 in / FP32 accumulate, H100 SXM5): ~850 TFLOP/s
+Measured with cublasGemmEx (M=N=K=4096, FP16 in / FP32 accumulate, H100 SXM5): ~850 TFLOP/s
   -> 86% of the 990 TFLOP/s FP16 Tensor-Core peak (typical for cuBLAS/CUTLASS at this size)
 
 Speedup over rung 4: 850,000 / 48,000 ~= 17.7x  (roughly the Tensor-Core-vs-CUDA-core
@@ -876,15 +881,14 @@ version despite "more reuse per read" on paper. Diagnose with
 
 **The cuBLAS row-major/column-major transpose trap (§4.5).** cuBLAS's C API is Fortran-derived
 and always assumes column-major storage; PyTorch/NumPy/most C++ application code is row-major.
-Passing row-major matrices directly into `cublasSgemm` without transposing the operand order
-produces a kernel that runs at full cuBLAS speed and returns `C^T` instead of `C` — a silent
-correctness bug (no crash, no error) that only surfaces downstream as a transposed-looking
-result. The fix is the identity used in §4.5's snippet: computing `C^T = B^T @ A^T` in
+Passing square row-major matrices directly into `cublasSgemm` without swapping the operand order
+runs at full cuBLAS speed and returns `B @ A` instead of `A @ B`: cuBLAS reads the buffers as `A^T`
+and `B^T`, and `A^T @ B^T = (B @ A)^T` is `B @ A` when it is read back row-major. It is a silent
+correctness bug (no crash, no error). The fix is the identity used in §4.5's snippet: computing `C^T = B^T @ A^T` in
 column-major storage is bit-identical to `C = A @ B` in row-major storage, so swapping the
 operand order and dimensions (not adding an explicit transpose) is the correct, zero-cost fix.
-A payments-analytics team once spent two days debugging what looked like a "randomly corrupted"
-model output before finding this was a systematic row/column swap, not data corruption — the
-model's predictions had been silently transposed in production for roughly six weeks.
+Test with two different random matrices: a test with `A = B`, or with an
+identity or diagonal pair, gives the same product in both orders and cannot see the swap.
 
 **Ignoring `beta` on the first GEMM call in an accumulation chain.** Kernels here (and cuBLAS)
 compute `C = alpha*A@B + beta*C`, reading the OLD value of `C` when `beta != 0`. Calling a kernel
@@ -896,10 +900,10 @@ accumulating call, or using `beta=0.0` on the first call in any accumulation cha
 **Treating a memory-bound kernel's slowdown as a compute problem.** A team observing rung-3-level
 (shared-memory-tiled) performance and concluding "we need Tensor Cores to go faster" without
 first checking Nsight Compute's SOL bars wasted roughly three engineer-weeks building a WMMA
-kernel that ran at the *same* throughput as the FP32 tiled kernel — because at `K < 256`, the
-per-block tile-load overhead dominates and the kernel is still memory-bound regardless of
-compute-path precision; the fix that actually helped was increasing `BK` (the reduction-chunk
-depth) to amortize the load, not switching precision at all.
+kernel that stayed far below the Tensor Core peak. It kept the small 32x32 block tile, which gives
+only 16 FLOP/byte for FP16 inputs against a ridge of 330, so it was still memory-bound regardless
+of compute-path precision. The fix that helped was a larger `BM x BN` tile. A larger `BK` does not
+help here, because it cancels out of the HBM bytes per FLOP (section 2).
 
 ---
 
@@ -918,7 +922,7 @@ Worked example -- serving the 7B-model inference fleet from §2's call-volume es
   At rung-4 FP32 kernel efficiency (48 TFLOP/s achieved per GPU, §4.4):
     GPUs required = 8.79e15 / 48e12 = 183 GPUs
 
-  At rung-5 Tensor-Core FP16 efficiency (850 TFLOP/s achieved per GPU, §4.5):
+  At rung-5 Tensor-Core FP16 efficiency with cuBLAS (850 TFLOP/s achieved per GPU, §4.5):
     GPUs required = 8.79e15 / 850e12 = 11 GPUs
 
   Fleet-sizing impact of the FULL optimization ladder (naive -> Tensor Core):
@@ -1032,7 +1036,7 @@ explicit transpose?**
 cuBLAS's C API assumes column-major storage (its Fortran BLAS heritage), while most application
 code (PyTorch, NumPy, plain C++ row-major arrays) is row-major. Passing row-major buffers
 directly into `cublasSgemm` computes the mathematically wrong product without erroring or
-crashing — it silently returns the transpose of the intended result. The standard fix exploits
+crashing: for square matrices it silently returns `B @ A`. The standard fix exploits
 the identity `C^T = B^T @ A^T`: a column-major read of a row-major `C` buffer *is* `C^T`, so
 computing `B @ A` (swapping operand order) with the dimensions also swapped, and passing the
 row-major `A`/`B`/`C` pointers as-is, produces the row-major `C = A @ B` result with zero extra

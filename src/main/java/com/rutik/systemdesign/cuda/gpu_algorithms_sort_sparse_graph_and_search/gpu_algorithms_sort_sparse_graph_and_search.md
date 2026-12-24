@@ -146,6 +146,8 @@ worked example, 2-bit digits on 4-bit keys (4 buckets per pass):
 
 The worked example shows why stability carries the result. In pass two, `0001` and `0010` both have high bits `00`. They come out in the order pass one left them, which is already ordered by the low bits.
 
+<!-- clip atomic-scatter-undoes-the-low-byte -->
+
 ### Onesweep: one histogram pass, then one read and one write per digit
 
 ```mermaid
@@ -207,6 +209,8 @@ stateDiagram-v2
 ```
 
 `m_f` is the number of edges out of the frontier, `m_u` the number of edges out of unvisited vertices, `n_f` the frontier size and `n` the vertex count. Beamer et al. chose alpha = 14 and beta = 24 for their graph suite. The switch also changes the frontier's data structure: a queue for top-down, a bitmap for bottom-up.
+
+<!-- clip bfs-switches-from-push-to-pull -->
 
 ### CAGRA search loop (one query, single-CTA mode)
 
@@ -332,6 +336,8 @@ Radix select finds the k-th largest key without sorting:
 3. Keep only the keys in the boundary bucket as candidates, set k to the number still needed, and repeat on the next 8 bits.
 4. After at most 4 rounds for 32-bit keys, the boundary is exact. One more pass writes out every key above it, plus enough keys equal to it.
 
+<!-- clip keep-only-the-bucket-with-the-kth -->
+
 For uniformly distributed keys, each round shrinks the candidate set by about 256x: 10M candidates become about 39K, then about 150. AIR Top-K adds an adaptive rule: when the candidate set stays large (skewed data), it skips writing a candidate buffer and re-reads the input instead.
 
 ```cuda
@@ -404,6 +410,8 @@ __global__ void spmv_csr_vector(int m, const int* __restrict__ row_ptr,
 ```
 
 **Merge-path CSR.** Merrill and Garland ("Merge-based Parallel Sparse Matrix-Vector Multiplication", SC16) treat SpMV as a merge of the `row_ptr` list and the nonzero list. Each thread takes an equal-length diagonal of the merge, so every thread gets the same number of (row-end + nonzero) items, whatever the row lengths. Rows that span threads are fixed up at the end. It is the scan-based balance trick again.
+
+<!-- clip merge-path-cuts-rows-and-nonzeros-evenly -->
 
 **cuSPARSE generic API.** Build a descriptor, query the buffer, run. `CUSPARSE_SPMV_CSR_ALG1` is the CSR default and may give slightly different results between runs. `CUSPARSE_SPMV_CSR_ALG2` is deterministic. `CUSPARSE_SPMV_SELL_ALG1` is the Sliced-ELL default and is deterministic.
 
@@ -831,7 +839,7 @@ Scoring a code is `pq_dim` lookups into a table of distances from the query's su
 | `x` gathers (best case, cached) | 0.2 GB |
 | Total, best case | about 8.6 GB |
 
-At 3.35 TB/s the floor is `8.6 GB / 3.35 TB/s = 2.6 ms` per iteration, about 130 ms for 50 iterations. PageRank's values are all `1 / out_degree`, so storing them is optional: a pattern-only kernel that scales `x` by the out-degree first drops 4 GB and moves the floor to about 1.4 ms.
+At 3.35 TB/s the floor is `8.6 GB / 3.35 TB/s = 2.6 ms` per iteration, about 130 ms for 50 iterations. PageRank's values are all `1 / out_degree`, so storing them is optional: a pattern-only kernel that scales `x` by the out-degree first drops 4 GB and moves the floor to about 1.4 ms. It has to be your own kernel, because the cuSPARSE CSR descriptor takes a values array.
 
 ```mermaid
 flowchart LR
@@ -874,7 +882,8 @@ The structural problem is visible without a stopwatch. The 2M-entry row is a cha
 **FIX: balance by nonzeros.**
 
 ```cuda
-// FIX, option 1: cuSPARSE with a pattern-only matrix scaled by the out-degree.
+// FIX, option 1: cuSPARSE. Every value of A_T is 1.0f, and the scaling by the
+// out-degree is in `contrib`. The values are still read, so the floor is 2.6 ms.
 // The library's CSR kernel splits work by nonzeros, not rows, so the 2M-entry row
 // is spread across many threads. ALG2 keeps results bitwise reproducible, which
 // lets the team compare PageRank vectors across runs exactly.
@@ -892,4 +901,4 @@ The structural problem is visible without a stopwatch. The 2M-entry row is a cha
 // The three passes write disjoint rows of `next`, so they can run on three streams.
 ```
 
-**What to verify.** The fixed kernel should approach the 2.6 ms floor (or 1.4 ms pattern-only), so Nsight Compute's DRAM throughput is the pass-fail metric, not a speedup ratio. If throughput stays low after balancing, the next suspect is the `x` gather. A random gather over 50M floats (200 MB) does not fit in L2. Reordering vertex IDs once, offline, so that neighbors get nearby IDs raises the cache hit rate of every iteration. GNN SpMM and sparse solvers follow the same two steps: balance by nonzeros, then cut bytes per nonzero.
+**What to verify.** The fixed kernel should approach the 2.6 ms floor (or 1.4 ms for your own pattern-only kernel), so Nsight Compute's DRAM throughput is the pass-fail metric, not a speedup ratio. If throughput stays low after balancing, the next suspect is the `x` gather. A random gather over 50M floats (200 MB) does not fit in L2. Reordering vertex IDs once, offline, so that neighbors get nearby IDs raises the cache hit rate of every iteration. GNN SpMM and sparse solvers follow the same two steps: balance by nonzeros, then cut bytes per nonzero.

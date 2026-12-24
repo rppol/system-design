@@ -1,0 +1,157 @@
+# GPU copy ring: when may a slot be read, and when refilled?
+writer cuda-01
+page cuda/async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md
+stage 1 31.8 10
+example 0 1 2 3 4 5 numbers of the tiles, and counts of the flags
+M cells 1,3.9 grey "_" side=340 tall=22 "memory of the GPU"
+m0 text 0.6944,3.9 ""
+m1 text 0.9278,3.9 ""
+m2 text 1.1611,3.9 ""
+m3 text 1.3944,3.9 ""
+S cells 1,14.1 grey "_ _ _ _" side=80 tall=78
+f0 cells 0.5889,16.5 grey "_" side=30 tall=20
+e0 cells 0.7111,16.5 grey "0/2" side=30 tall=20
+f1 cells 0.8222,16.5 grey "_" side=30 tall=20
+e1 cells 0.9444,16.5 grey "0/2" side=30 tall=20
+f2 cells 1.0556,16.5 grey "_" side=30 tall=20
+e2 cells 1.1778,16.5 grey "0/2" side=30 tall=20
+f3 cells 1.2889,16.5 grey "_" side=30 tall=20
+e3 cells 1.4111,16.5 grey "0/2" side=30 tall=20
+t0 value 0.6944,8.3 blue hidden "0"
+t1 value 0.8833,12.3 blue hidden "1"
+t2 value 1.1167,12.3 blue hidden "2"
+t3 value 1.35,12.3 blue hidden "3"
+t4 value 0.65,12.3 blue hidden "4"
+t5 value 0.8833,12.3 blue hidden "5"
+P value 0.5778,7.9 purple "P"
+A value 0.5917,20.7 gold "C1"
+B value 0.7083,20.7 gold "C2"
+u dot 0.65,12.3 blue hidden
+v dot 0.65,12.3 blue hidden
+a dot 0.5917,20.7 orange hidden
+b dot 0.7083,20.7 orange hidden
+l1 text 1,24.9 "P: the producer warp, C1 and C2: consumer groups"
+l2 text 1,26.9 "full: the tile has landed, C1 and C2 may read"
+l3 text 1,28.9 "2/2: both have read it, P may refill the slot"
+l4 text 1,30.9 "gold: waits"
+
+> A producer brings tiles to 4 slots. Two groups wait for the first tile.
+quote Four stages, two consumer warpgroups.
+quote consumers must not read before the data lands (full barrier)
+show t0 from m0
+
+> Tile 0 has landed: its flag says full. Only now C1 and C2 read it.
+quote "Full" tells consumers the data landed.
+move t0 0.65,12.3
+then set f0[0] "full"
+paint f0[0] green
+then move A 0.5917,20.7
+move B 0.7083,20.7
+move u 0.65,12.3
+move v 0.65,12.3
+move a 0.5917,20.7
+move b 0.7083,20.7
+then show u+v
+then move u 0.65,18.7
+move v 0.65,18.7
+then move u A
+move v B
+then hide u+v
+paint A+B teal
+
+> While they compute, the producer fills the other three slots.
+quote With enough slots, the chefs never wait for the runner
+move P 0.8111,7.9
+then show t1 from m1
+then set f1[0] "full"
+paint f1[0] green
+then move P 1.0444,7.9
+then show t2 from m2
+then set f2[0] "full"
+paint f2[0] green
+then move P 1.2778,7.9
+then show t3 from m3
+then set f3[0] "full"
+paint f3[0] green
+expect 4 t0+t1+t2+t3 blue
+
+> Tile 4 needs slot 0 again. C2 is done and goes on, C1 is not. So P must wait.
+quote "Empty" tells the producer the consumers are done reading.
+quote empty[s]:     expects 2 arrives (one per consumer warpgroup)
+move P 0.5778,7.9
+then show b
+then move b e0
+then set e0[0] "1/2"
+hide b
+then paint P gold
+move B 0.9417,20.7
+move b 0.9417,20.7
+move v 0.8833,12.3
+then show v
+then move v 0.8833,18.7
+then move v B
+then hide v
+
+> C1 is done too: 2 of 2. Slot 0 is free, and tile 4 may replace tile 0.
+quote Note over E: 2 arrivals, phase flips, producer may refill
+quote the producer must not overwrite before consumers finish (empty barrier)
+then show a
+then move a e0
+then set e0[0] "2/2"
+hide a
+paint e0[0] orange
+then
+then
+then move A 0.825,20.7
+move a 0.825,20.7
+move u 0.8833,12.3
+then hide t0
+paint P purple
+set f0[0] ""
+paint f0[0] grey
+then show t4 from m0
+set e0[0] "0/2"
+paint e0[0] grey
+then set f0[0] "full"
+paint f0[0] green
+expect 4 t1+t2+t3+t4 blue
+
+> C1 reads tile 1 too. When both are done, slot 1 gets tile 5, and so on.
+quote Release a stage only after the MMA that read it has completed.
+show u
+then move u 0.8833,18.7
+then move u A
+then hide u
+then move P 0.8111,7.9
+then show a
+then move a e1
+then set e1[0] "1/2"
+hide a
+then show b
+then move b e1
+then set e1[0] "2/2"
+hide b
+paint e1[0] orange
+then
+then
+then hide t1
+set f1[0] ""
+paint f1[0] grey
+then show t5 from m1
+set e1[0] "0/2"
+paint e1[0] grey
+then set f1[0] "full"
+paint f1[0] green
+then move A 1.0583,20.7
+move B 1.175,20.7
+move u 1.1167,12.3
+move v 1.1167,12.3
+move a 1.0583,20.7
+move b 1.175,20.7
+then show u+v
+then move u 1.1167,18.7
+move v 1.1167,18.7
+then move u A
+move v B
+then hide u+v
+expect 4 t2+t3+t4+t5 blue

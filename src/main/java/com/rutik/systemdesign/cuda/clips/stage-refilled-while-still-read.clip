@@ -1,0 +1,74 @@
+# GPU ring: when is a slot really empty?
+writer cuda-01
+page cuda/async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md
+stage 1 33 10
+example 2 3 4 the four parts of a tile in this picture
+M cells 1.0972,3.5 grey "_" side=270 tall=20 "memory of the GPU"
+m text 1.0972,3.5 ""
+mp text 1.4222,3.5 ""
+S cells 1.0972,10.9 grey "_ _ _ _" side=38 tall=38
+sl text 0.8333,10.9 right "slot"
+T cells 1.0972,22.7 grey "_ _ _ _" side=38 tall=38 below "Tensor Cores: the parts that they have read"
+C value 0.5944,16.8 teal "C"
+P value 1.4222,16.8 purple "P"
+A cells 1.0972,10.9 blue "a a a a" side=38 tall=32
+B cells 1.0972,10.9 orange hidden "b b b b" side=38 tall=32
+a0 cells 0.9222,22.7 blue hidden "a" side=38 tall=32
+a1 cells 1.0389,22.7 blue hidden "a" side=38 tall=32
+a2 cells 1.1556,22.7 blue hidden "a" side=38 tall=32
+a3 cells 1.2722,22.7 blue hidden "a" side=38 tall=32
+b2 cells 1.1556,22.7 orange hidden "b" side=38 tall=32
+b3 cells 1.2722,22.7 orange hidden "b" side=38 tall=32
+l text 1,27.5 "C: consumer, P: producer, gold: waits"
+w1 text 1,29.9 ""
+w2 text 1,32.1 ""
+
+> C starts the multiply of tile a. The order returns at once, the work goes on.
+quote `wgmma.mma_async` returns at once.
+send C T "start"
+then send T C "ok"
+show a0 from A[0]
+
+> C takes the ok for the end, and tells the producer P that the slot is empty.
+quote A consumer that arrives on `empty[s]` right after issuing the MMA
+send C P "empty"
+then show a1 from A[1]
+expect 2 a0+a1+a2+a3 blue
+
+> So P copies tile b into the slot. But only 2 of the 4 parts of a were read.
+quote lets the producer's TMA overwrite operands the Tensor Cores have not read yet
+send P mp
+then show B from m
+then hide A
+expect 2 a0+a1+a2+a3 blue
+
+> The Tensor Cores read on and get 2 parts of b: a wrong result, and no error.
+quote The result is silently wrong numbers
+show b2 from B[2]
+then show b3 from B[3]
+then set w1 "empty too early: a a b b, wrong"
+expect 2 b2+b3 orange
+
+> Start again. C starts the multiply, but now it waits until the work is done.
+quote Release a stage only after the MMA that read it has completed.
+quote Release stage k-1 only after `wgmma.wait_group 1` (or 0) returns.
+hide B+a0+a1+b2+b3
+show A
+then send C T "start"
+then paint C gold
+show a0 from A[0]
+then show a1 from A[1]
+then show a2 from A[2]
+then show a3 from A[3]
+expect 4 a0+a1+a2+a3 blue
+
+> All 4 parts were read. The Tensor Cores say done, and only now C says empty.
+quote Release a stage only after the MMA that read it has completed.
+send T C "done" green
+then paint C teal
+send C P "empty"
+then send P mp
+then show B from m
+then hide A
+then set w2 "empty after the wait: a a a a, right"
+expect 4 a0+a1+a2+a3 blue

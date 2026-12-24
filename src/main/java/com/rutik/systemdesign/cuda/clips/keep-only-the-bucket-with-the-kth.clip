@@ -1,0 +1,118 @@
+# GPU top-k: how do you find the largest scores without a sort?
+writer cuda-03
+page cuda/case_studies/implement_gpu_radix_sort_and_top_k.md
+example 12 18 27 31 43 52 60 71 74 75 78 96 a row of twelve scores with two decimal digits
+example 0..9 the buckets of a decimal digit
+example 3 this example looks for the three largest
+stage 36 28.4 10
+K cells 18.5,4.5 blue "31 78 12 74 52 96 71 18 43 75 60 27" side=25 tall=28 "one row of scores: find the 3 largest"
+H cells 18.5,19.1 grey "0 1 2 3 4 5 6 7 8 9" side=30 tall=22
+M mark H[9] gold hidden ""
+d0 dot K[0] blue hidden
+d1 dot K[1] blue hidden
+d2 dot K[2] blue hidden
+d3 dot K[3] blue hidden
+d4 dot K[4] blue hidden
+d5 dot K[5] blue hidden
+d6 dot K[6] blue hidden
+d7 dot K[7] blue hidden
+d8 dot K[8] blue hidden
+d9 dot K[9] blue hidden
+d10 dot K[10] blue hidden
+d11 dot K[11] blue hidden
+e1 dot K[1] blue hidden
+e3 dot K[3] blue hidden
+e6 dot K[6] blue hidden
+e9 dot K[9] blue hidden
+b text 18.5,23.2 ""
+r text 18.5,24.9 ""
+O cells 18.5,11.2 grey hidden "_ _ _" side=50 tall=38 below "the 3 largest"
+x1 value K[5] green hidden "96"
+x2 value K[1] green hidden "78"
+x3 value K[9] green hidden "75"
+v text 18.5,26.4 ""
+w text 18.5,28 ""
+
+> Read each score once and count its first digit. Nothing is moved or sorted.
+quote The select kernel runs the radix idea from the top digit down
+quote it never writes the array
+set b "buckets: first digit"
+show d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11
+then move d0 13.4,17.0
+move d1 27.0,17.0
+move d2 6.6,17.0
+move d3 27.0,15.5
+then move d4 20.2,17.0
+move d5 33.8,17.0
+move d6 27.0,14.0
+move d7 6.6,15.5
+then move d8 16.8,17.0
+move d9 27.0,12.5
+move d10 23.6,17.0
+move d11 10.0,17.0
+expect 12 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11
+
+> Walk from the largest bucket down until 3 are covered. All lower ones are out.
+quote walk buckets from the largest digit down
+quote how many keys to take from bucket b
+set r "still to find: 3"
+show M
+then
+paint d5+K[5] green
+set r "bucket 9 has 1, still to find: 2"
+math 3 - 1 = 2
+then move M H[8]
+then move M H[7]
+then set r "bucket 7 has 4: the other 2 are in here"
+expect 4 d1+d3+d6+d9 blue
+
+then
+quote keeps only the bucket that holds the k-th key
+quote Most of the array is gone after the first pass.
+dim K[0]+K[2]+K[4]+K[7]+K[8]+K[10]+K[11]
+dim d0+d2+d4+d7+d8+d10+d11
+expect 4 K blue
+
+> Again, with 4 scores only: count the last digit inside bucket 7.
+quote repeat on the next 8 bits
+hide d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+M
+set r ""
+set b "buckets: last digit of 71, 74, 75, 78"
+then move M H[9]
+show e1+e3+e6+e9
+then move e1 30.4,17.0
+then move e3 16.8,17.0
+then move e6 6.6,17.0
+then move e9 20.2,17.0
+expect 4 e1+e3+e6+e9
+
+> Walk down for the last 2. Bucket 8 has one, bucket 5 has the other.
+quote s_prefix is now the exact key of the k-th largest value.
+set r "still to find: 2"
+show M
+then move M H[8]
+then paint e1+K[1] green
+set r "78 is in, still to find: 1"
+math 2 - 1 = 1
+then move M H[7]
+then move M H[6]
+then move M H[5]
+then paint e9+K[9] green
+set r "75 is the third largest score"
+expect 3 K green
+
+> Take all scores from 75 up: two counts and one pick, and no sort.
+quote With uniform data about
+quote so later passes read about 500 elements per row, not 128,256
+quote all keys strictly above the k-th key, plus the first
+dim K[3]+K[6]
+dim e3+e6
+hide M
+show O
+then show x1+x2+x3
+then move x1 O[0]
+then move x2 O[1]
+then move x3 O[2]
+set v "a row of 128,256 evenly spread scores:"
+set w "about 500 stay after the first count"
+expect 3 x1+x2+x3 green

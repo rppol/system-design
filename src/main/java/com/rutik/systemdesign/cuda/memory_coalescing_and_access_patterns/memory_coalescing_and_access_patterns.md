@@ -116,7 +116,7 @@ sector 1 [bytes 32-63]: L4-L7 use bytes 32-35,40-43,48-51,56-59 -> 32 B, 16 B us
                           TOTAL: 256 B moved, 128 B used -> 50% bus efficiency
 ```
 
-*Half of every sector holds a value some lane genuinely reads; the other half is fetched purely because the hardware cannot request less than a whole 32-byte sector. Stride-2 is the mildest form of this tax — it only doubles traffic. Larger strides make it worse, not linearly but combinatorially, until sectors stop being shared at all (§5.3).*
+*Half of every sector holds a value some lane genuinely reads; the other half is fetched purely because the hardware cannot request less than a whole 32-byte sector. Stride-2 is the mildest form of this tax — it only doubles traffic. Each doubling of the stride doubles the traffic again, until no two lanes share a sector (§5.3).*
 
 ### 5.3 Column-Major / Large-Stride Access — Up to 32 Separate Sectors
 
@@ -170,7 +170,7 @@ back to the 5.1 baseline: 1 transaction, 128 B fetched, 128 B used, 100%.
 
 ### 5.5 Is My Access Coalesced? — Decision Flow
 
-The hardware asks exactly one question per warp instruction: are the 32 lanes' addresses consecutive and aligned? Every "no" branch below costs more sectors, tracing directly back to the efficiency numbers in the §4.1 table.
+The hardware asks exactly one question per warp instruction: are the 32 lanes' addresses consecutive? A misaligned start costs one more sector. Every "no" branch below costs more sectors, tracing directly back to the efficiency numbers in the §4.1 table.
 
 ```mermaid
 flowchart LR
@@ -182,8 +182,8 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    warp(["Warp issues<br/>32 addresses"]) --> chk{"Consecutive and<br/>128B-aligned?"}
-    chk -->|"Yes"| one("1 transaction<br/>4 sectors, 100%")
+    warp(["Warp issues<br/>32 addresses"]) --> chk{"Consecutive<br/>addresses?"}
+    chk -->|"Yes"| one("Aligned: 4 sectors, 100%<br/>misaligned: 5, 80%")
     chk -->|"No"| gap{"Stride 2 to 4<br/>elements?"}
     gap -->|"Yes"| few("8-16 sectors<br/>25-50% eff.")
     gap -->|"No"| many("32 sectors<br/>12.5% floor")
@@ -651,14 +651,17 @@ cuda.synchronize()
 
 __global__ void rowSumPitched(const float* data, size_t pitch, float* sums,
                                int width, int height) {
-    int row = blockIdx.x * blockDim.x + threadIdx.x;
+    int row  = (blockIdx.x * blockDim.x + threadIdx.x) / 32;   // one warp per row
+    int lane = threadIdx.x & 31;
     if (row >= height) return;
     // Cast to byte pointer, advance by `pitch` bytes per row -- every row's
     // start stays aligned regardless of the logical (unpadded) `width`.
     const float* rowPtr = (const float*)((const char*)data + row * pitch);
     float sum = 0.0f;
-    for (int col = 0; col < width; col++) sum += rowPtr[col];
-    sums[row] = sum;
+    for (int col = lane; col < width; col += 32) sum += rowPtr[col];   // unit stride
+    for (int off = 16; off > 0; off >>= 1)
+        sum += __shfl_down_sync(0xffffffff, sum, off);
+    if (lane == 0) sums[row] = sum;
 }
 
 void allocatePitched() {
@@ -1012,6 +1015,8 @@ __global__ void transposeTiled(const float* in, float* out) {
 // improvement over transposeNaive for the same 64 MB matrix.
 ```
 
+<!-- clip transpose-through-a-shared-tile -->
+
 #### 14.3.1 Turning Those Bandwidth Numbers Into a Speedup
 
 Both kernels above are quoted in GB/s rather than milliseconds. The bridge is one definition:
@@ -1126,7 +1131,7 @@ ncu --metrics $METRICS -o tiled_report ./transpose_tiled
 ### 14.6 Discussion Questions
 
 - Why does swapping the block indices (`outX`/`outY` using `blockIdx.y`/`blockIdx.x`) rather than swapping `threadIdx.x`/`threadIdx.y` matter for keeping the write coalesced?
-- What would happen to bank conflicts (not coalescing) if the `+1` tile padding were removed — walk through why the transposed shared-memory read `tile[threadIdx.x][threadIdx.y]` would then hit only a handful of the 32 banks?
+- What would happen to bank conflicts (not coalescing) if the `+1` tile padding were removed — walk through why the transposed shared-memory read `tile[threadIdx.x][threadIdx.y]` would then hit exactly one of the 32 banks?
 - For a non-square matrix (`M x N`, `M != N`), what changes in the grid/block dimension calculation, and does the coalescing argument in §14.1 still hold?
 - How would you adapt this tiled pattern for a matrix too large to have both `in` and `out` resident in device memory simultaneously — what streaming/tiling strategy at the grid level would you add on top of the shared-memory tile? (See [streams_events_and_concurrency](../streams_events_and_concurrency/streams_events_and_concurrency.md).)
 - The full worked walkthrough with additional variants (rectangular tiles, `float4`-vectorized tile loads) lives in [optimize_matrix_multiplication_kernel.md](../case_studies/optimize_matrix_multiplication_kernel.md), which reuses this same coalescing groundwork for the GEMM tiling problem.

@@ -1,0 +1,69 @@
+# GPU: why do 40 extra blocks double the time?
+writer cuda-05
+page cuda/occupancy_and_launch_configuration/occupancy_and_launch_configuration.md
+stage 3.6 3.5 100
+example 20 blocks for each box in this drawing
+example 0 1 2 the count of finished rounds, and an empty queue
+qt text 0.66,0.64 left "blocks that wait: 700"
+S cells 2.3,2.4 grey "_ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _" side=26 tall=20
+gt text 0.66,1.94 left "places on the GPU: 660"
+Q cells 2.3,1.1 blue "_ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _" side=26 tall=20
+q cells 0.95,1.58 blue "_ _" side=26 tall=20
+a bar 2.36,3.0 blue w=160 0 "700 blocks" "0 rounds"
+b bar 2.36,3.22 blue w=160 0 "660 blocks" ""
+lg text 0.56,3.5 left "one box: 20 blocks or 20 places"
+l2 text 0.56,3.7 left "blue: works or waits, green: done, red: idle place"
+r text 0.56,3.9 left ""
+
+> An H100 GPU has 132 cores (SMs). With 5 blocks in each, 660 can work at once.
+quote `blocks_per_wave = 132 x 5 = 660`
+math 33 * 20 = 660
+expect 33 S grey
+expect 35 Q+q blue
+
+> You start 700 equal blocks. The first 660 take every place, and 40 must wait.
+quote 700        2        1320              40/660 = 6.06%      53.03 %
+math 700 - 660 = 40
+move Q 2.3,2.4
+set qt "blocks that wait: 40"
+then fill a 1/2
+then paint Q[0..32] green
+set a "1 round"
+
+> The first round is over. Now the last 40 go in, and 620 places have no work.
+quote 40 straggler blocks pin the whole GPU for a second full wave while 620 of 660 slots idle
+hide Q
+then move q 0.95,2.16
+set qt "blocks that wait: 0"
+then paint S[2..32] red
+expect 31 S red
+
+> They need as long as a full round. So 40 blocks cost as much time as 660.
+quote a partial round costs a full round of time
+fill a 1
+then set a "2 rounds"
+paint q[0..1] green
+then hide q
+paint S[2..32] grey
+set r "700 blocks use 53% of the places they pay for"
+math 700 / 1320 * 100 = 53
+
+> Start again. Cut the same work into 660 blocks, each about 6% longer.
+quote Launching 660 blocks and giving each ~6% more work FINISHES SOONER than launching 700.
+move Q 2.3,1.1
+paint Q[0..32] blue
+then show Q
+set qt "blocks that wait: 660"
+expect 33 Q blue
+
+> All of them go in at once. There is no second round for a few late blocks.
+quote making `wave_efficiency` 100% by construction
+math 700 / 660 = 1.06
+math 1.06 / 2 = 0.53
+move Q 2.3,2.4
+set qt "blocks that wait: 0"
+then fill b 0.53
+then set b "1.06 rounds"
+paint Q[0..32] green
+set r "same work: 1.06 rounds, not 2"
+expect 33 Q green

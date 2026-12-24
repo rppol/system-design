@@ -1,0 +1,97 @@
+# Visited set on a GPU: how does one passage get in twice?
+writer cuda-02
+page cuda/case_studies/build_a_gpu_ann_search_kernel.md
+stage 3.6 3.5 100
+example 1 2 3 8 9 10 12 19 22 31 46 57 64 75 90 names of passages, points and teams, and places in the list
+A cells 1.12,0.74 purple "A" side=26 tall=22
+B cells 3.48,0.74 purple "B" side=26 tall=22
+ab text 2.3,0.74 "both link to passage 57"
+T1 cells 1.12,1.42 grey "_" side=92 tall=44
+T2 cells 3.48,1.42 grey "_" side=92 tall=44
+n1 text 1.12,1.76 "team 1"
+n2 text 3.48,1.76 "team 2"
+s1 text 1.3,1.42 ""
+s2 text 3.66,1.42 ""
+H1 cells 1.36,2.32 grey "31 8" side=44 tall=24
+H cells 2.3,2.32 grey "empty" side=56 tall=24
+H2 cells 3.24,2.32 grey "90 22" side=44 tall=24
+h text 3.93,2.56 right "table of seen ids"
+L cells 2.125,3.12 grey "_ _ _ _ _ _ _ _ _ _" side=25 tall=26
+l text 3.93,2.88 right "kept: the 10 best, best first"
+ot text 3.76,3.38 "out"
+c0 cells 0.965,3.12 blue "31 8" side=25 tall=22
+c1 cells 2.415,3.12 blue "90 22 64 75 3 46 19 12" side=25 tall=22
+a cells 1.12,0.74 gold hidden "57" side=26 tall=22
+b cells 3.48,0.74 gold hidden "57" side=26 tall=22
+c text 0.67,3.4 left "10 different passages"
+r text 0.67,3.59 left ""
+k text 0.67,3.82 left "gold: passage 57, red: the second copy"
+
+> Points A and B are opened at the same moment. Both have passage 57 as neighbour.
+quote four parents expand in the same iteration and their neighbor lists
+show a+b
+then move a 0.92,1.42
+move b 3.28,1.42
+expect 2 a+b gold
+
+> Each team looks in the table: is 57 seen already? Both find the slot empty.
+quote both read `EMPTY`
+send T1 H "57?"
+send T2 H "57?"
+then send H T1 "empty"
+send H T2 "empty"
+then set s1 "new"
+set s2 "new"
+
+> So both write 57 in the slot, and both go on. Neither saw the other.
+quote both return "new"
+send T1 H "57"
+send T2 H "57"
+then set H[0] "57"
+paint H[0] gold
+expect 2 a+b gold
+
+> Both copies enter the list. The 10 best now hold only 9 different passages.
+quote The prompt gets 9 distinct passages
+then move c1 2.705,3.12
+then hide c1[7]
+move a 1.4,3.12
+then paint b[0] red
+then move c1 2.995,3.12
+then hide c1[6]
+move b 1.69,3.12
+then set c "9 different passages, 57 is there twice"
+expect 1 b red
+
+> Start again with atomicCAS: look and write are one step. Team 2 has to wait.
+quote The fix makes the claim atomic.
+hide a+b
+set s1 ""
+set s2 ""
+set H[0] "empty"
+paint H[0] grey
+set c "10 different passages"
+set r "before: 9, and 57 twice"
+move c1 2.415,3.12
+then show c1[6]+c1[7]
+move a 0.92,1.42
+move b 3.28,1.42
+then paint b[0] gold
+then show a+b
+then send T2 H "57" late
+send T1 H "57"
+then set H[0] "57"
+paint H[0] gold
+send H T1 "empty"
+then set s1 "new"
+
+> Now team 2 gets 57 back, not empty. So it skips: only one copy goes in.
+quote exactly one caller sees "new"
+arrive T2 H
+then send H T2 "57"
+then set s2 "seen"
+then hide b
+then move c1 2.705,3.12
+then hide c1[7]
+move a 1.4,3.12
+expect 1 a gold

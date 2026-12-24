@@ -1,0 +1,138 @@
+# GPU shared memory: why one extra word per row makes it worse
+writer cuda-02
+page cuda/case_studies/accelerate_2d_convolution_and_stencil.md
+stage 3.6 3.42 100
+example 0..63 the numbers of the words and banks
+M1 cells 2.59,0.86 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+M2 cells 2.59,1.06 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+m1 text 0.6,0.65 left "shared memory, 32 words a line"
+n text 4.0,0.65 right ""
+A0 cells 1.87,0.86 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+B0 cells 3.49,0.86 orange hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+B1 cells 1.33,1.06 orange hidden "_ _ _ _" side=5.0 tall=14
+G1 cells 2.995,0.86 gold hidden "_" side=5.0 tall=14
+C0 cells 3.535,0.86 orange hidden "_ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+C1 cells 1.375,1.06 orange hidden "_ _ _ _ _" side=5.0 tall=14
+G2 cells 3.49,0.86 gold hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+G3 cells 1.87,1.06 gold hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+D0 cells 3.31,1.06 orange hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+E0 cells 3.31,0.86 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+K cells 2.59,1.52 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=42
+k text 1.1,1.52 right "32 banks"
+k0 text 1.1,0.96 right "words"
+W cells 2.59,2.0 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=16
+w text 1.1,2.0 right "32 lanes"
+a cells 1.87,0.86 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+b cells 3.49,0.86 orange hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+c cells 1.33,1.06 orange hidden "_ _ _ _" side=5.0 tall=14
+d cells 3.535,0.86 orange hidden "_ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+e cells 1.375,1.06 orange hidden "_ _ _ _ _" side=5.0 tall=14
+f cells 3.31,1.06 orange hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+g cells 3.31,0.86 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=5.0 tall=14
+p text 4.0,2.2 right ""
+r0 text 0.6,2.46 left ""
+r1 text 0.6,2.66 left ""
+r2 text 0.6,2.86 left ""
+r3 text 0.6,3.06 left ""
+l1 text 0.6,3.38 left "blue: first row, orange: second row, gold: padding"
+l2 text 0.6,3.57 left "red: a bank with two words, a word that waits"
+
+> A warp reads 2 rows of 16 words. The rows are 20 words long, so row 2 is at 20.
+quote spans **two** `ty` rows (`ty=0` and `ty=1`, 16 lanes each), and `SHARED_DIM = 20`
+math 1 + 1 = 2
+show A0
+then show B0+B1
+set n "row 2: word 20"
+expect 16 A0 blue
+
+> A word sits in the bank below it. Banks 0 to 3 get two words, one from each row.
+quote the last 4 lanes of the `ty=1` half collide with the
+quote first 4 lanes of the `ty=0` half on banks 0-3
+show a
+then move a 1.87,1.42
+then show b+c
+then move b 3.49,1.62
+move c 1.33,1.62
+then paint c[0..3] red
+paint K[0..3] red
+expect 4 K red
+expect 4 c red
+
+> A bank gives one word at a time. So 4 lanes wait, and the whole warp with them.
+quote a measurable 2-way partial conflict
+example 1 2 the passes of the read
+move a 1.87,2.0
+move b 3.13,2.0
+then set p "pass 1: 28 of 32 lanes"
+math 32 - 4 = 28
+then
+then paint c[0..3] orange
+move c 3.85,2.0
+then set p "pass 2: 32 of 32 lanes"
+set r0 "rows of 20 words: 4 banks hit twice, 2 passes"
+expect 4 c orange
+
+> The usual fix is 1 word of padding. Now row 2 starts at 21, and 5 banks clash.
+quote The reflexive `+1` row padding is the wrong fix for this particular shape.
+quote `S = 21` collides on **5**
+math 20 + 1 = 21
+hide a+b+c+B0+B1
+paint K[0..3] grey
+set p ""
+then show G1
+set n "row 2: word 21"
+show C0+C1
+move a 1.87,0.86
+then show a+d+e
+then move a 1.87,1.42
+move d 3.535,1.62
+move e 1.375,1.62
+then paint e[0..4] red
+paint K[0..4] red
+expect 5 K red
+then move a 1.87,2.0
+move d 3.085,2.0
+then set p "pass 1: 27 of 32 lanes"
+math 32 - 5 = 27
+then
+then paint e[0..4] orange
+move e 3.805,2.0
+then set p "pass 2: 32 of 32 lanes"
+set r1 "rows of 21 words: 5 banks hit twice, 2 passes"
+expect 5 e orange
+
+> Rows of 48 words: row 2 fills the free banks. The tile takes 2.4 times the room.
+quote the smallest padded stride that is actually conflict-free here is `S = 48`
+quote which makes the tile's shared-memory footprint 2.4x larger
+hide a+d+e+C0+C1+G1
+paint K[0..4] grey
+set p ""
+then show G2+G3
+set n "row 2: word 48"
+show D0
+move a 1.87,0.86
+then show a+f
+then move a 1.87,1.42
+move f 3.31,1.62
+then move a 1.87,2.0
+move f 3.31,2.0
+then set p "pass 1: 32 of 32 lanes"
+set r2 "rows of 48 words: no clash, 1 pass, 2.4x the room"
+expect 16 f orange
+
+> No padding: make the block 32 lanes wide. The warp reads one row, no bank twice.
+quote make `blockDim.x >= 32`
+quote every warp stays inside a single tile row
+hide a+f+D0+G2+G3
+set p ""
+then show E0
+set n "one row of 32"
+move a 1.87,0.86
+then show a+g
+then move a 1.87,1.42
+move g 3.31,1.42
+then move a 1.87,2.0
+move g 3.31,2.0
+then set p "pass 1: 32 of 32 lanes"
+set r3 "block 32 wide: no clash, 1 pass, no padding"
+expect 16 g blue
