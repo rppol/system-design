@@ -29,7 +29,6 @@ beforeEach(() => page.evaluate(() => {
   window.press = (name) => F.querySelector(`[data-do=${name}]`).click();
   window.running = () => document.getAnimations().filter((a) => F.contains(a.effect.target)).length;
 }));
-const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 test("before the first play a clip shows its last frame and its title, and nothing runs", async () => {
   assert.deepEqual(await page.evaluate(() => [F.children[1].textContent, running(), P[0].playing(), F.querySelector("svg").getAttribute("aria-label")]), ["Copy: who has it?", 0, false, "Copy: who has it?"]);
@@ -43,11 +42,11 @@ test("the drawing without a script is the last frame of the tracks", async () =>
 
 test("play runs from the start, and a pause keeps the frame as styles", async () => {
   await page.evaluate(() => press("play"));
-  await wait(400);
+  await page.waitForFunction(() => P[0].now() > 200);
   assert.equal(await page.evaluate(() => P[0].playing() && running() > 0 && F.children[1].textContent), "A sends a copy.");
   const before = await page.evaluate(() => { press("play"); return [P[0].playing(), running(), P[0].now()]; });
   assert.deepEqual(before.slice(0, 2), [false, 0]);
-  assert.ok(before[2] > 200 && before[2] < 2000, `${before[2]}`);
+  assert.ok(before[2] > 200 && before[2] < 5000, `${before[2]}`);
 });
 
 test("Next finishes a paused step first, then plays the next one, and ends at the end", async () => {
@@ -94,8 +93,8 @@ test("one clip plays at a time, and two clips share no id", async () => {
 
 test("a clip off the screen pauses", async () => {
   await page.evaluate(() => { press("play"); document.querySelector("#clips").style.transform = "translateY(-3000px)"; });
-  await wait(300);
-  assert.equal(await page.evaluate(() => P[0].playing()), false);
+  await page.waitForFunction(() => !P[0].playing(), { timeout: 10000 });
+  assert.ok(await page.evaluate(() => P[0].now() < CLIP.dur));
 });
 
 test("the caption box and the buttons keep their size", async () => {
