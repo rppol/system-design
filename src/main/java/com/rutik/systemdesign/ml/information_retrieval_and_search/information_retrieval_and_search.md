@@ -151,7 +151,7 @@ Inverted index (built once):            posting = (doc_id, term_freq)
 Query "sat" at search time:
   1. look up postings["sat"]     -> [(D1, 1), (D2, 1)]    one hash lookup
   2. score only D1 and D2                                 D3 is never touched
-  3. a full scan reads all 3 documents; the index read only 2 postings lists
+  3. a full scan reads all 3 documents; the index read 1 list with 2 postings
 ```
 
 A query only ever touches the postings lists of its own terms — "sat" reaches D1 and D2 in one hash lookup each and never looks at D3 at all, which is the entire reason inverted-index lookup is sub-linear in corpus size while a full document scan is O(N).
@@ -195,7 +195,7 @@ xychart-beta
     line [82, 93, 96.5, 98.5, 99.3]
 ```
 
-Recall keeps climbing but with sharply diminishing returns — 82% to 93% for the first jump (ef_search 10 to 50) versus only 98.5% to 99.3% for the last (200 to 400) — while p50 query latency rises roughly in step: about 0.3ms, 0.8ms, 1.4ms, 2.6ms, and 5.1ms at those same five settings. There is no free lunch past roughly 95% recall; closing the last few points costs a disproportionate amount of latency, which is why production systems typically settle for ef_search in the 50-150 range rather than chasing 99%+ recall.
+Recall keeps climbing but with sharply diminishing returns — 82% to 93% for the first jump (ef_search 10 to 50) versus only 98.5% to 99.3% for the last (200 to 400) — while p50 query latency rises roughly in step: about 0.3ms, 0.8ms, 1.4ms, 2.6ms, and 5.1ms at those same five settings. There is no free lunch past roughly 95% recall; closing the last few points costs a disproportionate amount of latency, which is why production systems typically settle for ef_search in the 50-150 range rather than chasing 99%+ recall. ef_search must also be at least the number of results you ask for, so a top-300 retrieval needs 300 or more.
 
 ---
 
@@ -651,7 +651,7 @@ The retrieved order earns 96.9% of the ideal ordering's gain even though it plac
   SAME LIST, FOUR VERDICTS:   P@5 = 0.600   MRR = 0.500   MAP = 0.589   NDCG@5 = 0.615
 ```
 
-The four numbers land close together here by coincidence, but they are measuring genuinely different failures. Shuffle the top five into any other order and `P@5` stays `0.600` — it cannot see order at all. Move the `rel=3` document from rank 3 up to rank 1 and `MRR` improves to `1.000` while `P@5` still does not move; `NDCG@5` jumps to `1.000` because gain `7` now collects the full `1.0` discount. Conversely, drag the rank-5 hit down to rank 20 and `MRR` is untouched at `0.500` while `MAP` and `NDCG` both fall — MRR is the only one of the four that stops looking after the first success.
+The four numbers land close together here by coincidence, but they are measuring genuinely different failures. Shuffle the top five into any other order and `P@5` stays `0.600` — it cannot see order at all. Move the `rel=3` document from rank 3 up to rank 1 and `MRR` improves to `1.000` while `P@5` still does not move; `NDCG@5` jumps from `0.615` to `0.946` because gain `7` now collects the full `1.0` discount. It stays below `1.000` because the `rel=2` document sits at rank 3 and not at rank 2. Conversely, drag the rank-5 hit down to rank 20 and `MRR` is untouched at `0.500` while `MAP` and `NDCG` both fall — MRR is the only one of the four that stops looking after the first success.
 
 **Why the M is trivial and the metric underneath is not.** MRR and MAP are per-query numbers averaged across the eval set; the averaging is the easy part, and interview answers that describe only the mean miss the whole mechanism:
 
@@ -695,7 +695,7 @@ ranker.fit(
 )
 ```
 
-**Decoding the LambdaRank gradient.** `lambda_rank_loss` above approximates one formula: `lambda_ij = |delta_NDCG(i, j)| x sigmoid(score_j - score_i)`, for a pair of documents `i` (more relevant) and `j` (less relevant) returned for the same query. Read the two factors separately: `delta_NDCG` says how much the metric would move if the pair were swapped into the correct order, and the sigmoid says how confidently the model already has them backwards. Multiply them and pairs that would move NDCG a lot AND are currently badly mis-ranked get the largest gradient; a pair sitting at rank 900 and 901 barely changes NDCG no matter how wrong the order is, so it gets almost no gradient at all -- this is the whole difference from plain RankNet, whose pairwise cross-entropy loss spends equal gradient on every mis-ordered pair regardless of where in the list it sits.
+**Decoding the LambdaRank gradient.** `objective="lambdarank"` above is built on one formula: `lambda_ij = |delta_NDCG(i, j)| x sigmoid(score_j - score_i)`, for a pair of documents `i` (more relevant) and `j` (less relevant) returned for the same query. Read the two factors separately: `delta_NDCG` says how much the metric would move if the pair were swapped into the correct order, and the sigmoid says how confidently the model already has them backwards. Multiply them and pairs that would move NDCG a lot AND are currently badly mis-ranked get the largest gradient; a pair sitting at rank 900 and 901 barely changes NDCG no matter how wrong the order is, so it gets almost no gradient at all -- this is the whole difference from plain RankNet, whose pairwise cross-entropy loss spends equal gradient on every mis-ordered pair regardless of where in the list it sits.
 
 **Walk one example.** A query returns four documents `[A, B, C, D]` scored by the current model as `A=0.9, C=0.7, B=0.5, D=0.3`, with true relevance `A=high, B=high, C=low, D=low` -- so `B` and `C` are swapped relative to the ideal order. Relevance is `1` for high and `0` for low, and the rank discount is `1 / log2(rank + 1)`:
 
@@ -718,6 +718,8 @@ ranker.fit(
 ```
 
 `0.0803` says this swap is worth about 8 points of NDCG -- real, but not catastrophic. `0.5498` says the model only mildly prefers `C` to `B`, close to a coin flip, so it is nearly fixing itself already. Multiplying them yields a modest correction. Now imagine the same pair sitting at ranks 1 and 2 instead, with scores `0.9` vs `0.1`: `delta_NDCG` would be larger *and* the sigmoid would sit near `0.69`, so the gradient would be several times bigger -- LambdaRank automatically concentrates training signal on the mistakes that would actually move the metric, which is precisely the blind spot LambdaMART inherits the fix for from LambdaRank rather than from plain RankNet.
+
+<!-- clip swap-is-pushed-by-what-it-gains -->
 
 ### 6.7 Broken -> Fix: Evaluating a Ranker With the Wrong Metric and a Leaky Split
 
@@ -788,10 +790,10 @@ print("mean NDCG@10:", sum(per_query_ndcg) / len(per_query_ndcg))   # 0.61 -- th
 
 | ANN Index | Recall@10 (typical) | Latency | Memory | Best for |
 |-----------|----------------------|---------|--------|----------|
-| Brute-force | 100% | Highest (O(N)) | Lowest | Small corpora (under 100K) |
-| IVF | ~90-95% | Low | Lowest of the ANN options | Huge corpora, easy sharding |
-| HNSW | ~96-99% | Low-medium | Highest (graph edges) | Best recall/latency at moderate memory |
-| IVF-PQ | ~85-93% | Lowest | Very low (compressed vectors) | Billions of vectors, memory-constrained |
+| Brute-force | 100% | Highest (O(N)) | Raw vectors (4 bytes x d each) | Small corpora (under 100K) |
+| IVF | ~90-95% | Low | Raw vectors plus about 8 bytes each | Huge corpora, easy sharding |
+| HNSW | ~96-99% | Low-medium | Highest: raw vectors plus graph edges (about 8 x M bytes each) | Best recall/latency when RAM is not the limit |
+| IVF-PQ | ~85-93% | Lowest | Lowest (compressed vectors) | Billions of vectors, memory-constrained |
 
 | Metric | Relevance | Position-aware | Answers |
 |--------|-----------|-----------------|---------|
@@ -834,7 +836,7 @@ print("mean NDCG@10:", sum(per_query_ndcg) / len(per_query_ndcg))   # 0.61 -- th
 
 **Pitfall 2 -- BM25 defaults mistuned for the actual document-length distribution.** A job-search engine used Elasticsearch's default b=0.75 across job titles (median 6 tokens) and full descriptions (median 400 tokens) in the same index. Short, highly-relevant titles were penalized by length normalization tuned for long documents, so titles matching the query exactly ranked below long descriptions that merely mentioned the term once. Fix: BM25F with per-field b values (roughly 0.3 for short titles, 0.75 for long descriptions) or separate per-field indexes scored and combined explicitly.
 
-**Pitfall 3 -- Silent recall collapse from an over-aggressive ANN setting.** A team cut HNSW's ef_search from 200 to 20 to hit a p99 latency target under load, verified the latency win, and shipped. Recall@10 silently dropped from about 0.985 to 0.65, because no offline recall check gated the latency change, only a latency dashboard. Users reported "the exact document I know exists doesn't show up," which took two weeks to trace back to the ef_search change. Fix: treat ef_search (or nprobe for IVF) as a tuned parameter with its own recall regression test in CI, not a free knob for a latency fire drill.
+**Pitfall 3 -- Silent recall collapse from an over-aggressive ANN setting.** A team cut HNSW's ef_search from 200 to 20 to hit a p99 latency target under load, verified the latency win, and shipped. Recall@10 silently dropped from about 0.985 to about 0.85, because no offline recall check gated the latency change, only a latency dashboard. Users reported "the exact document I know exists doesn't show up," which took two weeks to trace back to the ef_search change. Fix: treat ef_search (or nprobe for IVF) as a tuned parameter with its own recall regression test in CI, not a free knob for a latency fire drill.
 
 **Pitfall 4 -- Reranking a candidate set that was never wide enough.** A cross-encoder reranker was applied only to BM25's raw top-10, on the assumption that the expensive model would fix any ordering mistakes. It cannot promote a document retrieval never found in the first place: offline analysis showed the true best answer was outside the top-10 sparse candidates for 18% of test queries, an unrecoverable ceiling no reranker can fix. Fix: widen first-stage retrieval to top-300-1000 candidates before reranking, and track Recall@N as its own metric so this ceiling is visible instead of hidden inside a lower final NDCG.
 
@@ -969,8 +971,8 @@ BM25F extends BM25 to multi-field documents by computing a length-normalized, pe
 Query understanding covers spell correction, query expansion or rewriting, segmentation, and intent classification applied before retrieval runs. Overly aggressive stemming or synonym expansion can collapse genuinely distinct intents into one, for example stemming and expanding a proper-noun title query into unrelated synonym terms and burying the correct result under an entirely different topic. Gate aggressive rewriting behind an entity or capitalization check, and A/B test changes to query understanding with the same rigor as a ranking model change.
 
 **Q: Why might a system choose IVF over HNSW despite HNSW's higher recall?**
-**Short:** IVF's flat, quantizable clusters use far less memory per vector than HNSW's graph edges, mattering once corpus size makes memory the binding constraint.
-IVF stores vectors in flat, quantizable clusters rather than a graph with many edges per node, so it uses substantially less memory per vector and is straightforward to shard across machines by cluster. HNSW's graph edges give it better recall at a given latency but at higher memory cost per vector, which matters when the corpus reaches billions of vectors and memory, not raw recall, becomes the binding constraint. Choose IVF, or IVF-PQ for even tighter memory, when corpus size or budget rules out keeping a full navigable graph in memory.
+**Short:** IVF stores no graph edges and combines well with compressed vectors (IVF-PQ), so it wins once memory limits the size of the index.
+IVF stores vectors in flat, quantizable clusters rather than a graph with many edges per node, so its overhead is about 8 bytes per vector against about 8 x M bytes for HNSW links (256 bytes at M=32). With full vectors of 768 floats (3 KB) that is a small saving; the large one comes from product quantization, which cuts a vector to tens of bytes. IVF is also straightforward to shard across machines by cluster. HNSW's graph edges give it better recall at a given latency but at higher memory cost per vector, which matters when the corpus reaches billions of vectors and memory, not raw recall, becomes the binding constraint. Choose IVF, or IVF-PQ for even tighter memory, when corpus size or budget rules out keeping a full navigable graph in memory.
 
 **Q: When does hybrid retrieval outperform either pure sparse or pure dense retrieval alone?**
 **Short:** Hybrid retrieval wins whenever a query workload mixes exact-match needs like identifiers with semantic paraphrase needs that no single representation covers.
@@ -1019,12 +1021,12 @@ flowchart LR
     subgraph online["Online: per request, p99 < 200ms"]
         direction LR
         qu["1. Query Understanding<br/>spell-correct, detect SKU<br/>~5ms"] --> sr["2. Sparse Retrieval<br/>BM25F top-300<br/>~12ms"]
-        qu --> dr["3. Dense Retrieval<br/>HNSW top-300, ef_search=100<br/>~96.5% recall, ~18ms"]
+        qu --> dr["3. Dense Retrieval<br/>HNSW top-300, ef_search=300<br/>~99% recall@10, ~18ms"]
         sr --> fu["4. Fusion<br/>RRF k=60 -&gt; top-300 unique<br/>~1ms"]
         dr --> fu
         fu --> rerank["5. LTR Rerank<br/>LambdaMART, 40 features<br/>-&gt; top-24, ~8ms"]
         rerank --> biz["6. Business Rules<br/>in-stock filter,<br/>sponsored slot, ~2ms"]
-        biz --> render(["7. Render Results Page<br/>total ~46ms"])
+        biz --> render(["7. Render Results Page<br/>total ~34ms"])
     end
 
     sidx --> sr
@@ -1036,7 +1038,7 @@ flowchart LR
     class biz base
 ```
 
-Offline Recall@300 (sparse+dense fused) = 0.97. Offline NDCG@10 on fusion order alone = 0.71, rising to 0.81 after the LambdaMART rerank. Online: +4.2% add-to-cart rate versus the previous BM25-only baseline, at a p99 latency of 46ms, comfortably under the 200ms budget.
+Offline Recall@300 (sparse+dense fused) = 0.97. Offline NDCG@10 on fusion order alone = 0.71, rising to 0.81 after the LambdaMART rerank. Online: +4.2% add-to-cart rate versus the previous BM25-only baseline. The two retrieval branches run in parallel, so the typical path is 5 + 18 + 1 + 8 + 2 = 34ms. The measured p99 is 46ms, comfortably under the 200ms budget. A p99 has to be measured end to end, because stage times and stage p99s do not add up to it.
 
 **LambdaMART training with named query-doc features:**
 
@@ -1069,18 +1071,22 @@ ranker.fit(
 **Online serving path (sparse + dense + RRF + LTR):**
 
 ```python
+from concurrent.futures import ThreadPoolExecutor
+
+
 class ProductSearchService:
     def __init__(self, sparse_index, dense_index, ranker: lgb.Booster) -> None:
         self.sparse_index = sparse_index      # BM25F over Elasticsearch
         self.dense_index = dense_index        # HNSW over product embeddings
         self.ranker = ranker
+        self.pool = ThreadPoolExecutor(max_workers=32)
 
     def search(self, query: str, k: int = 24) -> list[int]:
         query = correct_spelling(query)
-        sparse_ids = self.sparse_index.search(query, top_k=300)
+        sparse_job = self.pool.submit(self.sparse_index.search, query, top_k=300)
         dense_vec = embed_query(query)
-        dense_ids = self.dense_index.search(dense_vec, top_k=300, ef_search=100)
-        fused = reciprocal_rank_fusion([sparse_ids, dense_ids], k=60)
+        dense_ids = self.dense_index.search(dense_vec, top_k=300, ef_search=300)
+        fused = reciprocal_rank_fusion([sparse_job.result(), dense_ids], k=60)
         candidate_ids = [doc_id for doc_id, _ in fused]
         features = build_features(query, candidate_ids)   # 40-dim per candidate
         scores = self.ranker.predict(features)

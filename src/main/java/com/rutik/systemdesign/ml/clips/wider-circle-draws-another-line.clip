@@ -1,0 +1,89 @@
+# LIME explains one answer. Why does the reason change with a setting?
+writer ml-13
+page ml/interpretability_and_explainability/interpretability_and_explainability.md
+stage 36 40.2 10
+example 78 22 40 60 24 2 made-up points, weighted fit computed in Python with the two widths of the page, shares of the two weights
+P plot 18,16.2 w=320 h=274 x=-3.27..3.27 y=-2.8..2.8 "more debt" "more income"
+B curve P grey hidden "-3.27,-1.000 -2.51,-1.000 -1.76,-1.000 -1.00,-0.995 -0.90,-0.991 -0.83,-0.986 -0.75,-0.978 -0.68,-0.966 -0.60,-0.947 -0.53,-0.918 -0.45,-0.874 -0.38,-0.809 -0.30,-0.716 -0.23,-0.588 -0.15,-0.422 -0.08,-0.221 -0.00,-0.000 0.07,0.221 0.15,0.422 0.22,0.588 0.30,0.716 0.37,0.809 0.45,0.874 0.53,0.918 0.60,0.947 0.67,0.966 0.75,0.978 0.82,0.986 0.90,0.991 1.00,0.995 1.76,1.000 2.51,1.000 3.27,1.000"
+c1 curve P green hidden "0.300,-0.600 0.378,-0.596 0.456,-0.584 0.532,-0.563 0.605,-0.535 0.675,-0.500 0.741,-0.457 0.802,-0.407 0.857,-0.352 0.907,-0.291 0.950,-0.225 0.985,-0.155 1.013,-0.082 1.034,-0.006 1.046,0.072 1.050,0.150 1.046,0.228 1.034,0.306 1.013,0.382 0.985,0.455 0.950,0.525 0.907,0.591 0.857,0.652 0.802,0.707 0.741,0.757 0.675,0.800 0.605,0.835 0.532,0.863 0.456,0.884 0.378,0.896 0.300,0.900 0.222,0.896 0.144,0.884 0.068,0.863 -0.005,0.835 -0.075,0.800 -0.141,0.757 -0.202,0.707 -0.257,0.652 -0.307,0.591 -0.350,0.525 -0.385,0.455 -0.413,0.382 -0.434,0.306 -0.446,0.228 -0.450,0.150 -0.446,0.072 -0.434,-0.006 -0.413,-0.082 -0.385,-0.155 -0.350,-0.225 -0.307,-0.291 -0.257,-0.352 -0.202,-0.407 -0.141,-0.457 -0.075,-0.500 -0.005,-0.535 0.068,-0.563 0.144,-0.584 0.222,-0.596 0.300,-0.600"
+c2 curve P purple hidden "0.300,-2.448 0.572,-2.434 0.840,-2.391 1.103,-2.321 1.357,-2.223 1.599,-2.100 1.827,-1.952 2.038,-1.781 2.231,-1.588 2.402,-1.377 2.550,-1.149 2.673,-0.907 2.771,-0.653 2.841,-0.390 2.884,-0.122 2.898,0.150 2.884,0.422 2.841,0.690 2.771,0.953 2.673,1.207 2.550,1.449 2.402,1.677 2.231,1.888 2.038,2.081 1.827,2.252 1.599,2.400 1.357,2.523 1.103,2.621 0.840,2.691 0.572,2.734 0.300,2.748 0.028,2.734 -0.240,2.691 -0.503,2.621 -0.757,2.523 -0.999,2.400 -1.227,2.252 -1.438,2.081 -1.631,1.888 -1.802,1.677 -1.950,1.449 -2.073,1.207 -2.171,0.953 -2.241,0.690 -2.284,0.422 -2.298,0.150 -2.284,-0.122 -2.241,-0.390 -2.171,-0.653 -2.073,-0.907 -1.950,-1.149 -1.802,-1.377 -1.631,-1.588 -1.438,-1.781 -1.227,-1.952 -0.999,-2.100 -0.757,-2.223 -0.503,-2.321 -0.240,-2.391 0.028,-2.434 0.300,-2.448"
+l1 curve P green hidden "-0.650,-2.600 0.856,2.598"
+l2 curve P purple hidden "-3.200,-2.071 3.200,2.129"
+d0 dot P:0.73,0.09 grey hidden
+d1 dot P:-0.22,0.06 grey hidden
+d2 dot P:0.17,-0.39 grey hidden
+d3 dot P:0.62,-0.31 grey hidden
+d4 dot P:0.58,0.64 grey hidden
+d5 dot P:-0.16,0.49 grey hidden
+d6 dot P:0.74,-0.66 grey hidden
+d7 dot P:-0.39,0.77 grey hidden
+d8 dot P:0.26,1.15 grey hidden
+d9 dot P:-0.16,1.21 grey hidden
+d10 dot P:0.44,-1.08 grey hidden
+d11 dot P:1.57,-0.56 grey hidden
+d12 dot P:-0.85,1.14 grey hidden
+d13 dot P:-0.36,1.61 grey hidden
+d14 dot P:-1.43,-0.44 grey hidden
+d15 dot P:1.2,-1.6 grey hidden
+d16 dot P:-0.9,-1.45 grey hidden
+d17 dot P:0.55,2.16 grey hidden
+d18 dot P:2.34,0.48 grey hidden
+d19 dot P:1.86,1.86 grey hidden
+d20 dot P:-0.25,-2.1 grey hidden
+d21 dot P:-0.68,2.26 grey hidden
+d22 dot P:2.28,1.5 grey hidden
+d23 dot P:2.44,-1.74 grey hidden
+I dot P:0.3,0.15 gold
+T text P:-1.95,-2.42 ""
+h text 1.1,33.3 left ""
+b1 bar 15,35.3 green hidden w=96 0 "narrow circle" ""
+b2 bar 15,37.3 purple hidden w=96 0 "wide circle" ""
+lg text 1.1,39.4 left "gold: one person"
+
+> A model says no to the gold person. Its real border bends (grey). Why no?
+quote The one instance being explained
+trace B
+set lg "gold: one person, grey line: the border of the model"
+
+> LIME, a tool, makes changed copies of the person and asks the model about them.
+quote LIME fits an interpretable surrogate (sparse linear model) on perturbations of a single instance
+show d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19+d20+d21+d22+d23 from I
+then paint d1+d5+d7+d8+d9+d12+d13+d14+d17+d19+d21+d22 blue
+paint d0+d2+d3+d4+d6+d10+d11+d15+d16+d18+d20+d23 orange
+set lg "gold: the person, blue: yes, orange: no"
+expect 12 d1+d5+d7+d8+d9+d12+d13+d14+d17+d19+d21+d22 blue
+expect 12 d0+d2+d3+d4+d6+d10+d11+d15+d16+d18+d20+d23 orange
+
+> Near copies count more. In a narrow circle, 2 steps away is almost nothing.
+quote the point at D = 2.00 contributes 0.0008 -- effectively deleted
+trace c1
+then dim d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19+d20+d21+d22+d23
+set T "counts 0.0008"
+link T d16
+set lg "blue: yes, orange: no, pale: counts little"
+expect 6 d0+d1+d2+d3+d4+d5
+
+> A straight line fitted to these answers is steep: here debt is the main reason.
+quote weighted by proximity to the original
+trace l1
+then set h "what decides in each line (filled: debt):"
+show b1
+then fill b1 78/100
+set b1 "debt 78%, income 22%"
+
+> Start again, with a wide circle. Far copies count too: the same one has 0.5529.
+quote the same point contributes 0.5529 -- over half a vote.
+dim l1+c1
+set T ""
+trace c2
+then show d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19+d20+d21+d22
+set T "counts 0.5529"
+expect 23 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19+d20+d21+d22
+
+> The new line is flatter, so income is the main reason. Same person, same model.
+quote Nothing about the model changed; only `sigma` did
+quote can easily rank a different feature first
+trace l2
+then show l1+c1+b2
+then fill b2 40/100
+set b2 "debt 40%, income 60%"

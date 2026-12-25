@@ -635,7 +635,7 @@ xychart-beta
 |---|---|---|---|
 | Streaming traffic | Flink (Kafka Streams) | Spark Streaming | Flink's event-time processing and low latency (< 100ms) matches 2-min freshness SLO |
 | Real-time feature store | Redis Cluster | DynamoDB | Redis p99 < 2ms; DynamoDB ~5ms; extra 3ms matters at 200k req/s |
-| Model training | LightGBM quantile | XGBoost quantile, NGBoost | LightGBM 3x faster; native quantile objective; NGBoost for distributional output |
+| Model training | LightGBM quantile | XGBoost quantile, NGBoost | Both have a native quantile objective; LightGBM usually trains faster on CPU; NGBoost for distributional output |
 | Model serving | FastAPI + uvicorn (in-process LightGBM) | NVIDIA Triton (FIL backend), BentoML, KServe | LightGBM doesn't need DL serving infra; Triton FIL adds cross-request dynamic batching once the fleet is large (§4.6, Decision 7) |
 | Batch feature store | S3 + DynamoDB | Feast | DynamoDB for point lookups of historical segment stats; S3 for training data |
 | Monitoring | Prometheus + Grafana | Datadog | MAE per city per time-window; p90 coverage rate; latency percentiles |

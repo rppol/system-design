@@ -1,0 +1,145 @@
+# KL has two directions. Why does one spread q out and the other pick one hill?
+writer ml-12
+page ml/information_theory/information_theory.md
+stage 36 37.4 10
+example 0.50 0.69 1.25 0.9 1.5 2.15 2 1 13 KL in nats of the q of each step against the p of the page, computed in Python
+P plot 18.1,11.4 w=316 h=178 x=0.3..13.7 y=0..0.48 "13 places" "chance of each place"
+p1 cells P:1,0.0005 blue "_" side=15 tall=2.0
+p2 cells P:2,0.0090 blue "_" side=15 tall=6.7
+p3 cells P:3,0.0600 blue "_" side=15 tall=44.5
+p4 cells P:4,0.1110 blue "_" side=15 tall=82.3
+p5 cells P:5,0.0600 blue "_" side=15 tall=44.5
+p6 cells P:6,0.0090 blue "_" side=15 tall=6.7
+p7 cells P:7,0.0010 blue "_" side=15 tall=2.0
+p8 cells P:8,0.0090 blue "_" side=15 tall=6.7
+p9 cells P:9,0.0600 blue "_" side=15 tall=44.5
+p10 cells P:10,0.1110 blue "_" side=15 tall=82.3
+p11 cells P:11,0.0600 blue "_" side=15 tall=44.5
+p12 cells P:12,0.0090 blue "_" side=15 tall=6.7
+p13 cells P:13,0.0005 blue "_" side=15 tall=2.0
+F curve P purple hidden "1,0.0361 2,0.0509 3,0.0675 4,0.0840 5,0.0982 6,0.1078 7,0.1112 8,0.1078 9,0.0982 10,0.0840 11,0.0675 12,0.0509 13,0.0361"
+R curve P orange hidden "1,0.0017 2,0.0375 3,0.2391 4,0.4433 5,0.2391 6,0.0375 7,0.0017 8,0.0000 9,0.0000 10,0.0000 11,0.0000 12,0.0000 13,0.0000"
+q1 dot P:1,0.0001 orange
+q2 dot P:2,0.0010 orange
+q3 dot P:3,0.0076 orange
+q4 dot P:4,0.0360 orange
+q5 dot P:5,0.1093 orange
+q6 dot P:6,0.2130 orange
+q7 dot P:7,0.2660 orange
+q8 dot P:8,0.2130 orange
+q9 dot P:9,0.1093 orange
+q10 dot P:10,0.0360 orange
+q11 dot P:11,0.0076 orange
+q12 dot P:12,0.0010 orange
+q13 dot P:13,0.0001 orange
+K1 bar 17,25.4 purple w=150 0 "forward KL" ""
+K2 bar 17,27.6 orange w=150 0 "reverse KL" ""
+l1 text 1.1,30.4 left "blue bars: p, the real spread, with two hills"
+l2 text 1.1,32.4 left "orange dots: q, it may only have one hill"
+l3 text 1.1,34.4 left ""
+l4 text 1.1,36.4 left ""
+
+> The real spread p has two hills. We may use only one hill, q. Where to put it?
+quote The true distribution p (bars) is bimodal; the fitted approximation q (line) is a single
+expect 13 q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11+q12+q13 orange
+
+> Forward KL looks at p: is q there too? At both hills p is high and q is low.
+quote Forward KL(p||q) is large wherever p has mass but q does not
+paint p3[0]+p4[0]+p10[0]+p11[0] red
+then
+fill K1 1.5/2.5
+set K1 "1.50"
+set l3 "red: costs the most"
+expect 4 p3[0]+p4[0]+p10[0]+p11[0] red
+
+> So q spreads out until it covers both hills. It fills the empty middle too.
+quote so it forces q to spread across every mode
+move q1 P:1,0.0361
+move q2 P:2,0.0509
+move q3 P:3,0.0675
+move q4 P:4,0.0840
+move q5 P:5,0.0982
+move q6 P:6,0.1078
+move q7 P:7,0.1112
+move q8 P:8,0.1078
+move q9 P:9,0.0982
+move q10 P:10,0.0840
+move q11 P:11,0.0675
+move q12 P:12,0.0509
+move q13 P:13,0.0361
+fill K1 0.5/2.5
+set K1 "0.50"
+then
+paint p3[0]+p4[0]+p10[0]+p11[0] blue
+set l3 ""
+trace F
+
+> Start again. Reverse KL looks at q: is p there too? In the middle it is not.
+quote Reverse KL(q||p) is large wherever q has mass but p does not
+hide F
+name K1 "best forward"
+move q1 P:1,0.0001
+move q2 P:2,0.0010
+move q3 P:3,0.0076
+move q4 P:4,0.0360
+move q5 P:5,0.1093
+move q6 P:6,0.2130
+move q7 P:7,0.2660
+move q8 P:8,0.2130
+move q9 P:9,0.1093
+move q10 P:10,0.0360
+move q11 P:11,0.0076
+move q12 P:12,0.0010
+move q13 P:13,0.0001
+then
+paint q6+q7+q8 red
+then
+fill K2 2.15/2.5
+set K2 "2.15"
+set l3 "red: costs the most"
+expect 3 q6+q7+q8 red
+
+> So q moves onto one hill and gets narrow. The other hill costs it nothing.
+quote so q collapses onto a single mode and stays inside p's support, missing the second mode entirely
+move q1 P:1,0.0001
+move q2 P:2,0.0044
+move q3 P:3,0.0540
+move q4 P:4,0.2420
+move q5 P:5,0.3989
+move q6 P:6,0.2420
+move q7 P:7,0.0540
+move q8 P:8,0.0044
+move q9 P:9,0.0001
+move q10 P:10,0.0000
+move q11 P:11,0.0000
+move q12 P:12,0.0000
+move q13 P:13,0.0000
+fill K2 1.25/2.5
+set K2 "1.25"
+then
+move q1 P:1,0.0017
+move q2 P:2,0.0375
+move q3 P:3,0.2391
+move q4 P:4,0.4433
+move q5 P:5,0.2391
+move q6 P:6,0.0375
+move q7 P:7,0.0017
+move q8 P:8,0.0000
+move q9 P:9,0.0000
+move q10 P:10,0.0000
+move q11 P:11,0.0000
+move q12 P:12,0.0000
+move q13 P:13,0.0000
+fill K2 0.69/2.5
+set K2 "0.69"
+then
+paint q6+q7+q8 orange
+set l3 ""
+name K2 "best reverse"
+trace R
+
+> Same p, two answers. The direction of KL decides which one you get.
+quote Minimizing each KL direction drags q to a different place.
+trace F
+set l2 "orange: q of reverse KL, picks one hill"
+set l3 "purple: q of forward KL, covers both hills"

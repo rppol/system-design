@@ -274,6 +274,8 @@ def fill_row(model: nn.Module, test_loaders: list, classes_per_task: list[list[i
 
 The only difference between the two scenarios at evaluation time is the logit mask. Masking to the task's classes is legitimate only if the deployed system really knows the task id. Reporting Task-IL numbers for a system that will run without it is the most common way continual-learning results get inflated (Pitfall 1).
 
+<!-- clip mask-hides-the-old-against-new-choice -->
+
 ### 6.3 EWC: a quadratic penalty weighted by the Fisher information
 
 Kirkpatrick et al. treat the old task's posterior over weights as a Gaussian centred at the old optimum `theta*_A`, with precision given by the diagonal of the Fisher information `F`. Training on task B then minimizes `L_B(theta) + sum_i (lambda / 2) * F_i * (theta_i - theta*_A,i)^2`. Weights that mattered for task A (large `F_i`) are held near their old values. Weights that did not matter stay free.
@@ -317,19 +319,24 @@ class EWC:
 
     def consolidate(self, model: nn.Module, fisher: dict[str, Tensor]) -> None:
         for n, f in fisher.items():
-            self.fisher[n] = self.gamma * self.fisher.get(n, torch.zeros_like(f)) + f
+            old = torch.zeros_like(f)                  # a grown classifier has rows that the old Fisher lacks
+            if n in self.fisher:
+                old[tuple(map(slice, self.fisher[n].shape))] = self.fisher[n]
+            self.fisher[n] = self.gamma * old + f
         self.anchor = {n: p.detach().clone() for n, p in model.named_parameters() if n in fisher}
 
     def penalty(self, model: nn.Module) -> Tensor:
         terms = [
-            (self.fisher[n] * (p - self.anchor[n]) ** 2).sum()
+            (self.fisher[n] * (p[tuple(map(slice, self.anchor[n].shape))] - self.anchor[n]) ** 2).sum()
             for n, p in model.named_parameters()
-            if n in self.fisher and p.shape == self.anchor[n].shape
+            if n in self.fisher
         ]
         return 0.5 * self.lam * torch.stack(terms).sum() if terms else torch.zeros(())
 ```
 
-The original EWC keeps one penalty per past task, each with its own anchor and Fisher, so memory grows linearly with the number of tasks. Online EWC keeps one anchor and a running Fisher, so memory stays at two extra copies of the weights. `lambda` has no universal value: its scale depends on the Fisher magnitude, so sweep it on a log grid against a held-out task sequence. The shape check in `penalty` skips a classifier layer that grew new output units, which is a Class-IL detail: the new rows have no Fisher yet.
+The original EWC keeps one penalty per past task, each with its own anchor and Fisher, so memory grows linearly with the number of tasks. Online EWC keeps one anchor and a running Fisher, so memory stays at two extra copies of the weights. `lambda` has no universal value: its scale depends on the Fisher magnitude, so sweep it on a log grid against a held-out task sequence. In Class-IL the classifier layer grows new output units. The slice in `penalty` keeps the penalty on the old rows and leaves the new rows free, because they have no Fisher yet.
+
+<!-- clip new-task-drags-the-weights-off -->
 
 ### 6.4 Synaptic Intelligence: importance from the training path
 
@@ -573,6 +580,8 @@ class BiasCorrection(nn.Module):
 
 A quick diagnostic before either fix: on a test set balanced across all classes seen so far, plot the fraction of predictions that land on the newest task's classes. If it is far above that task's share of classes, the head is biased and the old-task accuracy loss is partly a calibration problem, not a representation problem.
 
+<!-- clip new-class-rows-grow-taller -->
+
 ### 6.10 Loss of plasticity: detect it, then restore it
 
 ```python
@@ -774,6 +783,8 @@ The square of an average is not the average of squares: for gradients that point
 
 **Pitfall 3 - A FIFO buffer instead of a reservoir.** A stream learner kept "the last 5,000 examples" as its replay memory. After a month, the buffer held only the most recent two weeks, and accuracy on classes that had not appeared since then fell to near zero. A reservoir (or a class-balanced) buffer keeps a sample of the whole history.
 
+<!-- clip fifo-drops-old-reservoir-keeps-all -->
+
 **Pitfall 4 - Tuning hyperparameters on the whole task sequence.** A paper-style experiment swept EWC `lambda`, learning rate and epochs using accuracy at the end of all ten tasks, then reported that accuracy. The chosen settings depended on tasks the learner was supposed not to know about yet. Tune on the first few tasks or on a separate sequence, then fix the settings and run the real sequence once.
 
 **Pitfall 5 - Ignoring classifier bias after an increment.** After adding 20 new classes with a 20-per-class buffer, the model predicted a new class for 58% of a balanced test set where new classes were 20% of the classes. The team tried a bigger buffer first. Weight aligning (Section 6.9) fixed most of it with three lines and no extra data.
@@ -937,14 +948,14 @@ flowchart LR
 | Fine-tune on new classes only | 14.8% | -71 | 88% | None |
 | Online EWC | 16.2% | -68 | 85% | None |
 | LwF | 38.5% | -41 | 47% | None |
-| ER, FIFO buffer of 8,000 images | 52.3% | -27 | 31% | Last 8,000 images |
+| ER, FIFO buffer of 8,000 images | 21.7% | -62 | 74% | Last 8,000 images |
 | ER, 20 per class, class-balanced | 68.4% | -12 | 21% | 20 per class |
-| DER++, 20 per class + weight aligning | 76.9% | -4 | 10% | 20 per class + logits |
+| DER++, 20 per class + weight aligning | 76.9% | -2 | 10% | 20 per class + logits |
 | Reference: joint training on all data (offline, not allowed) | 83.1% | - | 9% | Everything |
 
-The table shows the two effects this page predicts. Regularization alone barely beats fine-tuning in Class-IL. Most of the remaining error after replay is classifier bias, which weight aligning removes almost for free: the newest classes' share of predictions fell from 21% to 10% against a true 9%.
+The table shows the two effects this page predicts. EWC alone barely beats fine-tuning in Class-IL, and LwF stays far below class-balanced replay. Much of the remaining error after replay is classifier bias. DER++ and weight aligning together cut the newest classes' share of predictions from 21% to 10%, against a true 9%. The table changes both at once, so a run of DER++ without weight aligning is needed to say how much each one gives.
 
-**BROKEN to FIX: the buffer that forgot its own history.** The first version kept "the most recent 8,000 images" as memory. Each new month pushed the oldest classes out entirely, so by month four the first 200 classes had no examples left, and their accuracy collapsed to near zero.
+**BROKEN to FIX: the buffer that forgot its own history.** The first version kept "the most recent 8,000 images" as memory. One month brings about 12,000 new images, more than the whole buffer. So after the first increment the first 200 classes had no examples left, and in the next increment their accuracy collapsed to near zero.
 
 ```python
 # BROKEN: FIFO memory holds only the newest data, so the oldest classes vanish

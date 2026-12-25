@@ -1,0 +1,144 @@
+# The answer is off by 0.9. How much of that is the fault of the first weight?
+writer ml-13
+page ml/linear_algebra_and_calculus/linear_algebra_and_calculus.md
+stage 36 27.6 10
+example 1.52 2.51 0.129 the second forward run with the new weights and biases of the page, computed in Python and rounded
+example -0.5 -1.3 0 a run with w1 at -0.5, chosen here so that the gate shuts, computed in Python
+W1 cells 10.8,3.4 grey "0.5" side=50 tall=22 "w1"
+W2 cells 25.2,3.4 grey "2.0" side=50 tall=22 "w2"
+N0 cells 3.6,9.7 grey "x" side=32 tall=24
+N1 cells 10.8,9.7 grey "z1" side=32 tall=24
+N2 cells 18,9.7 grey "gate" side=32 tall=24
+N3 cells 25.2,9.7 grey "z2" side=32 tall=24
+N4 cells 32.4,9.7 grey "loss" side=32 tall=24
+v0 value 3.6,13.2 blue "3.0"
+v1 value 10.8,13.2 blue hidden "1.7"
+v2 value 18,13.2 blue hidden "1.7"
+v3 value 25.2,13.2 blue hidden "2.9"
+v4 value 32.2,13.2 blue hidden "0.405"
+g1 value 25.2,20.4 orange hidden "0.9"
+g2 value 18,20.4 orange hidden "1.8"
+g3 value 10.8,20.4 orange hidden "1.8"
+f0 value 28.8,16.8 purple hidden "x 1.7"
+f1 value 21.6,16.8 purple hidden "x 2.0"
+f2 value 14.4,16.8 purple hidden "x 1"
+f3 value 7.2,16.8 purple hidden "x 3.0"
+G2 value 30.6,3.5 orange hidden "1.53"
+G1 value 5.4,3.5 orange hidden "5.4"
+r text 1.1,23.8 left "forward: from x to the loss"
+lg text 1.1,26.2 left "blue: a value that is kept"
+
+> Forward: 3.0 x 0.5 + 0.2 = 1.7. The gate lets it pass, because it is above 0.
+quote z1 = 0.5 * 3.0 + 0.2 = 1.5 + 0.2 = 1.7
+quote a1 = relu(1.7) = 1.7 (z1 > 0, relu passes it through)
+link W1 N1
+link W2 N3
+link N0 N1
+link N1 N2
+link N2 N3
+link N3 N4
+then send N0 N1 blue
+then show v1
+then send N1 N2 blue
+then paint N2[0] green
+show v2
+expect 3 v0+v1+v2 blue
+
+> 1.7 x 2.0 - 0.5 = 2.9. The right answer is 2.0, so there is a loss: 0.405.
+quote z2 = 2.0 * 1.7 - 0.5 = 3.4 - 0.5 = 2.9 <- the prediction
+quote L = 0.5 * (2.9 - 2.0)^2 = 0.5 * 0.81 = 0.405 <- the loss
+then send N2 N3 blue
+then show v3
+then send N3 N4 blue
+then show v4
+expect 5 v0+v1+v2+v3+v4 blue
+
+> Now back: the error is 0.9. Weight w2 took in 1.7, so its share is 0.9 x 1.7.
+quote dL/dw2 = dL/dz2 * dz2/dw2 = 0.9 * 1.7 = 1.53
+quote dL/dz2 = z2 - y = 0.9
+set r "backward: from the loss to the weights"
+set lg "orange: share of the fault, purple: a factor"
+show g1 from N4
+then show f0 from v2
+then show G2 from g1
+expect 1 G2 orange "1.53"
+
+> One part further back, multiply by what stands between: w2. 0.9 x 2.0 = 1.8.
+quote dL/da1 = dL/dz2 * dz2/da1 = 0.9 * 2.0 = 1.80
+hide f0
+show f1 from W2
+then show g2 from g1
+expect 2 g1+g2 orange
+
+> The open gate is x 1. Weight w1 took in 3.0, so its share is 1.8 x 3.0 = 5.4.
+quote dL/dz1 = dL/da1 * da1/dz1 = 1.8 * 1 = 1.80
+quote dL/dw1 = dL/dz1 * dz1/dw1 = 1.8 * 3.0 = 5.40
+show f2 from N2
+then show g3 from g2
+then show f3 from v0
+then show G1 from g3
+expect 1 G1 orange "5.4"
+
+> Each weight takes a small step against its share. The new loss is only 0.129.
+quote APPLY ONE UPDATE, lr = 0.01: param <- param - lr * gradient
+quote w1: 0.5 - 0.01*5.40 = 0.4460
+quote w2: 2.0 - 0.01*1.53 = 1.9847
+hide g1+g2+g3+f1+f2+f3
+then set W1[0] "0.446"
+set W2[0] "1.9847"
+set r "forward again (the added constants moved too)"
+set lg "blue: a value that is kept"
+then send N0 N1 blue
+then set v1 "1.52"
+then send N1 N2 blue
+then set v2 "1.52"
+then send N2 N3 blue
+then set v3 "2.51"
+then send N3 N4 blue
+then set v4 "0.129"
+
+> Start again with w1 = -0.5. The gate gets -1.3, below 0, and shuts: 0 goes on.
+quote `1` when `z > 0`, `0` otherwise. A gate that either passes the gradient or kills it
+math -0.5 * 3.0 + 0.2 = -1.3
+math 2.0 * 0 - 0.5 = -0.5
+math 0.5 * (-0.5 - 2.0) * (-0.5 - 2.0) = 3.125
+hide G1+G2+v1+v2+v3+v4
+paint N2[0] grey
+set W1[0] "-0.5"
+set W2[0] "2.0"
+set r "forward: from x to the loss"
+then send N0 N1 blue
+then set v1 "-1.3"
+show v1
+then paint N2[0] red
+set v2 "0"
+show v2
+set lg "blue: a value that is kept, red: the gate is shut"
+then send N2 N3 blue
+then set v3 "-0.5"
+show v3
+then send N3 N4 blue
+then set v4 "3.125"
+show v4
+expect 1 N2 red
+
+> Back: the error is -2.5, but the shut gate is x 0. So the share of w1 is 0.
+quote the gradient dies at the gate and `w1` never updates on this example
+math -0.5 - 2.0 = -2.5
+math -2.5 * 2.0 = -5
+math -5 * 0 * 3.0 = 0
+set r "backward: w1 cannot learn from this example"
+set g1 "-2.5"
+set g2 "-5"
+set g3 "0"
+set f2 "x 0"
+set G1 "0"
+then show g1 from N4
+then show f1 from W2
+then show g2 from g1
+then show f2 from N2
+then show g3 from g2
+then show f3 from v0
+then show G1 from g3
+set lg "orange: share of the fault, red: the gate is shut"
+expect 1 G1 orange "0"

@@ -1,0 +1,174 @@
+# Boosting: why does each tree add only a tenth of its answer?
+writer ml-10
+page ml/ensemble_methods/ensemble_methods.md
+example 7 8 9 the marks on the axis
+example 1 2 3 4 5 10 20 50 the numbers of the trees
+stage 36 32.6 10
+P plot 16.1,11.2 w=200 h=168 x=6..10 y=0..6 tick=1 "" ""
+a6 text P:6,-0.55 "6"
+a7 text P:7,-0.55 "7"
+a8 text P:8,-0.55 "8"
+a9 text P:9,-0.55 "9"
+a10 text P:10,-0.55 "10"
+T curve P green "10,0 10,6"
+h1 text 2.9,1.6 "guess"
+h2 text P:9.7,6.35 "truth: 10"
+h4 text 32.2,1.6 hidden "tree    gap"
+g0 curve P orange hidden "6.0000,5.4 10,5.4"
+s0 curve P blue hidden "6.0000,5.4 6.4000,5.4"
+g1 curve P orange hidden "6.4000,4.2 10,4.2"
+s1 curve P blue hidden "6.4000,4.2 6.7600,4.2"
+g2 curve P orange hidden "6.7600,3 10,3"
+s2 curve P blue hidden "6.7600,3 7.0840,3"
+g3 curve P orange hidden "7.0840,1.8 10,1.8"
+s3 curve P blue hidden "7.0840,1.8 7.3756,1.8"
+g4 curve P orange hidden "7.3756,0.6 10,0.6"
+t0 cells 30.3,4.48 purple hidden "1" side=30 tall=20
+v0 cells P:8.000,5.4 orange hidden "4.00" side=36 tall=20
+t1 cells 30.3,7.84 purple hidden "2" side=30 tall=20
+v1 cells P:8.200,4.2 orange hidden "3.60" side=36 tall=20
+t2 cells 30.3,11.2 purple hidden "3" side=30 tall=20
+v2 cells P:8.380,3 orange hidden "3.24" side=36 tall=20
+t3 cells 30.3,14.56 purple hidden "4" side=30 tall=20
+v3 cells P:8.542,1.8 orange hidden "2.92" side=36 tall=20
+t4 cells 30.3,17.92 purple hidden "10" side=30 tall=20
+tn5 text 29.6,17.92 ""
+f0 text 2.9,4.48 "6.00"
+f1 text 2.9,7.84 ""
+f2 text 2.9,11.2 ""
+f3 text 2.9,14.56 ""
+f4 text 2.9,17.92 ""
+u4 curve P blue hidden "7.3756,.6 8.6053,.6"
+u5 curve P blue hidden "8.6053,.6 9.9794,.6"
+d dot P:6,5.4 blue
+o1 dot P:8,4.5 grey hidden
+o2 dot P:8,1.5 grey hidden
+x1 curve P red hidden "8,4.5 6,4.5"
+x2 curve P red hidden "8,1.5 7.6,1.5"
+e1 dot P:8,4.5 blue hidden
+e2 dot P:8,1.5 blue hidden
+n1 text P:7.6,5.2 ""
+n2 text P:8.05,0.65 ""
+N cells 32,11.2 red hidden "_" side=68 tall=22
+nn text 32,11.2 ""
+r1 text 1.1,23.2 left ""
+r2 text 1.1,25.2 left ""
+l1 text 1.1,27.9 left "blue: the guess, green: the truth"
+l2 text 1.1,29.9 left ""
+l3 text 1.1,31.9 left ""
+
+> The truth is 10, but the first guess is 6. A gap of 4 is still missing.
+quote One row with true label `y = 10`, initial guess `F_0 = 6` (the mean)
+quote 1           4.0000               0.4000    6.4000
+then trace g0
+set l2 "orange: the gap that is left"
+
+> Tree 1 learns the gap. Only a tenth of its answer moves the guess: 0.4.
+quote every new tree is allowed to nudge that total only a little bit toward whatever is still wrong.
+quote `lr = 0.1`, and a tree that fits its residual target perfectly
+math 4 / 10 = 0.4
+show t0+h4
+set l3 "purple: a tree, it learns the gap of its row"
+then show v0
+then move v0 34.1,4.48
+then follow d s0
+
+
+> The gap is now 3.6. Tree 2 learns this new gap and adds a tenth: 0.36.
+quote 2           3.6000               0.3600    6.7600
+then move d P:6.4000,4.2
+then set f1 "6.40"
+trace g1
+show t1
+then show v1
+then move v1 34.1,7.84
+then follow d s1
+
+> Each tree does the same with the gap that is left. So the hops get shorter.
+quote 3           3.2400               0.3240    7.0840
+quote 4           2.9160               0.2916    7.3756
+math 10 - 4 * 0.9 ^ 3 = 7.08
+math 10 - 7.084 = 2.92
+quote each round closes exactly 10% of the remaining gap
+then move d P:6.7600,3
+then set f2 "6.76"
+trace g2
+show t2
+then show v2
+then move v2 34.1,11.2
+then follow d s2
+then move d P:7.0840,1.8
+then set f3 "7.08"
+trace g3
+show t3
+then show v3
+then move v3 34.1,14.56
+then follow d s3
+expect 4 t0+t1+t2+t3 purple
+
+> It is slow, but it gets there: 50 trees bring the guess to 9.98.
+math 10 - 4 * 0.9 ^ 4 = 7.38
+math 10 - 4 * 0.9 ^ 10 = 8.61
+math 10 - 4 * 0.9 ^ 50 = 9.98
+quote each round closes exactly 10% of the remaining gap: F_m = 10 - 4 x 0.9^m
+then move d P:7.3756,0.6
+then set f4 "7.38"
+show t4
+trace g4
+then follow d u4
+then set f4 "8.61"
+then set t4[0] "50"
+follow d u5
+then set f4 "9.98"
+set r1 "after 50 trees, a tenth each: 9.98"
+
+> Start again, now with half of each answer. That is faster: 5 trees to 9.88.
+quote With `lr = 0.5` the same row lands at `9.875` after only 5 rounds
+math 10 - 4 * 0.5 ^ 3 = 9.5
+math 10 - 4 * 0.5 ^ 4 = 9.75
+math 10 - 4 * 0.5 ^ 5 = 9.88
+hide g0+t0+g1+t1+g2+t2+g3+t3+g4+t4+s0+s1+s2+s3+v0+v1+v2+v3+d+h4+u4+u5
+set f0 ""
+set f1 ""
+set f2 ""
+set f3 ""
+set f4 ""
+set l2 ""
+set l3 ""
+then move d P:6,5.4
+then show d
+then move d P:8,5.4 trail
+then move d P:9,5.4 trail
+then move d P:9.5,5.4 trail
+then move d P:9.75,5.4 trail
+then move d P:9.875,5.4 trail
+then set f0 "9.88"
+set r2 "after 5 trees, half each: 9.88"
+
+> But a tree can learn noise. Half of its wrong answer throws the guess far off.
+quote a single tree that fit noise instead of signal moves the prediction 5x as far
+example 8 -4 a start and a wrong answer made up to compare both rates
+math 4 / 2 = 2
+hide d+h1
+set f0 ""
+set r1 ""
+set r2 ""
+then show o1+e1+N
+set l1 "blue: the guess, grey: where it was"
+set l2 "red: a tree that learned noise"
+set nn "answer -4"
+then send N e1 "half" red
+then follow e1 x1
+then set n1 "half: 2 the wrong way"
+
+> A tenth of the same answer does little harm: 0.4 the wrong way, not 2.
+quote Low `lr` plus many rounds plus early stopping is the standard trade
+math 4 / 10 = 0.4
+math 2 / 0.4 = 5
+show o2+e2
+then send N e2 "a tenth" blue
+then follow e2 x2
+then set n2 "a tenth: 0.4 the wrong way"
+then set r1 "a tenth each: 50 trees to 9.98, small errors"
+set r2 "half each: 5 trees to 9.88, errors 5 times as big"
+

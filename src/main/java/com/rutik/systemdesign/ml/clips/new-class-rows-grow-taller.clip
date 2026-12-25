@@ -1,0 +1,125 @@
+# New classes get most of the answers. What went wrong in the last layer?
+writer ml-08
+page ml/continual_learning/continual_learning.md
+stage 36 29.6 10
+example 1.6 1.5 1.7 1.9 2.4 2.6 2.8 2.9 22 300 80 100 mean lengths and shares from a small simulation: 80 old classes, 20 new ones with 300 pictures each
+t1 text 1.1,1.6 left "mean length, simulated"
+t2 text 19.1,1.6 left ""
+b0 bar 9.5,4.5 blue hidden w=90 0 "old" ""
+b1 bar 9.5,7.5 blue hidden w=90 0 "old" ""
+b2 bar 9.5,10.5 blue hidden w=90 0 "old" ""
+b3 bar 9.5,13.5 blue hidden w=90 0 "old" ""
+bn bar 9.5,16.5 purple hidden w=90 0 "new" ""
+g0 cells 19.5,4.5 gold hidden "_" side=8 tall=8
+g1 cells 19.5,7.5 gold hidden "_" side=8 tall=8
+g2 cells 19.5,10.5 gold hidden "_" side=8 tall=8
+g3 cells 19.5,13.5 gold hidden "_" side=8 tall=8
+gn cells 23.7,17.1 gold hidden "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _" side=8 tall=8
+k0 cells 21.9,4.5 blue hidden "_ _ _ _ _" side=8 tall=8
+m0 cells 27.9,4.5 blue hidden "_ _ _ _ _" side=8 tall=8
+k1 cells 21.9,7.5 blue hidden "_ _ _ _ _" side=8 tall=8
+m1 cells 27.3,7.5 blue hidden "_ _ _ _" side=8 tall=8
+p1 cells 30.3,7.5 blue hidden "_" side=8 tall=8
+k2 cells 21.9,10.5 blue hidden "_ _ _ _ _" side=8 tall=8
+m2 cells 27.3,10.5 blue hidden "_ _ _ _" side=8 tall=8
+p2 cells 30.3,10.5 blue hidden "_" side=8 tall=8
+k3 cells 22.5,13.5 blue hidden "_ _ _ _ _ _" side=8 tall=8
+m3 cells 27.9,13.5 blue hidden "_ _ _" side=8 tall=8
+m4 cells 30.3,13.5 blue hidden "_" side=8 tall=8
+kn cells 23.7,16.5 purple hidden "_ _ _ _ _ _ _ _" side=8 tall=8
+q1 cells 29.1,16.5 purple hidden "_" side=8 tall=8
+q2 cells 30.3,16.5 purple hidden "_" side=8 tall=8
+r1 text 1.1,21.6 left ""
+r2 text 1.1,23.5 left ""
+l1 text 1.1,26.3 left ""
+l2 text 1.1,28.2 left ""
+
+> A model knows 80 classes. Each one has a row of weights, all of similar length.
+quote rescale new-class weight vectors so their mean norm matches the old classes' mean norm
+example 80 the 100 classes of the pitfall without the 20 new ones
+show b0+b1+b2+b3
+then fill b0+b1+b2+b3 0.5
+set b0+b1+b2+b3 "1.6"
+then set l1 "one line: 20 classes, blue: old"
+
+> 20 new classes come with many pictures. The buffer has only 20 for an old class.
+quote After adding 20 new classes with a 20-per-class buffer
+quote the classifier sees far more new-class examples
+set t2 "training pictures"
+set l1 "one line: 20 classes, blue: old, purple: new"
+show bn
+show g0+g1+g2+g3
+then show gn
+then set l2 "gold square: 20 pictures of each class"
+expect 19 g0+g1+g2+g3+gn gold
+
+> So training pulls most on the new weights. They grow longer than the old ones.
+quote The weight vectors of new classes grow larger
+fill b0+b1+b2+b3 0.469
+fill bn 0.734
+set b0+b1+b2+b3 "1.5"
+set bn "2.4"
+then fill b0+b1+b2+b3 0.500
+fill bn 0.825
+set b0+b1+b2+b3 "1.6"
+set bn "2.6"
+then fill b0+b1+b2+b3 0.544
+fill bn 0.875
+set b0+b1+b2+b3 "1.7"
+set bn "2.8"
+then fill b0+b1+b2+b3 0.594
+fill bn 0.906
+set b0+b1+b2+b3 "1.9"
+set bn "2.9"
+
+> A test has as many pictures for each class. Each line should get 10 squares.
+quote on a test set balanced across all classes seen so far
+math 100 / 5 / 2 = 10
+hide g0+g1+g2+g3+gn
+set l2 ""
+set t2 "test pictures"
+then show k0+m0
+then show k1+m1+p1
+then show k2+m2+p2
+then show k3+m3+m4
+then show kn+q1+q2
+then set l2 "one square: 2% of the test, colour: its true class"
+expect 50 k0+k1+k2+k3+m0+m1+m2+m3+m4+p1+p2+kn+q1+q2
+
+> Longer weights give higher scores. So 58% land in the new classes, 20% is fair.
+quote the model predicted a new class for 58% of a balanced test set where new classes were 20% of the classes
+math 29 * 2 = 58
+set t2 "where the model puts them"
+move m0 21.9,17.7
+then move m1 27.3,17.7
+move p1 30.3,17.7
+then move m2 21.3,18.9
+move p2 24.3,18.9
+then move m3 26.7,18.9
+move m4 29.1,18.9
+then set r1 "in the new classes: 58%, fair is 20%"
+expect 29 m0+m1+m2+m3+m4+p1+p2+kn+q1+q2
+
+> Weight aligning shrinks the new weights to the mean length of the old ones.
+quote rescale new-class weight vectors so their mean norm matches the old classes' mean norm
+set t2 "test before aligning"
+set r1 "before aligning: 58% in the new classes, fair: 20%"
+fill bn 0.594
+then set bn "1.9"
+
+> The same test again: most squares go home. The new classes get 22%, almost fair.
+quote Weight aligning (Section 6.9) fixed most of it with three lines and no extra data.
+math 11 * 2 = 22
+set t2 "where the model puts them"
+move m0 27.9,4.5
+then move m1 27.3,7.5
+then move m2 27.3,10.5
+then move m3 27.9,13.5
+then move q1 30.3,7.5
+move q2 30.3,10.5
+then move p1 29.1,16.5
+move p2 30.3,16.5
+move m4 19.5,17.7
+then set r2 "after aligning: 22% in a small simulation"
+expect 11 kn+p1+p2+m4
+expect 2 q1+q2 purple

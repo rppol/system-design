@@ -298,7 +298,9 @@ The averaging-over-orderings is the whole point. Any single ordering gives one f
   Efficiency check: 0.3667 + 0.1667 + 0.0667 = 0.60 = f({I,D,A}) - f({}) = 0.80 - 0.20
 ```
 
-Notice income is worth `+0.30` when it arrives first but `+0.45` when it arrives last — debt and age had already "used up" part of the shared signal in the first case. That spread is exactly what the averaging smooths out. The weighted-coalition form in the formula is the same computation, reorganized so you sum over 4 coalitions instead of 6 orderings:
+<!-- clip pay-each-feature-as-it-walks-in -->
+
+Notice income is worth `+0.30` when it arrives first but `+0.45` when it arrives last: here the features reinforce each other, so income moves the prediction more once debt is known. When two features carry the same signal the effect is the opposite, and the later one adds less. That spread is exactly what the averaging smooths out. The weighted-coalition form in the formula is the same computation, reorganized so you sum over 4 coalitions instead of 6 orderings:
 
 ```
   phi_I via the weighted-coalition form, n = 3:
@@ -434,6 +436,8 @@ That single line is where "local" in *Local* Interpretable Model-agnostic Explan
 
 A sample 2.0 away is worth about **678x more** under the wide kernel than the narrow one (`0.55289 / 0.000816` at full precision; under `lime`'s square-rooted kernel the same ratio is `sqrt(678) ≈ 26x`). Nothing about the model changed; only `sigma` did — yet the surrogate is now fit to a completely different cloud of points and can easily rank a different feature first. This is the concrete mechanism behind LIME's reputation for instability, and it is why a single LIME run is a hypothesis rather than a fact.
 
+<!-- clip wider-circle-draws-another-line -->
+
 **Why the squaring matters.** Squaring the distance before the exponential makes the falloff *superlinear*: doubling the distance quadruples the exponent, so the weight falls by a power of four rather than a factor of two. At `sigma = 0.75`, moving from `D = 0.5` to `D = 1.0` drops the weight from `0.6412` to `0.1690` — a 3.79x cut for a 2x move. Without the square (a plain `exp(-D/sigma)`) the tail is much heavier and distant, off-manifold points keep meaningful influence, which is exactly the failure mode LIME is trying to avoid.
 
 LIME's instability comes from three choices with no principled default: the *kernel width* (proximity bandwidth), the *number of perturbations*, and the *random seed*. Small changes flip the sign or ranking of features. It also perturbs features independently, so for correlated data it queries the model off-manifold. Treat a single LIME run as a hypothesis, not a fact.
@@ -487,7 +491,11 @@ A **negative** importance is not a bug and not noise to be clipped at zero: it m
 
 **Why `n_repeats` exists.** A single shuffle is one random draw; with a weak feature the drop can land on either side of zero purely by luck. Averaging `R = 10` shuffles shrinks the *variance* of the estimate by `10x` and its standard error by `sqrt(10) = 3.16x`, which is what separates `age`'s real `+0.003` from `zip_hash`'s noise-level `-0.001`. Set `n_repeats=1` and you cannot tell those two apart at all — always report the spread (`perm.importances_std`) alongside the mean.
 
-**The correlated-feature trap.** If features A and B are highly correlated, shuffling A alone barely hurts the model because B still carries the signal — so *both* look unimportant, hiding a driver the model actually relies on. Fix: cluster correlated features (e.g. hierarchical clustering on Spearman correlation) and permute whole clusters, or use conditional/grouped permutation. Never conclude "the model doesn't use X" from a low permutation importance without checking X's correlations.
+**The correlated-feature trap.** If features A and B are highly correlated, shuffling A alone hurts the model less because B still carries the signal, so *both* look less important than they are and a weaker feature can rank above them. With many near copies, every drop can fall to almost zero, which hides a driver the model actually relies on.
+
+<!-- clip twin-column-covers-the-shuffled-one -->
+
+Fix: cluster correlated features (e.g. hierarchical clustering on Spearman correlation) and permute whole clusters, or use conditional/grouped permutation. Never conclude "the model doesn't use X" from a low permutation importance without checking X's correlations.
 
 ### 6.5 PDP and ICE
 
@@ -718,7 +726,7 @@ Impurity importance inflated a random-hash user-ID column to rank #1 in more tha
 
 ### Pitfall 2: The correlated-feature trap in permutation importance
 
-Two collinear features (`total_debt` and `revolving_debt`) each show near-zero permutation importance because the other covers for it when shuffled — leading a team to "safely" drop both and watch AUC collapse. Fix: hierarchical-cluster features on Spearman correlation and permute clusters together, or drop one representative per cluster and re-measure.
+Two collinear features (`total_debt` and `revolving_debt`) each show a low permutation importance because the other covers for it when shuffled, which leads a team to "safely" drop both and watch AUC collapse. Fix: hierarchical-cluster features on Spearman correlation and permute clusters together, or drop one representative per cluster and re-measure.
 
 ### Pitfall 3: A misleading Integrated Gradients baseline
 
@@ -776,8 +784,8 @@ SHAP gives consistent, additive attributions that sum to the prediction, while i
 LIME is unstable because its explanation depends on the random perturbation sample, the kernel width, and the number of samples — none of which have a principled default. Rerun LIME with different seeds and the top feature can flip, since it fits a fresh local linear model each time on independently perturbed (often off-manifold) points. Mitigate by aggregating many runs and reporting mean ± std, raising num_samples, or switching to KernelSHAP, which has a convergence guarantee toward the Shapley values.
 
 **Q: What is the correlated-feature trap in permutation importance?**
-**Short:** Shuffling one of two correlated features barely hurts the model because its partner still carries the signal, hiding a real driver as unimportant.
-When two features are correlated, shuffling one alone barely hurts the model because the other still carries the signal, so both look unimportant and hide a real driver. Permutation importance measures the metric drop when a single column is shuffled, and collinear partners substitute for each other under that shuffle. Fix by clustering features on Spearman correlation and permuting whole clusters, or use conditional permutation — never conclude a feature is unused from low permutation importance without checking its correlations.
+**Short:** Shuffling one of two correlated features hurts the model less, because its partner still carries the signal, so both look less important than they are.
+When two features are correlated, shuffling one alone hurts the model less because the other still carries the signal, so both look less important than they are, and many near copies can all score almost zero. Permutation importance measures the metric drop when a single column is shuffled, and collinear partners substitute for each other under that shuffle. Fix by clustering features on Spearman correlation and permuting whole clusters, or use conditional permutation. Never conclude a feature is unused from low permutation importance without checking its correlations.
 
 **Q: When would you use TreeSHAP versus KernelSHAP?**
 **Short:** TreeSHAP is exact and polynomial-time for tree models, while KernelSHAP is a slower sampling approximation reserved for non-tree black boxes.
@@ -888,8 +896,8 @@ REASON_CODE_MAP = {
 def build_explainer(model: lgb.LGBMClassifier, background: pd.DataFrame) -> shap.TreeExplainer:
     # interventional perturbation + log-odds keeps additivity exact and stable.
     # A background dataset is REQUIRED for "interventional": passing the flag without
-    # `data` only warns and silently falls back to tree_path_dependent today, and is
-    # slated to raise in shap 0.48. ~100-1000 rows is the documented sweet spot.
+    # `data` gives only a FutureWarning and falls back to tree_path_dependent.
+    # 100 to 1000 rows is the documented size.
     return shap.TreeExplainer(model, data=shap.sample(background, 200, random_state=0),
                               feature_perturbation="interventional")
 

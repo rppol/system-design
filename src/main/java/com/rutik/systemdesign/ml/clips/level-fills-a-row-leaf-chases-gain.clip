@@ -1,0 +1,93 @@
+# Boosted trees: which leaf should be split next?
+writer ml-10
+page ml/ensemble_methods/xgboost_lightgbm.md
+example 2 3 4 the splits, the leaves and the depths of this drawing, counted from its boxes
+example 0.95 0.82 0.74 0.05 0.04 0.10 0.40 0.30 1.00 1000 800 500 300 320 180 80 120 200 gains and row counts of the tree in the page, and made-up ones beside them
+stage 36 42.2 10
+h1 text 9.1,1.5 "level by level (XGBoost)"
+h2 text 28.5,1.5 "leaf by leaf (LightGBM)"
+la cells 9.1,7.1 blue "1000|1.00" side=38 tall=17
+lb cells 4.9,14.5 blue hidden "800|0.95" side=38 tall=17
+lc cells 13.3,14.5 blue hidden "200|0.10" side=38 tall=17
+ld cells 2.8,21.9 blue hidden "500|0.82" side=38 tall=17
+le cells 7.0,21.9 blue hidden "300|0.40" side=38 tall=17
+lf cells 11.2,21.9 blue hidden "120|0.05" side=38 tall=17
+lg cells 15.4,21.9 blue hidden "80|0.04" side=38 tall=17
+ra cells 28.5,7.1 blue "1000|1.00" side=38 tall=17
+rb cells 24.3,14.5 blue hidden "800|0.95" side=38 tall=17
+rc cells 32.7,14.5 blue hidden "200|0.10" side=38 tall=17
+rd cells 21.7,21.9 blue hidden "500|0.82" side=38 tall=17
+re cells 26.9,21.9 blue hidden "300|0.40" side=38 tall=17
+rf cells 21.7,29.3 blue hidden "320|0.74" side=38 tall=17
+rg cells 26.9,29.3 blue hidden "180|0.30" side=38 tall=17
+s0 dot 5.5,3.5 purple
+s1 dot 3.7,3.5 purple
+s2 dot 1.9,3.5 purple
+t0 dot 23.3,3.5 purple
+t1 dot 21.5,3.5 purple
+t2 dot 19.7,3.5 purple
+z1 text 9.1,32.9 ""
+z2 text 28.5,32.9 ""
+r1 text 1.1,35.1 left ""
+r2 text 1.1,36.9 left ""
+l1 text 1.1,39.4 left "box: rows in a leaf, and the gain if it is split"
+l2 text 1.1,41.3 left "purple: a split to spend"
+
+> Two ways to grow a tree, 3 splits each. The first split is the same in both.
+quote Both strategies are just different answers to "which node do I split next?"
+quote one split = one extra leaf
+quote Caption: level-wise grows every leaf at a depth
+then move s0 9.1,4.0
+move t0 28.5,4.0
+then hide s0
+show lb+lc from la
+hide t0
+show rb+rc from ra
+then link la lb+lc plain
+link ra rb+rc plain
+
+> Level by level splits the whole row: both leaves, also the one that gains 0.10.
+quote Level-wise spends its next split on every leaf at the current depth whether they deserve it or not
+move s2 16.3,3.5
+then move s1 4.9,11.4
+move s2 13.3,11.4
+then hide s1
+show ld+le from lb
+hide s2
+show lf+lg from lc
+then link lb ld+le plain
+link lc lf+lg plain
+then set r1 "splits 2 and 3, level by level: 0.95 + 0.10 = 1.05"
+math 0.95 + 0.10 = 1.05
+expect 4 ld[0]+le[0]+lf[0]+lg[0] blue
+
+> Leaf by leaf compares the gains and splits only the best leaf: 0.95.
+quote leaf-wise spends it on the one leaf that will pay back the most
+paint rb[1] gold
+set l2 "purple: a split to spend, gold: the best gain"
+then move t1 24.3,11.4
+then hide t1
+show rd+re from rb
+then link rb rd+re plain
+
+> Now the leaf with 500 rows has the best gain, 0.82. So the same branch goes on.
+quote leaf-wise repeatedly splits only the single highest-gain leaf
+paint rd[1] gold
+then move t2 21.7,18.8
+then hide t2
+show rf+rg from rd
+then link rd rf+rg plain
+then set r2 "splits 2 and 3, leaf by leaf: 0.95 + 0.82 = 1.77"
+math 0.95 + 0.82 = 1.77
+
+> 4 leaves each. The right tree gained more, but a deep branch can chase noise.
+quote faster loss reduction but higher overfit risk
+paint ld[0]+rc[0] green
+then paint le[0]+re[0] green
+then paint lf[0]+rf[0] green
+then paint lg[0]+rg[0] green
+then set z1 "4 leaves, 2 deep"
+set z2 "4 leaves, 3 deep"
+set l2 "gold: the best gain, green: a leaf at the end"
+expect 4 ld[0]+le[0]+lf[0]+lg[0] green
+expect 4 rc[0]+re[0]+rf[0]+rg[0] green

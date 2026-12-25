@@ -1,0 +1,99 @@
+# A model that learns step by step: why is a test with a hint too kind?
+writer ml-08
+page ml/continual_learning/continual_learning.md
+stage 36 32.8 10
+example 1.6 0.9 3.8 1.4 1.1 0.8 2.1 1.7 5.2 6.4 made-up scores for one picture of a 2, drawn on a scale up to 7
+I cells 4.3,17 grey hidden "2" side=44 tall=44 below "test picture"
+M brain 4.3,8.9 grey beside h=34 "model"
+T clipboard-text 4.3,3 grey hidden beside h=34 "test code"
+z text 15.4,8.9 ""
+b0 bar 25.5,1.9 blue hidden w=130 0 "0" ""
+b1 bar 25.5,3.6 blue hidden w=130 0 "1" ""
+b2 bar 25.5,5.3 blue hidden w=130 0 "2" ""
+b3 bar 25.5,7 blue hidden w=130 0 "3" ""
+b4 bar 25.5,8.7 blue hidden w=130 0 "4" ""
+b5 bar 25.5,10.4 blue hidden w=130 0 "5" ""
+b6 bar 25.5,12.1 blue hidden w=130 0 "6" ""
+b7 bar 25.5,13.8 blue hidden w=130 0 "7" ""
+b8 bar 25.5,15.5 purple hidden w=130 0 "8" ""
+b9 bar 25.5,17.2 purple hidden w=130 0 "9" ""
+H value 10,3 gold hidden "it is 2 or 3"
+an text 16.6,19.7 left ""
+at text 1.1,23.2 left ""
+A1 bar 18,25.1 green hidden w=130 0 "with the hint" ""
+A2 bar 18,27 green hidden w=130 0 "no hint" ""
+l1 text 1.1,29.6 left ""
+l2 text 1.1,31.5 left ""
+
+> A model learned ten digits in five steps, two at a time. 8 and 9 came last.
+quote Split MNIST divides the ten digits into five tasks of two digits each (0/1, 2/3, 4/5, 6/7, 8/9).
+show b0+b1
+then show b2+b3
+then show b4+b5
+then show b6+b7
+then show b8+b9
+then set l1 "blue: score of an older digit, purple: of the newest"
+expect 10 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9
+
+> Show it an old digit, a 2. The digits it learned last get the top scores.
+quote training only on new classes pushes the output layer to prefer them
+show I
+then send I M
+then send M z
+then fill b0 0.229
+set b0 "1.6"
+fill b1 0.129
+set b1 "0.9"
+fill b2 0.543
+set b2 "3.8"
+fill b3 0.200
+set b3 "1.4"
+fill b4 0.157
+set b4 "1.1"
+fill b5 0.114
+set b5 "0.8"
+fill b6 0.300
+set b6 "2.1"
+fill b7 0.243
+set b7 "1.7"
+fill b8 0.743
+set b8 "5.2"
+fill b9 0.914
+set b9 "6.4"
+
+> Some tests give a hint: the pair of the digit. All other scores are hidden.
+quote Their evaluation masked logits to the increment's classes, which assumes the task id is known.
+show T
+then show H from T
+then move H 10.6,6
+dim b0+b1+b4+b5+b6+b7+b8+b9
+expect 2 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9
+
+> Of these two, the 2 has the higher score. The answer is right, and so are most.
+quote EWC scored 98.64% when the task id was given at test time
+paint b2 green
+set l2 "green: right, red: wrong"
+then set an "answer: 2"
+then set at "EWC on split MNIST: share of right answers"
+show A1
+then fill A1 0.9864
+then set A1 "98.64%"
+expect 1 b2 green
+
+> In real use nobody gives the hint. The model must choose among all ten digits.
+quote The deployed service had no task id.
+hide T+H
+set an ""
+paint b2 blue
+then show b0+b1+b4+b5+b6+b7+b8+b9
+expect 10 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9
+
+> Now the 9 wins: wrong. Only the last two digits still get right answers.
+quote 20.01% when the model had to choose among all ten digits
+quote which is the accuracy of a model that only knows the last task's two digits
+paint b9 red
+then set an "answer: 9"
+show A2
+then fill A2 0.2001
+then set A2 "20.01%"
+expect 1 b9 red

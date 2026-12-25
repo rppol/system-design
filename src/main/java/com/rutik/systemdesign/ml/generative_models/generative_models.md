@@ -6,7 +6,7 @@ Generative models learn the underlying data distribution p(x) and can sample new
 
 VAEs use variational inference to learn a structured latent space — they are stable to train and support smooth interpolation between concepts, but tend to produce blurry samples due to the Gaussian assumption. GANs pit a generator against a discriminator in an adversarial game, producing sharp photorealistic samples, but suffer from training instability and mode collapse. Diffusion models iteratively denoise random noise into structured data, and have held state-of-the-art image quality since 2022 (Stable Diffusion, DALL-E 2, Imagen) at the cost of slower multi-step sampling.
 
-Two things about that third family have changed since the original DDPM formulation, and both are worth knowing before reading the rest of this module. The U-Net backbone has largely been replaced by a **diffusion transformer (DiT)**, and the DDPM noise-prediction objective by **rectified flow / flow matching**, which learns a straight-line path between noise and data instead of a curved one: Stable Diffusion 3/3.5 (MMDiT) and FLUX.1 are both rectified-flow transformers, and the leading video models (Sora, Veo, Kling, Wan) are diffusion transformers too. The mechanics taught below — forward corruption, learned reverse, classifier-free guidance, latent-space diffusion — carry over unchanged; what differs is the network you plug in and the shape of the path between noise and data.
+Two things about that third family have changed since the original DDPM formulation, and both are worth knowing before reading the rest of this module. The U-Net backbone has largely been replaced by a **diffusion transformer (DiT)**, and the DDPM noise-prediction objective by **rectified flow / flow matching**, which trains on straight-line paths between noise and data instead of curved ones: Stable Diffusion 3/3.5 (MMDiT) and FLUX.1 are both rectified-flow transformers, and the leading video models (Sora, Veo, Kling, Wan) are diffusion transformers too. The mechanics taught below — forward corruption, learned reverse, classifier-free guidance, latent-space diffusion — carry over unchanged; what differs is the network you plug in and the shape of the path between noise and data.
 
 ---
 
@@ -41,7 +41,9 @@ Key insight: the field has converged on diffusion (and its flow-matching success
 
 **Term one — reconstruction.** `E[log p(x|z)]` is the only term that cares whether the output looks like the input. Delete it and the encoder's cheapest move is to emit mu = 0, sigma = 1 for every image: KL hits exactly 0 and the model has learned nothing but the prior.
 
-**Read it like this.** The KL term says "no single image is allowed its own private corner of latent space." It is what makes the latent space *samplable* — without it you have an ordinary autoencoder whose codes are scattered points, so drawing z ~ N(0, I) at generation time lands in empty space and decodes to noise.
+**Read it like this.** The KL term says "no single image is allowed its own private corner of latent space." It is what makes the latent space *samplable* — without it you have an ordinary autoencoder whose codes are scattered points, so drawing z ~ N(0, I) at generation time lands in empty space and decodes to a damaged image or a mix of several.
+
+<!-- clip kl-pulls-codes-into-one-cloud -->
 
 The closed form for a diagonal Gaussian against N(0, I) is what the code implements: `KL = -0.5 * sum(1 + log_var - mu^2 - sigma^2)`, summed over latent dims.
 
@@ -126,19 +128,22 @@ The 2.24 nats of information the latent carries are simply not worth 8.97 nats o
   samples are indistinguishable from the data distribution.
 ```
 
-**Why the generator loss is flipped in practice.** In the minimax form G minimizes `log(1 - D(G(z)))`, which is nearly flat exactly when G is losing badly — that is the vanishing-gradient failure at the start of training:
+**Why the generator loss is flipped in practice.** In the minimax form G minimizes `log(1 - D(G(z)))`, which is nearly flat exactly when G is losing badly — that is the vanishing-gradient failure at the start of training. G gets its signal through the logit `a` of D, where `D = sigmoid(a)`, so the slope in `a` is what counts:
 
 ```
   D is winning early: D(G(z)) = 0.05
 
-    minimax form      log(1 - D(G(z))) = log(0.95)  = -0.0513   <- almost no slope
-    non-saturating   -log D(G(z))      = -log(0.05) = +2.9957   <- steep, usable
+                      loss                             slope in the logit a
+    minimax form      log(1 - D(G(z))) = log(0.95)     -D       = -0.05   <- almost no slope
+    non-saturating   -log D(G(z))      = -log(0.05)    -(1 - D) = -0.95   <- 19 times steeper
 
   Same fixed point, far better gradients. Every real implementation uses the
-  non-saturating form -- it is the L_G = -E(log D(G(z))) in the GAN diagram above.
+  non-saturating form -- it is the L_G = -E(log D(G(z))) in the GAN diagram in Section 5.
 ```
 
 **The idea behind it.** Mode collapse falls straight out of this objective: nothing in `V(G, D)` counts *distinct* outputs. A generator that maps every z to one perfect image scoring D(G(z)) = 0.30 pays `-log(0.30) = 1.2040`, the identical loss a fully diverse generator pays for fooling D equally well. Diversity is never rewarded, only D's short memory punishes repetition — D eventually learns "that exact image is fake", G hops to another single mode, and the pair oscillates instead of converging. That is why the fixes are structural rather than a loss tweak: minibatch discrimination lets D see a whole batch at once (so identical samples are detectable), unrolled GANs let G see D's future response, and WGAN-GP swaps the whole objective for an Earth Mover distance whose critic keeps giving gradient even when the two distributions barely overlap.
+
+<!-- clip generator-hops-from-mode-to-mode -->
 
 **Diffusion forward process**: add Gaussian noise over T steps (T=1000 typical) following a variance schedule: `q(x_t | x_{t-1}) = N(x_t; sqrt(1-beta_t)*x_{t-1}, beta_t*I)`. After T steps, x_T is approximately Gaussian noise. The reverse process learns to denoise: `p_theta(x_{t-1}|x_t)`.
 
@@ -299,6 +304,8 @@ flowchart LR
 ```
 
 The forward process (solid) is parameter-free noise addition over T=1000 steps and admits the one-step closed form q(x_t | x_0) = N(sqrt(alpha_bar_t)·x_0, (1 - alpha_bar_t)·I). The reverse process (dotted) is learned: the U-Net predicts the noise epsilon at each (x_t, t), and iterating the denoise step from x_T ~ N(0, I) recovers x_0.
+
+<!-- clip many-small-steps-walk-noise-into-data -->
 
 ### U-Net (Diffusion Backbone)
 
@@ -481,8 +488,8 @@ class VAE(nn.Module):
                                              -> dL/dlog_var = 0.40 * -0.1350 = -0.0540
 
   Both encoder heads get a real number. The negative dL/dlog_var pushes sigma up on
-  this dim -- with eps negative and the loss wanting z larger, widening the spread
-  is one way to get there. Without the trick both of these are undefined.
+  this dim -- eps is negative and the descent step wants z smaller, so a wider spread
+  is one way to get there, next to a smaller mu. Without the trick both of these are undefined.
 ```
 
 Note the `if self.training` branch above: at inference the code returns `mu` directly and skips the noise entirely. Sampling is only needed to make the ELBO's expectation an unbiased Monte-Carlo estimate during training; at eval time you want the deterministic code, so reconstructions do not jitter between runs.
@@ -597,19 +604,17 @@ class DDPMNoiseScheduler:
         return x_t, eps  # return both noisy image and the noise (target for U-Net)
 
     @torch.no_grad()
-    def sample_one_step(
-        self,
-        model: nn.Module,
-        x_t: Tensor,
-        t: int,
-    ) -> Tensor:
+    def sample_one_step(self, model: nn.Module, x_t: Tensor, t: int) -> Tensor:
         """Single reverse denoising step."""
+        t_batch = torch.full((x_t.size(0),), t, device=x_t.device, dtype=torch.long)
+        return self.sample_one_step_with_eps(x_t, t, model(x_t, t_batch))  # U-Net predicts the noise
+
+    @torch.no_grad()
+    def sample_one_step_with_eps(self, x_t: Tensor, t: int, eps_pred: Tensor) -> Tensor:
+        """The same step for a noise prediction that is already made (see CFG below)."""
         beta_t = self.betas[t].to(x_t.device)
         alpha_t = self.alphas[t].to(x_t.device)
         alpha_bar_t = self.alpha_bars[t].to(x_t.device)
-
-        t_batch = torch.full((x_t.size(0),), t, device=x_t.device, dtype=torch.long)
-        eps_pred = model(x_t, t_batch)  # U-Net predicts the noise
 
         # DDPM reverse step formula
         x_prev = (x_t - (1 - alpha_t) / torch.sqrt(1 - alpha_bar_t) * eps_pred)
@@ -662,6 +667,8 @@ def ddpm_training_step(
 
 **What the formula is telling you.** `x_t = sqrt(alpha_bar_t)*x_0 + sqrt(1-alpha_bar_t)*eps` says "a noised image is just a weighted blend of the clean image and one noise draw, and the schedule alone decides the mixing ratio." That closed form is what makes DDPM trainable at all: you can jump to any timestep in one multiply instead of simulating t sequential noise additions.
 
+<!-- clip noise-buries-the-pixel-on-a-schedule -->
+
 | Symbol | What it is |
 |--------|------------|
 | `x_0` | The clean training image, scaled to [-1, 1] |
@@ -708,9 +715,11 @@ Read the three rows as three different learning problems handed to the same netw
   needs 1000 steps and DDIM's deterministic skipping (50 steps) matters so much.
 ```
 
-The `if t > 0: x_prev += sqrt(beta_t) * noise` line puts a little noise back at every step but the last. Drop it and the reverse chain becomes deterministic given x_T, which collapses sample diversity — that stochastic re-injection is what makes the reverse process a genuine sampler of p(x) rather than a fixed function of the starting noise.
+The `if t > 0: x_prev += sqrt(beta_t) * noise` line puts a little noise back at every step but the last. Drop it from this update and the samples lose their spread: for toy data N(0, 0.6^2) with an exact noise prediction, 1000 steps give a standard deviation of 0.60 with the noise and 0.002 without it. DDIM needs no noise because it uses another update, which moves x_t to the right noise level by itself (0.60 in the same test).
 
 ### Classifier-Free Guidance
+
+<!-- clip guidance-stretches-past-the-prompt -->
 
 ```python
 @torch.no_grad()
@@ -1000,7 +1009,7 @@ Because composing Gaussian noising steps stays Gaussian, x_t can be sampled dire
 
 **Q: What happens to a VAE if you remove the KL term from the loss?**
 **Short:** Removing the KL term turns a VAE into an ordinary autoencoder whose latent space develops holes, since nothing pins encoder outputs near the prior that sampling relies on.
-It degenerates into an ordinary autoencoder — the latent space loses its Gaussian structure, develops holes, and can no longer be sampled or interpolated to produce valid images. The KL(q(z|x) || N(0,I)) term is what pins every encoder distribution near the standard-Gaussian prior; without it the encoder places codes anywhere, so drawing z ~ N(0,I) at inference lands in untrained regions that decode to noise. The KL is therefore the regularizer that makes generation and smooth latent interpolation work. Too much KL causes the opposite failure — posterior collapse, where the decoder ignores z entirely — so the beta weight trades reconstruction fidelity against latent regularity.
+It degenerates into an ordinary autoencoder — the latent space loses its Gaussian structure, develops holes, and can no longer be sampled or interpolated to produce valid images. The KL(q(z|x) || N(0,I)) term is what pins every encoder distribution near the standard-Gaussian prior; without it the encoder places codes anywhere, so drawing z ~ N(0,I) at inference lands in untrained regions that decode to damaged or mixed images. The KL is therefore the regularizer that makes generation and smooth latent interpolation work. Too much KL causes the opposite failure — posterior collapse, where the decoder ignores z entirely — so the beta weight trades reconstruction fidelity against latent regularity.
 
 **Q: What is the role of the noise schedule in diffusion models and why prefer cosine over linear?**
 **Short:** A cosine noise schedule keeps more signal in the middle diffusion timesteps than a linear schedule, which collapses to near-pure noise too early and wastes model capacity.
@@ -1062,11 +1071,11 @@ Class-Conditional DDPM Training
   GPU: 4x A100 40GB, training time: 72 hours
          |
          v
-Synthetic Image Generation (DDPM Sampling)
+Synthetic Image Generation (DDIM Sampling)
   Class-conditional generation: specify pathology class
   Sampling: DDIM (50 steps, deterministic, 20x faster than DDPM)
-  Batch generation: 100 images/GPU * 4 GPUs = 400 images/hour
-  5,000 images per class = 12.5 hours for two classes
+  1.8 s per image * 4 GPUs = 8,000 images/hour
+  5,000 images for each of two classes, plus 3.8% rejects = 1.3 hours
          |
          v
 HIPAA Compliance Verification
@@ -1075,7 +1084,7 @@ HIPAA Compliance Verification
   Ensure no memorisation of rare training examples
          |
          v
-Clinical Fidelity Review (20% sample = 200 images per class)
+Clinical Fidelity Review (20% sample = 1,000 images per class)
   Board-certified radiologist scores each image 1-5 (realistic scale)
   Pass threshold: >= 4 for >= 80% of reviewed images
          |
@@ -1302,9 +1311,9 @@ def verify_hipaa_compliance(
 # BROKEN: linear beta schedule destroys too much signal at early timesteps
 # for 512x512 images; the majority of denoising happens at near-pure-noise levels
 betas = torch.linspace(1e-4, 0.02, T)   # linear schedule
-# At T=1000 with linear schedule: by timestep 800, images are 94% noise
+# At t=800 of 1000, 0.15% of the signal variance is left (alpha_bar), with cosine 9.4%
 # Network wastes capacity on near-Gaussian denoising; fine details lost
-# In THIS setup (512x512 grayscale X-rays): FID 52 linear vs 24 cosine.
+# In THIS setup (512x512 grayscale X-rays): FID 52 linear vs 24.1 cosine (1000-step DDPM sampling).
 # The size of that gap is dataset- and resolution-specific, not a constant:
 # Nichol & Dhariwal introduced the cosine schedule on 64x64 ImageNet and
 # CIFAR-10, where the linear schedule is far less harmful. Higher resolution
@@ -1314,7 +1323,7 @@ betas = torch.linspace(1e-4, 0.02, T)   # linear schedule
 # FIX: cosine beta schedule (Nichol & Dhariwal 2021) is smoother
 # Most timesteps are spent in the medium-noise regime where structure forms
 betas, alphas_cumprod = cosine_beta_schedule(T=1000)
-# Here: FID drops from 52 to 24; clinical fidelity pass rate from 61% to 83%
+# Here: FID drops from 52 to 24.1 (26.4 with 50-step DDIM); fidelity pass rate from 61% to 82%
 ```
 
 **Pitfall 2 - Generating synthetic images without HIPAA compliance check memorises rare training images:**
@@ -1338,7 +1347,7 @@ compliant_synthetic = all_synth[valid_mask]   # ~3.8% rejected; oversample to re
 ```python
 # BROKEN: random split mixes synthetic and real images across train/val splits
 from sklearn.model_selection import train_test_split
-all_images = real_images + synthetic_images   # 23,000 total
+all_images = real_images + synthetic_images   # 28,000 total
 X_train, X_val, y_train, y_val = train_test_split(all_images, labels, test_size=0.2)
 # Validation set contains synthetic images; AUC on synthetic != AUC on real patients
 
@@ -1358,7 +1367,7 @@ X_train_augmented = X_train_real + synthetic_images   # synthetic added to train
 | FID (chest X-ray vs synthetic) | N/A | 26.4 |
 | Radiologist pass rate (fidelity) | N/A | 82% (avg score 4.1/5) |
 | HIPAA rejection rate | N/A | 3.8% |
-| Synthetic generation throughput | N/A | 400 images/hr (4xA100) |
+| Synthetic generation throughput | N/A | 8,000 images/hr (4xA100, DDIM) |
 | Training time (DDPM) | N/A | 72 hr (4xA100) |
 | DDIM inference per image (50 steps) | N/A | 1.8s (vs 36s for DDPM) |
 | Rare class data increase | 127 / 340 samples | +5,000 per class |

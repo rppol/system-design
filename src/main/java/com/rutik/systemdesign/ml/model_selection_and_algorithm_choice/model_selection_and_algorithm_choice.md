@@ -621,7 +621,7 @@ Isotonic calibration is monotone, so AUC is essentially unchanged: the ranking t
 
 | Tool | Category | Strengths | Weaknesses | Best for |
 |---|---|---|---|---|
-| LightGBM | GBDT | Fastest training, leaf-wise splits, categorical support | Memory for wide data | Tabular, ranking |
+| LightGBM | GBDT | Fast CPU training, leaf-wise splits, categorical support | Memory for wide data | Tabular, ranking |
 | XGBoost | GBDT | Mature, GPU support, `subsample` needs no companion flag | Historically slower than LightGBM; gap narrowed with `hist` | Portability, distributed training |
 | CatBoost | GBDT | Native categoricals via ordered target statistics; ordered boosting | Slower training | High-cardinality cats |
 | scikit-learn | Classical ML | Full pipeline API, cross-val, preprocessing | GPU only via experimental array-API dispatch; slow on large data | Baselines, preprocessing |

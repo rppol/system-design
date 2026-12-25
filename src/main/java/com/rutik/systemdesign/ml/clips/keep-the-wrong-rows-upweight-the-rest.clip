@@ -1,0 +1,146 @@
+# LightGBM GOSS: how can a tree skip 70% of the rows and stay fair?
+writer ml-10
+page ml/ensemble_methods/xgboost_lightgbm.md
+example 5,000 the rows of one bar: 100,000 rows in 20 bars
+math 100 - 30 = 70
+stage 36 34.8 10
+t1 text 1.1,1.5 left "height: how wrong the model still is"
+b0 cells 30.78,9.76 blue "_" side=11 tall=118.8
+b1 cells 27.5,10.45 blue "_" side=11 tall=105.0
+b2 cells 20.94,11.07 blue "_" side=11 tall=92.5
+b3 cells 32.42,11.64 blue "_" side=11 tall=81.2
+b4 cells 14.38,13.82 blue "_" side=11 tall=37.5
+b5 cells 12.74,13.94 blue "_" side=11 tall=35.2
+b6 cells 34.06,14.05 blue "_" side=11 tall=33.0
+b7 cells 7.82,14.16 blue "_" side=11 tall=30.8
+b8 cells 25.86,14.28 blue "_" side=11 tall=28.5
+b9 cells 2.9,14.39 blue "_" side=11 tall=26.2
+b10 cells 17.66,14.5 blue "_" side=11 tall=24.0
+b11 cells 11.1,14.61 blue "_" side=11 tall=21.8
+b12 cells 29.14,14.72 blue "_" side=11 tall=19.5
+b13 cells 16.02,14.84 blue "_" side=11 tall=17.2
+b14 cells 24.22,14.95 blue "_" side=11 tall=15.0
+b15 cells 6.18,15.06 blue "_" side=11 tall=12.8
+b16 cells 4.54,15.18 blue "_" side=11 tall=10.5
+b17 cells 22.58,15.29 blue "_" side=11 tall=8.2
+b18 cells 9.46,15.4 blue "_" side=11 tall=6.0
+b19 cells 19.3,15.51 blue "_" side=11 tall=3.8
+c00 cells 14.38,14.16 teal hidden "_" side=11 tall=30.8
+c01 cells 14.38,14.16 teal hidden "_" side=11 tall=30.8
+c02 cells 14.38,14.16 teal hidden "_" side=11 tall=30.8
+c03 cells 14.38,14.16 teal hidden "_" side=11 tall=30.8
+c04 cells 14.38,14.16 teal hidden "_" side=11 tall=30.8
+c05 cells 14.38,14.16 teal hidden "_" side=11 tall=30.8
+c06 cells 14.38,14.16 teal hidden "_" side=11 tall=30.8
+c10 cells 27.5,15.06 teal hidden "_" side=11 tall=12.8
+c11 cells 27.5,15.06 teal hidden "_" side=11 tall=12.8
+c12 cells 27.5,15.06 teal hidden "_" side=11 tall=12.8
+c13 cells 27.5,15.06 teal hidden "_" side=11 tall=12.8
+c14 cells 27.5,15.06 teal hidden "_" side=11 tall=12.8
+c15 cells 27.5,15.06 teal hidden "_" side=11 tall=12.8
+c16 cells 27.5,15.06 teal hidden "_" side=11 tall=12.8
+z1 text 5.36,16.9 ""
+z2 text 21.76,16.9 ""
+R bar 21,20 w=150 blue 0 "rows read" ""
+C bar 21,22.2 w=150 green 0 "rows counted" ""
+r1 text 1.1,25.4 left ""
+r2 text 1.1,27.3 left ""
+l1 text 1.1,30.4 left "one bar: 5,000 rows"
+l2 text 1.1,32.3 left ""
+l3 text 1.1,34.2 left ""
+
+> 100,000 rows. Each new tree of a boosted model would read all of them.
+quote `N = 100,000` rows, `a = 0.2`, `b = 0.1`
+fill R 1
+fill C 1
+set R "100,000"
+set C "100,000"
+
+> GOSS sorts the rows by how wrong the model still is on them.
+quote Sort samples by |gradient| in descending order
+move b0 2.9,9.76
+move b1 4.54,10.45
+move b2 6.18,11.07
+move b3 7.82,11.64
+move b4 9.46,13.82
+move b5 11.1,13.94
+move b6 12.74,14.05
+move b7 14.38,14.16
+move b8 16.02,14.28
+move b9 17.66,14.39
+move b10 19.3,14.5
+move b11 20.94,14.61
+move b12 22.58,14.72
+move b13 24.22,14.84
+move b14 25.86,14.95
+move b15 27.5,15.06
+move b16 29.14,15.18
+move b17 30.78,15.29
+move b18 32.42,15.4
+move b19 34.06,15.51
+
+> It keeps the top 20%: the 20,000 rows that are most wrong.
+quote sort by |g|, keep top 20%       ->  set A =  20,000 rows, weight 1.0
+then paint b0[0] orange
+paint b1[0] orange
+paint b2[0] orange
+paint b3[0] orange
+set z1 "20,000"
+set l2 "orange: most wrong, all of them stay"
+expect 4 b0+b1+b2+b3 orange
+
+> From the other 80,000 it draws 10,000 at random. Now easy rows count too little.
+quote remainder                       ->            80,000 rows, small gradients
+quote sample b x N from the remainder ->  set B =  10,000 rows, weight (1-a)/b
+then paint b7[0] teal
+then paint b15[0] teal
+set l3 "teal: drawn at random from the others"
+then hide b4+b5+b6+b8+b9+b10+b11+b12+b13+b14+b16+b17+b18+b19
+fill R 0.3
+set R "30,000"
+fill C 0.3
+set C "30,000"
+set z2 "10,000 of 80,000"
+quote The easy rows are then massively under-represented
+expect 2 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9+b10+b11+b12+b13+b14+b15+b16+b17+b18+b19 teal
+then set r1 "read: 20,000 + 10,000 = 30,000 rows"
+quote rows actually scanned = 20,000 + 10,000 = 30,000 = 30% of N
+
+> So each drawn row counts 8 times. The easy rows weigh 80,000 again.
+quote amplification = (1 - 0.2) / 0.1 = 0.8 / 0.1 = 8.0
+quote set B's represented mass = 10,000 x 8.0 = 80,000
+quote rows actually scanned = 20,000 + 10,000 = 30,000 = 30% of N
+then show c00
+show c10
+show c01
+show c11
+show c02
+show c12
+show c03
+show c13
+show c04
+show c14
+show c05
+show c15
+show c06
+show c16
+then move c00 9.46,14.16
+move c01 11.1,14.16
+move c02 12.74,14.16
+move c03 16.02,14.16
+move c04 17.66,14.16
+move c05 19.3,14.16
+move c06 20.94,14.16
+move c10 22.58,15.06
+move c11 24.22,15.06
+move c12 25.86,15.06
+move c13 29.14,15.06
+move c14 30.78,15.06
+move c15 32.42,15.06
+move c16 34.06,15.06
+fill C 1
+set C "100,000"
+then set z2 "10,000 x 8 = 80,000"
+set l3 "teal: drawn at random, each counts 8 times"
+then set r2 "counted: 20,000 + 10,000 x 8 = 100,000"
+math 20000 + 10000 * 8 = 100000

@@ -1,0 +1,145 @@
+# Made-up fraud rows: why does the test score lie when they come first?
+writer ml-12
+page ml/imbalanced_data_and_leakage_traps/imbalanced_data_and_leakage_traps.md
+stage 36 42.4 10
+example 1 2 3 4 5 the perfect score and the five fraud rows of this drawing and their blends
+T cells 11.2,19.4 grey hidden "_" side=208 tall=184
+t1 text 1.4,9 left ""
+E cells 29.4,15.1 grey hidden "_" side=118 tall=98
+t2 text 23.6,9 left ""
+V cells 29.4,26.1 grey hidden "_" side=118 tall=50
+t3 text 26.2,22 left ""
+P plot 1,42 grey hidden w=1 h=1 x=0..1 y=0..1
+p112 curve P grey hidden "38.5,384.5 59,363.5"
+p212 curve P grey hidden "95.5,384.5 75,363.5"
+p223 curve P grey hidden "107.5,384.5 128,363.5"
+p323 curve P grey hidden "164.5,384.5 144,363.5"
+p334 curve P grey hidden "176.5,384.5 197,363.5"
+p434 curve P grey hidden "233.5,384.5 213,363.5"
+p445 curve P grey hidden "245.5,384.5 266,363.5"
+p545 curve P grey hidden "302.5,384.5 282,363.5"
+x1 curve P red hidden "277.5,293.5 186.5,285.5"
+x2 curve P red hidden "277.5,286.5 186.5,231.5"
+x3 curve P red hidden "277.5,238.5 186.5,174.5"
+y1 curve P grey hidden "49.5,280.5 106.5,260.5"
+y2 curve P grey hidden "49.5,230.5 106.5,250.5"
+y3 curve P grey hidden "49.5,222.5 106.5,202.5"
+y4 curve P grey hidden "49.5,172.5 106.5,192.5"
+b12 cells 7.65,6.9 gold hidden "1+2" side=40 tall=20
+b23 cells 14.55,6.9 gold hidden "2+3" side=40 tall=20
+b34 cells 21.45,6.9 gold hidden "3+4" side=40 tall=20
+b45 cells 28.35,6.9 gold hidden "4+5" side=40 tall=20
+c13 cells 14,16.5 gold hidden "1+3" side=40 tall=20
+c34 cells 14,22.3 gold hidden "3+4" side=40 tall=20
+r1 cells 4.2,2.3 orange "1" side=26 tall=22
+r2 cells 11.1,2.3 orange "2" side=26 tall=22
+r3 cells 18,2.3 orange "3" side=26 tall=22
+r4 cells 24.9,2.3 orange "4" side=26 tall=22
+r5 cells 31.8,2.3 orange "5" side=26 tall=22
+N cells 32.4,26.1 orange hidden "new" side=40 tall=22
+q text 1.4,4 left ""
+s0 text 1.1,31.2 left ""
+S1 bar 15,33.2 grey hidden w=150 0 "test" ""
+S2 bar 15,35.2 grey hidden w=150 0 "live" ""
+h1 text 1.1,37.4 left "orange: a real fraud row (honest rows are not drawn)"
+h2 text 1.1,39.4 left ""
+h3 text 1.1,41.4 left ""
+
+> Too few fraud rows. SMOTE makes new ones: each is a blend of two real rows.
+quote interpolate between a minority row and one of its k=5 neighbors
+quote A fraud team ran `SMOTE().fit_resample(X, y)` on all 500,000 rows
+set h2 "gold: made by SMOTE, 1+2 is a blend of rows 1 and 2"
+trace p112
+trace p212
+trace p223
+trace p323
+trace p334
+trace p434
+trace p445
+trace p545
+then
+show b12+b23+b34+b45
+expect 4 b12+b23+b34+b45 gold
+
+> Then all rows are split. Rows 2 and 5 go to the test, hidden from the model.
+quote X_train, X_test, y_train, y_test = train_test_split(X_res, y_res, test_size=0.2)
+hide p112+p212+p223+p323+p334+p434+p445+p545
+show T+E
+set t1 "training rows"
+set t2 "test rows"
+then
+move r1 4.2,13.6
+move r3 4.2,19.4
+move r4 4.2,25.2
+move r2 30.5,12.7
+move r5 30.5,17.6
+move b12 17.2,13.6
+move b23 17.2,19.4
+move b34 10.4,19.4
+move b45 17.2,25.2
+then
+set q "wrong order: SMOTE first, then the split"
+expect 2 r2+r5
+
+> But their blends are in training. 3 of them hold a part of a test row.
+quote synthetic points can be interpolated
+trace x1
+trace x2
+trace x3
+then
+set h3 "red: a test row and its blend in training"
+expect 3 x1+x2+x3 red
+
+> So the model has half seen the test rows. The test score is high: 0.88.
+quote Offline PR-AUC was 0.88
+set s0 "score of the wrong order (PR-AUC, 1 is perfect)"
+show S1
+then
+fill S1 88/100
+set S1 "0.88"
+
+> A new fraud in real life has no blend in training. The live score is 0.31.
+quote live PR-AUC over the following month was
+quote 0.31, because synthetic minority points had been interpolated
+show V
+set t3 "live rows"
+show S2
+show N
+then
+move N 29.4,26.1
+then
+fill S2 31/100
+set S2 "0.31"
+
+> Start again and split first. No blends exist yet.
+quote FIXED: split first, resample only the training fold
+set q ""
+hide x1+x2+x3+b12+b23+b34+b45
+set h3 ""
+then
+move r1 4.2,2.3
+move r2 11.1,2.3
+move r3 18,2.3
+move r4 24.9,2.3
+move r5 31.8,2.3
+then
+move r1 4.2,13.6
+move r3 4.2,19.4
+move r4 4.2,25.2
+move r2 30.5,12.7
+move r5 30.5,17.6
+then
+set q "right order: the split first, then SMOTE"
+expect 5 r1+r2+r3+r4+r5 orange
+
+> Now SMOTE gets only the training rows. No blend holds a part of a test row.
+quote X_train_res, y_train_res = SMOTE(random_state=42).fit_resample(X_train, y_train)
+trace y1
+trace y2
+trace y3
+trace y4
+then
+show c13+c34
+then
+set h3 "now a test row is as new to the model as a live one"
+expect 2 c13+c34 gold

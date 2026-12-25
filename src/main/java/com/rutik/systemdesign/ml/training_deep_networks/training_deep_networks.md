@@ -66,6 +66,10 @@ Key insight: learning rate is the single most important hyperparameter. A correc
 
 Depth is the multiplier on the problem: the identical `r` that is a rounding error at 10 layers is a training failure at 50. Clipping does not fix `r` — it only truncates the exploding side, which is why it is a safety net layered on top of normalization and good initialization, never a substitute for them.
 
+A residual (skip) connection attacks `r` itself: it adds a path around the layers, so the gradient is not multiplied down at every one.
+
+<!-- clip gradient-takes-the-shortcut -->
+
 **Regularization**: techniques that penalize model complexity to improve generalization: L2 weight decay, dropout, label smoothing, data augmentation.
 
 **Mixed precision**: use 16-bit floats (float16 or bfloat16) for most operations, keeping a float32 master copy for parameter updates. Reduces memory ~50% and speeds up matrix multiplications on Tensor Core GPUs.

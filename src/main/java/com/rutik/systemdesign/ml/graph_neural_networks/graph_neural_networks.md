@@ -129,6 +129,8 @@ Round two runs the identical coefficients over the layer-1 vectors:
   by relaying. L layers = an L-hop receptive field. That is the whole mechanism.
 ```
 
+<!-- clip each-layer-hears-one-hop-further -->
+
 Notice what else happened between the two tables: at layer 0 the five feature rows are wildly different, at layer 1 they already sit in a narrower band, and at layer 2 they are closer still. That drift is over-smoothing, quantified in Section 8.
 
 **Graph representation:** an undirected graph with N nodes is represented as:
@@ -486,7 +488,7 @@ into target embedding"]
     class agg2,agg1 mathOp
 ```
 
-Fixed fanout (25 then 10) caps the receptive field to at most 25 x 10 nodes per seed regardless of graph size, and embeddings are built bottom-up. This bounded, inductive computation is what lets GraphSAGE mini-batch a billion-node graph.
+Fixed fanout (25 then 10) caps the receptive field to at most 25 + 250 sampled nodes per seed regardless of graph size, and embeddings are built bottom-up. This bounded, inductive computation is what lets GraphSAGE mini-batch a billion-node graph.
 
 ### GAT — Attention Over Neighbors
 
@@ -698,7 +700,7 @@ class GraphSAGE(nn.Module):
         return x
 
 
-# ── Mini-batch training with NeighborSampler ─────────────────────────────────
+# ── Mini-batch training with NeighborLoader ──────────────────────────────────
 
 def train_with_neighbor_sampling(
     model: nn.Module,
@@ -725,8 +727,8 @@ def train_with_neighbor_sampling(
             optimizer.zero_grad()
             out = model(batch.x, batch.edge_index)
             # Only compute loss on seed nodes (first batch_size nodes)
-            loss = F.nll_loss(out[:batch.batch_size],
-                              batch.y[:batch.batch_size])
+            loss = F.cross_entropy(out[:batch.batch_size],
+                                   batch.y[:batch.batch_size])
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
@@ -820,7 +822,7 @@ Road network as directed graph. Node = road segment, edge = connectivity. Diffus
 |---|---|
 | `A_norm^L` | Applying the GCN mixing matrix L times — what an L-layer GCN does to features |
 | dominant eigenvector | The one direction `A_norm` does not shrink. Here it is proportional to `sqrt(d_hat)` |
-| eigenvalue gap | How fast every other direction dies. Small gap = collapse arrives in fewer layers |
+| eigenvalue gap | How fast every other direction dies. Large gap = collapse arrives in fewer layers |
 | pairwise distance | Mean Euclidean distance between all `5*4/2 = 10` node pairs. Measures spread |
 | pairwise cosine | Mean cosine similarity over the same 10 pairs. Measures *direction* collapse |
 
@@ -841,6 +843,8 @@ Road network as directed graph. Node = road segment, edge = connectivity. Diffus
   the entire graph has cosine 0.9996 -- matching the ">0.99 after layer 6"
   figure reported in Pitfall 4 of Section 10.
 ```
+
+<!-- clip repeated-averaging-turns-every-arrow-one-way -->
 
 Read the two right-hand columns together, because they say different things. Distance plateaus near `0.45` rather than reaching zero — the embeddings do not literally become one point. Cosine, meanwhile, goes to `1.0000`: every node ends up pointing in the *same direction* and differs only in length. That surviving length is not information the model can use, because it is fully determined by topology:
 
@@ -877,7 +881,7 @@ The two rows agree to about two decimals, and they converge exactly because `sqr
 
 **Scale considerations:**
 - <100K nodes: full-batch GCN fine
-- 100K–10M nodes: NeighborSampler or ClusterGCN
+- 100K to 10M nodes: full-batch only when it fits the GPU (ogbn-products, 2.4M nodes and 62M edges, needs 33 GB with 3 layers of width 256), otherwise NeighborLoader or ClusterGCN
 - >10M nodes: GraphSAGE with importance sampling + distributed training (PyG + DDP)
 
 ---
@@ -946,7 +950,7 @@ In the broken split, each training node aggregates features from test-period nei
 | Stellargraph | Enterprise GNN library | Built on TF/Keras |
 | ArangoDB / Neo4j | Graph databases for serving | Store edges for real-time GNN inference |
 
-**Hardware:** single A100 handles graphs up to ~5M nodes full-batch. Beyond that, multi-GPU with DDP + NeighborSampler. Graph partitioning via METIS for ClusterGCN.
+**Hardware:** full-batch memory grows with nodes, edges and layer width. A 3-layer GCN of width 256 on ogbn-products (2.4M nodes, 62M edges) needs 33 GB, so it fits one 40 GB A100. For graphs that do not fit, use NeighborLoader, with DDP for several GPUs. Graph partitioning via METIS for ClusterGCN.
 
 ---
 
@@ -958,11 +962,11 @@ Message passing defines GNN computation as: aggregate messages from neighbors, t
 
 **Q: Why does GCN use symmetric normalization D^(-1/2) A_hat D^(-1/2) instead of row normalization D^-1 A?**
 **Short:** GCN's symmetric normalization D^(-1/2) A_hat D^(-1/2) downweights high-degree hub nodes as both source and target, unlike row normalization which treats every neighbor equally.
-Symmetric normalization preserves the graph's spectral properties and produces a symmetric, PSD normalized adjacency. Row normalization (D^-1 A) is asymmetric — it treats each neighbor equally regardless of their degree. Symmetric normalization downweights contributions from high-degree nodes both as sources and targets, preventing hub nodes from dominating all embeddings. Spectral interpretation: it is the first-order approximation of spectral graph convolution with Chebyshev polynomials.
+Symmetric normalization preserves the graph's spectral properties and produces a symmetric matrix with eigenvalues between -1 and 1, so repeated layers do not blow up. Row normalization (D^-1 A) is asymmetric — it treats each neighbor equally regardless of their degree. Symmetric normalization downweights contributions from high-degree nodes both as sources and targets, preventing hub nodes from dominating all embeddings. Spectral interpretation: it is the first-order approximation of spectral graph convolution with Chebyshev polynomials.
 
 **Q: What is oversmoothing and how do you fix it?**
-**Short:** Oversmoothing is when stacking many GNN layers collapses all node embeddings toward the same vector, fixed mainly by limiting depth to 2-4 layers or adding residual connections.
-Oversmoothing occurs when stacking many GNN layers causes all node embeddings to converge to the same vector — the dominant eigenvector of the graph's normalized Laplacian. After 6+ layers, cosine similarity between node pairs approaches 1.0, destroying discriminative information. Fixes: (1) limit depth to 2–4 layers (most effective), (2) residual connections (add H^(l-1) to H^(l)), (3) Jumping Knowledge Networks (concatenate all layer outputs), (4) GCNII (initial residual — blend with H^0 at every layer), (5) DropEdge (randomly drop edges during training).
+**Short:** Oversmoothing is when stacking many GNN layers turns all node embeddings toward the same direction, fixed mainly by limiting depth to 2-4 layers or adding residual connections.
+Oversmoothing occurs when stacking many GNN layers turns all node embeddings toward one direction: each feature column of H converges to a multiple of the dominant eigenvector of the normalized adjacency, so nodes differ only in length, which their degree sets. After 6+ layers, cosine similarity between node pairs approaches 1.0, destroying discriminative information. Fixes: (1) limit depth to 2–4 layers (most effective), (2) residual connections (add H^(l-1) to H^(l)), (3) Jumping Knowledge Networks (concatenate all layer outputs), (4) GCNII (initial residual — blend with H^0 at every layer), (5) DropEdge (randomly drop edges during training).
 
 **Q: Why is GIN more expressive than GCN or GraphSAGE?**
 **Short:** GIN matches the Weisfeiler-Leman test's expressive power because sum aggregation is injective over neighbor multisets, while GCN's or GraphSAGE's mean/max aggregation can collapse distinct neighborhoods.
@@ -978,7 +982,7 @@ Transductive: the model sees all nodes (including test nodes) during training �
 
 **Q: How would you scale GNN training to a graph with 1 billion nodes?**
 **Short:** Scaling GNN training to a billion nodes requires neighborhood sampling like GraphSAGE's fixed per-batch fanout or ClusterGCN's METIS-partitioned mini-batches, since full-batch adjacency is infeasible.
-Full-batch GCN is infeasible — the adjacency matrix alone is TBs. Use neighborhood sampling (GraphSAGE/NeighborSampler): sample k1=15 hop-1 and k2=5 hop-2 neighbors per batch node, giving fixed computation per mini-batch regardless of graph size. For better cluster locality, use ClusterGCN (partition graph into 1000+ clusters with METIS, sample mini-batches within clusters to reduce cross-partition edges). Distributed: partition graph across machines with PyG + torch.distributed. Pinterest uses this to train on 3B nodes.
+Full-batch GCN is infeasible — the adjacency matrix alone is TBs. Use neighborhood sampling (GraphSAGE/NeighborLoader): sample k1=15 hop-1 and k2=5 hop-2 neighbors per batch node, giving fixed computation per mini-batch regardless of graph size. For better cluster locality, use ClusterGCN (partition graph into 1000+ clusters with METIS, sample mini-batches within clusters to reduce cross-partition edges). Distributed: partition graph across machines with PyG + torch.distributed. Pinterest uses this to train on 3B nodes.
 
 **Q: What is the WL test and why does it matter for GNNs?**
 **Short:** The 1-WL graph isomorphism test bounds standard GNN expressivity, since any two graphs indistinguishable by 1-WL coloring are also indistinguishable by GCN or GraphSAGE.
@@ -1044,7 +1048,7 @@ It breaks when connected nodes tend to have different labels, as in fraud graphs
 - Always add self-loops to the adjacency matrix (so a node can use its own features).
 - Normalize node features before training — zero mean, unit variance per feature.
 - Use dropout (0.5) between GNN layers. For GAT, apply dropout to both input features and attention coefficients.
-- For large graphs (>100K nodes), use NeighborSampler or ClusterGCN — never full-batch.
+- When the full graph does not fit in GPU memory, use NeighborLoader or ClusterGCN.
 - Use sum pooling for graph classification when count information matters (molecular fingerprints). Use mean pooling when size-invariant representations are needed.
 - Monitor node embedding similarity distributions across layers to detect oversmoothing early.
 - For class imbalance (fraud: 0.1% positive), use focal loss or oversample positive nodes in mini-batches.
@@ -1073,7 +1077,7 @@ Graph Construction (PyG + NetworkX)
          |
          v
 Mini-batch GraphSAGE Training
-  2-hop neighbourhood sampling (fanout [25, 10])
+  3-hop neighbourhood sampling (fanout [25, 10, 5])
   Hidden dim: 256, 3 layers, mean aggregator
   Node classification: fraud (1) / legitimate (0)
   Trained on 500K labelled nodes (abuse team labels)
@@ -1245,15 +1249,15 @@ def detect_fraud_rings(
 
 **Key pitfalls (3 with BROKEN->FIX):**
 
-**Pitfall 1 - Neighbour explosion when sampling 3-hop neighbourhoods for hub nodes:**
+**Pitfall 1 - Neighbour explosion when sampling 3-hop neighbourhoods:**
 ```python
-# BROKEN: fixed large fanout causes memory OOM for hub nodes with 50K+ connections
-loader = NeighborLoader(data, num_neighbors=[50, 50, 50])  # 50^3 = 125K nodes in worst case
-# Hub account (influencer) with 50K connections samples 50K * 50 * 50 = 125M neighbours -> OOM
+# BROKEN: a large fanout at each of 3 hops
+loader = NeighborLoader(data, num_neighbors=[50, 50, 50])  # 50 + 2,500 + 125,000 per seed
+# 1024 seeds sample up to 130M neighbours per batch -> OOM
 
-# FIX: cap fanout and add node degree normalization in features
-loader = NeighborLoader(data, num_neighbors=[25, 10, 5])   # max 1250 sampled neighbours
-# Additionally, cap edge weights by log(1 + degree) so hubs don't dominate aggregation
+# FIX: a smaller fanout at each deeper hop, and a log scale for the degree feature
+loader = NeighborLoader(data, num_neighbors=[25, 10, 5])   # max 25 + 250 + 1,250 = 1,525 per seed
+# a hub with 50K connections would otherwise dominate this feature
 x[:, degree_feature_idx] = torch.log1p(x[:, degree_feature_idx])
 ```
 
@@ -1301,16 +1305,16 @@ criterion = nn.CrossEntropyLoss(weight=weights)
 | False positive rate | 1.2% | 0.38% |
 | Batch scoring time (5M nodes) | 45 min | 5.2 hr |
 | Real-time inference p99 | 12ms | 74ms |
-| Model size | 180 MB | 2.4 GB |
+| Model weights | 180 MB | 0.8 MB (3 layers, width 256: 0.2M parameters) |
 | GPU training time | N/A | 11 hr (4xA100) |
 
 **Interview discussion points:**
 
-**Why does GraphSAGE outperform a node-only model for fraud ring detection despite individual nodes appearing legitimate?** Fraud ring members are deliberately crafted to have individually normal features: real profile photos, connections to legitimate users, and normal posting frequency. The ring's signature is structural: members endorse each other in circular patterns, share IP address clusters, and have synchronised account creation timestamps. GraphSAGE aggregates 2-hop neighbourhood information, allowing the model to learn that a node surrounded by mutually-endorsing peers with no external connections is suspicious even if its own features are clean, capturing relational fraud signals invisible to node-only models.
+**Why does GraphSAGE outperform a node-only model for fraud ring detection despite individual nodes appearing legitimate?** Fraud ring members are deliberately crafted to have individually normal features: real profile photos, connections to legitimate users, and normal posting frequency. The ring's signature is structural: members endorse each other in circular patterns, share IP address clusters, and have synchronised account creation timestamps. GraphSAGE aggregates 3-hop neighbourhood information, allowing the model to learn that a node surrounded by mutually-endorsing peers with no external connections is suspicious even if its own features are clean, capturing relational fraud signals invisible to node-only models.
 
 **What is the difference between inductive and transductive graph learning and why does LinkedIn need inductive?** Transductive methods (spectral GCN) learn embeddings for a fixed set of nodes in a single graph; they cannot embed new nodes without retraining the entire model. Inductive methods (GraphSAGE) learn a function that aggregates neighbourhood features, allowing new nodes to be embedded at inference time by aggregating their neighbours' features. At LinkedIn scale, 500K new accounts are created daily; retraining a transductive model daily would take 40 hours per cycle. GraphSAGE embeds new nodes in 74ms using the fixed trained aggregation function.
 
-**How does mini-batch training with NeighborLoader scale to 950M nodes when the full graph does not fit in GPU memory?** NeighborLoader samples a fixed-size neighbourhood subgraph for each seed node in the batch, loading only those nodes and edges into GPU memory. For a batch of 1024 seed nodes with fanout [25, 10, 5], the maximum subgraph contains 1024 * 25 * 10 * 5 = 1.28M nodes, requiring approximately 650 MB of GPU memory versus 480 GB for the full graph. The tradeoff is that sampled neighbourhoods introduce variance in gradient estimates, mitigated by using 25 neighbours at the first hop and decreasing fanout at deeper hops where exponential growth is most severe.
+**How does mini-batch training with NeighborLoader scale to 950M nodes when the full graph does not fit in GPU memory?** NeighborLoader samples a fixed-size neighbourhood subgraph for each seed node in the batch, loading only those nodes and edges into GPU memory. For a batch of 1024 seed nodes with fanout [25, 10, 5], the maximum subgraph contains 1024 * (1 + 25 + 250 + 1,250) = 1.56M nodes. Their input features (128 floats each) take about 800 MB of GPU memory, versus 480 GB for the full graph. The tradeoff is that sampled neighbourhoods introduce variance in gradient estimates, mitigated by using 25 neighbours at the first hop and decreasing fanout at deeper hops where exponential growth is most severe.
 
 **Why is temporal graph construction critical for avoiding label leakage in fraud detection?** Fraud labels are assigned retroactively by the abuse team, often weeks after account creation. If edges formed after the flagging date are included in training, the model learns to predict based on "was this node connected to known fraud after it was already flagged?" - a trivially easy pattern that does not generalise to real-time scoring of unflagged accounts. Using only edges existing before the earliest label assignment date in the training set ensures the model learns structural signals that precede detection, achieving 0.83 recall on future unseen fraud rings versus 0.94 with leakage (12% inflated).
 

@@ -1,0 +1,143 @@
+# What does the number 7.5 do when an image model follows your words?
+writer ml-11
+page ml/generative_models/generative_models.md
+stage 36 34 10
+example 0 1 2 3 4 5 6 7 steps of the drawing, the two guesses stand at made-up places
+Z cells 16.4,9.6 teal "_" side=310 tall=165
+zt text 1.7,3.2 left "area of real images"
+Zs cells 4.3,9.2 teal hidden "_" side=62 tall=33
+zs text 1.2,6.2 left hidden "area of real images"
+x cells 6,14.8 grey "_" side=84 tall=20
+xt text 6,14.8 "noisy image"
+u dot 7.6,9.2 grey hidden
+v dot 10.2,9.2 blue hidden
+g dot 27.1,9.2 purple hidden
+t0 cells 8.9,10.9 gold hidden "_" side=23 tall=7
+t1 cells 11.5,10.9 gold hidden "_" side=23 tall=7
+t2 cells 14.1,10.9 gold hidden "_" side=23 tall=7
+t3 cells 16.7,10.9 gold hidden "_" side=23 tall=7
+t4 cells 19.3,10.9 gold hidden "_" side=23 tall=7
+t5 cells 21.9,10.9 gold hidden "_" side=23 tall=7
+t6 cells 24.5,10.9 gold hidden "_" side=23 tall=7
+t7 cells 26.45,10.9 gold hidden "_" side=10 tall=7
+s0 cells 4.49,12 gold hidden "_" side=36 tall=7
+s1 cells 8.39,12 gold hidden "_" side=36 tall=7
+s2 cells 12.29,12 gold hidden "_" side=36 tall=7
+s3 cells 16.19,12 gold hidden "_" side=36 tall=7
+s4 cells 20.09,12 gold hidden "_" side=36 tall=7
+s5 cells 23.99,12 gold hidden "_" side=36 tall=7
+s6 cells 27.89,12 gold hidden "_" side=36 tall=7
+s7 cells 30.82,12 gold hidden "_" side=16 tall=7
+p dot 7.6,7.7 orange hidden
+st text 24,14.6 ""
+zo text 31.79,6.3 hidden "outside"
+l1 text 1.1,19.3 left "grey dot: the guess without the prompt"
+l2 text 1.1,21.3 left ""
+l3 text 1.1,23.3 left ""
+l4 text 1.1,25.3 left ""
+r1 text 1.1,28 left ""
+r2 text 1.1,30.1 left ""
+r3 text 1.1,32.2 left ""
+
+> At each step the model guesses where to go, first without your words.
+quote # Predict noise unconditionally
+then show u
+link x u
+
+> Then it guesses again with your words, the prompt. This guess lies elsewhere.
+quote # Predict noise conditioned on text
+then show v
+link x v
+set l2 "blue dot: the guess with the prompt"
+
+> The way from the first guess to the second is what your words add.
+quote eps_cond - eps_uncond
+unlink x u
+unlink x v
+then show t0
+set l3 "gold: what the words add, one piece"
+expect 1 t0 gold
+
+> Scale 1: go 1 piece. The orange dot stops at the guess with the prompt.
+quote guidance scale: 1=no guidance
+show p
+set l4 "orange dot: the step that the image takes"
+then
+then move p 10.2,7.7
+then set st "scale 1"
+
+> Scale 7.5: go 7.5 pieces, far past that guess. The words count more.
+quote CFG: extrapolate from unconditional toward conditional
+quote scale=7.5 is the standard quality/diversity balance
+set st ""
+then show t1
+move p 12.8,7.7
+then show t2
+move p 15.4,7.7
+then show t3
+move p 18.0,7.7
+then show t4
+move p 20.6,7.7
+then show t5
+move p 23.2,7.7
+then show t6
+move p 25.8,7.7
+then show t7
+move p 27.1,7.7
+then set st "scale 7.5"
+set r1 "normal model: scale 7.5, two guesses for each step"
+expect 8 t0+t1+t2+t3+t4+t5+t6+t7 gold
+
+> A distilled model learned the long step. Its guess with the prompt is there.
+quote already contain the guidance effect
+hide p
+hide v
+hide t0+t1+t2+t3+t4+t5+t6+t7
+dim u
+set st ""
+set l2 "purple dot: the distilled guess with the prompt"
+set l3 ""
+set l4 ""
+then show g
+link x g
+then set r2 "distilled model: one guess for each step, no stretch"
+
+> Now the same picture 5 times smaller. The long way is only one short piece here.
+quote applying CFG again pushes far outside the training distribution
+unlink x g
+hide Z+zt+x+xt
+then move u 2.54,9.98
+move g 6.44,9.98
+move p 2.54,8.42
+then show Zs+zs
+show u
+then show s0
+set l3 "gold: the way to this guess, one piece"
+expect 1 s0 gold
+
+> Go 7.5 of these pieces again. The step leaves the area of real images.
+quote applying CFG again pushes far outside the training distribution
+show p
+set l4 "orange: the step that the image takes, red: too far"
+then
+then move p 6.44,8.42
+then show s1
+move p 10.34,8.42
+then show s2
+move p 14.24,8.42
+then show s3
+move p 18.14,8.42
+then show s4
+move p 22.04,8.42
+then show s5
+move p 25.94,8.42
+then show s6
+move p 29.84,8.42
+then show s7
+move p 31.79,8.42
+then paint p red
+show zo
+set st "scale 7.5 again"
+set r3 "SDXL-Turbo: guidance_scale=0.0, no second stretch"
+expect 1 p red
+expect 8 s0+s1+s2+s3+s4+s5+s6+s7 gold

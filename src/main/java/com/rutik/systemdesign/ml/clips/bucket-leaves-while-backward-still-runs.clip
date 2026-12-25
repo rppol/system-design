@@ -1,0 +1,151 @@
+# How can a GPU send its gradients and lose almost no time?
+writer ml-09
+page ml/distributed_training/distributed_training.md
+stage 36 32 10
+example 4 25 43.75 62.5 81.25 a drawing with four buckets: forward 25 ms, backward 75 ms, one bucket ready after each quarter of backward
+z cells 29.9,14.3 gold "_" side=2 tall=186
+f1 text 8.03,1.6 "forward"
+f2 text 20.52,1.6 "back, last layers first"
+tA text 1.1,3.9 left ""
+gA text 1.1,5.9 left "GPU"
+nA text 1.1,7.9 left "net"
+MA bar 17.4,5.9 blue hidden w=250.0 0 "" ""
+FA cells 11.15,5.9 grey "_" side=2 tall=17
+tB text 1.1,11.3 left ""
+gB text 1.1,13.3 left ""
+nB text 1.1,15.3 left ""
+MB bar 17.4,13.3 blue hidden w=250.0 0 "" ""
+FB cells 11.15,13.3 grey hidden "_" side=2 tall=17
+tC text 1.1,18.7 left ""
+gC text 1.1,20.7 left ""
+nC text 1.1,22.7 left ""
+MC bar 17.4,20.7 blue hidden w=250.0 0 "" ""
+FC cells 11.15,20.7 grey hidden "_" side=2 tall=17
+SA bar 32.52,7.9 orange hidden w=52.5 0 "" ""
+SB0 bar 16.5,15.3 orange hidden w=13.1 0 "" ""
+SB1 bar 21.18,15.3 orange hidden w=13.1 0 "" ""
+SB2 bar 25.87,15.3 orange hidden w=13.1 0 "" ""
+SB3 bar 30.56,15.3 orange hidden w=13.1 0 "" ""
+qB0 text 15.84,13.3 ""
+KB0 cells 15.84,15.3 orange hidden "_" side=11 tall=12
+qB1 text 20.52,13.3 ""
+KB1 cells 20.52,15.3 orange hidden "_" side=11 tall=12
+qB2 text 25.21,13.3 ""
+KB2 cells 25.21,15.3 orange hidden "_" side=11 tall=12
+qB3 text 29.9,13.3 ""
+KB3 cells 29.9,15.3 orange hidden "_" side=11 tall=12
+SC0 bar 18.15,22.7 orange hidden w=46.1 0 "" ""
+SC1 bar 22.83,22.7 orange hidden w=46.1 0 "" ""
+SC2 bar 27.52,22.7 orange hidden w=46.1 0 "" ""
+SC3 bar 32.21,22.7 orange hidden w=46.1 0 "" ""
+qC0 text 15.84,20.7 ""
+KC0 cells 15.84,22.7 orange hidden "_" side=11 tall=12
+qC1 text 20.52,20.7 ""
+KC1 cells 20.52,22.7 orange hidden "_" side=11 tall=12
+qC2 text 25.21,20.7 ""
+KC2 cells 25.21,22.7 orange hidden "_" side=11 tall=12
+qC3 text 29.9,20.7 ""
+KC3 cells 29.9,22.7 orange hidden "_" side=11 tall=12
+l1 text 1.1,26.2 left "blue: math, orange: gradients on the network"
+l2 text 1.1,28.3 left "gold line: the math is done, 100 ms"
+l3 text 1.1,30.4 left ""
+
+> A GPU does 100 ms of math in a step. Then it sends its gradients: 21 ms more.
+quote step time  = 100 + 21.0                          = 121.0 ms
+quote efficiency = 100 / 121.0                         = 82.6%
+show MA
+then fill MA 0.25
+then fill MA 0.5
+then fill MA 0.75
+then fill MA 1.0
+then show SA
+then fill SA 1
+then set tA "send at the end: 121 ms, 82.6% of it math"
+
+> Start again. The last layers have their gradients first, so a bucket can go now.
+quote Gradients for the last layers are ready long before the backward pass reaches the first layer
+set gB "GPU"
+set nB "net"
+show MB+FB
+set l3 "small square: a bucket, a quarter of the gradients"
+then fill MB 0.25
+then fill MB 0.4375
+then show KB0 from qB0
+fill MB 0.5
+then hide KB0
+show SB0
+fill SB0 1
+fill MB 0.5625
+then fill MB 0.625
+
+> The rest goes out the same way, below the math. Only the last bucket sticks out.
+quote so DDP fires an AllReduce per full 25 MB bucket while the backward pass continues.
+quote step time      = 100 + 5.25                      = 105.25 ms
+quote efficiency     = 100 / 105.25                    = 95.0%
+then show KB1 from qB1
+fill MB 0.6875
+then hide KB1
+show SB1
+fill SB1 1
+fill MB 0.75
+then fill MB 0.8125
+then show KB2 from qB2
+fill MB 0.875
+then hide KB2
+show SB2
+fill SB2 1
+fill MB 0.9375
+then fill MB 1.0
+then show KB3 from qB3
+then hide KB3
+show SB3
+fill SB3 1
+then set tB "in buckets: 105.25 ms, 95.0% of it math"
+expect 4 SB0+SB1+SB2+SB3 orange
+
+> Between machines the link is slower. Now each bucket needs as long as its math.
+quote T_comm         = 5.906 GB / 80 GB/s   = 73.8 ms
+quote efficiency     = 100 / 118.5          = 84.4%
+math 73.8 / 4 = 18.45
+math 100 + 73.8 = 173.8
+set gC "GPU"
+set nC "net"
+show MC+FC
+then fill MC 0.25
+then fill MC 0.4375
+then show KC0 from qC0
+fill MC 0.5
+then hide KC0
+show SC0
+fill SC0 1/3
+fill MC 0.5625
+then fill SC0 2/3
+fill MC 0.625
+then show KC1 from qC1
+fill SC0 1
+fill MC 0.6875
+then hide KC1
+show SC1
+fill SC1 1/3
+fill MC 0.75
+then fill SC1 2/3
+fill MC 0.8125
+then show KC2 from qC2
+fill SC1 1
+fill MC 0.875
+then hide KC2
+show SC2
+fill SC2 1/3
+fill MC 0.9375
+then fill SC2 2/3
+fill MC 1.0
+then show KC3 from qC3
+fill SC2 1
+then hide KC3
+show SC3
+fill SC3 1/3
+then fill SC3 2/3
+then fill SC3 1
+then set tC "slower, in buckets: 118.5 ms, 84.4% of it math"
+set l3 "slower link, send at the end: 173.8 ms"
+expect 4 SC0+SC1+SC2+SC3 orange

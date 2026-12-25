@@ -1,0 +1,146 @@
+# Averaging many models cancels their mistakes. Why not all of them?
+writer ml-09
+page ml/ensemble_methods/ensemble_methods.md
+stage 36 34.6 10
+example 1 2 5 10 25 0.2 0.05 0 numbers of models and the two shares of the page, one drawn training set
+ax cells 18.1,10.3 grey "_" side=330 tall=2
+v1 text 16.9,2.5 right "true value"
+r1 text 21.82,2.5 left ""
+sh cells 19.36,3.9 red hidden "_" side=33 tall=7
+ow cells 24.97,3.9 orange hidden "_" side=71 tall=7
+d0 dot 28.72,9.3 blue hidden
+d1 dot 17.78,9.3 blue hidden
+d2 dot 10.97,9.3 blue hidden
+d3 dot 12.42,8.7 blue hidden
+d4 dot 26.14,9.3 blue hidden
+d5 dot 27.8,8.0 blue hidden
+d6 dot 24.27,9.3 blue hidden
+d7 dot 26.16,7.7 blue hidden
+d8 dot 18.98,8.3 blue hidden
+d9 dot 13.26,7.3 blue hidden
+d10 dot 13.46,5.7 blue hidden
+d11 dot 18.91,6.7 blue hidden
+d12 dot 23.37,8.0 blue hidden
+d13 dot 21.3,9.3 blue hidden
+d14 dot 18.11,5.3 blue hidden
+d15 dot 25.38,6.3 blue hidden
+d16 dot 10.9,7.7 blue hidden
+d17 dot 15.33,9.3 blue hidden
+d18 dot 25.93,4.8 blue hidden
+d19 dot 21.47,7.7 blue hidden
+d20 dot 19.28,4.2 blue hidden
+d21 dot 20.59,6.4 blue hidden
+d22 dot 29.81,8.1 blue hidden
+d23 dot 21.22,4.9 blue hidden
+d24 dot 30.48,6.7 blue hidden
+V cells 17.5,6.7 green "_" side=2 tall=70
+R cells 21.22,6.7 red hidden "_" side=2 tall=70
+M mark 28.72,8.5 gold hidden "average"
+nn text 35.2,2.5 right ""
+P plot 20.1,21.7 w=270 h=100 x=0..26 y=0..1.05 "number of models" "spread of the average, over many training sets"
+y1 text 5.3,17.2 "1"
+y2 text 4.9,24.7 ""
+y3 text 4.5,26.3 ""
+f2 curve P red hidden "0,0.2 26,0.2"
+f5 curve P red hidden "0,0.05 26,0.05"
+c2 curve P gold hidden "1,1.000 1.25,0.840 1.5,0.733 1.75,0.657 2,0.600 2.25,0.556 2.5,0.520 2.75,0.491 3,0.467 3.25,0.446 3.5,0.429 3.75,0.413 4,0.400 4.25,0.388 4.5,0.378 4.75,0.368 5,0.360 5.25,0.352 5.5,0.345 5.75,0.339 6,0.333 6.25,0.328 6.5,0.323 6.75,0.319 7,0.314 7.25,0.310 7.5,0.307 7.75,0.303 8,0.300 8.25,0.297 8.5,0.294 8.75,0.291 9,0.289 9.25,0.286 9.5,0.284 9.75,0.282 10,0.280 10.25,0.278 10.5,0.276 10.75,0.274 11,0.273 11.25,0.271 11.5,0.270 11.75,0.268 12,0.267 12.25,0.265 12.5,0.264 12.75,0.263 13,0.262 13.25,0.260 13.5,0.259 13.75,0.258 14,0.257 14.25,0.256 14.5,0.255 14.75,0.254 15,0.253 15.25,0.252 15.5,0.252 15.75,0.251 16,0.250 16.25,0.249 16.5,0.248 16.75,0.248 17,0.247 17.25,0.246 17.5,0.246 17.75,0.245 18,0.244 18.25,0.244 18.5,0.243 18.75,0.243 19,0.242 19.25,0.242 19.5,0.241 19.75,0.241 20,0.240 20.25,0.240 20.5,0.239 20.75,0.239 21,0.238 21.25,0.238 21.5,0.237 21.75,0.237 22,0.236 22.25,0.236 22.5,0.236 22.75,0.235 23,0.235 23.25,0.234 23.5,0.234 23.75,0.234 24,0.233 24.25,0.233 24.5,0.233 24.75,0.232 25,0.232"
+c5 curve P teal hidden "1,1.000 1.25,0.810 1.5,0.683 1.75,0.593 2,0.525 2.25,0.472 2.5,0.430 2.75,0.395 3,0.367 3.25,0.342 3.5,0.321 3.75,0.303 4,0.287 4.25,0.274 4.5,0.261 4.75,0.250 5,0.240 5.25,0.231 5.5,0.223 5.75,0.215 6,0.208 6.25,0.202 6.5,0.196 6.75,0.191 7,0.186 7.25,0.181 7.5,0.177 7.75,0.173 8,0.169 8.25,0.165 8.5,0.162 8.75,0.159 9,0.156 9.25,0.153 9.5,0.150 9.75,0.147 10,0.145 10.25,0.143 10.5,0.140 10.75,0.138 11,0.136 11.25,0.134 11.5,0.133 11.75,0.131 12,0.129 12.25,0.128 12.5,0.126 12.75,0.125 13,0.123 13.25,0.122 13.5,0.120 13.75,0.119 14,0.118 14.25,0.117 14.5,0.116 14.75,0.114 15,0.113 15.25,0.112 15.5,0.111 15.75,0.110 16,0.109 16.25,0.108 16.5,0.108 16.75,0.107 17,0.106 17.25,0.105 17.5,0.104 17.75,0.104 18,0.103 18.25,0.102 18.5,0.101 18.75,0.101 19,0.100 19.25,0.099 19.5,0.099 19.75,0.098 20,0.098 20.25,0.097 20.5,0.096 20.75,0.096 21,0.095 21.25,0.095 21.5,0.094 21.75,0.094 22,0.093 22.25,0.093 22.5,0.092 22.75,0.092 23,0.091 23.25,0.091 23.5,0.090 23.75,0.090 24,0.090 24.25,0.089 24.5,0.089 24.75,0.088 25,0.088"
+l1 text 1.1,30 left "blue: guess of one model"
+l2 text 1.1,32 left ""
+l3 text 1.1,34 left ""
+
+> One model guesses a number. It misses the true value.
+quote make many of the same mistakes
+show d0
+then show M
+set nn "1 model"
+
+> Part of the miss is shared, as all models learn from similar data. Part is own.
+quote two trees grown on 63% overlapping bootstrap samples of the same data make many of the same mistakes
+show R
+then show sh
+then show ow
+then set l2 "red: the shared part of the miss, orange: the own part"
+
+> More models come. Their own parts point both ways, so they cancel on average.
+quote Independent error, shrinking as `1/B`
+hide sh+ow
+set l2 "red: the shared part of the miss"
+then show d1
+then move M 23.25,8.5
+set nn "2 models"
+then show d2
+then show d3
+then show d4
+then move M 19.21,8.5
+set nn "5 models"
+then show d5
+then show d6
+then show d7
+then show d8
+then show d9
+then move M 20.65,8.5
+set nn "10 models"
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19+d20+d21+d22+d23+d24 blue
+
+> With 25 models the average stands still, but at the shared miss, off the truth.
+quote Shared error that survives any amount of averaging
+then show d10
+show d11
+show d12
+then show d13
+show d14
+show d15
+then show d16
+show d17
+show d18
+then show d19
+show d20
+show d21
+then show d22
+show d23
+show d24
+then move M 20.88,8.5
+set nn "25 models"
+expect 25 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19+d20+d21+d22+d23+d24 blue
+
+> The same for many training sets: the spread falls fast, then it stops at 0.2.
+quote Ensemble variance ρσ² + (1-ρ)σ²/B falls steeply over the first few models, then flattens onto the correlation floor ρσ² = 0.2.
+trace c2
+then trace f2
+then set y2 "0.2"
+set l3 "gold curve: models that share 0.2 of their spread"
+
+> To go lower, share less: other features, other algorithms. Now it stops at 0.05.
+quote only cutting pairwise correlation ρ (feature/data subsampling, algorithm diversity) lowers the floor itself
+move d0 27.54,9.3
+move d1 15.61,9.3
+move d2 8.18,9.3
+move d3 9.76,9.3
+move d4 24.73,9.3
+move d5 26.53,8.1
+move d6 22.69,9.3
+move d7 24.74,7.7
+move d8 16.92,8.4
+move d9 10.68,8.0
+move d10 10.9,6.4
+move d11 16.84,6.8
+move d12 21.7,8.1
+move d13 19.45,9.3
+move d14 15.96,5.5
+move d15 23.9,6.3
+move d16 8.11,7.7
+move d17 12.93,9.3
+move d18 24.49,4.8
+move d19 19.64,7.7
+move d20 17.24,4.6
+move d21 18.67,6.4
+move d22 28.73,8.3
+move d23 19.36,5.0
+move d24 29.46,6.9
+move R 19.36,6.7
+move M 18.99,8.5
+then trace c5
+then trace f5
+then set y3 "0.05"
+then set l3 "shared part 0.2: gold curve, 0.05: teal curve"

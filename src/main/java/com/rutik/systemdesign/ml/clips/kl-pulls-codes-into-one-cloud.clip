@@ -1,0 +1,167 @@
+# Why does a random code give a broken photo, and a pull to the centre fix it?
+writer ml-11
+page ml/generative_models/generative_models.md
+stage 36 34.6 10
+example 0.2 1 2 3 4 5 20 a small model trained on 5 photos for this clip with a pull of 0, 0.2 and 4, its codes drawn to scale
+mt text 1.1,1.4 left "map of the codes"
+Z ring 17.6,12.6 grey hidden r=52
+zt text 18.6,19.5 hidden "most random points fall here"
+f0 cells 31.4,4.0 blue "photo-1" side=66 tall=24
+f1 cells 31.4,7.4 teal "photo-2" side=66 tall=24
+f2 cells 31.4,10.8 purple "photo-3" side=66 tall=24
+f3 cells 31.4,14.2 orange "photo-4" side=66 tall=24
+f4 cells 31.4,17.6 green "photo-5" side=66 tall=24
+d00 dot 27.4,4.0 blue
+d01 dot 27.4,4.0 blue
+d02 dot 27.4,4.0 blue
+d03 dot 27.4,4.0 blue
+d10 dot 27.4,7.4 teal
+d11 dot 27.4,7.4 teal
+d12 dot 27.4,7.4 teal
+d13 dot 27.4,7.4 teal
+d20 dot 27.4,10.8 purple
+d21 dot 27.4,10.8 purple
+d22 dot 27.4,10.8 purple
+d23 dot 27.4,10.8 purple
+d30 dot 27.4,14.2 orange
+d31 dot 27.4,14.2 orange
+d32 dot 27.4,14.2 orange
+d33 dot 27.4,14.2 orange
+d40 dot 27.4,17.6 green
+d41 dot 27.4,17.6 green
+d42 dot 27.4,17.6 green
+d43 dot 27.4,17.6 green
+K cells 31.4,7 grey hidden "decoder" side=66 tall=24
+p0 dot 20.98,14.94 gold hidden
+q0 dot 20.98,14.94 gold hidden
+p1 dot 13.7,10.31 gold hidden
+q1 dot 13.7,10.31 gold hidden
+u0 cells 31.4,7 red hidden "broken" side=66 tall=24
+u1 cells 31.4,7 red hidden "broken" side=66 tall=24
+v0 cells 31.4,7 blue hidden "photo-1" side=66 tall=24
+v1 cells 31.4,7 orange hidden "photo-4" side=66 tall=24
+w0 cells 31.4,7 grey hidden "blur" side=66 tall=24
+w1 cells 31.4,7 grey hidden "blur" side=66 tall=24
+l1 text 1.1,23.2 left "one colour: the codes of one photo"
+l2 text 1.1,25.3 left ""
+r1 text 1.1,27.8 left ""
+r2 text 1.1,29.9 left ""
+r3 text 1.1,32 left ""
+
+> A model turns a photo into a point, its code. Small random shifts give 4 dots.
+quote encode images into a compact code (latent vector)
+then move d00 25.65,12.15
+move d01 25.77,13.81
+move d02 24.69,10.34
+move d03 23.44,12.07
+move d10 17.16,4.75
+move d11 17.56,6.84
+move d12 15.57,5.44
+move d13 18.92,5.86
+move d20 14.02,14.74
+move d21 13.47,16.07
+move d22 15.39,15.09
+move d23 16.87,14.67
+move d30 1.91,6.4
+move d31 4.56,8.02
+move d32 2.46,8.11
+move d33 5.57,9.11
+move d40 7.04,20.06
+move d41 8.39,17.25
+move d42 8.31,18.64
+move d43 6.56,18.34
+
+> For a new photo, take 2 random points near the centre. They fall in the gaps.
+quote drawing z ~ N(0, I) at generation time lands in empty space and decodes to a damaged image
+hide f0+f1+f2+f3+f4
+then show Z+zt+K
+then show p0+p1
+set l2 "gold: a random point"
+then show q0+q1
+then move q0 31.4,7
+move q1 31.4,7
+then hide q0+q1
+show u0+u1
+then move u0 31.4,12
+move u1 31.4,15.4
+move q0 20.98,14.94
+move q1 13.7,10.31
+expect 2 u0+u1 red "broken"
+set r1 "no pull: the points fall in gaps, broken photos come out"
+
+> Train again with a pull to the centre, the KL term. The islands move together.
+quote push encoder distribution toward the standard Gaussian prior
+hide u0+u1+p0+p1
+then move d00 22.02,12.57
+move d01 21.5,9.17
+move d02 22.42,14.8
+move d03 21.79,16.36
+move d10 17.24,8.07
+move d11 17.64,9.44
+move d12 19.17,9.98
+move d13 16.01,8.89
+move d20 17.87,13.79
+move d21 19.5,12.12
+move d22 18.87,16.63
+move d23 18.11,15.42
+move d30 13.36,16.9
+move d31 14.47,8.84
+move d32 13.84,12.72
+move d33 15.05,11.23
+move d40 16.96,12.56
+move d41 15.97,13.83
+move d42 16.8,14.92
+move d43 17.05,16.7
+
+> The same 2 random points again. Now codes are there, so photos come out.
+quote It is what makes the latent space *samplable*
+show p0+p1
+then show q0+q1
+then move q0 31.4,7
+move q1 31.4,7
+then hide q0+q1
+show v0+v1
+then move v0 31.4,12
+move v1 31.4,15.4
+move q0 20.98,14.94
+move q1 13.7,10.31
+set r2 "weak pull: codes fill the middle, photos come out"
+
+> Now pull 20 times harder. The codes of each photo fill the same cloud.
+quote full collapse; KL -> 0
+math 4 / 0.2 = 20
+hide v0+v1+p0+p1
+then move d00 14.32,11.86
+move d01 19.07,14.15
+move d02 14.95,7.66
+move d03 20.23,17.33
+move d10 16.8,13.07
+move d11 20.44,9.3
+move d12 13.36,15.69
+move d13 22.1,13.77
+move d20 16.98,7.66
+move d21 17.4,14.73
+move d22 14.58,16.67
+move d23 20.53,12.72
+move d30 17.77,10.51
+move d31 18.21,16.42
+move d32 12.66,12.77
+move d33 19.82,11.33
+move d40 15.89,12.05
+move d41 14.91,9.25
+move d42 22.06,11.7
+move d43 15.35,15.34
+
+> A point no longer says which photo it was. The decoder gives one blur for all.
+quote samples are all the dataset mean, latent is inert
+show p0+p1
+then show q0+q1
+then move q0 31.4,7
+move q1 31.4,7
+then hide q0+q1
+show w0+w1
+then move w0 31.4,12
+move w1 31.4,15.4
+move q0 20.98,14.94
+move q1 13.7,10.31
+set r3 "20 times harder: all codes are mixed, always one blur"

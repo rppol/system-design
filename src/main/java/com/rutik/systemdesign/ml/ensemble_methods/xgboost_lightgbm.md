@@ -5,7 +5,7 @@ XGBoost (Extreme Gradient Boosting, Chen & Guestrin 2016) and LightGBM (Light Gr
 
 XGBoost innovations: regularised objective with L1+L2 on leaf weights, second-order Taylor expansion of the loss function for more accurate split scoring, approximate split finding with compressed column blocks, and sparsity-aware split for missing value handling.
 
-LightGBM innovations: histogram-based binning (`max_bin` default 255), Exclusive Feature Bundling (EFB), leaf-wise (best-first) tree growth instead of level-wise, and Gradient-based One-Side Sampling (GOSS). Together these typically reduce CPU training time by 3-5x compared to XGBoost. One correction worth carrying into an interview: **GOSS is not part of the default configuration.** LightGBM's `data_sample_strategy` defaults to `"bagging"`, and in the 4.x sklearn wrapper `boosting_type` accepts only `gbdt`, `dart` and `rf` — GOSS must be requested with `data_sample_strategy="goss"`. The out-of-the-box speed advantage therefore comes from binning, EFB, leaf-wise growth and the histogram-subtraction trick, not from GOSS.
+LightGBM innovations: histogram-based binning (`max_bin` default 255), Exclusive Feature Bundling (EFB), leaf-wise (best-first) tree growth instead of level-wise, and Gradient-based One-Side Sampling (GOSS). Together these are often quoted as a 3-5x cut in CPU training time compared to XGBoost, but the factor depends on the data, the settings and the machine. One correction worth carrying into an interview: **GOSS is not part of the default configuration.** LightGBM's `data_sample_strategy` defaults to `"bagging"`, and in the 4.x sklearn wrapper `boosting_type` accepts only `gbdt`, `dart` and `rf` — GOSS must be requested with `data_sample_strategy="goss"`. The out-of-the-box speed advantage therefore does not come from GOSS. Binning and histogram subtraction do not explain it either, because XGBoost's `hist` method does both. LightGBM's own part is EFB, which cuts the work on sparse columns. Leaf-wise growth, its default, needs fewer trees for the same loss, but it does not make a tree cheaper to build.
 
 CatBoost (Yandex 2017) adds ordered boosting to prevent target leakage in categorical feature processing and symmetric (oblivious) trees for fast CPU scoring.
 
@@ -71,7 +71,7 @@ The framing matters because the fees are *inside* the thing being optimised. Van
   Q fits the data better by 1.6, but pays 9.15 more in fees. XGBoost keeps P.
 ```
 
-**What each knob actually buys you.** γ buys you *fewer rules*: it is a floor on split quality, so raising it deletes whole branches and the tree gets structurally smaller. λ buys you *quieter rules*: the leaf count is untouched, but every prediction is pulled toward zero so no single leaf can swing the ensemble hard. With γ = 0 and λ = 0 the objective collapses back to plain gradient boosting, and a tree is free to grow one leaf per row and memorise the training set.
+**What each knob actually buys you.** γ buys you *fewer rules*: it is a floor on split quality, so raising it deletes whole branches and the tree gets structurally smaller. λ buys you *quieter rules*: every prediction is pulled toward zero so no single leaf can swing the ensemble hard. It also lowers split gains, so a large λ can cost the tree some branches too. With γ = 0 and λ = 0 the objective collapses back to plain gradient boosting, and a tree is free to grow one leaf per row and memorise the training set.
 
 This is built into the objective — every split must overcome the γ penalty, every leaf weight is shrunk by λ/2. This is regularisation at the model structure level, not just the training algorithm level.
 
@@ -136,7 +136,7 @@ The quantity `G^2/(H+λ)` is worth naming: it is the **similarity score**, and i
 | `G^2/(H+λ)` | Similarity score. High = rows agree; near zero = rows disagree and cancel |
 | `G_L, H_L` | Sums over rows going left; `G_R, H_R` over rows going right |
 | `(G_L+G_R)^2/(H_L+H_R+λ)` | The parent's score — what you already had before splitting |
-| `/ 2` | Falls out of the `h/2` in the Taylor quadratic; scales gain, never changes its ranking |
+| `/ 2` | Falls out of the `h/2` in the Taylor quadratic; scales gain, never changes its ranking. The XGBoost library leaves it out |
 | `- γ` | The toll booth. Pay γ or the split does not happen |
 
 **Walk one example.** A node holding 8 rows on the first boosting round, so every `p_i = 0.5`, giving `g_i = 0.5 - y_i` and `h_i = 0.25` for all of them. Candidate split sends 3 rows left, 5 right; `λ = 1`:
@@ -159,17 +159,19 @@ The quantity `G^2/(H+λ)` is worth naming: it is the **similarity score**, and i
        = 1.1429 - gamma
 ```
 
-The parent's score is exactly `0` because its gradients cancel perfectly: three rows pull down, three of the five pull up with equal force. That is a node with no usable single answer, and the split rescues 1.1429 of structure from it. Note that a *useless* split — one that scatters the same mix into both children — would leave both child scores near zero too, and the gain would be near zero. **Gain measures un-mixing, not size.**
+The parent's score is exactly `0` because its gradients cancel perfectly: four rows pull down and four pull up with equal force. That is a node with no usable single answer, and the split rescues 1.1429 of structure from it. Note that a *useless* split — one that scatters the same mix into both children — would leave both child scores near zero too, and the gain would be near zero. **Gain measures un-mixing, not size.**
 
-**Now watch γ act as a toll booth.** Same split, same 1.1429 of raw gain, three settings:
+**Now watch γ act as a toll booth.** The formula above is the one in the paper. The XGBoost library drops the ½: the `gain` in its tree dump for this node is `1.2857 + 1.0000 - 0.0000 = 2.2857`, and that number is compared with γ. Same split, three settings:
 
 ```
-  gamma = 0.0   ->  net gain = 1.1429 - 0.0 = +1.1429   ACCEPT  (default; nothing pruned)
-  gamma = 1.0   ->  net gain = 1.1429 - 1.0 = +0.1429   ACCEPT  (barely clears the toll)
-  gamma = 2.0   ->  net gain = 1.1429 - 2.0 = -0.8571   REJECT  (split never made)
+  gamma = 0.0   ->  net gain = 2.2857 - 0.0 = +2.2857   ACCEPT  (default; nothing pruned)
+  gamma = 2.0   ->  net gain = 2.2857 - 2.0 = +0.2857   ACCEPT  (barely clears the toll)
+  gamma = 3.0   ->  net gain = 2.2857 - 3.0 = -0.7143   REJECT  (split never made)
 ```
 
-At `gamma = 2.0` this split — a genuinely informative one that cleanly separates three positives — is discarded, and the node stays a leaf. This is why γ is *pre-pruning* and why raising it past 1-2 shrinks trees fast: it is applied to every candidate at every node, so a small increase compounds down the depth of the tree.
+<!-- clip good-split-pulls-the-signs-apart -->
+
+At `gamma = 3.0` this split — a genuinely informative one that cleanly separates three positives — is discarded, and the node stays a leaf. This is why γ is *pre-pruning* and why raising it past 1-2 shrinks trees fast: it is applied to every candidate at every node, so a small increase compounds down the depth of the tree.
 
 **And watch λ shrink the leaf toward zero.** Left leaf only, `G_L = -1.5`, `H_L = 0.75`, so `w_L* = 1.5/(0.75+λ)`:
 
@@ -182,7 +184,7 @@ At `gamma = 2.0` this split — a genuinely informative one that cleanly separat
    20            0.0723                                   0.1071
 ```
 
-Two things move together. The leaf's output collapses from `2.0000` to `0.0723` — a 28x reduction — so the tree still has the same shape but whispers instead of shouting. And the gain shrinks too, from `2.4000` to `0.1071`, which means **λ quietly does γ's job as well**: at `λ = 20` this split would fail even a modest `gamma = 0.2` toll. That coupling is why tuning both at once is confusing, and why the standard advice is to move λ first and reach for γ only when the tree is still too bushy.
+Two things move together. The leaf's output collapses from `2.0000` to `0.0723` — a 28x reduction — so at `gamma = 0` the split is still made, but its leaf whispers instead of shouting. And the gain shrinks too, from `2.4000` to `0.1071`, which means **λ quietly does γ's job as well**: at `λ = 20` this split would fail even a modest `gamma = 0.5` toll. That coupling is why tuning both at once is confusing, and why the standard advice is to move λ first and reach for γ only when the tree is still too bushy.
 
 The `+λ` in the denominator also does defensive work. A leaf holding one confidently-predicted row has `H_j ≈ 0.0099`; without λ the weight would be `G/H`, a division by nearly zero that explodes into an enormous prediction. With `λ = 1` the denominator can never drop below 1, so the weight is bounded no matter how sparse the leaf. Set `λ = 0` on noisy data and this is the failure you get.
 
@@ -194,7 +196,7 @@ The Hessian H_j acts as a natural weight for each split candidate, giving more a
 Algorithm GOSS:
 1. Sort samples by |gradient| in descending order
 2. Keep top a% samples (large gradients) → set A
-3. Randomly sample b% from remaining (small gradients) → set B
+3. Randomly sample b% of all N rows from the remaining ones (small gradients) → set B
 4. To maintain gradient statistics:
    weight small-gradient samples by (1-a)/b when computing gain
 
@@ -202,7 +204,7 @@ Defaults when enabled: top_rate (a) = 0.2, other_rate (b) = 0.1.
 NOT the default sampling strategy -- LightGBM's data_sample_strategy
 defaults to "bagging"; request GOSS with data_sample_strategy="goss".
 Ke et al. (2017) bound the approximation error of the gain estimate and show
-it decays as O(1/sqrt(sampled size)); it is not zero, just small in practice.
+it decays as O(1/sqrt(N)) for balanced splits; it is not zero, just small in practice.
 ```
 
 **Put simply.** "Keep every row the model is still getting badly wrong, throw away most of the rows it has already mastered — then shout the survivors' votes louder so the tally still comes out right."
@@ -213,7 +215,7 @@ The amplification factor `(1-a)/b` is the whole trick and the only subtle part. 
 |--------|------------|
 | `\|gradient\|` | How wrong the model still is on a row. Large = hard/informative, small = already solved |
 | `a` | Fraction kept from the top of the sorted list. All of these survive, none are sampled away |
-| `b` | Sampling rate for the small-gradient remainder |
+| `b` | Size of the random sample from the small-gradient remainder, as a fraction of all `N` rows |
 | set `A` | The large-gradient rows. Kept whole, weight 1 |
 | set `B` | The random small-gradient survivors. Kept few, weight `(1-a)/b` |
 | `(1-a)/b` | Amplification. "Each survivor speaks for this many rows that were dropped" |
@@ -235,6 +237,8 @@ The amplification factor `(1-a)/b` is the whole trick and the only subtle part. 
 
 The line `10,000 x 8.0 = 80,000` is the check that matters: the amplified survivors carry precisely the mass of the 80,000-row remainder they replaced, so `G` and `H` sums come out unbiased and the gain formula above is unaffected.
 
+<!-- clip keep-the-wrong-rows-upweight-the-rest -->
+
 Note the definition of `b`, which is easy to get backwards. In Algorithm 2 of Ke et al. (2017) the random set is `randN = b x len(I)` — `b` is a fraction of the **whole** dataset, not of the small-gradient remainder. That is why the amplification is `(1-a)/b` and the rows scanned are `(a + b) * N = 0.30 * N`. If `b` meant "10% of the remaining 80%" you would sample 8,000 rows and need a different correction factor; the `(a + b(1-a)) * N = 0.28 * N` form that circulates in blog posts comes from that misreading. Either way roughly 70% of rows are skipped, but only `(a+b)N` matches the paper and the implementation.
 
 **What breaks without the amplification.** Drop the `(1-a)/b` factor and every small-gradient row counts once instead of eight times. The easy rows are then massively under-represented in `G_L`, `G_R`, `H_L`, `H_R`, so the model sees a training set that looks far harder than it is, over-corrects on the difficult tail, and the split gains are systematically wrong. GOSS without its weight is just biased subsampling.
@@ -247,12 +251,12 @@ High-dimensional sparse datasets (one-hot encoded categoricals, text features) h
 Feature A (binary): [0, 1, 0, 0, 1, 0]
 Feature B (binary): [1, 0, 0, 1, 0, 0]
 Feature C (binary): [0, 0, 1, 0, 0, 1]
-→ Bundled: [B=1, A=2, C=3, B=4, A=5, C=6]  (encode which feature is active)
+→ Bundled:          [2, 1, 3, 2, 1, 3]      (1 = A is active, 2 = B, 3 = C)
 ```
 
 **Stated plainly.** "If two columns are never non-zero on the same row, they were never really two columns — store them as one, and remember which one was active by the value you write."
 
-The encoding above is doing exactly that: A occupies value range 1-2, B occupies 3-4, C occupies 5-6, so a single integer says both *which feature* fired and *what it held*. Nothing is lost because, by construction, no row needed to say two things at once.
+The encoding above is doing exactly that for binary columns. Features with more bins get a range each: with two bins per feature, A takes 1-2, B takes 3-4 and C takes 5-6, so a single integer says both *which feature* fired and *what it held*. Nothing is lost because, by construction, no row needed to say two things at once.
 
 | Symbol | What it is |
 |--------|------------|
@@ -419,7 +423,7 @@ xychart-beta
     bar [120, 8, 10, 3, 8]
 ```
 
-Caption: histogram methods (sklearn Hist, XGBoost hist, LightGBM, CatBoost) collapse a two-minute exact fit to single-digit seconds; LightGBM's GOSS + leaf-wise growth make it the fastest at ~3s.
+Caption: histogram methods (sklearn Hist, XGBoost hist, LightGBM, CatBoost) collapse a two-minute exact fit to single-digit seconds; LightGBM is the fastest here at ~3s, without GOSS, which is off by default. EFB adds to its lead only on sparse columns. The figures are rough, and the gap depends on the data and the machine: LightGBM's own benchmark measured 1.3x to 2.2x over XGBoost `hist`.
 
 | Method | CPU (8-core) | GPU | Memory |
 |--------|-------------|-----|--------|
@@ -464,7 +468,9 @@ flowchart TD
     class na,nb,nc,nd,ne,nf base
 ```
 
-Caption: level-wise grows every leaf at a depth (symmetric 8-leaf tree); leaf-wise repeatedly splits only the single highest-gain leaf, so branch B stays shallow while A→C→E deepens — faster loss reduction but higher overfit risk, which `min_child_samples` and `num_leaves` bound.
+Caption: level-wise grows every leaf at a depth (symmetric 4-leaf tree); leaf-wise repeatedly splits only the single highest-gain leaf, so branch B stays shallow while A→C→E deepens — faster loss reduction but higher overfit risk, which `min_child_samples` and `num_leaves` bound.
+
+<!-- clip level-fills-a-row-leaf-chases-gain -->
 
 ---
 
@@ -784,7 +790,7 @@ lgb_bench.fit(X_bench, y_bench)
 lgb_time = time.perf_counter() - start
 print(f"LightGBM 500 rounds: {lgb_time:.2f}s")
 print(f"LightGBM speedup: {xgb_time/lgb_time:.1f}x")
-# Typical: LightGBM 3-5x faster than XGBoost on CPU for n>=10K rows
+# The ratio depends on the data and the machine; LightGBM can also be the slower one on dense columns
 ```
 
 ---
@@ -817,7 +823,7 @@ The competition's top private-leaderboard score was **0.80570 AUC** (team "Home 
 
 | Dimension | XGBoost | LightGBM | CatBoost |
 |-----------|---------|----------|----------|
-| CPU training speed | Medium | Fast (3-5x XGB) | Medium |
+| CPU training speed | Medium | Fast (1.3-2.2x XGB `hist` in LightGBM's own benchmark) | Medium |
 | GPU training speed | Fast | Fast | Fast |
 | Memory usage | Medium | Low | Medium |
 | Default accuracy | High | High | High |
@@ -902,11 +908,14 @@ Col subsample  colsample_bytree colsample_bytree   0.5 – 1.0
   eta = 0.05   step = 0.05 x 0.8571 = 0.0429   p after 1 round = 0.5107
 
   applying the full weight at once  ->  p = 0.7021
-  eta = 0.05 needs 1 / 0.05 = 20 rounds to accumulate that same 0.8571
-  eta = 0.02 needs 1 / 0.02 = 50 rounds
+  eta = 0.05 needs 25 rounds to accumulate that same 0.8571
+  eta = 0.02 needs 63 rounds
+
+  1 / eta gives 20 and 50. The real counts are higher, because g and h are
+  recomputed each round and w* shrinks as p climbs (0.8571 -> 0.5521 at p = 0.70).
 ```
 
-Halving η exactly doubles the rounds needed for the same cumulative movement — that is the `0.1 -> 0.05` doubling rule, arrived at arithmetically. The 20 small steps beat 1 big step because each intervening step recomputes `g_i` and `h_i` against the updated predictions, so later trees correct what earlier ones overshot.
+Halving η roughly doubles the rounds needed for the same cumulative movement (13 at `0.1`, 25 at `0.05`) — that is the doubling rule, arrived at arithmetically. Many small steps beat 1 big step because each intervening step recomputes `g_i` and `h_i` against the updated predictions, so later trees correct what earlier ones overshot.
 
 **Walk one example — column sampling.** All three set to 0.8, on 150 features:
 
@@ -942,7 +951,7 @@ Same setting, `20` rows or `506` rows depending only on how confident the model 
 
 ### When to Use LightGBM
 
-- When training time is the bottleneck on CPU (3-5x faster than XGBoost)
+- When training time is the bottleneck on CPU (usually faster than XGBoost, but measure both on your data)
 - When dataset has > 50K rows and training/hyperparameter search speed matters
 - When dataset has many categorical features (native support without label encoding)
 - When memory is constrained (EFB reduces feature count automatically)
@@ -1113,16 +1122,16 @@ Standard target encoding for categoricals (mean target per category) uses the en
 num_leaves directly controls the maximum number of leaves in any single tree. A tree with num_leaves=63 can have up to 63 terminal nodes regardless of depth (because leaf-wise growth creates unbalanced trees). max_depth=6 in a level-wise tree produces exactly 64 leaves at maximum. The two approaches differ: XGBoost max_depth=6 guarantees all paths have depth ≤ 6; LightGBM num_leaves=63 allows some paths to be very deep (depth 30+) while others are shallow. General guidance: num_leaves=31 for baseline, 63 for medium complexity, 127-255 for competition models. Always pair with min_child_samples ≥ 20 to prevent deep narrow branches from overfitting.
 
 **Q: What is scale_pos_weight in XGBoost and how should you set it?**
-**Short:** scale_pos_weight multiplies positive-class gradients by count(negative)/count(positive) to rebalance split scoring for imbalanced binary classification.
-scale_pos_weight multiplies the gradient of positive samples by this value, effectively giving positive examples more weight in split scoring. For imbalanced binary classification: set scale_pos_weight = count(negative) / count(positive). For 95% negative, 5% positive: 95/5 = 19. This makes the model focus equally on both classes in gradient computation. It is equivalent to class weighting in sklearn. A common production mistake: forgetting to adjust scale_pos_weight when the class ratio changes with new training data — always compute it dynamically from the training labels rather than hardcoding.
+**Short:** scale_pos_weight multiplies the gradients of positive rows; set it to count(negative)/count(positive) when only the ranking matters, and leave it at 1 when you need the predicted probability.
+scale_pos_weight multiplies the gradient of positive samples by this value, effectively giving positive examples more weight in split scoring. For imbalanced binary classification: set scale_pos_weight = count(negative) / count(positive). For 95% negative, 5% positive: 95/5 = 19. This makes the model focus equally on both classes in gradient computation. It is equivalent to class weighting in sklearn. A common production mistake: forgetting to adjust scale_pos_weight when the class ratio changes with new training data — when only the ranking matters, compute it from the training labels rather than hardcoding, and leave it at 1 when you need the predicted probability itself.
 
 **Q: What is early stopping in XGBoost/LightGBM and what are the correct parameters to set?**
 **Short:** Early stopping halts training when a held-out eval_metric hasn't improved for early_stopping_rounds rounds, recording the optimal round in best_iteration.
 Early stopping monitors a validation metric after each round and stops training when the metric has not improved for early_stopping_rounds consecutive rounds. Key parameters: (1) eval_set — must be a held-out validation set, never the training set; (2) eval_metric — the metric to monitor ("auc", "logloss", "rmse"); (3) early_stopping_rounds — 50-100 typically; smaller values stop sooner and may underfit, larger values may waste computation; (4) verbose — controls logging frequency. After fitting, best_iteration (XGBoost) or best_iteration_ (LightGBM) contains the optimal round. When retraining on full data, multiply by approximately 1.0/(1 - 1/K) for K-fold CV training fractions.
 
-**Q: Why is LightGBM's prediction faster than XGBoost on CPU for the same model complexity?**
-**Short:** Leaf-wise asymmetric trees reach many leaves in fewer comparisons and the node layout is cache-friendly; the popular "integer bin comparisons at inference" explanation is wrong.
-Two factors hold up, and one widely repeated explanation does not. (1) Leaf-wise tree structure — for the same leaf count, LightGBM's asymmetric trees reach many leaves in fewer comparisons than a depth-balanced XGBoost tree. (2) Cache-friendly traversal — the node arrays are laid out for sequential access during descent. The myth is that inference compares integer bin indices: histogram binning is a **training**-time construct. `Tree::NumericalDecision` in `include/LightGBM/tree.h` compares the raw `double` feature value against a `double threshold_`, exactly as XGBoost does; the sibling `threshold_in_bin_` / `NumericalDecisionInner` path operates on the binned training dataset, not on the public `Predict` path. CatBoost's symmetric trees are faster still for prediction because all paths in the tree have the same depth and the same split feature at each depth level — the entire tree becomes a lookup table indexed by a bit vector.
+**Q: Does LightGBM's leaf-wise growth make CPU prediction faster than XGBoost's for the same leaf count?**
+**Short:** Not as a rule. A leaf-wise tree has a higher average leaf depth, but the comparisons per row depend on which leaves hold most rows, and the speed depends on the predictor, so measure both.
+Not as a rule: leaf-wise growth alone does not decide the prediction speed. (1) Depth: a row costs one comparison for each level it passes. A full tree with 64 leaves needs 6 for every row. A leaf-wise tree with 64 leaves has an average leaf depth of 6 or more, but its rows are not spread evenly over the leaves. If most rows end in shallow leaves, a row needs fewer than 6 comparisons on average; if most rows go down the deep branches, it needs more. (2) Predictor: XGBoost 3.4 on the CPU sends blocks of 64 rows through each tree and stores the top levels of the tree as an array, so measure both libraries on your own model. A common myth says that LightGBM compares integer bin indices at inference: histogram binning is a **training**-time construct. `Tree::NumericalDecision` in `include/LightGBM/tree.h` compares the raw `double` feature value against a `double threshold_`, and XGBoost compares raw values too, as `float`; the sibling `threshold_in_bin_` / `NumericalDecisionInner` path operates on the binned training dataset, not on the public `Predict` path. CatBoost's symmetric trees are fast for prediction because all paths in the tree have the same depth and the same split feature at each depth level — the entire tree becomes a lookup table indexed by a bit vector.
 
 **Q: How do you handle a dataset that is too large to fit in memory for XGBoost/LightGBM?**
 **Short:** Datasets too large for RAM are handled via file-backed DMatrix/Dataset loading, two-round processing, chunked feature engineering, or Dask/MPI distributed training.
@@ -1130,19 +1139,19 @@ Four approaches: (1) XGBoost DMatrix from file — XGBoost can read data from li
 
 **Q: What is the second-order Taylor expansion in XGBoost and why does it matter for custom loss functions?**
 **Short:** XGBoost's second-order Taylor expansion uses each sample's gradient and Hessian to compute optimal leaf weights analytically, letting custom losses skip a per-node line search.
-For a general loss l(y, ŷ), the gain from a split is approximated using the second-order Taylor expansion around current predictions. This requires computing g_i = ∂l/∂ŷ (gradient) and h_i = ∂²l/∂ŷ² (Hessian) for each sample. The optimal leaf weight is -G/(H+λ) and split gain is G_L²/(H_L+λ) + G_R²/(H_R+λ) - G²/(H+λ) - γ. For custom objectives (survival analysis, ordinal regression, custom business loss), you only need to provide the (gradient, Hessian) computation — XGBoost handles the rest automatically. First-order methods (standard gradient boosting) would require a separate line search at each node to find the optimal weight; the second-order approximation provides it analytically, making custom losses efficient.
+For a general loss l(y, ŷ), the gain from a split is approximated using the second-order Taylor expansion around current predictions. This requires computing g_i = ∂l/∂ŷ (gradient) and h_i = ∂²l/∂ŷ² (Hessian) for each sample. The optimal leaf weight is -G/(H+λ), and the library's split gain is G_L²/(H_L+λ) + G_R²/(H_R+λ) - G²/(H+λ) - γ (the paper puts a ½ before the three fractions). For custom objectives (survival analysis, ordinal regression, custom business loss), you only need to provide the (gradient, Hessian) computation — XGBoost handles the rest automatically. First-order methods (standard gradient boosting) would require a separate line search at each node to find the optimal weight; the second-order approximation provides it analytically, making custom losses efficient.
 
 **Q: How does XGBoost handle missing values internally, and when can this go wrong?**
 **Short:** XGBoost learns a default left/right branch for missing values by testing both directions during training, which breaks down when missingness patterns differ at inference.
 XGBoost learns a default direction (left or right branch) for missing values at each split node. During training, it tries both directions for each split and picks the one that maximises gain. At inference, a sample with a missing value follows this learned default direction. This works well when missingness patterns in training and inference are similar. Problems occur when: (1) A feature has no missing values in training (learned direction is essentially uninformed) but has missing values at inference; (2) The meaning of missingness changes between train and inference (e.g., feature pipeline change). Fix: if a feature can be missing at inference, inject artificial NaNs in a fraction of training samples for that feature so XGBoost learns a meaningful default direction.
 
 **Q: How would you compare XGBoost and LightGBM on a 1 billion row dataset?**
-**Short:** At billion-row scale, LightGBM's histogram binning and lower per-feature memory win CPU training speed, while XGBoost's Dask integration is the more production-proven distributed path.
-At this scale: (1) LightGBM wins on CPU training thanks to histogram binning, EFB and leaf-wise growth — and, if you explicitly enable `data_sample_strategy="goss"`, a further cut to ~30% of rows scanned per round; estimated 3-5x speedup over XGBoost; (2) GPU training is competitive: both achieve similar throughput on GPU; LightGBM requires custom compilation for GPU while XGBoost GPU support is built-in with device="cuda"; (3) Distributed training: XGBoost Dask integration is more mature and production-tested at this scale (used by companies like Uber and Lyft); LightGBM MPI requires more infrastructure setup; (4) Memory: LightGBM's histogram binning uses int16 per bin vs float32 in XGBoost, roughly 50% lower memory per feature. For a 1B row Kaggle-style dataset: LightGBM with GPU + Dask is recommended; for a multi-node production cluster: XGBoost + Dask is more battle-tested.
+**Short:** On CPU, LightGBM usually trains faster, helped by EFB on sparse columns and by leaf-wise trees that need fewer rounds, while XGBoost's Dask path has more production use behind it.
+At this scale: (1) LightGBM usually wins on CPU training: EFB cuts the work per round on sparse columns, and leaf-wise trees reach the same loss in fewer rounds, although each such tree is not cheaper to build (both libraries bin features and subtract histograms) — and, if you explicitly enable `data_sample_strategy="goss"`, a further cut to ~30% of rows scanned per round. LightGBM's own benchmark (0.5M to 13M rows, GOSS off) measured 1.3x to 2.2x over XGBoost `hist`; (2) GPU training is competitive: both achieve similar throughput on GPU; LightGBM requires custom compilation for GPU while XGBoost GPU support is built-in with device="cuda"; (3) Distributed training: XGBoost Dask integration is more mature and production-tested at this scale (used by companies like Uber and Lyft); LightGBM MPI requires more infrastructure setup; (4) Memory: LightGBM keeps binned data at one byte per value for up to 256 bins; XGBoost on the CPU does so only when no value is missing, and uses four bytes otherwise. In XGBoost build a `QuantileDMatrix`, because a plain `DMatrix` keeps the raw float32 values as well. For a 1B row Kaggle-style dataset: LightGBM with GPU + Dask is recommended; for a multi-node production cluster: XGBoost + Dask is more battle-tested.
 
 **Q: What is the difference between gamma (min_split_gain) and reg_lambda in XGBoost?**
-**Short:** gamma pre-prunes splits by requiring a minimum loss reduction, while reg_lambda shrinks leaf-weight magnitudes via an L2 penalty without changing tree structure.
-gamma is the minimum loss reduction required to make a split, while reg_lambda is an L2 penalty on leaf weights. gamma acts as pre-pruning: a candidate split is only accepted if its gain exceeds gamma, so raising gamma produces fewer, higher-quality splits and shallower trees. reg_lambda instead shrinks every leaf's optimal weight toward zero via the -G/(H+λ) formula, dampening the magnitude of predictions without changing tree structure. They are complementary regularisers: gamma controls how many splits happen (structure), reg_lambda controls how large the outputs are (magnitude). For an overfitting model, increase gamma to 1-5 and reg_lambda to 5-10 rather than relying on either alone.
+**Short:** gamma pre-prunes splits by requiring a minimum gain, while reg_lambda is an L2 penalty that shrinks leaf weights; it lowers split gains too, so it can also cost a tree some splits.
+gamma is the minimum loss reduction required to make a split, while reg_lambda is an L2 penalty on leaf weights. gamma acts as pre-pruning: a candidate split is only accepted if its gain exceeds gamma, so raising gamma produces fewer, higher-quality splits and shallower trees. reg_lambda instead shrinks every leaf's optimal weight toward zero via the -G/(H+λ) formula, dampening the magnitude of predictions; it also lowers split gains, so some splits no longer pass gamma. They are complementary regularisers: gamma acts directly on how many splits happen (structure), reg_lambda mainly on how large the outputs are (magnitude). For an overfitting model, increase gamma to 1-5 and reg_lambda to 5-10 rather than relying on either alone.
 
 **Q: What do colsample_bytree, colsample_bylevel, and colsample_bynode do, and how do they combine?**
 **Short:** colsample_bytree, colsample_bylevel, and colsample_bynode subsample features at the tree, depth-level, and node granularity respectively, and their ratios multiply.
@@ -1169,7 +1178,7 @@ Monotone constraints force the model to be monotonically increasing or decreasin
 3. For LightGBM, set verbose=-1 in production to silence the `[LightGBM] [Info]` construction messages, and add `log_evaluation` only when you actually want per-round output (it is off by default in 4.x).
 4. Prefer LightGBM on CPU for datasets > 50K rows; XGBoost on GPU for datasets where GPU is available.
 5. Cast categorical columns to pandas category dtype before fitting LightGBM — do not rely on label encoding for high-cardinality features.
-6. For XGBoost, always compute scale_pos_weight dynamically: y_train.value_counts()[0] / y_train.value_counts()[1].
+6. For XGBoost on imbalanced data, when only the ranking (AUC) matters, compute scale_pos_weight from the training labels: y_train.value_counts()[0] / y_train.value_counts()[1]. Leave it at 1 when you need the predicted probability itself.
 7. After cross-validation, scale the best_iteration by 1/(1-1/K) when retraining on full data.
 8. Use SHAP TreeSHAP (not the built-in feature importance) for production model explanation — it is consistent, unbiased, and directly interpretable.
 9. Profile training and prediction time separately: training optimisation is a throughput problem; prediction optimisation is a latency problem (consider CatBoost's symmetric trees for lowest latency).
@@ -1210,7 +1219,8 @@ params = {
     "colsample_bytree": 0.8,
     "reg_alpha": 0.1,
     "reg_lambda": 2.0,
-    "scale_pos_weight": 9,       # ~10% CTR
+    # no scale_pos_weight: the output is used as a click probability,
+    # and reweighting a ~10% CTR would push it far above the real rate
     "n_jobs": 32,                # 32-core training server
     "random_state": 42,
     "verbose": -1,

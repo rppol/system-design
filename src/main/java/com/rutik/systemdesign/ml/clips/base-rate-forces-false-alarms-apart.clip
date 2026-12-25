@@ -1,0 +1,172 @@
+# A test works equally well for two groups. Why does one have a higher false alarm rate?
+writer ml-11
+page ml/fairness_and_responsible_ai/fairness_and_responsible_ai.md
+stage 36 29.6 10
+example 1 2 3 4 5 6 9 12 the two made-up groups of 12 people, counted from the dots
+example 33 11 40 67 out of 100: 2 of 6, 1 of 9 or 3 of 9, 2 of 5, 4 of 6 or 2 of 3
+ha text 12.95,1.5 "group A"
+hb text 27,1.5 "group B"
+ia text 1.1,3.9 left "ill"
+wa text 1.1,7.1 left "healthy"
+ta text 1.1,10.5 left "alarm"
+TA cells 12.95,10.5 grey "_" side=112 tall=24
+TB cells 27,10.5 grey "_" side=157 tall=24
+bz cells 27,3.9 grey hidden "_ _ _" side=14.5 tall=17
+as cells 12.475,3.9 grey "_ _ _ _ _ _" side=14.5 tall=17
+a0 dot 8.10,3.9 blue
+a1 dot 9.85,3.9 blue
+a2 dot 11.60,3.9 blue
+a3 dot 13.35,3.9 blue
+a4 dot 15.10,3.9 blue
+a5 dot 16.85,3.9 blue
+bs cells 21.750,3.9 grey "_ _ _" side=14.5 tall=17
+b0 dot 20.00,3.9 blue
+b1 dot 21.75,3.9 blue
+b2 dot 23.50,3.9 blue
+cs cells 12.475,7.1 grey "_ _ _ _ _ _" side=14.5 tall=17
+c0 dot 8.10,7.1 teal
+c1 dot 9.85,7.1 teal
+c2 dot 11.60,7.1 teal
+c3 dot 13.35,7.1 teal
+c4 dot 15.10,7.1 teal
+c5 dot 16.85,7.1 teal
+ds cells 27.000,7.1 grey "_ _ _ _ _ _ _ _ _" side=14.5 tall=17
+d0 dot 20.00,7.1 teal
+d1 dot 21.75,7.1 teal
+d2 dot 23.50,7.1 teal
+d3 dot 25.25,7.1 teal
+d4 dot 27.00,7.1 teal
+d5 dot 28.75,7.1 teal
+d6 dot 30.50,7.1 teal
+d7 dot 32.25,7.1 teal
+d8 dot 34.00,7.1 teal
+qa text 19.3,13.6 "A"
+qb text 28.9,13.6 "B"
+n1 text 1.1,15.5 left ""
+n2 text 1.1,17.7 left ""
+n3 text 1.1,19.9 left ""
+A1 bar 17.2,15.5 blue hidden w=42 0 "" ""
+B1 bar 26.8,15.5 blue hidden w=42 0 "" ""
+A2 bar 17.2,17.7 green hidden w=42 0 "" ""
+B2 bar 26.8,17.7 green hidden w=42 0 "" ""
+A3 bar 17.2,19.9 orange hidden w=42 0 "" ""
+B3 bar 26.8,19.9 orange hidden w=42 0 "" ""
+l1 text 1.1,22.5 left "blue: ill, teal: healthy"
+l2 text 1.1,24.5 left ""
+l3 text 1.1,26.5 left ""
+l4 text 1.1,28.4 left ""
+
+> Two groups of 12 people. In group A 6 are ill, in group B only 3.
+quote `p` | The group's true base rate
+expect 9 a0+a1+a2+a3+a4+a5+b0+b1+b2 blue
+expect 15 c0+c1+c2+c3+c4+c5+d0+d1+d2+d3+d4+d5+d6+d7+d8 teal
+
+> A test gives an alarm. It finds 2 of 3 ill people, the same in both groups.
+quote Held equal across groups, so equal opportunity is satisfied by construction here
+set n1 "ill people found"
+show A1+B1
+then move a0 8.20,10.5
+move a1 10.10,10.5
+move a2 12.00,10.5
+move a3 13.90,10.5
+move b0 20.50,10.5
+move b1 22.40,10.5
+then fill A1 4/6
+set A1 "4 of 6"
+fill B1 2/3
+set B1 "2 of 3"
+
+> It errs too. In both groups 1 of 3 alarms goes to a healthy person.
+quote Holding `PPV` (calibration) and `TPR` equal across two groups
+then move c0 15.80,10.5
+move c1 17.70,10.5
+move d0 24.30,10.5
+then paint c0+c1+d0 orange
+set l2 "orange: a healthy person with a false alarm"
+set n2 "alarms that are right"
+show A2+B2
+then fill A2 4/6
+set A2 "4 of 6"
+fill B2 2/3
+set B2 "2 of 3"
+expect 3 c0+c1+d0 orange
+
+> So the test looks fair. Now count the healthy people: 2 of 6 against 1 of 9.
+quote forces their `FPR` to differ whenever their base rates `p` differ
+then paint cs[0]+cs[1]+ds[0] orange
+set l2 "orange: healthy with a false alarm, box: old place"
+set n3 "healthy with an alarm"
+show A3+B3
+then fill A3 2/6
+set A3 "2 of 6"
+fill B3 1/9
+set B3 "1 of 9"
+then set l3 "healthy people with an alarm: 33% in A, 11% in B"
+set l4 "so the rate in A is 3 times as high"
+
+> The cause: let 3 more people in B be ill, as in A. B gets the numbers of A.
+quote and that single difference is what splits the outcome
+set l3 ""
+set l4 ""
+set B1 ""
+set B2 ""
+set B3 ""
+then show bz
+move d6 25.25,3.9
+move d7 27.00,3.9
+move d8 28.75,3.9
+paint d6+d7+d8 blue
+then hide ds[6]
+hide ds[7]
+hide ds[8]
+then move d6 26.20,10.5
+move d7 28.10,10.5
+move d1 30.00,10.5
+then paint d1 orange
+paint ds[1] orange
+fill B3 2/6
+set B1 "4 of 6"
+set B2 "4 of 6"
+set B3 "2 of 6"
+expect 12 a0+a1+a2+a3+a4+a5+b0+b1+b2+d6+d7+d8 blue
+
+> Go back: 3 ill people in B. The false alarm rates are 33% and 11% again.
+quote purely because the base rate differs
+set B1 ""
+set B2 ""
+set B3 ""
+then move d6 30.50,7.1
+move d7 32.25,7.1
+move d8 34.00,7.1
+move d1 21.75,7.1
+show ds[6]
+show ds[7]
+show ds[8]
+paint d6+d7+d8+d1 teal
+then hide bz
+paint ds[1] grey
+fill B3 1/9
+set B1 "2 of 3"
+set B2 "2 of 3"
+set B3 "1 of 9"
+then set l3 "healthy people with an alarm: 33% in A, 11% in B"
+set l4 "so the rate in A is 3 times as high"
+expect 9 a0+a1+a2+a3+a4+a5+b0+b1+b2 blue
+
+> Make the false alarm rate equal instead: 2 more in B. Now 3 of 9, also 33%.
+quote The damage did not disappear; it relocated.
+set l3 ""
+set l4 ""
+set B2 ""
+set B3 ""
+then move d1 26.20,10.5
+move d2 28.10,10.5
+then paint d1+d2 orange
+paint ds[1]+ds[2] orange
+fill B3 3/9
+set B3 "3 of 9"
+fill B2 2/5
+set B2 "2 of 5"
+then set l3 "an alarm in A is right in 67% of cases, in B in only 40%"
+set l4 "groups differ, test errs: all 3 rows cannot be equal"
+expect 5 c0+c1+d0+d1+d2 orange

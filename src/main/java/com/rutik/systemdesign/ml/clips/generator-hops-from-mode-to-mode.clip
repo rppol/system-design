@@ -1,0 +1,213 @@
+# 8 kinds of photos to copy: why does the generator make only one kind?
+writer ml-11
+page ml/generative_models/generative_models.md
+stage 36 35.2 10
+example 0 1000 3400 3500 3550 3650 3800 3950 4000 5 8 12 14 9 16 10 7 rounds, critic scores and shares measured in 2 small models trained for this clip
+example 0.19 0.20 0.25 0.27 0.28 0.33 0.55 0.60 0.63 0.70 0.75 0.76 0.79 0.81 0.82 0.83 0.85 0.86 0.88 0.89 0.92 0.93 0.94 0.95 0.96 0.97 0.98 0.99 1.00 the scores of the critic in that run
+m0 cells 29.0,12.0 blue "_" side=40 tall=40
+m1 cells 26.36,5.64 blue "_" side=40 tall=40
+m2 cells 20.0,3.0 blue "_" side=40 tall=40
+m3 cells 13.64,5.64 blue "_" side=40 tall=40
+m4 cells 11.0,12.0 blue "_" side=40 tall=40
+m5 cells 13.64,18.36 blue "_" side=40 tall=40
+m6 cells 20.0,21.0 blue "_" side=40 tall=40
+m7 cells 26.36,18.36 blue "_" side=40 tall=40
+s0 text 32.8,12.0 ""
+s1 text 30.16,5.64 ""
+s2 text 23.8,2.2 ""
+s3 text 9.84,5.64 ""
+s4 text 7.2,12.0 ""
+s5 text 9.84,18.36 ""
+s6 text 23.8,21.8 ""
+s7 text 30.16,18.36 ""
+G cells 4.7,2.4 orange "generator" side=72 tall=24
+K cells 20,12 grey "critic" side=50 tall=24
+rt text 1.1,21.6 left ""
+d0 dot 2.2,4.6 orange
+d1 dot 2.9,4.6 orange
+d2 dot 3.6,4.6 orange
+d3 dot 4.3,4.6 orange
+d4 dot 5.0,4.6 orange
+d5 dot 5.7,4.6 orange
+d6 dot 6.4,4.6 orange
+d7 dot 7.1,4.6 orange
+V cells 20,12 red hidden "fake" side=38 tall=19
+l1 text 1.1,24.5 left "blue box: one kind of real photo"
+l2 text 1.1,26.5 left "orange: a fake photo"
+l3 text 1.1,28.5 left ""
+r1 text 1.1,30.6 left ""
+r2 text 1.1,32.7 left ""
+
+> A generator must copy 8 kinds of photos. A critic scores how real each spot is.
+quote the generator G minimizes and the discriminator D maximizes
+then set s0 "0.75"
+set s1 "0.28"
+set s2 "0.27"
+set s3 "0.75"
+set s4 "0.94"
+set s5 "0.95"
+set s6 "0.93"
+set s7 "0.85"
+set rt "test run, round 3,400"
+set l3 "number: how real the critic finds this spot, 1 = real"
+expect 8 m0+m1+m2+m3+m4+m5+m6+m7 blue
+
+> The generator sends all 8 fakes to one kind. Its loss never asks for variety.
+quote nothing in `V(G, D)` counts *distinct* outputs
+then move d0 12.52,4.52
+move d1 13.64,4.52
+move d2 14.76,4.52
+move d3 12.52,5.64
+move d4 13.64,5.64
+move d5 14.76,5.64
+move d6 12.52,6.76
+move d7 13.64,6.76
+set rt "test run, round 3,500"
+
+> The critic sees too many fakes there. It learns: this spot is fake.
+quote D eventually learns "that exact image is fake"
+then show V
+then move V 13.64,5.64
+then hide V
+set s0 "0.86"
+set s1 "0.96"
+set s2 "0.82"
+set s3 "0.19"
+set s4 "0.76"
+set s5 "0.98"
+set s6 "0.96"
+set s7 "0.89"
+paint m3[0] red
+set rt "test run, round 3,550"
+set r1 "red box: the critic has learned that it is fake"
+expect 1 m3 red
+
+> The other spots score better now. So the whole pile jumps to the next kind.
+quote G hops to another single mode
+move V 20,12
+then move d0 18.88,1.88
+move d1 20.0,1.88
+move d2 21.12,1.88
+move d3 18.88,3.0
+move d4 20.0,3.0
+move d5 21.12,3.0
+move d6 18.88,4.12
+move d7 20.0,4.12
+then show V
+paint m3[0] blue
+then move V 20.0,3.0
+then hide V
+set s0 "0.70"
+set s1 "0.33"
+set s2 "0.25"
+set s3 "0.55"
+set s4 "0.95"
+set s5 "0.98"
+set s6 "0.95"
+set s7 "0.83"
+paint m2[0] red
+set rt "test run, round 3,650"
+expect 1 m2 red
+
+> And again, and again. All fakes are of one kind, only the kind changes.
+quote the pair oscillates instead of converging
+move V 20,12
+then move d0 9.88,10.88
+move d1 11.0,10.88
+move d2 12.12,10.88
+move d3 9.88,12.0
+move d4 11.0,12.0
+move d5 12.12,12.0
+move d6 9.88,13.12
+move d7 11.0,13.12
+then show V
+paint m2[0] blue
+then move V 11.0,12.0
+then hide V
+set s0 "0.79"
+set s1 "0.95"
+set s2 "0.95"
+set s3 "0.60"
+set s4 "0.20"
+set s5 "0.81"
+set s6 "0.92"
+set s7 "0.88"
+paint m4[0] red
+set rt "test run, round 3,800"
+then
+move V 20,12
+then move d0 25.24,17.24
+move d1 26.36,17.24
+move d2 27.48,17.24
+move d3 25.24,18.36
+move d4 26.36,18.36
+move d5 27.48,18.36
+move d6 25.24,19.48
+move d7 26.36,19.48
+then show V
+paint m4[0] blue
+then move V 26.36,18.36
+then hide V
+set s0 "0.55"
+set s1 "0.99"
+set s2 "1.00"
+set s3 "1.00"
+set s4 "0.97"
+set s5 "0.94"
+set s6 "0.63"
+set s7 "0.20"
+paint m7[0] red
+set rt "test run, round 3,950"
+expect 1 m7 red
+
+> Start again with another critic, WGAN-GP. Now the fakes go to all 8 kinds.
+quote whose critic keeps giving gradient even when the two distributions barely overlap
+paint m7[0] blue
+set r1 ""
+set s0 ""
+set s1 ""
+set s2 ""
+set s3 ""
+set s4 ""
+set s5 ""
+set s6 ""
+set s7 ""
+set rt "test run, round 0"
+set l3 ""
+then move d0 2.2,4.6
+move d1 2.9,4.6
+move d2 3.6,4.6
+move d3 4.3,4.6
+move d4 5.0,4.6
+move d5 5.7,4.6
+move d6 6.4,4.6
+move d7 7.1,4.6
+then move d0 29.0,12.0
+move d1 26.36,5.64
+move d2 20.0,3.0
+move d3 13.64,5.64
+move d4 11.0,12.0
+move d5 13.64,18.36
+move d6 20.0,21.0
+move d7 26.36,18.36
+then set rt "test run, round 4,000"
+set s0 "14%"
+set s1 "8%"
+set s2 "9%"
+set s3 "12%"
+set s4 "16%"
+set s5 "10%"
+set s6 "7%"
+set s7 "12%"
+paint m0[0] green
+paint m1[0] green
+paint m2[0] green
+paint m3[0] green
+paint m4[0] green
+paint m5[0] green
+paint m6[0] green
+paint m7[0] green
+set l3 "number: share of 1,000 fakes, green box: has fakes"
+set r1 "WGAN-GP critic: all 8 kinds, before: 1 kind at a time"
+set r2 "its score has a slope everywhere, a way for each fake"
+expect 8 m0+m1+m2+m3+m4+m5+m6+m7 green

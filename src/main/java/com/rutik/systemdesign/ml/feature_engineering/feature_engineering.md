@@ -159,6 +159,8 @@ flowchart TD
 
 Each fold k is encoded using target statistics computed from the other folds only, so a row's own label never influences its own encoded value — that is what prevents the target from leaking into the feature. The held-out test set can safely use the full-train category means because it played no part in fitting.
 
+<!-- clip row-reads-its-own-label-back -->
+
 ### Feature Store Architecture
 
 ```mermaid
@@ -252,7 +254,6 @@ from sklearn.feature_selection import (
     SelectKBest,
     mutual_info_classif,
 )
-from sklearn.experimental import enable_iterative_imputer  # noqa: F401 — required before the import below
 from sklearn.impute import IterativeImputer, KNNImputer, SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold, cross_val_score
@@ -260,10 +261,10 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import (
     MinMaxScaler,
     OneHotEncoder,
-    OrdinalEncoder,
     PowerTransformer,
     RobustScaler,
     StandardScaler,
+    TargetEncoder,
 )
 from typing import Any
 
@@ -333,10 +334,10 @@ def build_pipeline(
         ("encode", OneHotEncoder(handle_unknown="ignore", sparse_output=True)),
     ])
 
-    # For demo purposes — in production wrap with CV-aware target encoding
+    # Pipeline.fit calls fit_transform here, so the training rows are cross-fitted.
     high_cat_transformer = Pipeline([
         ("impute", SimpleImputer(strategy="most_frequent")),
-        ("encode", OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1)),
+        ("encode", TargetEncoder(smooth=10.0, cv=5)),
     ])
 
     preprocessor = ColumnTransformer([
@@ -544,15 +545,16 @@ Now add a single outlier -- one fat-fingered `500` in a column of two-digit numb
   min-max: the five real values now live in [0.0000, 0.0816] -- 8% of the ruler.
            They were spread over 100% of it before. The signal is crushed flat.
   z-score: the five real values live in [-0.5599, -0.3321] -- a 0.23-wide band.
-           Crushed too, but less: they stay distinguishable to 2 decimal places.
+           Crushed by the same factor: 0.0816 / 1.0 = 0.2278 / 2.7899 = 8% of the
+           distance from the smallest to the largest value.
 ```
 
 The asymmetry is worth stating precisely, because interviewers ask for the *mechanism*, not the
 verdict. Min-max is hurt because `max` enters the denominator **directly** — one bad value moves the
 range from 40 to 490, a 12.25x dilation, and every other value shrinks by that exact factor.
 Standardization is hurt **indirectly**: the outlier inflates `std` from 14.1421 to 175.6338 (12.4x),
-which is a comparable dilation, but it also drags `mean` from 30.0 to 108.3333, so the surviving
-values at least keep a sign and a rank that a model can read. Neither is safe. `RobustScaler` is,
+and it also drags `mean` from 30.0 to 108.3333. Both maps are linear, so both keep the order of the
+values and both leave the five real ones the same 8% of the full span. Neither is safe. `RobustScaler` is,
 because it swaps in statistics an outlier cannot move:
 
 ```
@@ -631,11 +633,11 @@ again -- one row, label `1`:
 
   ACME, row 1 (label 1):
     encoded with all 3 rows        = (1 + 1 + 0) / 3 = 0.6667   <- includes own label
-    encoded with the other 2 rows  = (1 + 0) / 2     = 0.5000   <- leave-one-out, honest
+    encoded with the other 2 rows  = (1 + 0) / 2     = 0.5000   <- own label left out
     gap = 0.1667 of pure label information handed to the model for free
 ```
 
-That gap is why Pitfall 2 above reports validation AUC 0.88 against a real test AUC of 0.74. The
+That gap is why Pitfall 2 in Section 10 reports validation AUC 0.88 against a real test AUC of 0.74. The
 model scored a feature it will never have at inference time -- in production, a new applicant's own
 label does not exist yet.
 
@@ -854,10 +856,10 @@ X_test_scaled = scaler.transform(X_test)         # transform test with train sta
 # Better: wrap in a Pipeline so this is enforced mechanically
 ```
 
-The model appeared to perform well (test AUC 0.84) but degraded to 0.79 in production — the gap was entirely explained by mean/std leakage from the 100,000-row test set.
+The size of the damage depends on the step. In a scikit-learn run with logistic regression, the full-data scaler moved the test AUC by less than 0.0001 with 2,000 rows, because a mean and a standard deviation carry almost no information about single rows. The same mistake with a step that reads the target is large: `SelectKBest` fitted on 200 rows of pure noise (5,000 features, top 20 kept) gave a cross-validated AUC of about 0.9, and about 0.5 when it ran inside each fold. Put every step in the Pipeline, and you do not have to judge which one is harmless.
 
 **Pitfall 2: Target encoding without out-of-fold protection.**
-A data scientist computed `mean(conversion_rate) per user_city` on the entire training set, then used it as a feature in cross-validation. Validation folds saw their own target values incorporated into the feature — validation AUC was 0.88 vs actual test AUC of 0.74. Fix: use cross-validated target encoding (encode fold k using the mean from folds 1..k-1, k+1..n).
+A data scientist computed `mean(conversion_rate) per user_city` on the entire training set, then used it as a feature in cross-validation. Each validation row carried its own target value in the feature — validation AUC was 0.88 vs actual test AUC of 0.74. Fix: use cross-validated target encoding (encode fold k using the mean from folds 1..k-1, k+1..n).
 
 **Pitfall 3: Imputing before train/test split.**
 KNN imputer fit on full dataset shares missingness patterns from test rows. Fix: imputer always goes inside the Pipeline.
@@ -1228,9 +1230,10 @@ for train_idx, val_idx in skf.split(X, y):
 
 **Pitfall 2 - Dividing by zero in ratio features causes inf/-inf in tree models:**
 ```python
-# BROKEN: LightGBM silently treats inf as missing; behaviour unpredictable
+# BROKEN: an unknown ratio becomes the largest value of the column
 df["utilisation"] = df["revolving_balance"] / df["credit_limit"]
-# When credit_limit = 0 -> inf; LightGBM sends inf to left child arbitrarily
+# credit_limit = 0 -> inf (0 / 0 -> nan). LightGBM puts inf in the top bin, next to the
+# borrowers with a very high utilisation; only nan is handled as missing.
 
 # FIX: explicit null assignment for invalid denominator
 df["utilisation"] = np.where(

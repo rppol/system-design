@@ -1,0 +1,93 @@
+# A matrix turns almost every arrow. Which ones does it leave on their line?
+writer ml-13
+page ml/linear_algebra_and_calculus/linear_algebra_and_calculus.md
+stage 36 38.2 10
+example 5 3 2 27 18 five arrows chosen here, moved with the matrix of the page in Python, and the angles they turn
+rule text 18,1.4 "the matrix sends (x, y) to (4x + y, 2x + 3y)"
+P plot 18.4,17 hidden w=286 h=283 x=-4.2..6 y=-4.6..5.5
+Ld curve P grey hidden "0,0 5.4,5.4"
+Le curve P grey hidden "0,0 2.2,-4.4"
+La curve P grey hidden "0,0 4.4,0"
+Lb curve P grey hidden "0,0 0,4"
+Lc curve P grey hidden "0,0 -2.6,2.6"
+sa curve P blue hidden "0,0 1,0"
+sb curve P blue hidden "0,0 0,1"
+sc curve P blue hidden "0,0 -1,1"
+sd curve P blue hidden "0,0 1,1"
+se curve P blue hidden "0,0 1,-2"
+na curve P orange hidden "0,0 4,2"
+nb curve P orange hidden "0,0 1,3"
+nc curve P orange hidden "0,0 -3,1"
+nd curve P gold hidden "0,0 5,5"
+ne curve P gold hidden "0,0 2,-4"
+k1 cells P:1,1 gold hidden "_" side=8 tall=8
+k2 cells P:2,2 gold hidden "_" side=8 tall=8
+k3 cells P:3,3 gold hidden "_" side=8 tall=8
+k4 cells P:4,4 gold hidden "_" side=8 tall=8
+j1 cells P:1,-2 gold hidden "_" side=8 tall=8
+a dot P:1,0 blue hidden
+b dot P:0,1 blue hidden
+c dot P:-1,1 blue hidden
+d dot P:1,1 blue hidden
+e dot P:1,-2 blue hidden
+ta text P:4.6,1 ""
+tb text P:1.4,3.7 ""
+tc text P:-2.9,0.05 ""
+td text P:3.2,5.1 ""
+te text P:4.1,-3.7 ""
+O cells P:0,0 grey "_" side=10 tall=10
+r1 text 1.1,33 left ""
+r2 text 1.1,34.9 left ""
+lg text 1.1,36.9 left "blue: an arrow before the move, dot: its tip"
+
+> A matrix is a rule that moves the tip of an arrow. Here are 5 arrows.
+quote Almost every direction gets rotated when you apply a matrix.
+trace sa+sb+sc+sd+se
+then show a+b+c+d+e
+expect 5 a+b+c+d+e blue
+
+> Apply the rule one time. All 5 tips move to a new place.
+quote A (1, 0) = (4, 2)
+dim sa+sb+sc+sd+se
+move a P:4,2
+move b P:1,3
+move c P:-3,1
+move d P:5,5
+move e P:2,-4
+expect 5 a+b+c+d+e blue
+
+> 3 of them turned. They left the line that they pointed along before (grey).
+quote not a multiple of (1, 0), so it got rotated as well as stretched
+hide sa+sb+sc
+trace La+Lb+Lc
+then paint a+b+c orange
+trace na+nb+nc
+set lg "orange: turned, grey: the line it pointed along"
+then set ta "turned 27°"
+set tb "turned 18°"
+set tc "turned 27°"
+expect 3 a+b+c orange
+
+> The arrow (1, 1) is still on its old line. It is only 5 times as long.
+quote A (1, 1) = (4*1 + 1*1, 2*1 + 3*1) = ( 5, 5) = 5 * (1, 1)
+trace Ld
+then paint d gold
+trace nd
+set lg "orange: turned off its grey line, gold: still on it"
+then show k1
+then show k2
+then show k3
+then show k4
+then set td "5 times"
+expect 1 d gold
+
+> (1, -2) stays on its line too, 2 times as long. No other line has this property.
+quote A (1, -2) = (4*1 + 1*(-2), 2*1 + 3*(-2)) = ( 2, -4) = 2 * (1, -2)
+trace Le
+then paint e gold
+trace ne
+then show j1
+then set te "2 times"
+then set r1 "gold arrows: the eigenvectors of this matrix"
+set r2 "5 and 2, how far they stretch: its eigenvalues"
+expect 2 d+e gold

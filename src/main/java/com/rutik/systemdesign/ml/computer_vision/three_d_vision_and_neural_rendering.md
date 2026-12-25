@@ -116,6 +116,8 @@ The covariance is built as `Sigma = R S S^T R^T` from the rotation `R` and the d
 
 Training starts from the sparse SfM points that COLMAP produces during camera calibration. **Adaptive density control** adds Gaussians where the view-space position gradient is large (threshold 0.0002): small Gaussians are cloned, large ones are split into two smaller ones with scale divided by 1.6. Every 3,000 iterations, opacities are set near zero so that useless Gaussians fade and get pruned. Spherical harmonic bands are added one at a time every 1,000 iterations.
 
+<!-- clip blobs-clone-split-and-fade -->
+
 The numbers from the paper on Mip-NeRF 360 scenes show the tradeoff against NeRF-style methods:
 
 | Method | Training time | Render speed | Model size |
@@ -372,6 +374,8 @@ if __name__ == "__main__":
 ```
 
 The weights also give depth for free: the weighted mean of sample distances is the expected depth along the ray. That is how NeRF-style models produce depth maps without depth supervision.
+
+<!-- clip light-runs-out-along-the-ray -->
 
 ### 6.5 3D Gaussian Splatting: covariance, projection and compositing
 

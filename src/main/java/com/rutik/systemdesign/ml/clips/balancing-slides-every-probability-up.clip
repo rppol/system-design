@@ -1,0 +1,117 @@
+# You balance rare fraud rows before training. What does that do to each score?
+writer ml-12
+page ml/imbalanced_data_and_leakage_traps/imbalanced_data_and_leakage_traps.md
+stage 36 39.6 10
+example 0 4.6 5 the curves of this drawing: logistic, log(99) = 4.5951 apart, computed in Python
+P plot 18,12 w=308 h=176 x=-4..10 y=0..1.08 tick=1 "clues for fraud, in points (log-odds)" "chance of fraud that the model gives"
+C curve P blue hidden "-4.00,0.0002 -3.75,0.0002 -3.51,0.0003 -3.26,0.0004 -3.02,0.0005 -2.77,0.0006 -2.53,0.0008 -2.28,0.0010 -2.04,0.0013 -1.79,0.0017 -1.54,0.0022 -1.30,0.0028 -1.05,0.0035 -0.81,0.0045 -0.56,0.0057 -0.32,0.0073 -0.07,0.0093 0.18,0.0119 0.42,0.0152 0.67,0.0193 0.91,0.0245 1.16,0.0312 1.40,0.0395 1.65,0.0499 1.89,0.0630 2.14,0.0791 2.39,0.0989 2.63,0.1231 2.88,0.1521 3.12,0.1866 3.37,0.2268 3.61,0.2727 3.86,0.3240 4.11,0.3799 4.35,0.4392 4.60,0.5003 4.84,0.5614 5.09,0.6207 5.33,0.6766 5.58,0.7279 5.82,0.7737 6.07,0.8138 6.32,0.8482 6.56,0.8772 6.81,0.9013 7.05,0.9211 7.30,0.9372 7.54,0.9502 7.79,0.9606 8.04,0.9689 8.28,0.9755 8.53,0.9808 8.77,0.9849 9.02,0.9881 9.26,0.9907 9.51,0.9927 9.75,0.9943 10.00,0.9955"
+N1 curve P orange hidden "-4.00,0.0180 -3.75,0.0229 -3.51,0.0291 -3.26,0.0369 -3.02,0.0466 -2.77,0.0589 -2.53,0.0740 -2.28,0.0927 -2.04,0.1156 -1.79,0.1431 -1.54,0.1760 -1.30,0.2145 -1.05,0.2587 -0.81,0.3085 -0.56,0.3632 -0.32,0.4217 -0.07,0.4825 0.18,0.5437 0.42,0.6037 0.67,0.6608 0.91,0.7135 1.16,0.7609 1.40,0.8027 1.65,0.8388 1.89,0.8693 2.14,0.8948 2.39,0.9158 2.63,0.9329 2.88,0.9467 3.12,0.9578 3.37,0.9667 3.61,0.9738 3.86,0.9794 4.11,0.9838 4.35,0.9873 4.60,0.9900 4.84,0.9922 5.09,0.9939 5.33,0.9952 5.58,0.9962 5.82,0.9971 6.07,0.9977 6.32,0.9982 6.56,0.9986 6.81,0.9989 7.05,0.9991 7.30,0.9993 7.54,0.9995 7.79,0.9996 8.04,0.9997 8.28,0.9997 8.53,0.9998 8.77,0.9998 9.02,0.9999 9.26,0.9999 9.51,0.9999 9.75,0.9999 10.00,1.0000"
+N2 curve P orange hidden "-4.00,0.0180 -3.75,0.0229 -3.51,0.0291 -3.26,0.0369 -3.02,0.0466 -2.77,0.0589 -2.53,0.0740 -2.28,0.0927 -2.04,0.1156 -1.79,0.1431 -1.54,0.1760 -1.30,0.2145 -1.05,0.2587 -0.81,0.3085 -0.56,0.3632 -0.32,0.4217 -0.07,0.4825 0.18,0.5437 0.42,0.6037 0.67,0.6608 0.91,0.7135 1.16,0.7609 1.40,0.8027 1.65,0.8388 1.89,0.8693 2.14,0.8948 2.39,0.9158 2.63,0.9329 2.88,0.9467 3.12,0.9578 3.37,0.9667 3.61,0.9738 3.86,0.9794 4.11,0.9838 4.35,0.9873 4.60,0.9900 4.84,0.9922 5.09,0.9939 5.33,0.9952 5.58,0.9962 5.82,0.9971 6.07,0.9977 6.32,0.9982 6.56,0.9986 6.81,0.9989 7.05,0.9991 7.30,0.9993 7.54,0.9995 7.79,0.9996 8.04,0.9997 8.28,0.9997 8.53,0.9998 8.77,0.9998 9.02,0.9999 9.26,0.9999 9.51,0.9999 9.75,0.9999 10.00,1.0000"
+u text P:4.45,0.6 ""
+w text P:0.75,0.6 ""
+d0 dot P:2.398,0.1 orange hidden
+d1 dot P:3.748,0.3 orange hidden
+d2 dot P:4.595,0.5 orange hidden
+d3 dot P:5.442,0.7 orange hidden
+d4 dot P:6.792,0.9 orange hidden
+R dot P:0,0.01 gold hidden
+T text P:0.95,0.11 ""
+B1 bar 17.5,25.6 grey w=170 1 "honest rows" "9,900"
+B2 bar 17.5,27.8 grey w=170 1/99 "fraud rows" "100"
+l1 text 1.1,30.6 left "blue: the model of the real rows"
+l2 text 1.1,32.6 left ""
+l3 text 1.1,34.6 left ""
+l4 text 1.1,36.6 left ""
+l5 text 1.1,38.6 left ""
+
+> 1 row in 100 is fraud. The more clues a row has, the higher its chance.
+quote True population: 100 positives, 9,900 negatives
+math 100 / 10000 = 0.01
+trace C
+
+> A row whose clues say nothing gets the real rate of fraud: 1%.
+quote no resample 100 0 0.0100 1.00%
+show R
+set T "1%"
+set l2 "gold: a row whose clues say nothing (0 points)"
+expect 1 R gold
+
+> Balancing copies fraud rows up to 9,900. The whole curve slides 4.6 to the left.
+quote 1 : 1             9,900             9,800        0.5000       50.00%
+quote log(99.00 x 1.00) = 4.5951
+fill B2 1
+set B2 "9,900"
+then
+show d0+d1+d2+d3+d4
+then
+send u w "4.6" orange
+move d0 P:-2.197,0.1
+move d1 P:-0.847,0.3
+move d2 P:0.000,0.5
+move d3 P:0.847,0.7
+move d4 P:2.197,0.9
+then
+trace N1
+set l3 "orange: the model of the balanced rows"
+set l4 "slide: log(9,900 / 100) = 4.6 points"
+expect 5 d0+d1+d2+d3+d4 orange
+
+> The row still says nothing about fraud. But now it reads 50%, not 1%.
+quote A row the resampled model scores at predict_proba = 0.50:
+quote trained at 1 : 1   ->  true probability = 0.0100     50.0x too high
+move R P:0,0.5
+move T P:-1.5,0.5
+set T "50%"
+
+> Go back: no copies, but each fraud row counts 99 times. The same slide.
+quote the posterior of a population whose prior has been rescaled by that same
+quote inflates `predict_proba` exactly as a 1:1 resample would
+hide N1+d0+d1+d2+d3+d4
+fill B2 1/99
+set B2 "100"
+move R P:0,0.01
+move T P:0.95,0.11
+set T "1%"
+set l3 ""
+set l4 ""
+move d0 P:2.398,0.1
+move d1 P:3.748,0.3
+move d2 P:4.595,0.5
+move d3 P:5.442,0.7
+move d4 P:6.792,0.9
+then
+set B2 "100, each x 99"
+then
+show d0+d1+d2+d3+d4
+then
+send u w "4.6" orange
+move d0 P:-2.197,0.1
+move d1 P:-0.847,0.3
+move d2 P:0.000,0.5
+move d3 P:0.847,0.7
+move d4 P:2.197,0.9
+then
+trace N2
+move R P:0,0.5
+move T P:-1.5,0.5
+set T "50%"
+set l3 "orange: the model of the weighted rows"
+set l4 "slide: log(99) = 4.6 points, as with 9,800 copies"
+expect 5 d0+d1+d2+d3+d4 orange
+
+> One fix: slide the curve back by 4.6. Then the row reads its real 1%.
+quote you can put the real one back by subtracting one constant
+dim N2
+send w u "4.6" orange
+move d0 P:2.398,0.1
+move d1 P:3.748,0.3
+move d2 P:4.595,0.5
+move d3 P:5.442,0.7
+move d4 P:6.792,0.9
+then
+move R P:0,0.01
+move T P:0.95,0.11
+set T "1%"
+set l4 "the same as: log-odds of the model minus 4.6"
+set l5 "exact for logistic regression, other models: recalibrate"
+expect 5 d0+d1+d2+d3+d4 orange

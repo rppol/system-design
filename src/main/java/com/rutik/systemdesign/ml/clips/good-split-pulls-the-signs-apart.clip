@@ -1,0 +1,153 @@
+# XGBoost: what makes a cut in a tree a good one?
+writer ml-10
+page ml/ensemble_methods/xgboost_lightgbm.md
+example 1 2 3 4 5 6 7 8 the numbers of the rows
+stage 36 40.4 10
+t1 text 1.1,1.6 left "pull"
+P plot 20,5.4 w=280 h=52 x=0.5..8.5 y=-0.6..0.6 "" ""
+z1 curve P grey "0.5,0 8.5,0"
+t2 text 1.1,12 left "sum"
+Q plot 20,14.6 w=280 h=92 x=0.5..8.5 y=-2.2..2.2 "" ""
+z2 curve Q grey "0.5,0 8.5,0"
+x1 text 7.75,8.9 "1"
+x2 text 11.25,8.9 "2"
+x3 text 14.75,8.9 "3"
+x4 text 18.25,8.9 "4"
+x5 text 21.75,8.9 "5"
+x6 text 25.25,8.9 "6"
+x7 text 28.75,8.9 "7"
+x8 text 32.25,8.9 "8"
+t0 text 1.1,8.9 left "row"
+b1 curve P blue "1,0 1,0.5"
+b2 curve P blue "2,0 2,0.5"
+b3 curve P blue "3,0 3,0.5"
+b4 curve P orange "4,0 4,-0.5"
+b5 curve P orange "5,0 5,-0.5"
+b6 curve P orange "6,0 6,-0.5"
+b7 curve P orange "7,0 7,-0.5"
+b8 curve P blue "8,0 8,0.5"
+sw curve Q teal hidden "0.5,0 1,0.5 2,1 3,1.5 4,1 5,0.5 6,0 7,-0.5 8,0"
+sl curve Q teal hidden "0.5,0 1,0.5 2,1 3,1.5"
+sr curve Q teal hidden "3.5,0 4,-0.5 5,-1 6,-1.5 7,-2 8,-1.5"
+sm curve Q teal hidden "0.5,0 1,0.5 2,1 3,1.5 4,1 5,0.5 6,0"
+sn curve Q teal hidden "6.5,0 7,-0.5 8,0"
+n1 text P:1.5,0.3 "0.5"
+n2 text P:7.58,-0.3 "-0.5"
+K cells 13,11 purple hidden "_" side=3 tall=178
+d0 dot Q:0.5,0 teal hidden
+dl dot Q:0.5,0 teal hidden
+dr dot Q:3.5,0 teal hidden
+dm dot Q:0.5,0 teal hidden
+dn dot Q:6.5,0 teal hidden
+v1 text Q:2,1.75 ""
+v2 text Q:7.7,-0.72 ""
+v3 text Q:7.5,1.1 ""
+B bar 19.5,21.8 w=200 teal hidden 0 "whole leaf" ""
+A bar 19.5,21.8 w=200 teal hidden 0 "left score" ""
+C bar 19.5,23.8 w=200 teal hidden 0 "right score" ""
+G bar 19.5,26.4 w=200 green hidden 0 "gain" ""
+M mark 24.5,25.2 purple hidden "toll"
+r0 text 1.1,29.5 left ""
+r1 text 1.1,31.4 left ""
+r2 text 1.1,33.3 left ""
+l1 text 1.1,35.9 left "blue: this row wants a higher answer, orange: lower"
+l2 text 1.1,37.8 left ""
+l3 text 1.1,39.7 left ""
+
+> 8 rows sit in one leaf. 4 of them want a higher answer, 4 a lower one.
+quote y = [1, 1, 1]           g = [-0.5, -0.5, -0.5]
+quote y = [0, 0, 0, 0, 1]     g = [+0.5, +0.5, +0.5, +0.5, -0.5]
+math 3 + 1 = 4
+expect 4 b1+b2+b3+b8 blue
+expect 4 b4+b5+b6+b7 orange
+
+> Add up the pulls, row by row. They cancel to 0, so the leaf cannot improve.
+quote The parent's score is exactly `0` because its gradients cancel perfectly
+show d0+B
+set l2 "teal: the sum so far, and the scores"
+then follow d0 sw
+then set v3 "sum 0"
+set B "score 0"
+set r0 "whole leaf: score 0"
+set l3 "score: sum x sum / (rows / 4 + 1)"
+math 1 / 4 = 0.25
+
+> Cut after row 3 and add up each side alone. Now the sums are 1.5 and -1.5.
+quote G_L = -1.5              H_L = 3 x 0.25 = 0.75
+quote G_R = +1.5              H_R = 5 x 0.25 = 1.25
+hide d0+sw+B
+set v3 ""
+show K
+set l2 "teal: the sum so far, and the scores, purple: the cut"
+then move K 16.5,11
+then show dl+dr
+then follow dl sl
+follow dr sr
+then set v1 "1.5"
+set v2 "-1.5"
+
+> Each side mostly agrees, so it gets a score. Gain: 1.29 + 1.00 - 0 = 2.29.
+quote similarity(left)   = (-1.5)^2 / (0.75 + 1) = 2.25 / 1.75 = 1.2857
+quote similarity(right)  = (+1.5)^2 / (1.25 + 1) = 2.25 / 2.25 = 1.0000
+math 1.2857 + 1.0000 = 2.29
+math 2.25 / 1.75 = 1.29
+show A+C+G
+then fill A 0.321
+set A "1.29"
+fill C 0.25
+set C "1.00"
+then fill G 0.571
+set G "2.29"
+then set r1 "cut after row 3: gain 2.29"
+
+> Cut after row 6 instead. Each side is mixed again: both sums are 0, gain 0.
+quote that scatters the same mix into both children — would leave both child scores near zero too, and the gain would be near zero
+hide dl+dr+sl+sr
+set v1 ""
+set v2 ""
+fill A 0
+fill C 0
+fill G 0
+set A ""
+set C ""
+set G ""
+then move K 27,11
+then show dm+dn
+then follow dm sm
+follow dn sn
+then set A "0"
+set C "0"
+then set G "0"
+then set r2 "cut after row 6: gain 0"
+
+> Back to row 3. A cut must also pay a toll, gamma. A toll of 3 refuses it.
+quote gamma = 3.0   ->  net gain = 2.2857 - 3.0 = -0.7143   REJECT  (split never made)
+hide dm+dn+sm+sn
+then move K 16.5,11
+then trace sl+sr
+show dl+dr
+then set v1 "1.5"
+set v2 "-1.5"
+fill A 0.321
+set A "1.29"
+fill C 0.25
+set C "1.00"
+then fill G 0.571
+set G "2.29"
+then show M
+set M "toll 3"
+set l2 "teal: sums and scores, purple: the cut and its toll"
+then paint G red
+set l3 "gain green: more than the toll, red: less"
+set r1 "cut after row 3: gain 2.29, refused at toll 3"
+then hide K
+
+> With a toll of 2 the gain is enough, so the leaf splits after row 3.
+quote gamma = 2.0   ->  net gain = 2.2857 - 2.0 = +0.2857   ACCEPT  (barely clears the toll)
+set M ""
+set r1 "cut after row 3: gain 2.29"
+then move M 19.5,25.2
+then set M "toll 2"
+then paint G green
+set r1 "cut after row 3: gain 2.29, accepted at toll 2"
+then show K

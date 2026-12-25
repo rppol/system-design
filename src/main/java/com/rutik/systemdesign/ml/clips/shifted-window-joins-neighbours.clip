@@ -1,0 +1,70 @@
+# Patches talk only inside their window. How does news cross the picture?
+writer ml-08
+page ml/computer_vision/vision_transformers.md
+stage 36 31 10
+example 1 2 3 4 8 16 36 64 a drawing with 8 x 8 patches and windows of 4 x 4, the spread computed with a short program
+G cells 18.5,11.7 grey "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _" side=22 tall=22
+v1 cells 18.5,11.7 gold hidden "_" side=3 tall=212
+v2 cells 18.5,11.7 gold hidden "_" side=3 tall=212
+h1 cells 18.5,11.7 gold hidden "_" side=212 tall=3
+h2 cells 18.5,11.7 gold hidden "_" side=212 tall=3
+q1 cells 12,5.2 red hidden "_" side=10 tall=10
+q2 cells 12,5.2 red hidden "_" side=10 tall=10
+g1 cells 17.2,10.4 green hidden "_" side=10 tall=10
+g2 cells 17.2,10.4 green hidden "_" side=10 tall=10
+r1 text 1.1,23.8 left ""
+r2 text 1.1,25.7 left ""
+l1 text 1.1,28.1 left ""
+l2 text 1.1,29.9 left ""
+
+> A picture is cut into patches. One patch in the corner has news for all others.
+quote every patch attends to every other patch from the very first layer
+paint G[0] green
+set l1 "green: a patch that has the news"
+
+> In Swin a patch reads only patches in its own window. The news fills that one.
+quote computing self-attention within fixed local windows (7×7 patches by default)
+show v1+h1
+set l2 "gold: windows, 4 x 4 patches here, 7 x 7 in Swin"
+then paint G[1]+G[2]+G[3]+G[8]+G[9]+G[10]+G[11]+G[16]+G[17]+G[18]+G[19]+G[24]+G[25]+G[26]+G[27] green
+then set r1 "block 1: 16 of 64 patches"
+expect 16 G green
+
+> One more block with the same windows does not help. The border stops the news.
+quote a token can only see its own 49-token window
+show q1+q2
+then move q1 17.6,5.2
+move q2 12,10.8
+set l1 "green: has the news, red: news that is stopped"
+then set r1 "the same windows in each block: 16 of 64 patches"
+expect 16 G green
+
+> So the next block moves the borders by half a window, here by 2 patches.
+quote alternate blocks shift the window grid by (W/2, W/2) so information crosses window boundaries
+hide q1+q2
+set l1 "green: a patch that has the news"
+then show v2+h2
+then move v1 13.3,11.7
+move v2 23.7,11.7
+move h1 18.5,6.5
+move h2 18.5,16.9
+
+> The old border is now inside a window. Its two sides read each other.
+quote tokens at window boundaries in W-MSA are now in the interior of a shifted window, enabling cross-window information flow
+show g1+g2
+then move g1 22.4,10.4
+move g2 17.2,15.6
+then hide g1+g2
+paint G[4]+G[5]+G[12]+G[13]+G[20]+G[21]+G[28]+G[29]+G[32]+G[33]+G[34]+G[35]+G[36]+G[37]+G[40]+G[41]+G[42]+G[43]+G[44]+G[45] green
+then set r2 "block 2, borders moved: 36 of 64 patches"
+expect 36 G green
+
+> Block 3 has the first borders again. Now the news gets to the far corner.
+quote Shifted windows between layers enable cross-window connections.
+move v1 18.5,11.7
+move v2 18.5,11.7
+move h1 18.5,11.7
+move h2 18.5,11.7
+then paint G[6]+G[7]+G[14]+G[15]+G[22]+G[23]+G[30]+G[31]+G[38]+G[39]+G[46]+G[47]+G[48]+G[49]+G[50]+G[51]+G[52]+G[53]+G[54]+G[55]+G[56]+G[57]+G[58]+G[59]+G[60]+G[61]+G[62]+G[63] green
+then set r2 "borders moved every second block: 64 of 64 in 3 blocks"
+expect 64 G green

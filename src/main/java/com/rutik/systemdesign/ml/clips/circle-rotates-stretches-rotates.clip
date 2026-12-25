@@ -1,0 +1,197 @@
+# What does a matrix really do to space? Three plain moves
+writer ml-13
+page ml/linear_algebra_and_calculus/linear_algebra_and_calculus.md
+stage 36 40 10
+example 12 45 72 points on a circle, moved in Python with the matrix of the page: its two turns are 45 and 71.6 degrees
+rule text 18,1.4 "the matrix A sends (x, y) to (3x, 4x + 5y)"
+P plot 18,17.4 hidden w=312 h=286 x=-7..7 y=-6.42..6.42
+ox curve P grey "-7,0 7,0"
+oy curve P grey "0,-6.4 0,6.4"
+C curve P grey hidden "1.00,0.00 0.99,0.13 0.97,0.26 0.92,0.38 0.87,0.50 0.79,0.61 0.71,0.71 0.61,0.79 0.50,0.87 0.38,0.92 0.26,0.97 0.13,0.99 0.00,1.00 -0.13,0.99 -0.26,0.97 -0.38,0.92 -0.50,0.87 -0.61,0.79 -0.71,0.71 -0.79,0.61 -0.87,0.50 -0.92,0.38 -0.97,0.26 -0.99,0.13 -1.00,0.00 -0.99,-0.13 -0.97,-0.26 -0.92,-0.38 -0.87,-0.50 -0.79,-0.61 -0.71,-0.71 -0.61,-0.79 -0.50,-0.87 -0.38,-0.92 -0.26,-0.97 -0.13,-0.99 0.00,-1.00 0.13,-0.99 0.26,-0.97 0.38,-0.92 0.50,-0.87 0.61,-0.79 0.71,-0.71 0.79,-0.61 0.87,-0.50 0.92,-0.38 0.97,-0.26 0.99,-0.13 1.00,0.00"
+E1 curve P grey hidden "6.71,0.00 6.65,0.29 6.48,0.58 6.20,0.86 5.81,1.12 5.32,1.36 4.74,1.58 4.08,1.77 3.35,1.94 2.57,2.07 1.74,2.16 0.88,2.22 0.00,2.24 -0.88,2.22 -1.74,2.16 -2.57,2.07 -3.35,1.94 -4.08,1.77 -4.74,1.58 -5.32,1.36 -5.81,1.12 -6.20,0.86 -6.48,0.58 -6.65,0.29 -6.71,0.00 -6.65,-0.29 -6.48,-0.58 -6.20,-0.86 -5.81,-1.12 -5.32,-1.36 -4.74,-1.58 -4.08,-1.77 -3.35,-1.94 -2.57,-2.07 -1.74,-2.16 -0.88,-2.22 0.00,-2.24 0.88,-2.22 1.74,-2.16 2.57,-2.07 3.35,-1.94 4.08,-1.77 4.74,-1.58 5.32,-1.36 5.81,-1.12 6.20,-0.86 6.48,-0.58 6.65,-0.29 6.71,0.00"
+E2 curve P grey hidden "2.12,6.36 1.83,6.40 1.50,6.33 1.15,6.15 0.78,5.86 0.39,5.48 0.00,5.00 -0.39,4.44 -0.78,3.79 -1.15,3.09 -1.50,2.33 -1.83,1.53 -2.12,0.71 -2.38,-0.13 -2.60,-0.96 -2.77,-1.78 -2.90,-2.57 -2.97,-3.31 -3.00,-4.00 -2.97,-4.62 -2.90,-5.16 -2.77,-5.61 -2.60,-5.96 -2.38,-6.22 -2.12,-6.36 -1.83,-6.40 -1.50,-6.33 -1.15,-6.15 -0.78,-5.86 -0.39,-5.48 0.00,-5.00 0.39,-4.44 0.78,-3.79 1.15,-3.09 1.50,-2.33 1.83,-1.53 2.12,-0.71 2.38,0.13 2.60,0.96 2.77,1.78 2.90,2.57 2.97,3.31 3.00,4.00 2.97,4.62 2.90,5.16 2.77,5.61 2.60,5.96 2.38,6.22 2.12,6.36"
+a0 curve P blue hidden "0,0 0.71,0.71"
+b0 curve P orange hidden "0,0 -0.71,0.71"
+a1 curve P blue hidden "0,0 1.00,0.00"
+b1 curve P orange hidden "0,0 0.00,1.00"
+a2 curve P blue hidden "0,0 6.71,0.00"
+b2 curve P orange hidden "0,0 0.00,2.24"
+a3 curve P blue hidden "0,0 2.12,6.36"
+b3 curve P orange hidden "0,0 -2.12,0.71"
+LN curve P blue hidden "-2.12,-6.36 2.12,6.36"
+p0 dot P:0.71,0.71 blue hidden
+p1 cells P:0.26,0.97 grey hidden "_" side=8 tall=8
+p2 cells P:-0.26,0.97 grey hidden "_" side=8 tall=8
+p4 cells P:-0.97,0.26 grey hidden "_" side=8 tall=8
+p5 cells P:-0.97,-0.26 grey hidden "_" side=8 tall=8
+p6 cells P:-0.71,-0.71 grey hidden "_" side=8 tall=8
+p7 cells P:-0.26,-0.97 grey hidden "_" side=8 tall=8
+p8 cells P:0.26,-0.97 grey hidden "_" side=8 tall=8
+p9 cells P:0.71,-0.71 grey hidden "_" side=8 tall=8
+p10 cells P:0.97,-0.26 grey hidden "_" side=8 tall=8
+p11 cells P:0.97,0.26 grey hidden "_" side=8 tall=8
+p3 dot P:-0.71,0.71 orange hidden
+g0 dot P:0.71,0.71 green hidden
+g3 dot P:-0.71,0.71 green hidden
+ta text P:5,-2.7 ""
+tb text P:1.7,3 ""
+B bar 15.4,34 gold hidden w=130 0 "energy" ""
+lg text 1.1,38.4 left "12 points of a circle, 2 of them with an arrow"
+le text 1.1,36.4 left ""
+l1 text 1.1,4 left hidden "1: turn right 45 degrees"
+l2 text 1.1,6.4 left hidden "2: stretch"
+z1 cells 9.5,6.4 blue hidden "6.71" side=38 tall=18
+z2 cells 13.7,6.4 orange hidden "2.24" side=38 tall=18
+l3 text 1.1,8.8 left hidden "3: turn left 72 degrees"
+
+> A matrix moves every point. Follow 12 points of a small circle.
+example 0 1 2 3 the numbers of the moves, the two arrows, and the stretch that is set to nothing
+quote Whatever a matrix does to space, it can always be broken into exactly three steps
+dim ox+oy
+trace C
+then show p0+p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11
+then trace a0+b0
+expect 12 p0+p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11
+
+> Move 1 turns the circle right by 45 degrees. Now both arrows lie on the axes.
+quote `V^T` swings the plane so the two stretch axes line up with the coordinate axes
+hide a0+b0
+move p0 P:0.92,0.38
+move p1 P:0.61,0.79
+move p2 P:0.13,0.99
+move p3 P:-0.38,0.92
+move p4 P:-0.79,0.61
+move p5 P:-0.99,0.13
+move p6 P:-0.92,-0.38
+move p7 P:-0.61,-0.79
+move p8 P:-0.13,-0.99
+move p9 P:0.38,-0.92
+move p10 P:0.79,-0.61
+move p11 P:0.99,-0.13
+then move p0 P:1.00,0.00
+move p1 P:0.87,0.50
+move p2 P:0.50,0.87
+move p3 P:0.00,1.00
+move p4 P:-0.50,0.87
+move p5 P:-0.87,0.50
+move p6 P:-1.00,0.00
+move p7 P:-0.87,-0.50
+move p8 P:-0.50,-0.87
+move p9 P:0.00,-1.00
+move p10 P:0.50,-0.87
+move p11 P:0.87,-0.50
+then trace a1+b1
+show l1
+expect 12 p0+p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11
+
+> Move 2 is a stretch: 6.71 times along one axis, 2.24 times along the other.
+quote `Sigma` stretches one of them by 6.71 and the other by 2.24
+hide a1+b1+C
+move p0 P:6.71,0.00
+move p1 P:5.81,1.12
+move p2 P:3.35,1.94
+move p3 P:0.00,2.24
+move p4 P:-3.35,1.94
+move p5 P:-5.81,1.12
+move p6 P:-6.71,0.00
+move p7 P:-5.81,-1.12
+move p8 P:-3.35,-1.94
+move p9 P:0.00,-2.24
+move p10 P:3.35,-1.94
+move p11 P:5.81,-1.12
+then trace a2+b2
+trace E1
+then set ta "6.71 times"
+set tb "2.24 times"
+then show l2
+show z1 from p0
+show z2 from p3
+
+> Move 3 turns it left by 72 degrees. The circle is now a tilted ellipse.
+quote `U` swings the result into its final orientation
+hide a2+b2+E1
+set ta ""
+set tb ""
+move p0 P:6.14,2.71
+move p1 P:4.86,3.37
+move p2 P:2.28,3.13
+move p3 P:-0.90,2.05
+move p4 P:-3.85,0.41
+move p5 P:-5.77,-1.33
+move p6 P:-6.14,-2.71
+move p7 P:-4.86,-3.37
+move p8 P:-2.28,-3.13
+move p9 P:0.90,-2.05
+move p10 P:3.85,-0.41
+move p11 P:5.77,1.33
+then move p0 P:4.51,4.96
+move p1 P:3.08,5.05
+move p2 P:0.82,3.78
+move p3 P:-1.65,1.50
+move p4 P:-3.69,-1.18
+move p5 P:-4.74,-3.55
+move p6 P:-4.51,-4.96
+move p7 P:-3.08,-5.05
+move p8 P:-0.82,-3.78
+move p9 P:1.65,-1.50
+move p10 P:3.69,1.18
+move p11 P:4.74,3.55
+then move p0 P:2.12,6.36
+move p1 P:0.78,5.86
+move p2 P:-0.78,3.79
+move p3 P:-2.12,0.71
+move p4 P:-2.90,-2.57
+move p5 P:-2.90,-5.16
+move p6 P:-2.12,-6.36
+move p7 P:-0.78,-5.86
+move p8 P:0.78,-3.79
+move p9 P:2.12,-0.71
+move p10 P:2.90,2.57
+move p11 P:2.90,5.16
+then trace a3+b3
+trace E2
+show l3
+
+> Check: A sends the 2 arrow points of the small circle to the same tips (green).
+quote step 4 -- reassemble and check
+hide p0+p3
+show C
+show g0+g3
+set lg "small circle: the start, green: moved by A in one go"
+then move g0 P:2.12,6.36
+move g3 P:-2.12,0.71
+expect 2 g0+g3 green
+
+> Set the small stretch to 0: only a line is left, with 90% of the energy.
+quote keep k = 1: 45 / 50 = 0.90 -> 90% of the energy in a single direction
+quote "Energy" is the sum of squared singular values
+math 45 + 5 = 50
+math 45 + 0 = 45
+hide g0+g3+E2+C
+show p0+p3
+show B
+set lg ""
+set le "energy: 6.71 x 6.71 + 2.24 x 2.24, that is 45 + 5"
+then fill B 1
+then set B "50 of 50"
+then
+then
+set z2[0] "0"
+then hide b3
+move p1 P:1.84,5.51
+move p2 P:1.06,3.18
+move p3 P:0.00,0.00
+move p4 P:-1.06,-3.18
+move p5 P:-1.84,-5.51
+move p6 P:-2.12,-6.36
+move p7 P:-1.84,-5.51
+move p8 P:-1.06,-3.18
+move p9 P:0.00,0.00
+move p10 P:1.06,3.18
+move p11 P:1.84,5.51
+fill B 45/50
+set B "45 of 50"
+then trace LN
+set lg "now: 6.71 x 6.71 + 0 x 0, that is 45"
+expect 1 z2 orange "0"
+expect 1 z1 blue "6.71"

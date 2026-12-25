@@ -294,7 +294,8 @@ def compute_user_features(
 
     user_session_features = events_with_prev.groupBy("user_id").agg(
         F.avg("session_gap_minutes").alias("avg_session_gap_minutes"),
-        F.count(F.when(F.col("session_gap_minutes") > 30, 1)).alias("session_count_30d"),
+        # n gaps above 30 minutes split the events into n + 1 sessions
+        (F.count(F.when(F.col("session_gap_minutes") > 30, 1)) + 1).alias("session_count_30d"),
     )
 
     users = spark.read.parquet(users_path)
@@ -406,7 +407,7 @@ viable at all is whether that speed beats the rate data is showing up."
 
 Those are two different questions and interviewers ask the second one. A job that finishes in 4
 hours is fine; a job that finishes in 26 hours on a daily schedule is a pipeline that falls
-permanently behind, one day per day, until the backlog is unrecoverable.
+behind by 2 more hours every day, a full day after 12 days, and never catches up.
 
 | Symbol | What it is |
 |--------|------------|
@@ -522,7 +523,10 @@ repair the under-shoot direction as well, which is why the explicit setting is s
 ### Decoding skew and shuffle cost: what a bad partition key costs
 
 The partition-count rule assumes rows spread evenly across keys. They never do. `gold_user_features`
-in Section 14 salts the key for exactly this reason, and the arithmetic behind that choice is:
+in Section 14 salts the key of a join for exactly this reason. Joins and window functions have this
+problem, because every row crosses the network. A plain `count` or `sum` does not: Spark first adds up
+the rows of each key inside every map task, so a hot key sends one small row per map task. The
+arithmetic behind the salt is:
 
 ```
   ideal_bytes_per_partition = total_shuffle_bytes / partition_count
@@ -544,16 +548,16 @@ nodes does not help; the fat task is still one task on one core.
 | `partition_count` | Post-shuffle partitions, i.e. `spark.sql.shuffle.partitions` from the rule above |
 | `hot_key_share` | Fraction of all rows carried by the single most frequent key value |
 | `skew_ratio` | How many times bigger the hot partition is than a healthy one. `1.0` = perfectly even |
-| `salt_buckets` | How many sub-keys a hot key is split into (`salt_buckets = 50` in the code above) |
+| `salt_buckets` | How many sub-keys a hot key is split into (`salt_buckets = 50` in Section 14) |
 
-**Walk one example.** 500 GB shuffled, correctly sized at 4,000 partitions, grouped by a key where
-one value (`country = 'US'`) holds 80% of rows. Assume a healthy 128 MB task takes 3 s:
+**Walk one example.** 500 GB of page views shuffled for a join on `page_id`, correctly sized at 4,000
+partitions, where one value (`page_id = 'home'`) holds 80% of rows. AQE is off, or cannot split the join. Assume a healthy 128 MB task takes 3 s:
 
 ```
   total_shuffle_bytes = 500 GB = 512,000 MB      partition_count = 4,000
   ideal per partition = 512,000 / 4,000                     = 128.0 MB   (3 s)
 
-  hot key 'US' at 80% = 512,000 x 0.80 = 409,600 MB = 400 GB  -> ONE partition
+  hot key 'home' at 80% = 512,000 x 0.80 = 409,600 MB = 400 GB  -> ONE partition
   the other 20%       = 102,400 MB spread over 3,999          = 25.6 MB each
 
   skew_ratio  = 409,600 / 128        (hot bytes / ideal)    = 3,200x
@@ -573,11 +577,12 @@ It just takes 2.67 hours instead of 75 seconds, and 3,999 of your 4,000 tasks fi
 minute and then sit idle. The symptom is a Spark UI stage stuck at "3,999/4,000 completed" -- which
 is the single most recognizable skew signature there is.
 
-**What salting buys, in numbers.** Splitting the hot key across `salt_buckets` sub-keys divides its
-bytes by that factor, then a second aggregation re-combines them:
+**What salting buys, in numbers.** Each row of the big side gets a random number below `salt_buckets`,
+and the join key becomes the pair (key, number). The other side is copied once per number, so every
+sub-key finds its match. The bytes of the hot key are divided by that factor:
 
 ```
-  salt_buckets = 50  (the default in gold_user_features above)
+  salt_buckets = 50  (the default in gold_user_features, Section 14)
 
     hot key per sub-key = 409,600 / 50 = 8,192 MB = 8 GB
     hot task            = 8,192 / 128 x 3 s = 192 s = 3.2 min
@@ -587,13 +592,17 @@ bytes by that factor, then a second aggregation re-combines them:
     buckets needed to reach 128 MB = 409,600 / 128 = 3,200
 
   50 buckets: 2.67 h -> 3.2 min.  Good enough for most jobs.
-  3,200 buckets: fully even, but adds 3,200 partial rows per hot key
-                 to the second aggregation. Diminishing returns past ~a few hundred.
+  3,200 buckets: fully even, but the other table is copied 3,200 times.
+                 Salt only the hot keys to keep the copies few.
 ```
 
-Salting is not free -- it turns one shuffle into two -- which is why it is a targeted fix for known
-hot keys rather than a default. The cheaper fix, when one side of a join is small, is to avoid the
-shuffle entirely:
+<!-- clip one-hot-key-holds-the-whole-stage -->
+
+Salting is not free, since it copies the other table, which is why it is a targeted fix for known hot
+keys rather than a default. Let AQE try first: for a sort-merge or shuffled hash join it splits a
+partition that is above 256 MB and above 5 times the median size, and gives each piece a copy of the
+matching partition. It cannot split either side of a full outer join, and it splits only the left side
+of a left outer join. The cheaper fix, when one side of a join is small, is to avoid the shuffle entirely:
 
 ```
   500 GB fact table joined to a 10 MB dimension table
@@ -921,35 +930,36 @@ def validate_silver(df) -> bool:
     return bool(batch.validate(suite).success)  # False -> fail the job, do not write Gold
 ```
 
-**Skew-aware Gold aggregation with salting:**
+**Skew-aware Gold features with a salted join:**
 
 ```python
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-def gold_user_features(silver: DataFrame, salt_buckets: int = 50) -> DataFrame:
-    # salt the hot keys so a few power users do not overload one partition
-    salted = silver.withColumn(
-        "salt", (F.rand() * salt_buckets).cast("int")
+def gold_user_features(silver: DataFrame, pages: DataFrame, salt_buckets: int = 50) -> DataFrame:
+    # the home page holds most events, and `pages` is too big to broadcast
+    events = silver.withColumn("salt", (F.rand() * salt_buckets).cast("int"))
+    pages_copies = pages.withColumn(
+        "salt", F.explode(F.sequence(F.lit(0), F.lit(salt_buckets - 1)))
     )
-    partial = salted.groupBy("user_id", "salt").agg(
-        F.count("*").alias("events"),
-        F.sum("revenue").alias("revenue"),
-    )
-    return partial.groupBy("user_id").agg(
-        F.sum("events").alias("events_total"),
+    # left join: an event with no matching page still counts in the totals
+    enriched = events.join(pages_copies, on=["page_id", "salt"], how="left")
+    # no salt here: count and sum are added up per map task before the shuffle
+    return enriched.groupBy("user_id").agg(
+        F.count("*").alias("events_total"),
         F.sum("revenue").alias("revenue_total"),
+        F.count(F.when(F.col("page_type") == "product", 1)).alias("product_views"),
     )
 ```
 
-**Pitfall 1 — Data skew on a wide transformation.** Grouping by user_id where 0.1% of users generate 80% of events sends those keys to a single overloaded executor; the stage hangs on one straggler task.
+**Pitfall 1 — Data skew on a wide transformation.** Joining on page_id where the home page holds 80% of events sends all of those events to one task; the stage hangs on this straggler.
 
 ```python
-# BROKEN: a few hot keys -> one task processes 80% of the data, OOM/straggler
-df.groupBy("user_id").agg(F.sum("revenue"))
+# BROKEN: one hot key -> one task processes 80% of the data, OOM/straggler
+events.join(pages, on="page_id", how="left")
 
-# FIX: salt the key into N buckets, aggregate twice (partial then final),
-# spreading hot keys across executors (see gold_user_features above).
+# FIX: add a random salt to the events, copy each page row once per salt value,
+# join on both columns (see gold_user_features above).
 ```
 
 **Pitfall 2 — Collecting a large DataFrame to the driver.** Calling `.collect()` on a multi-GB result pulls everything into driver memory and OOMs the driver.
@@ -963,10 +973,10 @@ write_somewhere(rows)
 gold_df.write.mode("overwrite").parquet("s3://.../gold/")
 ```
 
-**Pitfall 3 — Schema evolution breaking downstream readers.** A new column is added to today's partition; readers that infer schema from an old partition fail or silently drop the column.
+**Pitfall 3 — Schema evolution breaking downstream readers.** A new column is added to today's partition; readers that take the schema from an old file silently drop the column.
 
 ```python
-# BROKEN: default read infers schema from one file; new column is lost/errors
+# BROKEN: the default read takes the schema of one file; the new column can be missing
 spark.read.parquet("s3://.../gold/")
 
 # FIX: mergeSchema reconciles old and new partitions; enforce backward-compatible
@@ -978,7 +988,7 @@ spark.read.option("mergeSchema", "true").parquet("s3://.../gold/")
 
 **Why use the medallion (Bronze/Silver/Gold) architecture?** It separates concerns and enables replay. Bronze is an immutable raw landing zone so you can reprocess if a downstream bug is found; Silver is the single cleaned source of truth; Gold is purpose-built aggregates. If a transformation bug ships, you fix the code and rebuild Silver/Gold from Bronze without re-ingesting from source.
 
-**What causes data skew in Spark and how do you fix it?** Skew arises when a shuffle key has a few extremely frequent values, so one partition gets most rows. Symptoms are one task running far longer than the rest. Fixes include salting the key, broadcast joins for small dimension tables, `repartition` on a balanced key, and adaptive query execution (AQE) skew-join handling.
+**What causes data skew in Spark and how do you fix it?** Skew arises when a shuffle key has a few extremely frequent values, so one partition gets most rows. Joins and window functions suffer most; `count` and `sum` do not, because Spark adds them up per map task before the shuffle. Symptoms are one task running far longer than the rest. Fixes include adaptive query execution (AQE) skew-join handling, broadcast joins for small dimension tables, and salting the join key.
 
 **Why is dedupe by event_id important and where is it placed?** Upstream at-least-once delivery means duplicate events. Deduping in Silver makes the pipeline idempotent: re-running a failed batch produces the same Silver output, so downstream aggregates are not double-counted. Placing it early prevents duplicates from inflating every Gold metric.
 
@@ -991,9 +1001,8 @@ spark.read.option("mergeSchema", "true").parquet("s3://.../gold/")
 **Pitfall — Schema evolution in Parquet breaks downstream readers silently.**
 
 ```python
-# BROKEN: Spark job adds a new column "user_tier" to the feature table
-# Downstream training job reads with schema from 3 months ago → missing column
-# pandas read_parquet returns None for "user_tier" without raising an error
+# BROKEN: a job adds a new column "user_tier" to the feature table
+# pandas takes the schema of the first file and drops "user_tier" without an error
 import pandas as pd
 
 # Writer adds column:
@@ -1001,8 +1010,8 @@ df["user_tier"] = compute_user_tier(df)
 df.to_parquet("features/2024-10-01.parquet")
 
 # Reader (old code):
-df = pd.read_parquet("features/")   # merges all files
-# "user_tier" is None/NaN for all rows before 2024-10-01 → model trains on NaN
+df = pd.read_parquet("features/")   # reads all files with the schema of the oldest one
+"user_tier" in df.columns            # False: the model trains without the new feature
 
 # FIX: use Delta Lake or Iceberg with schema evolution tracking
 # Delta Lake enforces schema compatibility on write:
@@ -1019,6 +1028,6 @@ spark.sql("ALTER TABLE features ALTER COLUMN user_tier SET DEFAULT 'standard'")
 spark.sql("UPDATE features SET user_tier = 'standard' WHERE user_tier IS NULL")
 ```
 
-**How does Apache Spark handle data skew in joins, and what is the remedy?** Data skew occurs when a small number of partition keys hold a disproportionate fraction of data — e.g., 80% of records have `country='US'`. The `US` partition task takes 100× longer than others, stalling the job. Remedy: (1) salting — append a random suffix to the skewed key before join, broadcast the small table with the suffix expanded, then aggregate results: `df.withColumn("salt", F.concat("country", F.lit("_"), (F.rand() * 100).cast("int")))`; (2) broadcast join — if the small table is under `spark.sql.autoBroadcastJoinThreshold` (default 10 MB), Spark broadcasts it automatically, or force it with `F.broadcast(small_df)` to avoid the shuffle entirely; (3) AQE skew-join handling, on by default since Spark 3.0 (`spark.sql.adaptive.skewJoin.enabled=true`, which requires `spark.sql.adaptive.enabled`) — it detects and splits skewed partitions automatically at runtime.
+**How does Apache Spark handle data skew in joins, and what is the remedy?** Data skew occurs when a small number of partition keys hold a disproportionate fraction of data — e.g., 80% of records have `country='US'`. The `US` partition task takes 100× longer than others, stalling the job. Remedy: (1) salting: give each row of the big table a random number from 0 to 99 in a column `salt`, copy each row of the other table 100 times, once per number, and join on `country` and `salt`; (2) broadcast join — if the small table is under `spark.sql.autoBroadcastJoinThreshold` (default 10 MB), Spark broadcasts it automatically, or force it with `F.broadcast(small_df)` to avoid the shuffle entirely; (3) AQE skew-join handling, on by default since Spark 3.2 (`spark.sql.adaptive.skewJoin.enabled=true`, which requires `spark.sql.adaptive.enabled`) — it detects and splits skewed partitions automatically at runtime.
 
 **What is the role of Great Expectations in a production data pipeline?** Great Expectations defines data quality rules ("expectations") as code and validates them at pipeline boundaries. An expectation like `expect_column_values_to_be_between("price", 0.01, 10_000)` runs on every batch — if any row violates it, the pipeline fails and an alert fires before bad data reaches the feature store or model. This shifts data quality left: instead of discovering that the model degraded because price was encoded as negative numbers 3 days after it happened, you catch the anomaly at ingestion time. Store expectations in version control alongside pipeline code so they evolve with schema changes.

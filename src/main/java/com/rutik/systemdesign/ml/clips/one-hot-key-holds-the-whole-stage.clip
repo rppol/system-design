@@ -1,0 +1,221 @@
+# One page gets most of the visits. Why does the whole job wait for it?
+writer ml-09
+page ml/data_pipelines_and_processing/data_pipelines_and_processing.md
+stage 36 34 10
+example 0 1 2 3 4 5 6 8 10 12 14 16 20 rows, tasks and ticks of a small join with four pages
+h1 text 1.1,1.6 left "page views, 20 rows"
+h2 text 29.5,1.6 "table of pages"
+home2 cells 26.7,3.8 orange hidden "home2" side=50 tall=17
+home3 cells 26.7,3.8 orange hidden "home3" side=50 tall=17
+home4 cells 26.7,3.8 orange hidden "home4" side=50 tall=17
+help cells 32.3,3.8 blue "help" side=50 tall=17
+cart cells 26.7,5.9 purple "cart" side=50 tall=17
+faq cells 32.3,5.9 teal "faq" side=50 tall=17
+home cells 26.7,3.8 orange "home" side=50 tall=17
+r0 cells 1.9,3.9 blue "_" side=17 tall=17
+r1 cells 3.9,3.9 teal "_" side=17 tall=17
+r2 cells 5.9,3.9 orange "_" side=17 tall=17
+r3 cells 7.9,3.9 orange "_" side=17 tall=17
+r4 cells 9.9,3.9 orange "_" side=17 tall=17
+r5 cells 11.9,3.9 purple "_" side=17 tall=17
+r6 cells 13.9,3.9 blue "_" side=17 tall=17
+r7 cells 15.9,3.9 orange "_" side=17 tall=17
+r8 cells 17.9,3.9 orange "_" side=17 tall=17
+r9 cells 19.9,3.9 orange "_" side=17 tall=17
+r10 cells 1.9,5.9 orange "_" side=17 tall=17
+r11 cells 3.9,5.9 orange "_" side=17 tall=17
+r12 cells 5.9,5.9 orange "_" side=17 tall=17
+r13 cells 7.9,5.9 orange "_" side=17 tall=17
+r14 cells 9.9,5.9 orange "_" side=17 tall=17
+r15 cells 11.9,5.9 orange "_" side=17 tall=17
+r16 cells 13.9,5.9 orange "_" side=17 tall=17
+r17 cells 15.9,5.9 orange "_" side=17 tall=17
+r18 cells 17.9,5.9 orange "_" side=17 tall=17
+r19 cells 19.9,5.9 orange "_" side=17 tall=17
+T0 text 5.5,25.9 "task 1"
+T1 text 14.2,25.9 "task 2"
+T2 text 22.9,25.9 "task 3"
+T3 text 31.6,25.9 "task 4"
+B bar 18,28.1 gold hidden w=200 0 "time" ""
+l1 text 1.1,30.2 left "one colour for each page, orange: home"
+l2 text 1.1,32.4 left ""
+
+> 20 page views must join the table of pages. 16 of them are of the home page.
+quote 500 GB of page views shuffled for a join on `page_id`
+quote holds 80% of rows
+math 16 / 20 = 0.8
+show r2+r3+r4+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19
+expect 16 r0+r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19 orange
+
+> A shuffle sends all rows of one page to one task. Task 2 gets 16 of the 20.
+quote a single key's rows cannot be split across two reducers
+move help 5.5,23.9
+move home 14.2,21.9
+move cart 22.9,23.9
+move faq 31.6,23.9
+then
+then
+move r0 3.5,19.7
+move r6 5.5,19.7
+then
+move r5 20.9,19.7
+then
+move r1 29.6,19.7
+then
+move r2 12.2,19.7
+move r3 14.2,19.7
+move r4 16.2,19.7
+move r7 12.2,17.7
+move r8 14.2,17.7
+move r9 16.2,17.7
+move r10 12.2,15.7
+move r11 14.2,15.7
+move r12 16.2,15.7
+move r13 12.2,13.7
+move r14 14.2,13.7
+move r15 16.2,13.7
+move r16 12.2,11.7
+move r17 14.2,11.7
+move r18 16.2,11.7
+move r19 12.2,9.7
+
+> Each task joins one row a tick. Three tasks end by tick 2, task 2 needs 16.
+quote stage_wall_clock          = time of the SLOWEST task, not the average
+show B
+set l2 "pale: joined"
+then fill B 2/16
+set B "2 ticks"
+dim r6+r0+r19+r18+r5+r1
+then fill B 4/16
+set B "4 ticks"
+dim r17+r16
+then fill B 6/16
+set B "6 ticks"
+dim r15+r14
+then fill B 8/16
+set B "8 ticks"
+dim r13+r12
+then fill B 10/16
+set B "10 ticks"
+dim r11+r10
+then fill B 12/16
+set B "12 ticks"
+dim r9+r8
+then fill B 14/16
+set B "14 ticks"
+dim r7+r4
+then fill B 16/16
+set B "16 ticks"
+dim r3+r2
+
+> Start again. Each home row gets a random number from 1 to 4, called a salt.
+quote Each row of the big side gets a random number below `salt_buckets`
+hide B
+hide r0+r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19
+hide home+help+cart+faq
+set l2 "one task for the home page: 16 ticks"
+fill B 0
+then
+move r0 1.9,3.9
+move r1 3.9,3.9
+move r2 5.9,3.9
+move r3 7.9,3.9
+move r4 9.9,3.9
+move r5 11.9,3.9
+move r6 13.9,3.9
+move r7 15.9,3.9
+move r8 17.9,3.9
+move r9 19.9,3.9
+move r10 1.9,5.9
+move r11 3.9,5.9
+move r12 5.9,5.9
+move r13 7.9,5.9
+move r14 9.9,5.9
+move r15 11.9,5.9
+move r16 13.9,5.9
+move r17 15.9,5.9
+move r18 17.9,5.9
+move r19 19.9,5.9
+move home 26.7,3.8
+move help 32.3,3.8
+move cart 26.7,5.9
+move faq 32.3,5.9
+set B ""
+then show r0+r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19
+show home+help+cart+faq
+then
+set r2[0] "1"
+set r9[0] "1"
+set r10[0] "1"
+set r13[0] "1"
+then
+set r7[0] "2"
+set r12[0] "2"
+set r16[0] "2"
+set r19[0] "2"
+then
+set r8[0] "3"
+set r14[0] "3"
+set r15[0] "3"
+set r17[0] "3"
+then
+set r3[0] "4"
+set r4[0] "4"
+set r11[0] "4"
+set r18[0] "4"
+expect 16 r0+r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19 orange
+
+> Page and number pick the task now. The home card is copied for each number.
+quote The other side is copied once per number, so every sub-key finds its match.
+set home[0] "home1"
+show home2+home3+home4
+then
+move home 5.5,21.9
+move home2 14.2,21.9
+move home3 22.9,21.9
+move home4 31.6,21.9
+move help 5.5,23.9
+move cart 22.9,23.9
+move faq 31.6,23.9
+then
+move r0 3.5,19.7
+move r1 29.6,19.7
+move r5 20.9,19.7
+move r6 7.5,19.7
+then
+move r2 5.5,19.7
+move r9 3.5,17.7
+move r10 5.5,17.7
+move r13 7.5,17.7
+then
+move r7 12.2,19.7
+move r12 14.2,19.7
+move r16 16.2,19.7
+move r19 12.2,17.7
+then
+move r8 22.9,19.7
+move r14 24.9,19.7
+move r15 20.9,17.7
+move r17 22.9,17.7
+then
+move r3 31.6,19.7
+move r4 33.6,19.7
+move r11 29.6,17.7
+move r18 31.6,17.7
+
+> The home rows are spread, so all tasks end by tick 6, not 16.
+quote The bytes of the hot key are divided by that factor
+quote 50 buckets: 2.67 h -> 3.2 min.
+show B
+set l2 "pale: joined"
+then fill B 2/16
+set B "2 ticks"
+dim r13+r10+r19+r16+r17+r15+r18+r11
+then fill B 4/16
+set B "4 ticks"
+dim r9+r6+r12+r7+r14+r8+r4+r3
+then fill B 6/16
+set B "6 ticks"
+dim r2+r0+r5+r1
+then set l1 "one task for home: 16 ticks, with salt: 6 ticks"
+set l2 "page example, 50 numbers: 2.67 h to 3.2 min"

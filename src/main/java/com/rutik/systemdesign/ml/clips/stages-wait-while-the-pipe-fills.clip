@@ -1,0 +1,428 @@
+# Four GPUs hold one model in parts. Why do they wait so much?
+writer ml-09
+page ml/distributed_training/distributed_training.md
+stage 36 36.4 10
+example 0 1 2 3 4 5 6 7 8 12 16 22 28 48 64 ticks of a schedule simulated with equal slots: 8 slots of 8 ticks, 14 of 2, 22 of 1
+GA text 2.9,1.9 "GPU"
+GA1 text 2.9,3.8 "1"
+GA2 text 2.9,5.6 "2"
+GA3 text 2.9,7.4 "3"
+GA4 text 2.9,9.2 "4"
+tA text 5.1,1.9 left ""
+GB1 text 2.9,13.6 hidden "1"
+GB4 text 2.9,19.0 hidden "4"
+tB text 5.1,11.7 left ""
+GC1 text 2.9,23.4 hidden "1"
+GC4 text 2.9,28.8 hidden "4"
+tC text 5.1,21.5 left ""
+P0 cells 6.22,6.5 grey hidden "_|_|_|_" side=35.4 tall=14
+paint P0[0] blue
+P1 cells 10.06,6.5 grey hidden "_|_|_|_" side=35.4 tall=14
+paint P1[1] blue
+P2 cells 13.9,6.5 grey hidden "_|_|_|_" side=35.4 tall=14
+paint P2[2] blue
+P3 cells 17.74,6.5 grey hidden "_|_|_|_" side=35.4 tall=14
+paint P3[3] blue
+P4 cells 21.58,6.5 grey hidden "_|_|_|_" side=35.4 tall=14
+paint P4[3] orange
+P5 cells 25.42,6.5 grey hidden "_|_|_|_" side=35.4 tall=14
+paint P5[2] orange
+P6 cells 29.26,6.5 grey hidden "_|_|_|_" side=35.4 tall=14
+paint P6[1] orange
+P7 cells 33.1,6.5 grey hidden "_|_|_|_" side=35.4 tall=14
+paint P7[0] orange
+Q0 cells 5.26,16.3 grey hidden "_ _|_ _|_ _|_ _" side=5.6 tall=14
+paint Q0[0] purple
+paint Q0[1] blue
+paint Q0[3] purple
+Q1 cells 7.18,16.3 grey hidden "_ _|_ _|_ _|_ _" side=5.6 tall=14
+paint Q1[0] blue
+paint Q1[1] blue
+paint Q1[2] blue
+paint Q1[3] blue
+paint Q1[4] purple
+paint Q1[5] blue
+paint Q1[7] purple
+Q2 cells 9.1,16.3 grey hidden "_ _|_ _|_ _|_ _" side=5.6 tall=14
+paint Q2[2] blue
+paint Q2[4] blue
+paint Q2[5] blue
+paint Q2[6] blue
+paint Q2[7] blue
+Q3 cells 11.02,16.3 grey hidden "_ _|_ _|_ _|_ _" side=5.6 tall=14
+paint Q3[6] blue
+paint Q3[7] purple
+Q4 cells 12.94,16.3 grey hidden "_ _|_ _|_ _|_ _" side=5.6 tall=14
+paint Q4[3] purple
+paint Q4[4] purple
+paint Q4[5] orange
+paint Q4[6] orange
+paint Q4[7] orange
+Q5 cells 14.86,16.3 grey hidden "_ _|_ _|_ _|_ _" side=5.6 tall=14
+paint Q5[0] purple
+paint Q5[1] orange
+paint Q5[2] orange
+paint Q5[3] orange
+paint Q5[4] orange
+paint Q5[5] orange
+paint Q5[6] orange
+Q6 cells 16.78,16.3 grey hidden "_ _|_ _|_ _|_ _" side=5.6 tall=14
+paint Q6[0] orange
+paint Q6[1] orange
+paint Q6[2] orange
+T0 cells 4.54,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T0[0] purple
+T1 cells 5.02,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T1[0] blue
+paint T1[1] purple
+T2 cells 5.5,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T2[0] blue
+paint T2[1] blue
+paint T2[2] purple
+T3 cells 5.98,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T3[0] blue
+paint T3[1] blue
+paint T3[2] blue
+paint T3[3] purple
+T4 cells 6.46,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T4[0] blue
+paint T4[1] blue
+paint T4[2] blue
+paint T4[3] blue
+T5 cells 6.94,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T5[0] blue
+paint T5[1] blue
+paint T5[2] blue
+paint T5[3] blue
+T6 cells 7.42,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T6[0] blue
+paint T6[1] blue
+paint T6[2] blue
+paint T6[3] blue
+T7 cells 7.9,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T7[0] blue
+paint T7[1] blue
+paint T7[2] blue
+paint T7[3] blue
+T8 cells 8.38,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T8[1] blue
+paint T8[2] blue
+paint T8[3] blue
+T9 cells 8.86,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T9[2] blue
+paint T9[3] blue
+T10 cells 9.34,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T10[3] blue
+T11 cells 9.82,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T11[3] purple
+T12 cells 10.3,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T12[2] purple
+paint T12[3] orange
+T13 cells 10.78,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T13[1] purple
+paint T13[2] orange
+paint T13[3] orange
+T14 cells 11.26,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T14[0] purple
+paint T14[1] orange
+paint T14[2] orange
+paint T14[3] orange
+T15 cells 11.74,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T15[0] orange
+paint T15[1] orange
+paint T15[2] orange
+paint T15[3] orange
+T16 cells 12.22,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T16[0] orange
+paint T16[1] orange
+paint T16[2] orange
+paint T16[3] orange
+T17 cells 12.7,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T17[0] orange
+paint T17[1] orange
+paint T17[2] orange
+paint T17[3] orange
+T18 cells 13.18,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T18[0] orange
+paint T18[1] orange
+paint T18[2] orange
+paint T18[3] orange
+T19 cells 13.66,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T19[0] orange
+paint T19[1] orange
+paint T19[2] orange
+T20 cells 14.14,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T20[0] orange
+paint T20[1] orange
+T21 cells 14.62,26.1 grey hidden "_|_|_|_" side=2.4 tall=14
+paint T21[0] orange
+R0 cells 5.695,6.5 grey hidden "_ _|_ _|_ _|_ _" side=9.95 tall=14
+paint R0[0] blue
+paint R0[1] blue
+paint R0[3] blue
+R1 cells 8.485,6.5 grey hidden "_ _|_ _|_ _|_ _" side=9.95 tall=14
+paint R1[0] blue
+paint R1[1] blue
+paint R1[2] blue
+paint R1[3] blue
+paint R1[4] blue
+paint R1[5] blue
+paint R1[7] blue
+R2 cells 11.275,6.5 grey hidden "_ _|_ _|_ _|_ _" side=9.95 tall=14
+paint R2[0] blue
+paint R2[1] blue
+paint R2[2] blue
+paint R2[3] blue
+paint R2[4] blue
+paint R2[5] blue
+paint R2[6] blue
+paint R2[7] blue
+R3 cells 14.065,6.5 grey hidden "_ _|_ _|_ _|_ _" side=9.95 tall=14
+paint R3[0] blue
+paint R3[1] blue
+paint R3[2] blue
+paint R3[3] blue
+paint R3[4] blue
+paint R3[5] blue
+paint R3[6] blue
+paint R3[7] blue
+R4 cells 25.225,6.5 grey hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _" side=9.95 tall=14
+paint R4[6] orange
+paint R4[7] orange
+paint R4[8] orange
+paint R4[9] orange
+paint R4[10] orange
+paint R4[11] orange
+paint R4[12] orange
+paint R4[13] orange
+paint R4[14] blue
+paint R4[19] orange
+paint R4[20] orange
+paint R4[21] orange
+paint R4[22] orange
+paint R4[23] orange
+paint R4[24] orange
+paint R4[25] orange
+paint R4[26] orange
+paint R4[28] blue
+paint R4[29] blue
+paint R4[32] orange
+paint R4[33] orange
+paint R4[34] orange
+paint R4[35] orange
+paint R4[36] orange
+paint R4[37] orange
+paint R4[38] orange
+paint R4[39] orange
+paint R4[42] blue
+paint R4[43] blue
+paint R4[44] blue
+paint R4[45] orange
+paint R4[46] orange
+paint R4[47] orange
+paint R4[48] orange
+paint R4[49] orange
+paint R4[50] orange
+paint R4[51] orange
+paint R4[52] orange
+S0 cells 5.695,16.3 grey hidden "_ _|_ _|_ _|_ _" side=9.95 tall=14
+paint S0[0] blue
+paint S0[1] blue
+paint S0[3] blue
+S1 cells 8.485,16.3 grey hidden "_ _|_ _|_ _|_ _" side=9.95 tall=14
+paint S1[0] blue
+paint S1[1] blue
+paint S1[2] blue
+paint S1[3] blue
+paint S1[4] blue
+paint S1[5] blue
+paint S1[7] blue
+S2 cells 11.973,16.3 grey hidden "_ _ _|_ _ _|_ _ _|_ _ _" side=9.95 tall=14
+paint S2[5] orange
+paint S2[7] orange
+paint S2[8] blue
+paint S2[9] orange
+paint S2[10] blue
+paint S2[11] orange
+S3 cells 14.762,16.3 grey hidden "_|_|_|_" side=9.95 tall=14
+paint S3[0] orange
+paint S3[1] blue
+paint S3[2] orange
+paint S3[3] blue
+S4 cells 16.157,16.3 grey hidden "_|_|_|_" side=9.95 tall=14
+paint S4[0] blue
+paint S4[1] orange
+paint S4[2] blue
+paint S4[3] orange
+S5 cells 17.553,16.3 grey hidden "_|_|_|_" side=9.95 tall=14
+paint S5[0] orange
+paint S5[1] blue
+paint S5[2] orange
+paint S5[3] blue
+S6 cells 18.947,16.3 grey hidden "_|_|_|_" side=9.95 tall=14
+paint S6[0] blue
+paint S6[1] orange
+paint S6[2] blue
+paint S6[3] orange
+S7 cells 20.342,16.3 grey hidden "_|_|_|_" side=9.95 tall=14
+paint S7[0] orange
+paint S7[1] blue
+paint S7[2] orange
+paint S7[3] blue
+S8 cells 21.738,16.3 grey hidden "_|_|_|_" side=9.95 tall=14
+paint S8[0] blue
+paint S8[1] orange
+paint S8[2] blue
+paint S8[3] orange
+S9 cells 23.133,16.3 grey hidden "_|_|_|_" side=9.95 tall=14
+paint S9[0] orange
+paint S9[1] blue
+paint S9[2] orange
+paint S9[3] blue
+S10 cells 24.527,16.3 grey hidden "_|_|_|_" side=9.95 tall=14
+paint S10[0] blue
+paint S10[1] orange
+paint S10[2] blue
+paint S10[3] orange
+S11 cells 30.107,16.3 grey hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=9.95 tall=14
+paint S11[0] orange
+paint S11[2] orange
+paint S11[4] orange
+paint S11[6] orange
+paint S11[7] blue
+paint S11[8] orange
+paint S11[10] orange
+paint S11[12] orange
+paint S11[14] orange
+paint S11[15] blue
+paint S11[16] orange
+paint S11[18] orange
+paint S11[21] blue
+paint S11[22] orange
+paint S11[23] blue
+paint S11[24] orange
+D dot 6.22,3.8 teal hidden
+k1 bar 20,23.4 gold hidden w=130 0 "forward first" ""
+k2 bar 20,25.6 gold hidden w=130 0 "by turns" ""
+sm text 1.1,28.4 left ""
+l1 text 1.1,31.2 left "blue: forward, orange: back, grey: waits, pale: later"
+l2 text 1.1,33.3 left ""
+l3 text 1.1,35.4 left "1 tick: a GPU does 1/8 of a batch, forward or back"
+
+> Each GPU holds a quarter of the layers. A batch goes through all, then back.
+quote Each stage owns a slice of layers.
+math 8 * 8 = 64
+math 6 * 8 = 48
+set l2 "teal: the batch is handed over"
+dim P0+P1+P2+P3+P4+P5+P6+P7
+show D
+then show P0
+then move D 10.06,5.6
+then show P1
+then move D 13.9,7.4
+then show P2
+then move D 17.74,9.2
+then show P3
+then move D 21.58,9.2
+then show P4
+then move D 25.42,7.4
+then show P5
+then move D 29.26,5.6
+then show P6
+then move D 33.1,3.8
+then show P7
+then hide D
+set tA "one batch: 64 ticks, each GPU waits 48"
+
+> Cut the batch in 4 pieces. While GPU 2 does piece 1, GPU 1 goes on with piece 2.
+quote more micro-batches
+quote 6 of 14 slots in every stage
+math 14 * 2 = 28
+math 6 * 2 = 12
+show GB1+GB4
+set l2 "purple: piece 1, forward and back"
+dim Q0+Q1+Q2+Q3+Q4+Q5+Q6
+then show Q0
+then show Q1
+then show Q2
+then show Q3
+then show Q4
+then show Q5
+then show Q6
+then set tB "4 pieces: 28 ticks, each GPU waits 12"
+
+> With 8 pieces GPU 4 starts sooner still, and the batch is done in 22 ticks.
+quote still 6 idle slots but out of 22
+show GC1+GC4
+dim T0+T1+T2+T3+T4+T5+T6+T7+T8+T9+T10+T11+T12+T13+T14+T15+T16+T17+T18+T19+T20+T21
+then show T0+T1+T2+T3
+then show T4+T5+T6+T7
+then show T8+T9+T10+T11
+then show T12+T13+T14+T15
+then show T16+T17+T18+T19
+then show T20+T21
+then set tC "8 pieces: 22 ticks, each GPU waits 6"
+
+> The price: GPU 1 keeps the result of each forward piece until the way back: 8.
+quote every stage must hold the activations of all m micro-batches
+hide GB1+GB4+GC1+GC4+P0+P1+P2+P3+P4+P5+P6+P7+Q0+Q1+Q2+Q3+Q4+Q5+Q6+T0+T1+T2+T3+T4+T5+T6+T7+T8+T9+T10+T11+T12+T13+T14+T15+T16+T17+T18+T19+T20+T21
+set tB ""
+set tC ""
+set tA "8 pieces, seen closer: all forward first"
+set l2 "gold: GPU 1 keeps the result for the way back"
+set sm "one batch: 64 ticks in one piece, 28 in 4, 22 in 8"
+then dim R0+R1+R2+R3+R4
+show k1
+then show R0
+then paint R0[0]+R0[1] gold
+fill k1 2/8
+then show R1
+then paint R1[0]+R1[1] gold
+fill k1 4/8
+then show R2
+then paint R2[0]+R2[1] gold
+fill k1 6/8
+then show R3
+then paint R3[0]+R3[1] gold
+fill k1 8/8
+then set k1 "8 kept"
+expect 8 R0[0]+R0[1]+R1[0]+R1[1]+R2[0]+R2[1]+R3[0]+R3[1] gold
+
+> Now forward and back by turns. Each way back frees a result: 4 kept at most.
+quote stage 0 holds at most p of them
+show GB1+GB4+k2
+then dim S0+S1+S2+S3+S4+S5+S6+S7+S8+S9+S10+S11
+then show S0
+then paint S0[0]+S0[1] gold
+fill k2 2/8
+then show S1
+then paint S1[0]+S1[1] gold
+fill k2 4/8
+then show S2
+then show S3
+then paint S0[0] blue
+fill k2 3/8
+then show S4
+then paint S4[0] gold
+fill k2 4/8
+then show S5
+then paint S0[1] blue
+fill k2 3/8
+then show S6
+then paint S6[0] gold
+fill k2 4/8
+then show S7
+then paint S1[0] blue
+fill k2 3/8
+then show S8
+then paint S8[0] gold
+fill k2 4/8
+then show S9
+then paint S1[1] blue
+fill k2 3/8
+then show S10
+then paint S10[0] gold
+fill k2 4/8
+then set k2 "4 kept"
+set tB "by turns (1F1B): 22 ticks too"
+expect 4 S0[0]+S0[1]+S1[0]+S1[1]+S4[0]+S6[0]+S8[0]+S10[0] gold

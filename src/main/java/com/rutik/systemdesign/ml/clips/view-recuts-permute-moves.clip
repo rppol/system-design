@@ -1,0 +1,153 @@
+# The shape is right, but the data is wrong. What do view and permute do?
+writer ml-08
+page ml/computer_vision/video_understanding.md
+stage 36 27.6 10
+example 1 2 3 4 12 blocks for 4 frames with 3 colour planes each, as in the code of the page
+example 10 the blocks that miss their place, compared with the permuted order
+P plot 18.5,14.3 hidden w=360 h=276 x=0..360 y=276..0
+t0 text 1.1,1.6 left "in memory: one line of 12 blocks"
+S cells 18.5,4.2 grey "R1 G1 B1 R2 G2 B2 R3 G3 B3 R4 G4 B4" side=24 tall=22
+f0 text 5.9,6.4 hidden "frame 1"
+f1 text 14.3,6.4 hidden "frame 2"
+f2 text 22.7,6.4 hidden "frame 3"
+f3 text 31.1,6.4 hidden "frame 4"
+tv text 11.1,9.2 ""
+tp text 29.3,9.2 ""
+a0 text 1.1,12 left ""
+b0 text 19.7,12 left ""
+x0 cells 11.1,12 grey hidden "_ _ _ _" side=24 tall=22
+y0 cells 29.3,12 grey hidden "_ _ _ _" side=24 tall=22
+a1 text 1.1,15.4 left ""
+b1 text 19.7,15.4 left ""
+x1 cells 11.1,15.4 grey hidden "_ _ _ _" side=24 tall=22
+y1 cells 29.3,15.4 grey hidden "_ _ _ _" side=24 tall=22
+a2 text 1.1,18.8 left ""
+b2 text 19.7,18.8 left ""
+x2 cells 11.1,18.8 grey hidden "_ _ _ _" side=24 tall=22
+y2 cells 29.3,18.8 grey hidden "_ _ _ _" side=24 tall=22
+V0 cells 7.3,4.2 red hidden "R1 G1 B1 R2" side=24 tall=22
+V1 cells 18.5,4.2 green hidden "G2 B2 R3 G3" side=24 tall=22
+V2 cells 29.7,4.2 blue hidden "B3 R4 G4 B4" side=24 tall=22
+R1 cells 3.1,4.2 red hidden "R1" side=24 tall=22
+G1 cells 5.9,4.2 green hidden "G1" side=24 tall=22
+B1 cells 8.7,4.2 blue hidden "B1" side=24 tall=22
+R2 cells 11.5,4.2 red hidden "R2" side=24 tall=22
+G2 cells 14.3,4.2 green hidden "G2" side=24 tall=22
+B2 cells 17.1,4.2 blue hidden "B2" side=24 tall=22
+R3 cells 19.9,4.2 red hidden "R3" side=24 tall=22
+G3 cells 22.7,4.2 green hidden "G3" side=24 tall=22
+B3 cells 25.5,4.2 blue hidden "B3" side=24 tall=22
+R4 cells 28.3,4.2 red hidden "R4" side=24 tall=22
+G4 cells 31.1,4.2 green hidden "G4" side=24 tall=22
+B4 cells 33.9,4.2 blue hidden "B4" side=24 tall=22
+e0 curve P red hidden "81,130 159,130"
+e1 curve P red hidden "53,164 159,164"
+e2 curve P red hidden "53,198 131,198"
+o0 curve P green hidden "235,130 341,130"
+o1 curve P green hidden "235,164 341,164"
+o2 curve P green hidden "235,198 341,198"
+rv text 1.1,22 left ""
+rp text 35,22 right ""
+l1 text 1.1,24.6 left "R, G, B: red, green, blue plane, number: frame"
+l2 text 1.1,26.4 left ""
+hide S[0..11]
+paint S[0] red
+paint S[1] green
+paint S[2] blue
+paint S[3] red
+paint S[4] green
+paint S[5] blue
+paint S[6] red
+paint S[7] green
+paint S[8] blue
+paint S[9] red
+paint S[10] green
+paint S[11] blue
+paint V0[0] red
+paint V0[1] green
+paint V0[2] blue
+paint V0[3] red
+paint V1[0] green
+paint V1[1] blue
+paint V1[2] red
+paint V1[3] green
+paint V2[0] blue
+paint V2[1] red
+paint V2[2] green
+paint V2[3] blue
+
+> A clip has 4 frames. Each has a red, a green and a blue plane, stored in a line.
+quote A data loader yields `(B, T, C, H, W)`.
+quote clip = torch.arange(2 * 4 * 3 * 2 * 2, dtype=torch.float32).reshape(2, 4, 3, 2, 2) # B,T,C,H,W
+show S[0..2]
+show f0
+then show S[3..5]
+show f1
+then show S[6..8]
+show f2
+then show S[9..11]
+show f3
+expect 12 S
+
+> A 3D CNN wants a row for each colour, with the frames 1 to 4 in it.
+quote A 3D CNN expects `(B, C, T, H, W)`.
+set tv "with view"
+set a0 "red"
+set a1 "green"
+set a2 "blue"
+show x0
+then show x1
+then show x2
+expect 12 x0+x1+x2
+
+> view keeps the line as it is. It only cuts it in new places: 4 blocks a row.
+quote `view` and `reshape` reinterpret the same memory in a new shape.
+quote x = clip.view(2, 3, 4, 2, 2) # right shape, but memory order is still T-major
+show V0+V1+V2
+then move V0 11.1,12
+then move V1 11.1,15.4
+then move V2 11.1,18.8
+expect 12 V0+V1+V2
+
+> The shape fits, so no error comes. But 10 of 12 blocks are in a wrong place.
+quote each "channel" now holds a mix of frames and colour planes
+math 12 - 2 = 10
+trace e0
+then trace e1
+then trace e2
+then set rv "2 of 12 in place"
+set l2 "red line: wrong place"
+
+> permute with contiguous moves the blocks: each goes to the row of its colour.
+quote `permute` moves the axes.
+quote x = clip.permute(0, 2, 1, 3, 4).contiguous() # B,C,T,H,W, data moved with the axes
+set tp "with permute"
+set b0 "red"
+set b1 "green"
+set b2 "blue"
+show y0+y1+y2
+then show R1+G1+B1
+then move R1 25.1,12
+move G1 25.1,15.4
+move B1 25.1,18.8
+then show R2+G2+B2
+then move R2 27.9,12
+move G2 27.9,15.4
+move B2 27.9,18.8
+then show R3+G3+B3
+then move R3 30.7,12
+move G3 30.7,15.4
+move B3 30.7,18.8
+then show R4+G4+B4
+then move R4 33.5,12
+move G4 33.5,15.4
+move B4 33.5,18.8
+expect 12 R1+G1+B1+R2+G2+B2+R3+G3+B3+R4+G4+B4
+
+> Now each row has one colour, with frames 1 to 4 in order. The data is right too.
+quote The bug is silent because every later layer accepts the tensor
+trace o0
+then trace o1
+then trace o2
+then set rp "12 of 12 in place"
+set l2 "red line: wrong place, green line: right place"

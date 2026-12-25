@@ -1,0 +1,266 @@
+# Stacking: why must a model never score the rows it learned from?
+writer ml-10
+page ml/ensemble_methods/ensemble_methods.md
+example 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 rows of a small made-up table and the answers of full decision trees trained on it with scikit-learn, 5 folds
+stage 36 39.4 10
+h0 text 2.6,1.4 "fold"
+h1 text 6.3,1.4 "row"
+h2 text 9.5,1.4 "truth"
+h3 text 27.3,1.4 "score"
+F cells 2.6,14.5 grey "1|2|3|4|5" side=18 tall=44
+H cells 7.9,4.9 gold hidden "_" side=70 tall=46
+T0 cells 7.9,4.9 grey "1 0|2 0" side=28 tall=17
+T1 cells 7.9,9.7 grey "3 1|4 1" side=28 tall=17
+T2 cells 7.9,14.5 grey "5 1|6 1" side=28 tall=17
+T3 cells 7.9,19.3 grey "7 0|8 0" side=28 tall=17
+T4 cells 7.9,24.1 grey "9 0|10 1" side=28 tall=17
+N0 cells 7.9,4.9 grey hidden "11 1|12 0" side=28 tall=17
+N1 cells 7.9,9.7 grey hidden "13 1|14 0" side=28 tall=17
+N2 cells 7.9,14.5 grey hidden "15 1|16 1" side=28 tall=17
+N3 cells 7.9,19.3 grey hidden "17 0|18 0" side=28 tall=17
+N4 cells 7.9,24.1 grey hidden "19 1|20 0" side=28 tall=17
+E0 cells 27.3,4.9 grey "_|_" side=28 tall=17
+E1 cells 27.3,9.7 grey "_|_" side=28 tall=17
+E2 cells 27.3,14.5 grey "_|_" side=28 tall=17
+E3 cells 27.3,19.3 grey "_|_" side=28 tall=17
+E4 cells 27.3,24.1 grey "_|_" side=28 tall=17
+S0 cells 27.3,4.9 green hidden "0|0" side=28 tall=17
+S1 cells 27.3,9.7 green hidden "1|1" side=28 tall=17
+S2 cells 27.3,14.5 green hidden "0|0" side=28 tall=17
+S3 cells 27.3,19.3 green hidden "0|1" side=28 tall=17
+S4 cells 27.3,24.1 green hidden "0|1" side=28 tall=17
+A0 cells 27.3,4.9 green hidden "0|0" side=28 tall=17
+A1 cells 27.3,9.7 green hidden "1|1" side=28 tall=17
+A2 cells 27.3,14.5 green hidden "1|1" side=28 tall=17
+A3 cells 27.3,19.3 green hidden "0|0" side=28 tall=17
+A4 cells 27.3,24.1 green hidden "0|1" side=28 tall=17
+B0 cells 27.3,4.9 green hidden "1|0" side=28 tall=17
+B1 cells 27.3,9.7 green hidden "1|1" side=28 tall=17
+B2 cells 27.3,14.5 green hidden "0|1" side=28 tall=17
+B3 cells 27.3,19.3 green hidden "1|0" side=28 tall=17
+B4 cells 27.3,24.1 green hidden "1|0" side=28 tall=17
+M robot 18.6,14.5 purple hidden h=44
+mt text 18.6,1.4 "first model"
+mu text 18.6,3.4 ""
+K robot 33.4,14.5 teal hidden h=36
+k1 text 33.2,1.4 "second"
+k2 text 33.2,3.2 "model"
+kt text 33.2,24.3 "trust"
+V bar 33.2,26.1 w=48 teal 0 "" ""
+t0 dot 12.8,4.9 blue hidden
+t1 dot 12.8,9.7 blue hidden
+t2 dot 12.8,14.5 blue hidden
+t3 dot 12.8,19.3 blue hidden
+t4 dot 12.8,24.1 blue hidden
+u0 dot 12.8,4.9 gold hidden
+u1 dot 12.8,9.7 gold hidden
+u2 dot 12.8,14.5 gold hidden
+u3 dot 12.8,19.3 gold hidden
+u4 dot 12.8,24.1 gold hidden
+g0 dot 29.6,4.9 teal hidden
+g1 dot 29.6,9.7 teal hidden
+g2 dot 29.6,14.5 teal hidden
+g3 dot 29.6,19.3 teal hidden
+g4 dot 29.6,24.1 teal hidden
+p dot 18.6,14.5 teal hidden
+r1 text 1.1,28.9 left ""
+r2 text 1.1,30.8 left ""
+r3 text 1.1,32.7 left ""
+l1 text 1.1,35.3 left "grey: rows with a known answer, 0 or 1, a dot: 2 rows"
+l2 text 1.1,37.1 left ""
+l3 text 1.1,38.9 left ""
+paint S2[0] red
+paint S2[1] red
+paint S3[1] red
+paint B1[1] red
+paint B2[0] red
+paint B3[0] red
+
+> Stacking: a second model learns from the scores that a first model gives.
+quote train meta-learner on
+quote trains a meta-learner on the predictions of base models
+show M
+then show K
+then show p
+then move p 27.3,14.5
+then
+then move p K
+then hide p
+
+> Fold 1 is held out: 2 rows wait. The first model trains on the other 8.
+quote train each base model K times on K-1 folds, and predict only the held-out fold
+math 10 - 2 = 8
+show H
+set l2 "gold: held out, blue: rows to train on"
+then show t1+t2+t3+t4
+then move t1 M
+move t2 M
+move t3 M
+move t4 M
+then hide t1+t2+t3+t4
+set mu "without fold 1"
+
+> Now it scores the 2 rows that it never saw. Both scores match the truth.
+quote every training row is scored only by base models that never saw it
+move t1 12.8,9.7
+move t2 12.8,14.5
+move t3 12.8,19.3
+move t4 12.8,24.1
+show u0
+then move u0 M
+then hide u0
+show S0 from M
+then set l3 "green: matches the truth, red: wrong"
+expect 1 S0[0] green
+expect 1 S0[1] green
+
+> The next fold gets a new model, and so on. Each row gets an honest score.
+quote every training row is scored only by base models that never saw it
+quote split into K folds
+then move H 7.9,9.7
+set mu "without fold 2"
+show t0+t2+t3+t4
+then move t0 M
+move t2 M
+move t3 M
+move t4 M
+then hide t0+t2+t3+t4
+show u1
+then move u1 M
+move t0 12.8,4.9
+move t2 12.8,14.5
+move t3 12.8,19.3
+move t4 12.8,24.1
+then hide u1
+show S1 from M
+then move H 7.9,14.5
+set mu "without fold 3"
+show t0+t1+t3+t4
+then move t0 M
+move t1 M
+move t3 M
+move t4 M
+then hide t0+t1+t3+t4
+show u2
+then move u2 M
+move t0 12.8,4.9
+move t1 12.8,9.7
+move t3 12.8,19.3
+move t4 12.8,24.1
+then hide u2
+show S2 from M
+then move H 7.9,19.3
+set mu "without fold 4"
+show t0+t1+t2+t4
+then move t0 M
+move t1 M
+move t2 M
+move t4 M
+then hide t0+t1+t2+t4
+show u3
+then move u3 M
+move t0 12.8,4.9
+move t1 12.8,9.7
+move t2 12.8,14.5
+move t4 12.8,24.1
+then hide u3
+show S3 from M
+then move H 7.9,24.1
+set mu "without fold 5"
+show t0+t1+t2+t3
+then move t0 M
+move t1 M
+move t2 M
+move t3 M
+then hide t0+t1+t2+t3
+show u4
+then move u4 M
+then hide u4
+show S4 from M
+expect 7 S0+S1+S2+S3+S4 green
+expect 3 S0+S1+S2+S3+S4 red
+
+> The second model sees 7 of 10 right. So it trusts the first one only partly.
+math 7 / 10 * 100 = 70
+quote so the meta-learner learns from honest, generalization-quality predictions
+hide H
+show g0+g1+g2+g3+g4
+then move g0 K
+move g1 K
+move g2 K
+move g3 K
+move g4 K
+then hide g0+g1+g2+g3+g4
+then fill V 0.7
+set r1 "held-out rows: 7 of 10 right"
+
+> Start again, the wrong way: one model trains on all 10 rows.
+quote training base models on all training data, then using their predictions as features to train the meta-learner on the same data
+hide S0+S1+S2+S3+S4
+set mu ""
+fill V 0
+set l2 "blue: rows to train on, gold: rows to score"
+move t0 12.8,4.9
+move t1 12.8,9.7
+move t2 12.8,14.5
+move t3 12.8,19.3
+then show t0+t1+t2+t3+t4
+then move t0 M
+move t1 M
+move t2 M
+move t3 M
+move t4 M
+then hide t0+t1+t2+t3+t4
+
+> Then it scores the same 10 rows. It knows the answers, so all 10 look right.
+quote The meta-learner sees "perfect" predictions from overfit base models and learns garbage.
+move u0 12.8,4.9
+move u1 12.8,9.7
+move u2 12.8,14.5
+move u3 12.8,19.3
+move u4 12.8,24.1
+move g0 29.6,4.9
+move g1 29.6,9.7
+move g2 29.6,14.5
+move g3 29.6,19.3
+move g4 29.6,24.1
+then show u0+u1+u2+u3+u4
+then move u0 M
+move u1 M
+move u2 M
+move u3 M
+move u4 M
+then hide u0+u1+u2+u3+u4
+show A0+A1+A2+A3+A4 from M
+then set r2 "its own rows: 10 of 10 right"
+expect 10 A0+A1+A2+A3+A4 green
+then show g0+g1+g2+g3+g4
+then move g0 K
+move g1 K
+move g2 K
+move g3 K
+move g4 K
+then hide g0+g1+g2+g3+g4
+then fill V 1
+
+> Then 10 new rows come: only 7 are right. The second model trusted it too much.
+quote the meta-learner learns to trust signals that do not exist at test time
+hide A0+A1+A2+A3+A4+F+T0+T1+T2+T3+T4
+set h0 ""
+move u0 12.8,4.9
+move u1 12.8,9.7
+move u2 12.8,14.5
+move u3 12.8,19.3
+move u4 12.8,24.1
+then show N0+N1+N2+N3+N4
+then show u0+u1+u2+u3+u4
+then move u0 M
+move u1 M
+move u2 M
+move u3 M
+move u4 M
+then hide u0+u1+u2+u3+u4
+show B0+B1+B2+B3+B4 from M
+then set r3 "new rows: 7 of 10 right, as the held-out rows said"
+expect 7 B0+B1+B2+B3+B4 green
+expect 3 B0+B1+B2+B3+B4 red

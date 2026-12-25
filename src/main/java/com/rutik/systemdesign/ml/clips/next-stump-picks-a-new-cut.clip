@@ -1,0 +1,177 @@
+# Boosting: why does the next small tree cut in another place?
+writer ml-10
+page ml/ensemble_methods/gradient_boosting.md
+example 1 2 3 4 5 6 the numbers of the rows
+stage 36 41.8 10
+P plot 20,12.5 w=270 h=190 x=0.5..6.5 y=0..56 "" ""
+yl text 1.1,1.6 left "value"
+y1 text 5,18.61 "10"
+y3 text 5,11.82 "30"
+y5 text 5,5.04 "50"
+x0 text 1.1,23.3 left "row"
+m0 text 1.1,25.4 left "missing"
+e0 text 1.1,28 left ""
+x1 text 8.75,23.3 "1"
+x2 text 13.25,23.3 "2"
+x3 text 17.75,23.3 "3"
+x4 text 22.25,23.3 "4"
+x5 text 26.75,23.3 "5"
+x6 text 31.25,23.3 "6"
+q0 text 8.75,25.4 ""
+q1 text 13.25,25.4 ""
+q2 text 17.75,25.4 ""
+q3 text 22.25,25.4 ""
+q4 text 26.75,25.4 ""
+q5 text 31.25,25.4 ""
+C cells 20,28 grey hidden "_ _ _ _ _" side=41 tall=20
+K cells 11,15.4 purple hidden "_" side=3 tall=226
+b00 curve P orange hidden "1,30 1,10"
+b01 curve P orange hidden "2,30 2,10"
+b04 curve P orange hidden "5,30 5,50"
+b05 curve P orange hidden "6,30 6,50"
+b12 curve P orange hidden "3,40 3,30"
+b13 curve P orange hidden "4,40 4,30"
+b14 curve P orange hidden "5,40 5,50"
+b15 curve P orange hidden "6,40 6,50"
+b20 curve P orange hidden "1,5 1,10"
+b21 curve P orange hidden "2,5 2,10"
+b22 curve P orange hidden "3,35 3,30"
+b23 curve P orange hidden "4,35 4,30"
+g0 cells P:1,30 blue hidden "_" side=38 tall=5
+g1 cells P:2,30 blue hidden "_" side=38 tall=5
+g2 cells P:3,30 blue hidden "_" side=38 tall=5
+g3 cells P:4,30 blue hidden "_" side=38 tall=5
+g4 cells P:5,30 blue hidden "_" side=38 tall=5
+g5 cells P:6,30 blue hidden "_" side=38 tall=5
+d0 dot P:1,10 green
+d1 dot P:2,10 green
+d2 dot P:3,30 green
+d3 dot P:4,30 green
+d4 dot P:5,50 green
+d5 dot P:6,50 green
+B bar 17.5,30.8 w=150 orange hidden 0 "error" ""
+r1 text 1.1,33.2 left ""
+r2 text 1.1,35.0 left ""
+l1 text 1.1,37.4 left "green: the truth"
+l2 text 1.1,39.2 left ""
+l3 text 1.1,41.0 left ""
+
+> Six rows. The first guess for all of them is the mean, 30.
+quote ROUND 0   F_0 = mean(y) = 30
+quote y        10     10     30     30     50     50
+show g0+g1+g2+g3+g4+g5
+set l1 "green: the truth, blue: the guess"
+expect 6 g0+g1+g2+g3+g4+g5 blue
+
+> The guess is 20 too high for rows 1 and 2, and 20 too low for rows 5 and 6.
+quote r = y-F -20    -20      0      0    +20    +20        SSE = 1600
+then trace b00+b01+b04+b05
+set q0 "-20"
+set q1 "-20"
+set q2 "0"
+set q3 "0"
+set q4 "+20"
+set q5 "+20"
+set l2 "orange: what is missing, error: the sum of its squares"
+then show B
+then fill B 1
+set B "1600"
+
+> A small tree has one cut. It tries each place and notes the error that stays.
+quote stump searches every threshold, picks x <= 2   (SSE 400; x <= 4 ties, low wins)
+math 1600 - 400 - 400 / 5 = 1120
+math 1600 - 1600 / 3 - 1600 / 3 = 533
+set e0 "tries"
+then show K+C
+then set C[0] "1120"
+then move K 15.5,15.4
+then set C[1] "400"
+then move K 20.0,15.4
+then set C[2] "533"
+then move K 24.5,15.4
+then set C[3] "400"
+then move K 29.0,15.4
+then set C[4] "1120"
+set l3 "purple: a cut, tries: the error it leaves, gold: best"
+
+> Cuts 2 and 4 tie at 400, the first wins. Left goes down 20, right goes up 10.
+quote leaf L (x <= 2): mean r = -20      leaf R (x > 2): mean r = +10
+quote r = y-F   0      0    -10    -10    +10    +10        SSE =  400   (1600 -> 400)
+then move K 15.5,15.4
+paint C[1] gold
+then hide b00+b01+b04+b05
+set q0 ""
+set q1 ""
+set q2 ""
+set q3 ""
+set q4 ""
+set q5 ""
+then move g0 P:1,10
+move g1 P:2,10
+move g2 P:3,40
+move g3 P:4,40
+move g4 P:5,40
+move g5 P:6,40
+then trace b12+b13+b14+b15
+set q0 "0"
+set q1 "0"
+set q2 "-10"
+set q3 "-10"
+set q4 "+10"
+set q5 "+10"
+then fill B 0.25
+set B "400, was 1600"
+then set r1 "tree 1: cut after row 2, error 400"
+
+> What is missing has changed. So the next tree tries all the places again.
+quote it is solving a different problem, because its target column changed.
+math 400 - 100 / 3 - 100 / 3 = 333
+math 400 - 100 / 5 - 100 = 280
+hide K
+paint C[1] grey
+set C[0] ""
+set C[1] ""
+set C[2] ""
+set C[3] ""
+set C[4] ""
+then move K 11.0,15.4
+set e0 "tries"
+then show K
+then set C[0] "400"
+then move K 15.5,15.4
+then set C[1] "400"
+then move K 20.0,15.4
+then set C[2] "333"
+then move K 24.5,15.4
+then set C[3] "100"
+then move K 29.0,15.4
+then set C[4] "280"
+
+> Now the best cut is after row 4. Left goes down by 5, right goes up by 10.
+quote leaf L (x <= 4): mean r = -5       leaf R (x > 4): mean r = +10
+quote r = y-F  +5     +5     -5     -5      0      0        SSE =  100   (400 -> 100)
+then move K 24.5,15.4
+paint C[3] gold
+then hide b12+b13+b14+b15
+set q0 ""
+set q1 ""
+set q2 ""
+set q3 ""
+set q4 ""
+set q5 ""
+then move g0 P:1,5
+move g1 P:2,5
+move g2 P:3,35
+move g3 P:4,35
+move g4 P:5,50
+move g5 P:6,50
+then trace b20+b21+b22+b23
+set q0 "+5"
+set q1 "+5"
+set q2 "-5"
+set q3 "-5"
+set q4 "0"
+set q5 "0"
+then fill B 0.0625
+set B "100, was 400"
+then set r2 "tree 2: cut after row 4, error 100"

@@ -1,0 +1,107 @@
+# A scene made of blobs: how do new blobs come, and how do useless ones go?
+writer ml-08
+page ml/computer_vision/three_d_vision_and_neural_rendering.md
+stage 36 32.4 10
+example 0.0005 0.0001 0.0006 3 4 5 three made-up blobs with made-up pulls, and the number of blobs in the drawing
+P plot 18.5,16.7 hidden w=360 h=324 x=0..360 y=324..0
+oa curve P gold hidden "92.5,54.0 98.5,54.8 104.0,57.1 108.8,60.7 112.4,65.5 114.7,71.0 115.5,77.0 114.7,83.0 112.4,88.5 108.8,93.3 104.0,96.9 98.5,99.2 92.5,100.0 38.5,100.0 32.5,99.2 27.0,96.9 22.2,93.3 18.6,88.5 16.3,83.0 15.5,77.0 16.3,71.0 18.6,65.5 22.2,60.7 27.0,57.1 32.5,54.8 38.5,54.0 92.5,54.0"
+ob curve P gold hidden "296.0,46.0 304.0,47.1 311.5,50.2 317.9,55.1 322.8,61.5 325.9,69.0 327.0,77.0 325.9,85.0 322.8,92.5 317.9,98.9 311.5,103.8 304.0,106.9 296.0,108.0 210.0,108.0 202.0,106.9 194.5,103.8 188.1,98.9 183.2,92.5 180.1,85.0 179.0,77.0 180.1,69.0 183.2,61.5 188.1,55.1 194.5,50.2 202.0,47.1 210.0,46.0 296.0,46.0"
+aa curve P orange hidden "65,77 107,77 102,72 107,77 102,82 107,77"
+ab curve P orange hidden "302,77 319,77 314,72 319,77 314,82 319,77"
+ac curve P orange hidden "204,77 187,77 192,72 187,77 192,82 187,77"
+af curve P grey hidden "143,59 143,44 138,49 143,44 148,49 143,44"
+pa dot 4.5,8.2 grey hidden
+pf dot 14.8,8.2 grey hidden
+pb dot 25.8,8.2 grey hidden
+A circle 4.5,8.2 blue hidden beside h=50
+C circle 9.6,8.2 blue hidden beside h=50
+F circle 14.8,8.2 blue hidden beside h=32
+B circle 25.8,8.2 blue hidden beside h=110
+D circle 21.8,8.2 blue hidden beside h=69
+E circle 29.8,8.2 blue hidden beside h=69
+ta text 4.5,14.4 ""
+tf text 14.8,14.4 ""
+tb text 25.8,14.4 ""
+ua text 7.05,16.3 ""
+ub text 25.8,16.3 ""
+m text 1.1,18.6 left ""
+ot text 1.1,20.8 left ""
+b1 bar 4.5,22.8 green hidden w=36 0.8
+b2 bar 9.6,22.8 green hidden w=36 0.8
+b3 bar 14.8,22.8 green hidden w=36 0.5
+b4 bar 21.8,22.8 green hidden w=36 0.9
+b5 bar 29.8,22.8 green hidden w=36 0.9
+n text 1.1,25.4 left ""
+r text 1.1,27.3 left ""
+l1 text 1.1,29.6 left "gold outline: a thing in the photos"
+l2 text 1.1,31.4 left ""
+
+> A scene is drawn with soft blobs. The first ones sit on points from the photos.
+quote represents the scene as millions of explicit 3D Gaussians
+quote Training starts from the sparse SfM points that COLMAP produces during camera calibration.
+trace oa+ob
+show pa+pf+pb
+then show A from pa
+show F from pf
+show B from pb
+then hide pa+pf+pb
+set l2 "blue: a blob (a 3D Gaussian)"
+set n "blobs: 3"
+expect 3 A+B+C+D+E+F
+
+> Training pulls on each blob. The pull is large where the picture is still wrong.
+quote adds Gaussians where the view-space position gradient is large (threshold 0.0002)
+quote A large gradient means the region is not yet reconstructed well.
+set l2 "blue: a blob, orange: a large pull, grey: a small pull"
+trace aa+ab+ac+af
+then set ta "pull 0.0005"
+set tf "pull 0.0001"
+set tb "pull 0.0006"
+then set m "limit for the pull: 0.0002"
+
+> The left blob is over the limit and small. It is copied, and the copy moves on.
+quote small Gaussians are cloned
+hide aa
+show C from A
+then set ta ""
+set ua "small: copied"
+set n "blobs: 4"
+expect 4 A+B+C+D+E+F
+
+> The right blob is over the limit and large. Two smaller ones take its place.
+quote large ones are split into two smaller ones with scale divided by 1.6
+hide ab+ac
+show D from B
+show E from B
+then hide B
+set tb ""
+set ub "large: split, size / 1.6"
+set n "blobs: 5"
+expect 5 A+B+C+D+E+F
+
+> Every 3,000 steps the opacity of all blobs is set near zero: all look faint.
+quote Every 3,000 iterations, opacities are set near zero
+hide af
+set tf ""
+set ua ""
+set ub ""
+set m ""
+set l2 "blue: a blob, green: its opacity, how solid it looks"
+set ot "opacity of the blob above"
+then show b1+b2+b3+b4+b5
+then fill b1+b2+b3+b4+b5 0.04
+dim A+C+F+D+E
+
+> Training makes a blob solid again where it helps. The stray one stays faint.
+quote so that useless Gaussians fade and get pruned
+fill b1+b2 0.8
+fill b4+b5 0.9
+show A+C+D+E
+expect 4 A+B+C+D+E+F
+
+> A blob that stays faint is removed. The 4 blobs that are left fill the outlines.
+quote so that useless Gaussians fade and get pruned
+hide F+b3
+then set n "blobs: 4, all of them needed"
+set r "more blobs where detail was missing, no stray one"
+expect 4 A+B+C+D+E+F

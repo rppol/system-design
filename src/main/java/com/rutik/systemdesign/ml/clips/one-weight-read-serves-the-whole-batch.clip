@@ -1,0 +1,277 @@
+# Why does a chatbot write for 156 people almost as fast as for one?
+writer ml-11
+page ml/gpu_and_hardware_optimization/gpu_and_hardware_optimization.md
+stage 36 37 10
+example 0 1 2 3 4 5 6 7 8 9 11 13 312 blocks of 2 GB, milliseconds, and the batch sizes of this drawing
+example 10 12 0.04 0.36 0.88 14 the math of 14 GFLOP for each token at 312 TFLOP/s, for 1, 8 and 312 texts, in milliseconds
+example 143 1,143 22,286 tokens a second: the batch size divided by the longer of the two times
+mt text 5.7,5.4 "memory: 14 GB"
+M cells 5.7,8.6 grey "_" side=94 tall=36
+pt text 15.3,6.2 "2 GB each ms"
+R cells 15.3,8.6 grey "_" side=88 tall=24
+ct text 27.8,1.3 ""
+Z cells 27.8,8.6 grey "_" side=152 tall=126
+S cells 5.7,8.6 purple "_ _ _ _ _ _ _" side=8.5 tall=22
+a1 cells 27.8,8.6 blue hidden "_" side=16 tall=16
+a8 cells 27.8,8.6 blue hidden "_ _ _ _|_ _ _ _" side=16 tall=16
+a156 cells 27.8,8.6 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _" side=5 tall=5
+a312 cells 27.8,8.6 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=2 tall=5
+w0 cells 1.95,8.6 purple "_" side=8 tall=22
+w1 cells 3.2,8.6 purple "_" side=8 tall=22
+w2 cells 4.45,8.6 purple "_" side=8 tall=22
+w3 cells 5.7,8.6 purple "_" side=8 tall=22
+w4 cells 6.95,8.6 purple "_" side=8 tall=22
+w5 cells 8.2,8.6 purple "_" side=8 tall=22
+w6 cells 9.45,8.6 purple "_" side=8 tall=22
+A bar 16.4,16.9 purple w=140 0 "reading" "0 ms"
+B bar 16.4,19.1 orange w=140 0 "math" "0 ms"
+st text 1.1,21.4 left ""
+l1 text 1.1,23.8 left "purple block: 2 GB of weights, 7 billion numbers in all"
+l2 text 1.1,25.7 left "blue: a text, it gets 1 new token (a word or a part of it)"
+l3 text 1.1,27.6 left "not drawn: the notes of each text, they lower the limit"
+r1 text 1.1,30 left ""
+r2 text 1.1,31.9 left ""
+r3 text 1.1,33.8 left ""
+r4 text 1.1,35.7 left ""
+
+> For 1 new token the chip must read all the weights: 14 GB, which takes 7 ms.
+quote at batch size 1 you must stream every weight through the memory pipe to produce one token
+then show a1
+set ct "1 text"
+then move w6 27.8,8.6
+fill A 1/14
+set A "1 ms"
+then move w5 27.8,8.6
+fill A 2/14
+set A "2 ms"
+hide w6
+then move w4 27.8,8.6
+fill A 3/14
+set A "3 ms"
+hide w5
+then move w3 27.8,8.6
+fill A 4/14
+set A "4 ms"
+hide w4
+then move w2 27.8,8.6
+fill A 5/14
+set A "5 ms"
+hide w3
+then move w1 27.8,8.6
+fill A 6/14
+set A "6 ms"
+hide w2
+then move w0 27.8,8.6
+fill A 7/14
+set A "7 ms"
+hide w1
+then hide w0
+then set st "one step: 7 ms"
+expect 1 a1 blue
+
+> The math needs only 0.04 ms of the 7. The compute units mostly wait.
+quote the canonical memory-bound workload
+then fill B 0.045/14
+set B "0.04 ms"
+set ct "1 text: mostly waiting"
+then set r1 "1 text: 143 tokens a second"
+
+> Start again with 8 texts. The same 14 GB pass once, and all 8 texts use them.
+quote batching (amortize one weight read across many sequences)
+hide a1
+set ct ""
+fill A 0
+set A "0 ms"
+fill B 0
+set B "0 ms"
+set st ""
+then show a8
+set ct "8 texts"
+then move w0 1.95,8.6
+move w1 3.2,8.6
+move w2 4.45,8.6
+move w3 5.7,8.6
+move w4 6.95,8.6
+move w5 8.2,8.6
+move w6 9.45,8.6
+then show w0+w1+w2+w3+w4+w5+w6
+then move w6 27.8,8.6
+fill A 1/14
+set A "1 ms"
+then move w5 27.8,8.6
+fill A 2/14
+set A "2 ms"
+hide w6
+then move w4 27.8,8.6
+fill A 3/14
+set A "3 ms"
+hide w5
+then move w3 27.8,8.6
+fill A 4/14
+set A "4 ms"
+hide w4
+then move w2 27.8,8.6
+fill A 5/14
+set A "5 ms"
+hide w3
+then move w1 27.8,8.6
+fill A 6/14
+set A "6 ms"
+hide w2
+then move w0 27.8,8.6
+fill A 7/14
+set A "7 ms"
+hide w1
+then hide w0
+then fill B 0.36/14
+set B "0.36 ms"
+then set st "one step: 7 ms"
+then set r2 "8 texts: 1,143 tokens a second"
+expect 8 a8 blue
+
+> With 156 texts the math takes 7 ms too. Reading and math are both busy.
+quote ridge point = 312 TFLOP/s / 2 TB/s = 156 FLOP/byte
+math 156 * 14 / 312 = 7
+hide a8
+set ct ""
+fill A 0
+set A "0 ms"
+fill B 0
+set B "0 ms"
+set st ""
+then show a156
+set ct "156 texts"
+then move w0 1.95,8.6
+move w1 3.2,8.6
+move w2 4.45,8.6
+move w3 5.7,8.6
+move w4 6.95,8.6
+move w5 8.2,8.6
+move w6 9.45,8.6
+then show w0+w1+w2+w3+w4+w5+w6
+then move w6 27.8,8.6
+fill A 1/14
+set A "1 ms"
+fill B 0.0714
+set B "1 ms"
+then move w5 27.8,8.6
+fill A 2/14
+set A "2 ms"
+fill B 0.1429
+set B "2 ms"
+hide w6
+then move w4 27.8,8.6
+fill A 3/14
+set A "3 ms"
+fill B 0.2143
+set B "3 ms"
+hide w5
+then move w3 27.8,8.6
+fill A 4/14
+set A "4 ms"
+fill B 0.2857
+set B "4 ms"
+hide w4
+then move w2 27.8,8.6
+fill A 5/14
+set A "5 ms"
+fill B 0.3571
+set B "5 ms"
+hide w3
+then move w1 27.8,8.6
+fill A 6/14
+set A "6 ms"
+fill B 0.4286
+set B "6 ms"
+hide w2
+then move w0 27.8,8.6
+fill A 7/14
+set A "7 ms"
+fill B 0.5000
+set B "7 ms"
+hide w1
+then hide w0
+then set st "one step: 7 ms"
+then set r3 "156 texts: 22,286 tokens a second"
+expect 156 a156 blue
+
+> With 312 texts the math takes 14 ms. Now the compute units are the limit.
+quote Below it memory-bound, above it compute-bound
+math 312 * 14 / 312 = 14
+hide a156
+set ct ""
+fill A 0
+set A "0 ms"
+fill B 0
+set B "0 ms"
+set st ""
+then show a312
+set ct "312 texts"
+then move w0 1.95,8.6
+move w1 3.2,8.6
+move w2 4.45,8.6
+move w3 5.7,8.6
+move w4 6.95,8.6
+move w5 8.2,8.6
+move w6 9.45,8.6
+then show w0+w1+w2+w3+w4+w5+w6
+then move w6 27.8,8.6
+fill A 1/14
+set A "1 ms"
+fill B 0.0714
+set B "1 ms"
+then move w5 27.8,8.6
+fill A 2/14
+set A "2 ms"
+fill B 0.1429
+set B "2 ms"
+hide w6
+then move w4 27.8,8.6
+fill A 3/14
+set A "3 ms"
+fill B 0.2143
+set B "3 ms"
+hide w5
+then move w3 27.8,8.6
+fill A 4/14
+set A "4 ms"
+fill B 0.2857
+set B "4 ms"
+hide w4
+then move w2 27.8,8.6
+fill A 5/14
+set A "5 ms"
+fill B 0.3571
+set B "5 ms"
+hide w3
+then move w1 27.8,8.6
+fill A 6/14
+set A "6 ms"
+fill B 0.4286
+set B "6 ms"
+hide w2
+then move w0 27.8,8.6
+fill A 7/14
+set A "7 ms"
+fill B 0.5000
+set B "7 ms"
+hide w1
+then hide w0
+set pt "memory waits"
+then fill B 8/14
+set B "8 ms"
+then fill B 9/14
+set B "9 ms"
+then fill B 10/14
+set B "10 ms"
+then fill B 11/14
+set B "11 ms"
+then fill B 12/14
+set B "12 ms"
+then fill B 13/14
+set B "13 ms"
+then fill B 14/14
+set B "14 ms"
+then set st "one step: 14 ms"
+then set r4 "312 texts: 22,286 again, each text waits twice as long"
+expect 312 a312 blue

@@ -421,6 +421,8 @@ region that is empirically negative. That is the mechanism behind the "synthetic
 points bridge into majority territory" risk in Section 8.1, and why
 Borderline-SMOTE and `SMOTETomek` exist.
 
+<!-- clip synthetic-point-lands-in-enemy-ground -->
+
 ```python
 from __future__ import annotations
 
@@ -683,6 +685,8 @@ def business_cost_threshold(
     return float(grid[int(np.argmin(costs))])
 ```
 
+<!-- clip alert-bar-moves-precision-recall -->
+
 **The built-in version: `TunedThresholdClassifierCV` (scikit-learn 1.5+).** The two helpers above pick the threshold on one validation set, so the chosen value carries that set's noise, and a hand-rolled sweep is easy to run on the training data by mistake. scikit-learn 1.5 (May 2024) added two meta-estimators that make the threshold part of the model:
 
 ```python
@@ -804,6 +808,8 @@ recall 0 with precision held at its first value, 0.4286:
     but nothing like what ROC-AUC 0.8981 advertises.
 ```
 
+<!-- clip false-alarms-crush-precision-barely-move-roc -->
+
 The asymmetry is entirely in the denominators, and it gets worse as prevalence
 falls: at 1:1000 you would need roughly ten times as many false positives to move
 `FPR` by the same amount, while precision degrades just as fast. This is also why
@@ -919,6 +925,8 @@ pricing system would actually consume:
      trained at 1 : 1   ->  true probability = 0.0388     20.6x too high
 ```
 
+<!-- clip balancing-slides-every-probability-up -->
+
 This is the arithmetic behind Pitfall 9's credit model. It also explains why
 teams that must resample usually pick a partial ratio like 1:4 rather than a full
 1:1: the milder ratio needs `9,800 / 2,375 = 4.13x` fewer synthetic rows, distorts
@@ -986,6 +994,8 @@ def fixed_cross_validated(X: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 ### 6.8 Leaky Target Encoding — Broken, Then Fixed
 
+<!-- clip row-reads-its-own-label-back -->
+
 ```python
 from __future__ import annotations
 
@@ -1011,12 +1021,12 @@ def out_of_fold_target_encoding(
     random_state: int = 42,
 ) -> pd.Series:
     encoded = pd.Series(index=df.index, dtype=float)
-    global_mean = df[target_col].mean()   # fallback for unseen categories
     kf = KFold(n_splits=n_splits, shuffle=True, random_state=random_state)
     for train_idx, holdout_idx in kf.split(df):
         fold_means = df.iloc[train_idx].groupby(cat_col)[target_col].mean()
+        fold_mean = df.iloc[train_idx][target_col].mean()   # fallback for unseen categories
         encoded.iloc[holdout_idx] = (
-            df.iloc[holdout_idx][cat_col].map(fold_means).fillna(global_mean)
+            df.iloc[holdout_idx][cat_col].map(fold_means).fillna(fold_mean)
         )
     return encoded
 ```
@@ -1063,10 +1073,10 @@ def time_ordered_cv_scores(
 ) -> list[float]:
     """
     TimeSeriesSplit always trains on earlier rows and validates on later
-    ones. `embargo` rows are dropped immediately after the training window to
-    purge features whose rolling/lag windows would otherwise straddle the
-    train/validation boundary (e.g. a 7-day rolling average computed near the
-    cutoff still contains a sliver of validation-period signal).
+    ones. `embargo` rows are dropped from the end of the training window, so
+    that no training row shares its rolling window or its label period with
+    a validation row (e.g. two rows one day apart share 6 of the 7 days of a
+    7-day average, so they are near copies of each other).
     """
     tscv = TimeSeriesSplit(n_splits=n_splits)
     scores = []
@@ -1308,6 +1318,8 @@ fraud team ran `SMOTE().fit_resample(X, y)` on all 500,000 rows, then split
 80/20. Offline PR-AUC was 0.88; live PR-AUC over the following month was
 0.31, because synthetic minority points had been interpolated using
 neighbors that ended up in the "held-out" test set.
+
+<!-- clip test-row-leaves-a-child-in-training -->
 
 ```python
 # BROKEN: resample before splitting -- synthetic points can be interpolated
@@ -1578,13 +1590,14 @@ meaningfully. Default to threshold moving, then class weights, before
 touching the data itself.
 
 **Q: How does leakage show up specifically in time-series feature engineering, like rolling or lag features?**
-**Short:** Rolling and lag features leak when computed over the full timeline before splitting, letting a window absorb validation-period data.
-Rolling and lag features leak when they are computed over the full timeline
-before the train/validation split is applied. A common bug is calling a
-groupby-rolling-mean over the entire DataFrame and splitting afterward — a
-7-day rolling average anchored near the split boundary still incorporates a
-few days from the validation window. Compute such windows only from data
-strictly before each prediction timestamp, and add a purge/embargo gap at
+**Short:** Rolling features leak when a window reaches past the row's own time, as a centered mean, a backward fill or a whole-timeline statistic does.
+Rolling and lag features leak when a value uses rows from after the row's own time.
+Common sources are a centered window (`rolling(7, center=True)`), a backward
+fill, a mean over the whole timeline, and a rolling mean of the target that
+includes the current row. A trailing window over past rows does not see the
+future, but rows on both sides of the split then share most of their window
+and look like near copies. Compute each window only from data strictly before
+the prediction timestamp, and add a purge/embargo gap of one window length at
 the split boundary.
 
 **Q: What is duplicate leakage, and how do you detect near-duplicate rows across a train/test split?**
@@ -1714,7 +1727,7 @@ def evaluate_time_ordered(
     Its own `gap` argument counts ROWS, not time, so the embargo is applied
     here against real timestamps instead: every training row within
     embargo_hours of the validation window's start is dropped, so no
-    rolling-window feature straddles the train/validation boundary.
+    training row shares its 24-hour rolling window with a validation row.
     `timestamps` is a datetime64 array in the same row order as X, sorted
     ascending (TimeSeriesSplit assumes the rows are already time-ordered).
     """
@@ -1834,11 +1847,13 @@ downstream decision — staffing the review queue, setting the recall floor —
 depends on the estimate matching reality.
 
 **Why add a 24-hour embargo on top of `TimeSeriesSplit`?**
-Several features are rolling aggregates (`velocity_1h`, `velocity_24h`)
-computed relative to each transaction's timestamp, so a window anchored
-right at the train/validation cutoff still absorbs a sliver of
-validation-period activity. The embargo drops training rows in that sliver
-entirely, guaranteeing no rolling feature crosses the boundary.
+`velocity_1h` and `velocity_24h` look back in time, so they never contain
+future rows. But two payments of one stolen card, an hour before and an hour
+after the cutoff, share almost the whole 24-hour window and usually the
+label, so the model can score the second one from memory. The embargo drops
+the last 24 hours of training rows, so no training row shares its window with a validation row. Label
+delay needs its own cut: train only on rows whose label was known at the
+cutoff.
 
 **Why run adversarial validation as an ongoing CI gate instead of a
 one-time check?**

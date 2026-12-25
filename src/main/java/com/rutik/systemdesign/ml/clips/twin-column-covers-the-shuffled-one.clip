@@ -1,0 +1,156 @@
+# Two columns say the same. Why does a test call both of them weak?
+writer ml-13
+page ml/interpretability_and_explainability/interpretability_and_explainability.md
+stage 36 36.8 10
+example 0.90 0.83 0.84 0.71 0.67 0.76 0.07 0.06 0.19 0.23 AUC of a logistic regression on 40000 made-up rows with two near copies, mean of 10 shuffles
+example 1 2 3 4 5 6 7 8 9 made-up numbers in the rows of the drawing
+W1 cells 18,4.3 grey "_" side=348 tall=35
+W2 cells 18,8.2 grey "_" side=348 tall=35
+W3 cells 18,12.1 grey "_" side=348 tall=35
+h1 text 6,1.4 "total debt"
+h2 text 18,1.4 "revolving debt"
+h3 text 30,1.4 "income"
+a1 value 6,4.3 blue "9"
+a2 value 6,8.2 blue "5"
+a3 value 6,12.1 blue "2"
+b1 value 18,4.3 blue "8"
+b2 value 18,8.2 blue "5"
+b3 value 18,12.1 blue "1"
+c1 value 30,4.3 blue "4"
+c2 value 30,8.2 blue "7"
+c3 value 30,12.1 blue "3"
+s1 text 6,14.2 ""
+s2 text 18,14.2 ""
+s3 text 30,14.2 ""
+t1 text 6,17.8 ""
+t2 text 18,17.8 ""
+t3 text 30,17.8 ""
+M cells 18,18.9 purple "model" side=348 tall=22
+S bar 18.8,22.2 green w=160 0 "score" ""
+lh text 1.1,24.8 left "score lost when a column is shuffled:"
+f1 bar 18.8,27 orange w=160 0 "total debt" ""
+f2 bar 18.8,29.1 orange w=160 0 "revolving debt" ""
+f3 bar 18.8,31.2 orange w=160 0 "income" ""
+f4 bar 18.8,33.3 orange hidden w=160 0 "both debts" ""
+lg text 1.1,35.8 left "one row: one person, blue: the right number"
+
+> A model guesses who pays a loan back. The two debt columns are almost the same.
+quote Two collinear features (`total_debt` and `revolving_debt`)
+link s1 t1
+link s2 t2
+link s3 t3
+then send s1 t1 blue
+send s2 t2 blue
+send s3 t3 blue
+then fill S 90/100
+set S "0.90"
+expect 9 a1+a2+a3+b1+b2+b3+c1+c2+c3 blue
+
+> Shuffle total debt. Its twin still has the right numbers, so only 0.07 is lost.
+quote shuffling one alone hurts the model less because the other still carries the signal
+math 0.90 - 0.83 = 0.07
+set lg "row: one person, blue: right, red: shuffled"
+paint a1+a2+a3 red
+then move a1 6,12.1
+move a2 6,4.3
+move a3 6,8.2
+then send s1 t1 red
+send s2 t2 blue
+send s3 t3 blue
+then fill S 83/100
+set S "0.83"
+fill f1 7/25
+set f1 "0.07"
+expect 3 a1+a2+a3 red
+expect 3 b1+b2+b3 blue
+
+> Put it back and shuffle the twin. Now total debt covers for it: 0.06 lost.
+quote collinear partners substitute for each other under that shuffle
+math 0.90 - 0.84 = 0.06
+move a1 6,4.3
+move a2 6,8.2
+move a3 6,12.1
+then paint a1+a2+a3 blue
+fill S 90/100
+set S "0.90"
+then paint b1+b2+b3 red
+then move b1 18,12.1
+move b2 18,4.3
+move b3 18,8.2
+then send s1 t1 blue
+send s2 t2 red
+send s3 t3 blue
+then fill S 84/100
+set S "0.84"
+fill f2 6/25
+set f2 "0.06"
+expect 3 b1+b2+b3 red
+expect 3 a1+a2+a3 blue
+
+> Income has no twin. Shuffle it, and 0.19 is lost. So it looks most important.
+quote so both look less important than they are
+math 0.90 - 0.71 = 0.19
+move b1 18,4.3
+move b2 18,8.2
+move b3 18,12.1
+then paint b1+b2+b3 blue
+fill S 90/100
+set S "0.90"
+then paint c1+c2+c3 red
+then move c1 30,12.1
+move c2 30,4.3
+move c3 30,8.2
+then send s1 t1 blue
+send s2 t2 blue
+send s3 t3 red
+then fill S 71/100
+set S "0.71"
+fill f3 19/25
+set f3 "0.19"
+expect 3 c1+c2+c3 red
+
+> So are both debts weak? Drop both and train again: 0.90 falls to 0.76.
+quote "safely" drop both and watch AUC collapse
+move c1 30,4.3
+move c2 30,8.2
+move c3 30,12.1
+then paint c1+c2+c3 blue
+fill S 90/100
+set S "0.90"
+then hide a1+a2+a3+b1+b2+b3
+unlink s1 t1
+unlink s2 t2
+set h1 "dropped"
+set h2 "dropped"
+then send s3 t3 blue
+then fill S 76/100
+set S "0.76"
+expect 0 a1+a2+a3+b1+b2+b3
+
+> Go back. Shuffle both debts as one group: 0.23 lost. The pair matters most.
+quote permuting whole clusters
+math 0.90 - 0.67 = 0.23
+show a1+a2+a3+b1+b2+b3
+set h1 "total debt"
+set h2 "revolving debt"
+link s1 t1
+link s2 t2
+fill S 90/100
+set S "0.90"
+then paint a1+a2+a3+b1+b2+b3 red
+then move a1 6,12.1
+move a2 6,4.3
+move a3 6,8.2
+move b1 18,12.1
+move b2 18,4.3
+move b3 18,8.2
+then send s1 t1 red
+send s2 t2 red
+send s3 t3 blue
+show f4
+then fill S 67/100
+set S "0.67"
+fill f4 23/25
+set f4 "0.23"
+expect 6 a1+a2+a3+b1+b2+b3 red
+expect 3 c1+c2+c3 blue

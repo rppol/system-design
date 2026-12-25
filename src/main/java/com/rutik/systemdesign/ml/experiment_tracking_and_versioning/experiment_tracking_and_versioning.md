@@ -108,7 +108,11 @@ Random search's budget is the other side of the same arithmetic — it is a numb
 
 **Why the exponent, not the base, is the enemy.** Halving `N` (5 values -> 2 or 3 per knob) buys you one factor; that is what the 2.51-per-dimension grid above already did, and it still needs 10,000 runs. Random search escapes because its cost is set by the trial budget you choose, not by `N^k` — the space's dimensionality never enters the count. Bayesian optimization then spends that fixed budget better by fitting a surrogate over the trials already finished.
 
-Note what the 60-trial number is and is not: it is a statement about **volume**, so it assumes the near-optimal region really is ~5% of the space you sampled. Bergstra & Bengio's own measured results are smaller and problem-specific — 8 to 16 random trials sufficed on their 7-hyperparameter neural-network tasks, where a 4-value grid on the same axes would already have cost 256 runs.
+Note what the 60-trial number is and is not: it is a statement about **volume**, so it assumes the near-optimal region really is ~5% of the space you sampled. Bergstra & Bengio's own measured results are smaller and problem-specific — 8 random trials matched or beat grid searches that averaged 100 trials on their 7-hyperparameter neural-network tasks. A full 4-value grid on those axes would cost 4^7 = 16,384 runs.
+
+The picture behind it takes nine runs. A 3 x 3 grid tests three values of the hyperparameter that matters and three of the one that does not. Nine random runs test nine different values of the one that matters.
+
+<!-- clip random-draws-try-more-values-than-a-grid -->
 
 ---
 
@@ -521,10 +525,14 @@ def train_with_wandb(config: dict[str, Any] | None = None) -> None:
 
         model = build_model(cfg)
         optimizer = torch.optim.AdamW(model.parameters(), lr=cfg.lr)
+        best_acc, checkpoint = -1.0, f"best_model_{run.id}.pt"
 
         for epoch in range(20):
             train_loss = run_train_epoch(model, optimizer)
             val_loss, val_acc = run_val_epoch(model)
+            if val_acc > best_acc:
+                best_acc = val_acc
+                torch.save(model.state_dict(), checkpoint)
 
             wandb.log({
                 "epoch": epoch,
@@ -536,7 +544,7 @@ def train_with_wandb(config: dict[str, Any] | None = None) -> None:
 
         # Log model artifact linked to this run
         artifact = wandb.Artifact(f"model-{run.id}", type="model")
-        artifact.add_file("best_model.pt")
+        artifact.add_file(checkpoint, name="best_model.pt")
         run.log_artifact(artifact)
 
 
@@ -545,7 +553,8 @@ def launch_wandb_sweep() -> None:
     # One agent, running up to 25 training jobs sequentially. For N parallel
     # agents, start this same call in N separate processes/machines with the
     # SAME sweep_id — the sweep controller hands each one different configs.
-    wandb.agent(sweep_id, function=train_with_wandb, count=25)
+    wandb.agent(sweep_id, function=train_with_wandb,
+                project="my-model-project", count=25)
 ```
 
 ---
@@ -602,7 +611,7 @@ A lock file pins Python packages, not the system below them. The NVIDIA driver, 
 |---|---|---|---|---|---|
 | MLflow | Self-hosted / Databricks | Free (self-host) | Basic | Via Optuna integration | No (use DVC) |
 | W&B (CoreWeave) | SaaS / self-hosted | Free tier (5 GB/mo storage), then paid | Excellent | Built-in Sweeps | W&B Artifacts |
-| Comet ML | SaaS | Free tier, then paid | Good | No built-in | No |
+| Comet ML | SaaS | Free tier, then paid | Good | Built-in Optimizer (grid, random, Bayesian) | Comet Artifacts |
 | DVC | Self-hosted (git + remote) | Free | Via DVCLive | Via DVC Experiments | Yes (core feature) |
 
 | HPO Strategy | Sample Efficiency | Parallelism | Implementation Complexity |
@@ -671,6 +680,8 @@ A team ran 200 Optuna trials without early stopping (no pruner). Each trial trai
   saved     = 10,000 - 4,600 = 5,400   ->  5,400 / 10,000 = 54%   <- 0.9 x the 60% prune rate
   useful results are unchanged: the same 80 good configs still trained to epoch 50.
 ```
+
+<!-- clip pruner-cuts-the-slow-trials-short -->
 
 The low end is just a lower prune rate, not a different mechanism — at 40% pruned the arithmetic is `80 x 5 + 120 x 50 = 6,400`, a 36% saving. Every extra point of prune rate converts a 50-epoch run into a 5-epoch run, so the saving is exactly `(50 - 5)/50 = 0.9` times the prune rate. That closed form is where the numbers in this module come from — no vendor publishes a measured prune-rate benchmark, so treat 40-60% pruned (36-54% saved) as a planning band set by your own warmup and epoch budget, not as a reported result.
 
@@ -806,7 +817,7 @@ They kill trials that are already worse than the median at a given step, freeing
 
 **Q: Why does random search outperform grid search in high-dimensional hyperparameter spaces?**
 **Short:** Random search beats grid search in high dimensions because it samples the few hyperparameters that actually matter, while grid search's cost scales as O(N^k).
-Random search spends its budget across the few hyperparameters that actually matter, instead of wasting it re-sampling unimportant dimensions on a rigid grid. Bergstra and Bengio (JMLR 2012) showed the objective has low effective dimensionality — only a few hyperparameters matter, and which ones differ per dataset, so no fixed grid can cover them; on their 7-hyperparameter neural-network tasks random search matched or beat a grid using 8-16 trials, where a 4-value grid on the same axes would have needed 256. The dimension-independent version of the argument: if the near-optimal region is 5% of the volume, 60 random draws hit it with probability `1 - 0.95^60 = 95%`, regardless of how many hyperparameters there are. Grid search is only viable for 1-2 hyperparameters; beyond that its cost is O(N^k) and it repeatedly evaluates the same value of an irrelevant dimension. For anything larger, use random search as a floor and Bayesian optimization for sample efficiency.
+Random search spends its budget across the few hyperparameters that actually matter, instead of wasting it re-sampling unimportant dimensions on a rigid grid. Bergstra and Bengio (JMLR 2012) showed the objective has low effective dimensionality — only a few hyperparameters matter, and which ones differ per dataset, so no fixed grid can cover them; on their 7-hyperparameter neural-network tasks 8 random trials matched or beat grid searches that averaged 100 trials. The dimension-independent version of the argument: if the near-optimal region is 5% of the volume, 60 random draws hit it with probability `1 - 0.95^60 = 95%`, regardless of how many hyperparameters there are. Grid search is only viable for 1-2 hyperparameters; beyond that its cost is O(N^k) and it repeatedly evaluates the same value of an irrelevant dimension. For anything larger, use random search as a floor and Bayesian optimization for sample efficiency.
 
 **Q: What is population-based training (PBT) and when is it preferable to Bayesian optimization?**
 **Short:** Population-based training perturbs hyperparameters online across a population of parallel models, discovering schedules rather than the single static config Bayesian optimization picks per trial.

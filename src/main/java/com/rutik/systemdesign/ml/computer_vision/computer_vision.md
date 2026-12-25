@@ -58,6 +58,8 @@ The core mental model:
 
 This is why VGG and ResNet stack 3x3 convolutions instead of using large kernels: the same receptive field with fewer weights and more nonlinearities. It also explains why downsampling early is cheap in compute but expensive in detail: after the stem every step of the feature map covers 4 input pixels, so an object smaller than ~4 pixels can no longer be localised.
 
+<!-- clip receptive-field-widens-layer-by-layer -->
+
 ---
 
 ## 4. Types / Architectures / Strategies

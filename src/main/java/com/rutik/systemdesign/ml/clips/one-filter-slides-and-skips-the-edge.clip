@@ -1,0 +1,160 @@
+# A small filter reads a picture. Why can it miss the edge?
+writer ml-09
+page ml/convolutional_neural_networks/convolutional_neural_networks.md
+stage 36 30 10
+example -1 0 1 2 3 6 9 pixel values, places and sums of a small picture, computed in Python
+t0 text 10.1,1.5 "picture, 6 x 6 pixels"
+W cells 6.8,8.8 gold hidden "_" side=72 tall=72
+Z cells 10.1,12.1 blue hidden "0 0 0 0 0 0 0 0|0 _ _ _ _ _ _ 0|0 _ _ _ _ _ _ 0|0 _ _ _ _ _ _ 0|0 _ _ _ _ _ _ 0|0 _ _ _ _ _ _ 0|0 _ _ _ _ _ _ 0|0 0 0 0 0 0 0 0" side=18 tall=18
+I cells 10.1,12.1 grey "0 0 0 0 0 1|0 0 0 0 0 1|0 0 0 0 0 1|0 0 0 0 0 1|0 0 0 0 0 1|0 0 0 0 0 1" side=18 tall=18
+t1 text 24.1,1.5 ""
+t2 text 32.5,1.5 ""
+F cells 32.5,6.7 purple hidden "-1 0 1|-1 0 1|-1 0 1" side=18 tall=18
+x text 28.3,6.7 ""
+C cells 6.8,8.8 grey hidden "0 0 0|0 0 0|0 0 0" side=18 tall=18
+D cells 13.4,8.8 grey hidden "0 0 1|0 0 1|0 0 1" side=18 tall=18
+S text 28.3,11.7 ""
+O cells 28.3,17.7 orange hidden below "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=18 tall=18 "output"
+A cells 24.3,16.6 orange hidden below "_ _|_ _" side=18 tall=18 "no border"
+B cells 31.7,17.7 orange hidden below "_ _ _|_ _ _|_ _ _" side=18 tall=18 "with border"
+l1 text 1.1,24 left "1 (teal): bright pixel, 0: dark pixel"
+l2 text 1.1,26.2 left ""
+l3 text 1.1,28.4 left ""
+
+> A picture is a grid of numbers. This one has a bright line in its last column.
+quote a filter (kernel) of shape (K, K, C_in) slides over an input feature map
+paint I[0,5] teal
+then paint I[1,5] teal
+then paint I[2,5] teal
+then paint I[3,5] teal
+then paint I[4,5] teal
+then paint I[5,5] teal
+expect 6 I teal "1"
+
+> The filter, 9 weights, sits on 9 pixels. It multiplies, adds, writes one number.
+quote it computes the dot product between the filter weights and the input patch, producing one scalar in the output feature map
+show W
+show F
+expect 9 F purple
+set t2 "9 weights"
+set l2 "gold: the filter stands here"
+then show C
+then move C 24.1,6.7
+then set t1 "9 pixels"
+set x "x"
+then set S "sum = 0"
+show O
+then set O[0,0] "0"
+
+> It slides on with the same 9 weights. Only at the bright line the sum is 3.
+quote the same filter is applied across all spatial locations
+math 1 + 1 + 1 = 3
+hide C
+set t1 ""
+set x ""
+set S ""
+then move W 9.0,8.8
+then set O[0,1] "0"
+then move W 11.2,8.8
+then set O[0,2] "0"
+then move W 13.4,8.8
+then show D
+paint D[0,2]+D[1,2]+D[2,2] teal
+then move D 24.1,6.7
+then set t1 "9 pixels"
+set x "x"
+then set S "sum = 1 + 1 + 1 = 3"
+then set O[0,3] "3"
+paint O[0,3] green
+then
+then hide D
+set t1 ""
+set x ""
+set S ""
+then move W 6.8,11.0
+then set O[1,0] "0"
+then move W 13.4,11.0
+set O[1,1] "0"
+then set O[1,2] "0"
+then set O[1,3] "3"
+paint O[1,3] green
+then move W 6.8,13.2
+then set O[2,0] "0"
+then move W 13.4,13.2
+set O[2,1] "0"
+then set O[2,2] "0"
+then set O[2,3] "3"
+paint O[2,3] green
+then move W 6.8,15.4
+then set O[3,0] "0"
+then move W 13.4,15.4
+set O[3,1] "0"
+then set O[3,2] "0"
+then set O[3,3] "3"
+paint O[3,3] green
+set l3 "green: the filter found the line"
+expect 4 O green "3"
+
+> Start again with stride 2: two pixels a jump. A third stop does not fit.
+quote Stride — how many pixels the filter jumps between taps
+quote Partial jumps are impossible
+hide O
+set l3 ""
+move W 6.8,8.8
+then show A
+then set A[0,0] "0"
+then move W 11.2,8.8
+then set A[0,1] "0"
+then move W 15.6,8.8
+then paint W[0] red
+set l2 "red: does not fit"
+then
+then move W 11.2,8.8
+then paint W[0] gold
+set l2 "gold: the filter stands here"
+then move W 6.8,13.2
+then set A[1,0] "0"
+then move W 11.2,13.2
+then set A[1,1] "0"
+expect 4 A "0"
+
+> So it never reads the last column. The bright line is lost: all four are 0.
+quote leftover pixels at the far edge are silently discarded
+paint I[0,5]+I[1,5]+I[2,5]+I[3,5]+I[4,5]+I[5,5] red
+paint I[30..34] red
+set l1 "red: pixel that no stop reads"
+expect 11 I red
+
+> One fix: a border of zeros around the picture, called padding. Start again.
+quote Zeros added to **each** side, so the effective input grows by `2P`
+paint I[0,5]+I[1,5]+I[2,5]+I[3,5]+I[4,5]+I[5,5] teal
+paint I[30..34] grey
+set l1 "1 (teal): bright pixel, 0: dark pixel, blue: border"
+then show Z
+then move W 4.6,6.6
+
+> Stride 2 as before, but now three stops fit, and the last one reads the line.
+quote fix it with padding, not by patching the layer downstream
+show B
+then set B[0,0] "0"
+then move W 9.0,6.6
+then set B[0,1] "0"
+then move W 13.4,6.6
+then set B[0,2] "2"
+paint B[0,2] green
+then move W 4.6,11.0
+then set B[1,0] "0"
+then move W 9.0,11.0
+then set B[1,1] "0"
+then move W 13.4,11.0
+then set B[1,2] "3"
+paint B[1,2] green
+then move W 4.6,15.4
+then set B[2,0] "0"
+then move W 9.0,15.4
+then set B[2,1] "0"
+then move W 13.4,15.4
+then set B[2,2] "3"
+paint B[2,2] green
+then set l2 "green: line found. With no border it was lost."
+expect 3 B green

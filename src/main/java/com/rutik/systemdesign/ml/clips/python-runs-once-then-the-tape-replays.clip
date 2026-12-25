@@ -1,0 +1,118 @@
+# Called 3 times, counted once. What does JAX do with your Python?
+writer ml-13
+page ml/jax_and_xla/jax_and_xla.md
+stage 36 29.6 10
+example 0..3 three calls and the counter of this drawing, run with JAX 0.12.1
+hp text 9,1.4 "your Python"
+ht text 26.4,1.4 "recorded list"
+L1 cells 9,4.6 grey "_" side=150 tall=26
+L2 cells 9,8.4 grey "_" side=150 tall=26
+L3 cells 9,12.2 grey "_" side=150 tall=26
+c1 text 9,4.6 "counter += 1"
+c2 text 9,8.4 "y = x * 2"
+c3 text 9,12.2 "return y + 1"
+o1 value 26.4,8.4 orange hidden "* 2"
+o2 value 26.4,12.2 orange hidden "+ 1"
+q value 18.6,4.6 purple hidden "?"
+p value 18.6,4.6 blue hidden "3"
+a value 22.6,4.6 blue hidden "3"
+b value 22.6,4.6 blue hidden "5"
+d value 22.6,4.6 blue hidden "8"
+R1 text 7,19.4 "call 1"
+R2 text 18,19.4 "call 2"
+R3 text 29,19.4 "call 3"
+S1 text 1.1,22.6 left "calls you made: 0"
+S2 text 1.1,24.6 left "the counter says: 0"
+lg text 1.1,28 left ""
+
+> Plain Python runs every line for the real 3. The counter line adds 1 each time.
+quote turns ordinary NumPy-style functions into programs a compiler can see
+math 3 * 2 = 6
+math 3 * 2 + 1 = 7
+set lg "blue: a real number"
+show p
+set S1 "calls you made: 1"
+then paint L1[0] blue
+set S2 "the counter says: 1"
+then paint L1[0] grey
+move p 18.6,8.4
+then paint L2[0] blue
+set p "6"
+then paint L2[0] grey
+move p 18.6,12.2
+then paint L3[0] blue
+set p "7"
+then paint L3[0] grey
+expect 1 p blue "7"
+
+> Start again with JAX. It holds the 3 back and sends a placeholder with no value.
+quote Python runs with tracers that know only shape, dtype and sharding
+hide p
+set S1 "calls you made: 0"
+set S2 "the counter says: 0"
+then show a
+set S1 "calls you made: 1"
+set lg "blue: a real number, purple: placeholder"
+then show q
+then paint L1[0] purple
+set S2 "the counter says: 1"
+expect 1 q purple "?"
+
+> Each math line leaves one operation on a list. The counter line leaves nothing.
+quote records every primitive operation into an intermediate form called a jaxpr
+paint L1[0] grey
+move q 18.6,8.4
+then paint L2[0] purple
+show o1 from L2
+then paint L2[0] grey
+move q 18.6,12.2
+then paint L3[0] purple
+show o2 from L3
+then paint L3[0] grey
+hide q
+set lg "blue: a real number, orange: a recorded step"
+expect 2 o1+o2 orange
+
+> JAX compiles the list. Now the 3 runs through the list only: 3 * 2 + 1 = 7.
+quote The compiled program runs without Python.
+math 3 * 2 = 6
+math 3 * 2 + 1 = 7
+dim L1+L2+L3+c1+c2+c3+hp
+then move a 22.6,8.4
+then set a "6"
+then move a 22.6,12.2
+then set a "7"
+then move a 7,16.6
+then paint a green
+set lg "green: a result, orange: a recorded step"
+expect 1 a green "7"
+
+> Call 2 with 5: the list is there already, so no Python line runs. Result: 11.
+quote Subsequent calls with the same signature hit the cache and never run the Python body.
+math 5 * 2 = 10
+math 5 * 2 + 1 = 11
+show b
+set S1 "calls you made: 2"
+set lg "blue: a real number, green: a result"
+then move b 22.6,8.4
+then set b "10"
+then move b 22.6,12.2
+then set b "11"
+then move b 18,16.6
+then paint b green
+expect 1 b green "11"
+
+> Call 3 with 8 is the same. All results are right, but the counter still says 1.
+quote the counter read 1 forever
+math 8 * 2 = 16
+math 8 * 2 + 1 = 17
+show d
+set S1 "calls you made: 3"
+then move d 22.6,8.4
+then set d "16"
+then move d 22.6,12.2
+then set d "17"
+then move d 29,16.6
+then paint d green
+then set S2 "the counter says: 1, it is not on the list"
+expect 3 a+b+d green

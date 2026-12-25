@@ -669,7 +669,7 @@ xychart-beta
 
 | Component | Technology | Alternative | Rationale |
 |---|---|---|---|
-| Model training | LightGBM (monotonic) | XGBoost, scikit-learn LogisticRegression | LightGBM faster; XGBoost also supports monotonic constraints |
+| Model training | LightGBM (monotonic) | XGBoost, scikit-learn LogisticRegression | LightGBM usually trains faster on CPU; XGBoost also supports monotonic constraints |
 | WOE encoding | custom Python (optbinning) | sklearn KBinsDiscretizer | optbinning supports monotonicity in WOE bins |
 | Explainability | SHAP TreeExplainer | LIME, Integrated Gradients | TreeExplainer exact for GBDT; <5ms per instance |
 | Calibration | sklearn IsotonicRegression | Platt scaling | Isotonic handles complex miscalibration; large calibration set (100k+) |

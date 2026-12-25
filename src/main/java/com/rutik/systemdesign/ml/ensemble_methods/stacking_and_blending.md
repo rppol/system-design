@@ -204,6 +204,8 @@ flowchart TD
 
 Caption: the loop guarantees every training row's meta-feature comes from a base model that never saw it (out-of-fold), so the meta-learner trains on honest, generalisation-quality predictions; the dotted path shows test time, when base models refit on all 1000 rows make the predictions that the meta-learner reads.
 
+<!-- clip held-out-fold-fills-the-score-column -->
+
 ### Blending Architecture
 
 ```mermaid

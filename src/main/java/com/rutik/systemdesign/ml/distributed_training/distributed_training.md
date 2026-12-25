@@ -23,7 +23,7 @@ One-line analogy: training a model across multiple GPUs is like having N employe
 
 Mental model: think of DDP (DistributedDataParallel) as a synchronized ensemble. At each step: (1) each GPU independently computes a forward pass and backward pass on its local data batch; (2) the NCCL AllReduce operation sums and averages gradients across all GPUs — this is the synchronization point; (3) every GPU applies the identical gradient update to its model copy. All copies stay in sync because they start from the same weights and receive the same gradient delta.
 
-Why it matters: GPT-3 (175B parameters) training required approximately 3.14 × 10^23 FLOP — on a single A100 GPU (312 TFLOP/s, ~40% utilization) this would take 8,000 years. With 1,024 A100 GPUs and 45% MFU (model FLOP utilization), actual training time was ~34 days.
+Why it matters: GPT-3 (175B parameters) training required approximately 3.14 × 10^23 FLOP — on a single A100 GPU (312 TFLOP/s, ~40% utilization) this would take about 80 years. With 1,024 A100 GPUs at 45% MFU (model FLOP utilization) it takes about 25 days. NVIDIA's Megatron-LM paper estimates 34 days for the same GPUs and rate, because it also counts the forward passes that activation recomputation repeats.
 
 Key insight: communication is the bottleneck in distributed training, not compute. GPU compute has scaled 100x in 10 years; network bandwidth has scaled 10x. Reducing communication volume (gradient compression, mixed precision, FSDP sharding) is as important as increasing FLOP/s.
 
@@ -33,7 +33,7 @@ Key insight: communication is the bottleneck in distributed training, not comput
 
 **Synchronous vs asynchronous training**: synchronous (the default) requires all GPUs to complete their backward pass before AllReduce — stragglers slow everyone down. Asynchronous (parameter server pattern) allows parameter updates without waiting — risk of stale gradients causing convergence instability. Synchronous DDP is the production standard.
 
-**Linear scaling rule**: when scaling from 1 GPU to N GPUs, the global batch size scales proportionally (local_batch × N), and the learning rate should scale by the same factor. For large scale-ups (> 32x), linear LR scaling diverges; use warmup (ramp LR over 5 epochs) to stabilize.
+**Linear scaling rule**: when scaling from 1 GPU to N GPUs, the global batch size scales proportionally (local_batch × N), and the learning rate should scale by the same factor. For scale-ups beyond about 8x, the full LR can diverge in the first steps; use warmup (ramp LR over 5 epochs) to stabilize.
 
 ```
 global_batch = local_batch x N
@@ -66,7 +66,7 @@ The rule is a statement about *keeping training equivalent*, not about going fas
   Same ground covered per epoch: 1,953 steps x 0.008 == 15,625 steps x 0.001
 ```
 
-The published reference point is Goyal et al.'s ResNet-50 result: batch 256 at `lr = 0.1`, scaled to batch 8,192 (a `32x` jump) at `lr = 3.2`, matching single-node accuracy — but only with a 5-epoch warmup. Without warmup that same run diverges in the first few hundred steps, because an untrained network's gradients are large and nearly random, and a `32x` step on a random direction destroys the initialization before the loss surface has any structure to follow.
+The published reference point is Goyal et al.'s ResNet-50 result: batch 256 at `lr = 0.1`, scaled to batch 8,192 (a `32x` jump) at `lr = 3.2`, matching single-node accuracy — but only with a gradual 5-epoch warmup. Without warmup that same run ended at 24.84% top-1 error against 23.60% for the small batch, because an untrained network changes quickly and a `32x` step is too large for it.
 
 **Gradient accumulation**: simulate a larger batch without more GPUs by accumulating gradients over M steps before calling `optimizer.step()`. Effective batch = local_batch × n_gpus × accumulation_steps. Useful when a single step's batch does not fit in VRAM.
 
@@ -112,7 +112,7 @@ The memory rows are the point: activations are freed after each micro-batch, and
 
 **Checkpointing discipline**: a full (single-file) state dict is written by rank 0 only, so N processes never write the same file at once; a sharded save is the opposite, with every rank writing its own shard. With FSDP2, each rank holds a shard: use `torch.distributed.checkpoint.state_dict.get_model_state_dict` to gather a full state dict for a single-file save, or save the default sharded form in parallel with `torch.distributed.checkpoint.save` and skip the gather entirely.
 
-**MFU (Model FLOP Utilization)**: actual FLOP/s ÷ peak theoretical FLOP/s. A100 peak is 312 TFLOP/s (BF16 with sparsity). Well-tuned LLM training achieves 38-45% MFU. Memory-bound operations (layer norms, embeddings) drag MFU down; computation-bound (large matmuls) push it up.
+**MFU (Model FLOP Utilization)**: actual FLOP/s ÷ peak theoretical FLOP/s. A100 peak is 312 TFLOP/s (dense BF16). Well-tuned LLM training achieves 38-45% MFU. Memory-bound operations (layer norms, embeddings) drag MFU down; computation-bound (large matmuls) push it up.
 
 ---
 
@@ -125,7 +125,7 @@ Single-process, multi-thread, one GPU is the master. Master sends model to other
 Multi-process (one process per GPU), symmetric AllReduce — no master bottleneck. Uses NCCL backend over NVLink/InfiniBand. Overlaps gradient communication with backward computation (gradient buckets: default bucket size 25 MB). The production standard for data-parallel training on 1-64 GPUs.
 
 **FSDP2 (`fully_shard`)**
-Converts each parameter to a per-parameter `DTensor` with a `Shard(dim=0)` placement, in place — not the FlatParameter-per-wrapper approach of the original FSDP class (deprecated; `fully_shard` is the current frontend). Each rank holds 1/N of every parameter, individually addressable rather than flattened into one opaque buffer. Before each forward pass, parameters are gathered via AllGather; after the backward pass, gradients are reduced via ReduceScatter. Memory per GPU scales as ~1/N of model size, enabling training models that exceed single-GPU VRAM. Overhead: roughly 2x communication compared to DDP, but enables models 10-100x larger. Per-parameter DTensor sharding also means sharded state dicts need no communication to save or load, and it composes directly with tensor and pipeline parallelism through a shared `DeviceMesh`.
+Converts each parameter to a per-parameter `DTensor` with a `Shard(dim=0)` placement, in place — not the FlatParameter-per-wrapper approach of the original FSDP class (deprecated; `fully_shard` is the current frontend). Each rank holds 1/N of every parameter, individually addressable rather than flattened into one opaque buffer. Before each forward pass, parameters are gathered via AllGather; after the backward pass, gradients are reduced via ReduceScatter. Memory per GPU scales as ~1/N of model size, enabling training models that exceed single-GPU VRAM. Overhead: up to 1.5x the communication volume of DDP (two AllGathers and one ReduceScatter against one AllReduce), but enables models 10-100x larger. Per-parameter DTensor sharding also means sharded state dicts need no communication to save or load, and it composes directly with tensor and pipeline parallelism through a shared `DeviceMesh`.
 
 **HSDP (Hybrid Sharded Data Parallel)**
 Full sharding across every GPU in a cluster sends each layer's AllGather and ReduceScatter over the slow inter-node network. HSDP splits the GPUs into a 2D `DeviceMesh`: shard within a group (usually one node of 8 GPUs on NVLink) and replicate across groups (nodes on InfiniBand). Parameters, gradients and optimizer state are sharded 8 ways inside the node; after backward, each GPU's gradient shard is AllReduced with the matching shard on the other nodes. With FSDP2, passing a 2D mesh to `fully_shard` gives HSDP: dimension 0 replicates, dimension 1 shards.
@@ -159,16 +159,16 @@ flowchart LR
 ```
 
 **DeepSpeed ZeRO**
-Stage 1: shard only optimizer states — 4x memory reduction. Stage 2: + gradient sharding — 8x memory reduction. Stage 3: + parameter sharding — equal to FSDP in memory but with more communication. ZeRO-Infinity offloads to CPU RAM and NVMe SSD for near-infinite model capacity.
+The factors are the limits for many GPUs. Stage 1: shard only optimizer states, up to 4x less memory. Stage 2: + gradient sharding, up to 8x less. Stage 3: + parameter sharding, the same memory and the same AllGathers as FSDP. ZeRO-Infinity offloads to CPU RAM and NVMe SSD for near-infinite model capacity.
 
 **Tensor Parallelism (TP)**
 Split individual matrix multiplications across GPUs. A linear layer (A × W) with weight W split column-wise: each GPU computes partial results, then AllReduce to combine. Requires fast NVLink (within a node, 600 GB/s A100). Megatron-LM implements column-parallel and row-parallel linear layers.
 
 **Pipeline Parallelism (PP)**
-Split model layers into stages, each stage on a different node. Data flows forward through stages (forward pass) then backward through stages (backward pass). GPUs are idle while waiting for the next micro-batch — "pipeline bubble." GPipe, PipeDream, and 1F1B (interleaved) schedules minimize bubble overhead.
+Split model layers into stages, each stage on a different node. Data flows forward through stages (forward pass) then backward through stages (backward pass). GPUs are idle while waiting for the next micro-batch — "pipeline bubble." More micro-batches shrink its share. The 1F1B schedule has the same bubble as GPipe but holds fewer activations; interleaved 1F1B gives each GPU several smaller stages and shrinks the bubble itself.
 
 **3D Parallelism**
-DP × TP × PP: data parallel across super-nodes, tensor parallel within a node, pipeline parallel across nodes. Used for 100B+ parameter models. Megatron-Turing NLG (530B) used 280 × 8-way TP × 35-way PP.
+DP × TP × PP: data parallel across super-nodes, tensor parallel within a node, pipeline parallel across nodes. Used for 100B+ parameter models. Megatron-Turing NLG (530B) used 8-way TP × 35-way PP, so 280 GPUs for one copy of the model, and data parallelism across several copies.
 
 Two more mesh dimensions appear in LLM-scale jobs and are covered in the LLM section. **Context parallelism** shards the sequence dimension of long inputs across GPUs and passes key/value blocks between them with ring attention; see [Context Windows and Long Context](../../llm/context_windows_and_long_context/context_windows_and_long_context.md). **Expert parallelism** places the experts of a mixture-of-experts layer on different GPUs and routes tokens to them with all-to-all collectives; see [Mixture of Experts](../../llm/mixture_of_experts/mixture_of_experts.md). With these, a job's `DeviceMesh` can have up to five dimensions: replicate, shard, tensor, pipeline, and context or expert.
 
@@ -200,14 +200,15 @@ The two strategies divide different quantities, and that single difference deter
 
   Model parallel across N devices:
     memory per device      = M / N            (each holds a slice)
-    throughput             = ~1 x single      (devices work on the SAME sample)
+    throughput             = up to N x single, minus sync (TP) or bubble (PP)
+                             1 x single if the layers simply run in turn on one batch
     sync points per step   = 2 per layer (TP) or 1 per stage boundary (PP)
     max trainable model    = N x device VRAM
 ```
 
-**The idea behind it.** "Data parallel divides the *work* and leaves the memory alone; model parallel divides the *memory* and leaves the work alone. You add data parallelism to go faster, and model parallelism only when you have no choice."
+**The idea behind it.** "Data parallel divides the *batch* and leaves the memory alone; model parallel divides the *model*, so it divides memory and work, but it pays for that with much more traffic. You add data parallelism to go faster, and model parallelism when the model does not fit."
 
-Reading them as substitutes is the classic mistake. Model parallelism does not make training faster — eight GPUs holding eight slices of one model process roughly the same samples per second as one GPU would if the model fit, minus the sync overhead. It is a technique for making the impossible possible, not the slow fast.
+Reading them as substitutes is the classic mistake. With tensor parallelism, eight GPUs each do an eighth of every matmul, so one sample finishes sooner, but the GPUs must combine their results in every layer. With pipeline parallelism, eight stages work at the same time only while enough micro-batches are in flight: the speedup is `N x m / (m + N - 1)` for `m` micro-batches. With one micro-batch the stages run in turn, and eight GPUs are as fast as one. Data parallelism syncs once per step, so it is the cheapest way to add speed once the model fits.
 
 | Symbol | What it is |
 |--------|------------|
@@ -228,8 +229,8 @@ Reading them as substitutes is the classic mistake. Model parallelism does not m
 
   8 GPUs, pure model parallel (8-way TP):
     memory per GPU   = 112 / 8 = 14 GB   -> fits comfortably
-    throughput       = ~1x               -> all 8 GPUs serve one sample stream
-    verdict          : it runs, but you bought 8 GPUs of compute and got 1
+    throughput       = below 8x          -> each layer waits for its AllReduces
+    verdict          : it runs and it is faster, but the traffic binds it to NVLink
 
   8 GPUs, FSDP / ZeRO-3 (shards state, keeps data parallelism):
     memory per GPU   = 112 / 8 = 14 GB   -> fits
@@ -237,9 +238,9 @@ Reading them as substitutes is the classic mistake. Model parallelism does not m
     verdict          : the reason FSDP exists
 ```
 
-FSDP is the resolution of the dilemma: it achieves model-parallel *memory* while preserving data-parallel *throughput*, paying for it with roughly 2x the communication of DDP. That is why the decision tree in Section 9 sends you to DDP first, FSDP when memory fails, and true tensor parallelism only when even a single layer will not fit — at which point you are forced into the 1x-throughput regime and must recover the loss by stacking data parallelism on top, which is exactly what 3D parallelism is.
+FSDP is the resolution of the dilemma: it achieves model-parallel *memory* while preserving data-parallel *throughput*, paying for it with up to 1.5x the communication of DDP. That is why Section 9 sends you to DDP first and to FSDP when memory fails. Tensor or pipeline parallelism comes in when FSDP's per-layer AllGathers get too slow or one layer does not fit. Large jobs then stack data parallelism on top, which is exactly what 3D parallelism is.
 
-**Why 3D parallelism has the shape it does.** Megatron-Turing NLG's `280 x 8-way TP x 35-way PP` layout is not arbitrary: TP is set to 8 because that is the number of GPUs sharing one node's NVLink fabric, PP spans nodes because it only ships activations across the slow link, and DP takes whatever is left over to recover throughput. Each axis is matched to the interconnect that can afford its traffic.
+**Why 3D parallelism has the shape it does.** Megatron-Turing NLG's `8-way TP x 35-way PP` layout, 280 GPUs per copy of the model, is not arbitrary: TP is set to 8 because that is the number of GPUs sharing one node's NVLink fabric, PP spans nodes because it only ships activations across the slow link, and DP takes whatever is left over to recover throughput. Each axis is matched to the interconnect that can afford its traffic.
 
 ---
 
@@ -338,7 +339,7 @@ flowchart LR
     class fwd base
 ```
 
-Each rank permanently holds only 1/N of parameters, gradients, and optimizer state — with mixed-precision Adam that is `P × 16 bytes / N` for a model of `P` parameters (2 BF16 param + 2 BF16 grad + 12 FP32 master/m/v; the itemized bill is below), so 7B on 64 GPUs is `112 GB / 64 = 1.75 GB` per rank — in FSDP2 each parameter is its own per-parameter `DTensor` shard rather than a flattened buffer. Before a layer runs, AllGather transiently materializes its full weights, which are freed right after; after backward, ReduceScatter distributes reduced gradients back to shards — trading roughly 2× the communication of DDP for a linear cut in per-GPU memory.
+Each rank permanently holds only 1/N of parameters, gradients, and optimizer state — with mixed-precision Adam that is `P × 16 bytes / N` for a model of `P` parameters (2 BF16 param + 2 BF16 grad + 12 FP32 master/m/v; the itemized bill is below), so 7B on 64 GPUs is `112 GB / 64 = 1.75 GB` per rank — in FSDP2 each parameter is its own per-parameter `DTensor` shard rather than a flattened buffer. Before a layer runs, AllGather transiently materializes its full weights, which are freed right after; after backward, ReduceScatter distributes reduced gradients back to shards — trading up to 1.5× the communication of DDP for a linear cut in per-GPU memory.
 
 <!-- clip only-one-layer-is-whole-at-a-time -->
 
@@ -347,15 +348,18 @@ Each rank permanently holds only 1/N of parameters, gradients, and optimizer sta
 ```
 Pipeline Parallelism (4 stages, 4 micro-batches, 1F1B schedule)
 
-Stage 0 [F1][F2][F3][F4][B4][B3][B2][B1]
-Stage 1      [F1][F2][F3][F4][B4][B3][B2][B1]
-Stage 2           [F1][F2][F3][F4][B4][B3][B2][B1]
-Stage 3                [F1][F2][F3][F4][B4][B3][B2][B1]
-                                    ^--- steady state: all stages active
-F=forward, B=backward, pipeline bubble at start/end
+time     1   2   3   4   5   6   7   8   9  10  11  12  13  14
+Stage 0 [F1][F2][F3][F4] .   .   .  [B1] .  [B2] .  [B3] .  [B4]
+Stage 1  .  [F1][F2][F3] .   .  [B1][F4][B2] .  [B3] .  [B4] .
+Stage 2  .   .  [F1][F2] .  [B1][F3][B2][F4][B3] .  [B4] .   .
+Stage 3  .   .   .  [F1][B1][F2][B2][F3][B3][F4][B4] .   .   .
+
+F=forward, B=backward, one slot each. "." = idle: 6 of 14 slots in every stage
 ```
 
-Each stage owns a slice of layers; the horizontal offset is the fill/drain "bubble" where a stage sits idle waiting for its first micro-batch — bubble fraction is (p−1)/m for p stages and m micro-batches, which is why more micro-batches amortize the idle time. (Kept as ASCII because the exact per-stage offsets carry the meaning.)
+Each stage owns a slice of layers. The dots are the "bubble": a stage sits idle until the stage before it hands over a micro-batch, or the stage after it hands back a gradient. The idle time is (p-1)/m of the useful time for p stages and m micro-batches, 3/4 here. With 8 micro-batches it is 3/8, still 6 idle slots but out of 22. GPipe, which runs all forwards and then all backwards, idles for the same 6 slots, but every stage must hold the activations of all m micro-batches. In 1F1B, stage 0 holds at most p of them and the last stage 1.
+
+<!-- clip stages-wait-while-the-pipe-fills -->
 
 ### DDP scaling efficiency: ideal vs measured
 
@@ -382,6 +386,8 @@ Where those bar heights come from:
 **Stated plainly.** "You only get credit for the fraction of the step spent doing math. Every millisecond a GPU spends waiting on the network — and cannot hide behind computation it was going to do anyway — comes straight off your speedup."
 
 The `overlap_fraction` term is the one people forget, and it is what DDP's `bucket_cap_mb=25` setting exists to control. Gradients for the last layers are ready long before the backward pass reaches the first layer, so DDP fires an AllReduce per full 25 MB bucket while the backward pass continues. Communication that overlaps with compute is invisible; only the leftover is charged.
+
+<!-- clip bucket-leaves-while-backward-still-runs -->
 
 | Symbol | What it is |
 |--------|------------|
@@ -491,6 +497,7 @@ Notice where the big win is: going DDP -> ZeRO-1 removes 73.5 GB by sharding *on
 ### PyTorch DDP — Correct Setup
 
 ```python
+import contextlib
 import os
 import torch
 import torch.distributed as dist
@@ -617,6 +624,8 @@ The `DDP(...)` wrapper above hides one collective, and this is its cost model. R
 ```
 
 **Read it like this.** "Chop the gradient into N pieces, pass the pieces around the circle twice — once to add them up, once to hand the finished sums back — so nobody ever sends the whole tensor and nobody ever sits idle."
+
+<!-- clip chunks-go-round-the-ring-twice -->
 
 The naive alternative is the reason this matters: a single-master gather would push `(N-1) x params` into one GPU's NIC, so cost grows linearly with cluster size and the master's link becomes the ceiling. The ring makes every GPU send and receive simultaneously and caps the per-GPU volume at a constant.
 
@@ -783,9 +792,9 @@ ds_config = {
 
 | Strategy | Memory/GPU | Communication | Complexity | Max Model Size | Use When |
 |---|---|---|---|---|---|
-| DDP | Full model × N | AllReduce (gradients only) | Low | Fits in 1 GPU | Standard multi-GPU training |
+| DDP | Full training state (16 bytes/param) | AllReduce (gradients only) | Low | Fits in 1 GPU | Standard multi-GPU training |
 | FSDP2, `reshard_after_forward=False` | Full params + 1/N optimizer+grad | ReduceScatter + AllGather | Medium | ~1.5x single GPU | Model just exceeds GPU memory |
-| FSDP2, `reshard_after_forward=True` (default) | 1/N params + 1/N optimizer+grad | 2× communication; AllGather and ReduceScatter share one NCCL communicator and serialize unless `set_separate_reduce_scatter_group()` (PyTorch 2.13+, opt-in) gives ReduceScatter its own | Medium | N × GPU VRAM | Large models (7B-70B) |
+| FSDP2, `reshard_after_forward=True` (default) | 1/N params + 1/N optimizer+grad | Up to 1.5× the volume of DDP; AllGather and ReduceScatter share one NCCL communicator and serialize unless `set_separate_reduce_scatter_group()` (PyTorch 2.13+, opt-in) gives ReduceScatter its own | Medium | N × GPU VRAM | Large models (7B-70B) |
 | DeepSpeed ZeRO-3 | Same as FSDP2 default | Similar | High (JSON config) | N × GPU VRAM | Large models, DeepSpeed ecosystem |
 | ZeRO-Infinity | ~1/N GPU + CPU/NVMe | Much slower | Very high | Virtually unlimited | Research, very large models |
 
@@ -815,7 +824,7 @@ ds_config = {
 
 **Do NOT use FSDP with tiny models**: the AllGather/ReduceScatter overhead dominates for small models (< 1B parameters). DDP is faster.
 
-**Do NOT mix tensor parallelism with slow interconnect**: tensor parallelism requires multiple AllReduce operations per layer during forward and backward passes — running TP across nodes over Ethernet (10 Gbps) instead of NVLink (600 Gbps) will make training slower than single-GPU.
+**Do NOT mix tensor parallelism with slow interconnect**: tensor parallelism requires multiple AllReduce operations per layer during forward and backward passes — running TP across nodes over 10 Gb/s Ethernet (1.25 GB/s) instead of NVLink (600 GB/s) will make training slower than single-GPU.
 
 ---
 
@@ -892,7 +901,7 @@ DataParallel uses a single process with multiple threads — one GPU is the mast
 
 **Q: How does AllReduce work and which backend should you use?**
 **Short:** Ring-AllReduce synchronizes gradients via ReduceScatter then AllGather around a logical ring, and NCCL over NVLink or InfiniBand is the right GPU backend versus Gloo for CPU training.
-AllReduce is a collective operation: every process sends its tensor, the operation (typically sum) is applied element-wise across all tensors, and every process receives the result. In Ring-AllReduce (the standard algorithm), data is sent around a logical ring of processes in two phases: ReduceScatter (each process sends and accumulates a chunk) then AllGather (each process broadcasts its chunk). Use NCCL backend for GPU-to-GPU communication — it leverages NVLink (600 GB/s, A100) and InfiniBand (400 Gb/s HDR). Use Gloo backend only for CPU training. MPI backend is available but NCCL outperforms it for GPU workloads.
+AllReduce is a collective operation: every process sends its tensor, the operation (typically sum) is applied element-wise across all tensors, and every process receives the result. In Ring-AllReduce (the standard algorithm), data is sent around a logical ring of processes in two phases: ReduceScatter (each process sends and accumulates a chunk) then AllGather (each process broadcasts its chunk). Use NCCL backend for GPU-to-GPU communication — it leverages NVLink (600 GB/s, A100) and InfiniBand (400 Gb/s NDR). Use Gloo backend only for CPU training. MPI backend is available but NCCL outperforms it for GPU workloads.
 
 **Q: What is gradient accumulation and when should you use it?**
 **Short:** Gradient accumulation delays the optimizer step across M micro-batches to reach a larger effective batch size, using model.no_sync() to skip AllReduce on intermediate steps.
@@ -921,11 +930,11 @@ Three rules: (1) for a full state dict, only rank 0 writes, so gate `torch.save`
 
 **Q: What is the linear scaling rule and when does it break down?**
 **Short:** The linear scaling rule multiplies learning rate by N when data-parallel workers multiply by N, holding reliably up to about 8x before needing an LR warmup.
-The linear scaling rule states: when multiplying the number of data-parallel workers by N, multiply the learning rate by N (keeping the number of steps constant). The intuition: N workers process N times the data per step, so each gradient update is based on N times more signal and should take N times larger steps. It holds reliably for scale factors up to ~8x. Beyond 8x, gradient noise increases (larger batch means less noisy gradient, but LR cannot scale indefinitely without divergence). Practical fix: use a warmup phase — start with 1× LR, linearly increase to N× LR over the first 5-10 epochs, then apply the schedule normally.
+The linear scaling rule states: when multiplying the number of data-parallel workers by N, multiply the learning rate by N (keep the number of epochs, so there are N times fewer steps). The intuition: N workers process N times the data per step, so each gradient update is based on N times more signal and should take N times larger steps. It holds reliably for scale factors up to ~8x. Beyond 8x, gradient noise increases (larger batch means less noisy gradient, but LR cannot scale indefinitely without divergence). Practical fix: use a warmup phase — start with 1× LR, linearly increase to N× LR over the first 5-10 epochs, then apply the schedule normally.
 
 **Q: How does pipeline parallelism work and what is the pipeline bubble?**
-**Short:** Pipeline parallelism splits layers across GPUs and wastes (p-1)/m of each step as an idle bubble during fill and drain, which 1F1B interleaving shrinks further.
-Pipeline parallelism assigns consecutive transformer layers to different GPUs (e.g., layers 0-7 on GPU 0, layers 8-15 on GPU 1). Data flows through stages in sequence. The "pipeline bubble" is the startup/teardown idle time: in a standard schedule, GPU 1 cannot start until GPU 0 finishes its forward pass on the first micro-batch; during the backward pass, GPU 0 is idle while GPU 1 computes backward. The bubble fraction is (p-1)/m where p = number of pipeline stages and m = number of micro-batches. With p=4 stages and m=8 micro-batches, bubble = 3/8 = 37.5% wasted. 1F1B (one-forward-one-backward) interleaving reduces bubble to (p-1)/(m×k) where k = number of virtual stages.
+**Short:** Pipeline parallelism splits layers across GPUs and adds an idle bubble of (p-1)/m of the useful time during fill and drain; more micro-batches or interleaved stages shrink it.
+Pipeline parallelism assigns consecutive transformer layers to different GPUs (e.g., layers 0-7 on GPU 0, layers 8-15 on GPU 1). Data flows through stages in sequence. The "pipeline bubble" is the startup/teardown idle time: in a standard schedule, GPU 1 cannot start until GPU 0 finishes its forward pass on the first micro-batch; during the backward pass, GPU 0 is idle while GPU 1 computes backward. The bubble is (p-1)/m of the useful time, where p = number of pipeline stages and m = number of micro-batches. With p=4 stages and m=8 micro-batches it is 3/8, so each GPU idles for 3/11 = 27% of the step. 1F1B (one-forward-one-backward) has the same bubble as GPipe, but the first stage holds the activations of at most p micro-batches, not all m. Interleaved 1F1B gives each GPU v smaller stages and cuts the bubble to (p-1)/(v×m), for more traffic between GPUs.
 
 **Q: What is model FLOP utilization (MFU) and what numbers should you target?**
 **Short:** Model FLOP utilization is achieved FLOP/s divided by peak hardware FLOP/s, with well-tuned LLM training on A100s reaching 38-45% and below 30% signaling a bottleneck.
@@ -933,7 +942,7 @@ MFU = (actual FLOP/s achieved) / (peak theoretical FLOP/s of hardware). For an A
 
 **Q: What is gradient checkpointing and when should you use it?**
 **Short:** Gradient checkpointing recomputes activations from saved checkpoints during backward instead of storing them all, trading roughly 33% extra compute for large activation-memory savings.
-Gradient checkpointing (also called activation recomputation) trades compute for memory: instead of storing all intermediate activations in memory during the forward pass, only a subset of "checkpoint" tensors are stored. During the backward pass, the omitted activations are recomputed from the nearest checkpoint. This reduces activation memory from O(layers × batch × sequence × hidden) to O(sqrt(layers) × batch × sequence × hidden) with optimal placement — roughly a 33-40% reduction in activation memory for transformers. Use it when VRAM is the bottleneck (not compute) — it adds approximately 33% extra compute (one extra forward pass per layer) but reduces peak memory enough to increase batch size or train a larger model.
+Gradient checkpointing (also called activation recomputation) trades compute for memory: instead of storing all intermediate activations in memory during the forward pass, only a subset of "checkpoint" tensors are stored. During the backward pass, the omitted activations are recomputed from the nearest checkpoint. This reduces activation memory from O(layers × batch × sequence × hidden) to O(sqrt(layers) × batch × sequence × hidden) with optimal placement. Chen et al. cut the memory of a 1,000-layer ResNet from 48 GB to 7 GB. Use it when VRAM is the bottleneck (not compute) — it adds approximately 33% extra compute (one extra forward pass per layer) but reduces peak memory enough to increase batch size or train a larger model.
 
 **Q: Why is communication, not compute, the bottleneck in distributed training?**
 **Short:** Communication dominates distributed training because network bandwidth has scaled far slower than GPU compute, making AllReduce time, not FLOPs, the limiting factor at scale.
@@ -1102,7 +1111,7 @@ ds_config["zero_optimization"]["overlap_comm"] = True
 
 **What does each ZeRO stage partition, and why does stage 3 enable 7B on 80GB GPUs?** Stage 1 partitions optimizer states, stage 2 adds gradients, stage 3 adds the parameters themselves. With Adam, optimizer states (fp32 momentum + variance + master weights) are the largest memory consumer; sharding all three across 64 ranks means each holds only 1/64 of everything, so the per-GPU footprint drops from ~112GB to single-digit GB plus transient all-gathered layers.
 
-**What is MFU and what does 27% tell you here?** Model FLOPs Utilization is achieved FLOPs divided by the hardware peak, so 85 TFLOP/s on a 312 TFLOP/s A100 is ~27%. Communication, memory stalls, data loading, and bubble time all reduce it. For large distributed training, 50-60% MFU is strong; below 35% usually signals a data-loading or communication bottleneck worth profiling, which is why this run's next step is a profiler trace of the ZeRO-3 AllGathers.
+**What is MFU and what does 27% tell you here?** Model FLOPs Utilization is achieved FLOPs divided by the hardware peak, so 85 TFLOP/s on a 312 TFLOP/s A100 is ~27%. Communication, memory stalls, data loading, and bubble time all reduce it. For large distributed training, 38-45% MFU is well tuned; below 30% usually signals a data-loading or communication bottleneck worth profiling, which is why this run's next step is a profiler trace of the ZeRO-3 AllGathers.
 
 **Why bf16 instead of fp16 for the 7B run?** bf16 has the same exponent range as fp32, so it avoids the gradient-underflow and overflow problems that force fp16 to use loss scaling. On A100 the throughput is comparable, and bf16 training is more numerically stable for large models, which is why it is the default for modern LLM pretraining.
 
@@ -1115,18 +1124,18 @@ ds_config["zero_optimization"]["overlap_comm"] = True
 **Pitfall — DDP bucket size too small causes excessive AllReduce communication.**
 
 ```python
-# BROKEN: default DDP bucket_cap_mb=25 creates 40 small AllReduce calls
-# for a 1B-param model → communication overhead dominates at scale
+# BROKEN: default DDP bucket_cap_mb=25 creates about 80 AllReduce calls for a
+# 1B-param model (2 GB of BF16 gradients) → per-call latency adds up at scale
 from torch.nn.parallel import DistributedDataParallel as DDP
-model = DDP(model)   # default 25MB buckets → 40 AllReduce calls per backward pass
+model = DDP(model)   # default 25MB buckets → about 80 AllReduce calls per backward pass
 
 # FIX: increase bucket size to reduce AllReduce frequency
-model = DDP(model, bucket_cap_mb=100)  # 10 AllReduce calls → 2× throughput
+model = DDP(model, bucket_cap_mb=100)  # about 20 AllReduce calls; measure the step time
 # Tune: larger buckets reduce communication calls but delay gradient synchronization
-# Target: bucket_cap_mb = total_params_bytes / (desired_allreduce_calls × num_gpus)
+# Target: bucket_cap_mb = gradient_megabytes / desired_allreduce_calls
 ```
 
-**How does ZeRO Stage 3 achieve linear memory scaling with the number of GPUs?** ZeRO Stage 3 shards optimizer states (Stage 1), gradients (Stage 2), and model parameters (Stage 3) across all GPU workers. With N GPUs and a 70B-parameter model: each GPU holds only 1/N of the parameters in memory at any time (70B/N × 2 bytes/param for BF16). During the forward pass, parameters are gathered from all GPUs via `all_gather`, used locally, then freed. This reduces per-GPU memory from O(model_size) to O(model_size/N), enabling models larger than single-GPU VRAM. The cost: 3× more `all_gather` communication volume vs. DDP.
+**How does ZeRO Stage 3 achieve linear memory scaling with the number of GPUs?** ZeRO Stage 3 shards optimizer states (Stage 1), gradients (Stage 2), and model parameters (Stage 3) across all GPU workers. With N GPUs and a 70B-parameter model: each GPU holds only 1/N of the parameters in memory at any time (70B/N × 2 bytes/param for BF16). During the forward pass, parameters are gathered from all GPUs via `all_gather`, used locally, then freed. This reduces per-GPU memory from O(model_size) to O(model_size/N), enabling models larger than single-GPU VRAM. The cost: up to 1.5× the communication volume of DDP (two all-gathers and one reduce-scatter per step).
 
 **When should you prefer FSDP over DDP for model training?** Use DDP when the model fits in single-GPU memory with a reasonable batch size — DDP is simpler and faster (no sharding overhead). Switch to FSDP2 (or DeepSpeed ZeRO) when: (1) the model doesn't fit in single-GPU memory (e.g., > 40GB on an 80GB A100 with activations + optimizer states); (2) you want to scale to hundreds of GPUs without pipeline parallelism complexity; (3) you need gradient checkpointing combined with sharding. Calling `fully_shard` on each transformer block in a loop, then once on the root module, is the standard setup for LLM training — there is no wrap-policy object to configure.
 
@@ -1134,7 +1143,7 @@ model = DDP(model, bucket_cap_mb=100)  # 10 AllReduce calls → 2× throughput
 
 **What is tensor parallelism and when is it preferable to data parallelism?** Tensor parallelism (TP) splits individual weight matrices across GPUs — for a linear layer `Y = XW`, TP splits `W` column-wise across GPUs, each computing part of the output. TP requires `all_reduce` after every linear layer (per-layer synchronization), so it is only efficient with high-bandwidth interconnects (NVLink: 600GB/s, vs. PCIe: 32GB/s). Use TP when a single layer's weights don't fit in one GPU's VRAM (e.g., a 40,000×40,000 attention projection at FP16 = 3.2GB per matrix). Data parallelism scales easily across nodes with slower interconnects (Ethernet); TP is for intra-node scaling on NVLink-connected GPU clusters.
 
-**How does pipeline parallelism differ from tensor parallelism, and when do you combine them?** Pipeline parallelism (PP) splits model layers across GPUs — GPU 0 runs layers 1-8, GPU 1 runs layers 9-16, etc. Each micro-batch flows through the pipeline sequentially; multiple micro-batches are interleaved to reduce pipeline bubbles (idle time). PP requires only forward activations to be transferred between pipeline stages (lower bandwidth than TP's all-reduce), making it suitable for slower inter-node connections. In Megatron-LM and DeepSpeed, both are combined (3D parallelism): TP within a node (NVLink), PP across nodes (InfiniBand), DP across replica groups — enabling training of models with 100B+ parameters across 1000+ GPUs.
+**How does pipeline parallelism differ from tensor parallelism, and when do you combine them?** Pipeline parallelism (PP) splits model layers across GPUs — GPU 0 runs layers 1-8, GPU 1 runs layers 9-16, etc. Each micro-batch flows through the pipeline sequentially; multiple micro-batches are interleaved to reduce pipeline bubbles (idle time). PP transfers only the activations at the stage boundaries, and their gradients on the way back (lower bandwidth than TP's all-reduce), making it suitable for slower inter-node connections. In Megatron-LM and DeepSpeed, both are combined (3D parallelism): TP within a node (NVLink), PP across nodes (InfiniBand), DP across replica groups — enabling training of models with 100B+ parameters across 1000+ GPUs.
 
 ---
 

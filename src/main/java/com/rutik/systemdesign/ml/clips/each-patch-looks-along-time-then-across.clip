@@ -1,0 +1,121 @@
+# A patch in a video: must it look at every patch of every frame?
+writer ml-08
+page ml/computer_vision/video_understanding.md
+stage 36 25.4 10
+example 1 2 3 4 5 6 7 8 9 the frame numbers, and 9 patches drawn for the 196 of a frame
+t1 text 1.1,1.6 left "8 frames, each has 196 patches (9 are drawn)"
+F0 cells 3.8,5.4 grey "_ _ _|_ _ _|_ _ _" side=8 tall=8
+n0 text 3.8,8.5 "1"
+F1 cells 8.0,5.4 grey "_ _ _|_ _ _|_ _ _" side=8 tall=8
+n1 text 8.0,8.5 "2"
+F2 cells 12.2,5.4 grey "_ _ _|_ _ _|_ _ _" side=8 tall=8
+n2 text 12.2,8.5 "3"
+F3 cells 16.4,5.4 grey "_ _ _|_ _ _|_ _ _" side=8 tall=8
+n3 text 16.4,8.5 "4"
+F4 cells 20.6,5.4 grey "_ _ _|_ _ _|_ _ _" side=8 tall=8
+n4 text 20.6,8.5 "5"
+F5 cells 24.8,5.4 grey "_ _ _|_ _ _|_ _ _" side=8 tall=8
+n5 text 24.8,8.5 "6"
+F6 cells 29.0,5.4 grey "_ _ _|_ _ _|_ _ _" side=8 tall=8
+n6 text 29.0,8.5 "7"
+F7 cells 33.2,5.4 grey "_ _ _|_ _ _|_ _ _" side=8 tall=8
+n7 text 33.2,8.5 "8"
+S0 cells 3.8,5.4 gold hidden "_ _ _|_ _ _|_ _ _" side=8 tall=8
+S1 cells 8.0,5.4 gold hidden "_ _ _|_ _ _|_ _ _" side=8 tall=8
+S2 cells 12.2,5.4 gold hidden "_ _ _|_ _ _|_ _ _" side=8 tall=8
+S3 cells 16.4,5.4 gold hidden "_ _ _|_ _ _|_ _ _" side=8 tall=8
+S4 cells 20.6,5.4 gold hidden "_ _ _|_ _ _|_ _ _" side=8 tall=8
+S5 cells 24.8,5.4 gold hidden "_ _ _|_ _ _|_ _ _" side=8 tall=8
+S6 cells 29.0,5.4 gold hidden "_ _ _|_ _ _|_ _ _" side=8 tall=8
+S7 cells 33.2,5.4 gold hidden "_ _ _|_ _ _|_ _ _" side=8 tall=8
+T0 cells 3.8,5.4 gold hidden "_" side=8 tall=8
+T1 cells 8.0,5.4 gold hidden "_" side=8 tall=8
+T2 cells 12.2,5.4 gold hidden "_" side=8 tall=8
+T3 cells 16.4,5.4 gold hidden "_" side=8 tall=8
+T4 cells 20.6,5.4 gold hidden "_" side=8 tall=8
+T5 cells 24.8,5.4 gold hidden "_" side=8 tall=8
+T6 cells 29.0,5.4 gold hidden "_" side=8 tall=8
+T7 cells 33.2,5.4 gold hidden "_" side=8 tall=8
+P cells 20.6,5.4 blue hidden "_" side=8 tall=8
+M cells 6.8,4.2 green hidden "_" side=8 tall=8
+O cells 19.4,4.2 green hidden "_" side=8 tall=8
+N cells 6.8,4.2 green hidden "_" side=8 tall=8
+m text 1.1,11.6 left "patches that the blue one looks at"
+b1 bar 20.5,13.8 gold w=150 0 "all at once" ""
+b2 bar 20.5,16 gold w=150 0 "time, then frame" ""
+r text 1.1,18.6 left ""
+l1 text 1.1,22 left ""
+l2 text 1.1,24 left ""
+
+> A model cuts frames into patches. The blue one must learn from the others.
+quote Eight frames of `224 x 224` with `16 x 16` patches are `8 x 196 = 1,568` tokens
+show P
+then set l1 "blue: the patch that we follow"
+expect 72 F0+F1+F2+F3+F4+F5+F6+F7 grey
+
+> Way 1: it looks at every patch of every frame. That is 1,568 patches.
+quote Eight frames of `224 x 224` with `16 x 16` patches are `8 x 196 = 1,568` tokens
+math 2 * 196 = 392
+math 4 * 196 = 784
+math 6 * 196 = 1,176
+set l2 "gold: the patches that it looks at"
+show S0+S1
+fill b1 1/4
+set b1 "392"
+then show S2+S3
+fill b1 2/4
+set b1 "784"
+then show S4+S5
+fill b1 3/4
+set b1 "1,176"
+then show S6+S7
+fill b1 4/4
+set b1 "1,568"
+expect 72 S0+S1+S2+S3+S4+S5+S6+S7 gold
+
+> Way 2: first it looks along time, at its own place in all 8 frames.
+quote each block first attends over time (each patch to the same patch position in the other frames)
+hide S0+S1+S2+S3+S4+S5+S6+S7
+then show T0
+then show T1
+then show T2
+then show T3
+then show T4
+then show T5
+then show T6
+then show T7
+then fill b2 8/1568
+set b2 "8"
+expect 8 T0+T1+T2+T3+T4+T5+T6+T7 gold
+
+> Then it looks across its own frame, at 196 patches. Together that is 204.
+quote then over space (each patch to the other patches in its own frame)
+quote That is `T + N` comparisons per token instead of `T x N`.
+math 8 + 196 = 204
+hide T0+T1+T2+T3+T4+T5+T6+T7
+show S4
+then fill b2 204/1568
+set b2 "204"
+expect 9 S4 gold
+
+> Is a corner of frame 2 lost? No, the corner of frame 5 looked along time too.
+quote each patch to the same patch position in the other frames
+hide S4
+show M
+then show N
+set l2 "green: news from a corner of frame 2"
+then move N 19.4,4.2
+expect 1 N green
+
+> Then the blue patch looks at that corner. So the news comes in two short looks.
+quote then over space (each patch to the other patches in its own frame)
+quote The first bars are joint space-time attention, `(T x 196)^2`.
+quote bar "joint attention" [2.46, 9.83, 39.3, 157.4]
+quote bar "divided attention" [0.32, 0.66, 1.43, 3.26]
+show O
+then move N 20.6,5.4
+then paint P[0] green
+hide N
+set r "for all patches: 2.46 against 0.32 million pairs"
+set l1 "blue patch, now green: it has the news"
+expect 1 P green

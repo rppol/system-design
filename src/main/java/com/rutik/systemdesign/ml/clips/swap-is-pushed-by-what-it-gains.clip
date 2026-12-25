@@ -1,0 +1,115 @@
+# LambdaRank: why does one wrong pair get a harder push than another?
+writer ml-12
+page ml/information_retrieval_and_search/information_retrieval_and_search.md
+stage 36 38.8 10
+example 0.63 0.43 0.3 0.9 0.08 0.04 rank weights, scores, gain and push of the page, rounded
+example 0.12 0.23 0.55 0.69 0.92 1.00 0.85 0.75 1 2 3 4 the same pair at ranks 1 and 2 with the same score gap, computed in Python with the formula of the page
+h0 text 1.1,1.7 left "rank, page and its score"
+h1 text 21,1.7 left "what the rank is worth"
+k1 text 1.8,5 "1"
+k2 text 1.8,9.2 "2"
+k3 text 1.8,13.4 "3"
+k4 text 1.8,17.6 "4"
+A cells 9,5 green "A:0.9" side=112 tall=26
+C cells 9,9.2 grey "C:0.7" side=112 tall=26
+B cells 9,13.4 green "B:0.5" side=112 tall=26
+D cells 9,17.6 grey "D:0.3" side=112 tall=26
+F cells 9,5 grey hidden "F:0.9" side=112 tall=26
+E cells 9,9.2 green hidden "E:0.7" side=112 tall=26
+G cells 9,13.4 green hidden "G:0.5" side=112 tall=26
+H cells 9,17.6 grey hidden "H:0.3" side=112 tall=26
+w1 bar 25.3,5 purple w=100 1 "" "1.00"
+w2 bar 25.3,9.2 purple w=100 63/100 "" "0.63"
+w3 bar 25.3,13.4 purple w=100 50/100 "" "0.50"
+w4 bar 25.3,17.6 purple w=100 43/100 "" "0.43"
+N bar 17.5,21.4 blue w=160 0 "quality" ""
+Z plot 17,10 grey hidden w=1 h=1 x=0..1 y=0..1
+b1 curve Z orange hidden "-7.5,-35.5 -7.5,-22.5 -11.5,-27.5 -7.5,-22.5 -3.5,-27.5"
+c1 curve Z orange hidden "12.5,10.5 12.5,-2.5 8.5,2.5 12.5,-2.5 16.5,2.5"
+b2 curve Z orange hidden "-7.5,-3.5 -7.5,33.5 -11.5,28.5 -7.5,33.5 -3.5,28.5"
+c2 curve Z orange hidden "12.5,62.5 12.5,25.5 8.5,30.5 12.5,25.5 16.5,30.5"
+p0 text 1.1,24.6 left ""
+p1 bar 15.4,26.8 orange hidden w=100 0 "ranks 2 and 3" ""
+p2 bar 15.4,29 orange hidden w=100 0 "ranks 1 and 2" ""
+l1 text 1.1,31.8 left "green: a good page, grey: not. Quality: NDCG, 1 is best"
+l2 text 1.1,33.8 left ""
+l3 text 1.1,35.8 left ""
+l4 text 1.1,37.8 left ""
+
+> A model ranks 4 pages by score. A and B are good, but C stands above B.
+quote A query returns four documents `[A, B, C, D]` scored by the current model
+quote discounts       rank 1 = 1.0000   rank 2 = 0.6309   rank 3 = 0.5000   rank 4 = 0.4307
+fill N 92/100
+set N "0.92"
+expect 2 A+B+C+D green
+
+> What would a swap of B and C gain? The quality goes from 0.92 to 1.00.
+quote NDCG now       = 1.5000 / 1.6309 = 0.9197
+quote NDCG if swapped                  = 1.0000
+move B 9,9.2
+move C 9,13.4
+then
+fill N 1
+set N "1.00, gain 0.08"
+
+> Go back. The push is this gain times 0.55, a number from the score gap.
+quote sigmoid(score_C - score_B) = sigmoid(0.7 - 0.5) = sigmoid(0.2) = 0.5498
+quote lambda_BC = 0.0803 x 0.5498 = 0.0441
+move B 9,13.4
+move C 9,9.2
+fill N 92/100
+set N "0.92"
+then
+set p0 "orange: push, the good page up and the bad one down"
+show p1
+trace b1
+trace c1
+fill p1 4.4/15
+set p1 "0.08 x 0.55 = 0.04"
+set l2 "0.55: comes from a score gap of 0.2 points"
+expect 1 p1
+
+> Another query: the same mistake with the same score gap, but at the top.
+quote Now imagine the same pair sitting at ranks 1 and 2 instead
+hide b1+c1
+hide A+B+C+D
+then
+show F+E+G+H
+fill N 69/100
+set N "0.69"
+expect 1 F grey "F:0.9"
+expect 1 E green "E:0.7"
+
+> Here a swap gains 0.23. So the push is 0.12, about 3 times as strong.
+quote `delta_NDCG` would be larger
+math 0.92 - 0.69 = 0.23
+math 0.124 / 0.044 = 3
+move E 9,5
+move F 9,9.2
+fill N 92/100
+set N "0.92, gain 0.23"
+then
+move F 9,5
+move E 9,9.2
+then
+fill N 69/100
+set N "0.69"
+trace b2
+trace c2
+show p2
+fill p2 12.4/15
+set p2 "0.23 x 0.55 = 0.12"
+set l3 "RankNet has only the 0.55: the same push for both"
+expect 2 p1+p2
+
+> The pushes raise E and lower F. After some steps E is on rank 1.
+quote push the higher-relevance document's score above the lower one's
+hide b2+c2
+set E[0] "E:0.85"
+set F[0] "F:0.75"
+move E 9,5
+move F 9,9.2
+then
+fill N 92/100
+set N "0.92"
+set l4 "LambdaRank: mistakes near the top get the hardest push"

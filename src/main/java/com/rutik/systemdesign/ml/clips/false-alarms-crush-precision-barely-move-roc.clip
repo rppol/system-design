@@ -1,0 +1,100 @@
+# One fraud model, two scores: ROC says 0.90, PR says 0.25. How?
+writer ml-12
+page ml/imbalanced_data_and_leakage_traps/imbalanced_data_and_leakage_traps.md
+stage 36 40.6 10
+example 0.4 1 2 3.4 4.3 15 20 43 100 shares of the page table in percent, rounded
+example 0.90 0.25 0.50 0.01 the two areas of the page and their blind guesses, rounded
+f1 text 1.1,1.6 left "10,000 rows, the highest fraud scores first"
+F bar 17.4,3.4 gold w=318 0
+f2 text 1.1,5.4 left "gold: flagged as fraud"
+a1 text 1.1,8.6 left "false alarm rate: flagged part of the 9,900 honest rows"
+A bar 11.6,10.4 orange w=202 0 "" ""
+b1 text 1.1,13 left "precision: part of the alert list that is fraud"
+B bar 11.6,14.8 green w=202 0 "" ""
+P plot 9.7,25.5 w=138 h=134 x=0..1.02 y=0..1.05 "false alarm rate" "frauds found"
+Q plot 27.5,25.5 w=138 h=134 x=0..1.02 y=0..1.05 "frauds found" "precision"
+C curve P purple hidden "0,0 0.00404,0.3 0.034343,0.6 0.20202,0.9 1,1"
+D curve Q purple hidden "0,0.428571 0.3,0.428571 0.6,0.15 0.9,0.043062 1,0.01"
+c1 text P:0.55,0.35 "ROC"
+d1 text Q:0.72,0.72 "PR"
+p dot P:0.00404,0.3 gold hidden
+q dot Q:0.3,0.428571 gold hidden
+g1 text 9.7,35.6 ""
+g2 text 27.5,35.6 ""
+l1 text 1.1,37.8 left "gold dot: the list as it is now"
+l2 text 1.1,39.8 left ""
+
+> The model flags 70 rows: 30 of the 100 frauds, and 40 honest rows.
+quote 30      40     0.30        0.004040             0.428571
+quote Test set: 10,000 rows, 100 positives (1%), 9,900 negatives.
+math 30 + 40 = 70
+fill F 70/10000
+set f2 "flagged: 30 frauds and 40 honest rows"
+then
+fill A 40/9900
+set A "40 / 9,900 = 0.4%"
+fill B 30/70
+set B "30 / 70 = 43%"
+then
+show p+q
+expect 2 p+q gold
+
+> Flag more: 300 more false alarms. Few of 9,900, but most of the alert list.
+quote 60     340     0.60        0.034343             0.150000
+quote cost 340 - 40 = 300 extra false alarms
+quote ROC barely notices them because it divides by 9,900; precision is crushed because it divides by 400.
+fill F 400/10000
+set f2 "flagged: 60 frauds and 340 honest rows"
+fill A 340/9900
+set A "340 / 9,900 = 3.4%"
+fill B 60/400
+set B "60 / 400 = 15%"
+move p P:0.034343,0.6
+move q Q:0.6,0.15
+
+> Flag on to the last row. All the lists together make two curves.
+quote 90   2,000     0.90        0.202020             0.043062
+quote 100   9,900     1.00        1.000000             0.010000
+math 90 + 2000 = 2090
+fill F 2090/10000
+set f2 "flagged: 90 frauds and 2,000 honest rows"
+fill A 2000/9900
+set A "2,000 / 9,900 = 20%"
+fill B 90/2090
+set B "90 / 2,090 = 4.3%"
+move p P:0.20202,0.9
+move q Q:0.9,0.043062
+then
+fill F 10000/10000
+set f2 "flagged: 100 frauds and 9,900 honest rows"
+fill A 9900/9900
+set A "all: 100%"
+fill B 1/100
+set B "100 / 10,000 = 1%"
+move p P:1,1
+move q Q:1,0.01
+then
+trace C
+trace D
+then
+set g1 "area under it: 0.90"
+set g2 "area under it: 0.25"
+
+> Go back to the 400 rows. ROC says 0.90, but 340 of 400 alerts are false.
+quote ROC-AUC = 0.8981        <- reads as "a strong model"
+quote PR-AUC  = 0.2470        <- reads as "the alert queue is mostly noise"
+quote Going from 30 to 60 caught frauds cost
+math 60 + 340 = 400
+fill F 400/10000
+set f2 "flagged: 60 frauds and 340 honest rows"
+fill A 340/9900
+set A "340 / 9,900 = 3.4%"
+fill B 60/400
+set B "60 / 400 = 15%"
+move p P:0.034343,0.6
+move q Q:0.6,0.15
+then
+set l2 "a blind guess: ROC 0.50, PR 0.01 (the share of fraud)"
+quote ROC-AUC baseline
+quote PR-AUC baseline
+expect 2 p+q gold

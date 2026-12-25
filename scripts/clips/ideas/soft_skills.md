@@ -233,3 +233,370 @@
   - Steps: 1. Move the merchant-ID plan from the meeting to implementation and set the regional plan aside. 2. Clear the meeting table without filing a decision record. 3. Bring the regional plan back to a new engineer and move it through scripting and staging. 4. Send the old Slack reference to the engineer and move the duplicate work to the discard pile. 5. Replay with an ADR filed at the meeting. Send the search straight to the rejected plan's rationale and move the engineer to a different option before implementation.
   - Numbers: §14 gives 14 months before the regional plan returned, two weeks of discarded work, and under a minute to find the ADR on a later search.
   - Nearest: `the-repo-remembers-between-sessions`. This shows a missing rejection rationale sending the same plan back into implementation, and a later search stopping that repeat.
+
+## difficult_conversations_and_conflict/difficult_conversations_and_conflict.md
+**Clips**
+- **two-voices-keep-the-rest-off-the-table** (A)
+  - Heading: 6.1 The pool of shared meaning
+  - Idea: Two senior reviewers take every turn, so the group picks a design while evidence that could change the choice stays in other people's hands.
+  - Rests on: "A design review where the two most senior people argue and everyone else stays quiet is not a review with two data points; it is a review that discarded everyone else's information before the decision got made."
+  - Steps: 1. Give each reviewer a test card. 2. The two senior reviewers slide their cards to the center and pass the turn back and forth. 3. Other hands start toward the center, then pull back. 4. A hand stamps the design while the other cards are still held up. 5. Rewind and pass the turn around the table so the missing cards land before the stamp.
+  - Numbers: The page names two senior reviewers. It gives no count for the others.
+  - Nearest: `tasks-leave-before-the-draw`. Here the people and evidence stay in the room. Who gets a turn decides what reaches the table.
+
+**Page faults**
+- "A flat \"this doesn't work\" reads as contempt in a thread and reads as nothing at all said out loud on a call, same eleven characters." The phrase has 17 characters, including two spaces and the apostrophe.
+
+## engineering_career_ladders/engineering_career_ladders.md
+none
+
+**Page faults**
+- "Covered in §7 with the numbers: in self-selected Blind polls, only 24% of newly-leveled E5 engineers said they planned to stay, and 68% were unhappy with their assigned level (Blind over-indexes on negative sentiment, so read these as direction, not prevalence)." The page goes from §6 to §10. There is no §7.
+
+## executive_communication/executive_communication.md
+**Clips**
+- **the-ask-moves-ahead-of-the-cutoff** (A)
+  - Heading: 14. Case Study
+  - Idea: Moving the request to the front lets the VP act on it before the next meeting cuts off the pitch.
+  - Rests on: "When the meeting happened, she led with the ask in the first sentence."
+  - Steps: 1. Feed the deck across the table one slide at a time, with the request at the back. 2. The VP reaches for the request, but Priya advances the deck in order. 3. The next appointment closes the meeting with the request still in the stack. 4. Rewind and slide the brief across with the request and cost at the top. 5. The VP moves one engineer token to Priya's team and parks the other on a date two weeks out.
+  - Numbers: The case has 14 slides, from 4 + 3 + 3 + 2 + 1 + 1. The VP interrupts after 15 seconds with eight minutes left. The six-minute second meeting ends with one of two requested engineers approved.
+  - Nearest: `window-edge-cuts-the-name`. Here the speaker moves the request ahead of the cutoff and gets a partial decision.
+
+**Page faults**
+- "The lesson Priya took from it, stated the way she later told it to her own reports: the first meeting failed for a structural reason, not a content reason — the same information, in the same person's head, produced a wasted thirty minutes once and a six-minute yes the second time, because the second version was built to survive an interruption at minute one instead of built to be watched start to finish." Thirty minutes was the booking. The meeting ran about eight minutes and 15 seconds, with the interruption at 15 seconds.
+
+## giving_and_receiving_feedback/giving_and_receiving_feedback.md
+**Clips**
+- **praise-starts-to-trigger-the-shield** (A)
+  - Heading: 6.2 Why the feedback sandwich fails
+  - Idea: After repeated praise-correction-praise sequences, the listener starts blocking the opening praise as soon as it arrives.
+  - Rests on: "Praise-criticism-praise trains exactly the wrong reflex over repeated use: the recipient learns that an opening compliment is the reliable signal a correction is coming, so they brace at the first positive sentence and stop absorbing it as praise at all — which means the technique quietly destroys its own first ingredient the second or third time it's used on the same person."
+  - Steps: 1. Send a praise card to the listener, who takes it. 2. Send a correction card, and the listener raises a shield. 3. The closing praise card hits the shield. 4. Run the same sequence again, but the listener lifts the shield as the first praise card approaches. 5. Show that card bounce before the correction leaves the giver's hand.
+  - Numbers: Each sequence has three parts. The page puts the learned response on the second or third use.
+  - Nearest: `early-no-gives-the-letter-away`. Here repetition teaches the listener to block the signal itself, so the praise stops landing.
+
+**Page faults**
+- "Most engineers get almost no formal training in it, deliver it either too vague to act on or too blunt to hear, and receive it defensively even when it's accurate — and the research is uncomfortable on this point: a landmark meta-analysis found that feedback interventions made performance *worse* in a large minority of studies, not better." Section 6.3 says the figure is over 38% of 607 effect sizes across 131 papers. It gives no percentage of studies.
+
+## hedging_commitment_and_disagreement/hedging_commitment_and_disagreement.md
+**Clips**
+- **the-objection-sets-the-test-bar** (A)
+  - Heading: 14. Case Study
+  - Idea: Two engineers stop trading objections when one sets a test condition and the other brings back a result against it.
+  - Rests on: "if p99 write latency stays under 50ms at our projected peak of 2,000 writes/second, I'd be fine with synchronous."
+  - Steps: 1 Pass the same proposal and objection back and forth. 2 Move Marcus's threshold onto an empty chart. 3 Send writes through the synchronous path. 4 Collect their timings and place the p99 marker below the threshold. 5 Send the result back to Marcus with the decision still open.
+  - Numbers: The case gives 2,000 writes/second, a 20-minute run, and 38 ms p99. That is 12 ms below the 50 ms threshold.
+  - Nearest: `one-thread-blocks-another-feature`. Its call settles the dispute directly. Here the meeting sets the test, and a later result comes back to the person who set the bar.
+
+**Page faults**
+- The case calls reporting p99 by Thursday "an outcome-by-date commitment (Section 4's third level)". Section 4 defines a deliverable-by-date as "A specific artifact (a diagnosis, a decision, a number) by a specific time". The promise is to report the number, whatever the test shows.
+
+## incident_communication_and_postmortems/incident_communication_and_postmortems.md
+**Clips**
+- **the-approval-screen-leaves-out-the-warning** (A)
+  - Heading: 6.4 Blameless postmortems
+  - Idea: A replay shows that the warning existed when the engineer approved the rollback but stayed outside the approval screen.
+  - Rests on: "The rollback approval flow does not surface the deploy dashboard by default; the on-call engineer approved based on the information the tool presented, which did not include the second regression."
+  - Steps: 1 Put a warning tile on the deploy dashboard. 2 Send the rollback request to the engineer's approval screen. 3 Leave the warning tile on the separate dashboard as the approval goes through. 4 Freeze at the approval and pull back to show both screens. 5 Replay with the warning tile routed into the approval screen before the click.
+  - Numbers: The example names a second regression. It gives no timestamps for this approval.
+  - Nearest: `two-voices-keep-the-rest-off-the-table`. There, speakers keep evidence out of a group decision. Here, a tool keeps recorded evidence off the screen where one person acts.
+- **one-filing-races-two-deadlines** (A)
+  - Heading: 6.8 Regulatory reporting deadlines
+  - Idea: Awareness and classification start two clocks for the same filing, and sending that filing starts the clock for the next report.
+  - Rests on: "Several clocks can start on the same incident, and the incident commander's timeline is the evidence for when each one started, so the scribe's timestamps (§6.1) matter for compliance as well as for learning."
+  - Steps: 1 Move an awareness token onto the timeline and start the first clock. 2 Move a classification token onto the timeline later and start the second clock. 3 Bring both deadline markers toward the same unsent report. 4 Send the report when the first marker reaches it. 5 Use that send to start the clock for the intermediate report.
+  - Numbers: The DORA row gives 24 hours from awareness, 4 hours from classification, and 72 hours from the initial filing to the intermediate report. With classification at hour 22 in the clip, the two initial deadlines land at hours 24 and 26. Filing at hour 24 puts the intermediate deadline at hour 96.
+  - Nearest: `one-launch-splits-at-two-deadlines`. It sends different work down two lanes. Here two clocks constrain one report, and its dispatch starts a third clock.
+
+**Page faults**
+- The running log says "14:26 - Rollback approved, @raj executing". The postmortem puts approval four minutes earlier with "14:22 - rollback approved by exec on-call given revenue exposure".
+- Section 4 says "resolved means the underlying cause is actually fixed and monitoring has confirmed it won't recur". Section 6.1 allows "an actual fix deployed or a firm follow-up plan". The all-clear example also calls the issue "resolved" after a rollback alone.
+- The escalation example says "Checkout is down for all US customers, started 14:02." The same escalation refers to "the affected 15%".
+- "The pattern across all four is a configuration or data change, not a code deploy, pushed to every region at once into code that trusted its input." The DynamoDB row describes a delayed DNS Enactor and cleanup leaving one regional endpoint empty. It gives no simultaneous global push for that incident.
+
+## influence_without_authority/influence_without_authority.md
+**Clips**
+- **one-sign-off-five-work-queues** (A)
+  - Heading: 3. Core Principles
+  - Idea: A VP's approval reaches every team at once, but each team still has to make room for the migration in its own sprint.
+  - Rests on: "Getting formal sign-off from one VP does not make five team leads write the migration code; each of them re-decides whether to actually do it every sprint until it ships."
+  - Steps: 1 Send the proposal to the VP and stamp it. 2 Fan copies out to five team queues. 3 Move the teams' scheduled work into their sprint slots while the migration cards wait. 4 Open the next sprint and let one lead pull the migration into a free slot. 5 Leave the other migration cards at their own queues.
+  - Numbers: The principle names one VP and five team leads. The pitfall reports 15% adoption after six months in a separate example. The sprint choices in the clip are illustrative.
+  - Nearest: `one-objection-reroutes-the-plan`. It frees approvals waiting behind an objection. Here approval reaches every team before any team makes room for the work.
+
+**Page faults**
+- "The fix, applied to the next platform launch by the same team, was the pre-wire protocol in §6.1". The pre-wire protocol is in §6.2. Section 6.1 is "Opening a proposal".
+- "He briefed the platform director last, with a two-sentence summary, because by then there was nothing left to discover." The case calls the director an "influencer on the decider" and puts the accountable checkout EM before him. Section 6.3 says "objector, then influencer, then affected, then accountable, then decider last".
+
+## interviewing_as_the_interviewer/interviewing_as_the_interviewer.md
+**Clips**
+- **the-question-hands-over-the-answer** (A)
+  - Heading: 2. Intuition
+  - Idea: A leading question gives the candidate an answer to return, while an open probe makes the candidate supply evidence from their own work.
+  - Rests on: "A leading question produces evidence about how well the candidate can read your face."
+  - Steps: 1 Slide an answer tile from the interviewer to the candidate inside the question. 2 Have the candidate pass the same tile back. 3 Send an empty question frame in the parallel interview. 4 Have the candidate fetch an action tile from a past project and put it in the frame. 5 Place both returned tiles side by side, with each tile still marked by its source.
+  - Numbers: Section 6.4 contrasts a possible one-word "yes" with a probe that requires new content. The two lanes show those two examples.
+  - Nearest: `the-room-cannot-follow-the-packet`. It shows what survives the trip to the panel. Here the exchange shows who supplied the answer before anyone writes a note.
+- **scores-arrive-before-the-first-voice** (A)
+  - Heading: 6.7 The debrief and the hiring decision
+  - Idea: Interviewers submit their own scores before the meeting so a senior verdict cannot pull those scores toward it before they reach the table.
+  - Rests on: "Every interviewer writes and submits an independent score with supporting notes before the debrief meeting starts, so no one's read is contaminated by hearing anyone else's first."
+  - Steps: 1 In one room, put the senior interviewer's verdict on the table while everyone else still holds their notes. 2 Show a junior interviewer folding an objection away. 3 Rewind and have each interviewer submit a sealed score and notes before entering. 4 Put all the submissions on the table. 5 Give the junior interviewer the first turn so the objection reaches the group before the senior verdict.
+  - Numbers: Section 3 describes five independent assessments. Section 6.7 gives the speaking order from least to most senior.
+  - Nearest: `two-voices-keep-the-rest-off-the-table`. It shows evidence withheld during discussion. Here sealed submissions reach the table before discussion can change what people put forward.
+
+## leadership_and_org_vocabulary/leadership_and_org_vocabulary.md
+**Clips**
+
+- **the-recovery-plan-has-two-owners** (A)
+  - Heading: 6.1 A worked RACI, and where it breaks
+  - Idea: A slipped migration sends the recovery plan back and forth between two owners until one person takes it.
+  - Rests on: “When the migration slipped by three weeks, neither felt singularly on the hook for the recovery plan, and the postmortem's first finding was "no one owned re-planning once week one revealed the estimate was wrong."”
+  - Steps: 1. Marcus and Dana push the migration toward its deadline. 2. It misses the deadline and sends a recovery plan back to Priya. 3. Priya and her manager pass the plan back and forth as work piles up. 4. The manager moves to Consulted and sends input to Priya. 5. Priya returns one plan to both engineers.
+  - Numbers: Two engineers, two original owners, one final owner, and a three-week slip, all from the worked RACI.
+  - Nearest: `deadlock-two-transfers`. Here the same plan moves between two people who can each take it. The fix gives one person the plan and keeps the other person's input.
+
+- **team-boundaries-become-api-boundaries** (A)
+  - Heading: `Conway's Law and the Inverse Conway Maneuver`
+  - Idea: Moving work between teams changes which calls cross team boundaries and where an API forms.
+  - Rests on: “The practical reading: your system's architecture will end up mirroring your org chart whether you plan it or not, because interfaces between components tend to form wherever two teams need to coordinate.”
+  - Steps: 1. Put product and platform pieces in each of two team areas. 2. Send calls across the team line at several points and join each pair with a connector. 3. Replay the build with the platform pieces in one area and the product pieces in the other. 4. Send product calls through one shared gate to reach the platform pieces.
+  - Numbers: Two teams from the page's example. The pieces and paths are illustrative.
+  - Nearest: `one-sign-off-five-work-queues`. Here moving the teams changes where interfaces form.
+
+**Page faults**
+
+- The case study calls it “just concurrence (nobody objecting).” The definition says, “*Concurrence* means most people are fine with a decision, without every objection being resolved.” Silence can pass the first test without passing the second. A majority can pass the second while some people still object.
+
+## mentorship_and_sponsorship/mentorship_and_sponsorship.md
+**Clips**
+
+- **the-setback-reaches-the-sponsor** (A)
+  - Heading: 6.2 What a sponsor actually does, concretely
+  - Idea: A sponsor gives up their seat for another engineer and shares the cost when the engineer stumbles.
+  - Rests on: “When the person they sent to the meeting, or put on the project, or vouched for in calibration, stumbles, a sponsor absorbs some of the consequence rather than distancing themselves from the choice.”
+  - Steps: 1. The sponsor passes their meeting seat to the engineer. 2. The engineer walks in with the sponsor's name clipped to their work. 3. A setback sends the work back across the table. 4. The sponsor steps in beside the engineer and takes part of the returning load.
+  - Numbers: One seat and two people from the meeting example. The page gives no size for the cost.
+  - Nearest: `the-room-cannot-follow-the-packet`. Here a seat moves to someone else, and the cost travels back to the person who gave it up.
+
+- **the-keyboard-goes-back-down-the-ladder** (A)
+  - Heading: 6.4 Growing a junior into an owner
+  - Idea: Taking the keyboard back clears one task faster and sends later tasks back to the mentor.
+  - Rests on: “It is never faster across the six months it takes to grow someone who can do this without you, and every time the keyboard gets taken back, the ladder resets closer to the bottom than it was.”
+  - Steps: 1. The mentor types while the junior watches. 2. The keyboard moves to the junior. 3. At a snag, the mentor takes it back and clears the task. 4. The next snag sends the keyboard back to the mentor again. 5. Replay with the keyboard staying put as the mentor moves to review. 6. Routine work goes straight to the junior, and only a serious snag reaches the mentor.
+  - Numbers: Four rungs from the delegation ladder and six months from the quoted example.
+  - Nearest: `the-question-hands-over-the-answer`. Here the same handoff changes who gets the next task over several rounds of work.
+
+## negotiation_for_engineers/negotiation_for_engineers.md
+**Clips**
+
+- **offers-cross-only-where-the-ranges-meet** (A)
+  - Heading: 6.1 Getting to Yes — the four principles, named exactly
+  - Idea: Each side stops offers beyond its own limit, and a gap between the limits sends the parties to their fallback options.
+  - Rests on: “Your reservation price and theirs bound the Zone of Possible Agreement.”
+  - Steps: 1. Slide two tracks together, each with a stop set by one party. 2. Send an offer along the shared stretch until both sides take it. 3. Replay with one track ending at week two and the other starting at week three. 4. Send offers from both sides and let each hit the other side's stop. 5. Turn the parties onto their separate fallback paths.
+  - Numbers: The page gives a three-week minimum and a two-week maximum, so the gap is one week. The first replay uses an illustrative overlap.
+  - Nearest: `only-the-narrow-strip-is-left`. Here each party independently stops offers, and both can leave by separate paths when the tracks fail to meet.
+
+**Page faults**
+
+- “You cannot negotiate well without knowing your own walk-away point (BATNA) before the conversation starts.” Section 6.3 distinguishes the two. The BATNA is what happens if the deal fails. The walk-away point is the worst deal you would accept before taking that alternative.
+
+## performance_reviews_and_promotions/performance_reviews_and_promotions.md
+**Clips**
+
+- **the-prevented-incident-leaves-an-empty-slot** (A)
+  - Heading: 6.1 The brag doc, kept weekly
+  - Idea: A review built from old records can recover what shipped and lose the intervention that stopped a bad change from shipping.
+  - Rests on: “None of these generate an artifact on their own — no PR, no ticket, no dashboard entry — which is precisely why they are the first things lost to memory and the first things a thin packet is missing.”
+  - Steps: 1. Send a risky migration toward production. 2. A review stops it, and the incident slot stays empty. 3. Move the calendar from March to November. 4. Pull shipped-work records into the packet and leave the prevention slot empty. 5. Replay with a March note that links the review and names its witnesses. 6. Pull that note into the November packet.
+  - Numbers: March to November is eight months. The March 4 sample entry names PR `#4021` and two witnesses.
+  - Nearest: `the-room-cannot-follow-the-packet`. Here the evidence goes missing during reconstruction, before the packet reaches the panel.
+
+**Page faults**
+
+- “A "no" has exactly three real causes, and they require different responses” conflicts with the calibration table, which gives another failure mode: “A strong packet loses to a louder advocate, or a weak packet wins on manager enthusiasm alone.” The list gives no place to advocacy changing the result when the work and evidence meet the bar and a slot exists.
+
+## precise_technical_vocabulary/precise_technical_vocabulary.md
+**Clips**
+
+- **both-step-into-the-same-lane** (A)
+  - Heading: `Deadlock` vs `livelock` vs `starvation`
+  - Idea: Two people keep clearing a hallway for each other and keep blocking the same lane.
+  - Rests on: "**Livelock**: threads are actively running, not blocked, but their state changes are all reactions to each other with no forward progress — two people repeatedly stepping aside for each other in a hallway."
+  - Steps: 1. Two people walk toward each other. 2. Both sidestep into the same lane. 3. Both spot the clash and step into the other lane. 4. They repeat while neither reaches the opposite end.
+  - Numbers: Two people from the page. Two lanes for the animation.
+  - Nearest: `deadlock-two-transfers`. The workers there stop and wait. Here both keep moving, and each move recreates the block.
+
+- **the-link-carries-bytes-the-file-never-gets** (A)
+  - Heading: `Throughput` vs `bandwidth` vs `goodput`
+  - Idea: Headers and repeat packets cross the same link as file data, but only unique file bytes reach the file.
+  - Rests on: "**Goodput** is narrower still: only the useful application payload that arrives, excluding headers, retransmitted duplicates, and protocol framing — goodput is always less than or equal to throughput, which is always less than or equal to bandwidth."
+  - Steps: 1. Packets enter a link with some slots empty. 2. File bytes and their wrappers cross together. 3. A repeat packet crosses too. 4. At the receiver, wrappers and the repeat fall into a side tray. 5. Unique file bytes join the file.
+  - Numbers: The page gives 10, 7.8, and 7.1 Gbps. The gaps are 2.2 Gbps of unused capacity and 0.7 Gbps of carried bytes excluded from goodput.
+  - Nearest: `lost-position-is-skipped-lost-hit-is-resent`. That shows which lost data gets resent. Here the receiver sorts bytes that crossed into file data and overhead, with spare link capacity visible.
+
+- **each-conflict-sends-another-email** (A)
+  - Heading: 14. Case Study
+  - Idea: Each conflict sends an email and starts the next retry while the ledger keeps a single refund.
+  - Rests on: "The client's blanket \"retry on non-2xx\" logic treats 409 as transient and retries, re-firing the email side effect that isn't itself idempotent even though the refund is."
+  - Steps: 1. A request puts one refund in the ledger and sends an email. 2. The client times out and sends the same request again. 3. The ledger rejects a second entry, but another email goes to the inbox. 4. The 409 returns to the client and sends the request around again. 5. The inbox fills while the ledger stays at one entry.
+  - Numbers: The case compares one landing with five. One 201 and four 409s give one refund and five emails.
+  - Nearest: `replay-sends-the-email-twice`. Here the reply itself launches the next replay, and the ledger and inbox take different paths on every retry.
+
+**Page faults**
+
+- "**Durability** is the probability a stored object is not lost, ever, independent of whether it can be fetched right now." The same paragraph measures S3 durability over one year. A one-year probability does not give a lifetime probability.
+- "**Lock-free**: at every step, *at least one* thread makes progress, even if any individual thread could be starved forever by bad luck (CAS loops that keep losing)." A failed CAS attempt can be a step in which no operation completes. The guarantee is system-wide progress over time, not progress on every step.
+- "A **percentile** answers \"what value does N% of the population fall below\" — p99 latency of 400ms means 99% of requests finished in 400ms or less, and 1% took longer." If all 100 requests finish at 400ms, p99 is 400ms and none take longer.
+
+## scope_impact_and_ownership/scope_impact_and_ownership.md
+**Clips**
+
+- **the-page-outlives-the-ticket** (A)
+  - Heading: 4.1 Ownership vs. assignment vs. accountability
+  - Idea: Dana's ticket closes, the team changes twice, and a later gateway page reaches a team name with no person to receive it.
+  - Rests on: "Six months later the gateway starts dropping legitimate traffic under load, and the incident channel has to figure out, in real time, who to page — the ticket that created the rate limiter has long since closed, the platform team has rotated its members twice since, and the wiki page naming the platform team as \"owner\" hasn't been updated to name Dana or anyone else specifically."
+  - Steps: 1. The ticket moves to Dana. 2. The rate limiter moves into the gateway and the ticket goes to the closed pile. 3. Team members rotate out twice while the wiki entry stays in place. 4. Requests hit the limiter and drop. 5. The incident page follows the wiki entry to the team name and stops before it reaches a person.
+  - Numbers: Two weeks to build, six months to the incident, and two team rotations, all from the case.
+  - Nearest: `the-recovery-plan-has-two-owners`. That plan bounces between two people. Here a closed assignment and a stale team entry leave the page without a named recipient.
+
+**Page faults**
+
+- "A high PR count is easy to measure and easy to mistake for impact, but it measures throughput, not leverage or blast radius — 200 small, independently-reviewed PRs against one service can add up to less real impact than the 3-PR retry library from the §3 worked example that four other teams adopted." The §3 Staff row says “gets three of the four teams to adopt it without being asked to chase them down”.
+- "The fleet — a bug in the shared library now affects twelve services at once instead of one" gives all twelve services the shared-library bug. The same row assigns those services to four teams, only three of which adopted the library.
+- "Quantified consequence: thirty-four of forty services left mid-migration for a year means thirty-four teams are carrying two supported RPC patterns instead of one, and the resulting doubled on-call runbook surface is a cost the engineer who started the migration generated and did not retire — that cost accrues every month the tracking doc stays quiet, whether or not anyone is currently looking at it." `40 - 6 = 34` counts services. The page gives no count of their owning teams.
+
+## scope_prioritization_and_saying_no/scope_prioritization_and_saying_no.md
+**Clips**
+
+- **one-person-catches-the-interrupts** (A)
+  - Heading: 6.6 Protecting the team's focus
+  - Idea: Routing questions to one rotating person lets the rest of the team keep its place in planned work.
+  - Rests on: "One person per week (or per sprint) is designated the interrupt-catcher: they take the Slack questions, the \"can someone just look at this\" requests, the small unplanned asks, while everyone else's calendar stays genuinely protected."
+  - Steps: 1. Engineers move work along parallel lanes. 2. Questions pull engineers out of several lanes. 3. After answering, each walks back through earlier work before moving forward again. 4. Replay the same questions through one person's lane. 5. The other lanes keep moving. 6. At the week boundary, the duty passes to the next person.
+  - Numbers: One person per week or sprint. The page's five-minute question costs thirty minutes in total, which implies twenty-five minutes to resume.
+  - Nearest: `one-core-swaps-two-tasks`. That shows a worker switching between tasks. Here the same incoming questions take a different route, so several workers avoid the switch and the reload.
+
+**Page faults**
+
+- “A number that looks objective but is actually five guesses multiplied together” conflicts with §6.5. RICE has four inputs, and the formula multiplies three and divides by effort.
+- "Here are three ways to get you something real by the 15th." Option C puts the 15th four weeks away. Option A ships in eight weeks and names no earlier delivery.
+- “shippable in one engineer-week without touching the compliance work” conflicts with “the team is already at full capacity against it.” A fully allocated team has zero engineer-weeks free. The case names no source for the extra week.
+
+## staff_plus_archetypes/staff_plus_archetypes.md
+**Clips**
+- **the-borrowed-badge-stops-peer-warnings** (A)
+  - Heading: Right Hand
+  - Idea: A Right Hand uses the executive’s badge outside the assigned work, so peers stop bringing them the warnings the executive needs.
+  - Rests on: "Within a couple of quarters, other engineers stop bringing the Right Hand real technical concerns — because raising something with them now feels like raising it with the executive directly, with all the political weight that carries — and the Right Hand loses the peer-level technical signal the role depends on to be useful in the first place."
+  - Steps: 1. The executive hands over a problem and a badge. 2. Peers bring warning slips to the Right Hand’s desk. 3. The Right Hand takes the badge into meetings beyond that problem. 4. A peer starts toward the desk, sees the badge, and pockets a warning slip. 5. The Right Hand returns to the executive with an empty folder.
+  - Numbers: The pitfall gives a couple of quarters for peers to stop bringing concerns.
+  - Nearest: `two-voices-keep-the-rest-off-the-table`. Here peers stop sending warnings before the meeting because the person they used to tell now speaks for the executive.
+
+**Page faults**
+- “I am the Tech Lead for Checkout.” The packet example credits a Tech Lead with the same Checkout idempotency standard, adoption by 14 services over two quarters, and drop from six duplicate-charge incidents per quarter to zero. The case study calls that work an Architect gap and says Priya became an Architect.
+
+## story_portfolio_and_star_frameworks/story_portfolio_and_star_frameworks.md
+**Clips**
+- **the-second-probe-runs-off-the-script** (A)
+  - Heading: 5. Models & Frameworks Diagrammed
+  - Idea: Two answers hold up through the first probe, but only the remembered event has another detail to give when the next probe follows the first.
+  - Rests on: "A rehearsed script and a real memory look identical for the first follow-up and diverge sharply on the second — a script has a fixed depth and a memory does not."
+  - Steps: 1. Two candidates hand over matching story cards. 2. The first probe reaches into both stories and brings back a detail from each. 3. The second probe follows each detail back to the decision it describes. 4. One probe runs off the end of the script. 5. The other pulls a further detail from the remembered scene and carries it back to the interviewer.
+  - Numbers: The first and second follow-ups come from §5.
+  - Nearest: `the-question-hands-over-the-answer`. Here both candidates answer the same first probe. The next probe tests how much detail each answer can supply.
+
+**Page faults**
+- “A story with no number is an anecdote, not evidence.” §6.4 allows two substitutes when there is no number. One is an observable change in someone’s behavior. The other is a decision made or a risk retired.
+
+## team_health_and_sustainable_pace/team_health_and_sustainable_pace.md
+**Clips**
+- **each-departure-shortens-the-pager-rotation** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: Each engineer who leaves makes the pager come back sooner for those who stay, and new hires inherit the same source of pages.
+  - Rests on: "The three new hires inherited the same broken rotation and two of them left within a year."
+  - Steps: 1. The pager moves around five desks. 2. Three engineers leave one at a time, and each pass skips another empty desk. 3. The pager bounces between the last two desks while alerts keep arriving. 4. Three hires fill the empty desks and take their turns. 5. Two hires leave, and the pager starts coming back sooner again.
+  - Numbers: The pitfall starts with five engineers. Three leave in four months. Three hires bring the group back to five, and two of those hires leave within a year.
+  - Nearest: `one-person-catches-the-interrupts`. Here departures shorten the rotation, and hiring leaves the source of the interruptions in place.
+
+- **the-next-retro-starts-with-last-times-card** (A)
+  - Heading: 6.7 The retro that changes something
+  - Idea: An owner carries a retro item into the work and brings the result back for review before the team adds more items.
+  - Rests on: "This alone converts a retro from a venting session into a process with memory."
+  - Steps: 1. A loose action card stays on the table as the first retro ends. 2. At the next retro, a second copy of the same card lands on the table. 3. Replay with Priya taking the first card and putting it on her workbench. 4. She brings the card and the rewritten script back at the next retro. 5. The team checks the result while the new cards wait.
+  - Numbers: The worked example sets the next Friday retro as the due date and calls for the script to halt on a spike above 2%.
+  - Nearest: `the-rejected-plan-gets-built-again`. Here the open item goes to an owner and returns as the next meeting’s first check.
+
+**Page faults**
+- “Six quiet signals a staff-plus engineer should notice before a manager does, and the condition each one usually indicates underneath it — see §6.1 for what to do about each.” The table in §6.2 lists seven signals and gives the response for each.
+- “He retunes the threshold in an afternoon, which alone should cut weekly volume by roughly a third.” The alert accounted for 5 of roughly 30 pages, about one-sixth. A one-third weekly cut would need a separate weekly breakdown.
+- “The book wants pages "very flat over time, with a likely median value of 0", and warns that a component that pages every day (a median above one incident a day) means something else is likely to break soon.” One incident every day gives a median of one. Paging every day does not establish a median above one incident.
+
+## technical_leadership_and_execution/technical_leadership_and_execution.md
+**Clips**
+- **one-email-crosses-before-the-other-seven** (A)
+  - Heading: 6.3 The vertical slice
+  - Idea: One real password-reset email crosses the whole system while the other event types are still unwired.
+  - Rests on: "The reason to do this before completing any one layer: a fully-built queue with no consumer proves nothing about whether the design works end to end, and a fully-built consumer with no real events flowing into it is being tested against fake data the whole time it's built."
+  - Steps: 1. The monolith sends events into a finished queue with no consumer, and they pile up. 2. In a separate lane, a test event enters directly at the consumer and skips the queue. 3. Show the thin build with one password-reset event leaving the monolith. 4. It crosses the queue to the new service, which sends the email to an inbox. 5. Wire the other seven event types into the path the first event took.
+  - Numbers: §6.1 gives the first milestone one week and two engineers. One event type goes first, and seven follow, for eight total.
+  - Nearest: `one-launch-splits-at-two-deadlines`. Here a single real event proves that all the layers connect before the team builds out the other event types.
+
+**Page faults**
+- “A one-line goal decomposed into three milestones and seven assignable pieces.” §6.1 lists three pieces per milestone, for nine.
+- “Each numbered line is small enough to estimate in days, has exactly one name next to it, and either merges independently (1.1) or has an explicit, named dependency (1.3 needs 1.2).” Line 2.1 lists two owners, B and C.
+- “Last week: wired 3 more event types (billing, password-reset, invite);” The status is dated August 24, 2026. It marks the walking skeleton done on August 10, and §6.1 says that skeleton already wired password-reset.
+- “One open risk: digest emails need a design decision on the cron-job boundary by Wednesday or the milestone slips 3-4 days.” The next sentence gives August 27 as the deadline. In 2026, August 27 is Thursday.
+- “A payments team completed a migration off a deprecated queueing system in June, on schedule, with a demo that impressed the org: the new path handled 100% of live traffic, correctly, under load.” The case later says legacy tools still sent 2% of traffic through the old queue and had never migrated. If those calls count as live traffic, only 98% moved.
+
+## technical_strategy_and_vision/technical_strategy_and_vision.md
+**Clips**
+- **past-broker-choices-route-the-next-request** (A)
+  - Heading: 5. Models & Frameworks Diagrammed
+  - Idea: A shared policy takes shape from prior broker choices, then routes future designs through a default path or an exception review.
+  - Rests on: "Here four of five docs chose Kafka, so the strategy writes that down and decides what happens to the SQS outlier."
+  - Steps: 1. Five completed design docs arrive at the same table. 2. Four Kafka choices stack together while the SQS choice stays beside them. 3. The stack becomes the default route, and the SQS doc feeds a narrow side route. 4. A new async design takes the Kafka route, while an AWS-native event source takes the SQS route. 5. A design that fits neither route goes to the architecture group for a decision.
+  - Numbers: §5 gives four Kafka choices out of five docs. §6.2 gives the architecture group two weeks to answer an exception.
+  - Nearest: `the-rejected-plan-gets-built-again`. Here several past decisions form one rule that routes future designs, including a path for exceptions.
+
+**Page faults**
+- “A document missing the diagnosis is a goal; one missing the actions is a wish.” §10 gives a counterexample to the first clause. The CTO’s Kubernetes mandate sets a policy without a diagnosis.
+
+## technical_writing_for_engineers/technical_writing_for_engineers.md
+**Clips**
+- **two-options-miss-the-write-queue** (A)
+  - Heading: The MECE test, applied
+  - Idea: Two proposed fixes drain the same read queue while writes pile up at the bottleneck.
+  - Rests on: "These overlap (a cache improvement and adding replicas both address read load through different means) and are not exhaustive (nothing addresses write load, which turns out to be the actual bottleneck)."
+  - Steps: 1. Read and write requests split into two lanes. 2. Writes pile up at a narrow gate. 3. Cache and replica cards move from the proposal into the read lane and divert reads. 4. The vague database card stays on the proposal while writes back up. 5. Rewind and lay out the lanes before placing the cards. 6. Slide each card to the lane it serves. Both fixes land on reads, and the backed-up write lane has an empty slot.
+  - Numbers: The weak list has 3 suggestions. The page names 2 that address reads and 0 that address writes.
+  - Nearest: `one-to-one-match-leaves-no-duplicate`. Here two different fixes serve the same lane while the queue that needs a fix keeps growing.
+
+**Page faults**
+- "The ask is in the first sentence, not the last paragraph." The recommended SCQA opening puts the answer and sign-off ask in sentence 4.
+- "What changed: every hedge word is gone, replaced by two numbers and a stated consequence." The rewrite gives 3 latency values: 200 ms, 500 ms, and 340 ms.
+- "What changed: the first two sentences were deleted and nothing was lost." The weak opener has 1 sentence.
+
+## upward_and_async_communication/upward_and_async_communication.md
+**Clips**
+- **the-old-date-collects-commitments** (A)
+  - Heading: 6.3 "No surprises" — the arithmetic
+  - Idea: The same launch slip moves one date early or pulls apart several downstream plans late.
+  - Rests on: "The cost is not about the slip; it is about how long the organization operated on a false premise before finding out."
+  - Steps: 1. Split the same project timeline into two lanes, with a launch marker at week 8 in each. 2. At week 2, send a slip notice down the first lane and move its marker to week 10. 3. Let marketing, sales, and dependent teams attach their plans to week 10 in that lane. 4. Keep the second lane's notice at the sender while those teams attach their plans to week 8. 5. Send the late notice and move the second marker to week 10. 6. Pull the second lane's commitments off week 8 and move them back to their owners for replanning.
+  - Numbers: §6.3 gives an 8-week plan and a 2-week slip, so the launch moves from week 8 to week 10. The early notice goes out in week 2. The late notice goes out the week before launch.
+  - Nearest: `legal-finds-the-same-gap-before-or-after-build`. Here separate teams build plans around a shared date, and a late notice sends those plans back to their owners.
+
+- **the-recap-books-work-nobody-approved** (A)
+  - Heading: 6.8 AI meeting summaries as the record
+  - Idea: A recap sends tentative work into a sprint and drops the open decision that needs a follow-up.
+  - Rests on: "What changed: the weak recap turned a maybe into a commitment, dropped the one item that was explicitly not decided, and left the action item without an owner."
+  - Steps: 1. Send a caching proposal and an open fraud-scoring decision out of the meeting toward the recap. 2. Let the recap pass a caching work card through and drop the open decision. 3. Send the recap to a person who missed the meeting. 4. Show that person put caching into the next sprint while the Friday review slot stays empty. 5. Rewind and put the meeting owner between the draft and the recipients. 6. Send a caching spike to Priya and return the open decision to Friday's review with Risk.
+  - Numbers: The weak recap promises caching next sprint. The owner's edit assigns a spike to Priya and puts the fraud-scoring decision back on Friday's agenda.
+  - Nearest: `the-approval-screen-leaves-out-the-warning`. Here a summary both drops an open decision and creates work that recipients can schedule.
+
+**Page faults**
+- "Same fact — the project is two weeks behind — at four different disclosure points." The paragraph gives 2 disclosure points: week 2 and the day before launch.
+- "A weekly update that gets read has four fields, in this order, and nothing else:" The case study adds a fifth field, `confidence in current plan: high / medium / low`, as its takeaway.

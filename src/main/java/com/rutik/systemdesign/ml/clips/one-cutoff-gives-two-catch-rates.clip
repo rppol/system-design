@@ -1,0 +1,115 @@
+# The same cutoff for everyone: is that fair to both groups?
+writer ml-11
+page ml/fairness_and_responsible_ai/fairness_and_responsible_ai.md
+stage 36 33 10
+example 9 6 7 8 10 15 20 the 20 made-up people of this drawing who would repay, counted from the dots
+example 0.36 0.45 the made-up second cutoff and the score of the new person
+ga text 34.9,4 right "group A"
+gb text 34.9,10 right "group B"
+LA cells 18,6.4 grey "_" side=344 tall=24
+LB cells 18,12.4 grey "_" side=344 tall=24
+ax text 34.9,15 right "higher score"
+cl text 11.37,1.6 hidden "cutoff 0.5"
+cb text 11.37,15 hidden "line of B"
+G cells 11.37,8.7 gold hidden "_" side=3 tall=114
+GA cells 11.37,6.4 gold hidden "_" side=3 tall=38
+GB cells 11.37,12.4 gold hidden "_" side=3 tall=38
+a0 dot 6.64,6.4 blue
+a1 dot 13.74,6.4 blue
+a2 dot 16.11,6.4 blue
+a3 dot 18.47,6.4 blue
+a4 dot 20.84,6.4 blue
+a5 dot 22.74,6.4 blue
+a6 dot 25.1,6.4 blue
+a7 dot 27.47,6.4 blue
+a8 dot 29.84,6.4 blue
+a9 dot 32.68,6.4 blue
+b0 dot 3.32,12.4 blue hidden
+b1 dot 5.93,12.4 blue hidden
+b2 dot 7.58,12.4 blue hidden
+b3 dot 10.42,12.4 blue hidden
+b4 dot 13.26,12.4 blue hidden
+b5 dot 15.63,12.4 blue hidden
+b6 dot 18.0,12.4 blue hidden
+b7 dot 20.84,12.4 blue hidden
+b8 dot 23.68,12.4 blue hidden
+b9 dot 27.47,12.4 blue hidden
+P dot 2,18.4 purple hidden
+Q dot 2,18.4 purple hidden
+pa text 10.6,4 right hidden "0.45: no loan"
+pb text 9.0,10 hidden "0.45: loan"
+pt text 3.2,18.4 left ""
+BA bar 16.6,21.4 green hidden w=110 0 "loans in group A" ""
+BB bar 16.6,23.6 green hidden w=110 0 "loans in group B" ""
+l1 text 1.1,26.2 left "blue: a person who would pay the loan back"
+l2 text 1.1,28.1 left "people who would not pay back are not drawn"
+l3 text 1.1,30 left ""
+l4 text 1.1,31.9 left ""
+
+> 10 people in each group would pay a loan back. A model gives each a score.
+quote with an unaudited ZIP-style
+then show b0+b1+b2+b3+b4+b5+b6+b7+b8+b9
+expect 20 a0+a1+a2+a3+a4+a5+a6+a7+a8+a9+b0+b1+b2+b3+b4+b5+b6+b7+b8+b9 blue
+
+> One cutoff for all, at 0.5. Who stands to the right of it gets the loan.
+quote (scores >= 0.5)
+show G+cl
+then paint a1+a2+a3+a4+a5+a6+a7+a8+a9 green
+paint b4+b5+b6+b7+b8+b9 green
+set l1 "blue: would pay back, no loan, green: gets the loan"
+expect 15 a0+a1+a2+a3+a4+a5+a6+a7+a8+a9+b0+b1+b2+b3+b4+b5+b6+b7+b8+b9 green
+
+> A total of 15 of 20 looks good. Count each group: 9 of 10 against 6 of 10.
+quote This 17-point gap is invisible in the single aggregate ROC curve.
+show BA+BB
+then fill BA 9/10
+set BA "9 of 10"
+fill BB 6/10
+set BB "6 of 10"
+
+> One fix: a cutoff per group. B's line moves left until B has 9 of 10 too.
+quote picks per-group decision thresholds
+quote searches for a separate decision threshold per group
+then hide G
+show GA+GB
+set cl "0.5 for A"
+show cb
+then move GB 9.0,12.4
+move cb 9.0,15
+then paint b3 green
+fill BB 7/10
+set BB "7 of 10"
+then move GB 6.75,12.4
+move cb 6.75,15
+then paint b2 green
+fill BB 8/10
+set BB "8 of 10"
+then move GB 4.74,12.4
+move cb 4.74,15
+then paint b1 green
+set cb "0.36 for B"
+fill BB 9/10
+set BB "9 of 10, before 6"
+expect 18 a0+a1+a2+a3+a4+a5+a6+a7+a8+a9+b0+b1+b2+b3+b4+b5+b6+b7+b8+b9 green
+
+> But now a score is not enough. A new person with 0.45 asks for a loan.
+quote at the cost of needing the protected attribute at every decision
+show P
+set pt "a new person, score 0.45"
+set l2 "purple: a new person, may or may not pay back"
+then
+then set pt "0.45 in group A?"
+move P 9.0,6.4
+then show pa
+set pt "group A: left of the line, no loan"
+
+> The same 0.45 in group B is a yes. Each decision needs the person's group.
+quote needs the protected attribute available at every individual decision
+show Q
+set pt "0.45 in group B?"
+then
+then move Q 9.0,12.4
+then show pb
+set pt "group B: right of the line, loan"
+then set l3 "the same 0.45: no loan in A, a loan in B"
+set l4 "a rule by group can break the law, so ask a lawyer first"

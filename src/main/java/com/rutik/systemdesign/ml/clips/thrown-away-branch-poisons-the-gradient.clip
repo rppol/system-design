@@ -1,0 +1,124 @@
+# The loss is fine, yet every weight breaks. Which part did nobody look at?
+writer ml-13
+page ml/jax_and_xla/jax_and_xla.md
+stage 36 39.2 10
+example 0 1 the values at p = 0, checked with JAX 0.12.1: the gradient is nan, and 0 with the double where
+ht text 1.1,2.2 left "weights"
+W cells 19,2.2 grey "w1 w2 w3" side=44 tall=22
+p cells 19,8.3 grey "p" side=54 tall=22
+G cells 11.5,13.7 green hidden "_" side=80 tall=22
+gt text 11.5,13.7 hidden "p or 1"
+L cells 11.5,19.8 grey "log" side=80 tall=22
+Z cells 27.8,19.8 grey "zero" side=60 tall=22
+S cells 19,27.3 grey "_" side=250 tall=24
+st text 19,27.3 "is p above 0? left, else right"
+O cells 19,33.5 grey "loss" side=60 tall=22
+f0 value 24,8.3 blue hidden "0"
+f1 value 24,8.3 blue hidden "0"
+fi value 11.5,24.2 red hidden "-inf"
+fz value 27.8,24.2 blue hidden "0"
+g1 value 14,33.5 orange hidden "1"
+g0 value 14,33.5 orange hidden "0"
+sl value 19.8,19.8 purple hidden "1 / 0 = inf"
+sm value 19.8,19.8 purple hidden "1 / 1 = 1"
+n value 4.8,19.8 red hidden "NaN"
+lg text 1.1,37.7 left "blue: a value"
+
+> We want log(p), or 0 when p is not above 0, since log(0) breaks. Here p is 0.
+quote A log-likelihood used `jnp.where(p > 0, jnp.log(p), 0.0)`
+link W p
+link S O
+then send W p blue
+then show f0
+expect 1 f0 blue "0"
+
+> JAX computes both sides, needed or not. The log of 0 is minus infinity: -inf.
+quote Both branches are computed
+link p L
+show f1
+then move f1 17.6,19.8
+then hide f1
+show fi from L
+then show fz from Z
+set lg "blue: a value, red: broken"
+expect 1 fi red "-inf"
+
+> 0 is not above 0, so the right side goes on and -inf is thrown away. Loss: 0.
+quote The forward value is fine because the bad branch is discarded.
+send p S blue
+then dim fi
+then move fz 24,33.5
+expect 1 fz blue "0"
+
+> Training now runs back. The right side counts: it gets 1. The log side gets 0.
+quote In the backward pass, the gradient of the discarded branch is multiplied by zero
+set lg "blue: a value, red: broken, orange: gradient"
+show g1+g0
+then move g1 33.6,27.3
+move g0 4.4,27.3
+then move g1 32.8,19.8
+move g0 5.6,19.8
+expect 2 g0+g1 orange
+
+> Back through a step, you multiply by its slope. For log: 1 / p, here infinity.
+quote backpropagation through the unused branch produces `0 * inf` or `0 * nan`
+show sl from L
+set lg "red: broken, orange: gradient, purple: slope"
+expect 1 sl purple
+
+> 0 times infinity is NaN, "not a number". It runs on to all weights behind p.
+quote zero times NaN or infinity is NaN, so the gradient is poisoned
+hide g0
+show n
+then move n 13.6,8.3
+then hide n
+paint W[0..2] red
+set W[0..2] "NaN"
+set ht "gradients"
+expect 3 W red "NaN"
+
+> Start again with a first check: when p is not above 0, give log a 1 instead.
+quote first replace unsafe inputs with a safe value, then apply the op, then select
+hide fi+fz+sl+g1
+paint W[0..2] grey
+set ht "weights"
+set W[0] "w1"
+set W[1] "w2"
+set W[2] "w3"
+set lg "blue: a value, orange: gradient, purple: slope"
+unlink p L
+show G+gt
+then link p G
+link G L
+move f1 24,8.3
+move fz 27.8,24.2
+move g1 14,33.5
+move g0 14,33.5
+then show f1
+then move f1 17.6,13.7
+then set f1 "1"
+then move f1 17.6,19.8
+expect 1 f1 blue "1"
+
+> log(1) is 0, and the loss is still 0. Going back, 0 times slope 1 is 0: no NaN.
+quote make the input of the dangerous op safe first
+math 0 * 1 = 0
+set f1 "0"
+move f1 11.5,24.2
+show fz from Z
+then dim f1
+move fz 24,33.5
+then show g1+g0
+then move g1 33.6,27.3
+move g0 4.4,27.3
+then move g1 32.8,19.8
+move g0 5.6,19.8
+then show sm from L
+then move g0 5.6,13.7
+then move g0 14.6,8.3
+then hide g0
+paint W[0..2] green
+set W[0..2] "0"
+set ht "gradients"
+set lg "green: the added check, and clean zeros"
+expect 3 W green "0"

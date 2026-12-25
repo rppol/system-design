@@ -139,9 +139,9 @@ attention entropy — an entropy near 0 is precisely the saturated row above.
 | Model | Patches | Depth | Heads | D | Params | ImageNet Top-1 | Pretraining |
 |-------|---------|-------|-------|---|--------|----------------|-------------|
 | ViT-S/16 | 16×16 | 12 | 6 | 384 | 22M | 81.4% | ImageNet-21k |
-| ViT-B/16 | 16×16 | 12 | 12 | 768 | 86M | 84.2% | ImageNet-21k |
-| ViT-L/16 | 16×16 | 24 | 16 | 1024 | 307M | 86.4% | ImageNet-21k |
-| ViT-H/14 | 14×14 | 32 | 16 | 1280 | 632M | 88.6% | JFT-3B |
+| ViT-B/16 | 16×16 | 12 | 12 | 768 | 86M | 84.5% | ImageNet-21k |
+| ViT-L/16 | 16×16 | 24 | 16 | 1024 | 307M | 85.9% | ImageNet-21k |
+| ViT-H/14 | 14×14 | 32 | 16 | 1280 | 632M | 88.6% | JFT-300M |
 
 #### Where the 86M in that table comes from
 
@@ -229,7 +229,7 @@ The payoff is that the speedup is not a constant — it is `n / W^2`, so windowi
     tokens n = 576   (384px, P=16)      576^2   =       331,776    8.6x
     tokens n = 4096  (512px, P=8)      4096^2   =    16,777,216  436.7x
 
-  2.3x the pixels (224 -> 384) costs 8.6x the attention.
+  2.9x the pixels (224 -> 384) costs 8.6x the attention.
   Going to 512px with P=8 costs 436.7x -- 16.8M entries per head, per layer.
 
   Swin stage 1, n = 3136 tokens, W = 7:
@@ -364,6 +364,8 @@ flowchart TD
 ```
 
 *Patch merging halves spatial resolution and doubles channels each stage, so Swin emits the same 4-scale feature pyramid as a ResNet — which is why detection and segmentation heads plug straight in. Attention is computed inside fixed 7×7 windows (W-MSA), cutting cost from O(n²) to O(n·W²); alternate blocks shift the window grid by (W/2, W/2) so information crosses window boundaries.*
+
+<!-- clip shifted-window-joins-neighbours -->
 
 ### CLIP Contrastive Pretraining
 
@@ -682,15 +684,15 @@ embeddings across templates (and re-normalizing, as the code does) matters so mu
 
 ## 7. Real-World Examples
 
-**Google Search visual search**: ViT-G/14 (1.8B params) generates image embeddings for visual similarity search across Google Images. The model is distilled to a smaller ViT-S/16 for latency-constrained mobile search.
+**Google, scaling ViT (2021).** ViT-G/14 has almost two billion parameters and reaches 90.45% ImageNet top-1 after pretraining on JFT-3B. The paper scales models and data from five million to two billion parameters and from one million to three billion images.
 
-**OpenAI DALL-E 3**: uses a CLIP ViT image encoder as the image understanding backbone for the text-conditional diffusion model. CLIP embeddings condition the denoiser on semantic image content.
+**OpenAI DALL-E 2 (2022).** A CLIP model with a ViT-H/16 image encoder supplies the image embeddings. A prior predicts the CLIP image embedding from the caption, and a diffusion decoder is conditioned on that embedding. DALL-E 3 conditions on a T5 XXL text encoder instead.
 
-**Apple Face ID**: EfficientNet-like CNN was the original architecture; newer versions use ViT variants for better accuracy on diverse face conditions (glasses, partial occlusion, aging). Runs on Neural Engine in < 1ms.
+**Apple Neural Scene Analyzer (2022).** Apple compared a ViT-B/16 image encoder (86M parameters, 87.54% ImageNet top-5) with a MobileNetV3 (9M parameters, 80.44%). The small CNN met the targets of the product tasks, so it runs on the device and the ViT does not.
 
-**Meta content moderation**: CLIP ViT-L/14 embeds all uploaded images into a shared vision-language space. Text queries ("graphic violence", "nudity") are matched against image embeddings for zero-shot detection, bootstrapping a new category without per-category annotation.
+**Stable Diffusion safety filter.** The filter embeds each generated image with CLIP and compares it with the stored embeddings of 17 sensitive concepts by cosine similarity. An image above a concept's threshold is blacked out, with no classifier trained for the category.
 
-**Tesla occupancy networks**: Swin Transformer backbone processes 8-camera surround view images to produce 3D occupancy voxel grids for the vehicle's world model. Hierarchical features from Swin's 4 stages are fused with BEV (bird's-eye-view) projections.
+**BEVFusion (MIT, 2022).** A Swin-T backbone processes the camera images for 3D detection and map segmentation on nuScenes. An FPN fuses Swin's multi-scale features, and the result is projected into a bird's-eye-view grid that it shares with LiDAR features.
 
 ---
 
@@ -708,9 +710,9 @@ embeddings across templates (and re-normalizing, as the code does) matters so mu
 
 | Model | Zero-shot ImageNet | Fine-tuned ImageNet | Requires large pretraining |
 |-------|-------------------|--------------------|-----------------------------|
-| CLIP ViT-L/14 | 76.2% | 87.8% | 400M pairs |
-| DINOv2 ViT-g/14 | — (linear probe 86.5%) | 88.0% | 142M curated |
-| ViT-H/14 (sup) | N/A | 88.6% | JFT-3B (3B images) |
+| CLIP ViT-L/14@336px | 76.2% | 88.3% | 400M pairs |
+| DINOv2 ViT-g/14 | — (linear probe 86.5%) | 88.5% | 142M curated |
+| ViT-H/14 (sup) | N/A | 88.6% | JFT-300M (300M images) |
 
 ---
 
@@ -722,7 +724,7 @@ embeddings across templates (and re-normalizing, as the code does) matters so mu
 - You have a large fine-tuning dataset (> 100k images) to exploit the model's capacity.
 
 **Use Swin Transformer when**:
-- You need multi-scale features for detection or segmentation (no FPN needed).
+- You need multi-scale features for detection or segmentation (its four stages feed an FPN directly).
 - Input resolution is high (> 384px) — local windows make it tractable.
 - You want a drop-in CNN replacement backbone for detection/segmentation frameworks.
 
@@ -747,7 +749,7 @@ ViT-B/16 pretrained at 224x224 has position embeddings of shape (197, 768). Fine
 Fine-tuning all ViT layers with the same learning rate causes catastrophic forgetting of early-layer representations. Early attention heads that detect edges and textures get overwritten. A team fine-tuning ViT-B for medical imaging with uniform LR 1e-4 got 74%; adding layer decay (0.65 per layer) improved it to 81% with no other change.
 
 **Pitfall 3: Underestimating CLIP's sensitivity to prompt engineering**
-CLIP zero-shot performance varies dramatically with prompt phrasing. A team got 61% zero-shot accuracy with class names alone ("cat", "dog") and 76% with "a photo of a [class]". Using an ensemble of 80 ImageNet templates (OpenAI standard) raised it further to 80%. For production, always test multiple prompt templates and ensemble their text embeddings.
+CLIP zero-shot accuracy depends on the prompt phrasing. The CLIP paper measured it on ImageNet: "A photo of a {label}." adds 1.3 points over the class name alone, and an ensemble of 80 templates adds 3.5 points more, almost 5 points in total. For production, always test multiple prompt templates and ensemble their text embeddings.
 
 **Pitfall 4: Ignoring attention map artifacts in CLS token**
 ViT CLS tokens sometimes attend to background tokens rather than the object of interest, especially when trained on datasets with cluttered backgrounds. This causes GradCAM-equivalent visualizations to highlight uninformative regions. DINOv2 and models trained with DINO self-supervision have cleaner attention maps that genuinely focus on object regions.
@@ -773,7 +775,9 @@ pe_new = grid.permute(0, 2, 3, 1).reshape(1, 24 * 24, -1)             # [1, 576,
 # timm does this when loading: timm.create_model(name, pretrained=True, img_size=384)
 ```
 
-The 1-D version produces a table of the right shape, so the model loads and fine-tunes. But the end of row 0 and the start of row 1 are neighbours in the flattened sequence and get blended, so the embedding for a patch no longer encodes its row and column. Fine-tuning partly relearns the geometry and the final accuracy lands a few points short. Check the shapes and the method: the grid has to be resampled as a grid.
+The 1-D version produces a table of the right shape, so the model loads and fine-tunes. But the end of row 0 and the start of row 1 are neighbours in the flattened sequence and get blended. The stretched line is also cut into new rows at other places (one new row of 24 covers only about 8 old positions, not 14), so the embedding for a patch no longer encodes its row and column. Fine-tuning partly relearns the geometry and the final accuracy lands a few points short. Check the shapes and the method: the grid has to be resampled as a grid.
+
+<!-- clip resize-as-a-line-mixes-row-ends -->
 
 ---
 
@@ -800,8 +804,8 @@ The 1-D version produces a table of the right shape, so the model loads and fine
 ViT splits the input image into a grid of non-overlapping P×P patches. Each patch is flattened to a 1D vector of length P×P×C (for a 3-channel image). This vector is projected to the embedding dimension D using a learnable linear layer (equivalently, a Conv2d with kernel_size=P, stride=P). A learnable CLS token is prepended, and learnable 1D positional embeddings are added element-wise. For a 224×224 image with P=16: num_patches = 196, sequence length = 197 (including CLS).
 
 **Q: Why does ViT need positional embeddings and what happens without them?**
-**Short:** Self-attention is permutation-invariant, so without positional embeddings shuffling all patches gives the same output and ViT loses about 15% ImageNet accuracy.
-Self-attention is permutation-invariant: the attention mechanism treats the input as a set, not a sequence. Without positional embeddings, shuffling all 196 patches produces the exact same output, which means the model cannot learn where objects are relative to each other. Positional embeddings inject location information. Without them, ViT performs ~15% worse on ImageNet. ViT uses learnable 1D embeddings; Swin uses relative position bias; modern models often use 2D sinusoidal or RoPE (Rotary Position Embedding).
+**Short:** Self-attention is permutation-invariant, so without positional embeddings a shuffled image gives the same output, and ViT-B/16 drops from 64.2% to 61.4% in the paper's few-shot test.
+Self-attention is permutation-invariant: the attention mechanism treats the input as a set, not a sequence. Without positional embeddings, shuffling all 196 patches produces the exact same output, which means the model cannot learn where objects are relative to each other. Positional embeddings inject location information. In the ViT paper's ablation, ViT-B/16 without them scores 61.4% on ImageNet 5-shot linear evaluation, against 64.2% with them. ViT uses learnable 1D embeddings; Swin uses relative position bias; modern models often use 2D sinusoidal or RoPE (Rotary Position Embedding).
 
 **Q: What is the CLS token and why is it used for classification?**
 **Short:** The CLS token is a prepended learnable vector that attends to all patches through self-attention and becomes the global image representation fed to the classifier head.
@@ -821,7 +825,7 @@ DeiT (Data-efficient Image Transformers, 2021) achieves ViT-level accuracy using
 
 **Q: What is the computational complexity of self-attention and why is it a problem for high-resolution images?**
 **Short:** Self-attention costs O(n^2*d) in sequence length, so doubling image resolution quadruples the token count and makes attention prohibitively expensive at high resolution.
-Self-attention has O(n²·d) complexity where n is the sequence length (number of patches) and d is the embedding dimension. For 224×224 with patch size 16: n=196, manageable. For 512×512 with patch size 8: n=4096, the attention matrix is 4096×4096 — ~16M elements per head, making it 44× more expensive than 224×224. FlashAttention reduces memory from O(n²) to O(n) by tiling the computation, but the FLOPs are still O(n²). Swin's local window attention reduces this to O(n·W²) where W=7 is the window size.
+Self-attention has O(n²·d) complexity where n is the sequence length (number of patches) and d is the embedding dimension. For 224×224 with patch size 16: n=196, manageable. For 512×512 with patch size 8: n=4096, the attention matrix is 4096×4096 — ~16M elements per head, about 437× as many as at 224×224. FlashAttention reduces memory from O(n²) to O(n) by tiling the computation, but the FLOPs are still O(n²). Swin's local window attention reduces this to O(n·W²) where W=7 is the window size.
 
 **Q: How do you fine-tune a pretrained ViT on a small custom dataset (< 10k images)?**
 **Short:** Start from a heavily pretrained checkpoint, linear-probe the head first, then unfreeze with layer-wise LR decay and strong augmentation plus stochastic depth.
@@ -837,7 +841,7 @@ Absolute positional encodings assign a fixed or learned embedding to each positi
 
 **Q: How does the Swin Transformer's shifted window mechanism work?**
 **Short:** Alternating blocks shift window partitions by half a window size, so tokens on a window's boundary in one block become interior tokens in the next, enabling cross-window flow.
-In each Swin block pair, Window Multi-head Self-Attention (W-MSA) computes attention within fixed M×M windows (M=7). The next block uses Shifted Window Multi-head Self-Attention (SW-MSA), where windows are shifted by (M/2, M/2) pixels before partitioning. This means tokens at window boundaries in W-MSA are now in the interior of a shifted window, enabling cross-window information flow. Efficient cyclic shift + masking implements this without padding overhead. Without shifted windows, the model cannot capture global context across arbitrary token pairs.
+In each Swin block pair, Window Multi-head Self-Attention (W-MSA) computes attention within fixed M×M windows (M=7). The next block uses Shifted Window Multi-head Self-Attention (SW-MSA), where windows are shifted by (⌊M/2⌋, ⌊M/2⌋) tokens before partitioning. This means tokens at window boundaries in W-MSA are now in the interior of a shifted window, enabling cross-window information flow. Efficient cyclic shift + masking implements this without padding overhead. Without shifted windows, the model cannot capture global context across arbitrary token pairs.
 
 **Q: What is DINOv2 and why are its frozen features strong across tasks?**
 **Short:** DINOv2 trains ViT with a self-distillation objective on a 142M curated dataset, producing linearly separable features that beat supervised ImageNet pretraining.
@@ -848,8 +852,8 @@ DINOv2 (Oquab et al., 2023) trains ViT using a self-supervised DINO objective on
 CNN feature maps can be visualized with Grad-CAM: compute gradients of the target class score with respect to the last convolutional feature map and weight-sum the feature channels. This produces a heatmap highlighting discriminative regions. ViT attention maps from the last transformer block (especially the CLS token's attention to patch tokens) can sometimes reveal the attended regions, but they are noisier and less reliable than Grad-CAM. DINO-pretrained ViTs have cleaner attention that genuinely segments objects. For production explainability with ViTs, Attention Rollout (averaging attention maps across layers and heads) or GradCAM applied to the patch tokens gives more reliable attribution.
 
 **Q: What tradeoffs exist between patch size 16×16 vs 8×8 in ViT?**
-**Short:** An 8x8 patch size gives finer spatial resolution and about 2% higher top-1 accuracy than 16x16, but at four times the token count and attention compute.
-Patch size 16×16 on 224×224 input gives 196 tokens — manageable attention cost (O(196²) per head). Patch size 8×8 gives 784 tokens — 16× more expensive attention. Smaller patches provide finer spatial resolution, which improves performance on dense prediction tasks and on images with small objects. ViT-B/8 outperforms ViT-B/16 on ImageNet by ~2% top-1 but requires 4× more computation and memory. For classification, 16×16 is standard. For segmentation and detection where spatial precision matters, 8×8 or Swin's hierarchical approach is preferred.
+**Short:** An 8x8 patch gives finer spatial resolution and about 1 point more ImageNet top-1 than 16x16, for four times the tokens, 16 times the attention scores and about 4.5 times the compute.
+Patch size 16×16 on 224×224 input gives 196 tokens — manageable attention cost (O(196²) per head). Patch size 8×8 gives 784 tokens — 16× more expensive attention. Smaller patches provide finer spatial resolution, which improves performance on dense prediction tasks and on images with small objects. On ImageNet at 224px, timm's `augreg_in21k_ft_in1k` checkpoints reach 85.8% top-1 with ViT-B/8 and 84.5% with ViT-B/16. The whole model costs about 4.5× the multiply-adds (78 against 17.6 billion), because the MLP and projection layers grow only with the token count. For classification, 16×16 is standard. For segmentation and detection where spatial precision matters, 8×8 or Swin's hierarchical approach is preferred.
 
 **Q: Why do Vision Transformers require more training data than CNNs?**
 **Short:** ViTs lack CNNs' built-in locality and translation-equivariance priors, so they trail ResNets from scratch and only pull ahead once pretrained at ImageNet-21k scale or beyond.
@@ -861,7 +865,7 @@ Yes, global average pooling over all patch tokens is a drop-in alternative to th
 
 **Q: How do Vision Transformers scale with more data and parameters compared to CNNs?**
 **Short:** ViTs keep gaining accuracy as data and parameters grow without the early plateau CNNs hit, but remain worse than a ResNet in low-data regimes under roughly 100k images.
-ViTs keep gaining accuracy as data and model size grow, while CNNs hit diminishing returns — ViT-H/14 pretrained on JFT-3B reaches 88.6% ImageNet top-1. This favorable scaling is the core reason ViT displaced CNNs at the high end: doubling parameters and data yields a predictable gain that does not plateau as early as the ResNet/EfficientNet families. The flip side is data hunger in the low regime — the same architecture that scales beautifully to billions of images is worse than a ResNet on 100k. Choose ViT when you can supply scale (data, compute, or a large pretrained checkpoint); choose a CNN when you cannot.
+ViTs keep gaining accuracy as data and model size grow, while CNNs hit diminishing returns — ViT-H/14 pretrained on JFT-300M reaches 88.6% ImageNet top-1, and the larger ViT-G/14 on JFT-3B reaches 90.45%. This favorable scaling is the core reason ViT displaced CNNs at the high end: doubling parameters and data yields a predictable gain that does not plateau as early as the ResNet/EfficientNet families. The flip side is data hunger in the low regime — the same architecture that scales beautifully to billions of images is worse than a ResNet on 100k. Choose ViT when you can supply scale (data, compute, or a large pretrained checkpoint); choose a CNN when you cannot.
 
 ---
 
@@ -870,7 +874,7 @@ ViTs keep gaining accuracy as data and model size grow, while CNNs hit diminishi
 1. Always start from the strongest available pretrained checkpoint: for general vision tasks, DINOv3 ViT-L/16 (DINOv2 ViT-L/14 where the DINOv3 License does not fit); for vision-language tasks, CLIP ViT-L/14 or OpenCLIP ViT-G/14. Training ViT from scratch on fewer than 1M images is almost never justified.
 2. Use layer-wise LR decay with decay=0.65 for all ViT fine-tuning. This single change routinely gives 3–7% improvement over uniform LR.
 3. Enable fused attention through `torch.nn.functional.scaled_dot_product_attention` (PyTorch 2.0+), which picks FlashAttention or the memory-efficient kernel for the GPU, to reduce memory and speed up training by 2×.
-4. For CLIP-based classification, always use an ensemble of 7–80 text prompt templates and average their text embeddings. The OpenAI ImageNet template set is publicly available and provides +5% over single templates.
+4. For CLIP-based classification, always use an ensemble of 7–80 text prompt templates and average their text embeddings. The OpenAI ImageNet template set is publicly available and adds 3.5 points on ImageNet over a single template.
 5. When fine-tuning ViT at a different resolution from pretraining, interpolate positional embeddings: use `timm`'s built-in `resize_pos_embed` utility or call `model.set_input_size(new_size)`.
 6. Apply stochastic depth (drop path) regularization: `drop_path_rate=0.1` for ViT-S, 0.2 for ViT-B, 0.3 for ViT-L. This significantly reduces overfitting on small-to-medium fine-tuning sets.
 7. Use EMA (Exponential Moving Average) of model weights during fine-tuning: decay=0.9999, evaluated every epoch. EMA typically improves top-1 accuracy by 0.2–0.5% with zero inference overhead.
@@ -884,7 +888,7 @@ ViTs keep gaining accuracy as data and model size grow, while CNNs hit diminishi
 
 **Problem**: A fashion e-commerce platform needs to retrieve visually similar products from a catalog of 5M items. Queries come from user-uploaded photos (varied backgrounds, lighting, angles). Target: top-10 recall > 85% on a benchmark of 10k query-gallery pairs.
 
-**Architecture**: CLIP ViT-L/14 as the image encoder (fine-tuned for fashion). The text encoder is discarded at inference. Image embeddings are stored in a FAISS IVF-PQ index for approximate nearest neighbor search.
+**Architecture**: CLIP ViT-L/14 as the image encoder (fine-tuned for fashion). The text encoder is discarded at inference. Image embeddings are stored in a FAISS IVFFlat index for approximate nearest neighbor search.
 
 **Fine-tuning**: Triplet loss with hard negative mining on 2M (anchor, positive, negative) triplets. Anchor: product catalog image; positive: user photo of the same product; negative: hard negative from same category (different product). LR 5e-5 with layer decay 0.75, 30 epochs, batch 512 on 8× A100.
 
@@ -894,7 +898,7 @@ ViTs keep gaining accuracy as data and model size grow, while CNNs hit diminishi
 
 **Fix**: Added a second stage of contrastive fine-tuning on sub-category hard negatives, mined by running k-NN at the sub-category level. Recall reached 87%.
 
-**Production deployment**: ViT-L/14 encoder exported to TensorRT FP16, 8ms per image on T4 GPU. FAISS IVFFlat with nlist=4096, nprobe=64: search over 5M vectors in ~3ms with recall@100 = 99.5% vs exact search. End-to-end query latency P99 = 25ms. Index stored in 5GB (d=768 float16 vectors, 5M items = 7.2GB raw, compressed by IVF-PQ to 5GB).
+**Production deployment**: ViT-L/14 encoder exported to TensorRT FP16, 8ms per image on T4 GPU. FAISS IVFFlat with nlist=4096, nprobe=64: search over 5M vectors in ~3ms with recall@100 = 99.5% vs exact search. End-to-end query latency P99 = 25ms. Index size 15.4GB (5M items, d=768, float32, which IVFFlat stores without compression).
 
 ### Decoding the index-size arithmetic
 
@@ -911,20 +915,20 @@ Both numbers are fixed before you write a line of serving code, which makes embe
 |--------|------------|
 | `num_items` | Catalog size — 5M products here |
 | `d` | Embedding dimension, 768 (ViT-L/14 projects to this before indexing) |
-| `bytes_per_component` | 2 for float16, 4 for float32 — halving this halves the index |
+| `bytes_per_component` | 4 for float32 (IVFFlat), 2 for float16 (`IndexIVFScalarQuantizer` with `QT_fp16`), so float16 halves the index |
 | `nlist` | Number of IVF partitions the vectors are clustered into (4096) |
 | `nprobe` | How many of those partitions a query actually scans (64) |
 | `nprobe / nlist` | Fraction of the catalog touched per query — the recall/latency dial |
 
-**Walk one example.** The 7.2GB and the ~3ms search quoted just above:
+**Walk one example.** The 15.4GB and the ~3ms search quoted just above:
 
 ```
   raw storage
-    5,000,000 x 768 x 2 bytes = 7,680,000,000 bytes
-                              = 7.68 GB  (decimal)
-                              = 7.15 GiB (binary)   <- the "7.2GB" figure
-    float32 instead of float16 would be 15.36 GB.
-    IVF-PQ compresses 7.2 -> 5.0, a 1.44x reduction.
+    5,000,000 x 768 x 4 bytes = 15,360,000,000 bytes
+                              = 15.36 GB (decimal)   <- the "15.4GB" figure
+                              = 14.31 GiB (binary)
+    float16 instead of float32 would be 7.68 GB.
+    One 8-byte id for each item adds 0.04 GB.
 
   search work
     nprobe / nlist = 64 / 4096         = 1/64 = 1.56% of partitions

@@ -1,0 +1,204 @@
+# How does a picture turn into pure noise, a bit in each round?
+writer ml-11
+page ml/generative_models/generative_models.md
+stage 36 35 10
+example 0 200 400 600 900 1000 0.81 0.58 0.16 0.99 0.80 0.59 0.44 0.90 0.98 0.17 0.02 1.00 15 weights of picture and noise, computed from the linear and the cosine schedule of the page
+B cells 18,7.6 grey "_" side=344 tall=130
+P plot 18,7.6 w=315 h=120 x=0..14 y=-2..2 hidden "" ""
+H curve P grey "0.0,-0.799 0.25,-0.798 0.5,-0.797 0.75,-0.795 1.0,-0.792 1.25,-0.787 1.5,-0.781 1.75,-0.771 2.0,-0.758 2.25,-0.740 2.5,-0.715 2.75,-0.683 3.0,-0.641 3.25,-0.588 3.5,-0.522 3.75,-0.444 4.0,-0.351 4.25,-0.245 4.5,-0.126 4.75,0.004 5.0,0.141 5.25,0.281 5.5,0.419 5.75,0.549 6.0,0.666 6.25,0.764 6.5,0.838 6.75,0.884 7.0,0.900 7.25,0.884 7.5,0.838 7.75,0.764 8.0,0.666 8.25,0.549 8.5,0.419 8.75,0.281 9.0,0.141 9.25,0.004 9.5,-0.126 9.75,-0.245 10.0,-0.351 10.25,-0.444 10.5,-0.522 10.75,-0.588 11.0,-0.641 11.25,-0.683 11.5,-0.715 11.75,-0.740 12.0,-0.758 12.25,-0.771 12.5,-0.781 12.75,-0.787 13.0,-0.792 13.25,-0.795 13.5,-0.797 13.75,-0.798 14.0,-0.799"
+n0 dot 2.2,7.2 orange hidden
+n1 dot 4.45,11.24 orange hidden
+n2 dot 6.7,9.8 orange hidden
+n3 dot 8.95,9.42 orange hidden
+n4 dot 11.2,7.43 orange hidden
+n5 dot 13.45,3.24 orange hidden
+n6 dot 15.7,4.05 orange hidden
+n7 dot 17.95,8.34 orange hidden
+n8 dot 20.2,10.84 orange hidden
+n9 dot 22.45,11.27 orange hidden
+n10 dot 24.7,9.98 orange hidden
+n11 dot 26.95,2.5 orange hidden
+n12 dot 29.2,7.79 orange hidden
+n13 dot 31.45,4.71 orange hidden
+n14 dot 33.7,9.45 orange hidden
+d0 dot 2.2,10.0 blue hidden
+d1 dot 4.45,9.98 blue hidden
+d2 dot 6.7,9.87 blue hidden
+d3 dot 8.95,9.52 blue hidden
+d4 dot 11.2,8.65 blue hidden
+d5 dot 13.45,7.18 blue hidden
+d6 dot 15.7,5.6 blue hidden
+d7 dot 17.95,4.9 blue hidden
+d8 dot 20.2,5.6 blue hidden
+d9 dot 22.45,7.18 blue hidden
+d10 dot 24.7,8.65 blue hidden
+d11 dot 26.95,9.52 blue hidden
+d12 dot 29.2,9.87 blue hidden
+d13 dot 31.45,9.98 blue hidden
+d14 dot 33.7,10.0 blue hidden
+T bar 18.4,16.2 purple w=130 0 "round of 1,000" ""
+A bar 18.4,18.5 blue w=130 0 "weight of picture" ""
+E bar 18.4,20.8 orange w=130 0 "weight of noise" ""
+l1 text 1.1,23.6 left "blue: the pixels, grey line: the clean picture"
+l2 text 1.1,25.6 left ""
+r1 text 1.1,28 left ""
+r2 text 1.1,30.1 left ""
+r3 text 1.1,32.2 left ""
+
+> 15 pixels of a picture. The height of a dot is how bright the pixel is: a hill.
+quote The clean training image
+trace H
+then show d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14
+fill A 1
+set A "1"
+set E "0"
+set T "0"
+expect 15 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14 blue
+
+> One random value for each pixel: the noise. In it there is no hill.
+quote One N(0, I) draw
+show n0+n1+n2+n3+n4+n5+n6+n7+n8+n9+n10+n11+n12+n13+n14
+set l2 "orange: the noise, one value for each pixel"
+expect 15 n0+n1+n2+n3+n4+n5+n6+n7+n8+n9+n10+n11+n12+n13+n14 orange
+
+> Round 50: much picture plus a little noise. The hill is still clear.
+quote At t = 50 the pixel is still 98.5% its original value
+then move d0 2.2,9.89
+move d1 4.45,10.56
+move d2 6.7,10.22
+move d3 8.95,9.8
+move d4 11.2,8.61
+move d5 13.45,6.44
+move d6 15.7,5.03
+move d7 17.95,5.07
+move d8 20.2,6.18
+move d9 22.45,7.81
+move d10 24.7,9.04
+move d11 26.95,8.63
+move d12 29.2,9.87
+move d13 31.45,9.45
+move d14 33.7,10.28
+fill T 50/1000
+set T "50"
+fill A 0.985
+set A "0.99"
+fill E 0.170
+set E "0.17"
+
+> By round 400 the noise has more weight. The hill is hard to see.
+quote where the 0.4418/0.8971 split leaves both terms visible
+then move d0 2.2,9.31
+move d1 4.45,11.65
+move d2 6.7,10.73
+move d3 8.95,10.22
+move d4 11.2,8.36
+move d5 13.45,4.71
+move d6 15.7,3.91
+move d7 17.95,5.84
+move d8 20.2,7.87
+move d9 22.45,9.4
+move d10 24.7,9.85
+move d11 26.95,6.18
+move d12 29.2,9.56
+move d13 31.45,7.84
+move d14 33.7,10.62
+fill T 200/1000
+set T "200"
+fill A 0.812
+set A "0.81"
+fill E 0.584
+set E "0.58"
+then move d0 2.2,8.3
+move d1 4.45,11.91
+move d2 6.7,10.58
+move d3 8.95,10.08
+move d4 11.2,7.91
+move d5 13.45,3.5
+move d6 15.7,3.53
+move d7 17.95,7.07
+move d8 20.2,9.62
+move d9 22.45,10.7
+move d10 24.7,10.2
+move d11 26.95,3.87
+move d12 29.2,8.78
+move d13 31.45,6.05
+move d14 33.7,10.31
+fill T 400/1000
+set T "400"
+fill A 0.442
+set A "0.44"
+fill E 0.897
+set E "0.90"
+set r1 "round 400, linear schedule: 0.44 picture, 0.90 noise"
+
+> Round 900: the picture is almost gone. Each pixel sits on its noise value.
+quote x_t = -1.4866 is essentially eps itself
+then move d0 2.2,7.59
+move d1 4.45,11.57
+move d2 6.7,10.14
+move d3 8.95,9.7
+move d4 11.2,7.6
+move d5 13.45,3.22
+move d6 15.7,3.78
+move d7 17.95,7.9
+move d8 20.2,10.48
+move d9 22.45,11.15
+move d10 24.7,10.12
+move d11 26.95,2.88
+move d12 29.2,8.16
+move d13 31.45,5.13
+move d14 33.7,9.81
+fill T 600/1000
+set T "600"
+fill A 0.161
+set A "0.16"
+fill E 0.987
+set E "0.99"
+then move d0 2.2,7.24
+move d1 4.45,11.28
+move d2 6.7,9.84
+move d3 8.95,9.45
+move d4 11.2,7.45
+move d5 13.45,3.23
+move d6 15.7,4.02
+move d7 17.95,8.3
+move d8 20.2,10.81
+move d9 22.45,11.26
+move d10 24.7,10.0
+move d11 26.95,2.53
+move d12 29.2,7.83
+move d13 31.45,4.75
+move d14 33.7,9.48
+fill T 900/1000
+set T "900"
+fill A 0.017
+set A "0.02"
+fill E 1.000
+set E "1.00"
+
+> A schedule sets the weights. Go back to round 400, now with a cosine schedule.
+quote the schedule alone decides the mixing ratio
+quote the cosine schedule keeps more signal in the middle steps where image structure forms
+then move d0 2.2,9.29
+move d1 4.45,11.67
+move d2 6.7,10.74
+move d3 8.95,10.23
+move d4 11.2,8.35
+move d5 13.45,4.67
+move d6 15.7,3.88
+move d7 17.95,5.87
+move d8 20.2,7.91
+move d9 22.45,9.44
+move d10 24.7,9.86
+move d11 26.95,6.12
+move d12 29.2,9.54
+move d13 31.45,7.79
+move d14 33.7,10.62
+fill T 400/1000
+set T "400"
+fill A 0.805
+set A "0.80"
+fill E 0.594
+set E "0.59"
+set r2 "round 400, cosine schedule: 0.80 picture, 0.59 noise"
+set r3 "same round and noise: with cosine the hill lasts longer"

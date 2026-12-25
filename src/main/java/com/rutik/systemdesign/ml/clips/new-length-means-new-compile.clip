@@ -1,0 +1,180 @@
+# Each batch has another length. Why does training stand still again and again?
+writer ml-13
+page ml/jax_and_xla/jax_and_xla.md
+stage 36 31.6 10
+example 317 402 290 451 batch lengths chosen here, all below the 512 of the page
+example 0..4 the four calls, and the compiles that JAX 0.12.1 made for them in a test
+hb text 1.2,2 left "batches, by length"
+hs text 31,2 "programs"
+S cells 31,8.5 grey "_ | _ | _ | _" side=70 tall=22
+b1 cells 5.95,4.6 blue "317" side=95 tall=22
+z1 cells 13.75,4.6 grey hidden "_" side=57 tall=22
+b2 cells 7.25,7.2 blue "402" side=121 tall=22
+z2 cells 15.05,7.2 grey hidden "_" side=31 tall=22
+b3 cells 5.55,9.8 blue "290" side=87 tall=22
+z3 cells 13.35,9.8 grey hidden "_" side=65 tall=22
+b4 cells 7.95,12.4 blue "451" side=135 tall=22
+z4 cells 15.75,12.4 grey hidden "_" side=17 tall=22
+mt text 12.4,18.3 right "compiler"
+M cells 18.5,18.3 grey "_" side=100 tall=30
+k1 cells 19.6,4.6 blue hidden "317" side=46 tall=22
+k2 cells 19.6,7.2 blue hidden "402" side=46 tall=22
+k3 cells 19.6,9.8 blue hidden "290" side=46 tall=22
+k4 cells 19.6,12.4 blue hidden "451" side=46 tall=22
+g1 cells 31,4.6 purple hidden "317" side=70 tall=22
+g2 cells 31,7.2 purple hidden "402" side=70 tall=22
+g3 cells 31,9.8 purple hidden "290" side=70 tall=22
+g4 cells 31,12.4 purple hidden "451" side=70 tall=22
+h cells 31,4.6 purple hidden "512" side=70 tall=22
+s text 34.8,15 right ""
+T1 bar 18.8,22 orange w=150 0 "own lengths" "0 compiles"
+T2 bar 18.8,24.2 orange hidden w=150 0 "all 512" "0 compiles"
+r text 1.1,26.4 left ""
+lg text 1.1,28.6 left "blue: waits, green: trained, red: does not fit"
+lh text 1.1,30.4 left "orange: compiling, purple: a program"
+
+> JAX makes a program for one exact input length. The first batch has length 317.
+quote A shape is part of the compiled program
+show k1
+then move k1 24.6,4.6
+then set s "no program for 317"
+then
+then
+move k1 18.5,18.3
+set s ""
+then paint k1[0] orange
+fill T1 1/8
+paint M[0] orange
+then fill T1 2/8
+then set T1 "1 compile"
+hide k1
+paint M[0] grey
+show g1 from M
+then paint b1[0] green
+expect 1 g1 purple "317"
+expect 1 b1 green
+
+> 402 goes to the program for 317. That is another length, so it does not fit.
+quote so each new length is a new program
+show k2
+then move k2 24.6,4.6
+then paint k2[0] red
+set s "402 does not fit the program for 317"
+expect 1 g1 purple "317"
+expect 1 b1+b2 green
+expect 1 k2 red "402"
+
+> JAX compiles again, for 402. The batch waits for that program, then it trains.
+quote each new length pays a full compile
+paint k2[0] blue
+set s ""
+move k2 18.5,18.3
+then paint k2[0] orange
+fill T1 3/8
+paint M[0] orange
+then fill T1 4/8
+then set T1 "2 compiles"
+hide k2
+paint M[0] grey
+show g2 from M
+then paint b2[0] green
+expect 2 g1+g2 purple
+expect 2 b1+b2 green
+
+> 290 and 451 are new too. 4 batches, 4 compiles: training mostly waits.
+quote each new length pays a full compile
+show k3
+then move k3 24.6,5.9
+then paint k3[0] red
+set s "no program for 290"
+then
+then
+paint k3[0] blue
+move k3 18.5,18.3
+set s ""
+then paint k3[0] orange
+fill T1 5/8
+paint M[0] orange
+then fill T1 6/8
+then set T1 "3 compiles"
+hide k3
+paint M[0] grey
+show g3 from M
+then paint b3[0] green
+then show k4
+then move k4 24.6,7.2
+then paint k4[0] red
+set s "no program for 451"
+then
+then
+paint k4[0] blue
+move k4 18.5,18.3
+set s ""
+then paint k4[0] orange
+fill T1 7/8
+paint M[0] orange
+then fill T1 8/8
+then set T1 "4 compiles"
+hide k4
+paint M[0] grey
+show g4 from M
+then paint b4[0] green
+expect 4 g1+g2+g3+g4 purple
+expect 4 b1+b2+b3+b4 green
+
+> Start again. Fill each batch with blanks (grey) to 512: now all have one length.
+quote pad on the host to a handful of buckets, mask the padding inside the loss
+hide g1+g2+g3+g4
+paint b1[0]+b2[0]+b3[0]+b4[0] blue
+then show z1
+then show z2
+then show z3
+then show z4
+show T2
+expect 4 z1+z2+z3+z4 grey
+
+> The first batch needs one compile, for 512.
+quote With padding to a fixed bucket
+move k1 19.6,4.6
+move k2 19.6,7.2
+move k3 19.6,9.8
+move k4 19.6,12.4
+paint k1[0]+k2[0]+k3[0]+k4[0] blue
+set k1[0]+k2[0]+k3[0]+k4[0] "512"
+then show k1
+then move k1 24.6,4.6
+then set s "no program for 512"
+then
+then
+move k1 18.5,18.3
+set s ""
+then paint k1[0] orange
+fill T2 1/8
+paint M[0] orange
+then fill T2 2/8
+then set T2 "1 compile"
+hide k1
+paint M[0] grey
+show h from M
+then paint b1[0] green
+expect 1 h purple "512"
+
+> The other three find that program at once. No compile, so no wait.
+quote every batch of length up to 512 reuses one executable
+show k2
+then move k2 24.6,4.6
+then set s "512 fits"
+paint b2[0] green
+hide k2
+show k3
+then move k3 24.6,4.6
+then paint b3[0] green
+hide k3
+show k4
+then move k4 24.6,4.6
+then paint b4[0] green
+hide k4
+then set r "a longer batch goes to the next size, 1024"
+quote BUCKETS = (128, 256, 512, 1024, 2048)
+expect 4 b1+b2+b3+b4 green
+expect 1 h purple "512"

@@ -185,6 +185,8 @@ Once you have those directions, the matrix stops being a grid of numbers and bec
       A (1, 0) = (4, 2)   -- not a multiple of (1, 0), so it got rotated as well as stretched
 ```
 
+<!-- clip two-arrows-refuse-to-turn -->
+
 Two independent sanity checks come free and are worth memorising: the eigenvalues sum to the
 trace (`5 + 2 = 7 = 4 + 3`) and multiply to the determinant (`5 * 2 = 10 = 4*3 - 1*2`). If your
 computed eigenvalues fail either, you made an arithmetic error before you wrote a line of code.
@@ -241,6 +243,8 @@ That is a stronger claim than eigendecomposition makes. Eigen requires the matri
 Read the three steps geometrically: `V^T` swings the plane so the two stretch axes line up with
 the coordinate axes, `Sigma` stretches one of them by 6.71 and the other by 2.24, and `U` swings
 the result into its final orientation.
+
+<!-- clip circle-rotates-stretches-rotates -->
 
 **Walk the rank-k truncation arithmetic.** "Energy" is the sum of squared singular values:
 
@@ -514,6 +518,8 @@ then every gradient as an explicit product of locals:
           loss after the update: 0.405 -> 0.128902
 ```
 
+<!-- clip blame-multiplies-back-through-the-net -->
+
 `dL/dw1 = 5.40` is the single most instructive number here. It is bigger than `dL/dw2 = 1.53` not
 because `w1` matters more, but because the chain that reaches it happens to multiply by `x = 3.0`
 and `w2 = 2.0` on the way. Every factor in that product is a number the forward pass already
@@ -521,8 +527,8 @@ computed and cached — which is exactly why frameworks store activations during
 and why activation memory, not weight memory, dominates training footprints.
 
 **Why one term in that chain is the whole story of deep-network training.** The `relu'(z1)` factor
-is `1` here because `z1 = 1.7` was positive. Had `z1` been negative, that factor would be `0`, and
-`dL/dw1 = 0.9 * 2.0 * 0 * 3.0 = 0` — the gradient dies at the gate and `w1` never updates on this
+is `1` here because `z1 = 1.7` was positive. Had `z1` been negative, that factor would be `0`.
+Then `a1 = 0`, `z2 = -0.5`, the error is `-2.5`, and `dL/dw1 = -2.5 * 2.0 * 0 * 3.0 = 0` — the gradient dies at the gate and `w1` never updates on this
 example. Stack fifty layers and the same multiplication runs fifty times: with local factors
 averaging 0.5 the product is `0.5^50`, effectively zero (vanishing gradients); with factors
 averaging 1.5 it is `1.5^50`, astronomically large (exploding gradients). Nothing in backprop is
@@ -603,16 +609,17 @@ def pca_via_svd(X: np.ndarray, n_components: int) -> np.ndarray:
 
 ```mermaid
 xychart-beta
-    title "PCA scree plot: variance explained per principal component"
+    title "PCA scree plot of MNIST: variance explained per component"
     x-axis "principal component" [PC1, PC2, PC3, PC4, PC5, PC6, PC7, PC8, PC9, PC10]
-    y-axis "variance explained (%)" 0 --> 30
-    bar [24, 17, 12, 9, 7, 5, 4, 3, 2.5, 2]
+    y-axis "variance explained (%)" 0 --> 12
+    bar [9.7, 7.1, 6.2, 5.4, 4.9, 4.3, 3.3, 2.9, 2.8, 2.4]
 ```
 
 Eigenvalues sorted descending give each component's share of variance; the sum of the
 first k bars equals the `explained_variance_ratio[:n_components].sum()` that `pca_via_eigen`
-prints. The "elbow" (here around PC3-PC4) is a common cutoff — for 784-dimensional MNIST
-digits, roughly 50 components recover about 85% of the variance.
+prints. These ten bars (60,000 MNIST training images, 784 raw pixel values each) add up to 49%.
+50 components recover 82%, and it takes 59 for 85%, 87 for 90% and 154 for 95%. An "elbow" is a
+common cutoff, but this curve bends slowly, so a target share of the variance is the clearer rule.
 
 ### SVD for Recommendation Systems (Latent Factor Model)
 
@@ -728,7 +735,7 @@ Doubling the sequence quadruples both cost and memory while `d_k` stays put — 
 the whole reason FlashAttention (never materialising the full score matrix) and linear-attention
 variants exist.
 
-**PCA for image compression**: MNIST digits are 28x28 = 784-dimensional. PCA to 50 components retains ~85% of variance. SVD on the 60000 x 784 training matrix (economy SVD) produces 50 components in seconds. Reconstruction error = ||X - X_k||_F^2 / ||X||_F^2 ≈ 15%.
+**PCA for image compression**: MNIST digits are 28x28 = 784-dimensional. PCA to 50 components retains about 82% of the variance. SVD on the 60000 x 784 training matrix (economy SVD) produces 50 components in seconds. For centered X, the reconstruction error ||X - X_k||_F^2 / ||X||_F^2 is the rest, about 18%.
 
 **SVD for recommendation**: Netflix prize winning solution used SVD++ with 50 latent factors on a 480,000 user x 17,770 movie rating matrix. Singular values decayed exponentially — the top 50 captured most signal; remaining were noise.
 
@@ -777,22 +784,25 @@ variants exist.
 
 ## 10. Common Pitfalls
 
-**Pitfall 1 — Shape errors in batched matrix ops**: A team trained a model where the gradient update silently applied to the wrong axis. The code was `W += lr * grad` where grad had shape (out, in) but W had shape (in, out). NumPy broadcast made it "work" but optimized in the wrong direction. Always assert shapes explicitly:
+**Pitfall 1 - A transposed gradient in a square layer**: `W -= lr * grad` with `W` of shape (in, out) and `grad` of shape (out, in) raises an error in NumPy when the two sizes differ. In a square layer (in == out) the shapes match, so the code runs, every step goes in a wrong direction, and a shape assert sees nothing. Compare the gradient with a numerical one, and test each layer once with in != out:
 
 ```python
-# Broken: silent wrong-axis update
-W += lr * grad   # may broadcast incorrectly if shapes mismatch
+# Broken: runs without an error only when in_features == out_features
+grad = dL_dout.T @ X             # (out_features, in_features), transposed
+W -= lr * grad
 
-# Fixed: assert before update
+# Fixed: the right order, plus a check of the values and not only of the shape
+grad = X.T @ dL_dout             # (in_features, out_features)
 assert grad.shape == W.shape, f"Gradient shape {grad.shape} != W shape {W.shape}"
-W += lr * grad
+assert np.allclose(grad, numerical_gradient_check(loss_fn, W), atol=1e-4)
+W -= lr * grad
 ```
 
 **Pitfall 2 — Using eig instead of eigh for covariance matrices**: `np.linalg.eig` on a symmetric matrix can return complex eigenvalues due to floating point errors. `np.linalg.eigh` exploits symmetry, is faster (O(n^3) but with smaller constant), and always returns real eigenvalues. Production PCA code was using `eig` on a 10,000 x 10,000 covariance matrix, received complex eigenvectors, and the downstream classifier had NaN losses.
 
 **Pitfall 3 — Not centering data before PCA**: PCA via SVD on un-centered data computes the first principal component as roughly the mean direction, not the direction of maximum variance. A data pipeline skipped `X -= X.mean(axis=0)` because the features "looked small." The top principal component was uninformative, and models trained on the components performed no better than random on the validation set.
 
-**Pitfall 4 — Gradient accumulation shape mismatch with broadcasting**: In a model with bias term `b` of shape `(out_features,)`, the gradient `dL/db = dL_dout.sum(axis=0)` must sum over the batch axis. A bug that forgot the sum resulted in `dL/db` having shape `(batch, out_features)` — NumPy broadcast the addition `b += lr * dL_db` by expanding b along the batch axis, updating b to shape `(batch, out_features)`. The model appeared to train (loss decreased on batch 0) but crashed on batch 1 with a shape error.
+**Pitfall 4 - A bias that grows a batch axis through broadcasting**: For a bias `b` of shape `(out_features,)`, the gradient `dL/db = dL_dout.sum(axis=0)` must sum over the batch axis. Without the sum, `dL_db` has shape `(batch, out_features)`. The in-place form `b -= lr * dL_db` raises a `ValueError` at once, because NumPy does not grow an in-place target. The form `b = b - lr * dL_db` runs without an error: `b` now has shape `(batch, out_features)`, each row of the batch gets its own bias, and training goes on until a batch of another size, often the last one, fails with a shape error.
 
 ---
 
@@ -902,7 +912,7 @@ Repeatedly multiplying by the same weight matrix scales gradients by powers of i
 
 ## 14. Case Study
 
-**Scenario:** A global e-commerce marketplace (280M products, 400M monthly active users) stores 512-dimensional image embeddings for every product, totalling 143 GB of float32 vectors. Visual similarity search serving 18,000 QPS at p99 < 45ms is bottlenecked by memory bandwidth and index build time. The goal: reduce embedding dimensionality from 512d to 64d using PCA while retaining >= 95% explained variance, cutting memory from 143 GB to 18 GB, reducing HNSW index build time from 14 hours to 2 hours, and maintaining Recall@10 >= 0.91 for visual search.
+**Scenario:** A global e-commerce marketplace (280M products, 400M monthly active users) stores 512-dimensional image embeddings for every product, totalling 573 GB of float32 vectors. Visual similarity search serving 18,000 QPS at p99 < 45ms is bottlenecked by memory bandwidth and index build time. The goal: reduce embedding dimensionality from 512d to 64d using PCA while retaining >= 95% explained variance, cutting vector memory from 573 GB to 18 GB (one byte per value), reducing HNSW index build time from 14 hours to 2 hours, and maintaining Recall@10 >= 0.91 for visual search.
 
 **Architecture:**
 ```mermaid
@@ -916,8 +926,8 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     EN(["EfficientNet-B5 Backbone (pretrained)<br/>512-d L2-normalised embeddings<br/>10M products/day, 8xA100"]) --> PCA["PCA Whitening Pipeline (offline, weekly)<br/>Incremental PCA on 280M x 512<br/>32 GB RAM budget<br/>Output: W (512x64)"]
-    PCA --> CE(["Compressed Embeddings (64d float32)<br/>280M x 64 x 4B = 71.7 GB -> int8 = 18 GB<br/>PQ delta-compression for HNSW"])
-    CE --> HNSW["HNSW Index (FAISS, M=32, efConstruction=200)<br/>Build: 2.1 hr / 64 cores<br/>Index size: 22 GB"]
+    PCA --> CE(["Compressed Embeddings (64d float32)<br/>280M x 64 x 4B = 71.7 GB -> int8 = 18 GB<br/>8-bit scalar codes inside HNSW"])
+    CE --> HNSW["HNSW Index (FAISS, M=32, efConstruction=200)<br/>Build: 2.1 hr / 64 cores<br/>Index size: 90 GB"]
     HNSW --> VS(["Visual Search Service<br/>18K QPS, p99 < 45ms<br/>Query -> W -> 64d -> HNSW -> re-rank top-100<br/>Re-rank: full 512d dot product"])
 
     class EN,CE,VS io
@@ -993,14 +1003,14 @@ def apply_pca_whitening(
 
     return projected.astype(np.float32)
 
-def quantise_to_int8(
+def quantise_to_uint8(
     embeddings_f32: np.ndarray,   # shape (N, 64), normalised to [-1, 1]
 ) -> tuple[np.ndarray, float, float]:
-    """Quantise float32 embeddings to int8 for 4x memory reduction."""
+    """Quantise float32 embeddings to 8 bits for a 4x memory reduction."""
     min_val = float(embeddings_f32.min())
     max_val = float(embeddings_f32.max())
     scale = (max_val - min_val) / 255.0
-    quantised = ((embeddings_f32 - min_val) / scale).round().astype(np.int8)
+    quantised = ((embeddings_f32 - min_val) / scale).round().astype(np.uint8)   # 0..255
     return quantised, scale, min_val
 ```
 
@@ -1012,9 +1022,11 @@ def build_hnsw_index(
     M: int = 32,
     ef_construction: int = 200,
     metric: int = faiss.METRIC_INNER_PRODUCT,  # cosine via L2-norm
-) -> faiss.IndexHNSWFlat:
+) -> faiss.IndexHNSWSQ:
     d = embeddings.shape[1]
-    index = faiss.IndexHNSWFlat(d, M, metric)
+    # 8-bit codes: 64 bytes of vector + M * 2 * 4 = 256 bytes of links = 320 bytes per product (faiss 1.16.1 uses 336)
+    index = faiss.IndexHNSWSQ(d, faiss.ScalarQuantizer.QT_8bit, M, metric)
+    index.train(embeddings[:1_000_000])   # learns the value range of each dimension
     index.hnsw.efConstruction = ef_construction
     index.hnsw.efSearch = 128   # higher ef at search time for better recall
 
@@ -1031,7 +1043,7 @@ def build_hnsw_index(
 def search_with_rerank(
     query_512d: np.ndarray,        # shape (1, 512), raw embedding
     ipca: IncrementalPCA,
-    index: faiss.IndexHNSWFlat,
+    index: faiss.IndexHNSWSQ,
     full_embeddings_512d: np.ndarray,  # kept in S3, fetched for top-K
     top_k: int = 10,
     candidate_k: int = 100,
@@ -1075,8 +1087,9 @@ new_embeddings = apply_pca_whitening(new_products, new_ipca)
 # incremental update with rotation alignment between old and new PCA
 # Option 1 (simpler): full re-projection and HNSW rebuild on each refit
 # Option 2 (efficient): align new PCA to old via Procrustes rotation
-R, _ = np.linalg.qr(old_W.T @ new_W)   # orthogonal alignment
-aligned_new_W = new_W @ R               # rotate new axes to match old
+U, _, Vt = np.linalg.svd(new_W.T @ old_W)   # orthogonal Procrustes, both W are (512, 64)
+aligned_new_W = new_W @ (U @ Vt)            # rotate new axes to match old
+# then center and whiten new vectors with the OLD mean and std
 ```
 
 **Pitfall 3 - Ignoring whitening causes PCA dimensions with unequal variance to bias HNSW:**
@@ -1084,7 +1097,7 @@ aligned_new_W = new_W @ R               # rotate new axes to match old
 # BROKEN: without whitening, first few PCs have much larger variance than later PCs
 # HNSW distance computation is dominated by the first 5-10 dimensions
 projected = embeddings @ ipca.components_.T   # no whitening
-# PC1 variance = 12.4, PC64 variance = 0.02 -> 620x imbalance
+# PC1 variance = 0.124, PC64 variance = 0.0002 -> 620x imbalance
 # L2 distance in 64d space effectively uses only ~15 meaningful dimensions
 
 # FIX: whiten to equalise variance across all 64 dimensions
@@ -1101,7 +1114,7 @@ projected_whitened = projected / std   # all dims have variance ~1
 | Explained variance retained | 100% | 96.3% |
 | Embedding memory (280M products) | 573 GB | 71.7 GB float32 / 18 GB int8 |
 | HNSW index build time | 14.2 hr | 2.1 hr |
-| HNSW index size | 89 GB | 22 GB |
+| HNSW index size (vectors + 256 bytes of links each) | 645 GB float32 | 90 GB int8 |
 | Search throughput (single machine) | 4,200 QPS | 18,400 QPS |
 | p50 search latency | 8ms | 3ms |
 | p99 search latency | 62ms | 41ms |
@@ -1111,14 +1124,14 @@ projected_whitened = projected / std   # all dims have variance ~1
 
 **Interview discussion points:**
 
-**Why does whitening improve downstream HNSW search quality?** Without whitening, PCA dimensions have variance proportional to their eigenvalues; the first principal component captures 12.4x more variance than the 64th. When computing L2 distances in this space, the first few dimensions contribute 12-600 times more to the distance than later dimensions, effectively discarding information in the lower-variance components. Whitening normalises each dimension to unit variance, so all 64 components contribute equally to distance computations, fully utilising the dimensionality reduction budget and improving Recall@10 from 0.79 to 0.91.
+**Why does whitening improve downstream HNSW search quality?** Without whitening, PCA dimensions have variance proportional to their eigenvalues; the first principal component has 620x the variance of the 64th (0.124 against 0.0002). In L2 distances in this space, the first dimension weighs up to 620 times more than the last one, effectively discarding information in the lower-variance components. Whitening normalises each dimension to unit variance, so all 64 components contribute equally to distance computations, fully utilising the dimensionality reduction budget and improving Recall@10 from 0.79 to 0.91.
 
-**What is the computational complexity of projecting 280M embeddings and how does IncrementalPCA fit within 32 GB RAM?** Full-batch PCA on a 280M x 512 matrix requires storing the covariance matrix (512 x 512 = 2MB, trivial) and the input matrix (573 GB, infeasible). IncrementalPCA processes the data in batches of 100K rows (200 MB per batch), updating sufficient statistics (sum and sum-of-squares) incrementally without storing the full matrix. The projection step (280M x 512) @ (512 x 64) requires loading each shard of 10M rows (20 GB) and computing a matrix product, achievable with 32 GB RAM by streaming shards sequentially.
+**What is the computational complexity of projecting 280M embeddings and how does IncrementalPCA fit within 32 GB RAM?** Full-batch PCA on a 280M x 512 matrix requires storing the covariance matrix (512 x 512 = 2MB, trivial) and the input matrix (573 GB, infeasible). IncrementalPCA processes the data in batches of 100K rows (200 MB per batch), and for each batch it runs a small SVD on the current components, scaled by their singular values, stacked on the new rows. It never stores the full matrix. The projection step (280M x 512) @ (512 x 64) requires loading each shard of 10M rows (20 GB) and computing a matrix product, achievable with 32 GB RAM by streaming shards sequentially.
 
 **Why do you re-rank with full 512d embeddings rather than accepting 64d search results directly?** 64d PCA at 96.3% explained variance discards 3.7% of variance that sometimes contains discriminative fine-grained texture information. For very similar products (e.g., two near-identical shirts differing only in subtle print pattern), the distinguishing signal may sit in the discarded dimensions. Re-ranking the top-100 candidates using full 512d dot products recovers this precision: Recall@10 improves from 0.91 to 0.96, while adding only 8ms of latency (100 dot products in 512d = trivial on any SIMD CPU).
 
-**How does product quantisation (PQ) for HNSW differ from int8 scalar quantisation?** Scalar quantisation uniformly maps each float32 value to int8, reducing 512d embeddings from 2048 bytes to 512 bytes (4x). Product quantisation splits the 64d vector into M sub-vectors (e.g., 8 sub-vectors of 8d each), trains a codebook of 256 centroids per sub-vector, and encodes each sub-vector as a single byte index. PQ reduces 64d float32 embeddings from 256 bytes to 8 bytes (32x compression), at the cost of additional reconstruction error. FAISS's IVFPQ combines inverted file indexing with PQ encoding, fitting 280M 64d embeddings in 2.2 GB with Recall@10 of 0.87 - a further 10x memory reduction at 4% recall cost.
+**How does product quantisation (PQ) for HNSW differ from int8 scalar quantisation?** Scalar quantisation uniformly maps each float32 value to int8, reducing 512d embeddings from 2048 bytes to 512 bytes (4x). Product quantisation splits the 64d vector into M sub-vectors (e.g., 8 sub-vectors of 8d each), trains a codebook of 256 centroids per sub-vector, and encodes each sub-vector as a single byte index. PQ reduces 64d float32 embeddings from 256 bytes to 8 bytes (32x compression), at the cost of additional reconstruction error. FAISS's IVFPQ combines inverted file indexing with PQ encoding. It stores 8 bytes of code and an 8-byte id per vector, so 280M vectors fit in 4.5 GB, about 20x less than the 90 GB HNSW index, at a Recall@10 of 0.87 instead of 0.91.
 
-**What is the Procrustes alignment used when refitting PCA weekly and why is it necessary?** When PCA is refit on a new snapshot of 280M products (with 1.5M product additions and deletions since last week), the principal component axes may rotate compared to the previous week's PCA. Products indexed under the old PCA axes would be incompatible with new products projected under the new axes if both are served from the same HNSW index. Procrustes alignment finds the optimal rotation matrix R minimising ||W_new - W_old @ R||_F, allowing new products to be projected to align with the existing index without a full rebuild, reducing weekly incremental update time from 2.1 hours to 18 minutes.
+**What is the Procrustes alignment used when refitting PCA weekly and why is it necessary?** When PCA is refit on a new snapshot of 280M products (products were added and deleted since last week), the principal component axes may rotate compared to the previous week's PCA. Products indexed under the old PCA axes would be incompatible with new products projected under the new axes if both are served from the same HNSW index. Procrustes alignment finds the optimal rotation matrix R minimising ||W_new @ R - W_old||_F, allowing new products to be projected to align with the existing index without a full rebuild, reducing weekly incremental update time from 2.1 hours to 18 minutes.
 
-**What is the numerical stability issue with computing covariance matrices from incremental batches?** Naive incremental computation of the sample covariance accumulates sum(x) and sum(x^2) separately, then computes variance as mean(x^2) - mean(x)^2. When values are large and close together (e.g., normalised embeddings near 0 with small differences), catastrophic cancellation occurs in floating-point arithmetic, producing negative variances. The correct approach is Welford's online algorithm, which computes mean and variance in a single numerically stable pass without computing sum of squares. Scikit-learn's IncrementalPCA implements Welford's algorithm internally, making it safe for this use case.
+**What is the numerical stability issue with computing covariance matrices from incremental batches?** Naive incremental computation of the sample covariance accumulates sum(x) and sum(x^2) separately, then computes variance as mean(x^2) - mean(x)^2. When values are large and close together (e.g., normalised embeddings near 0 with small differences), catastrophic cancellation occurs in floating-point arithmetic, producing negative variances. The correct approach is Welford's online algorithm, which computes mean and variance in a single numerically stable pass without computing sum of squares. Scikit-learn's IncrementalPCA updates its mean and variance with a batch version of this idea (Chan, Golub and LeVeque) and takes the components from an SVD, so it never builds a covariance matrix.

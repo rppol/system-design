@@ -1,0 +1,196 @@
+# Four GPUs must add up their gradients. Must one GPU collect them all?
+writer ml-09
+page ml/distributed_training/distributed_training.md
+stage 36 27.6 10
+example 0 1 2 3 4 5 6 7 8 9 10 12 a small example: each of 4 GPUs holds four slices with one number each, and the partial sums
+G0 cells 10.0,4.3 grey "1 1 1 1" side=34 tall=24
+n0 text 10.0,2.1 "GPU 0"
+G1 cells 27.0,4.3 grey "2 2 2 2" side=34 tall=24
+n1 text 27.0,2.1 "GPU 1"
+G2 cells 27.0,13.7 grey "3 3 3 3" side=34 tall=24
+n2 text 27.0,15.9 "GPU 2"
+G3 cells 10.0,13.7 grey "4 4 4 4" side=34 tall=24
+n3 text 10.0,15.9 "GPU 3"
+M0 cells 4.3,4.3 blue hidden "1" side=34 tall=24
+M1 cells 25.1,4.3 orange hidden "2" side=34 tall=24
+M2 cells 28.9,13.7 purple hidden "3" side=34 tall=24
+M3 cells 15.7,13.7 teal hidden "4" side=34 tall=24
+b1 bar 21.5,18.5 gold hidden w=120 0 "each GPU sent" ""
+b2 bar 21.5,20.6 red hidden w=120 0 "one master would send" ""
+l1 text 1.1,23 left "one colour for each slice of the gradient"
+l2 text 1.1,25.1 left ""
+l3 text 1.1,27 left ""
+
+paint G0[0] blue
+paint G0[1] orange
+paint G0[2] purple
+paint G0[3] teal
+paint G1[0] blue
+paint G1[1] orange
+paint G1[2] purple
+paint G1[3] teal
+paint G2[0] blue
+paint G2[1] orange
+paint G2[2] purple
+paint G2[3] teal
+paint G3[0] blue
+paint G3[1] orange
+paint G3[2] purple
+paint G3[3] teal
+> Each GPU holds a gradient of four slices. All four need the sum: 1+2+3+4 = 10.
+quote Chop the gradient into N pieces, pass the pieces around the circle twice
+math 1 + 2 + 3 + 4 = 10
+show G0+G1+G2+G3
+
+> Every GPU sends one slice to its neighbour, all at once. The neighbour adds it.
+quote The ring makes every GPU send and receive simultaneously
+show b1
+set l2 "pale: sent on, clockwise to the next GPU"
+then show M0+M1+M2+M3
+dim G0[0]+G1[1]+G2[2]+G3[3]
+then move M0 21.3,4.3
+move M1 25.1,13.7
+move M2 11.9,13.7
+move M3 15.7,4.3
+then hide M0+M1+M2+M3
+set G1[0] "3"
+set G2[1] "5"
+set G3[2] "7"
+set G0[3] "5"
+fill b1 1/12
+set b1 "1 slice"
+
+> The growing sums move on, two more times. Now each GPU owns one full slice: 10.
+quote ReduceScatter leaves each GPU owning one fully-reduced chunk
+then move M0 15.7,4.3
+move M1 21.3,4.3
+move M2 25.1,13.7
+move M3 11.9,13.7
+paint M0[0] teal
+set M0[0] "5"
+paint M1[0] blue
+set M1[0] "3"
+paint M2[0] orange
+set M2[0] "5"
+paint M3[0] purple
+set M3[0] "7"
+then show M0+M1+M2+M3
+dim G0[3]+G1[0]+G2[1]+G3[2]
+then move M0 32.7,4.3
+move M1 21.3,13.7
+move M2 8.1,13.7
+move M3 11.9,4.3
+then hide M0+M1+M2+M3
+set G1[3] "7"
+set G2[0] "6"
+set G3[1] "9"
+set G0[2] "8"
+fill b1 2/12
+set b1 "2 slices"
+then move M0 11.9,4.3
+move M1 32.7,4.3
+move M2 21.3,13.7
+move M3 8.1,13.7
+paint M0[0] purple
+set M0[0] "8"
+paint M1[0] teal
+set M1[0] "7"
+paint M2[0] blue
+set M2[0] "6"
+paint M3[0] orange
+set M3[0] "9"
+then show M0+M1+M2+M3
+dim G0[2]+G1[3]+G2[0]+G3[1]
+then move M0 28.9,4.3
+move M1 32.7,13.7
+move M2 4.3,13.7
+move M3 8.1,4.3
+then hide M0+M1+M2+M3
+set G1[2] "10"
+set G2[3] "10"
+set G3[0] "10"
+set G0[1] "10"
+fill b1 3/12
+set b1 "3 slices"
+expect 4 G0+G1+G2+G3 "10"
+
+> The second lap only copies. Each full slice goes to the neighbour, and on.
+quote AllGather distributes those chunks back
+then move M0 8.1,4.3
+move M1 28.9,4.3
+move M2 32.7,13.7
+move M3 4.3,13.7
+paint M0[0] orange
+set M0[0] "10"
+paint M1[0] purple
+set M1[0] "10"
+paint M2[0] teal
+set M2[0] "10"
+paint M3[0] blue
+set M3[0] "10"
+then show M0+M1+M2+M3
+then move M0 25.1,4.3
+move M1 28.9,13.7
+move M2 15.7,13.7
+move M3 4.3,4.3
+then hide M0+M1+M2+M3
+set G1[1] "10"
+set G2[2] "10"
+set G3[3] "10"
+set G0[0] "10"
+show G1[1]+G2[2]+G3[3]+G0[0]
+fill b1 4/12
+set b1 "4 slices"
+then move M0 4.3,4.3
+move M1 25.1,4.3
+move M2 28.9,13.7
+move M3 15.7,13.7
+paint M0[0] blue
+paint M1[0] orange
+paint M2[0] purple
+paint M3[0] teal
+then show M0+M1+M2+M3
+then move M0 21.3,4.3
+move M1 25.1,13.7
+move M2 11.9,13.7
+move M3 15.7,4.3
+then hide M0+M1+M2+M3
+set G1[0] "10"
+set G2[1] "10"
+set G3[2] "10"
+set G0[3] "10"
+show G1[0]+G2[1]+G3[2]+G0[3]
+fill b1 5/12
+set b1 "5 slices"
+then move M0 15.7,4.3
+move M1 21.3,4.3
+move M2 25.1,13.7
+move M3 11.9,13.7
+paint M0[0] teal
+paint M1[0] blue
+paint M2[0] orange
+paint M3[0] purple
+then show M0+M1+M2+M3
+then move M0 32.7,4.3
+move M1 21.3,13.7
+move M2 8.1,13.7
+move M3 11.9,4.3
+then hide M0+M1+M2+M3
+set G1[3] "10"
+set G2[0] "10"
+set G3[1] "10"
+set G0[2] "10"
+show G1[3]+G2[0]+G3[1]+G0[2]
+fill b1 6/12
+set b1 "6 slices"
+set l2 ""
+expect 16 G0+G1+G2+G3 "10"
+
+> All have the sum, and each sent 6 slices. One master would have to send 12.
+quote a single-master gather would push `(N-1) x params` into one GPU's NIC
+math 3 * 4 = 12
+show b2
+then fill b2 1
+then set b2 "12 slices"
+set l2 "master: 12 = 3 GPUs x 4 slices, and it takes in 12"
+set l3 "more GPUs: a ring GPU sends less than 2 gradients"

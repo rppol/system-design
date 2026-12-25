@@ -27,6 +27,8 @@ One-line analogy: PyTorch eager is a chef who cooks each step as you read the re
 
 Mental model: every `jax.jit` call has two phases. Phase one is tracing: Python runs with tracers that know only shape, dtype and sharding, and JAX writes down the operations. Phase two is execution: the compiled program runs on device with real values. Anything that depends on a real value (an `if x > 0`, a `print(x)`, an append to a global list) belongs to phase one and sees a tracer, not a number. Most JAX confusion is a phase-one thing expected to happen in phase two.
 
+<!-- clip python-runs-once-then-the-tape-replays -->
+
 Why it matters: a whole-program view lets XLA fuse dozens of elementwise ops into one kernel, keep intermediates in on-chip memory and insert collectives for you when arrays are sharded. Google reports that Pathways, the system that trains its largest models including Gemini, runs JAX programs on TPUs. Apple's AXLearn, built on JAX and XLA, trains Apple's foundation models.
 
 Key insight: the compiled program is specialized to a signature: input shapes, dtypes, weak types, shardings, pytree structure and the values of static arguments. Change any of them and JAX traces and compiles again. Recompilation is the single most common JAX performance bug, and it is silent unless you turn on the logs.
@@ -205,11 +207,13 @@ sequenceDiagram
     X-->>J: executable for len 317
     J-->>U: result after a long stall
     Note over U,X: jax_explain_cache_misses names the changed input
-    U->>J: step(params, batch padded to 512)
+    U->>J: step(params, second batch padded to 512)
     J-->>U: cache hit
 ```
 
 With padding to a fixed bucket, every batch of length up to 512 reuses one executable. Without it, each new length pays a full compile.
+
+<!-- clip new-length-means-new-compile -->
 
 ---
 
@@ -715,6 +719,8 @@ return TrainState(new_params, opt_state, key), loss
 **Pitfall 4 - A Python side effect that runs once.** A step function appended the loss to a global list and incremented a global step counter. Inside `jit` both ran only on the tracing call, so the list held one tracer and the counter read 1 forever. The learning-rate schedule keyed on that counter never decayed. Return values from the jitted function and keep host-side state outside it, or put the step count in the train state as an array.
 
 **Pitfall 5 - NaN gradients from `jnp.where`.** A log-likelihood used `jnp.where(p > 0, jnp.log(p), 0.0)`. Forward values were finite, but gradients were NaN whenever any element of `p` was exactly zero, because the unused `log(0)` branch still produced `-inf` and its zero cotangent turned into NaN. Use the double `where` from Section 6.4, or `jax.scipy.special.xlogy`.
+
+<!-- clip thrown-away-branch-poisons-the-gradient -->
 
 **Pitfall 6 - Surprise all-gather in Auto mode.** A model sharded with FSDP ran out of memory at a layer norm because the compiler chose to gather the full activation on every device to compute the statistics. Grepping the compiled HLO for `all-gather` found a gather of a `[batch, seq, hidden]` tensor. A `with_sharding_constraint` on the activation, or switching that part of the model to Explicit mode where the ambiguity becomes a trace-time error, fixed it.
 

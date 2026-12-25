@@ -154,6 +154,8 @@ miniImageNet, Conv-4 backbone (Prototypical Networks):
 
 Going from 1 shot to 5 shots does not change what is being estimated — a per-class mean embedding — only how noisy the estimate is; the roughly 19-point accuracy jump above is almost entirely a variance reduction, not new information.
 
+<!-- clip new-class-gets-a-centre-and-the-query-picks -->
+
 **What this actually says.** "N-way K-shot with Q queries" is three multiplications: "an episode is `N x K` labeled images to learn from, `N x Q` different images to be graded on, and a coin-flip floor of `1/N` you must beat to have learned anything at all."
 
 Getting these three counts straight is the difference between reading a benchmark table correctly and comparing two numbers that were never comparable. `N` sets the difficulty, `K` sets the signal, `Q` sets only the measurement precision.
@@ -534,6 +536,8 @@ The outer gradient is taken with respect to `theta`, not `theta_i'` — that is 
       FOMAML    : theta <- 1.0 - 0.001 x (-1.615683) = 1.00161568
 ```
 
+<!-- clip adapt-a-copy-then-move-the-start -->
+
 Both meta-gradients point the same direction; they differ only in magnitude, here by `9.6%`. That is the whole FOMAML bet — the `0.903921` curvature factor is a modest rescaling near a reasonable solution, and dropping it removes the entire second-order graph. Notice the outer update moves `theta` by `0.00146`, about `132x` less than the `0.192` the inner loop moved `theta'`: the inner loop is supposed to move a lot and be discarded, the outer loop is supposed to move a little and persist.
 
 **Why the query set must be disjoint from the support set.** If the outer loss were measured on the same examples the inner loop just adapted on, `theta` would be rewarded for producing an initialization that *memorizes* five images in five gradient steps — which any sufficiently flexible model can do without learning anything transferable. The support/query split is what forces the outer objective to be "adapts and then generalizes" instead of "adapts and then overfits."
@@ -678,7 +682,7 @@ Reptile's competitiveness with MAML despite computing no second derivative at al
 
 ## 10. Common Pitfalls
 
-**Pitfall 1 — A pretrained backbone that already saw the "held-out" classes.** A team reported 91% 5-way 1-shot accuracy on miniImageNet using a frozen, ImageNet-1k-pretrained ResNet-18 as the embedding function. Sixteen of the 20 "novel" test classes were literally among the 1,000 ImageNet classes that backbone had already been fully supervised on — the model was not doing few-shot generalization, it was recalling classes it already knew cold. Re-running with a backbone pretrained ONLY on the 64 meta-train classes dropped accuracy to 63%, in line with the literature numbers in Section 8's table. Fix: before reporting any few-shot number, check whether the encoder's pretraining data overlaps the meta-test classes at all, and disclose it explicitly if it does.
+**Pitfall 1 - A pretrained backbone that already saw the "held-out" classes.** A team reported 91% 5-way 1-shot accuracy on miniImageNet using a frozen, ImageNet-1k-pretrained ResNet-18 as the embedding function. All 20 "novel" test classes are among the 1,000 ImageNet classes that backbone had already been fully supervised on, because miniImageNet is drawn from ILSVRC-2012, the same 1,000 classes. The model was not doing few-shot generalization, it was recalling classes it already knew cold. Re-running with a backbone pretrained ONLY on the 64 meta-train classes dropped accuracy to 63%. Fix: before reporting any few-shot number, check whether the encoder's pretraining data overlaps the meta-test classes at all, and disclose it explicitly if it does.
 
 **Pitfall 2 — A prototype cache keyed by the wrong id.** A serving layer cached class prototypes for speed, keyed by the in-episode integer label (0..N-1) rather than the permanent class id, exactly as shown in Section 6's broken example. Because episode class order was reshuffled between runs in the same long-lived process, roughly 12% of meta-test episodes silently reused a stale meta-train prototype for at least one class slot — inflating the reported meta-test accuracy from a genuine 64% to an observed 74% until a unit test asserted cache keys against true class ids and caught the mismatch.
 
@@ -734,7 +738,7 @@ Task/class leakage is when meta-test classes were already seen, directly or indi
 
 **Q: Why does using an ImageNet-pretrained backbone for miniImageNet few-shot evaluation give misleadingly high numbers?**
 **Short:** miniImageNet's 'novel' test classes are drawn from the same 1,000 ImageNet classes the backbone was fully supervised on, so few-shot accuracy reflects recall, not adaptation.
-Because miniImageNet's "novel" test classes are drawn from the same 1,000 ImageNet classes the backbone was already fully supervised on. A frozen encoder pretrained on ImageNet-1k has effectively already seen thousands of labeled examples of many "unseen" test classes, so its few-shot accuracy reflects recall, not adaptation. Section 10's pitfall shows this exact scenario dropping from a leaked 91% to a clean 63% once the backbone was re-pretrained on only the meta-train classes. Either avoid backbones pretrained on data overlapping the test classes, or disclose the overlap explicitly when reporting results.
+Because miniImageNet's "novel" test classes are drawn from the same 1,000 ImageNet classes the backbone was already fully supervised on. A frozen encoder pretrained on ImageNet-1k has effectively already seen thousands of labeled examples of the "unseen" test classes, so its few-shot accuracy reflects recall, not adaptation. Section 10's pitfall shows this exact scenario dropping from a leaked 91% to a clean 63% once the backbone was re-pretrained on only the meta-train classes. Either avoid backbones pretrained on data overlapping the test classes, or disclose the overlap explicitly when reporting results.
 
 **Q: What does "training and testing conditions must match" mean in few-shot learning, and why does it matter?**
 **Short:** Meta-training episodes must mirror the exact N-way K-shot structure expected at test time, or deployment accuracy can badly undershoot the benchmark number.

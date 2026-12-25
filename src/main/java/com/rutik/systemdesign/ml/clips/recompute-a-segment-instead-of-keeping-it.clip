@@ -1,0 +1,187 @@
+# A model is too big to train on this chip. Can it forget things on the way?
+writer ml-11
+page ml/gpu_and_hardware_optimization/gpu_and_hardware_optimization.md
+stage 36 33.8 10
+example 0 1 2 3 4 5 6 7 8 9 the layers, the blocks in memory and the 7 places of this drawing, counted block by block
+example 12 18 21 27 30 36 the work of this drawing: 1 for each layer forward and 2 for each layer back
+t0 text 1.1,1.4 left "9 layers"
+L1 cells 3.2,5 grey "1" side=30 tall=22
+L2 cells 6.9,5 grey "2" side=30 tall=22
+L3 cells 10.6,5 grey "3" side=30 tall=22
+L4 cells 14.3,5 grey "4" side=30 tall=22
+L5 cells 18.0,5 grey "5" side=30 tall=22
+L6 cells 21.7,5 grey "6" side=30 tall=22
+L7 cells 25.4,5 grey "7" side=30 tall=22
+L8 cells 29.1,5 grey "8" side=30 tall=22
+L9 cells 32.8,5 grey "9" side=30 tall=22
+t1 text 1.1,8.2 left "memory: 7 places"
+MM cells 14.3,11 grey "_" side=260 tall=34
+e1 cells 3.2,11 grey "_" side=33 tall=25
+e2 cells 6.9,11 grey "_" side=33 tall=25
+e3 cells 10.6,11 grey "_" side=33 tall=25
+e4 cells 14.3,11 grey "_" side=33 tall=25
+e5 cells 18.0,11 grey "_" side=33 tall=25
+e6 cells 21.7,11 grey "_" side=33 tall=25
+e7 cells 25.4,11 grey "_" side=33 tall=25
+n1 cells 3.2,11 orange hidden "1" side=28 tall=19
+n2 cells 6.9,11 orange hidden "2" side=28 tall=19
+n3 cells 10.6,11 orange hidden "3" side=28 tall=19
+n4 cells 14.3,11 orange hidden "4" side=28 tall=19
+n5 cells 18.0,11 orange hidden "5" side=28 tall=19
+n6 cells 21.7,11 orange hidden "6" side=28 tall=19
+n7 cells 25.4,11 orange hidden "7" side=28 tall=19
+nx cells 30.0,11 red hidden "8" side=28 tall=19
+m1 cells 6.9,11 orange hidden "1" side=28 tall=19
+m2 cells 10.6,11 orange hidden "2" side=28 tall=19
+m3 cells 14.3,11 orange hidden "3" side=28 tall=19
+m4 cells 10.6,11 orange hidden "4" side=28 tall=19
+m5 cells 14.3,11 orange hidden "5" side=28 tall=19
+m6 cells 18.0,11 orange hidden "6" side=28 tall=19
+m7 cells 14.3,11 orange hidden "7" side=28 tall=19
+m8 cells 18.0,11 orange hidden "8" side=28 tall=19
+m9 cells 21.7,11 orange hidden "9" side=28 tall=19
+k1 cells 3.2,11 gold hidden "1" side=28 tall=19
+k4 cells 6.9,11 gold hidden "4" side=28 tall=19
+k7 cells 10.6,11 gold hidden "7" side=28 tall=19
+d dot 1.2000000000000002,2.9 blue
+W bar 14,15 blue w=180 0 "work" "0"
+l1 text 1.1,17.8 left "blue dot: where the training is"
+l2 text 1.1,19.8 left "orange: notes of a layer, needed on the way back"
+l3 text 1.1,21.8 left ""
+l4 text 1.1,23.8 left "work: 1 for a layer forward, 2 for a layer back"
+r1 text 1.1,26.4 left ""
+r2 text 1.1,28.4 left ""
+r3 text 1.1,30.4 left ""
+
+> Training goes forward through the layers. Each one leaves notes in memory.
+quote store every activation
+then move d 3.2,2.9
+then show n1
+fill W 1/36
+set W "1"
+then move d 6.9,2.9
+then show n2
+fill W 2/36
+set W "2"
+then move d 10.6,2.9
+then show n3
+fill W 3/36
+set W "3"
+then move d 14.3,2.9
+then show n4
+fill W 4/36
+set W "4"
+then move d 18.0,2.9
+then show n5
+fill W 5/36
+set W "5"
+then move d 21.7,2.9
+then show n6
+fill W 6/36
+set W "6"
+then move d 25.4,2.9
+then show n7
+fill W 7/36
+set W "7"
+expect 7 n1+n2+n3+n4+n5+n6+n7 orange
+
+> The way back needs all 9 notes, but there are 7 places. Layer 8 does not fit.
+quote full activation cache -> OOM
+then move d 29.1,2.9
+then show nx
+fill W 8/36
+set W "8"
+set l3 "red: no place left, the training stops"
+set r1 "keep all: needs 9 places, does not fit"
+expect 1 nx red
+expect 7 n1+n2+n3+n4+n5+n6+n7 orange
+
+> Start again. Keep only the data that enters layers 1, 4 and 7, and no notes.
+quote stores only activations at N checkpoint boundaries
+hide n1+n2+n3+n4+n5+n6+n7+nx
+fill W 0/36
+set W "0"
+set l3 ""
+then move d 1.2000000000000002,2.9
+then move d 3.2,2.9
+then show k1
+set l3 "gold: data that enters a part of 3 layers"
+then move d 10.6,2.9
+then fill W 3/36
+set W "3"
+then move d 14.3,2.9
+then show k4
+then move d 21.7,2.9
+then fill W 6/36
+set W "6"
+then move d 25.4,2.9
+then show k7
+then move d 32.8,2.9
+then fill W 9/36
+set W "9"
+expect 3 k1+k4+k7 gold
+
+> The way back starts at layer 9 and needs notes. So run layers 7 to 9 once more.
+quote recomputes the non-checkpointed activations from the nearest checkpoint during the backward pass
+then move d 25.4,2.9
+then show m7
+then move d 29.1,2.9
+then show m8
+then move d 32.8,2.9
+then show m9
+fill W 12/36
+set W "12"
+expect 3 m7+m8+m9 orange
+expect 3 k1+k4+k7 gold
+
+> Now go back through these 3 layers. Each note is used and then dropped.
+quote recompute segments
+then hide m9
+then move d 29.1,2.9
+then hide m8
+then move d 25.4,2.9
+then hide m7
+fill W 18/36
+set W "18"
+then hide k7
+expect 2 k1+k4+k7 gold
+
+> The same for layers 4 to 6, then 1 to 3. Memory never holds more than 6 blocks.
+quote shrinking activation memory to O(sqrt(L)) at the cost of one extra partial forward
+math 9 + 18 = 27
+math 9 + 9 + 18 = 36
+then move d 14.3,2.9
+then show m4
+then move d 18.0,2.9
+then show m5
+then move d 21.7,2.9
+then show m6
+fill W 21/36
+set W "21"
+then hide m6
+then move d 18.0,2.9
+then hide m5
+then move d 14.3,2.9
+then hide m4
+fill W 27/36
+set W "27"
+then hide k4
+then move d 3.2,2.9
+then show m1
+then move d 6.9,2.9
+then show m2
+then move d 10.6,2.9
+then show m3
+fill W 30/36
+set W "30"
+then hide m3
+then move d 6.9,2.9
+then hide m2
+then move d 3.2,2.9
+then hide m1
+fill W 36/36
+set W "36"
+then hide k1
+then set r1 "keep all: 9 places, does not fit, work 9 + 18 = 27"
+set r2 "keep 3, run again: at most 6 places, fits"
+set r3 "its work: 9 + 9 again + 18 back = 36"

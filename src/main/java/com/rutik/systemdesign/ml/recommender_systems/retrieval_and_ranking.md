@@ -800,8 +800,8 @@ IVF recall depends on how many vectors sit in each list, so as the catalogue gro
 | Annoy | ANN retrieval | Simple tree-based; used by Spotify; no GPU |
 | Hnswlib | ANN retrieval | Pure HNSW; best recall; higher RAM |
 | Weaviate / Pinecone | Managed vector DB | Managed ANN with filtering; cloud-native |
-| LightGBM | Ranking | lambdarank loss; fastest GBDT inference |
-| XGBoost | Ranking | Mature; cross-platform; slightly slower than LightGBM |
+| LightGBM | Ranking | lambdarank loss; fast CPU training |
+| XGBoost | Ranking | Mature; cross-platform; usually slower to train on CPU than LightGBM |
 | PyTorch | Neural ranking | Custom listwise losses |
 | RankLib | LTR research | Reference implementations of LambdaMART, ListNet |
 | Vowpal Wabbit | Online LTR | Streaming learning, contextual bandits |

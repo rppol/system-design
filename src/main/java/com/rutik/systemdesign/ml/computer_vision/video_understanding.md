@@ -179,6 +179,8 @@ flowchart LR
 
 Temporal attention runs `B x N` sequences of length `T`. Spatial attention runs `B x T` sequences of length `N`. Neither ever builds the `(T x N)^2` matrix.
 
+<!-- clip each-patch-looks-along-time-then-across -->
+
 ### Attention pairs per layer: joint versus divided
 
 ```mermaid
@@ -190,7 +192,7 @@ xychart-beta
     bar "divided attention" [0.32, 0.66, 1.43, 3.26]
 ```
 
-Bars are joint space-time attention, `(T x 196)^2`. The line is divided attention, `T x 196^2 + 196 x T^2`. At 8 frames divided attention needs 7.7 times fewer pairs. At 64 frames it needs 48 times fewer, because joint cost grows with `T^2` and divided cost grows almost linearly in `T`.
+The first bars are joint space-time attention, `(T x 196)^2`. The second bars are divided attention, `T x 196^2 + 196 x T^2`. At 8 frames divided attention needs 7.7 times fewer pairs. At 64 frames it needs 48 times fewer, because joint cost grows with `T^2` and divided cost grows almost linearly in `T`.
 
 ### Tube masking versus random masking
 
@@ -513,6 +515,8 @@ print(torch.equal(x[0, 0, 1], clip[0, 1, 0]))  # True
 
 `view` and `reshape` reinterpret the same memory in a new shape. `permute` moves the axes. The bug is silent because every later layer accepts the tensor, and the model can still learn some appearance from the scrambled channels. Add an assert in the loader that compares one known frame and channel after the transpose.
 
+<!-- clip view-recuts-permute-moves -->
+
 **Pitfall 2: different sampling at training and at serving.** Training used 16 frames spread over each 10-second clip (one every 0.6 s). The serving team took the last 16 frames from a live stream buffer at 30 fps, which span 0.5 s. Offline accuracy was 84%, online agreement with human review was 61%. Fix: define the sampler once, in seconds, and import the same function in training and serving.
 
 **Pitfall 3: horizontal flip on direction-sensitive classes.** Flip augmentation is standard for images. On Something-Something V2, "pushing something from left to right" flipped is "pushing something from right to left". The flipped clip keeps the old label, so the model learns that the two classes are the same. Fix: turn off flips, or swap the labels of mirrored class pairs when you flip. The same applies to temporal reversal augmentation for "opening" and "closing".
@@ -634,7 +638,7 @@ A VLM answers new questions with no training, but costs far more per video in to
 
 **Problem.** A logistics company wants alerts when a worker climbs on racking or a forklift passes too close to a person, from 400 fixed warehouse cameras. An alert must fire within 5 seconds of the event. The cameras are a mix of older units at 25 fps and newer units at 60 fps. There are 3,000 labeled event clips and about 20,000 hours of unlabeled footage.
 
-**Design.** A cheap motion and person detector on every stream proposes 4-second windows where people move. Each window goes to a classifier: a VideoMAE ViT-B, first pretrained further on 2,000 hours of the company's own unlabeled footage with tube masking at 90%, then fine-tuned on the 3,000 labeled clips. The classifier takes 16 frames spread over the 4-second window. Data is split by camera, so the test cameras are never seen in training. A frame-level image classifier baseline reached 0.58 recall at the target precision. The video model reached 0.83, which confirms the task needs motion (climbing versus standing next to racking looks the same in one frame).
+**Design.** A cheap motion and person detector on every stream proposes a 4-second window every second while people move. Each window goes to a classifier: a VideoMAE ViT-B, first pretrained further on 2,000 hours of the company's own unlabeled footage with tube masking at 90%, then fine-tuned on the 3,000 labeled clips. The classifier takes 16 frames spread over the 4-second window. Data is split by camera, so the test cameras are never seen in training. A frame-level image classifier baseline reached 0.58 recall at the target precision. The video model reached 0.83, which confirms the task needs motion (climbing versus standing next to racking looks the same in one frame).
 
 **BROKEN -> FIX: sampling by frame index across mixed frame rates.** The first sampler took 16 frames, 6 frames apart, from the start of each window. At 25 fps that spans 3.6 seconds. At 60 fps it spans 1.5 seconds. Most training clips came from the older 25 fps cameras, so the model learned the 4-second scale. On the newer cameras, the model saw a much shorter, slower-looking window, and recall on those cameras was 0.52 against 0.86 on the old ones. Nothing errored. The gap appeared only when the team sliced recall by camera model.
 
@@ -665,6 +669,8 @@ for fps in (25, 60):
 
 The fix samples by time, so every camera gives the model the same 4-second view. In production the team moved to TorchCodec's `get_frames_played_at(seconds=...)`, which reads the stream's real timestamps and also handles variable frame rate files. Recall on the 60 fps cameras rose to 0.84, level with the rest. The team added two checks: recall sliced by camera model in every evaluation report, and a serving log of the sampled timestamps that a nightly job compares with the training sampler.
 
-**Serving.** The proposal stage runs on the edge box per camera. Windows go to a central GPU pool, where the classifier runs in FP16 with TensorRT. With motion-gated proposals, the pool handles all 400 cameras because most windows in a warehouse at night contain no people. End-to-end alert latency is under 3 seconds: a 4-second window ends, the clip is classified, and the alert fires.
+<!-- clip same-step-count-different-seconds -->
+
+**Serving.** The proposal stage runs on the edge box per camera. Windows go to a central GPU pool, where the classifier runs in FP16 with TensorRT. The windows overlap, so the pool gets up to four times as many as it would without overlap. With motion-gated proposals, the pool handles all 400 cameras because most windows in a warehouse at night contain no people. A window closes every second, so the end of an event waits at most 1 second for its window. The clip is classified and the alert fires within 3 more seconds, so the alert comes at most 4 seconds after the event.
 
 **Iteration.** A video VLM labels new candidate event types offline (for example, "person under a raised load"), reviewers check a sample, and the labeled clips extend the classifier's label set. The VLM never runs in the live path, because the per-window token cost across 400 cameras would be far above the GPU pool's cost.

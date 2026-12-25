@@ -1,0 +1,157 @@
+# From pure noise to a photo: why 1,000 steps, and when are 4 enough?
+writer ml-11
+page ml/generative_models/generative_models.md
+stage 36 38.7 10
+example 200 400 600 800 0 1 2 3 4 8 the noise dots and hops of this drawing, computed with the exact noise prediction for 3 made-up photos
+B cells 14.1,10.8 grey "_" side=262 tall=202
+P plot 14.1,10.8 w=259 h=202 x=-2.7..2.7 y=-2.1..2.1 hidden "" ""
+m0 cells 6.42,6.48 teal hidden "_" side=50 tall=50
+m1 cells 22.26,6.0 teal hidden "_" side=50 tall=50
+m2 cells 15.06,18.0 teal hidden "_" side=50 tall=50
+U0 curve P grey hidden "1.906,-1.143 1.903,-1.141 1.9,-1.139 1.897,-1.136 1.893,-1.133 1.888,-1.13 1.882,-1.126 1.876,-1.122 1.869,-1.116 1.86,-1.11 1.851,-1.104"
+U1 curve P grey hidden "1.851,-1.104 1.841,-1.096 1.829,-1.087 1.816,-1.078 1.802,-1.068 1.787,-1.056 1.771,-1.044 1.754,-1.031 1.736,-1.017 1.717,-1.003 1.698,-0.987"
+U2 curve P grey hidden "1.698,-0.987 1.678,-0.971 1.658,-0.954 1.637,-0.937 1.617,-0.92 1.597,-0.902 1.576,-0.885 1.556,-0.867 1.537,-0.848 1.517,-0.83 1.498,-0.812"
+U3 curve P grey hidden "1.498,-0.812 1.478,-0.794 1.459,-0.776 1.439,-0.757 1.419,-0.739 1.398,-0.72 1.377,-0.702 1.355,-0.685 1.331,-0.669 1.305,-0.655 1.274,-0.647"
+U4 curve P grey hidden "1.274,-0.647 1.235,-0.651 1.179,-0.682 1.103,-0.745 1.016,-0.822 0.926,-0.905 0.832,-0.993 0.736,-1.086 0.643,-1.185 0.567,-1.288 0.542,-1.405"
+V curve P purple hidden "1.906,-1.143 1.838,-1.156 1.770,-1.169 1.701,-1.182 1.633,-1.195 1.565,-1.208 1.497,-1.222 1.429,-1.235 1.360,-1.248 1.292,-1.261 1.224,-1.274 1.156,-1.287 1.088,-1.300 1.019,-1.313 0.951,-1.326 0.883,-1.340 0.815,-1.353 0.747,-1.366 0.678,-1.379 0.610,-1.392 0.542,-1.405"
+d0 dot 23.25,16.29 orange hidden
+d1 dot 20.19,15.68 orange hidden
+d2 dot 13.12,11.17 orange hidden
+d3 dot 16.3,6.48 orange hidden
+d4 dot 10.96,5.05 orange hidden
+d5 dot 16.28,11.98 orange hidden
+d6 dot 6.07,12.81 orange hidden
+d7 dot 11.29,14.91 orange hidden
+q dot 23.25,16.29 orange hidden
+nt text 31.6,5.2 "runs of the"
+nu text 31.6,7 "model"
+n text 31.6,9.4 "0"
+vt text 31.6,13 ""
+vu text 31.6,14.8 ""
+l1 text 1.1,23.2 left ""
+l2 text 1.1,25.2 left ""
+l3 text 1.1,27.2 left ""
+r1 text 1.1,29.7 left ""
+r2 text 1.1,31.7 left ""
+r3 text 1.1,33.7 left ""
+r4 text 1.1,35.7 left ""
+
+> Orange dots are pure noise. A model must bring each one to a place of photos.
+quote start from x_T ~ N(0,I) and iteratively denoise
+then show m0+m1+m2
+set l1 "teal box: a place where real photos lie"
+then show d0+d1+d2+d3+d4+d5+d6+d7
+set l2 "orange: noise, not finished"
+expect 8 d0+d1+d2+d3+d4+d5+d6+d7 orange
+
+> Take one dot. The model moves it on by a tiny step, 1,000 times.
+quote iterating the denoise step from x_T ~ N(0, I) recovers x_0
+dim d1+d2+d3+d4+d5+d6+d7
+then trace U0
+follow d0 U0
+then trace U1
+follow d0 U1
+set n "200"
+then trace U2
+follow d0 U2
+set n "400"
+then trace U3
+follow d0 U3
+set n "600"
+then trace U4
+follow d0 U4
+set n "800"
+then set n "1,000"
+then paint d0 green
+set l3 "green: a photo comes out, grey line: the way of the dot"
+set r1 "bent way, 1,000 small steps: a photo"
+
+> Each step is a full run of the model. With 4 long steps the last leaves the way.
+quote reverse steps
+hide d0
+set n "0"
+then show q
+then
+then move q 22.83,15.99 trail
+set n "1"
+then move q 21.5,15.01 trail
+set n "2"
+then move q 20.13,13.78 trail
+set n "3"
+then move q 18.47,12.57 trail
+set n "4"
+then paint q red
+set l3 "red: ends between the photos, a mix of them"
+set r2 "bent way, 4 long steps: a mix, no photo"
+expect 1 q red
+
+> Rectified flow trains the model on straight ways from noise to photo.
+quote trains on straight-line paths between noise and data instead of curved ones
+hide q
+set l3 ""
+set n "0"
+move d0 23.25,16.29
+then paint d0 orange
+show d0
+dim U0+U1+U2+U3+U4
+then trace V
+set l3 "purple line: the ideal, a fully straight way"
+set l2 "orange: noise, green: a photo comes out"
+
+> On a fully straight way a long step stays on the line. 4 steps are enough.
+quote Straight-line noise-to-data path
+then move d0 21.61,16.6
+set n "1"
+then move d0 19.98,16.92
+set n "2"
+then move d0 18.34,17.23
+set n "3"
+then move d0 16.7,17.54
+set n "4"
+then paint d0 green
+set r3 "straight way, 4 long steps: a photo"
+expect 1 d0 green
+
+> The others do the same: 4 runs each in this ideal case, before: 1,000.
+quote DDPM | Original denoising diffusion | 1000
+quote Rectified Flow / Flow Matching | Straight-line noise-to-data path (SD3/3.5, FLUX.1) | 20-50
+quote 1-4 step distilled student
+set n "0"
+set nt "runs for"
+set nu "each photo"
+show d1+d2+d3+d4+d5+d6+d7
+then move d1 19.14,16.26
+move d2 13.47,12.58
+move d3 17.73,6.28
+move d4 9.84,5.27
+move d5 16.14,13.23
+move d6 6.01,11.36
+move d7 12.1,15.67
+set n "1"
+then move d1 18.09,16.83
+move d2 13.83,13.99
+move d3 19.16,6.09
+move d4 8.73,5.49
+move d5 15.99,14.48
+move d6 5.94,9.9
+move d7 12.92,16.43
+set n "2"
+then move d1 17.05,17.4
+move d2 14.18,15.4
+move d3 20.59,5.89
+move d4 7.61,5.71
+move d5 15.85,15.73
+move d6 5.88,8.45
+move d7 13.74,17.19
+set n "3"
+then move d1 16.0,17.98
+move d2 14.53,16.81
+move d3 22.02,5.69
+move d4 6.5,5.93
+move d5 15.7,16.98
+move d6 5.82,6.99
+move d7 14.56,17.96
+set n "4"
+then paint d1+d2+d3+d4+d5+d6+d7 green
+set r4 "real models still bend: 20 to 50 runs, 1 to 4 if distilled"
+expect 8 d0+d1+d2+d3+d4+d5+d6+d7 green

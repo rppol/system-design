@@ -1,0 +1,116 @@
+# SMOTE makes new rare rows. When does it put one in the wrong place?
+writer ml-12
+page ml/imbalanced_data_and_leakage_traps/imbalanced_data_and_leakage_traps.md
+stage 36 37.6 10
+example 7 5 3 2 1 fraud rows, neighbors and new rows of this drawing, places chosen for the picture
+P plot 18,14.6 w=324 h=240 x=0..32.4 y=0..24 "feature 1" "feature 2"
+la2 curve P grey hidden "7,9 4,12"
+la3 curve P grey hidden "7,9 10,13"
+la4 curve P grey hidden "7,9 3,6"
+la5 curve P grey hidden "7,9 9,4.5"
+lr1 curve P grey hidden "7,9 27,15"
+m1 curve P grey hidden "4,12 10,13"
+m2 curve P grey hidden "3,6 4,12"
+b0 dot P:13,13.6 blue
+b1 dot P:15.5,9.2 blue
+b2 dot P:15.2,13.4 blue
+b3 dot P:18.6,10.2 blue
+b4 dot P:18.3,14.4 blue
+b5 dot P:21.8,11.2 blue
+b6 dot P:21.4,15.2 blue
+b7 dot P:17,16.6 blue
+b8 dot P:17.2,7.2 blue
+b9 dot P:20.6,8 blue
+b10 dot P:23.8,12.4 blue
+b11 dot P:24,9 blue
+b12 dot P:12.4,8.6 blue
+b13 dot P:13.9,16.6 blue
+b14 dot P:13.5,3.5 blue
+b15 dot P:18,2 blue
+b16 dot P:23.5,4.2 blue
+b17 dot P:28.5,3 blue
+b18 dot P:23,20.8 blue
+b19 dot P:17.5,20.5 blue
+b20 dot P:8,19.5 blue
+b21 dot P:3.2,20.2 blue
+b22 dot P:28.5,20.5 blue
+b23 dot P:12.6,21.4 blue
+b24 dot P:20.5,18.4 blue
+g0 dot P:7,9 gold hidden
+g1 dot P:7,9 gold hidden
+g2 dot P:4,12 gold hidden
+g3 dot P:7,9 gold hidden
+g4 dot P:3,6 gold hidden
+g5 dot P:7,9 gold hidden
+g6 dot P:7,9 gold hidden
+g7 dot P:7,9 gold hidden
+a1 dot P:7,9 orange
+a2 dot P:4,12 orange
+a3 dot P:10,13 orange
+a4 dot P:3,6 orange
+a5 dot P:9,4.5 orange
+r1 dot P:27,15 orange
+r2 dot P:29,11 orange
+B bar 21,30.2 gold hidden w=110 0 "way to the neighbor" ""
+h1 text 1.1,32.6 left "orange: real fraud row, blue: honest row"
+h2 text 1.1,34.6 left ""
+h3 text 1.1,36.6 left ""
+
+> Fraud is rare: 7 fraud rows among many honest ones. Too few to learn from.
+quote interpolate between a minority row and one of its k=5 neighbors
+expect 7 a1+a2+a3+a4+a5+r1+r2 orange
+
+> SMOTE takes one fraud row and finds its 5 nearest fraud rows.
+quote One of `x_i`'s `k=5` nearest *minority* neighbors
+trace la2
+trace la3
+trace la4
+trace la5
+trace lr1
+expect 5 la2+la3+la4+la5+lr1
+
+> It picks one of them and puts a new row on the line, here 37% of the way.
+quote stand somewhere on the straight line between it and a neighbour
+quote lambda = 0.37  ->  37% of the way along
+set h2 "gold: made by SMOTE, with the label fraud"
+paint la3 gold
+show B+g0
+then
+move g0 P:8.11,10.48
+fill B 37/100
+set B "0.37"
+expect 1 g0 gold
+
+> It does this again and again. The group of fraud rows gets denser.
+quote Drawn fresh from `Uniform(0, 1)` for every new point
+hide B
+paint la3 grey
+trace m1
+trace m2
+show g1+g2+g3+g4
+then
+move g1 P:8.2,6.3
+move g2 P:7,12.5
+move g3 P:5,7.5
+move g4 P:3.45,8.7
+expect 5 g0+g1+g2+g3+g4 gold
+
+> But one neighbor lies behind a group of honest rows. New rows land among them.
+quote if `x_neighbor` sits across a pocket of majority points
+paint lr1 gold
+show g5
+then
+move g5 P:14,11.1
+then
+show g6
+then
+move g6 P:17,12
+then
+show g7
+then
+move g7 P:20,12.9
+then
+paint g5+g6+g7 red
+set h3 "red: says fraud, but the real rows around it are honest"
+quote manufactures labelled-positive rows in a region that is empirically negative
+expect 3 g5+g6+g7 red

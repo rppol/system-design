@@ -1,0 +1,108 @@
+# Tuning knobs: why do random tries beat a neat grid?
+writer ml-10
+page ml/experiment_tracking_and_versioning/experiment_tracking_and_versioning.md
+example 9 60 93 97 100 a made-up score hill: the best score of this grid, of these 9 random runs, and how often of 100 random sets of 9 beat the grid (200,000 draws simulated)
+example 2 the knobs of this drawing
+stage 36 41.2 10
+t1 text 1.1,1.6 left "idle knob: it hardly changes the score"
+P plot 20.5,9.8 w=280 h=130 x=0..1 y=0..1 "" ""
+t2 text 1.1,18.4 left "score"
+Q plot 20.5,24.2 w=280 h=100 x=0..1 y=45..100 "useful knob" ""
+H curve Q purple hidden "0.000,50.0 0.017,50.1 0.033,50.2 0.050,50.3 0.067,50.5 0.083,50.9 0.100,51.5 0.117,52.4 0.133,53.6 0.150,55.3 0.167,57.6 0.183,60.5 0.200,64.1 0.217,68.3 0.233,73.0 0.250,77.9 0.267,82.7 0.283,87.2 0.300,90.9 0.317,93.6 0.333,94.9 0.350,94.7 0.367,93.1 0.383,90.3 0.400,86.4 0.417,81.8 0.433,76.9 0.450,72.0 0.467,67.4 0.483,63.3 0.500,59.9 0.517,57.1 0.533,54.9 0.550,53.3 0.567,52.2 0.583,51.4 0.600,50.8 0.617,50.5 0.633,50.3 0.650,50.2 0.667,50.1 0.683,50.0 0.700,50.0 0.717,50.0 0.733,50.0 0.750,50.0 0.767,50.0 0.783,50.0 0.800,50.0 0.817,50.0 0.833,50.0 0.850,50.0 0.867,50.0 0.883,50.0 0.900,50.0 0.917,50.0 0.933,50.0 0.950,50.0 0.967,50.0 0.983,50.0 1.000,50.0"
+g0 dot P:0.167,0.18 orange hidden
+g1 dot P:0.167,0.5 orange hidden
+g2 dot P:0.167,0.82 orange hidden
+g3 dot P:0.5,0.18 orange hidden
+g4 dot P:0.5,0.5 orange hidden
+g5 dot P:0.5,0.82 orange hidden
+g6 dot P:0.833,0.18 orange hidden
+g7 dot P:0.833,0.5 orange hidden
+g8 dot P:0.833,0.82 orange hidden
+gf0 dot P:0.167,0.18 orange hidden
+gf1 dot P:0.167,0.5 orange hidden
+gf2 dot P:0.167,0.82 orange hidden
+gf3 dot P:0.5,0.18 orange hidden
+gf4 dot P:0.5,0.5 orange hidden
+gf5 dot P:0.5,0.82 orange hidden
+gf6 dot P:0.833,0.18 orange hidden
+gf7 dot P:0.833,0.5 orange hidden
+gf8 dot P:0.833,0.82 orange hidden
+r0 dot P:0.23,0.13 teal hidden
+r1 dot P:0.49,0.59 teal hidden
+r2 dot P:0.86,0.85 teal hidden
+r3 dot P:0.63,0.73 teal hidden
+r4 dot P:0.11,0.31 teal hidden
+r5 dot P:0.05,0.85 teal hidden
+r6 dot P:0.95,0.67 teal hidden
+r7 dot P:0.7,0.19 teal hidden
+r8 dot P:0.31,0.64 teal hidden
+rf0 dot P:0.23,0.13 teal hidden
+rf1 dot P:0.49,0.59 teal hidden
+rf2 dot P:0.86,0.85 teal hidden
+rf3 dot P:0.63,0.73 teal hidden
+rf4 dot P:0.11,0.31 teal hidden
+rf5 dot P:0.05,0.85 teal hidden
+rf6 dot P:0.95,0.67 teal hidden
+rf7 dot P:0.7,0.19 teal hidden
+rf8 dot P:0.31,0.64 teal hidden
+e1 text 1.1,32.8 left ""
+e2 text 1.1,34.7 left ""
+l1 text 1.1,37.4 left "one dot: one training run"
+l2 text 1.1,39.3 left "purple: the score, not known before the runs"
+
+> A model has 2 knobs to set. Only the useful one changes the score much.
+quote most hyperparameters do not matter and the ones that do differ per dataset
+then trace H
+
+> A grid spends 9 runs on 3 values of each knob.
+quote A 3 x 3 grid tests three values of the hyperparameter that matters and three of the one that does not.
+then show g0+g1+g2
+then show g3+g4+g5
+then show g6+g7+g8
+expect 9 g0+g1+g2+g3+g4+g5+g6+g7+g8 orange
+
+> Drop the runs onto the score: 3 land on each place, so only 3 values are tried.
+quote A 3 x 3 grid tests three values of the hyperparameter that matters
+show gf0+gf1+gf2+gf3+gf4+gf5+gf6+gf7+gf8
+then move gf0 Q:0.167,57.7
+move gf1 Q:0.167,57.7
+move gf2 Q:0.167,57.7
+then move gf3 Q:0.5,59.9
+move gf4 Q:0.5,59.9
+move gf5 Q:0.5,59.9
+then move gf6 Q:0.833,50.0
+move gf7 Q:0.833,50.0
+move gf8 Q:0.833,50.0
+then set e1 "grid, orange: 3 values of the useful knob, best 60"
+
+> Start again with 9 random runs. No two have the same value of the useful knob.
+quote Nine random runs test nine different values of the one that matters.
+hide g0+g1+g2+g3+g4+g5+g6+g7+g8+gf0+gf1+gf2+gf3+gf4+gf5+gf6+gf7+gf8
+then show r0
+show r1
+show r2
+then show r3
+show r4
+show r5
+then show r6
+show r7
+show r8
+expect 9 r0+r1+r2+r3+r4+r5+r6+r7+r8 teal
+
+> Now 9 different values are tried, and one run lands near the top: 93.
+quote Nine random runs test nine different values of the one that matters.
+show rf0+rf1+rf2+rf3+rf4+rf5+rf6+rf7+rf8
+then move rf5 Q:0.05,50.3
+move rf4 Q:0.11,52.0
+move rf0 Q:0.23,72.0
+then move rf8 Q:0.31,92.7
+move rf1 Q:0.49,61.9
+move rf3 Q:0.63,50.3
+then move rf7 Q:0.7,50.0
+move rf2 Q:0.86,50.0
+move rf6 Q:0.95,50.0
+then paint rf8 gold
+set e2 "random, teal: 9 values of the useful knob, best 93"
+set l1 "one dot: one training run, gold: the best"
+then set l2 "on this hill, 97 of 100 random sets beat the grid"
+expect 9 rf0+rf1+rf2+rf3+rf4+rf5+rf6+rf7+rf8

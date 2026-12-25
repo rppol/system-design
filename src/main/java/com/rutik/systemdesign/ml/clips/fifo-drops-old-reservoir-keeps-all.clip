@@ -1,0 +1,165 @@
+# A model may keep 4 old photos. Which 4 should it keep?
+writer ml-09
+page ml/continual_learning/continual_learning.md
+stage 36 24.6 10
+example 0 1 2 3 4 5 6 7 8 9 10 11 12 photos, months and places of a small example, with one run of the page code for the buffer
+m1 text 7.6,3.4 ""
+m2 text 18.0,3.4 ""
+m3 text 28.4,3.4 ""
+W1 text 1.1,1.4 left "memory 1: the last 4 photos (gold)"
+W cells 7.6,6 gold hidden "_" side=108 tall=33
+s0 cells 3.7,6 blue hidden "_" side=20 tall=20
+s1 cells 6.3,6 blue hidden "_" side=20 tall=20
+s2 cells 8.9,6 blue hidden "_" side=20 tall=20
+s3 cells 11.5,6 blue hidden "_" side=20 tall=20
+s4 cells 14.1,6 orange hidden "_" side=20 tall=20
+s5 cells 16.7,6 orange hidden "_" side=20 tall=20
+s6 cells 19.3,6 orange hidden "_" side=20 tall=20
+s7 cells 21.9,6 orange hidden "_" side=20 tall=20
+s8 cells 24.5,6 purple hidden "_" side=20 tall=20
+s9 cells 27.1,6 purple hidden "_" side=20 tall=20
+s10 cells 29.7,6 purple hidden "_" side=20 tall=20
+s11 cells 32.3,6 purple hidden "_" side=20 tall=20
+p0 cells 3.7,12.6 grey hidden "_" side=20 tall=20
+p1 cells 6.3,12.6 grey hidden "_" side=20 tall=20
+p2 cells 8.9,12.6 grey hidden "_" side=20 tall=20
+p3 cells 11.5,12.6 grey hidden "_" side=20 tall=20
+p4 cells 14.1,12.6 grey hidden "x" side=20 tall=20
+p5 cells 16.7,12.6 grey hidden "x" side=20 tall=20
+p6 cells 19.3,12.6 grey hidden "x" side=20 tall=20
+p7 cells 21.9,12.6 grey hidden "x" side=20 tall=20
+p8 cells 24.5,12.6 grey hidden "x" side=20 tall=20
+p9 cells 27.1,12.6 grey hidden "x" side=20 tall=20
+p10 cells 29.7,12.6 grey hidden "x" side=20 tall=20
+p11 cells 32.3,12.6 grey hidden "x" side=20 tall=20
+c0 cells 3.7,6 blue hidden "_" side=20 tall=20
+c1 cells 6.3,6 blue hidden "_" side=20 tall=20
+c2 cells 8.9,6 blue hidden "_" side=20 tall=20
+c3 cells 11.5,6 blue hidden "_" side=20 tall=20
+c4 cells 14.1,6 orange hidden "_" side=20 tall=20
+c5 cells 16.7,6 orange hidden "_" side=20 tall=20
+c6 cells 19.3,6 orange hidden "_" side=20 tall=20
+c7 cells 21.9,6 orange hidden "_" side=20 tall=20
+c8 cells 24.5,6 purple hidden "_" side=20 tall=20
+c9 cells 27.1,6 purple hidden "_" side=20 tall=20
+c10 cells 29.7,6 purple hidden "_" side=20 tall=20
+c11 cells 32.3,6 purple hidden "_" side=20 tall=20
+q1 text 1.1,15 left ""
+q2 text 15,15 left ""
+l1 text 1.1,18.4 left "blue: photo of a cup"
+l2 text 1.1,20.6 left ""
+l3 text 1.1,22.8 left ""
+
+> A shop model learns new products. In month 1 it gets 4 photos of cups.
+quote A product classifier gains new categories every month.
+set m1 "month 1: cups"
+show W
+then show s0
+then show s1
+then show s2
+then show s3
+expect 4 s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11 blue
+
+> Month 2 brings books. Memory 1 keeps the last 4: each book pushes out a cup.
+quote A FIFO buffer, by contrast, holds only the most recent data and forgets everything older than its window.
+set m2 "month 2: books"
+set l1 "blue: cup, orange: book, pale: deleted"
+then show s4
+then move W 10.2,6
+dim s0
+then show s5
+then move W 12.8,6
+dim s1
+then show s6
+then move W 15.4,6
+dim s2
+then show s7
+then move W 18.0,6
+dim s3
+expect 4 s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11 orange
+
+> Month 3 brings lamps. In memory 1 no cup and no book is left to learn from.
+quote A FIFO buffer is a window over recent data, not a sample of history.
+quote accuracy on classes that had not appeared since then fell to near zero
+set m3 "month 3: lamps"
+set l1 "blue: cup, orange: book, purple: lamp, pale: deleted"
+then show s8
+then move W 20.6,6
+dim s4
+then show s9
+then move W 23.2,6
+dim s5
+then show s10
+then move W 25.8,6
+dim s6
+then show s11
+then move W 28.4,6
+dim s7
+expect 4 s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11 purple
+
+> The same photos again, for memory 2. It has 4 places. The 4 cups fill them.
+quote A reservoir (or a class-balanced) buffer keeps a sample of the whole history.
+set q1 "memory 2: 4 places"
+show p0+p1+p2+p3
+then show c0
+then move c0 3.7,12.6
+then show c1
+then move c1 6.3,12.6
+then show c2
+then move c2 8.9,12.6
+then show c3
+then move c3 11.5,12.6
+expect 4 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11 blue
+
+> Photo 5, a book, falls on 1 of 5 places by chance. It is a real one: a cup goes.
+quote Each new example replaces a random slot with probability `capacity / n_seen`
+set q2 "x: no place, photo deleted"
+then show c4
+show p4
+then move c4 11.5,12.6
+then hide c3
+expect 3 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11 blue
+expect 1 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11 orange
+
+> Each new photo adds one x. So a later photo has a smaller chance to get in.
+quote Each new example replaces a random slot with probability `capacity / n_seen`
+set l2 "chance to get in: 4 places of all, x included"
+then show c5
+show p5
+then move c5 16.7,12.6
+then hide c5
+then show c6
+show p6
+then move c6 8.9,12.6
+then hide c2
+then show c7
+show p7
+then move c7 16.7,12.6
+then hide c7
+expect 2 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11 blue
+expect 2 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11 orange
+
+> At the end 8 of 12 are x. Most lamps miss: 2 cups, a book and a lamp are left.
+quote Reservoir sampling keeps every example seen so far in memory with equal probability capacity over n_seen
+math 12 - 4 = 8
+then show c8
+show p8
+then move c8 8.9,12.6
+then hide c6
+then show c9
+show p9
+then move c9 16.7,12.6
+then hide c9
+then show c10
+show p10
+then move c10 24.5,12.6
+then hide c10
+then show c11
+show p11
+then move c11 24.5,12.6
+then hide c11
+then set l2 "memory 1: only lamps, memory 2: cups, book and lamp"
+set l3 "a big memory 2 keeps about an equal share of each"
+expect 2 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11 blue
+expect 1 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11 orange
+expect 1 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11 purple

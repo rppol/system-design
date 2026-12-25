@@ -3,7 +3,7 @@
 
 Random Forest is a bagging ensemble that trains B decision trees, each on a bootstrap sample of the training data, with an additional source of randomness: at each split, only a random subset of features is considered. Predictions are aggregated by majority vote (classification) or averaging (regression). The two sources of randomness — bootstrap sampling and feature subsampling — de-correlate the trees, enabling variance reduction far beyond what simple bagging of full decision trees achieves.
 
-Random Forests are the canonical high-variance, low-bias ensemble. They are highly parallelisable (trees are independent), require minimal preprocessing (no scaling, handle missing values with imputation or surrogate splits), and provide three free diagnostics: OOB error, feature importance, and proximity matrix.
+Random Forests are the canonical high-variance, low-bias ensemble. They are highly parallelisable (trees are independent), require minimal preprocessing (no scaling; scikit-learn 1.4+ accepts NaN), and provide three free diagnostics: OOB error, feature importance, and proximity matrix.
 
 ---
 
@@ -188,6 +188,8 @@ That plateau is the entire argument for the second randomness source. `ρ*σ^2` 
   One max_features setting is worth more than 10x the hardware.
 ```
 
+<!-- clip shared-mistakes-survive-the-vote -->
+
 **Why both terms have to be there.** Drop `ρ*σ^2` and the formula predicts that a 10,000-tree forest is perfect, which no practitioner has ever observed — OOB error visibly flattens (see the diagram in Section 5). Drop the `1/B` term and the formula says adding trees never helps at all, contradicting the steep improvement everyone sees over the first ~100 trees. The two terms together are the reason the standard advice is "300-500 trees, then stop and go tune `max_features` instead."
 
 ### Depth and Tree Size
@@ -288,6 +290,8 @@ OOB Error for sample i:
     Compare to true label
 ```
 
+<!-- clip draw-with-return-leaves-a-third-out -->
+
 ### Feature Subsampling at Each Node
 
 ```mermaid
@@ -313,6 +317,8 @@ flowchart LR
 ```
 
 Each node re-draws a fresh random subset of `m ≈ sqrt(p)` candidate features before choosing its split. Restricting the candidates node-by-node — not just once per tree — is what forces different trees down different decision paths and de-correlates their errors.
+
+<!-- clip hide-the-strong-column-and-trees-differ -->
 
 ### Full Random Forest Architecture with OOB Evaluation
 
@@ -716,7 +722,7 @@ Radiological image feature vectors (2048 features from CNN backbone) fed into Ra
 1000 technical indicators (many correlated) computed per stock per day.
 - Permutation importance on 20% holdout identifies ~50 truly predictive features
 - Correlated feature groups identified by clustering proximity matrix
-- Final production model uses only top 50 features — latency drops from 8ms to 2ms per prediction batch
+- Final production model uses only top 50 features: 950 fewer indicators to compute and monitor per stock and day. Scoring time hardly changes, because it follows the number and depth of the trees, not the feature count
 
 ### Real-Time Fraud Detection
 
@@ -739,7 +745,7 @@ Feature vector: 85 features (transaction velocity, merchant category, device fin
 | Bias | Low | Slightly higher | Lower (iterative correction) |
 | Variance | Low (after ~300 trees) | Lower | Lower (with regularisation) |
 | Hyperparameter sensitivity | Low | Lower | High |
-| Handles missing values | No (requires imputation) | No | Yes (XGB/LGB) |
+| Handles missing values | Yes (sklearn 1.4+) | Yes (sklearn 1.6+) | Yes (XGB/LGB/HistGBT) |
 | Feature importance | MDI (biased) + permutation | Same | Same + SHAP |
 | Interpretability | Low | Low | Low (SHAP helps) |
 | Best AUC on tabular | Good | Slightly worse | Best |
@@ -777,7 +783,7 @@ Trees    OOB Error    Marginal Improvement
 - Baseline model for any tabular classification/regression task
 - When you need a free validation signal (OOB) without a separate hold-out (small dataset < 10K)
 - When you need built-in feature importance for feature selection
-- When data has missing values mixed with complete cases (impute then RF, or use RF for imputation via proximity)
+- When data has missing values mixed with complete cases (pass NaN directly, or use proximity to impute them)
 - Anomaly/outlier detection via proximity matrix or Isolation Forest
 - When training time matters and gradient boosting is too slow (RF is embarrassingly parallel)
 - When robustness to hyperparameters is important (production with limited tuning budget)
@@ -787,7 +793,7 @@ Trees    OOB Error    Marginal Improvement
 - When gradient boosting achieves meaningfully better AUC and you have tuning budget
 - Image, text, audio data (deep learning dominates)
 - Datasets with < 500 samples (trees overfit; use cross-validated logistic regression)
-- When single-sample prediction latency must be < 1ms (500 deep trees on 40 features can be slow)
+- When single-sample prediction latency must be < 1ms (500 deep trees can be slow)
 - When a fully interpretable model is legally required (single decision tree + expert rules)
 - Time series with strong temporal patterns (RF has no temporal awareness; use LSTM or temporal CV)
 
@@ -925,12 +931,12 @@ The proximity matrix P is an N×N matrix where P(i,j) = fraction of trees in whi
 Priority order: (1) n_estimators — set to 300-500 first, use OOB to confirm stabilisation; (2) max_features — tune in range [0.1, 1.0] or among {"sqrt", "log2"}, most impactful after n_estimators; (3) min_samples_leaf / min_samples_split — controls regularisation, important for small/noisy datasets; (4) max_depth / max_leaf_nodes — rarely needed for large datasets, important for memory control; (5) class_weight — for imbalanced classes. n_estimators is not a regularisation hyperparameter; more trees never hurt (just cost compute). max_features is the primary regularisation knob.
 
 **Q: How does Random Forest handle missing values?**
-**Short:** sklearn's RandomForestClassifier rejects NaN outright, so missing values need simple imputation, a proximity-matrix-based RandomForestImputer, or a library like XGBoost or LightGBM that handles them natively.
-Sklearn's RandomForestClassifier does NOT handle missing values — NaN inputs raise an error. Three approaches: (1) Simple imputation (mean/median/mode) before fitting; (2) RandomForestImputer — fit RF, compute proximity matrix, fill missing with proximity-weighted mean/mode, repeat 4-6 times until convergence; (3) Use a library that handles missing natively (XGBoost, LightGBM). The RandomForestImputer approach produces high-quality imputations because it respects the multivariate structure (similar samples as measured by the forest fill in the gaps), but it is expensive (multiple RF training rounds).
+**Short:** scikit-learn 1.4+ forests accept NaN: each split learns which child the missing rows go to. The alternative is imputation, simple or weighted by forest proximity.
+Scikit-learn's forests accept NaN directly (random forests since 1.4, Extra Trees since 1.6): at each split the tree tries the rows with a missing value in the left and in the right child and keeps the better side, as XGBoost and LightGBM do. Extra Trees sends them to a random side. Imputation is the alternative: (1) simple imputation (mean/median/mode) before fitting; (2) proximity imputation, as `rfImpute` in R's `randomForest` package does it: fit a forest, compute the proximity matrix, fill missing values with the proximity-weighted mean or mode, and repeat 4-6 times. Proximity imputation produces high-quality imputations because it respects the multivariate structure (similar samples as measured by the forest fill in the gaps), but it is expensive (multiple RF training rounds).
 
 **Q: Extra Trees is faster than Random Forest — when should you prefer it?**
 **Short:** Extra Trees skips searching for the optimal split threshold and instead picks among random thresholds, making it faster and lower-variance than Random Forest at the cost of slightly higher bias per tree.
-Extra Trees skips the step of finding the optimal split threshold for each candidate feature: instead it draws random thresholds and picks the best among random (threshold, feature) pairs. This eliminates the O(N log N) sort per feature per split, making training faster, especially for large N. Extra Trees typically has lower variance than RF (more randomness) but slightly higher bias (worse individual tree quality). Prefer Extra Trees when: (a) dataset is very large and training time is the bottleneck; (b) features are already informative and the exact split threshold matters less; (c) you want maximum regularisation (smallest trees). Prefer RF when you want the best balance of bias/variance or when features are dense and optimal splits matter.
+Extra Trees skips the step of finding the optimal split threshold for each candidate feature: instead it draws random thresholds and picks the best among random (threshold, feature) pairs. This eliminates the O(N log N) sort per feature per split, making training faster, especially for large N. Extra Trees typically has lower variance than RF (more randomness) but slightly higher bias (worse individual tree quality). Prefer Extra Trees when: (a) dataset is very large and training time is the bottleneck; (b) features are already informative and the exact split threshold matters less; (c) you want trees that differ more from each other. Its fully grown trees are larger than those of a random forest, because a random threshold separates less per split. Prefer RF when you want the best balance of bias/variance or when features are dense and optimal splits matter.
 
 **Q: Can Random Forest overfit? What prevents or causes it?**
 **Short:** Random Forest resists overfitting because adding trees only lowers variance, but it can still overfit via memorized bootstrap samples on tiny datasets or noise-feature splits when max_features=1.0.
@@ -994,7 +1000,7 @@ max_samples sets the number (or fraction) of rows drawn for each bootstrap sampl
 
 ### Problem: Feature Selection for a 500-Feature Credit Risk Model
 
-**Context**: 50K loan applications with 500 engineered features (many correlated: raw + log + bin transformations of the same variables). Goal: reduce to < 50 features for regulatory auditability and latency requirements (< 10ms per prediction), while losing < 0.5% AUC.
+**Context**: 50K loan applications with 500 engineered features (many correlated: raw + log + bin transformations of the same variables). Goal: reduce to < 50 features for regulatory auditability and a cheaper feature pipeline, while losing < 0.5% AUC.
 
 **Step 1 — Baseline**
 
@@ -1051,10 +1057,10 @@ rf_final = RandomForestClassifier(
 )
 rf_final.fit(X_train_reduced, y_train)
 print(f"Final OOB AUC: {roc_auc_score(y_train, rf_final.oob_decision_function_[:, 1]):.4f}")   # 0.854
-# Prediction time on 47 features: 1.2ms per sample (was 8.5ms with 500 features)
+# Scoring time follows trees x depth, so 47 features score about as fast as 500
 ```
 
-**Outcome**: AUC loss of 0.003 (within the 0.005 budget). Prediction latency dropped from 8.5ms to 1.2ms. The regulatory team approved the 47-feature model because each feature had a clear business interpretation supported by permutation importance values — MDI alone could not have provided this justification.
+**Outcome**: AUC loss of 0.003 (within the 0.005 budget). The pipeline computes and monitors 453 fewer features per application, while the forest itself scores about as fast as before. The regulatory team approved the 47-feature model because each feature had a clear business interpretation supported by permutation importance values — MDI alone could not have provided this justification.
 
 **BROKEN → FIX: passing `roc_auc_score` as the OOB scorer.** It looks like it turns `oob_score_` into AUC. It does not.
 

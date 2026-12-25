@@ -1,0 +1,134 @@
+# Three facts move a model from 20% to 80%. How much did each one add?
+writer ml-12
+page ml/interpretability_and_explainability/interpretability_and_explainability.md
+stage 36 34.4 10
+example 5 10 20 25 30 40 45 60 80 points of the six orders of the page, 1 point is 0.01
+example 1 2 3 4 5 6 36.7 16.7 6.7 the orders and the three averages in points, from the page
+fI cells 10,2.6 blue "income" side=80 tall=24
+fD cells 20,2.6 orange "debt" side=80 tall=24
+fA cells 30,2.6 purple "age" side=80 tall=24
+a0 text 7.2,5.8 "20%"
+a1 text 34.2,5.8 "80%"
+w0 cells 7.1,14.9 grey "_" side=2 tall=164
+w1 cells 34.3,14.9 grey "_" side=2 tall=164
+n1 text 3.6,8 ""
+s1I cells 14.05,8 blue hidden "30" side=133.0 tall=18
+s1D cells 25.30,8 orange hidden "20" side=88.0 tall=18
+s1A cells 32.05,8 purple hidden "10" side=43.0 tall=18
+n2 text 3.6,10.7 ""
+s2D cells 9.55,10.7 orange hidden "10" side=43.0 tall=18
+s2A cells 12.93,10.7 purple hidden "5" side=20.5 tall=18
+s2I cells 24.18,10.7 blue hidden "45" side=200.5 tall=18
+n3 text 3.6,13.4 ""
+s3I cells 14.05,13.4 blue hidden "30" side=133.0 tall=18
+s3A cells 21.93,13.4 purple hidden "5" side=20.5 tall=18
+s3D cells 28.68,13.4 orange hidden "25" side=110.5 tall=18
+n4 text 3.6,16.1 ""
+s4D cells 9.55,16.1 orange hidden "10" side=43.0 tall=18
+s4I cells 20.80,16.1 blue hidden "40" side=178.0 tall=18
+s4A cells 32.05,16.1 purple hidden "10" side=43.0 tall=18
+n5 text 3.6,18.8 ""
+s5A cells 8.43,18.8 purple hidden "5" side=20.5 tall=18
+s5I cells 16.30,18.8 blue hidden "30" side=133.0 tall=18
+s5D cells 28.68,18.8 orange hidden "25" side=110.5 tall=18
+n6 text 3.6,21.5 ""
+s6A cells 8.43,21.5 purple hidden "5" side=20.5 tall=18
+s6D cells 11.80,21.5 orange hidden "10" side=43.0 tall=18
+s6I cells 24.18,21.5 blue hidden "45" side=200.5 tall=18
+mI cells 15.55,26 blue hidden "36.7" side=163.0 tall=22
+mD cells 27.55,26 orange hidden "16.7" side=73.0 tall=22
+mA cells 32.80,26 purple hidden "6.7" side=28.0 tall=22
+nm text 3.4,26 ""
+l1 text 1.1,29.4 left "20%: the answer when no fact is known"
+l2 text 1.1,31.4 left "80%: the answer with all three facts"
+l3 text 1.1,33.4 left ""
+
+> A model says 80% for this loan, and 20% when it knows nothing. Who did what?
+quote f({})      = 0.20      <- base value, nothing known
+quote f({I,D,A}) = 0.80      <- the actual prediction
+math 80 - 20 = 60
+
+> Let the facts in one by one: income adds 30 points, debt 20, age 10.
+quote I D A      +0.30      +0.20      +0.10
+set n1 "order 1"
+then
+show s1I from fI
+then
+show s1D from fD
+then
+show s1A from fA
+set l3 "number in a box: points that the fact added"
+expect 3 s1I+s1D+s1A
+
+> Another order: debt, age, income. Now income comes last and adds 45, not 30.
+quote D A I      +0.45      +0.10      +0.05
+set n2 "order 2"
+then
+show s2D from fD
+then
+show s2A from fA
+then
+show s2I from fI
+expect 3 s2I+s2D+s2A
+
+> No order is the right one. So try all 6 orders, each ends at 80%.
+quote All 6 orderings. Each feature is paid what it added at the moment it walked in
+math 3 * 2 * 1 = 6
+set n3 "order 3"
+show s3I from fI
+show s3A from fA
+show s3D from fD
+then
+set n4 "order 4"
+show s4D from fD
+show s4I from fI
+show s4A from fA
+then
+set n5 "order 5"
+show s5A from fA
+show s5I from fI
+show s5D from fD
+then
+set n6 "order 6"
+show s6A from fA
+show s6D from fD
+show s6I from fI
+expect 18 s1I+s1D+s1A+s2I+s2D+s2A+s3I+s3D+s3A+s4I+s4D+s4A+s5I+s5D+s5A+s6I+s6D+s6A
+
+> A fair share is the average. Income got 220 points in 6 orders, so 36.7.
+quote total      +2.20      +1.00      +0.40
+quote / 6        +0.3667    +0.1667    +0.0667
+math 30 + 45 + 30 + 40 + 30 + 45 = 220
+math 220 / 6 = 36.7
+dim s1D+s2D+s3D+s4D+s5D+s6D+s1A+s2A+s3A+s4A+s5A+s6A
+then
+set l3 "income: 30 + 45 + 30 + 40 + 30 + 45 = 220"
+then
+set nm "average"
+show mI from s6I
+expect 6 s1I+s2I+s3I+s4I+s5I+s6I blue
+expect 1 mI blue "36.7"
+
+> The same for debt and age. The three shares fill the way from 20% to 80%.
+quote Efficiency check: 0.3667 + 0.1667 + 0.0667 = 0.60
+math 20 + 10 + 25 + 10 + 25 + 10 = 100
+math 100 / 6 = 16.7
+math 10 + 5 + 5 + 10 + 5 + 5 = 40
+math 40 / 6 = 6.7
+dim s1I+s2I+s3I+s4I+s5I+s6I
+show s1D+s2D+s3D+s4D+s5D+s6D
+set l3 "debt: 20 + 10 + 25 + 10 + 25 + 10 = 100"
+then
+show mD from s6D
+then
+dim s1D+s2D+s3D+s4D+s5D+s6D
+show s1A+s2A+s3A+s4A+s5A+s6A
+set l3 "age: 10 + 5 + 5 + 10 + 5 + 5 = 40"
+then
+show mA from s6A
+then
+show s1I+s2I+s3I+s4I+s5I+s6I+s1D+s2D+s3D+s4D+s5D+s6D
+set l3 "average row: the Shapley value of each fact"
+expect 1 mI blue "36.7"
+expect 1 mD orange "16.7"
+expect 1 mA purple "6.7"

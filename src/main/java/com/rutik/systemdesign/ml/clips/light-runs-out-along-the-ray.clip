@@ -1,0 +1,126 @@
+# One pixel looks through a slab and a wall. Which one does it see?
+writer ml-08
+page ml/computer_vision/three_d_vision_and_neural_rendering.md
+stage 36 36.6 10
+example 8 25 24 1 0 4 8 of the 64 points drawn, one square stands for 4% of the light, a wall behind the slab added
+P plot 18.5,18.8 hidden w=360 h=366 x=0..360 y=366..0
+S cells 20.9,6.9 orange "_" side=120 tall=66
+W cells 34.75,6.9 purple hidden "_" side=24 tall=66
+R curve P grey hidden "30,64 354,64"
+cam camera 1.9,6.9 grey h=26 beside
+a text 2.5,6.9 ""
+m text 1.1,2.6 left ""
+s0 text 14.9,2.6 "3.9"
+s1 text 26.9,2.6 "4.1"
+d0 dot 7.6,6.9 grey hidden
+d1 dot 11.4,6.9 grey hidden
+d2 dot 15.2,6.9 grey hidden
+d3 dot 19,6.9 grey hidden
+d4 dot 22.8,6.9 grey hidden
+d5 dot 26.6,6.9 grey hidden
+d6 dot 30.4,6.9 grey hidden
+d7 dot 34.2,6.9 grey hidden
+D curve P green hidden "14,107 148,107"
+dt text 15.8,11.2 left ""
+n1 text 1.1,13 left ""
+N cells 20.9,15.1 grey "0 0 50 50 50 50 0 50" side=34 tall=22
+n2 text 1.1,17.5 left ""
+K cells 7.6,6.9 gold hidden "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=5 tall=5
+q cells 9.85,6.9 gold hidden "_" side=5 tall=5
+V cells 20.9,26 grey "0 0 0.96 0.04 0 0 0 0" side=34 tall=22
+X cells 4,31.2 grey hidden "_" side=56 tall=56
+C cells 3.55,31.2 orange hidden "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=5 tall=5
+c cells 5.8,31.2 orange hidden "_" side=5 tall=5
+r1 text 8.2,29.4 left ""
+r2 text 8.2,31.4 left ""
+r3 text 8.2,33.4 left ""
+l1 text 1.1,35.4 left "orange: a slab from 3.9 to 4.1"
+hide N[0..7]
+hide V[0..7]
+
+> NeRF paints a photo from a learned scene. Each pixel sends a ray into it.
+quote sample points along its ray, query the MLP, and composite
+quote # a thin opaque slab, 3.9 to 4.1
+trace R
+then show W
+set l1 "orange: a slab from 3.9 to 4.1, purple: a wall"
+
+> A network gives a density for each point on the ray: how solid it is there.
+quote it returns a colour and a volume density
+quote t = np.linspace(2.0, 6.0, 64)
+quote sigma = np.where(np.abs(t - 4.0) < 0.1, 50.0, 0.0)
+set n1 "density at 8 of the 64 points (0: empty air)"
+show d0
+show N[0]
+then show d1
+show N[1]
+then show d2
+show N[2]
+then show d3
+show N[3]
+then show d4
+show N[4]
+then show d5
+show N[5]
+then show d6
+show N[6]
+then show d7
+show N[7]
+expect 8 N
+
+> Now send light along the ray: 25 squares. In empty air it loses nothing.
+quote `T_i` is the light that survives to sample `i`
+show K+q from a
+set m "light left: 25 of 25"
+set l1 "gold square: 4% of the light, orange: slab, purple: wall"
+set n2 "share of the light that stays at the point"
+then move K 11.4,6.9
+move q 13.65,6.9
+show V[0]
+then show V[1]
+expect 25 K+q gold
+
+> The first solid point takes 0.96 of it: 24 of the 25 squares stay there.
+quote alpha = 1.0 - np.exp(-sigma * delta)
+quote sigma = np.where(np.abs(t - 4.0) < 0.1, 50.0, 0.0)
+math 1 - 2.71828 ^ (-50 * 4 / 63) = 0.96
+math 24 / 25 = 0.96
+move K 15.2,6.9
+move q 17.45,6.9
+then move K 15.2,21.3
+then show V[2]
+set m "light left: 1 of 25"
+paint V[2] gold
+
+> One square goes on, and the next point takes it. The wall gets almost none.
+quote `T_i` is the light that survives to sample `i`
+math (1 - 0.96) * 0.96 = 0.04
+move q 19,6.9
+then move q 17.65,23.55
+then show V[3]
+set m "light left: almost 0"
+paint V[3] gold
+then show V[4]
+then show V[5]
+then show V[6]
+then show V[7]
+expect 2 V gold
+
+> Each point gives its colour in its share. So the pixel is orange, not purple.
+quote C(r) = sum_i  T_i * (1 - exp(-sigma_i * delta_i)) * c_i
+math 0.96 + 0.04 = 1
+show X
+set r1 "the pixel"
+then show C from K
+show c from q
+then set r2 "orange: 0.96 + 0.04 = 1"
+set r3 "purple: 0"
+expect 25 C+c orange
+
+> The shares also tell how far the pixel looks: 3.91, the front of the slab.
+quote print(round(w.sum(), 3), round(float((w * t).sum() / w.sum()), 2)) # 1.0 3.91: the slab's front face
+quote the weighted mean of sample distances is the expected depth along the ray
+trace D
+then set dt "depth: 3.91"
+set l1 "gold: light, orange: slab, purple: wall, green: depth"
+expect 25 K+q gold

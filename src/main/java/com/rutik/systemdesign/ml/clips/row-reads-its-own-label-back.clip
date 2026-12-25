@@ -1,0 +1,201 @@
+# A column that knows the answer: how does the label get into the input?
+writer ml-11
+page ml/feature_engineering/feature_engineering.md
+stage 36 34.6 10
+example 0.67 1 0 0.5 2 3 4 6 the 6 rows of the page and their rates, split into 3 folds in this drawing
+h1b text 4.6,3.2 "employer"
+h2 text 13.4,1.4 "not paid back"
+h2b text 13.4,3.2 "1 = yes"
+h3 text 31.2,1.4 "new column"
+h3b text 31.2,3.2 "for the model"
+g0 cells 8.4,7.05 purple hidden "_" side=144 tall=51
+g1 cells 8.4,13.15 purple hidden "_" side=144 tall=51
+g2 cells 8.4,19.25 purple hidden "_" side=144 tall=51
+f0 text 9.75,7.05 hidden "fold 1"
+f1 text 9.75,13.15 hidden "fold 2"
+f2 text 9.75,19.25 hidden "fold 3"
+e0 cells 4.6,5.8 grey "ACME" side=60 tall=19
+y0 cells 13.4,5.8 blue "1" side=30 tall=19
+n0 cells 31.2,5.8 grey "_" side=56 tall=21
+e1 cells 4.6,8.3 grey "BOLT" side=60 tall=19
+y1 cells 13.4,8.3 blue "0" side=30 tall=19
+n1 cells 31.2,8.3 grey "_" side=56 tall=21
+e2 cells 4.6,11.9 grey "BOLT" side=60 tall=19
+y2 cells 13.4,11.9 blue "0" side=30 tall=19
+n2 cells 31.2,11.9 grey "_" side=56 tall=21
+e3 cells 4.6,14.4 grey "ZORP" side=60 tall=19
+y3 cells 13.4,14.4 blue "1" side=30 tall=19
+n3 cells 31.2,14.4 grey "_" side=56 tall=21
+e4 cells 4.6,18.0 grey "ACME" side=60 tall=19
+y4 cells 13.4,18.0 blue "1" side=30 tall=19
+n4 cells 31.2,18.0 grey "_" side=56 tall=21
+e5 cells 4.6,20.5 grey "ACME" side=60 tall=19
+y5 cells 13.4,20.5 blue "0" side=30 tall=19
+n5 cells 31.2,20.5 grey "_" side=56 tall=21
+K cells 22.5,6.0 grey "average" side=62 tall=25
+k1 text 22.5,1.6 ""
+k2 text 22.5,3.4 ""
+v0 cells 13.4,5.8 blue hidden "1" side=30 tall=19
+v1 cells 13.4,8.3 blue hidden "0" side=30 tall=19
+v2 cells 13.4,11.9 blue hidden "0" side=30 tall=19
+v3 cells 13.4,14.4 blue hidden "1" side=30 tall=19
+v4 cells 13.4,18.0 blue hidden "1" side=30 tall=19
+v5 cells 13.4,20.5 blue hidden "0" side=30 tall=19
+o0 cells 22.5,6.0 orange hidden "0.67" side=50 tall=19
+o1 cells 22.5,6.0 orange hidden "0" side=50 tall=19
+o2 cells 22.5,6.0 orange hidden "0" side=50 tall=19
+o3 cells 22.5,6.0 orange hidden "1" side=50 tall=19
+o4 cells 22.5,6.0 orange hidden "0.67" side=50 tall=19
+o5 cells 22.5,6.0 orange hidden "0.67" side=50 tall=19
+p0 cells 22.5,6.0 green hidden "0.5" side=50 tall=19
+p1 cells 22.5,6.0 green hidden "0" side=50 tall=19
+p2 cells 22.5,6.0 green hidden "0" side=50 tall=19
+p3 cells 22.5,6.0 green hidden "0.5" side=50 tall=19
+p4 cells 22.5,6.0 green hidden "1" side=50 tall=19
+p5 cells 22.5,6.0 green hidden "1" side=50 tall=19
+l1 text 1.1,24.8 left "blue: the answer the model must learn to guess"
+l2 text 1.1,26.8 left ""
+l3 text 1.1,28.8 left ""
+l4 text 1.1,30.8 left ""
+l5 text 1.1,32.8 left ""
+
+> 6 people with a loan. A model cannot read a name, so it needs a number.
+quote rows (labels)
+quote Mean target for those rows
+
+> Use the rate of the employer. ACME: 2 of its 3 people did not pay back.
+quote encoded with all 3 rows
+math 2 / 3 = 0.67
+set k1 "ACME"
+set k2 ""
+show v0+v4+v5
+then move v0 22.5,6.0
+move v4 22.5,6.0
+move v5 22.5,6.0
+then hide v0+v4+v5
+set k2 "2 of 3 = 0.67"
+show o0+o4+o5
+then move o0 31.2,5.8
+move o4 31.2,18.0
+move o5 31.2,20.5
+move v0 13.4,5.8
+move v4 13.4,18.0
+move v5 13.4,20.5
+then set l2 "orange: a rate that has the answer of its own row in it"
+expect 3 o0+o4+o5 orange
+
+> BOLT the same way: both of its 2 people paid back, so its rate is 0.
+quote BOLT       0, 0             2    0.0000
+math 0 / 2 = 0
+set k1 "BOLT"
+set k2 ""
+show v1+v2
+then move v1 22.5,6.0
+move v2 22.5,6.0
+then hide v1+v2
+set k2 "0 of 2 = 0"
+show o1+o2
+then move o1 31.2,8.3
+move o2 31.2,11.9
+move v1 13.4,8.3
+move v2 13.4,11.9
+expect 5 o0+o1+o2+o4+o5 orange
+
+> ZORP has 1 person. So its rate is this person's own answer, copied.
+quote a singleton category's encoding IS its label
+set k1 "ZORP"
+set k2 ""
+show v3
+then move v3 22.5,6.0
+then hide v3
+set k2 "1 of 1 = 1"
+show o3
+then move o3 31.2,14.4
+move v3 13.4,14.4
+then paint o3[0] red
+set l3 "red: the input is the answer, the model only copies it"
+set l4 "a new person has no answer yet that it can copy"
+expect 1 o3 red
+
+> Start again. First split the rows into 3 folds, which means 3 parts.
+quote Split the training rows into K folds
+hide o0+o1+o2+o3+o4+o5
+set k1 ""
+set k2 ""
+set l2 ""
+set l3 ""
+set l4 ""
+then show g0+g1+g2+f0+f1+f2
+set l2 "purple frame: a fold"
+expect 3 g0+g1+g2 purple
+
+> Row 1 takes the ACME rate of the other folds: 1 of 2. Its own 1 stays out.
+quote a row's own label is arithmetically absent from its own encoded value
+set k1 "without fold 1"
+set k2 ""
+show v4+v5
+then move v4 22.5,6.0
+move v5 22.5,6.0
+then hide v4+v5
+set k2 "1 of 2 = 0.5"
+show p0
+then move p0 31.2,5.8
+move v4 13.4,18.0
+move v5 13.4,20.5
+set l3 "green: a rate made from other folds only"
+expect 1 p0 green
+
+> ZORP is in no other fold. It takes the rate of all rows there: 2 of 4.
+quote falls back to global_mean = 0.5
+set k1 "without fold 2"
+set k2 ""
+show v0+v1+v4+v5
+then move v0 22.5,6.0
+move v1 22.5,6.0
+move v4 22.5,6.0
+move v5 22.5,6.0
+then hide v0+v1+v4+v5
+set k2 "2 of 4 = 0.5"
+show p3
+then move p3 31.2,14.4
+move v0 13.4,5.8
+move v1 13.4,8.3
+move v4 13.4,18.0
+move v5 13.4,20.5
+expect 2 p0+p3 green
+
+> The same for each row: no rate has the answer of its own row in it.
+quote no row contributes to its own encoding
+set k1 "without fold 1"
+set k2 ""
+show v2
+then move v2 22.5,6.0
+then hide v2
+set k2 "0 of 1 = 0"
+show p1
+then move p1 31.2,8.3
+move v2 13.4,11.9
+then
+set k1 "without fold 2"
+set k2 ""
+show v1
+then move v1 22.5,6.0
+then hide v1
+set k2 "0 of 1 = 0"
+show p2
+then move p2 31.2,11.9
+move v1 13.4,8.3
+then
+set k1 "without fold 3"
+set k2 ""
+show v0
+then move v0 22.5,6.0
+then hide v0
+set k2 "1 of 1 = 1"
+show p4+p5
+then move p4 31.2,18.0
+move p5 31.2,20.5
+then set k1 ""
+set k2 ""
+set l4 "ZORP is now 0.5, before: 1, its own answer"
+expect 6 p0+p1+p2+p3+p4+p5 green

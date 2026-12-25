@@ -1,0 +1,179 @@
+# The table of places must grow. Why not stretch it as one long line?
+writer ml-08
+page ml/computer_vision/vision_transformers.md
+stage 36 43.4 10
+example 1 2 3 4 6 36 a small table of 4 x 4 that grows to 6 x 6, both ways computed as in the code of the page; a label is the old column with the largest share
+t0 text 1.1,1.6 left "old table, 4 x 4 (14 x 14 in ViT-B/16)"
+O0 cells 14.9,7.5 blue hidden "1|1|1|1" side=20 tall=20
+O1 cells 17.3,7.5 teal hidden "2|2|2|2" side=20 tall=20
+O2 cells 19.7,7.5 purple hidden "3|3|3|3" side=20 tall=20
+O3 cells 22.1,7.5 orange hidden "4|4|4|4" side=20 tall=20
+t1 text 1.1,13.1 left ""
+l0 cells 13.1,15.3 blue hidden "_ _ _ _" side=5 tall=16
+l1 cells 16.7,15.3 blue hidden "_ _ _ _" side=5 tall=16
+l2 cells 20.3,15.3 blue hidden "_ _ _ _" side=5 tall=16
+l3 cells 23.9,15.3 blue hidden "_ _ _ _" side=5 tall=16
+z0 text 8.5,19.9 ""
+z5 text 28.5,19.9 ""
+t2 text 1.1,17.5 left ""
+n0 cells 5,19.9 blue hidden "_ _ _ _ _ _" side=5 tall=16
+n1 cells 10.4,19.9 purple hidden "_ _ _ _ _ _" side=5 tall=16
+n2 cells 15.8,19.9 teal hidden "_ _ _ _ _ _" side=5 tall=16
+n3 cells 21.2,19.9 red hidden "_ _ _ _ _ _" side=5 tall=16
+n4 cells 26.6,19.9 purple hidden "_ _ _ _ _ _" side=5 tall=16
+n5 cells 32,19.9 teal hidden "_ _ _ _ _ _" side=5 tall=16
+g1 text 9.5,36.7 ""
+g2 text 27.5,36.7 ""
+e1 cells 9.5,28.5 grey hidden "_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _" side=20 tall=20
+e2 cells 27.5,28.5 grey hidden "_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _" side=20 tall=20
+G0 cells 9.5,22.5 blue hidden "1 1 2 2 3 3" side=20 tall=20
+G1 cells 9.5,24.9 purple hidden "3 4 _ _ 1 2" side=20 tall=20
+G2 cells 9.5,27.3 teal hidden "2 3 3 3 4 _" side=20 tall=20
+G3 cells 9.5,29.7 red hidden "_ 1 2 2 3 3" side=20 tall=20
+G4 cells 9.5,32.1 purple hidden "3 4 _ _ 1 2" side=20 tall=20
+G5 cells 9.5,34.5 teal hidden "2 3 3 3 4 4" side=20 tall=20
+C0 cells 21.5,28.5 blue hidden "1|1|1|1|1|1" side=20 tall=20
+C1 cells 23.9,28.5 teal hidden "2|2|2|2|2|2" side=20 tall=20
+C2 cells 26.3,28.5 teal hidden "2|2|2|2|2|2" side=20 tall=20
+C3 cells 28.7,28.5 purple hidden "3|3|3|3|3|3" side=20 tall=20
+C4 cells 31.1,28.5 purple hidden "3|3|3|3|3|3" side=20 tall=20
+C5 cells 33.5,28.5 orange hidden "4|4|4|4|4|4" side=20 tall=20
+r1 text 9.5,38.4 ""
+r2 text 27.5,38.4 ""
+k1 text 1.1,40.6 left ""
+k2 text 1.1,42.4 left ""
+paint l0[1] teal
+paint l0[2] purple
+paint l0[3] orange
+paint l1[1] teal
+paint l1[2] purple
+paint l1[3] orange
+paint l2[1] teal
+paint l2[2] purple
+paint l2[3] orange
+paint l3[1] teal
+paint l3[2] purple
+paint l3[3] orange
+paint n0[2] teal
+paint n0[3] teal
+paint n0[4] purple
+paint n0[5] purple
+paint n1[1] orange
+paint n1[2] red
+paint n1[3] red
+paint n1[4] blue
+paint n1[5] teal
+paint n2[1] purple
+paint n2[2] purple
+paint n2[3] purple
+paint n2[4] orange
+paint n2[5] red
+paint n3[1] blue
+paint n3[2] teal
+paint n3[3] teal
+paint n3[4] purple
+paint n3[5] purple
+paint n4[1] orange
+paint n4[2] red
+paint n4[3] red
+paint n4[4] blue
+paint n4[5] teal
+paint n5[1] purple
+paint n5[2] purple
+paint n5[3] purple
+paint n5[4] orange
+paint n5[5] orange
+paint G0[2] teal
+paint G0[3] teal
+paint G0[4] purple
+paint G0[5] purple
+paint G1[1] orange
+paint G1[2] red
+paint G1[3] red
+paint G1[4] blue
+paint G1[5] teal
+paint G2[1] purple
+paint G2[2] purple
+paint G2[3] purple
+paint G2[4] orange
+paint G2[5] red
+paint G3[1] blue
+paint G3[2] teal
+paint G3[3] teal
+paint G3[4] purple
+paint G3[5] purple
+paint G4[1] orange
+paint G4[2] red
+paint G4[3] red
+paint G4[4] blue
+paint G4[5] teal
+paint G5[1] purple
+paint G5[2] purple
+paint G5[3] purple
+paint G5[4] orange
+paint G5[5] orange
+
+> A ViT keeps a table of places. An entry tells a patch its row and its column.
+quote ViT-B/16 pretrained at 224x224 has position embeddings of shape (197, 768).
+quote stretch the 14x14 table (224 / 16) to 576 = 24x24 positions as if it were a line
+show O0
+then show O1
+then show O2
+then show O3
+then set k1 "number and colour: the column that the entry stands for"
+set k2 "(its row is not drawn)"
+
+> A larger picture has more patches. So the table must grow, here to 6 x 6.
+quote Fine-tuning at 384x384 produces 576 patches
+quote stretch the 14x14 table (224 / 16) to 576 = 24x24 positions as if it were a line
+set g1 "stretched as a line"
+set g2 "stretched as a grid"
+show e1+e2
+
+> The first way lays the table out as one line: row after row, 1 2 3 4, 1 2 3 4.
+quote as if it were a line
+quote the end of row 0 and the start of row 1 are neighbours in the flattened sequence
+set t1 "as a line: 16"
+show l0 from O1[0]
+then show l1 from O1[1]
+then show l2 from O1[2]
+then show l3 from O1[3]
+expect 16 l0+l1+l2+l3
+
+> Stretch it to 36. Where a row ended, column 4 mixes with the next column 1.
+quote the end of row 0 and the start of row 1 are neighbours in the flattened sequence and get blended
+math 6 * 6 = 36
+set t2 "stretched: 36"
+set k1 "number and colour: the column with the largest share"
+set k2 "red: column 4 mixed with column 1 of the next row"
+show n0 from l0
+then show n1 from l0
+then show n2 from l1
+then show n3 from l2
+then show n4 from l2
+then show n5 from l3
+expect 6 n0+n1+n2+n3+n4+n5 red
+
+> Now cut it into rows of 6. The columns are broken: the left edge is not all 1.
+quote The stretched line is also cut into new rows at other places
+quote so the embedding for a patch no longer encodes its row and column
+show G0 from z0
+then show G1 from n1
+then show G2 from n2
+then show G3 from n3
+then show G4 from n4
+then show G5 from z5
+then set r1 "columns broken"
+expect 6 G0+G1+G2+G3+G4+G5 red
+
+> The other way stretches the grid itself. Each column stays a column.
+quote reshape to the 2-D grid, interpolate in 2-D, flatten back
+quote the grid has to be resampled as a grid
+show C0 from O0[3]
+then show C1 from O1[3]
+then show C2 from O1[3]
+then show C3 from O2[3]
+then show C4 from O2[3]
+then show C5 from O3[3]
+then set r2 "columns in order"
+expect 6 C0+C1+C2+C3+C4+C5 blue

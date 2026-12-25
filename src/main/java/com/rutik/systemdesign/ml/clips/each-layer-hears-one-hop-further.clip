@@ -1,0 +1,141 @@
+# Graph network: how does a node hear of a node that it has no line to?
+writer ml-12
+page ml/graph_neural_networks/graph_neural_networks.md
+stage 36 44 10
+example 0 1 2 3 4 5 the five nodes of the page graph and what each holds after layers 0 to 3, traced in Python
+t0 text 1.1,2.2 left "before layer 1: each node holds only its own number"
+P plot 6.7,18 grey w=1 h=1 x=0..1 y=0..1
+e01 curve P grey "0.5,16.5 0.5,94.5"
+e02 curve P grey "53.5,20.5 172.5,60.5"
+e03 curve P grey "53.5,-19.5 172.5,-47.5"
+e23 curve P grey "226.5,49.5 226.5,-48.5"
+e34 curve P grey "172.5,-81.5 53.5,-121.5"
+b0 cells 6.7,18 grey "0 1 2 3 4" side=17 tall=20
+paint b0[0] blue
+b1 cells 6.7,7 grey "0 1 2 3 4" side=17 tall=20
+paint b1[1] orange
+b2 cells 29.3,11.5 grey "0 1 2 3 4" side=17 tall=20
+paint b2[2] purple
+b3 cells 29.3,24.5 grey "0 1 2 3 4" side=17 tall=20
+paint b3[3] teal
+b4 cells 6.7,31 grey "0 1 2 3 4" side=17 tall=20
+paint b4[4] gold
+n0 text 1.4,20.3 left "node 0"
+n1 text 1.4,4.9 left "node 1"
+n2 text 24.0,9.4 left "node 2"
+n3 text 26.4,26.7 left "node 3"
+n4 text 1.4,28.9 left "node 4"
+// Ends of the messages. u and v: two lanes beside a line. p: on the line.
+u01 text 5.45,16.40 ""
+v01 text 5.45,8.60 ""
+p01 text 6.70,16.40 ""
+u10 text 7.95,8.60 ""
+v10 text 7.95,16.40 ""
+p10 text 6.70,8.60 ""
+u02 text 11.60,14.82 ""
+v02 text 23.50,10.82 ""
+p02 text 12.00,16.00 ""
+u20 text 24.30,13.18 ""
+v20 text 12.40,17.18 ""
+p20 text 23.90,12.00 ""
+u03 text 12.29,18.78 ""
+v03 text 24.19,21.58 ""
+p03 text 12.00,20.00 ""
+u30 text 23.61,24.02 ""
+v30 text 11.71,21.22 ""
+p30 text 23.90,22.80 ""
+u23 text 30.55,13.10 ""
+v23 text 30.55,22.90 ""
+p23 text 29.30,13.10 ""
+u32 text 28.05,22.90 ""
+v32 text 28.05,13.10 ""
+p32 text 29.30,22.90 ""
+u34 text 24.30,27.38 ""
+v34 text 12.40,31.38 ""
+p34 text 23.90,26.20 ""
+u43 text 11.60,29.02 ""
+v43 text 23.50,25.02 ""
+p43 text 12.00,30.20 ""
+h1 text 1.1,34 left ""
+h2 text 1.1,36 left ""
+h3 text 1.1,38 left ""
+lg text 1.1,40.6 left "number in colour: that node's features are mixed in"
+lh text 1.1,42.6 left ""
+
+> Five nodes, five lines. At first each node holds only its own features.
+quote The graph -- undirected, 5 nodes, 5 edges
+quote `h_v^(0)` is its raw input feature row from X
+expect 1 b0 blue "0"
+expect 1 b1 orange "1"
+
+> Layer 1: each node sends its number along its lines. Node 0 now holds 0 to 3.
+quote Every node writes a note about itself, mails a copy to each neighbor
+set t0 "layer 1"
+send u01 v01 "0" blue
+send u02 v02 "0" blue
+send u03 v03 "0" blue
+send u10 v10 "1" orange
+send u20 v20 "2" purple
+send u23 v23 "2" purple
+send u30 v30 "3" teal
+send u32 v32 "3" teal
+send u34 v34 "3" teal
+send u43 v43 "4" gold
+then
+paint b0[1] orange
+paint b0[2] purple
+paint b0[3] teal
+paint b1[0] blue
+paint b2[0] blue
+paint b2[3] teal
+paint b3[0] blue
+paint b3[2] purple
+paint b3[4] gold
+paint b4[3] teal
+quote L layers = an L-hop receptive field
+set h1 "node 1 after layer 1: hears node 0"
+expect 1 b1 blue "0"
+expect 1 b0 teal "3"
+
+> Layer 2: node 0 passes on all that it holds. So node 1 hears of 2 and 3.
+quote Node 1 has no edge to node 2 or node 3. But node 0's layer-1 vector already
+quote so node 1's layer-2 vector is a 2-hop summary reached purely
+set t0 "layer 2: messages hold the state after layer 1"
+set lh "drawn: only messages that bring something new"
+send p01 p10 "0 1 2 3" blue
+send p02 p20 "0 1 2 3" blue
+send p03 p30 "0 1 2 3" blue
+then
+paint b2[1] orange
+paint b3[1] orange
+paint b1[2] purple
+paint b1[3] teal
+set h2 "node 1 after layer 2: also nodes 2 and 3"
+expect 1 b1 purple "2"
+expect 1 b1 teal "3"
+
+> In the same layer node 3 passes on what it held: node 4 hears of 0 and 2.
+quote Round two runs the identical coefficients over the layer-1 vectors
+send p30 p03 "0 2 3 4" teal
+send p32 p23 "0 2 3 4" teal
+send p34 p43 "0 2 3 4" teal
+then
+paint b0[4] gold
+paint b2[4] gold
+paint b4[0] blue
+paint b4[2] purple
+expect 1 b4 blue "0"
+expect 1 b4 purple "2"
+
+> Layer 3: node 4 is 3 lines away from node 1, so it comes only now.
+quote L layers = an L-hop receptive field
+math 1 + 1 + 1 = 3
+set t0 "layer 3: messages hold the state after layer 2"
+send p01 p10 "0 1 2 3 4" blue
+send p34 p43 "0 1 2 3 4" teal
+then
+paint b1[4] gold
+paint b4[1] orange
+set h3 "node 1 after layer 3: also node 4, 3 lines away"
+expect 1 b1 gold "4"
+expect 1 b4 orange "1"

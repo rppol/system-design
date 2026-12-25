@@ -321,29 +321,36 @@ Gaussian. Minimizing each KL direction drags q to a different place.
 ```mermaid
 xychart-beta
     title "Forward KL(p||q): mean-seeking — q smears to cover BOTH modes"
-    x-axis [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    x-axis [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     y-axis "probability" 0 --> 0.5
-    bar "true p" [0.01, 0.08, 0.30, 0.08, 0.02, 0.08, 0.30, 0.08, 0.01]
-    line "fitted q" [0.06, 0.13, 0.18, 0.20, 0.22, 0.20, 0.18, 0.13, 0.06]
+    bar "true p" [0.001, 0.018, 0.12, 0.222, 0.12, 0.018, 0.002, 0.018, 0.12, 0.222, 0.12, 0.018, 0.001]
+    line "fitted q" [0.036, 0.051, 0.067, 0.084, 0.098, 0.108, 0.111, 0.108, 0.098, 0.084, 0.067, 0.051, 0.036]
 ```
 
 ```mermaid
 xychart-beta
     title "Reverse KL(q||p): mode-seeking — q locks onto ONE mode, ignores the other"
-    x-axis [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    x-axis [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     y-axis "probability" 0 --> 0.5
-    bar "true p" [0.01, 0.08, 0.30, 0.08, 0.02, 0.08, 0.30, 0.08, 0.01]
-    line "fitted q" [0.02, 0.13, 0.40, 0.13, 0.02, 0.01, 0.01, 0.01, 0.01]
+    bar "true p" [0.001, 0.018, 0.12, 0.222, 0.12, 0.018, 0.002, 0.018, 0.12, 0.222, 0.12, 0.018, 0.001]
+    line "fitted q" [0.002, 0.038, 0.239, 0.443, 0.239, 0.038, 0.002, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 ```
 
 Forward KL(p||q) is large wherever p has mass but q does not, so it forces q to spread
-across every mode — even piling probability into the low-density valley at position 5
+across every mode — even piling probability into the low-density valley at position 7
 (mean-seeking; this is the direction implied by maximum-likelihood training and by
 knowledge distillation, where p is the fixed teacher). Reverse KL(q||p) is large wherever
 q has mass but p does not, so q collapses onto a single mode and stays inside p's support,
 missing the second mode entirely (mode-seeking; this is the direction used by variational
 inference and by the VAE's KL(q(z|x) || p(z)) term, where the optimized distribution q is
 the first argument).
+
+The fitted q of each chart is the discrete Gaussian with the lowest KL: forward KL 0.50 nats
+for the wide one, reverse KL 0.69 nats (`log 2`) for the narrow one. Reverse KL picks one mode
+only when the valley is almost empty. With a shallow valley, a wide q can have the lower
+reverse KL too.
+
+<!-- clip forward-kl-spreads-reverse-kl-picks-one -->
 
 ---
 
@@ -1077,6 +1084,8 @@ and count how often each rule fires. With `B = 100` buckets:
 | 100 | 0.408 | 100% | 8.9% |
 | 1,000 | 0.052 | 62% | 2.5% |
 | 5,000 | 0.010 | 0% | 0% |
+
+<!-- clip pure-noise-looks-like-drift -->
 
 Read the top row carefully: at `n = 20` the *expected* KL from pure sampling noise is
 `1.256`, twenty-five times the `0.05` threshold, so the KL-only rule is not

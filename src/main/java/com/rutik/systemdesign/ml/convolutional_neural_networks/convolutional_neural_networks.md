@@ -61,7 +61,7 @@ That independence from `H` and `W` is the whole reason CNNs fit in memory. A den
   ratio = 40,282,095,616 / 36,864 = 1,092,722x fewer weights in the conv layer
 ```
 
-At fp32 the dense layer's weights alone would occupy `40,282,095,616 x 4 = 161 GB` — larger than any single GPU. The conv layer needs `36,864 x 4 = 147 KB`. Same input, same output shape, six orders of magnitude apart, and the entire gap is bought by reusing one filter across all `56 x 56 = 3,136` spatial positions.
+At fp32 the dense layer's weights alone would occupy `40,282,095,616 x 4 = 161 GB`, more than two 80 GB GPUs can hold. The conv layer needs `36,864 x 4 = 147 KB`. Same input, same output shape, six orders of magnitude apart, and the entire gap is bought by reusing one filter across all `56 x 56 = 3,136` spatial positions.
 
 **Output size formula**: given input size W, filter size F, padding P, stride S:
 ```
@@ -71,12 +71,14 @@ W_out = floor((W - F + 2P) / S) + 1
 
 Common cases:
 - 3x3 conv, P=1, S=1: output same as input (same padding)
-- 3x3 conv, P=0, S=1: output shrinks by 2 each side
+- 3x3 conv, P=0, S=1: output shrinks by 2 in height and in width, 1 at each edge
 - 3x3 conv, P=1, S=2: output halves (halved spatial resolution)
 
 **What the formula is telling you.** "Measure how far the filter's corner can slide before it falls off the edge, count how many stride-sized jumps fit in that distance, then add one for the starting position it occupied before jumping at all."
 
 Reading it as travel-then-jumps is what makes the `+ 1` stop looking arbitrary. The `floor` is equally load-bearing: a partial jump cannot happen, so leftover pixels at the far edge are silently discarded.
+
+<!-- clip one-filter-slides-and-skips-the-edge -->
 
 | Symbol | What it is |
 |--------|------------|
@@ -148,7 +150,9 @@ There is no separate pooling arithmetic to memorize — set `F = S = 2` in `(W -
 
 The 4x activation drop is per pooling layer and it compounds: four such stages cut activations 256-fold, which is what keeps a 224x224 batch inside GPU memory. Global average pooling pays off differently — it deletes the flatten-to-dense parameter blowup outright, which is why ResNet and EfficientNet ship far smaller classifier heads than VGG did.
 
-**Skip connections (ResNet)**: add the input directly to the output of a block, bypassing the nonlinear transformations. Enables training of very deep networks by providing gradient highways that bypass vanishing gradient accumulation.
+**Skip connections (ResNet)**: add the input directly to the output of a block, bypassing its weight layers. This makes very deep networks trainable. The block has to learn only a change to its input, and the gradient has a path around the block. In a deep plain stack without normalization, the gradient can shrink at every layer, and this path keeps it alive. The ResNet paper's plain nets used BatchNorm and their gradients did not vanish, yet the plain 34-layer net still had a higher training error than the 18-layer one. So the skip helps the optimizer even where gradients are healthy.
+
+<!-- clip gradient-takes-the-shortcut -->
 
 ---
 
@@ -241,8 +245,9 @@ flowchart LR
 ```
 
 The identity edge lets the block learn a residual F(x); when F(x)=0 the block is a
-no-op, so gradients reach early layers straight through the addition node without
-passing through any nonlinearity.
+no-op, because x is never negative after the ReLU before it. Going back, the gradient
+passes the addition node and goes around both conv layers. Only the ReLU after the
+addition stays on that path, and it lets the gradient through wherever its input is positive.
 
 **ResNet bottleneck block (ResNet-50/101/152):**
 
@@ -320,15 +325,15 @@ scene.
 
 ```mermaid
 xychart-beta
-    title "Receptive field grows with depth (ResNet-50 stem + early blocks)"
+    title "Receptive field grows with depth (7x7 stem, pool, six 3x3 convs)"
     x-axis ["L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8"]
     y-axis "Receptive field (px)" 0 --> 90
     line [7, 11, 19, 27, 35, 51, 67, 83]
 ```
 
 Running the receptive-field recurrence over the example layers `[(7,2),(3,2),(3,1),
-(3,1),(3,2),(3,1),(3,1),(3,2)]` grows RF from 7px to 83px — late neurons "see" most
-of the input, which is why deep layers can make object-level decisions.
+(3,1),(3,2),(3,1),(3,1),(3,2)]` grows RF from 7px to 83px, more than a
+third of the side of a 224px image, which is why deep layers can make object-level decisions.
 
 ---
 
@@ -478,11 +483,10 @@ def compute_receptive_field(layers: list[tuple[int, int]]) -> int:
         stride_product *= stride
     return rf
 
-# ResNet-50 stem + 4 stages example
-# stem: 7x7 s2, maxpool 3x3 s2, then 3x3 convs in blocks
+# stem: 7x7 s2, maxpool 3x3 s2, then six 3x3 convs, two of them with stride 2
 example_layers = [(7, 2), (3, 2), (3, 1), (3, 1), (3, 2), (3, 1), (3, 1), (3, 2)]
 rf = compute_receptive_field(example_layers)
-# Effective RF covers large spatial region by final stage
+# 83
 ```
 
 **What this actually says.** "Every layer widens the window by its kernel minus one — but scaled by how much the image has already been shrunk underneath it."
@@ -513,7 +517,9 @@ rf = compute_receptive_field(example_layers)
 
 L3 and L6 are the identical layer — `3x3`, stride 1 — yet L3 adds 8 pixels of reach and L6 adds 16. The only difference is that a stride-2 (L5) doubled the scale beneath L6. This is why stride, not kernel size, is the dominant lever on receptive field.
 
-**Why the stride_product term exists.** Delete it and every layer contributes only its raw `kernel - 1`: those same 8 layers would reach `1 + 6 + 7 x 2 = 21` pixels instead of 83, and under the pure stride-1 rule `RF = 1 + 2K` covering a 224px image would take roughly 112 stacked `3x3` layers. Downsampling is what makes depth compound rather than accumulate — each stride-2 doubles the value of every layer after it, which is how ResNet-50 gets an 83px view out of 8 layers and sees the whole scene well before its final stage.
+**Why the stride_product term exists.** Delete it and every layer contributes only its raw `kernel - 1`: those same 8 layers would reach `1 + 6 + 7 x 2 = 21` pixels instead of 83, and under the pure stride-1 rule `RF = 1 + 2K` covering a 224px image would take roughly 112 stacked `3x3` layers. Downsampling is what makes depth compound rather than accumulate — each stride-2 doubles the value of every layer after it, which is how this stack gets an 83px view out of 8 layers.
+
+<!-- clip receptive-field-widens-layer-by-layer -->
 
 ---
 
@@ -645,8 +651,8 @@ The formula is floor((W - F + 2P) / S) + 1 where W is input size, F is filter si
 Weight sharing means the same filter is applied at every spatial position. This reduces parameters dramatically — a 3x3 filter for 64-channel input and 64-channel output has 3*3*64*64 = 36,864 parameters regardless of input image size, versus a fully connected layer on a 224x224x64 input needing billions of parameters. Weight sharing also encodes the inductive bias that useful features (edges, textures) can appear anywhere in the image, improving generalization.
 
 **Q: How do skip connections in ResNet solve the degradation problem?**
-**Short:** Skip connections give gradients a direct additive path around nonlinearities, letting the network learn easier residual mappings F(x)=H(x)-x instead of H(x) directly.
-Without skip connections, very deep networks (>20 layers) achieve worse training accuracy than shallower ones — not because of overfitting, but because optimization becomes harder as depth increases. Skip connections provide a direct gradient path from the loss to early layers: the gradient can flow through the addition node without passing through any nonlinearity. The network also learns residual functions F(x) = H(x) - x rather than H(x) directly, which is easier to optimize since F(x)=0 is a trivial solution (identity mapping).
+**Short:** A block with a skip learns only the residual F(x)=H(x)-x, so doing nothing is easy (F(x)=0), and gradients get an additive path around the block's weight layers.
+Without skip connections, very deep networks (>20 layers) achieve worse training accuracy than shallower ones — not because of overfitting, but because optimization becomes harder as depth increases. With a skip, the block learns the residual function F(x) = H(x) - x rather than H(x) directly, which is easier to optimize since F(x)=0 is a trivial solution (identity mapping). Skip connections also give the gradient a path from the loss to early layers: it flows through the addition node, around the block's weight layers. Do not call the degradation problem a vanishing gradient: the ResNet paper's plain nets used BatchNorm and had healthy gradient norms, and still trained worse when deeper.
 
 **Q: What is the difference between max pooling and average pooling? When would you use each?**
 **Short:** Max pooling keeps the strongest activation for feature detection, while average or global average pooling smooths and shrinks the map before the classifier head.
@@ -673,12 +679,12 @@ Prior work scaled models by increasing one dimension independently: wider (more 
 Data augmentation applies random transformations to training images to increase dataset effective size and teach the model invariances. Standard: RandomHorizontalFlip (50% probability), RandomCrop (crop 224x224 from 256x256 image), ColorJitter (brightness/contrast/saturation/hue perturbation). Advanced: Mixup (linear interpolation of two image-label pairs), CutMix (paste random patch from one image into another), RandAugment (randomly sample from 14 operations). Augmentation is applied only to training data, not validation/test data.
 
 **Q: What is the difference between same padding and valid padding?**
-**Short:** Same padding adds zeros so output size equals input size at stride 1, while valid padding uses no padding and shrinks the output by F-1 per side.
-Same padding adds P = floor(F/2) zeros around the input so that the output spatial size equals the input size (when stride=1). Valid (no) padding applies convolution only where the filter fully overlaps the input, reducing output size by F-1 per side. Most modern architectures use same padding for 3x3 convs (P=1) to maintain spatial resolution between pooling/striding operations, making output size arithmetic simpler and preventing unintended spatial shrinkage.
+**Short:** Same padding adds zeros so output size equals input size at stride 1, while valid padding uses no padding and shrinks height and width by F-1.
+Same padding adds P = floor(F/2) zeros around the input so that the output spatial size equals the input size (when stride=1). Valid (no) padding applies convolution only where the filter fully overlaps the input, reducing height and width by F-1 each. Most modern architectures use same padding for 3x3 convs (P=1) to maintain spatial resolution between pooling/striding operations, making output size arithmetic simpler and preventing unintended spatial shrinkage.
 
 **Q: Why are conv layers biased toward local features early and global features late?**
 **Short:** Because each neuron only sees a small local receptive field that widens with depth, CNNs are architecturally forced to build global concepts from local primitives.
-Each neuron in a convolutional layer only connects to a small local region (the receptive field). In early layers, this is just a few pixels. As information flows through stacked layers, each neuron's effective receptive field grows linearly with depth, allowing it to integrate information from increasingly larger spatial regions. This architectural constraint forces the network to build from local primitives (edges, colors) to global abstractions (objects), which matches the compositional structure of visual scenes and is why CNNs generalize so well.
+Each neuron in a convolutional layer only connects to a small local region (the receptive field). In early layers, this is just a few pixels. As information flows through stacked layers, each neuron's receptive field grows, by a fixed step per layer at stride 1 and faster after each stride, allowing it to integrate information from increasingly larger spatial regions. This architectural constraint forces the network to build from local primitives (edges, colors) to global abstractions (objects), which matches the compositional structure of visual scenes and is why CNNs generalize so well.
 
 **Q: How do you handle class imbalance in image classification with CNNs?**
 **Short:** Class imbalance in CNN classification is handled with weighted loss, WeightedRandomSampler oversampling, or heavier minority-class augmentation, evaluated with macro-F1 instead of accuracy.
@@ -1025,7 +1031,7 @@ plan = builder.build_serialized_network(network, config)
 
 **What is compound scaling in EfficientNet and why does it outperform scaling a single dimension?** EfficientNet's compound scaling multiplies width (number of channels), depth (number of layers), and input resolution simultaneously by factors derived from a grid search, controlled by a single compound coefficient phi. Scaling only depth (adding more layers) hits diminishing returns past a certain depth; scaling only width fails to capture long-range spatial dependencies. Compound scaling maintains the aspect ratio of the feature map across all dimensions, achieving better accuracy per FLOP because wider, deeper, and higher-resolution networks are balanced against each other rather than creating bottlenecks in one dimension.
 
-**How does BCEWithLogitsLoss with positive weights handle the class imbalance between "ok" and rare defects?** In the training set, 82% of images are labelled "ok" (no defects), while "pcb_crack" appears in 0.4% of images. Without reweighting, the model minimises loss by predicting "ok" always, achieving near-zero loss on the majority class. BCEWithLogitsLoss pos_weight = (n_negative / n_positive) per class assigns a weight of (0.996 / 0.004) = 249 to the "pcb_crack" class, making each false negative for pcb_crack 249x more costly in the loss than a false negative for the majority "ok" class. This forces the model to attend to rare defect signals.
+**How does BCEWithLogitsLoss with positive weights handle the class imbalance between "ok" and rare defects?** In the training set, 82% of images are labelled "ok" (no defects), while "pcb_crack" appears in 0.4% of images. Without reweighting, the model minimises loss by predicting "ok" always, achieving near-zero loss on the majority class. BCEWithLogitsLoss pos_weight = (n_negative / n_positive) per class assigns a weight of (0.996 / 0.004) = 249 to the "pcb_crack" class, so an equally wrong score costs 249x more on an image with a crack than on an image without one. The positives of that class then weigh as much in total as its negatives, which forces the model to attend to rare defect signals. The common "ok" class gets a weight below 1 (0.18 / 0.82 = 0.22).
 
 **What is catastrophic forgetting and why does the two-phase training prevent it?** Catastrophic forgetting occurs when a neural network rapidly overwrites previously learned representations when exposed to a new task. When fine-tuning EfficientNet-B3 on 8K PCB images with a high backbone LR (3e-4), the ImageNet-learned edge and texture detectors in early layers are overwritten within 2 epochs because the gradient signal from 8K samples is insufficient to maintain 12M parameter values. Phase 1 (frozen backbone) trains only the ~0.79M head parameters (1536x512 + 512 = 786,944, plus 1,024 for BatchNorm1d(512), plus 512x8 + 8 = 4,104) on the new task, allowing the head to learn PCB-relevant feature combinations from the existing backbone. Phase 2 uses 10x lower LR on the backbone to make small, targeted adjustments to domain-specific features (solder texture, PCB green colour) without destroying the general visual primitives.
 

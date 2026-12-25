@@ -1,0 +1,173 @@
+# Graph network: why do many layers make all nodes point the same way?
+writer ml-12
+page ml/graph_neural_networks/graph_neural_networks.md
+stage 36 44.4 10
+example 0 1 2 3 4 5 6 8 52 23 11 90 widest angles between two arrows, and the layers, traced in Python from the page numbers
+t0 text 1.1,1.7 left "start: 2 features make a point, an arrow runs from 0 to it"
+P plot 17.2,18.5 w=294 h=269 x=0..4.6 y=0..4.2 "feature 1" "feature 2"
+g1 text 20.2,6.3 left "the graph"
+Q plot 21.3,12.8 grey w=1 h=1 x=0..1 y=0..1
+e01 curve Q grey "0.5,0.5 0.5,44.5"
+e02 curve Q grey "0.5,0.5 93.5,24.5"
+e03 curve Q grey "0.5,0.5 93.5,-19.5"
+e23 curve Q grey "93.5,24.5 93.5,-19.5"
+e34 curve Q grey "93.5,-19.5 0.5,-37.5"
+g0n cells 21.3,12.8 blue "0" side=17 tall=17
+g1n cells 21.3,8.4 orange "1" side=17 tall=17
+g2n cells 30.6,10.4 purple "2" side=17 tall=17
+g3n cells 30.6,14.8 teal "3" side=17 tall=17
+g4n cells 21.3,16.6 gold "4" side=17 tall=17
+r00 curve P blue hidden "0,0 2.000,0.000"
+r01 curve P orange hidden "0,0 0.000,4.000"
+r02 curve P purple hidden "0,0 4.000,2.000"
+r03 curve P teal hidden "0,0 1.000,1.000"
+r04 curve P gold hidden "0,0 0.000,2.000"
+r10 curve P blue hidden "0,0 1.905,2.242"
+r11 curve P orange hidden "0,0 0.707,2.000"
+r12 curve P purple hidden "0,0 2.199,0.955"
+r13 curve P teal hidden "0,0 1.905,1.534"
+r14 curve P gold hidden "0,0 0.354,1.354"
+r20 curve P blue hidden "0,0 1.837,1.927"
+r21 curve P orange hidden "0,0 1.027,1.793"
+r22 curve P purple hidden "0,0 1.833,1.408"
+r23 curve P teal hidden "0,0 1.712,1.698"
+r24 curve P gold hidden "0,0 0.850,1.219"
+r40 curve P blue hidden "0,0 1.758,1.918"
+r41 curve P orange hidden "0,0 1.211,1.477"
+r42 curve P purple hidden "0,0 1.555,1.571"
+r43 curve P teal hidden "0,0 1.711,1.788"
+r44 curve P gold hidden "0,0 1.122,1.222"
+r80 curve P blue hidden "0,0 1.729,1.874"
+r81 curve P orange hidden "0,0 1.227,1.344"
+r82 curve P purple hidden "0,0 1.495,1.609"
+r83 curve P teal hidden "0,0 1.719,1.845"
+r84 curve P gold hidden "0,0 1.207,1.289"
+b2 dot P:4.000,2.000 purple
+b0 dot P:2.000,0.000 blue
+b3 dot P:1.000,1.000 teal
+b1 dot P:0.000,4.000 orange
+b4 dot P:0.000,2.000 gold
+A bar 17.5,37 grey w=130 1 "widest angle" "90 degrees"
+h1 text 1.1,39.4 left "same colour: the same node in the graph and in the plot"
+h2 text 1.1,41.4 left ""
+h3 text 1.1,43.3 left "drawn: the averaging alone, with no weights and no ReLU"
+k0 text 15.4,19.9 left ""
+k1 text 13.8,22.1 left ""
+k2 text 12.2,24.2 left ""
+
+> Five nodes. The two features of a node make a point, and an arrow to it.
+quote Input features X  (d_in = 2)
+quote propagated with no weights and no nonlinearity
+trace r00
+trace r01
+trace r02
+trace r03
+trace r04
+expect 5 b0+b1+b2+b3+b4
+
+> Layer 1: each node mixes in its neighbors. The arrows close to 52 degrees.
+quote Layer 1 alone erases 56% of the original spread
+quote 1            1.2979                  0.8629                  0.6173
+set t0 "layer 1"
+hide r00+r01+r02+r03+r04
+then
+move b0 P:1.905,2.242
+move b1 P:0.707,2.000
+move b2 P:2.199,0.955
+move b3 P:1.905,1.534
+move b4 P:0.354,1.354
+fill A 52/90
+set A "52 degrees"
+then
+trace r10
+trace r11
+trace r12
+trace r13
+trace r14
+
+> Layer 2 mixes again: 23 degrees. One node looks more and more like the next.
+quote 2            0.7300                  0.9759                  0.9229
+set t0 "layer 2"
+hide r10+r11+r12+r13+r14
+then
+move b0 P:1.837,1.927
+move b1 P:1.027,1.793
+move b2 P:1.833,1.408
+move b3 P:1.712,1.698
+move b4 P:0.850,1.219
+fill A 23/90
+set A "23 degrees"
+then
+trace r20
+trace r21
+trace r22
+trace r23
+trace r24
+
+> Two more layers, and all five arrows almost lie on each other.
+quote 4            0.5041                  0.9988                  0.9956
+math 2 + 2 = 4
+set t0 "layer 3"
+hide r20+r21+r22+r23+r24
+then
+move b0 P:1.780,1.947
+move b1 P:1.163,1.578
+move b2 P:1.636,1.516
+move b3 P:1.717,1.744
+move b4 P:1.030,1.210
+fill A 11/90
+set A "11 degrees"
+then
+set t0 "layer 4"
+move b0 P:1.758,1.918
+move b1 P:1.211,1.477
+move b2 P:1.555,1.571
+move b3 P:1.711,1.788
+move b4 P:1.122,1.222
+fill A 5/90
+set A "5 degrees"
+then
+trace r40
+trace r41
+trace r42
+trace r43
+trace r44
+
+> After layer 8 all point the same way. Only the length still differs.
+quote every node ends up pointing in the *same direction* and differs only in length
+set t0 "layer 6"
+hide r40+r41+r42+r43+r44
+then
+move b0 P:1.736,1.889
+move b1 P:1.230,1.381
+move b2 P:1.504,1.603
+move b3 P:1.715,1.828
+move b4 P:1.188,1.262
+fill A 2/90
+set A "2 degrees"
+then
+set t0 "layer 8"
+move b0 P:1.729,1.874
+move b1 P:1.227,1.344
+move b2 P:1.495,1.609
+move b3 P:1.719,1.845
+move b4 P:1.207,1.289
+fill A 1/90
+set A "1 degree"
+then
+trace r80
+trace r81
+trace r82
+trace r83
+trace r84
+
+> The number of lines sets the length. So nodes 0 and 3 land on the same spot.
+quote it is fully determined by topology
+quote deg:    n0=3  n1=1  n2=2  n3=3  n4=1
+set k0 "nodes 0 and 3: 3 lines each"
+then
+set k1 "node 2: 2 lines"
+then
+set k2 "nodes 1 and 4: 1 line each"
+then
+set h2 "only the number of lines is left of each node"

@@ -21,9 +21,9 @@ One-line analogy: a GPU is a factory with thousands of workers (CUDA cores) but 
 
 Mental model: think of memory bandwidth as a highway and compute as a city. Most ML operations are "highway-limited" — the workers (CUDA cores) are faster than the supply chain (HBM bandwidth). Kernel fusion is the optimization of combining multiple city stops into one highway trip: instead of reading data from HBM three times for ReLU + dropout + layer norm, fuse them into a single kernel that reads once, does all three operations, and writes once.
 
-Why it matters: an A100 GPU costs ~$10,000 and ~$2-3/hour on cloud. A model training with 40% GPU utilization (the rest spent waiting for data or doing unnecessary memory transfers) is spending 60% of compute budget on waste. Optimization is equivalent to getting free hardware.
+Why it matters: an A100 80GB costs about $3 to $5 per hour on cloud. A model training with 40% GPU utilization (the rest spent waiting for data or doing unnecessary memory transfers) is spending 60% of compute budget on waste. Optimization is equivalent to getting free hardware.
 
-Key insight: the roofline model tells you which optimizations matter. Plot a model's arithmetic intensity (FLOP / bytes transferred) against a line joining peak compute and peak bandwidth — if the operation falls below the line, it is memory-bound and only bandwidth improvements help; above the line, it is compute-bound and only FLOP/s improvements help. Most LLM operations during inference are memory-bound.
+Key insight: the roofline model tells you which optimizations matter. Compare an operation's arithmetic intensity (FLOP per byte transferred) with the ridge, the point where the sloped bandwidth line meets the flat compute roof. Left of the ridge the operation is memory-bound and only fewer bytes or more bandwidth help. Right of it the operation is compute-bound and only more FLOP/s help. No operation can run above the roof. Most LLM operations during inference are memory-bound.
 
 ---
 
@@ -31,7 +31,7 @@ Key insight: the roofline model tells you which optimizations matter. Plot a mod
 
 **Profile before optimizing**: never guess which operation is slow. torch.profiler gives per-operator timing; nvtx markers enable function-level annotations in Nsight Systems. The slowest 10% of operations typically account for 80% of the wasted time.
 
-**Memory hierarchy awareness**: understand the latency and bandwidth of each tier — registers (< 1 ns, effectively infinite bandwidth), shared memory (SRAM, ~1 ns, 19 TB/s on A100), L2 cache (40 MB, ~5 ns, ~4 TB/s), HBM (80 GB, ~100 ns, 2 TB/s), CPU RAM (~100 ns, reached over PCIe 4.0 x16 at ~32 GB/s per direction), NVMe SSD (~100 µs, 7 GB/s). Operations should maximize time in fast memory.
+**Memory hierarchy awareness**: understand the latency and bandwidth of each tier — registers (~1 cycle), shared memory (SRAM, ~20-30 cycles, about 19 TB/s (estimate) on A100), L2 cache (40 MB, ~200-400 cycles, 5,120 bytes per clock or ~7 TB/s), HBM (80 GB, ~400-800 cycles, 2 TB/s), CPU RAM (reached over PCIe 4.0 x16 at ~32 GB/s per direction), NVMe SSD (~100 µs, 7 GB/s). Operations should maximize time in fast memory.
 
 **Tensor Core utilization**: Tensor Cores on A100 achieve 312 TFLOP/s in BF16 against 19.5 TFLOP/s for CUDA cores in FP32. Two separate conditions govern whether you see that number, and they fail differently. **Precision is the hard gate**: an operand in plain FP32 (with TF32 disabled) or FP64 has no Tensor Core path and runs on CUDA cores. **Alignment is a soft gate**: cuBLAS engages Tensor Cores for any supported dtype (FP16/BF16/TF32/INT8) regardless of dimension, but reaches peak only when operands and their leading dimensions are 16-byte aligned — a multiple of 8 elements at BF16's two bytes each, and multiples of 64 for the fastest A100 kernels. Miss the alignment and you keep the Tensor Cores but get a kernel that cannot issue 128-bit vector loads and must handle a ragged edge tile, which is the real cliff people misattribute to "Tensor Cores not engaging." Neither failure raises an error, so profiled TFLOP/s against the GPU's peak is the only signal ([NVIDIA matrix-multiplication performance guide](https://docs.nvidia.com/deeplearning/performance/dl-performance-matrix-multiplication/index.html)).
 
@@ -50,7 +50,7 @@ Key insight: the roofline model tells you which optimizations matter. Plot a mod
 - INT8 (1 byte): for inference only, quantized weights, requires calibration
 
 **Memory optimization techniques**:
-- Gradient checkpointing: store activations at N checkpoints, recompute the rest during backward pass; ~33-40% memory reduction, ~33% compute overhead
+- Gradient checkpointing: store activations at N checkpoints, recompute the rest during backward pass; with 36 layers in 6 segments about 12 layers of activations are held in place of 36 (67% less), for one extra forward pass, ~33% compute overhead
 - Activation offloading: move activations to CPU RAM during forward pass, prefetch back for backward; slower but enables very large models on limited VRAM
 - In-place operations: `x.add_(y)` instead of `z = x + y` avoids allocating a new tensor; useful for elementwise ops on large tensors
 - Optimizer memory: Adam stores m and v tensors (8 bytes per parameter); SGD with momentum stores 4 bytes per parameter; for 7B parameters, Adam uses 56 GB just for optimizer state
@@ -68,15 +68,15 @@ Key insight: the roofline model tells you which optimizations matter. Plot a mod
 
 **GPU selection** (every Tensor Core figure is labelled dense or with 2:4 structured sparsity; NVIDIA datasheets print the sparse number by default, and it is exactly 2x the dense one):
 - GB300 NVL72 (Blackwell Ultra B300): 72 GPUs in one NVLink domain per rack; 20 TB HBM3e and 576 TB/s HBM bandwidth per rack (about 8 TB/s per GPU), 130 TB/s NVLink (1.8 TB/s per GPU), 360 PFLOP/s BF16 per rack with sparsity
-- B200 180GB SXM (Blackwell): frontier training and high-throughput inference; ~2,250 TFLOP/s BF16 dense, 8 TB/s HBM3e, 1.8 TB/s NVLink; ~$7/hr on cloud
-- H200 141GB SXM: the same Hopper compute as H100 with far more memory and bandwidth — the practical inference GPU for large KV caches; 989 TFLOP/s BF16 dense (1,979 with sparsity), 4.8 TB/s HBM3e, 900 GB/s NVLink
-- H100 80GB SXM: the volume training GPU; 989 TFLOP/s BF16 dense (1,979 with sparsity), 3.35 TB/s HBM3, 900 GB/s NVLink; ~$4/hr on cloud. H100 and H200 differ in memory (80 vs 141 GB, 3.35 vs 4.8 TB/s), not in FLOP/s
-- A100 80GB SXM: still ubiquitous and the cheapest way to get NVLink; 312 TFLOP/s BF16 dense (624 with sparsity), 2 TB/s HBM2e, 600 GB/s NVLink; ~$2-3/hr on cloud
+- B200 180GB SXM (Blackwell): frontier training and high-throughput inference; ~2,250 TFLOP/s BF16 dense, 8 TB/s HBM3e, 1.8 TB/s NVLink; ~$7.7-14/hr on cloud
+- H200 141GB SXM: the same Hopper compute as H100 with far more memory and bandwidth — the practical inference GPU for large KV caches; 989 TFLOP/s BF16 dense (1,979 with sparsity), 4.8 TB/s HBM3e, 900 GB/s NVLink; ~$7.9-10.6/hr on cloud
+- H100 80GB SXM: the volume training GPU; 989 TFLOP/s BF16 dense (1,979 with sparsity), 3.35 TB/s HBM3, 900 GB/s NVLink; ~$4.6-11/hr on cloud. H100 and H200 differ in memory (80 vs 141 GB, 3.35 vs 4.8 TB/s), not in FLOP/s
+- A100 80GB SXM: still ubiquitous and the cheapest way to get NVLink; 312 TFLOP/s BF16 dense (624 with sparsity), 2 TB/s HBM2e, 600 GB/s NVLink; ~$3.2-5.1/hr on cloud
 - RTX 5090 32GB (Blackwell): GDDR7 on a 512-bit bus; the consumer card that followed the 4090 for local fine-tuning and inference
-- RTX 4090 24GB (Ada): previous consumer generation, still a cheap option for medium models (<20B with quantization); 165 TFLOP/s BF16 dense with FP32 accumulate (330 with sparsity; GeForce parts run FP32-accumulate Tensor math at half the FP16-accumulate rate), 1 TB/s GDDR6X; ~$2,000 purchase
-- T4 16GB: inference workloads; 65 TFLOP/s FP16 dense (Turing has no sparsity mode); very cost-effective for batch inference (~$0.35/hr on AWS)
-- L4 24GB: efficient inference + fine-tuning; 121 TFLOP/s BF16 dense (242 with sparsity); $0.72/hr on GCP
-- A10G 24GB: AWS g5 instances; good for inference + LoRA fine-tuning; ~$1-4/hr
+- RTX 4090 24GB (Ada): previous consumer generation, still a cheap option for medium models (<20B with quantization); 165 TFLOP/s BF16 dense with FP32 accumulate (330 with sparsity; GeForce parts run FP32-accumulate Tensor math at half the FP16-accumulate rate), 1 TB/s GDDR6X
+- T4 16GB: inference workloads; 65 TFLOP/s FP16 dense (Turing has no sparsity mode); very cost-effective for batch inference (~$0.35/hr for the GPU on Google Cloud, $0.53/hr for g4dn.xlarge on AWS)
+- L4 24GB: efficient inference + fine-tuning; 121 TFLOP/s BF16 dense (242 with sparsity); ~$0.71/hr on Google Cloud, $0.80/hr for g6.xlarge on AWS
+- A10G 24GB: AWS g5 instances; good for inference + LoRA fine-tuning; ~$1-4.1/hr
 
 ---
 
@@ -99,8 +99,8 @@ flowchart TD
         reg(["Registers\n~65k per SM\nlowest latency"])
         smem["Shared memory SRAM\n192 KB per SM, 19 TB/s"]
     end
-    SM --> l2["L2 cache\n40 MB, ~4 TB/s"]
-    l2 --> hbm["HBM2e global memory\n80 GB, 2 TB/s, ~100 ns"]
+    SM --> l2["L2 cache\n40 MB, ~7 TB/s"]
+    l2 --> hbm["HBM2e global memory\n80 GB, 2 TB/s, ~400-800 cycles"]
     hbm -->|"PCIe 4.0 x16<br/>32 GB/s per direction"| cpu["CPU RAM\n~51 GB/s"]
     cpu --> nvme["NVMe SSD\n7 GB/s, ~100 us"]
 
@@ -164,6 +164,8 @@ Standard backprop keeps every layer's activations in HBM (red peak); checkpointi
 keeps only ~sqrt(L) checkpoints and recomputes the rest during the backward pass,
 shrinking activation memory to O(sqrt(L)) at the cost of one extra partial forward.
 Worth it whenever memory, not compute, caps the batch size.
+
+<!-- clip recompute-a-segment-instead-of-keeping-it -->
 
 **Kernel fusion — collapse three HBM round-trips into one**
 
@@ -364,7 +366,7 @@ class GradientCheckpointedTransformerBlock(nn.Module):
 
 def estimate_model_memory(
     param_count: int,
-    precision: str = "bf16",
+    precision: str = "fp32",      # dtype the weights are STORED in; autocast keeps "fp32"
     with_optimizer: bool = True,
     optimizer_type: str = "adam",
 ) -> dict[str, float]:
@@ -373,16 +375,12 @@ def estimate_model_memory(
     Returns memory in GB for each component.
     """
     bytes_per_param = {"fp32": 4, "fp16": 2, "bf16": 2, "int8": 1}[precision]
-    optimizer_bytes = {
-        "adam": 8,    # m (fp32) + v (fp32) = 8 bytes per param
-        "adamw": 8,   # same as adam
-        "sgd": 4,     # momentum (fp32) = 4 bytes per param
-        "sgd_no_momentum": 0,
-    }.get(optimizer_type, 8)
+    # torch.optim keeps its state, and autograd the gradient, in the dtype of the parameter.
+    states_per_param = {"adam": 2, "adamw": 2, "sgd": 1, "sgd_no_momentum": 0}[optimizer_type]
 
     params_gb = (param_count * bytes_per_param) / 1e9
-    gradients_gb = (param_count * 4) / 1e9  # gradients always in FP32
-    optimizer_gb = (param_count * optimizer_bytes) / 1e9 if with_optimizer else 0.0
+    gradients_gb = params_gb
+    optimizer_gb = states_per_param * params_gb if with_optimizer else 0.0
 
     return {
         "parameters_gb": params_gb,
@@ -557,7 +555,7 @@ lives on.
 | `bytes_moved_from_HBM` | Bytes actually crossing the HBM boundary — inputs read plus outputs written |
 | `AI` | FLOP per byte. A property of the *algorithm*, not the GPU. Batch size raises it |
 | `peak_FLOP_per_s` | The compute roof. A100 BF16: 312 TFLOP/s |
-| `peak_bandwidth` | The slope of the memory roof. A100 HBM3: 2 TB/s |
+| `peak_bandwidth` | The slope of the memory roof. A100 80GB HBM2e: 2 TB/s |
 | `ridge_point` | Where the two roofs meet. Below it memory-bound, above it compute-bound |
 
 **Walk one example.** The A100 ridge point, then one kernel on each side of it:
@@ -639,6 +637,8 @@ is why LLM decoding is the canonical memory-bound workload and why the only real
 the numerator — batching (amortize one weight read across many sequences) or speculative decoding
 (get several tokens per weight read). Both are `AI` interventions dressed up as scheduling tricks.
 
+<!-- clip one-weight-read-serves-the-whole-batch -->
+
 ### Decoding Utilization — Occupancy, SM Utilization, and MFU
 
 Three different numbers get called "utilization" and they measure three different things:
@@ -705,10 +705,10 @@ Now MFU on the Section 14 job (8x A100, 7B params, 128 sequences x 4,096 tokens 
   compute, from software changes only.
 ```
 
-That reframes the Section 14 result: the team did not make the GPUs faster, they stopped wasting
-1.85 GPUs. And note that `nvidia-smi` would have reported high SM utilization the whole time — the
-SMs *were* busy, running unfused elementwise kernels at 0.16% of peak. **A GPU stuck at 35% MFU
-while showing 95% SM utilization is the normal case, not a contradiction**, and it is exactly why
+That reframes the Section 14 result: the fixes do not make the GPUs faster, they stop the waste of
+1.85 GPUs. And note that `nvidia-smi` would show about 75% before the fix, more than twice the MFU: it
+counts the time in which any kernel runs, and that includes unfused elementwise kernels at 0.16% of
+peak. **A GPU at 35% MFU with a high SM utilization is not a contradiction**, and it is exactly why
 Section 3's "profile before optimizing" rule exists.
 
 ### Decoding Mixed-Precision Memory Savings
@@ -718,21 +718,21 @@ The precision decision is pure byte-counting, and the answer is smaller than peo
 ```
 tensor_bytes = elements x bytes_per_element
 
-training_static_memory = params x bytes_per_param
-                       + params x 4         (gradients, kept in FP32)
-                       + params x 8         (Adam m and v, both FP32)
+training_static_memory = params x 4         (weights, FP32 under autocast)
+                       + params x 4         (gradients, same dtype as the weights)
+                       + params x 8         (Adam m and v, same dtype as the weights)
 ```
 
 **What it means.** "Halving the precision halves only the tensors you actually store in half
-precision — and in an Adam training run, that is the smallest of the three terms."
+precision, and `torch.autocast` stores activations that way, not weights, gradients or Adam state."
 
 | Symbol | What it is |
 |--------|------------|
 | `bytes_per_element` | FP32 = 4, FP16/BF16 = 2, INT8 = 1 |
-| `params x bytes_per_param` | The weight copy. The *only* term mixed precision shrinks |
-| `params x 4` | Gradients. Stay FP32 for numerical stability — unchanged by autocast |
+| first `params x 4` | The weights. Autocast casts a copy for each op and keeps the FP32 original |
+| second `params x 4` | Gradients. Autograd gives them the dtype of the weight, so FP32 |
 | `params x 8` | Adam's two FP32 moment buffers, `m` and `v`. Unchanged by autocast |
-| activation memory | Not in this formula — it *does* halve, and scales with batch x seq |
+| activation memory | Not in this formula. It falls by up to 2x (`layer_norm` and `softmax` stay in FP32 under CUDA autocast) and scales with batch x seq |
 
 **Walk one example.** Per-tensor first, then the same model end to end:
 
@@ -744,23 +744,27 @@ precision — and in an Adam training run, that is the smallest of the three ter
     saved                     =   536.87 MB per tensor, a clean 2x
 
   PER-MODEL: 7B parameters, AdamW, static memory (no activations)
-                       FP32 run        BF16 mixed-precision run
-    parameters          28 GB                14 GB          <- halved
-    gradients           28 GB                28 GB          <- unchanged (FP32)
-    Adam m + v          56 GB                56 GB          <- unchanged (FP32)
+                       FP32 run        BF16 autocast run
+    parameters          28 GB                28 GB          <- stored in FP32
+    gradients           28 GB                28 GB          <- dtype of the parameter
+    Adam m + v          56 GB                56 GB          <- dtype of the parameter
                       -------              -------
-    total static       112 GB                98 GB
+    total static       112 GB               112 GB
 
-    saved = 14 GB = 12.5% of static memory, NOT the 50% the "2x" headline implies
+    saved = 0 GB of static memory, NOT the 50% the "2x" headline implies
 ```
 
 Both halves of this matter. The per-tensor 2x is real and it is where mixed precision earns its
 keep, because activation memory scales with `batch x seq x hidden` and is what actually caps your
-batch size — halving it is what lets the Section 14 team fit a 30% larger batch. But the per-model
-number is the interview trap: static memory falls only 12.5%, because Adam's 56 GB of FP32 moments
-dwarfs the 14 GB you saved and does not care what precision you compute in. That single row is why
+batch size — halving it is what lets the Section 14 job fit a 30% larger batch. But the per-model
+number is the interview trap: static memory does not fall at all, because autocast changes the dtype
+of the operations and not of the stored parameters. A model converted with `model.to(torch.bfloat16)`
+does hold all three terms in BF16 (56 GB), but then small updates round away, so frameworks that do
+this keep an FP32 master copy. Adam's 56 GB row is why
 Section 4's note that "for 7B parameters, Adam uses 56 GB just for optimizer state" leads directly
 to FSDP/ZeRO sharding or 8-bit optimizers — precision alone cannot fix an optimizer-state problem.
+
+During the step autocast also holds a BF16 copy of the weights, up to 14 GB more.
 
 ---
 
@@ -772,7 +776,7 @@ to FSDP/ZeRO sharding or 8-bit optimizers — precision alone cannot fix an opti
 
 **NVIDIA A100 Tensor Core alignment**: a team observed that their custom attention variant ran at 60 TFLOP/s (19% of A100's BF16 peak) instead of the expected 140 TFLOP/s. Profiling showed the weight matrices were (768, 500) — 500 is not a multiple of 8, so at BF16's two bytes per element the rows are not 16-byte aligned. cuBLAS still ran the GEMM on Tensor Cores; it simply could not pick a kernel that issues 128-bit vector loads, and had to handle a ragged edge tile. Padding to (768, 512) increased throughput to 145 TFLOP/s. Rule: pad dimensions under your control to a multiple of 8 for BF16 (64 by convention on A100), 16 for INT8 — the wasted compute on the padding is far cheaper than running every step on the unaligned-edge kernel.
 
-**Google's TPU vs GPU decision**: TPUs use systolic arrays optimized for dense matrix multiplications with minimal flexibility. GPUs are general-purpose but programmable. Google trains LLMs on TPU pods (v4: 4,096 chips, 1.1 exaFLOP/s) for cost reasons and serves Gemini on TPUs too. Ironwood (TPU v7, GA November 2025) is the TPU generation Google built for inference.
+**Google's TPU vs GPU decision**: TPUs use systolic arrays optimized for dense matrix multiplications with minimal flexibility. GPUs are general-purpose but programmable. A TPU v4 pod has 4,096 chips and 1.1 exaFLOP/s of peak compute. Google runs Gemini on TPUs. Ironwood (TPU v7, generally available since March 31, 2026) was introduced as a TPU designed for inference, and its documentation covers training too.
 
 ---
 
@@ -781,21 +785,21 @@ to FSDP/ZeRO sharding or 8-bit optimizers — precision alone cannot fix an opti
 | GPU | VRAM | BF16 TFLOP/s dense (with 2:4 sparsity) | HBM Bandwidth | NVLink | Cloud Cost/hr | Best For |
 |---|---|---|---|---|---|---|
 | B300 (GB300 NVL72) | ~278 GB | ~2,500 (~5,000) | ~8 TB/s | 1.8 TB/s | varies | Rack-scale frontier training and inference |
-| B200 180GB SXM | 180 GB | 2,250 | 8 TB/s | 1.8 TB/s | ~$7 | Frontier training, high-throughput inference |
-| H200 141GB SXM | 141 GB | 989 (1,979) | 4.8 TB/s | 900 GB/s | varies | Large-KV-cache inference |
-| H100 80GB SXM | 80 GB | 989 (1,979) | 3.35 TB/s | 900 GB/s | ~$4 | Volume training |
-| A100 80GB SXM | 80 GB | 312 (624) | 2 TB/s | 600 GB/s | ~$2-3 | Large model training on a budget |
-| RTX 4090 24GB | 24 GB | 165 (330), FP32 accumulate | 1 TB/s | None (PCIe) | ~$1.5 | Medium model training |
-| L4 24GB | 24 GB | 121 (242) | 300 GB/s | None | ~$0.72 | Inference + fine-tuning |
+| B200 180GB SXM | 180 GB | 2,250 | 8 TB/s | 1.8 TB/s | ~$7.7-14 | Frontier training, high-throughput inference |
+| H200 141GB SXM | 141 GB | 989 (1,979) | 4.8 TB/s | 900 GB/s | ~$7.9-10.6 | Large-KV-cache inference |
+| H100 80GB SXM | 80 GB | 989 (1,979) | 3.35 TB/s | 900 GB/s | ~$4.6-11 | Volume training |
+| A100 80GB SXM | 80 GB | 312 (624) | 2 TB/s | 600 GB/s | ~$3.2-5.1 | Large model training on a budget |
+| RTX 4090 24GB | 24 GB | 165 (330), FP32 accumulate | 1 TB/s | None (PCIe) | varies | Medium model training |
+| L4 24GB | 24 GB | 121 (242) | 300 GB/s | None | ~$0.71-0.80 | Inference + fine-tuning |
 | T4 16GB | 16 GB | 65 FP16 (no BF16, no sparsity) | 300 GB/s | None | ~$0.35 | Batch inference |
-| A10G 24GB | 24 GB | 125 (A10 datasheet figure) | 600 GB/s | None | ~$1-4 | Inference + LoRA |
+| A10G 24GB | 24 GB | 125 (A10 datasheet figure) | 600 GB/s | None | ~$1-4.1 | Inference + LoRA |
 
-Compare GPUs on the dense column: NVIDIA's datasheets print the 2:4 structured-sparsity number by default, and a dense training or inference run never reaches it. The GB300 rack figure is 360 PFLOP/s BF16 with sparsity, which is ~5,000 per GPU sparse and ~2,500 dense. Cloud rates are on-demand list prices and move often — re-check before quoting one.
+Compare GPUs on the dense column: NVIDIA's datasheets print the 2:4 structured-sparsity number by default, and a dense training or inference run never reaches it. The GB300 rack figure is 360 PFLOP/s BF16 with sparsity, which is ~5,000 per GPU sparse and ~2,500 dense. Cloud rates are on-demand list prices for one GPU, read on December 26, 2026 (AWS us-east-1, Google Cloud us-central1, Lambda). They move often, so check them again before you quote one.
 
 | Memory Technique | Memory Savings | Compute Overhead | Implementation Effort |
 |---|---|---|---|
-| BF16 mixed precision | 2x vs FP32 | None (faster) | 1 line (autocast) |
-| Gradient checkpointing | 33-40% activation | 33% recompute | Low (wrap blocks) |
+| BF16 mixed precision (autocast) | Up to 2x on activations, none on weights, gradients and Adam state | None (faster) | 1 line (autocast) |
+| Gradient checkpointing | O(L) to O(sqrt(L)) activation, 36 to about 12 layers held | 33% recompute | Low (wrap blocks) |
 | Activation offloading | 50-80% activation | Significant (PCIe) | Medium |
 | FSDP parameter sharding | ~1/N params | AllGather overhead | High |
 | Gradient accumulation | N/A (batch tuning) | None | Low |
@@ -814,7 +818,7 @@ Compare GPUs on the dense column: NVIDIA's datasheets print the 2:4 structured-s
 
 **Do NOT use in-place operations in the backward graph**: `x.relu_()` on a tensor that requires grad causes autograd to fail because the original value (needed for gradient computation) is overwritten. In-place ops are safe only on leaf tensors or tensors not in the computation graph.
 
-**Do NOT increase num_workers beyond 8 on a single machine**: each worker is a separate process with its own memory (including a copy of the dataset if not memory-mapped). 16 workers can use 2x the RAM of 8 workers with diminishing throughput returns. Profile first.
+**Do NOT raise num_workers far beyond 8 per GPU process without a measurement** (a machine with 8 GPUs and 4 workers per GPU runs 32 in total): each worker is a separate process with its own memory (including a copy of the dataset if not memory-mapped). 16 workers can use 2x the RAM of 8 workers with diminishing throughput returns. Profile first.
 
 ---
 
@@ -827,7 +831,7 @@ Production incident: a team training an image classification model saw 65% GPU u
 A team implemented a custom embedding layer with embedding_dim=500 (chosen to match a feature dimension). Their GPU profiler showed 18 TFLOP/s on the embedding matmul instead of the expected 100+ TFLOP/s. Root cause: 500 is not divisible by 8, so at two bytes per BF16 element the matrix rows are not 16-byte aligned and cuBLAS was stuck on an unaligned-edge Tensor Core kernel that cannot vectorize its loads. The trap is that nothing errors and nothing warns — the ops still ran on Tensor Cores, just at a fraction of their throughput, so the team spent two days looking for a dtype bug that did not exist. Fix: pad embedding_dim to 512. They then audited the whole model for odd dimension sizes; changing 5 layers from non-multiples of 8 to the next power of 2 increased overall training throughput by 22%.
 
 **Pitfall 3 — Gradient checkpointing with use_reentrant=True**
-A team wrote `torch.utils.checkpoint.checkpoint(fn, *args, use_reentrant=True)` in a model that also used torch.compile. The reentrant checkpoint implementation is incompatible with TorchDynamo's graph capture — the compiler could not trace through the checkpoint boundary and fell back to eager mode, losing all compile benefits, with no error raised. Fix: pass `use_reentrant=False`. The non-reentrant implementation is compatible with torch.compile and does not require inputs to have `requires_grad=True`. Note that `use_reentrant` is a required argument — omitting it raises rather than silently picking a path — so this is a decision you make explicitly on every call, and the answer is always `False` unless you are deliberately preserving old reentrant semantics.
+A team wrote `torch.utils.checkpoint.checkpoint(fn, *args, use_reentrant=True)` in a model that also used torch.compile. The reentrant checkpoint implementation is incompatible with TorchDynamo's graph capture — the compiler could not trace through the checkpoint boundary and fell back to eager mode, losing all compile benefits, with no error raised. Fix: pass `use_reentrant=False`. The non-reentrant implementation is compatible with torch.compile and does not require inputs to have `requires_grad=True`. Note that a call without `use_reentrant` takes the reentrant path and only prints a warning (PyTorch 2.16), so pass it on every call. The answer is `False` unless you are deliberately preserving old reentrant semantics.
 
 **Pitfall 4 — Pinned memory with multiprocessing causing deadlock**
 A team using pin_memory=True and num_workers=8 saw training hang intermittently (~1 in 50 epochs) on Linux. Root cause: pinned memory is allocated from the OS's locked memory pool (ulimit -l). With 8 workers each holding 2 prefetched batches of 256 images at FP32, the team was locking ~12 GB of physical memory. When the system ran other processes simultaneously, the locked memory limit was hit, causing workers to block indefinitely waiting for pin_memory allocation. Fix: reduce num_workers to 4 and prefetch_factor to 1, or increase ulimit -l, or use non-pinned memory and accept the slower GPU transfers.
@@ -887,7 +891,7 @@ with torch.no_grad():             # disable autograd graph construction
 
 **Q: What is the difference between memory-bound and compute-bound GPU operations?**
 **Short:** Compute-bound GPU ops are limited by arithmetic throughput and fully saturate Tensor/CUDA cores, while memory-bound ops like elementwise kernels sit idle waiting on HBM bandwidth.
-A compute-bound operation's runtime is limited by the number of arithmetic operations — the GPU's CUDA or Tensor Cores are fully utilized, and adding memory bandwidth would not help. Examples: large matrix multiplications (GEMM) with large batch sizes, transformer FFN layers with large hidden dimensions. A memory-bound operation's runtime is limited by how fast data can be loaded from HBM — the compute units sit idle waiting for data. Examples: elementwise operations (ReLU, GELU, dropout, layer norm) on any batch size, attention softmax on long sequences, embedding lookups. Identifying which regime an operation falls in (using the roofline model or torch.profiler) determines the correct optimization: for compute-bound ops, increase arithmetic intensity; for memory-bound ops, use kernel fusion to reduce HBM round trips.
+A compute-bound operation's runtime is limited by the number of arithmetic operations — the GPU's CUDA or Tensor Cores are fully utilized, and adding memory bandwidth would not help. Examples: large matrix multiplications (GEMM) with large batch sizes, transformer FFN layers with large hidden dimensions. A memory-bound operation's runtime is limited by how fast data can be loaded from HBM — the compute units sit idle waiting for data. Examples: elementwise operations (ReLU, GELU, dropout, layer norm) on any batch size, attention softmax on long sequences, embedding lookups. Identifying which regime an operation falls in (using the roofline model or torch.profiler) determines the correct optimization: for compute-bound ops, raise the FLOP/s you reach (Tensor Core dtypes, aligned dimensions); for memory-bound ops, raise arithmetic intensity with kernel fusion or a larger batch, so that each byte from HBM does more work.
 
 **Q: What is Flash Attention and why is it faster than standard scaled dot-product attention?**
 **Short:** Flash Attention fuses QK^T, softmax, and V matmuls into one kernel that never materializes the full N x N score matrix in HBM, cutting attention memory from O(N^2) to O(N).
@@ -919,7 +923,7 @@ Rule of thumb: 4 workers per GPU (so 4 workers for single-GPU, 32 workers for 8-
 
 **Q: What is the difference between NVLink and PCIe for multi-GPU communication, and why does it matter for distributed training?**
 **Short:** NVLink's roughly 600 GB/s bidirectional bandwidth versus PCIe's roughly 64 GB/s means an AllReduce adding under 25% step overhead on NVLink can add over 80% on PCIe.
-PCIe 4.0 ×16 provides 32 GB/s unidirectional bandwidth (64 GB/s bidirectional). NVLink 3.0 (A100) provides 600 GB/s bidirectional. For a 7B parameter model (14 GB in BF16), AllReduce of gradients over PCIe takes 14 GB / 32 GB/s = 437 ms per step. Over NVLink: 14 GB / 300 GB/s = 47 ms. At a typical batch step time of 200-500 ms, PCIe AllReduce adds 87-200% overhead; NVLink AllReduce adds only 9-24% overhead. This is why tensor parallelism (which requires AllReduce per layer, every forward and backward pass) is only practical within a node with NVLink — using TP across nodes over InfiniBand is worse than not using TP at all.
+PCIe 4.0 ×16 provides 32 GB/s unidirectional bandwidth (64 GB/s bidirectional). NVLink 3.0 (A100) provides 600 GB/s bidirectional. For a 7B parameter model (14 GB in BF16), AllReduce of gradients over PCIe takes 14 GB / 32 GB/s = 437 ms per step. Over NVLink: 14 GB / 300 GB/s = 47 ms. At a typical batch step time of 200-500 ms, PCIe AllReduce adds 87-219% overhead; NVLink AllReduce adds only 9-24% overhead. This is why tensor parallelism (which requires AllReduce per layer, every forward and backward pass) is only practical within a node with NVLink — using TP across nodes over InfiniBand is worse than not using TP at all.
 
 **Q: How does gradient accumulation interact with GPU memory and throughput?**
 **Short:** Gradient accumulation runs several micro-batch forward/backward passes before stepping the optimizer, paying only single micro-batch activation memory for a larger effective batch.
@@ -927,7 +931,7 @@ Gradient accumulation runs M forward+backward passes without calling optimizer.s
 
 **Q: What is Model FLOP Utilization (MFU) and what are typical values for LLM training?**
 **Short:** Model FLOP Utilization is measured FLOP/s divided by peak hardware FLOP/s, and well-tuned LLM training on A100 typically reaches 38-45% MFU.
-MFU = (measured FLOP/s) / (peak hardware FLOP/s). Measured FLOP/s is estimated as: (6 × param_count × tokens_per_step × n_layers_approximation) / step_time_seconds. For an A100 with BF16 peak 312 TFLOP/s, achieving 125 TFLOP/s effective gives MFU = 40%. Typical values: well-tuned LLM training on A100 achieves 38-45% MFU; poorly tuned (DataLoader bottleneck, sequence padding waste, small batch) can fall below 20%. Values above 50% are exceptional and require aggressive kernel fusion, perfect data loading, and no pipeline bubble. MFU below 30% is a signal to profile and optimize before scaling out horizontally.
+MFU = (measured FLOP/s) / (peak hardware FLOP/s). Measured FLOP/s is estimated as: (6 × param_count × tokens_per_step) / step_time_seconds. For an A100 with BF16 peak 312 TFLOP/s, achieving 125 TFLOP/s effective gives MFU = 40%. Typical values: well-tuned LLM training on A100 achieves 38-45% MFU; poorly tuned (DataLoader bottleneck, sequence padding waste, small batch) can fall below 20%. Values above 50% are exceptional and require aggressive kernel fusion, perfect data loading, and no pipeline bubble. MFU below 30% is a signal to profile and optimize before scaling out horizontally.
 
 **Q: How do you detect and fix GPU memory fragmentation in PyTorch?**
 **Short:** GPU memory fragmentation happens when the caching allocator's freed-tensor pool develops holes from irregular allocation sizes, causing OOM even though reported usage looks low.
@@ -947,11 +951,11 @@ Appending model outputs that still carry their autograd graph accumulates activa
 
 **Q: Why can use_reentrant=True gradient checkpointing silently disable torch.compile?**
 **Short:** Reentrant gradient checkpointing can't be traced by TorchDynamo, so torch.compile silently falls back to slow eager mode there unless use_reentrant=False is set.
-The reentrant checkpoint implementation cannot be traced by TorchDynamo, so the compiler hits the checkpoint boundary and falls back to slow eager mode — losing every fusion benefit with no error. It also requires inputs to have `requires_grad=True`, which is easy to violate. Always pass `use_reentrant=False`; the non-reentrant path is compatible with `torch.compile` and does not need the requires_grad hack. `use_reentrant` has no default — the call raises if you omit it — so every checkpoint site is an explicit choice. The failure is silent, so verify by checking that compiled speedups actually appear in the profiler.
+The reentrant checkpoint implementation cannot be traced by TorchDynamo, so the compiler hits the checkpoint boundary and falls back to slow eager mode — losing every fusion benefit with no error. It also requires inputs to have `requires_grad=True`, which is easy to violate. Always pass `use_reentrant=False`; the non-reentrant path is compatible with `torch.compile` and does not need the requires_grad hack. A call without `use_reentrant` takes the reentrant path with a warning (PyTorch 2.16), so set it at every checkpoint site. The failure is silent, so verify by checking that compiled speedups actually appear in the profiler.
 
 **Q: How much extra memory does Adam consume versus SGD, and why does it dominate for large models?**
-**Short:** Adam stores two FP32 moment buffers per parameter, so its optimizer state alone is 8x the parameter byte count, often exceeding weights and gradients combined.
-Adam stores two FP32 moment buffers per parameter (8 bytes) versus SGD-momentum's single buffer (4 bytes), so optimizer state alone is 8x the parameter count in bytes. For a 7B-parameter model that is 56 GB just for Adam's m and v tensors — more than the parameters (14 GB in BF16) and gradients (28 GB in FP32) combined. This is why full fine-tuning of large models needs sharding (FSDP/ZeRO) or 8-bit optimizers (bitsandbytes), which quantize the moments and cut optimizer memory ~4x. Always budget optimizer state, not just weights, when sizing a GPU.
+**Short:** Adam stores two FP32 moments, 8 bytes per parameter, as much as FP32 weights and gradients together; SGD with momentum stores 4 bytes.
+Adam stores two FP32 moment buffers per parameter (8 bytes) versus SGD-momentum's single buffer (4 bytes). For a 7B-parameter model that is 56 GB just for Adam's m and v tensors, as much as the FP32 parameters (28 GB) and gradients (28 GB) together. This is why full fine-tuning of large models needs sharding (FSDP/ZeRO) or 8-bit optimizers (bitsandbytes), which quantize the moments and cut optimizer memory ~4x. Always budget optimizer state, not just weights, when sizing a GPU.
 
 **Q: How do you confirm the DataLoader is the training bottleneck rather than the GPU?**
 **Short:** Confirming a DataLoader bottleneck means checking whether GPU utilization stays below 80% while a CPU core is pegged at 100%, then benchmarking loader throughput in isolation.
@@ -974,7 +978,7 @@ TF32 rounds FP32 inputs to a 10-bit mantissa, runs them on Tensor Cores and accu
 ## 13. Best Practices
 
 - Profile before optimizing — run torch.profiler for 3-5 training steps before making any changes; bottlenecks are almost never where intuition says they are
-- Use BF16 mixed precision on all A100/H100/H200/B200/RTX 30/40 hardware — the performance gain (2x memory, 4-8x compute for matmuls via Tensor Cores) has no correctness cost with autocast
+- Use BF16 mixed precision on all A100/H100/H200/B200/RTX 30/40 hardware — the performance gain (up to 2x less activation memory, up to 16x peak FLOP/s for matmuls on an A100: 312 against 19.5 TFLOP/s) has no correctness cost with autocast
 - Pad matrix dimensions you control to a multiple of 8 for BF16 (64 by convention on A100), 16 for INT8 — misalignment does not switch Tensor Cores off, it silently forces cuBLAS onto a non-vectorized edge-case kernel and cuts throughput by 50-70%
 - Set DataLoader num_workers=4, pin_memory=True, persistent_workers=True, prefetch_factor=2 as the default starting point; profile to validate GPU utilization is >90% before tuning further
 - Apply torch.compile to the model and training step: `model = torch.compile(model)` provides 15-30% speedup with zero code change on PyTorch 2.0+; use mode="reduce-overhead" for training and mode="max-autotune" for inference serving
@@ -987,26 +991,26 @@ TF32 rounds FP32 inputs to a 10-bit mantissa, runs them on Tensor Cores and accu
 
 ## 14. Case Study
 
-**Scenario: Raising a transformer training job from 35% to 58% MFU on 8x A100 80GB.** A team's pretraining run was GPU-starved. PyTorch Profiler showed the GPUs idle 40% of the time waiting on the CPU data pipeline, plus wasted time in attention and the optimizer. A sequence of targeted fixes, prefetching, Flash Attention 2, torch.compile, and gradient checkpointing, delivered 1.66x end-to-end throughput and enabled a 30% larger batch.
+**Scenario (illustrative numbers): Raising a transformer training job from 35% to 58% MFU on 8x A100 80GB.** A 7B pretraining run is GPU-starved. Its 112 GB of static memory do not fit on one 80 GB GPU, so FSDP shards them over the 8 GPUs. In this example, PyTorch Profiler shows the GPUs idle 25% of the time waiting on the CPU data pipeline, plus wasted time in attention and the optimizer. A sequence of targeted fixes, prefetching, Flash Attention 2, torch.compile, and gradient checkpointing, brings 1.66x end-to-end throughput and a 30% larger batch.
 
 ```
 profiler breakdown (before):
-  data loading (CPU)   ####################  40%  <- GPU idle
-  attention             ############          25%
-  optimizer step        #######               15%
-  compute (useful)      ##########            20%
+  data loading (CPU)   ############          25%  <- GPU idle
+  attention            ###############       30%
+  optimizer step       #######               15%
+  other layers         ###############       30%
 
 fixes:
   prefetch (num_workers=8, pin_memory) ---> overlap load with compute
   Flash Attention 2                    ---> fused, memory-efficient attn
   torch.compile                        ---> kernel fusion, less overhead
-  gradient checkpointing               ---> 30% mem -> bigger batch
-  bf16 mixed precision                 ---> halve optimizer-state memory
+  gradient checkpointing               ---> fewer activations -> bigger batch
+  bf16 mixed precision                 ---> up to 2x less activation memory
 
 result: 35% MFU -> 58% MFU, 1.66x throughput, +30% batch size
 ```
 
-The single biggest win was eliminating the CPU data-loading stall; the rest came from fusing attention and reducing memory pressure so a larger, more efficient batch fit.
+The single biggest win is the end of the CPU data-loading stall: a 25% idle share gone is 1 / 0.75 = 1.33x. The other 1.25x comes from fusing attention and reducing memory pressure so a larger, more efficient batch fit.
 
 **Overlapping data loading with compute:**
 
@@ -1048,13 +1052,13 @@ def step(model, batch, optimizer, scaler) -> torch.Tensor:
 import torch
 
 def enable_checkpointing(model: torch.nn.Module) -> None:
-    # recompute activations in backward instead of storing them: ~30% less
-    # activation memory at ~25% extra compute -> enables a larger batch.
+    # recompute activations in backward instead of storing them: one extra
+    # forward pass (~33% compute) -> far fewer stored activations, a larger batch.
     if hasattr(model, "gradient_checkpointing_enable"):
         model.gradient_checkpointing_enable()
 ```
 
-**Pitfall 1 — CPU data-loading bottleneck.** With a single-threaded loader the GPU sits idle 40% of the time waiting for the next batch.
+**Pitfall 1 — CPU data-loading bottleneck.** With a single-threaded loader the GPU sits idle 25% of the time waiting for the next batch.
 
 ```python
 # BROKEN: synchronous loading on the main process -> GPU starves
@@ -1072,20 +1076,19 @@ loader = fast_loader(dataset, batch_size=32)
 loss = model(x).loss   # every activation kept for backward
 
 # FIX: gradient checkpointing recomputes activations in the backward pass,
-# cutting activation memory ~30% so a bigger batch fits.
+# so only the block inputs stay in memory and a bigger batch fits.
 enable_checkpointing(model)
 ```
 
-**Pitfall 3 — fp32 optimizer states triple memory.** Adam in fp32 stores master weights plus two moments at full precision, consuming about 3x the model size and crowding out batch capacity.
+**Pitfall 3: fp32 optimizer states dominate static memory.** AdamW in fp32 stores two moments per weight, 8 bytes per parameter, twice the size of the fp32 weights themselves. Autocast does not change this, because it changes the dtype of operations and not of stored state.
 
 ```python
-# BROKEN: fp32 everywhere -> optimizer states dominate memory
-optimizer = torch.optim.AdamW(model.parameters())   # fp32 states
+# BROKEN: autocast alone, the moments stay in fp32 -> 56 GB for 7B parameters
+optimizer = torch.optim.AdamW(model.parameters())
 
-# FIX: bf16 mixed precision (and 8-bit optimizers where appropriate) shrink
-# the optimizer-state footprint, freeing memory for a larger batch.
-with torch.autocast("cuda", dtype=torch.bfloat16):
-    loss = model(x).loss
+# FIX: 8-bit moments, about 14 GB for 7B parameters, freeing memory for a larger batch
+import bitsandbytes as bnb
+optimizer = bnb.optim.AdamW8bit(model.parameters())
 ```
 
 **Interview Q&A:**
@@ -1094,11 +1097,11 @@ with torch.autocast("cuda", dtype=torch.bfloat16):
 
 **Why is data loading such a common bottleneck and how do you confirm it?** GPUs are far faster than a single CPU thread doing decode/augment/collate, so without parallel prefetch the GPU waits. Confirm with the PyTorch Profiler: a large gap between kernels or high time in the dataloader indicates starvation. The fix is more workers, pinned memory, prefetch_factor, and moving heavy preprocessing off the hot path.
 
-**What does gradient checkpointing trade, and when is it worth it?** It trades compute for memory: instead of storing activations for the backward pass, it recomputes them, saving roughly 30% activation memory at about 25% extra compute. It is worth it when memory, not compute, caps your batch size; the larger batch often more than recovers the throughput lost to recomputation.
+**What does gradient checkpointing trade, and when is it worth it?** It trades compute for memory: instead of storing activations for the backward pass, it recomputes them, cutting activation memory from O(L) to O(sqrt(L)) with sqrt(L) segments, at about 33% extra compute. It is worth it when memory, not compute, caps your batch size; the larger batch often more than recovers the throughput lost to recomputation.
 
 **Why does Flash Attention improve both speed and memory?** Standard attention materializes the full N x N attention matrix in memory (O(N^2)) and is bandwidth-bound. Flash Attention tiles the computation and never materializes the full matrix, fusing softmax and the matmuls in SRAM. This reduces memory to O(N) and cuts HBM traffic, giving large speedups especially at long sequence lengths.
 
-**Why bf16 over fp16 for training, and what does it save?** bf16 keeps fp32's exponent range, avoiding the overflow/underflow that forces fp16 to use loss scaling, so it is more stable for large models. In mixed precision it halves activation and optimizer-state memory versus fp32, freeing room for larger batches, while modern GPUs run bf16 matmuls on tensor cores at high throughput.
+**Why bf16 over fp16 for training, and what does it save?** bf16 keeps fp32's exponent range, avoiding the overflow/underflow that forces fp16 to use loss scaling, so it is more stable for large models. Under autocast it cuts activation memory by up to 2x versus fp32, while weights, gradients and optimizer state stay in fp32, and the room that this frees goes to larger batches, while modern GPUs run bf16 matmuls on tensor cores at high throughput.
 
 **What does torch.compile do and what are its caveats?** It traces the model into a graph and applies fusion, layout optimization, and autotuned kernels via a backend (Inductor), reducing Python overhead and kernel-launch counts. Caveats: a one-time compilation cost, recompilation on shape changes (use static shapes or padding), and occasional graph breaks on unsupported ops that you should profile and remove.
 

@@ -206,6 +206,8 @@ The consequence is arithmetic, not mystical. If a tree could close a row's gap c
   eta 0.10 -> 0.05 is a 2x cut and costs 45/22 = 2.05x the trees. Cost tracks 1/eta.
 ```
 
+<!-- clip each-tree-closes-a-tenth-of-the-gap -->
+
 **Why the slow path generalizes better.** At `η = 1.0` the very first tree owns the entire correction: if that tree split on a noisy feature, the model is now committed to that mistake and every later tree spends its budget undoing it. At `η = 0.05` no single tree can move the prediction more than 5% of the way, so a bad split is one small vote among ninety and the ensemble averages the noise away while the shared signal, present in every tree, accumulates. This is the same reason the plateau appears in the `xychart` in Section 5 — past `η = 0.05` you are buying training time, not accuracy.
 
 ---
@@ -215,7 +217,7 @@ The consequence is arithmetic, not mystical. If a tree could close a row's gap c
 ### 4.1 Vanilla Gradient Boosting (Friedman 2001)
 
 - No regularisation beyond tree depth constraints and learning rate
-- sklearn's GradientBoostingClassifier — correct but slow (pure Python tree builder)
+- sklearn's GradientBoostingClassifier — correct but slow (exact splits: every sorted value is a candidate, one core)
 
 ### 4.2 Stochastic Gradient Boosting
 
@@ -233,7 +235,7 @@ The consequence is arithmetic, not mystical. If a tree could close a row's gap c
 ### 4.4 LightGBM
 
 - Histogram binning (`max_bin` default 255) + EFB + leaf-wise growth by default; GOSS is opt-in (`data_sample_strategy="goss"`, not the default)
-- Typically 3-5× faster than XGBoost on CPU; similar GPU speed
+- Usually faster than XGBoost on CPU (1.3x to 2.2x over XGBoost `hist` in LightGBM's own benchmark), but measure both on your data; similar GPU speed
 - See xgboost_lightgbm.md for full deep dive
 
 ### 4.5 CatBoost
@@ -318,7 +320,7 @@ A learner at `err = 0.5` is a coin flip, contributes a zero-weight vote, and lea
 
 - Histogram-based binning (255 bins per feature) — same idea as LightGBM
 - Significantly faster than GradientBoostingClassifier for large datasets
-- Native missing value support (sklearn 0.21+)
+- Native missing value support (sklearn 0.22+)
 - Use this over GradientBoostingClassifier for any dataset > 10K rows
 
 ---
@@ -421,7 +423,9 @@ The diagram's red nodes are the only training targets that ever exist after roun
   worst single residual  -20  ->  -10  ->    +5
 ```
 
-Two things are worth staring at. First, round 2's stump chose a *different* split (`x <= 4`, not `x <= 2`) — it is solving a different problem, because its target column changed. Second, rows 5 and 6 are exactly right after round 2 while rows 1–4 still owe ±5; the next tree will ignore the solved rows automatically, since their residuals are zero and contribute nothing to any split's score. Nobody has to tell boosting where to focus — the residual column already encodes it.
+<!-- clip next-stump-picks-a-new-cut -->
+
+Two things are worth staring at. First, round 2's stump chose a *different* split (`x <= 4`, not `x <= 2`) — it is solving a different problem, because its target column changed. Second, rows 5 and 6 are exactly right after round 2 while rows 1–4 still owe ±5. The residuals of 5 now decide the next cut (`x <= 2` again, SSE 25). A leaf gives one value to all its rows, so that cut also shifts the solved rows from 50 to 47.5, and later rounds repair it. Nobody has to tell boosting where to focus — the residual column already encodes it.
 
 With `η = 0.1` instead of `1.0`, round 1 would land at `F = [28, 28, 31, 31, 31, 31]` and the SSE would fall from 1600 to only 1372. Same split, same direction, one-tenth of the distance — and by the decay table in Section 3, about 22 rounds to close 90% of a gap that `η = 1.0` closes in one.
 
@@ -531,8 +535,8 @@ Those 40 rounds where a row is corrected by trees that never saw it are what tur
 ```
                   REGULARISATION DIAGRAM
 
-Variance                              Bias
-|<--- More regularisation ---------->|<--- Less --->|
+More bias                                      More variance
+|<--- More regularisation ----------- Less regularisation --->|
 
 Tree depth:    max_depth=2    ...    max_depth=8    unlimited
 Shrinkage:     η=0.01         ...    η=0.1          η=0.5
@@ -814,7 +818,7 @@ print(f"Optimal n_estimators: {optimal_iter}")
 print(f"Min val log loss: {min(val_deviance):.4f}")
 print(f"Train log loss at optimum: {train_deviance[optimal_iter-1]:.4f}")
 # Large gap between train and val loss at optimum indicates overfitting
-# Increase subsample, decrease max_depth, increase learning_rate slightly
+# Decrease max_depth, subsample or learning_rate
 ```
 
 ---
@@ -861,7 +865,7 @@ Standard industry setup: offline training on 7 days of click logs (100M rows), G
 | Bias | Very low | Low |
 | Variance | Low (w/ regularisation) | Low |
 | Hyperparameter sensitivity | High | Low |
-| Missing value handling | XGB/LGB: yes, sklearn GBT: no | No |
+| Missing value handling | XGB, LGB, sklearn HistGBT: yes, sklearn GBT: no | sklearn 1.4+: yes |
 | Default accuracy on tabular | Best | Good |
 | Overfitting risk | Medium | Low |
 | Interpretability (SHAP) | Yes (TreeSHAP) | Yes (TreeSHAP) |
@@ -941,11 +945,11 @@ xgb_good.fit(
 print(f"Best iteration: {xgb_good.best_iteration}")
 ```
 
-### Pitfall 3: Target Leakage Through the Boosting Rounds
+### Pitfall 3: One Stale Feature That Dominates the Trees
 
-A team building a churn model included "days_since_last_purchase" computed on the prediction date. During training, this feature was computed correctly. In production, there was a 24-hour delay in the feature pipeline, so the feature was stale. Because GBDT aggressively uses the most predictive features at top splits, this feature dominated all trees. When the feature pipeline was delayed, AUC dropped from 0.89 to 0.74 overnight.
+A team building a churn model included "days_since_last_purchase" computed on the prediction date. During training, this feature was computed correctly. In production, there was a 24-hour delay in the feature pipeline, so the feature was stale. Because GBDT aggressively uses the most predictive features at top splits, this feature dominated all trees. When the feature pipeline was delayed, AUC dropped from 0.89 to 0.74 overnight. This is training-serving skew: the serving value differs from the training value.
 
-Diagnosis: SHAP value for "days_since_last_purchase" was the dominant feature. Any single feature with SHAP value > 5× the next feature is a leakage red flag. Always audit top-5 SHAP features against their data pipeline freshness.
+Diagnosis: SHAP value for "days_since_last_purchase" was the dominant feature. A single feature with a mean |SHAP| more than 5× that of the next one deserves an audit, for target leakage and for freshness. Always audit top-5 SHAP features against their data pipeline freshness.
 
 ### Pitfall 4: Incorrect eval_set Usage in XGBoost
 
@@ -982,7 +986,7 @@ AdaBoost assigns exponentially growing weights to misclassified samples. If trai
 | sklearn GradientBoostingClassifier | Reference implementation; slow for large data |
 | sklearn HistGradientBoostingClassifier | Histogram-based, fast, native NaN handling |
 | XGBoost (3.0+) | GPU hist (`device="cuda"`), regularised objective, multi-output support |
-| LightGBM 4.0+ | EFB, histogram binning, fastest CPU training, categorical support; GOSS opt-in via `data_sample_strategy="goss"` |
+| LightGBM 4.0+ | EFB, histogram binning, fast CPU training, categorical support; GOSS opt-in via `data_sample_strategy="goss"` |
 | CatBoost 1.2+ | Ordered boosting, native categoricals, symmetric trees |
 | SHAP 0.44+ | TreeSHAP: O(TLD^2) Shapley values; works on all tree ensembles |
 | Optuna (5.0+) | Hyperparameter search with pruning (stops unpromising trials early) |

@@ -754,7 +754,7 @@ Collecting requests for 500ms before solving allows batched optimal assignment, 
 |---|---|---|---|
 | Event streaming | Kafka | AWS Kinesis | Kafka for high-throughput GPS updates (250k msg/s, §2); existing infra |
 | Demand/supply models | LightGBM | Prophet, ARIMA, TFT | Scalability to 750k series; cross-series learning |
-| Match scoring | LightGBM LambdaRank | XGBoost rank | LightGBM faster inference at 416k scorings/s |
+| Match scoring | LightGBM LambdaRank | XGBoost rank | Both have LambdaRank-type objectives; measure both predictors at 416k scorings/s |
 | Assignment optimizer | scipy.optimize.linear_sum_assignment (small N) | OR-Tools, Gurobi (large N) | scipy for N<500; OR-Tools for large-scale ILP with constraints |
 | Real-time driver state | Redis Cluster | DynamoDB | Sub-millisecond position lookup per request |
 | Forecasting store | S3 + TimescaleDB | InfluxDB, BigQuery | TimescaleDB for time-series queries; S3 for training data |

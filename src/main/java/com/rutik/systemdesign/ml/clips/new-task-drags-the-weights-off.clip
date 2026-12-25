@@ -1,0 +1,98 @@
+# A model learns task B and forgets task A. What moved, and what can hold it?
+writer ml-08
+page ml/continual_learning/continual_learning.md
+stage 36 37.4 10
+example 1 2 100 90 83 32 0 22 79 84 92 89 81 76 made-up losses of two tasks over two weights, the steps computed with gradient descent
+P plot 18.9,12 w=320 h=180 x=0..16 y=0..9 "weight 1" "weight 2"
+EA curve P blue hidden "4.10,4.00 4.09,4.44 4.06,4.88 4.02,5.30 3.95,5.70 3.87,6.07 3.78,6.40 3.67,6.70 3.55,6.94 3.42,7.14 3.28,7.28 3.14,7.37 3.00,7.40 2.86,7.37 2.72,7.28 2.58,7.14 2.45,6.94 2.33,6.70 2.22,6.40 2.13,6.07 2.05,5.70 1.98,5.30 1.94,4.88 1.91,4.44 1.90,4.00 1.91,3.56 1.94,3.12 1.98,2.70 2.05,2.30 2.13,1.93 2.22,1.60 2.33,1.30 2.45,1.06 2.58,0.86 2.72,0.72 2.86,0.63 3.00,0.60 3.14,0.63 3.28,0.72 3.42,0.86 3.55,1.06 3.67,1.30 3.78,1.60 3.87,1.93 3.95,2.30 4.02,2.70 4.06,3.12 4.09,3.56 4.10,4.00"
+EB curve P purple hidden "15.60,6.50 15.54,6.64 15.38,6.78 15.10,6.92 14.72,7.05 14.24,7.17 13.67,7.28 13.02,7.37 12.30,7.45 11.53,7.52 10.71,7.56 9.86,7.59 9.00,7.60 8.14,7.59 7.29,7.56 6.47,7.52 5.70,7.45 4.98,7.37 4.33,7.28 3.76,7.17 3.28,7.05 2.90,6.92 2.62,6.78 2.46,6.64 2.40,6.50 2.46,6.36 2.62,6.22 2.90,6.08 3.28,5.95 3.76,5.83 4.33,5.72 4.98,5.63 5.70,5.55 6.47,5.48 7.29,5.44 8.14,5.41 9.00,5.40 9.86,5.41 10.71,5.44 11.53,5.48 12.30,5.55 13.02,5.63 13.67,5.72 14.24,5.83 14.72,5.95 15.10,6.08 15.38,6.22 15.54,6.36 15.60,6.50"
+la text P:3,1.6 ""
+lb text P:14,6.5 ""
+H curve P gold hidden "3,2.5 3,7.2"
+p0 curve P orange hidden "3.00,4.00 3.02,4.25 3.03,4.47 3.05,4.67 3.07,4.85 3.09,5.01 3.10,5.15 3.12,5.29 3.14,5.41 3.15,5.51 3.17,5.61 3.19,5.70 3.20,5.78 3.22,5.85 3.24,5.91 3.25,5.97 3.27,6.02"
+p1 curve P orange hidden "3.27,6.02 3.28,6.06 3.29,6.09 3.31,6.12 3.32,6.15 3.33,6.18 3.35,6.21 3.36,6.23 3.38,6.26 3.39,6.28 3.41,6.30 3.43,6.33 3.45,6.34 3.46,6.36 3.48,6.38 3.51,6.39 3.53,6.41"
+p2 curve P orange hidden "3.53,6.41 3.58,6.44 3.64,6.46 3.70,6.47 3.77,6.48 3.85,6.49 3.93,6.49 4.02,6.50 4.11,6.50 4.22,6.50 4.33,6.50 4.45,6.50 4.59,6.50 4.73,6.50 4.88,6.50 5.04,6.50 5.21,6.50"
+p3 curve P orange hidden "5.21,6.50 5.47,6.50 5.75,6.50 6.04,6.50 6.35,6.50 6.66,6.50 6.98,6.50 7.29,6.50 7.60,6.50 7.88,6.50 8.13,6.50 8.36,6.50 8.55,6.50 8.70,6.50 8.81,6.50 8.89,6.50 8.94,6.50"
+e0 curve P orange hidden "3.00,4.00 3.02,4.24 3.03,4.46 3.04,4.66 3.06,4.83 3.07,4.98 3.08,5.12 3.09,5.25 3.09,5.35 3.10,5.45 3.11,5.54 3.11,5.62 3.12,5.69 3.12,5.75 3.13,5.81 3.13,5.85 3.13,5.90"
+e1 curve P orange hidden "3.13,5.90 3.13,5.93 3.14,5.95 3.14,5.98 3.14,6.01 3.14,6.03 3.14,6.05 3.15,6.07 3.15,6.09 3.15,6.11 3.15,6.13 3.15,6.14 3.15,6.16 3.15,6.17 3.15,6.18 3.16,6.19 3.16,6.20"
+e2 curve P orange hidden "3.16,6.20 3.16,6.23 3.16,6.25 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26 3.16,6.26"
+w dot P:3,4 orange hidden
+bt text 1.1,25 left ""
+a bar 15.5,26.8 blue hidden w=150 1 "task A" "100"
+b bar 15.5,28.6 purple hidden w=150 0.22 "task B" "22"
+r1 text 1.1,30.9 left ""
+r2 text 1.1,32.8 left ""
+l1 text 1.1,35 left ""
+l2 text 1.1,36.7 left ""
+
+> The point is a model with two weights. In the blue area it does task A well.
+quote all tasks share one weight vector
+quote Each new task pulls the weights toward its own low-loss region.
+trace EA
+then set la "A"
+then show w
+then set l1 "orange: the model, blue: good for task A"
+
+> Now task B comes. It has its own good area, the purple one.
+quote Each new task pulls the weights toward its own low-loss region.
+trace EB
+then set lb "B"
+set l2 "purple: good for task B"
+then set bt "score in each task (made-up example)"
+show a+b
+
+> Train on B alone. First the point moves up, into the area where both are good.
+quote Each new task pulls the weights toward its own low-loss region.
+follow w p0
+fill a 0.9
+fill b 0.79
+set a "90"
+set b "79"
+then follow w p1
+fill a 0.83
+fill b 0.84
+set a "83"
+set b "84"
+
+> But the pull goes on, and nothing guards A. The point leaves the blue area.
+quote Forgetting happens when that pull moves weights the old tasks depended on.
+follow w p2
+fill a 0.32
+fill b 0.92
+set a "32"
+set b "92"
+then follow w p3
+fill a 0
+fill b 1
+set a "0"
+set b "100"
+then set r1 "B alone: A falls to 0, B gets 100"
+
+> Go back. Task A needs weight 1: its area is narrow there. EWC holds that weight.
+quote Weights that mattered for task A (large `F_i`) are held near their old values.
+hide p0+p1+p2+p3
+set r1 "before, B alone: A fell to 0, B got 100"
+move w P:3,4
+fill a 1
+fill b 0.22
+set a "100"
+set b "22"
+then trace H
+set l2 "purple: good for task B, gold: weight 1 is held near here"
+
+> Weight 2 matters little to A, so it is free. The point stops in both areas.
+quote Weights that did not matter stay free.
+follow w e0
+fill a 0.92
+fill b 0.76
+set a "92"
+set b "76"
+then follow w e1
+fill a 0.9
+fill b 0.81
+set a "90"
+set b "81"
+then follow w e2
+fill a 0.89
+set a "89"
+then set r2 "with EWC: A keeps 89, B gets 81"

@@ -1,0 +1,192 @@
+# Random forest: where do the free test rows come from?
+writer ml-10
+page ml/ensemble_methods/random_forests.md
+example 1 2 3 4 5 6 7 8 9 10 the numbers of the rows and of the draws
+stage 36 37 10
+h0 text 3.6,1.4 "rows"
+h1 text 12.2,1.4 "drawn"
+h2 text 22.2,1.4 ""
+h3 text 28.8,1.4 "test 1"
+h4 text 33.4,1.4 "test 2"
+H cells 3.6,13.73 grey "1|2|3|4|5|6|7|8|9|10" side=34 tall=18.5
+a0 cells 8.8,23.85 blue hidden "10" side=30 tall=18
+a1 cells 8.8,8.1 blue hidden "3" side=30 tall=18
+a2 cells 8.8,10.35 blue hidden "4" side=30 tall=18
+a3 cells 8.8,12.6 blue hidden "5" side=30 tall=18
+a4 cells 8.8,19.35 blue hidden "8" side=30 tall=18
+a5 cells 8.8,21.6 blue hidden "9" side=30 tall=18
+a6 cells 12.2,21.6 blue hidden "9" side=30 tall=18
+a7 cells 12.2,8.1 blue hidden "3" side=30 tall=18
+a8 cells 12.2,23.85 blue hidden "10" side=30 tall=18
+a9 cells 15.6,21.6 blue hidden "9" side=30 tall=18
+b0 cells 8.8,14.85 blue hidden "6" side=30 tall=18
+b1 cells 8.8,21.6 blue hidden "9" side=30 tall=18
+b2 cells 8.8,19.35 blue hidden "8" side=30 tall=18
+b3 cells 12.2,19.35 blue hidden "8" side=30 tall=18
+b4 cells 8.8,12.6 blue hidden "5" side=30 tall=18
+b5 cells 8.8,5.85 blue hidden "2" side=30 tall=18
+b6 cells 12.2,12.6 blue hidden "5" side=30 tall=18
+b7 cells 8.8,17.1 blue hidden "7" side=30 tall=18
+b8 cells 15.6,12.6 blue hidden "5" side=30 tall=18
+b9 cells 12.2,21.6 blue hidden "9" side=30 tall=18
+T tree-structure 22.2,13.7 purple hidden h=44
+d0 dot 18,8.1 blue hidden
+d1 dot 18,10.35 blue hidden
+d2 dot 18,12.6 blue hidden
+d3 dot 18,19.35 blue hidden
+d4 dot 18,21.6 blue hidden
+d5 dot 18,23.85 blue hidden
+g0 dot 6.4,3.6 gold hidden
+g1 dot 6.4,5.85 gold hidden
+g2 dot 6.4,14.85 gold hidden
+g3 dot 6.4,17.1 gold hidden
+m01 cells 28.8,3.6 green hidden "1" side=30 tall=18
+m02 cells 28.8,5.85 green hidden "2" side=30 tall=18
+m06 cells 28.8,14.85 green hidden "6" side=30 tall=18
+m07 cells 28.8,17.1 green hidden "7" side=30 tall=18
+m11 cells 33.4,3.6 green hidden "1" side=30 tall=18
+m13 cells 33.4,8.1 green hidden "3" side=30 tall=18
+m14 cells 33.4,10.35 green hidden "4" side=30 tall=18
+m110 cells 33.4,23.85 green hidden "10" side=30 tall=18
+r1 text 1.1,27.6 left ""
+r2 text 1.1,29.4 left ""
+l1 text 1.1,32 left "grey: 10 rows of data"
+l2 text 1.1,33.8 left ""
+l3 text 1.1,35.6 left ""
+
+> Each tree draws its own rows. It takes a copy, so a row can be drawn again.
+quote Draw N tickets out of a hat of N, putting each one back after you read it
+then show a0 from H[9]
+then paint H[9] blue
+then set r1 "tree 1: draw 1 of 10"
+set l2 "blue: drawn, and its copies"
+
+> After 10 draws, rows 3 and 10 came out twice and row 9 three times.
+quote A bootstrap sample of size N is drawn with replacement from the training set of size N.
+set r1 "tree 1: 10 draws, one after the other"
+then show a1 from H[2]
+then paint H[2] blue
+then show a2 from H[3]
+then paint H[3] blue
+then show a3 from H[4]
+then paint H[4] blue
+then show a4 from H[7]
+then paint H[7] blue
+then show a5 from H[8]
+then paint H[8] blue
+then show a6 from H[8]
+then show a7 from H[2]
+then show a8 from H[9]
+then show a9 from H[8]
+expect 10 a0+a1+a2+a3+a4+a5+a6+a7+a8+a9 blue
+
+> Rows 1, 2, 6 and 7 never came out.
+quote about a third of the tickets never come out at all
+math 100 * ( 1 - 1 / 10 ) ^ 10 = 35
+then paint H[0] gold
+paint H[1] gold
+paint H[5] gold
+paint H[6] gold
+then set l3 "gold: never drawn"
+set r1 "tree 1: 4 of 10 rows never drawn, on average 35%"
+expect 4 H gold
+
+> Tree 1 learns from its copies only.
+quote each on a bootstrap sample of the training data
+show T
+set h2 "tree 1"
+then show d0+d1+d2+d3+d4+d5
+then move d0 T
+move d1 T
+move d2 T
+move d3 T
+move d4 T
+move d5 T
+then hide d0+d1+d2+d3+d4+d5
+
+> The 4 other rows are a free test: tree 1 has never seen them.
+quote Every tree can be scored on exactly the rows it never trained on
+show g0+g1+g2+g3
+then move g0 18,3.6
+move g1 18,5.85
+move g2 18,14.85
+move g3 18,17.1
+then move g0 T
+move g1 T
+move g2 T
+move g3 T
+then hide g0+g1+g2+g3
+show m01+m02+m06+m07 from T
+then set l3 "gold: never drawn, green: a test row of a tree"
+set r1 "tree 1: tested on rows 1, 2, 6, 7"
+expect 4 m01+m02+m06+m07 green
+
+> Tree 2 draws again. This time rows 1, 3, 4 and 10 never come out.
+quote Tree 2 Bootstrap: [2,2,3,3,5,6,9,10,...] (different sample)
+hide a0+a1+a2+a3+a4+a5+a6+a7+a8+a9
+paint H[0] grey
+paint H[1] grey
+paint H[2] grey
+paint H[3] grey
+paint H[4] grey
+paint H[5] grey
+paint H[6] grey
+paint H[7] grey
+paint H[8] grey
+paint H[9] grey
+move d0 18,5.85
+move d1 18,12.6
+move d2 18,14.85
+move d3 18,17.1
+move d4 18,19.35
+move d5 18,21.6
+move g0 6.4,3.6
+move g1 6.4,8.1
+move g2 6.4,10.35
+move g3 6.4,23.85
+set h2 "tree 2"
+then show b0 from H[5]
+then paint H[5] blue
+then show b1 from H[8]
+then paint H[8] blue
+then show b2 from H[7]
+then paint H[7] blue
+then show b3 from H[7]
+then show b4 from H[4]
+then paint H[4] blue
+then show b5 from H[1]
+then paint H[1] blue
+then show b6 from H[4]
+then show b7 from H[6]
+then paint H[6] blue
+then show b8 from H[4]
+then show b9 from H[8]
+then paint H[0] gold
+paint H[2] gold
+paint H[3] gold
+paint H[9] gold
+expect 4 H gold
+
+> So tree 2 has other test rows. With many trees, each row gets many tests.
+quote for every sample i, only the trees whose bootstrap left i out are polled
+show d0+d1+d2+d3+d4+d5
+then move d0 T
+move d1 T
+move d2 T
+move d3 T
+move d4 T
+move d5 T
+then hide d0+d1+d2+d3+d4+d5
+show g0+g1+g2+g3
+then move g0 18,3.6
+move g1 18,8.1
+move g2 18,10.35
+move g3 18,23.85
+then move g0 T
+move g1 T
+move g2 T
+move g3 T
+then hide g0+g1+g2+g3
+show m11+m13+m14+m110 from T
+then set r2 "tree 2: tested on rows 1, 3, 4, 10"
+expect 4 m11+m13+m14+m110 green

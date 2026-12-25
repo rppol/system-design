@@ -1,0 +1,173 @@
+# Why is the first layer of a deep network hard to train?
+writer ml-09
+page ml/convolutional_neural_networks/convolutional_neural_networks.md
+stage 36 36.8 10
+example 100 50 25 12.5 6.3 6 1 2 3 4 5 a made-up signal of 100 and five blocks that each halve it
+H0 cells 20.35,5.5 teal hidden "_" side=47 tall=3
+V1 cells 18.0,8.25 teal hidden "_" side=3 tall=58
+H1 cells 20.35,11.0 teal hidden "_" side=47 tall=3
+V2 cells 18.0,13.6 teal hidden "_" side=3 tall=55
+H2 cells 20.35,16.2 teal hidden "_" side=47 tall=3
+V3 cells 18.0,18.8 teal hidden "_" side=3 tall=55
+H3 cells 20.35,21.4 teal hidden "_" side=47 tall=3
+V4 cells 18.0,24.0 teal hidden "_" side=3 tall=55
+H4 cells 20.35,26.6 teal hidden "_" side=47 tall=3
+An text 5.5,1.3 "plain"
+AT cells 5.5,3.3 grey "loss" side=84 tall=18
+Ag0 cells 5.5,5.5 orange hidden "_" side=60 tall=9
+Ag1 cells 5.5,9.7 orange hidden "_" side=30 tall=9
+Ag2 cells 5.5,14.9 orange hidden "_" side=15 tall=9
+Ag3 cells 5.5,20.1 orange hidden "_" side=7.5 tall=9
+As0 cells 5.5,5.5 orange hidden "_" side=60 tall=9
+As1 cells 5.5,9.7 orange hidden "_" side=30 tall=9
+As2 cells 5.5,14.9 orange hidden "_" side=15 tall=9
+As3 cells 5.5,20.1 orange hidden "_" side=7.5 tall=9
+As4 cells 5.5,25.3 orange hidden "_" side=3.75 tall=9
+Ab0 cells 5.5,7.7 blue "_" side=84 tall=20
+Ab1 cells 5.5,12.9 blue "_" side=84 tall=20
+Ab2 cells 5.5,18.1 blue "_" side=84 tall=20
+Ab3 cells 5.5,23.3 blue "_" side=84 tall=20
+Ab4 cells 5.5,28.5 blue "_" side=84 tall=20
+Aw0 text 5.5,7.7 "block 5"
+Aw1 text 5.5,12.9 "block 4"
+Aw2 text 5.5,18.1 "block 3"
+Aw3 text 5.5,23.3 "block 2"
+Aw4 text 5.5,28.5 "block 1"
+Av0 text 11.9,5.5 ""
+Av1 text 11.9,9.7 ""
+Av2 text 11.9,14.9 ""
+Av3 text 11.9,20.1 ""
+Av4 text 11.9,25.3 ""
+Bn text 25.7,1.3 ""
+BT cells 25.7,3.3 grey hidden "loss" side=84 tall=18
+Bg0 cells 25.7,5.5 orange hidden "_" side=60 tall=9
+Bg1 cells 25.7,9.7 orange hidden "_" side=30 tall=9
+Bg2 cells 25.7,14.9 orange hidden "_" side=15 tall=9
+Bg3 cells 25.7,20.1 orange hidden "_" side=7.5 tall=9
+Bs0 cells 25.7,5.5 orange hidden "_" side=60 tall=9
+Bs1 cells 25.7,9.7 orange hidden "_" side=30 tall=9
+Bs2 cells 25.7,14.9 orange hidden "_" side=15 tall=9
+Bs3 cells 25.7,20.1 orange hidden "_" side=7.5 tall=9
+Bs4 cells 25.7,25.3 orange hidden "_" side=3.75 tall=9
+C1 cells 25.7,11.0 teal hidden "_" side=60 tall=9
+C2 cells 25.7,16.2 teal hidden "_" side=60 tall=9
+C3 cells 25.7,21.4 teal hidden "_" side=60 tall=9
+C cells 25.7,5.5 teal hidden "_" side=60 tall=9
+Bb0 cells 25.7,7.7 blue hidden "_" side=84 tall=20
+Bb1 cells 25.7,12.9 blue hidden "_" side=84 tall=20
+Bb2 cells 25.7,18.1 blue hidden "_" side=84 tall=20
+Bb3 cells 25.7,23.3 blue hidden "_" side=84 tall=20
+Bb4 cells 25.7,28.5 blue hidden "_" side=84 tall=20
+Bw0 text 25.7,7.7 hidden "block 5"
+Bw1 text 25.7,12.9 hidden "block 4"
+Bw2 text 25.7,18.1 hidden "block 3"
+Bw3 text 25.7,23.3 hidden "block 2"
+Bw4 text 25.7,28.5 hidden "block 1"
+Bv0 text 32.6,5.5 ""
+Bv1 text 32.6,10.35 ""
+Bv2 text 32.6,15.55 ""
+Bv3 text 32.6,20.75 ""
+Bv4 text 32.6,25.95 ""
+p text 17.6,3.9 ""
+l1 text 1.1,31.4 left "orange: the signal that goes back, its width is its size"
+l2 text 1.1,33.5 left "blue: a block of layers"
+l3 text 1.1,35.6 left ""
+
+> Training sends a signal back from the loss. A block learns from what arrives.
+quote In a deep plain stack without normalization, the gradient can shrink at every layer
+show As0 from AT
+then set Av0 "100"
+expect 1 As0 orange
+expect 5 Ab0+Ab1+Ab2+Ab3+Ab4 blue
+
+> In this example each block halves the signal on its way back: 100, 50, 25.
+quote In a deep plain stack without normalization, the gradient can shrink at every layer
+math 100 / 2 = 50
+math 50 / 2 = 25
+then move As0 5.5,7.7
+then hide As0
+dim Ag0
+show As1 from Ab0
+then set Av1 "50"
+then move As1 5.5,12.9
+then hide As1
+dim Ag1
+show As2 from Ab1
+then set Av2 "25"
+
+> Halves pile up. Block 1 gets about 6 of 100, too little to learn much from.
+quote In a deep plain stack without normalization, the gradient can shrink at every layer
+math 25 / 2 = 12.5
+math 12.5 / 2 = 6.25
+then move As2 5.5,18.1
+then hide As2
+dim Ag2
+show As3 from Ab2
+then set Av3 "12.5"
+then move As3 5.5,23.3
+then hide As3
+dim Ag3
+show As4 from Ab3
+then set Av4 "6.3"
+then set l3 "plain: block 1 gets 6.3"
+
+> A residual network adds a way around each block. All are drawn as one line here.
+quote add the input directly to the output of a block, bypassing its weight layers
+show BT+Bb0+Bb1+Bb2+Bb3+Bb4+Bw0+Bw1+Bw2+Bw3+Bw4
+set Bn "with ways around"
+then show H0
+set p "around"
+set l2 "blue: a block of layers, teal: the way around them"
+then show V1
+then show H1
+then show V2
+then show H2
+then show V3
+then show H3
+then show V4
+then show H4
+
+> The same signal again. The part that goes through the blocks fades as before.
+quote Going back, the gradient passes the addition node and goes around both conv layers.
+show Bs0 from BT
+then set Bv0 "100"
+then move Bs0 25.7,7.7
+then hide Bs0
+dim Bg0
+show Bs1 from Bb0
+then set Bv1 "50"
+then move Bs1 25.7,12.9
+then hide Bs1
+dim Bg1
+show Bs2 from Bb1
+then set Bv2 "25"
+then move Bs2 25.7,18.1
+then hide Bs2
+dim Bg2
+show Bs3 from Bb2
+then set Bv3 "12.5"
+then move Bs3 25.7,23.3
+then hide Bs3
+dim Bg3
+show Bs4 from Bb3
+then set Bv4 "6.3"
+
+> But a copy goes around. No weights lie there, so all 100 reaches each block.
+quote the gradient has a path around the block
+set l2 "teal bar: the copy, on the way around the blocks"
+show C from BT
+then move C 18.0,5.5
+then move C 18.0,11.0
+then show C1 from C
+then set Bv1 "over 100"
+then move C 18.0,16.2
+then show C2 from C
+then set Bv2 "over 100"
+then move C 18.0,21.4
+then show C3 from C
+then set Bv3 "over 100"
+then move C 18.0,26.6
+then move C 25.7,26.6
+then set Bv4 "over 100"
+set l3 "plain: block 1 gets 6.3, with ways around: over 100"
+expect 4 C+C1+C2+C3 teal

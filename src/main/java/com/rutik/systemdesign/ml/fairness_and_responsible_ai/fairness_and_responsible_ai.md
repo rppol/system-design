@@ -159,7 +159,7 @@ Bias mitigation can enter at three points, and the three stages compose rather t
 | Pre-processing | Resampling / disparate-impact remover | Oversample minority-group examples, or transform features to reduce correlation with the protected attribute while preserving rank order | Training time only |
 | In-processing | Fairness constraints (reductions / exponentiated gradient) | Cast fairness as a constrained optimization; alternately update the classifier and per-group constraint weights until the constraint is met within a tolerance | Training time only |
 | In-processing | Adversarial debiasing | Train an adversary to predict the protected attribute from the model's output; penalize the main model when the adversary succeeds | Training time only |
-| Post-processing | Per-group thresholds / ThresholdOptimizer | Pick a different decision threshold per group so the chosen metric (equalized odds, demographic parity) is satisfied exactly | Every individual decision |
+| Post-processing | Per-group thresholds / ThresholdOptimizer | Pick a different decision threshold per group so the chosen metric (equalized odds, demographic parity) is satisfied on the fitting data | Every individual decision |
 | Post-processing | Reject-option classification | Route borderline predictions (near the threshold) to human review instead of auto-deciding | Every individual decision, for borderline cases |
 
 ### 4.5 Protected attributes and common proxies
@@ -277,6 +277,8 @@ IMPOSSIBILITY: equal PPV (calibration) + different base rates force FPR apart
 
 Caption: this is not a rounding artifact — Section 6.2 derives the identity `FPR = (p/(1-p)) * ((1-PPV)/PPV) * TPR` and runs it in code to reproduce these exact two numbers from the same formula with only the base rate changed.
 
+<!-- clip base-rate-forces-false-alarms-apart -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics
@@ -317,9 +319,18 @@ X_train, X_test, y_train, y_test, group_train, group_test = train_test_split(
     Xdf, y, group, test_size=0.2, random_state=0, stratify=y,
 )
 
-model = xgb.XGBClassifier(n_estimators=300, max_depth=5, learning_rate=0.05,
-                          tree_method="hist", random_state=0)
-model.fit(X_train, y_train)
+class Float64XGB(xgb.XGBClassifier):
+    # fairlearn 0.15 with pandas 3: ThresholdOptimizer raises TypeError on float32 scores.
+    def predict_proba(self, X, **kwargs):
+        return super().predict_proba(X, **kwargs).astype(np.float64)
+
+
+def fit_model(X_fit: pd.DataFrame, y_fit: np.ndarray) -> Float64XGB:
+    return Float64XGB(n_estimators=300, max_depth=5, learning_rate=0.05,
+                      tree_method="hist", random_state=0).fit(X_fit, y_fit)
+
+
+model = fit_model(X_train, y_train)
 scores = model.predict_proba(X_test)[:, 1]
 
 
@@ -422,7 +433,7 @@ The identity is just Bayes' rule rearranged, which is why no clever architecture
 
 One model, one threshold, four verdicts — two green and two red, and no bug anywhere. The base rates are `1300/2500 = 0.52` and `2275/6500 = 0.35`, and that single difference is what splits the outcome.
 
-**Now try to fix it, and watch the damage move.** Re-threshold group B until its `FPR` matches A's `0.420`, so equalized odds is finally satisfied. Run the same identity forward to get the new `PPV`:
+**Now try to fix it, and watch the damage move.** Mix two cutoffs at random for group B, as `ThresholdOptimizer` does (Section 6.7), until its `FPR` matches A's `0.420` while its `TPR` stays `0.72`. Equalized odds is then satisfied. Run the same identity forward to get the new `PPV`:
 
 ```
   PPV = TPR x p / ( TPR x p + FPR x (1-p) )
@@ -632,7 +643,9 @@ Training alternates: update the adversary to get better at predicting `A` from `
 
 ### 6.7 Post-processing: per-group thresholds
 
-`ThresholdOptimizer` takes an already-trained (possibly unfair) model and picks per-group decision thresholds that satisfy a target constraint exactly, at the cost of needing the protected attribute at every decision.
+`ThresholdOptimizer` takes an already-trained (possibly unfair) model and picks per-group decision thresholds that satisfy a target constraint on the data it is fitted on, at the cost of needing the protected attribute at every decision. For equalized odds it mixes two thresholds per group at random, so pass `random_state` to `predict` when a decision must be repeatable. On new data a small gap remains.
+
+<!-- clip one-cutoff-gives-two-catch-rates -->
 
 ```python
 from fairlearn.postprocessing import ThresholdOptimizer
@@ -654,10 +667,10 @@ y_pred_post = postproc.predict(X_test, sensitive_features=group_test)
 # feature. The aggregate AUC looks fine -- the subgroup harm hides inside it.
 approved_broken = (scores >= 0.5).astype(int)
 broken_rates = group_rates(y_test, approved_broken, group_test)
-# broken_rates ~=
+# broken_rates (this run, aggregate AUC 0.93):
 #         TPR    FPR    PPV   base_rate
-# A      0.81   0.31   0.71       0.52
-# B      0.61   0.09   0.74       0.35        <- 20-point TPR gap, invisible in
+# A      0.93   0.11   0.89       0.50
+# B      0.76   0.22   0.62       0.33        <- 17-point TPR gap, invisible in
 #                                                 the single aggregate ROC curve
 
 # FIX 1 -- proxy audit: does the ZIP-style feature leak the protected attribute?
@@ -665,44 +678,49 @@ from sklearn.feature_selection import mutual_info_classif
 
 group_train_binary = (group_train == "A").astype(int)
 mi = mutual_info_classif(X_train[["zip_code_target_enc"]], group_train_binary, random_state=0)
-# mi[0] ~= 0.41 nats -- HIGH: zip_code_target_enc is a strong proxy for `group`,
-# exactly the redlining-style correlation described in Section 4.5.
+# mi[0] ~= 0.65 nats, close to the maximum of ln 2 = 0.69 for two equal groups:
+# zip_code_target_enc is a strong proxy for `group`, exactly the redlining-style
+# correlation described in Section 4.5.
 
-# FIX 2 -- drop the audited proxy and replace the single threshold with
-# per-group thresholds targeting equalized odds instead of one blind cutoff.
-postproc_fixed = ThresholdOptimizer(estimator=model, constraints="equalized_odds",
+# FIX 2 -- retrain without the audited proxy, then replace the single threshold
+# with per-group thresholds targeting equalized odds.
+X_train_np = X_train.drop(columns=["zip_code_target_enc"])
+X_test_np = X_test.drop(columns=["zip_code_target_enc"])
+model_np = fit_model(X_train_np, y_train)
+rates_np = group_rates(y_test, (model_np.predict_proba(X_test_np)[:, 1] >= 0.5).astype(int), group_test)
+# rates_np: TPR 0.88 / 0.90, but FPR 0.07 / 0.29 -- the gap moved to the false alarms
+
+postproc_fixed = ThresholdOptimizer(estimator=model_np, constraints="equalized_odds",
                                     predict_method="predict_proba", prefit=True)
-postproc_fixed.fit(X_train.drop(columns=["zip_code_target_enc"]), y_train,
-                   sensitive_features=group_train)
-y_pred_fixed = postproc_fixed.predict(X_test.drop(columns=["zip_code_target_enc"]),
-                                      sensitive_features=group_test)
+postproc_fixed.fit(X_train_np, y_train, sensitive_features=group_train)
+y_pred_fixed = postproc_fixed.predict(X_test_np, sensitive_features=group_test, random_state=0)
 fixed_rates = group_rates(y_test, y_pred_fixed, group_test)
-# fixed_rates narrows the TPR gap from ~20 points to single digits, at a small
-# cost in overall accuracy -- quantify that cost and document it, do not hide it.
+# fixed_rates: TPR 0.89 / 0.86, FPR 0.24 / 0.27. Overall accuracy falls from
+# 0.84 to 0.80 -- quantify that cost and document it, do not hide it.
 ```
 
-Removing the protected attribute (`group`) from `X` never happened here and would not have been enough on its own: `zip_code_target_enc` was never labeled "protected," yet it carried the signal. The two fixes are independent and both necessary — a proxy audit without per-group thresholding still leaves the single-cutoff harm in place, and per-group thresholding without a proxy audit leaves an undetected leak that will resurface the moment thresholds are retuned.
+Removing the protected attribute (`group`) from `X` never happened here and would not have been enough on its own: `zip_code_target_enc` was never labeled "protected," yet it carried the signal. The two fixes are independent and both necessary: without the proxy, one cutoff still gives group B four times the false alarms of group A, and per-group thresholding without a proxy audit leaves an undetected leak that will resurface the moment thresholds are retuned.
 
 ### 6.9 Individual and counterfactual fairness in code
 
 ```python
 def counterfactual_flip_test(
-    predict_fn, x_row: pd.Series, protected_col: str, causal_children: list[str],
+    predict_fn, x_row: pd.Series, protected_col: str, causal_children: dict,
 ) -> bool:
-    """Approximate counterfactual-fairness check: flip the protected attribute
-    and any features it causally influences, hold everything else fixed, and
-    compare predictions. A large change signals reliance on the protected
+    """Approximate counterfactual-fairness check: flip the protected attribute,
+    recompute every feature it causally influences, hold everything else fixed,
+    and compare predictions. A large change signals reliance on the protected
     attribute (or on features standing in for it)."""
     original = predict_fn(x_row.to_frame().T)[0]
     flipped = x_row.copy()
     flipped[protected_col] = 1 - flipped[protected_col]
-    for child in causal_children:            # features the protected attribute causally affects
-        flipped[child] = x_row[child]         # left unchanged: NOT a legitimate causal path here
+    for child, value_after_flip in causal_children.items():   # name -> function of the flipped row
+        flipped[child] = value_after_flip(flipped)
     counterfactual = predict_fn(flipped.to_frame().T)[0]
     return abs(original - counterfactual) < 0.02   # tolerance band
 ```
 
-This is necessarily approximate — it requires the caller to already know which features `protected_col` legitimately, causally influences (`causal_children`), a judgment call the code cannot make for you. Treat it as a diagnostic that flags large swings for human review, not a certified fairness proof.
+This is necessarily approximate — it requires the caller to know which features `protected_col` causally influences and what values they would take after the flip (`causal_children`), a judgment call the code cannot make for you. Treat it as a diagnostic that flags large swings for human review, not a certified fairness proof.
 
 ### 6.10 Documentation as code: model cards and datasheets
 
@@ -752,9 +770,9 @@ Reuters reported in 2018 that Amazon built (from 2014) and quietly shelved (by 2
 
 Buolamwini & Gebru (2018, MIT Media Lab / Microsoft Research) benchmarked IBM, Microsoft, and Face++ gender-classification APIs and found error rates as low as 0.8% for lighter-skinned men and as high as 34.7% for darker-skinned women, traced to training sets that were overwhelmingly lighter-skinned and male. The paper directly moved all three vendors to publish updated, audited models within a year.
 
-### Apple Card / Goldman Sachs — the proxy-discrimination scare
+### Apple Card / Goldman Sachs: an accusation settled by a disparate-impact test
 
-In November 2019, entrepreneur David Heinemeier Hansson reported publicly that Apple Card granted him a credit limit roughly 20x his wife's despite her having a better credit score; Apple co-founder Steve Wozniak reported a similar pattern. The New York Department of Financial Services investigated and did not find a fair-lending violation under the specific statutes tested, but the episode became the reference case for why an underwriting model with no explicit gender field can still produce gender-correlated outcomes through unaudited proxies, and why "the algorithm doesn't see gender" is not, by itself, a defense.
+In November 2019, entrepreneur David Heinemeier Hansson reported publicly that Apple Card granted him a credit limit roughly 20x his wife's despite her having a better credit score; Apple co-founder Steve Wozniak reported a similar pattern. The New York Department of Financial Services tested the underwriting data for disparate treatment and disparate impact and found neither ([report, March 2021](https://www.dfs.ny.gov/system/files/documents/2021/03/rpt_202103_apple_card_investigation.pdf)): women and men with equivalent credit characteristics had similar outcomes, and spouses who share finances can still have different credit histories. The lesson is about evidence. "The algorithm doesn't see gender" is not, by itself, a defense. What settled the question was a statistical test of outcomes by group on nearly 400,000 applications, together with a review of the bank's policies.
 
 ### Meta's Variance Reduction System — deployment-time mitigation at scale
 
@@ -784,7 +802,7 @@ Microsoft's Fairlearn, IBM's AI Fairness 360 (AIF360), and the University of Chi
 |-------|-------------------------------------|------|------|-------------------|
 | Pre-processing | Training time only | Model-agnostic, simplest to explain and audit | Does not guarantee the trained model stays fair after further optimization | Low — no group-conditioned logic at decision time |
 | In-processing | Training time only | Directly optimizes the accuracy/fairness tradeoff you choose | More complex training and debugging; some accuracy cost | Low — the same model and threshold apply to everyone |
-| Post-processing | Every individual decision | Cheapest to apply, works on an already-deployed black box, satisfies the constraint exactly | Needs the protected attribute at serving time; can resemble explicit disparate treatment | Higher — conditioning an individual decision on group membership is itself legally sensitive in some jurisdictions and domains |
+| Post-processing | Every individual decision | Cheapest to apply, works on an already-deployed black box, satisfies the constraint on the fitting data | Needs the protected attribute at serving time; can resemble explicit disparate treatment | Higher — conditioning an individual decision on group membership is itself legally sensitive in some jurisdictions and domains |
 
 ### 8.3 Group vs. individual fairness
 
@@ -830,11 +848,11 @@ Because a biased model is frequently also miscalibrated for the harmed subgroup,
 
 ### Pitfall 1: A single global decision threshold hides subgroup harm
 
-A lending model with one global threshold and an aggregate AUC of 0.81 showed a TPR of 81% for Group A and 61% for Group B in more than one production post-mortem — a 20-point gap fully invisible in the single aggregate ROC curve that had passed every launch review. Fix: compute per-group TPR/FPR/PPV (Section 6.1) as a mandatory promotion gate, not an optional deep-dive.
+The model of Section 6.8 has an aggregate AUC of 0.93, but its one global threshold catches 93% of the real positives in Group A and only 76% in Group B. This 17-point gap is invisible in the single aggregate ROC curve. Fix: compute per-group TPR/FPR/PPV (Section 6.1) as a mandatory promotion gate, not an optional deep-dive.
 
 ### Pitfall 2: "Fairness through unawareness" defeated by a proxy
 
-A ZIP-code-derived feature, kept specifically *because* the protected attribute itself had been dropped from training, reconstructed group membership with a mutual information of roughly 0.4 nats in Section 6.8's worked example — high enough that removing the labeled protected column changed nothing about the model's actual reliance on group membership. Fix: run a proxy audit (mutual information or a simple classifier predicting the protected attribute from each engineered feature) every time features are re-engineered, not only at initial model launch.
+A ZIP-code-derived feature, kept specifically *because* the protected attribute itself had been dropped from training, reconstructed group membership with a mutual information of roughly 0.65 nats in Section 6.8's worked example (the maximum is 0.69) — high enough that removing the labeled protected column changed almost nothing about the model's actual reliance on group membership. Fix: run a proxy audit (mutual information or a simple classifier predicting the protected attribute from each engineered feature) every time features are re-engineered, not only at initial model launch.
 
 ### Pitfall 3: Optimizing demographic parity when base rates differ for a legitimate reason
 
@@ -902,11 +920,11 @@ Because a fixed algebraic identity links PPV, TPR, FPR, and the base rate, so ca
 
 **Q: Why isn't removing the protected attribute from the training data enough to make a model fair?**
 **Short:** Removing the protected attribute doesn't remove its influence when a correlated proxy feature, like ZIP code standing in for race, remains in the data.
-Removing the protected column does not remove its influence whenever a correlated proxy feature remains, such as ZIP code standing in for race or first name standing in for ethnicity. The model reconstructs the missing signal through the proxy just as effectively, which is why the Apple Card gender-limit controversy occurred on a model that never saw a gender field. Always run a proxy audit — mutual information or a simple classifier predicting the protected attribute from each engineered feature — rather than trusting "fairness through unawareness."
+Removing the protected column does not remove its influence whenever a correlated proxy feature remains, such as ZIP code standing in for race or first name standing in for ethnicity. The model reconstructs the missing signal through the proxy just as effectively, so a model that never saw the protected column can still give the groups different outcomes. Always run a proxy audit — mutual information or a simple classifier predicting the protected attribute from each engineered feature — rather than trusting "fairness through unawareness."
 
 **Q: What's wrong with using a single global decision threshold across every protected group?**
 **Short:** A single global decision threshold can hide a large per-group TPR or FPR gap even when overall AUC looks excellent, so per-group confusion matrices are mandatory.
-A single threshold can produce a large true-positive-rate or false-positive-rate gap between groups even when the overall AUC looks excellent. The aggregate ROC curve averages away exactly the subgroup detail that matters — in one worked example a global 0.5 cutoff produced an 81% TPR for one group and 61% for another, a 20-point gap invisible in the topline metric. Compute per-group confusion matrices as a mandatory check, not an optional deep-dive, before any model ships.
+A single threshold can produce a large true-positive-rate or false-positive-rate gap between groups even when the overall AUC looks excellent. The aggregate ROC curve averages away exactly the subgroup detail that matters — in the worked example of Section 6.8 a global 0.5 cutoff produced a 93% TPR for one group and 76% for another, a 17-point gap invisible in the topline metric. Compute per-group confusion matrices as a mandatory check, not an optional deep-dive, before any model ships.
 
 **Q: Why can optimizing for demographic parity sometimes make outcomes worse, not better?**
 **Short:** Forcing demographic parity when groups have a genuinely different, non-biased base rate degrades the true-positive rate for the higher-prevalence group.
@@ -960,7 +978,7 @@ An adversary network is trained to predict the protected attribute from the main
 
 **Q: How does post-processing per-group threshold optimization work, and what does it cost?**
 **Short:** Post-processing threshold optimization searches for a separate per-group decision threshold on an already-trained model without retraining, but needs the attribute at serving time.
-A `ThresholdOptimizer`-style method takes an already-trained model and searches for a separate decision threshold per group that satisfies a target constraint, such as equalized odds, exactly. It requires no retraining and works on any black-box model, but needs the protected attribute available at every individual decision, which is the source of its higher disparate-treatment risk relative to pre- or in-processing. Use it when retraining is infeasible and the legal context clearly permits explicit group-conditioned rules.
+A `ThresholdOptimizer`-style method takes an already-trained model and searches for a separate decision threshold per group that satisfies a target constraint, such as equalized odds, on the data it is fitted on. It requires no retraining and works on any black-box model, but needs the protected attribute available at every individual decision, which is the source of its higher disparate-treatment risk relative to pre- or in-processing. Use it when retraining is infeasible and the legal context clearly permits explicit group-conditioned rules.
 
 **Q: What is a proxy feature and how do you audit for one?**
 **Short:** A proxy feature correlates strongly enough with a protected attribute to let a model reconstruct group membership, detected via mutual information or a predicting classifier.
@@ -1011,7 +1029,7 @@ Both are explicitly listed as high-risk use cases under Annex III of the EU AI A
 
 **Context.** A mid-size HR-tech vendor screens roughly 200,000 applications per year with an XGBoost model that ranks resumes for recruiter review. The system is a "recruitment or selection" AI system under the EU AI Act's Annex III high-risk category, and its selection decisions are subject to the EEOC's four-fifths rule as an employment selection procedure. Requirements: (1) a four-fifths check on every requisition's shortlist before it reaches a recruiter; (2) a proxy audit on engineered features (college-tier encoding, ZIP-derived locality score, employment-gap flags) on every retrain; (3) a true-positive-rate gap ceiling of 5 points across gender and race before promotion; (4) a model card per requisition category. The team explicitly designed around the failure mode in Section 7's Amazon example — training data reflecting a historically male-skewed applicant pool for technical roles.
 
-**Why this method stack.** Because US employment law scrutinizes an explicit, per-candidate group-conditioned threshold as disparate treatment, this design deliberately avoids post-processing at serving time and pushes mitigation upstream: Kamiran-Calders reweighing (Section 6.5) folded into training, plus a demographic-parity-constrained reductions pass (Section 6.6) — demographic parity, not equalized odds, because the four-fifths rule is itself a selection-rate (independence-family) test, so the legally relevant constraint and the mitigation constraint are the same family. A promotion gate then runs the four-fifths check, the TPR/FPR gap check, and the proxy audit together before any model reaches production.
+**Why this method stack.** Because US employment law scrutinizes an explicit, per-candidate group-conditioned threshold as disparate treatment, this design deliberately avoids post-processing at serving time and pushes mitigation upstream: Kamiran-Calders reweighing (Section 6.5), applied by resampling the training rows with its weights, plus a demographic-parity-constrained reductions pass (Section 6.6) — demographic parity, not equalized odds, because the four-fifths rule is itself a selection-rate (independence-family) test, so the legally relevant constraint and the mitigation constraint are the same family. A promotion gate then runs the four-fifths check, the TPR/FPR gap check, and the proxy audit together before any model reaches production.
 
 ```python
 from __future__ import annotations
@@ -1027,12 +1045,14 @@ from xgboost import XGBClassifier
 def train_fair_screening_model(
     X_train: pd.DataFrame, y_train: np.ndarray, group_train: np.ndarray,
 ) -> ExponentiatedGradient:
-    """Reweighed base estimator wrapped in a demographic-parity reduction --
-    the selection-rate constraint that matches the four-fifths legal test."""
-    sample_weight = kamiran_calders_weights(y_train, group_train)   # Section 6.5
+    """Training rows resampled with the reweighing weights, then a demographic-parity
+    reduction -- the selection-rate constraint that matches the four-fifths legal test."""
+    weights = kamiran_calders_weights(y_train, group_train)   # Section 6.5
+    # ExponentiatedGradient sets sample_weight itself and rejects one from the caller.
+    rows = np.random.default_rng(0).choice(len(y_train), len(y_train), p=weights / weights.sum())
     base = XGBClassifier(n_estimators=300, max_depth=5, random_state=0)
     mitigator = ExponentiatedGradient(estimator=base, constraints=DemographicParity(), eps=0.02)
-    mitigator.fit(X_train, y_train, sensitive_features=group_train, sample_weight=sample_weight)
+    mitigator.fit(X_train.iloc[rows], y_train[rows], sensitive_features=group_train[rows])
     return mitigator
 
 

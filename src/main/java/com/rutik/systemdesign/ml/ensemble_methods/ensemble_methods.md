@@ -299,7 +299,7 @@ flowchart TD
     class agg mathOp
 ```
 
-Each model trains on its own bootstrap sample (n rows drawn with replacement), so the models are near-independent; averaging their predictions cancels their uncorrelated errors and reduces variance without touching bias.
+Each model trains on its own bootstrap sample (n rows drawn with replacement), so the models differ, but any two samples share many rows and the models share some of their mistakes. Averaging cancels only the errors that each model makes alone; it reduces variance without touching bias.
 
 ### Boosting Architecture (Sequential)
 
@@ -359,6 +359,8 @@ Written one round at a time it is `F_m(x) = F_{m-1}(x) + lr * h_m(x)`, where `h_
   each round closes exactly 10% of the remaining gap: F_m = 10 - 4 x 0.9^m
 ```
 
+<!-- clip each-tree-closes-a-tenth-of-the-gap -->
+
 The gap never reaches zero, it decays geometrically — which is precisely the point of shrinkage. With `lr = 0.5` the same row lands at `9.875` after only 5 rounds, but each tree is then carrying 5x the influence, so a single tree that fit noise instead of signal moves the prediction 5x as far. Low `lr` plus many rounds plus early stopping is the standard trade: you buy generalisation with training time.
 
 **Why the residual target is what makes this "boosting" and not "bagging."** Each `h_m` is trained on a target that only exists *because* of the previous trees. Remove tree 3 from a boosted ensemble and trees 4 onward are fitting the wrong thing — they are not interchangeable. In bagging, every tree is fit to the same target `y` independently, so you can delete or reorder any of them freely. That structural difference is the reason boosting cuts bias and needs early stopping, while bagging cuts variance and does not.
@@ -391,6 +393,8 @@ flowchart TD
 
 K-fold stacking generates leak-free meta-features: every training row is scored only by base models that never saw it, so the meta-learner learns from honest, generalization-quality predictions. At test time the base models (refit on all training data) score the test set and the meta-learner combines them.
 
+<!-- clip held-out-fold-fills-the-score-column -->
+
 ### Training Time Comparison (100K rows, 100 features, binary classification)
 
 ```mermaid
@@ -401,7 +405,7 @@ xychart-beta
     bar [15, 10, 3, 8, 120]
 ```
 
-LightGBM (~3s) trains ~3x faster than XGBoost (~10s) and ~40x faster than sklearn's own GBDT (~120s). On GPU, XGBoost and LightGBM both collapse to ~0.3s; peak memory ranges from ~0.3GB (LightGBM, sklearn GBDT) to ~2GB (Random Forest).
+In this rough comparison LightGBM (~3s) trains ~3x faster than XGBoost (~10s) and ~40x faster than sklearn's own GBDT (~120s). The gap to XGBoost depends on the data and the machine: LightGBM's own benchmark measured 1.3x to 2.2x over XGBoost `hist`. On GPU, XGBoost and LightGBM both collapse to ~0.3s; peak memory ranges from ~0.3GB (LightGBM, sklearn GBDT) to ~2GB (Random Forest).
 
 ---
 
@@ -459,6 +463,8 @@ The naive story everyone learns first is `Var = σ^2/B` — average `B` things, 
 ```
 
 **The plateau is the whole lesson.** Read the `rho = 0.0` column downward: variance keeps falling, heading to zero, exactly as `σ^2/B` promises. Now read any other column. At `ρ = 0.2` the variance has already reached `0.2080` by `B = 100`, and going all the way to `B = 1000` — ten times the trees, ten times the training cost, ten times the serving cost — buys you `0.2080 -> 0.2008`, an improvement of `0.0072`. The curve flattened onto `ρ*σ^2 = 0.2` and no amount of compute lifts it off.
+
+<!-- clip shared-mistakes-survive-the-vote -->
 
 Put in terms of budget: correlation caps your benefit at `1/ρ`. At `ρ = 0.2` averaging can never do better than a 5x variance cut no matter how many models you buy; at `ρ = 0.5` the ceiling is 2x, which is why five XGBoost models with jiggled hyperparameters (Pitfall 3, §10) return almost nothing.
 
@@ -785,7 +791,7 @@ Gradient boosting is gradient descent in function space: each tree is fitted to 
 
 **Q: What is shrinkage (learning rate) in gradient boosting and what tradeoff does it introduce?**
 **Short:** Shrinkage scales each new tree's contribution by a small learning rate so more trees are needed but generalization improves, trading training time for accuracy.
-Shrinkage scales each tree's contribution by a factor η (typically 0.01–0.3): F_m(x) = F_{m-1}(x) + η * h_m(x). A small learning rate means each tree makes a tiny correction, requiring more trees for the same training loss but achieving better generalisation because no single tree dominates. The tradeoff is training time: η=0.01 with 5000 trees trains 50× slower than η=0.5 with 100 trees. In production use η=0.05 with early stopping rather than fixing both η and n_estimators; let early stopping find the right depth.
+Shrinkage scales each tree's contribution by a factor η (typically 0.01–0.3): F_m(x) = F_{m-1}(x) + η * h_m(x). A small learning rate means each tree makes a tiny correction, requiring more trees for the same training loss but achieving better generalisation because no single tree dominates. The tradeoff is training time: η=0.01 with 5000 trees trains 50× slower than η=0.5 with 100 trees. In production use η=0.05 with early stopping rather than fixing both η and n_estimators; let early stopping find the right number of trees.
 
 **Q: Your data has 40% missing values in key features and you need a custom loss. Which XGBoost mechanisms make that workable without imputation or a new algorithm?**
 **Short:** Sparsity-aware splits learn a default branch for missing values, and the second-order objective accepts any loss with a gradient and Hessian, with L1/L2 leaf penalties to limit overfitting.
@@ -793,7 +799,7 @@ Four mechanisms cover it. (1) Missing values: sparsity-aware split finding learn
 
 **Q: What is GOSS in LightGBM and how much of its speed advantage over XGBoost does it actually explain?**
 **Short:** GOSS keeps all large-gradient samples and subsamples small-gradient ones to scan fewer rows per round, but it is not LightGBM's default sampling strategy out of the box.
-GOSS (Gradient-based One-Side Sampling) keeps every large-gradient sample and randomly subsamples the small-gradient ones, so each round scans far fewer rows. It keeps the top `a` fraction by |gradient| (`top_rate`, default 0.2) and randomly draws `b*N` more from the rest (`other_rate`, default 0.1), amplifying those survivors' weight by `(1-a)/b` so the gain statistics stay unbiased — roughly 30% of rows scanned per round. The critical caveat interviewers probe: **GOSS is not on by default.** LightGBM's default is `data_sample_strategy="bagging"`, so an out-of-the-box LGBMClassifier uses none of it, and the routine ~3s-vs-~10s CPU gap on 100K rows comes from histogram binning (`max_bin` default 255), Exclusive Feature Bundling, leaf-wise growth and the histogram-subtraction trick instead. Enable GOSS explicitly with `data_sample_strategy="goss"` if you want it.
+GOSS (Gradient-based One-Side Sampling) keeps every large-gradient sample and randomly subsamples the small-gradient ones, so each round scans far fewer rows. It keeps the top `a` fraction by |gradient| (`top_rate`, default 0.2) and randomly draws `b*N` more from the rest (`other_rate`, default 0.1), amplifying those survivors' weight by `(1-a)/b` so the gain statistics stay unbiased — roughly 30% of rows scanned per round. The critical caveat interviewers probe: **GOSS is not on by default.** LightGBM's default is `data_sample_strategy="bagging"`, so an out-of-the-box LGBMClassifier uses none of it, and the ~3s-vs-~10s CPU gap in the chart in section 5 has other causes. Binning and histogram subtraction are not among them, because XGBoost's `hist` method does both. Exclusive Feature Bundling cuts the work on sparse columns only. Leaf-wise growth needs fewer trees for the same loss, but it does not make a tree cheaper to build, so on dense columns the gap depends on the implementation, the settings and the machine. Enable GOSS explicitly with `data_sample_strategy="goss"` if you want it.
 
 **Q: Your stacked model scores 0.95 AUC in cross-validation but 0.86 in production. What is the most likely bug, and how do you fix the pipeline?**
 **Short:** The meta-learner was trained on base-model predictions for rows those models had already seen; generate out-of-fold predictions so every meta-feature comes from a model that never trained on that row.
@@ -816,8 +822,8 @@ Extra Trees (Extremely Randomized Trees) picks split thresholds at random instea
 Bagging draws each model's training subset with replacement (bootstrap), while pasting samples without replacement. Bagging's bootstrap means each subset has ~63.2% unique rows plus duplicates, leaving ~36.8% out-of-bag for free validation, and crucially that 36.8% falls out automatically at any subset size. Pasting can also leave rows out — sample 70% without replacement and 30% is unseen — but the held-out fraction is now a knob you chose rather than a property of the resampling, and sklearn declines to compute it: `BaggingClassifier` raises "Out of bag estimation only available if bootstrap=True". Bagging generally gives slightly more diverse (less correlated) models due to resampling variety, so it is the more common default; pasting is used when data is plentiful and you want each model to see distinct rows.
 
 **Q: What is the tradeoff between LightGBM's leaf-wise growth and XGBoost's level-wise growth?**
-**Short:** LightGBM's leaf-wise growth splits the highest-loss leaf for faster loss reduction but risks overfitting small data, while XGBoost's level-wise growth expands a full depth at a time for more balanced trees.
-Leaf-wise growth (LightGBM) splits the highest-loss leaf, reaching lower loss faster but overfitting small data; level-wise growth (XGBoost) expands a whole depth at once, which is more balanced. Leaf-wise can produce deep, unbalanced trees, so LightGBM controls complexity primarily with `num_leaves` and `min_child_samples` rather than `max_depth`. On large datasets leaf-wise usually wins on both speed and accuracy; on small or noisy datasets cap `num_leaves` (e.g. 15–31) or it will overfit.
+**Short:** LightGBM's leaf-wise growth splits the leaf with the highest gain and needs fewer trees but can overfit small data, while XGBoost's level-wise growth expands a full depth at a time for more balanced trees.
+Leaf-wise growth (LightGBM) splits the leaf with the highest gain, reaching lower loss in fewer trees but overfitting small data; level-wise growth (XGBoost) expands a whole depth at once, which is more balanced. Leaf-wise can produce deep, unbalanced trees, so LightGBM controls complexity primarily with `num_leaves` and `min_child_samples` rather than `max_depth`. On large datasets leaf-wise usually reaches the same loss with fewer trees, although each tree is not cheaper to build; on small or noisy datasets cap `num_leaves` (e.g. 15–31) or it will overfit.
 
 **Q: What is DART in XGBoost and when does it help?**
 **Short:** DART randomly drops already-built trees when growing each new tree to prevent late trees from over-specializing on a narrow slice of residuals.
@@ -943,7 +949,9 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 import numpy as np
 
-def build_stack(X: np.ndarray, y: np.ndarray) -> dict:
+def build_stack(X: np.ndarray, y: np.ndarray,
+                views: dict[str, list[int]]) -> dict:
+    """views maps each base learner to the column indices of its feature view."""
     pos_weight = (y == 0).sum() / (y == 1).sum()   # ~1000 for 0.1% fraud
     bases = {
         "xgb": xgb.XGBClassifier(max_depth=6, n_estimators=400,
@@ -954,12 +962,15 @@ def build_stack(X: np.ndarray, y: np.ndarray) -> dict:
                                       class_weight="balanced_subsample", n_jobs=-1),
     }
     # leak-free meta-features
-    meta_X = np.column_stack([oof_predictions(m, X, y) for m in bases.values()])
-    meta = LogisticRegression(class_weight="balanced").fit(meta_X, y)
+    meta_X = np.column_stack([oof_predictions(m, X[:, views[name]], y)
+                              for name, m in bases.items()])
+    # no class weights here: log loss at the true base rate maps the inflated
+    # base scores back to a calibrated p(fraud)
+    meta = LogisticRegression().fit(meta_X, y)
     # refit base models on ALL data for inference
-    for m in bases.values():
-        m.fit(X, y)
-    return {"bases": bases, "meta": meta}
+    for name, m in bases.items():
+        m.fit(X[:, views[name]], y)
+    return {"bases": bases, "meta": meta, "views": views}
 ```
 
 **Pitfall 1 — Data leakage in stacking.** The classic bug: train base models on the full set, then train the meta-learner on predictions from those same models. The meta-features are then over-optimistic because each base model has memorized its own training rows.
