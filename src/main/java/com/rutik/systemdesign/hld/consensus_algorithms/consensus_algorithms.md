@@ -120,6 +120,8 @@ Designed for understandability (Diego Ongaro, 2014). Raft makes explicit everyth
 - **Log consistency:** if two log entries on different nodes share the same index and term, they are identical and so is every preceding entry. If a Follower diverges, the Leader decrements `nextIndex[followerId]` until the logs match, then overwrites the divergent suffix.
 - **The commit rule that bit early implementers:** a leader may only advance `commitIndex` to an entry from its *current* term once that entry is replicated on a quorum. It may not directly commit an entry from a *prior* term just because it is now on a quorum — doing so could be reverted by a future leader. Entries from prior terms are committed indirectly, once a current-term entry above them is committed. This subtle rule (Raft paper Figure 8) is the most commonly mis-implemented part of Raft.
 
+<!-- clip new-term-entry-seals-the-prefix -->
+
 ### 4.3 PBFT (Practical Byzantine Fault Tolerance)
 
 Castro & Liskov, 1999. Tolerates *Byzantine* faults — nodes that lie, equivocate, or behave arbitrarily, not just crash.

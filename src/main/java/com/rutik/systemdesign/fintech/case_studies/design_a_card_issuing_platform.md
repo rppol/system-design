@@ -230,6 +230,8 @@ final class LateDecision {
 
 The cardholder sees 64.00 less to spend for the life of the hold, for a purchase the merchant declined. No clearing will ever arrive to close the hold, so it lives until it expires. At 1,000 such timeouts during a gateway brownout, support gets 1,000 "my money is missing" tickets.
 
+<!-- clip the-decline-arrives-before-the-hold -->
+
 #### FIX: one deadline, a fallback rule, and no commit after the deadline
 
 ```java
@@ -811,6 +813,8 @@ The first story below is sourced. The others are illustrative: they apply this d
 **Tips leaked into available balance.** The clearing path released the cleared amount from the account total (the BROKEN fence in §4.2). On restaurant-heavy cards, `held` drifted below the sum of open holds by about 2.40 per tipped meal. Over a month, 300,000 tipped meals let cardholders spend about 720,000.00 that was reserved for other open holds, and 4% of it went negative when those holds cleared. The fix released the hold's remaining amount and added the hourly hold-to-account check.
 
 **Hotel holds expired before checkout.** The platform expired every hold after 7 days. Estimated lodging authorizations, which Visa allows 30 days, expired before checkout. Each hotel clearing became a force post, and 11% of them pushed the balance negative because the cardholder had spent the freed money. The fix was the per-type expiry table in §4.7.
+
+<!-- clip the-hotel-bill-outlives-the-hold -->
 
 **Insufficient funds returned a "never retry" code.** The platform sent a category 1 decline for insufficient funds. Subscription merchants stopped retrying, and cardholders who were paid two days later lost their subscriptions. Support tickets for "my streaming service cancelled me" rose 30% in a month. The fix mapped each decline reason to a code in the right category (§4.3).
 

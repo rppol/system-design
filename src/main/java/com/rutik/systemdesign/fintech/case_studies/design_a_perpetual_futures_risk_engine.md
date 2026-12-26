@@ -172,7 +172,7 @@ sequenceDiagram
     S->>M: Liquidation order at limit bankruptcy price
     M->>S: Fills seq 9003
     S->>R: Fills applied, 77 still below maintenance
-    R->>S: Liquidate remainder after cooldown, seq 9050
+    R->>S: Liquidate next slice after cooldown, seq 9050
     S->>M: Liquidation order
     M->>S: Partial fill, rest unfilled at bankruptcy price
     R->>S: Transfer remainder to insurance fund, seq 9052
@@ -522,9 +522,11 @@ The steps inside `Liquidating`:
 
 1. **Cancel open orders.** The account's resting orders hold initial margin, and a fill of one would change the position during the close. Canceling them releases that margin and stops such fills. It does not change the buffer, which is equity minus maintenance margin (section 4.2). The cancel goes through the sequencer like any other cancel.
 2. **Recompute.** Fills and mark changes can arrive before the cancels apply. The engine computes the buffer again and sends a liquidation order if the buffer is still below zero.
-3. **Close in slices.** A large position sent to the book at once can sweep many price levels and push the mark down, which liquidates the next account. So a large position closes in parts with a pause between them. Hyperliquid's documentation, read 2026-11-06, gives one concrete rule: for positions larger than 100k USDC, only 20% goes to the book as a market liquidation order, and after a block in which any position of a user is partially liquidated, there is a 30-second cooldown.
+3. **Close in slices.** A large position sent to the book at once can sweep many price levels and push the mark down, which liquidates the next account. So this design closes a large position in parts, 20% first, with a cooldown after each part, and checks the buffer again before the next one. Hyperliquid's documentation, read 2026-12-26, gives a different rule for its 30 seconds: for positions larger than 100k USDC, only 20% goes to the book first, but a liquidation order for the same user in the 30 seconds after a partial liquidation is for the entire position.
 4. **Limit the price.** Each liquidation order is an immediate-or-cancel order with a limit at the bankruptcy price. The limit is the minimum sale price for a long and the maximum buy price for a short. The backstop takes any unfilled quantity.
 5. **Backstop.** The insurance fund, or a backstop liquidity provider, takes the remaining position at the bankruptcy price. Hyperliquid's rule: if equity falls below 2/3 of maintenance margin and the book liquidation fails, its liquidator vault can take over the position, and the maintenance margin is not returned to the user.
+
+<!-- clip a-liquidation-triggers-the-next-liquidation -->
 
 Maintenance margin rates come from risk limit tiers. Hyperliquid documents one simple form: maintenance margin is half of the initial margin at the asset's maximum leverage, which ranges from 3x to 40x, so maintenance margin is between 1.25% and 16.7% (Hyperliquid docs, read 2026-11-06). This design uses tiers per market, configured by sequenced admin events, so a tier change applies at a known sequence number.
 
@@ -727,7 +729,7 @@ The alternative to ADL is to spread a loss across all profitable traders in a ma
 
 **Bybit.** Mark price is the median of three components with a fallback to the last traded price when an index source is abnormal or data is too thin (help center, updated 2026-09-04). The median is the reusable idea: no single input can move the mark.
 
-**Hyperliquid.** The documentation, read 2026-11-06, describes a complete liquidation pipeline: mark price from external CEX prices and the venue's book, liquidation through the book first, partial liquidation of 20% for positions over 100k USDC with a 30-second cooldown, a liquidator vault as backstop below 2/3 of maintenance margin, and ADL when an account value turns negative, ranked by a sorting index and closed at the previous mark price. Funding is paid every hour at one eighth of the computed 8-hour rate, capped at 0.5% per hour, with the oracle price used to convert size to notional.
+**Hyperliquid.** The documentation, read 2026-11-06, describes a complete liquidation pipeline: mark price from external CEX prices and the venue's book, liquidation through the book first, a first liquidation order of 20% for positions over 100k USDC, orders for the entire position in the 30 seconds after it, a liquidator vault as backstop below 2/3 of maintenance margin, and ADL when an account value turns negative, ranked by a sorting index and closed at the previous mark price. Funding is paid every hour at one eighth of the computed 8-hour rate, capped at 0.5% per hour, with the oracle price used to convert size to notional.
 
 **CME.** CME lists no perpetual futures. Its Q2 2026 earnings script says it has specifications ready but has not heard client demand (2026-07-22). CME is therefore not an example of funding or perpetual mark prices. For dated futures, CME margins energy and equity products under SPAN 2, with other products still on SPAN. The contrast is useful: a dated future converges to spot at expiry, so it needs no funding mechanism, and a clearinghouse margin model such as SPAN 2 replaces the venue's own liquidation engine with a clearing member's obligations.
 
@@ -815,7 +817,7 @@ The incidents below are illustrative. They apply this design's numbers to known 
 
 **One fund for every market (illustrative).** A single insurance fund backed both majors and newly listed markets. A newly listed token fell 70% in an hour, and liquidations there drew 30% of the shared fund. BTC traders were then nearer to ADL than the BTC market justified. The fix was the per-group fund in section 4.5.
 
-**Liquidating the whole position at once (illustrative).** A 2,000 BTC-equivalent position in a mid-cap market went to the book in one order. It swept 60 levels and moved the mark 3%, which liquidated 300 further accounts in the next mark event. Slicing at 20% with a cooldown, the rule Hyperliquid documents for large positions, would have spread the impact over minutes.
+**Liquidating the whole position at once (illustrative).** A 2,000 BTC-equivalent position in a mid-cap market went to the book in one order. It swept 60 levels and moved the mark 3%, which liquidated 300 further accounts in the next mark event. Slices with a cooldown between them, the rule in section 4.4, would have spread the impact over time and stopped as soon as the account was healthy again.
 
 ---
 
@@ -907,7 +909,7 @@ A watcher reads a copy that lags the book, so a pre-trade check can pass on stal
 **Q: How should a large position be liquidated in a thin market?**
 **Short:** In slices with a cooldown, each an IOC order limited at the bankruptcy price, with the unfilled rest going to the insurance fund or a backstop.
 
-One large market order sweeps many levels, moves the mark and liquidates the next accounts. Hyperliquid documents a concrete rule: positions over 100k USDC send only 20% to the book, with a 30-second cooldown after a partial liquidation. The limit at the bankruptcy price stops a slice from creating a loss larger than the trader's margin. Whatever the book cannot take goes to the backstop at the bankruptcy price.
+One large market order sweeps many levels, moves the mark and liquidates the next accounts. A slice of 20% with a cooldown gives the book time to refill, and the engine stops when the account is healthy again. Hyperliquid also starts with 20% for positions over 100k USDC, but any order in the 30 seconds after that is for the entire position. The limit at the bankruptcy price stops a slice from creating a loss larger than the trader's margin. Whatever the book cannot take goes to the backstop at the bankruptcy price.
 
 **Q: Should one insurance fund back every market?**
 **Short:** No. Group markets by risk and give each group its own fund, so a crash in a new long-tail market cannot drain the fund that backs the majors.

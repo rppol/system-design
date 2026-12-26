@@ -252,7 +252,7 @@ sequenceDiagram
 ```
 BEFORE rewrite_data_files: one manifest, forty small files from streaming writes
 
-  manifest -> [ 4MB ][ 3MB ][ 6MB ][ 2MB ][ 5MB ] ... (40 files, avg 4 MB)
+  manifest -> [16MB ][12MB ][24MB ][ 8MB ][20MB ] ... (40 files, avg 16 MB)
               query must OPEN all 40 files that survive partition pruning,
               each open costing a network round trip before the first byte
 
@@ -267,7 +267,7 @@ AFTER rewrite_data_files(strategy => 'binpack'): same rows, fewer files
   the marginal benefit of fewer, larger files flattens out.
 ```
 
-*Compaction changes file count and layout, never row content — the manifest list gains a new snapshot whose data is byte-identical in aggregate to the old one, which is why `rewrite_data_files` is always safe to run against a live table: readers on the old snapshot are unaffected, and readers on the new one simply see fewer, larger files.*
+*Compaction changes file count and layout, never row content — the new snapshot holds exactly the same rows as the old one, which is why `rewrite_data_files` is always safe to run against a live table: readers on the old snapshot are unaffected, and readers on the new one simply see fewer, larger files.*
 
 ### 5.4 Catalog-vs-engine topology
 
@@ -328,30 +328,29 @@ v2: POSITIONAL DELETE — a scan must JOIN the data file against separate delete
 
   reader cost per row: probe every delete file's row-position set  ->  O(deletes) per file
 
-v3: DELETION VECTOR — one Puffin bitmap per data file, merged in place on every delete
+v3: DELETION VECTOR — one Puffin bitmap per data file, replaced on every delete
 
   data-0007.parquet (200,000 rows)          data-0007.parquet.deletion-vector (Puffin)
   row 0   ..................                bit 0:  0   bit 41:    1   bit 88:      1
   row 1   ..................                bit 1:  0   bit 5200:  1   bit 199981:  1
-  ...                                        (ONE bitmap, updated by merging new deletes
-  row 199999 ...............                 into it - never a second delete file)
+  ...                                        (ONE bitmap: a new delete writes a merged
+  row 199999 ...............                 Puffin file that replaces the old one)
 
   reader cost per row: a single bit test against one bitmap  ->  O(1) per row, not O(deletes)
 ```
 
-*The row count and the logical result are identical in both pictures — three deletes accumulated over three separate merge-on-read writes. What changed is the shape of the read-time cost: v2's cost grows with how many separate delete files have accumulated against one data file, while v3's is a single lookup regardless of how many merges built the current bitmap. This is the concrete mechanism behind §6.8's claim that v3 turns a join into an O(1) test.*
+*The row count and the logical result are identical in both pictures — four deleted rows, written by three separate merge-on-read commits. What changed is the shape of the read-time cost: v2's cost grows with how many separate delete files have accumulated against one data file, while v3's is a single lookup regardless of how many merges built the current bitmap. This is the concrete mechanism behind §6.8's claim that v3 turns a join into an O(1) test.*
 
 ### 5.6 A table's ref graph — `main`, a branch, and a tag (ASCII — the tree shape is the point)
 
 ```
-Snapshots flow left to right as they commit. main always points at the newest
-tip it has been fast-forwarded to; a branch forks and lives independently;
+Snapshots flow left to right as they commit. main points at its own newest
+snapshot; a branch forks and lives independently;
 a tag freezes one point forever, exempt from expire_snapshots' age cleanup.
 
-  s41 --- s42 --- s43 --- s44 --- s45 --- s46 --- s47      <- commits over time
-                            |                       ^
-                            |                       |
-                            |                    [main]  (current tip)
+  s41 --- s42 --- s43 --- s44                              <- commits over time
+                            |\
+                            | [main]  (still at the fork point)
                             |
                             +--- s44b --- s44c        <- backfill_2026 branch,
                                             ^              forked at s44, its own
@@ -361,8 +360,9 @@ a tag freezes one point forever, exempt from expire_snapshots' age cleanup.
   expire_snapshots regardless of age or retain_last, until explicitly removed.
 
   Fast-forward: main jumps from s44 to s44c in ONE commit once backfill_2026
-  is validated -- the branch's intermediate commits (s44b) become part of
-  main's own history at that point, not merged or replayed, just adopted.
+  is validated. It works only while main has no commit of its own after s44.
+  The branch's intermediate commits (s44b) become part of main's own history
+  at that point, not merged or replayed, just adopted.
 ```
 
 *The tree shape is exactly what makes Write-Audit-Publish (§6.13) safe: a branch's commits are invisible to anyone reading `main` until the fast-forward, and a tag is the one construct in the whole metadata tree immune to `expire_snapshots`' otherwise-universal age-based cleanup — which is precisely why `released_2026_08_20` survives 5-day retention windows that would otherwise reclaim it.*
@@ -571,7 +571,7 @@ CALL catalog.system.rollback_to_snapshot('db.orders', 8241110002211);
 CALL catalog.system.set_current_snapshot('db.orders', snapshot_id => 8241110002211);
 ```
 
-`rollback_to_snapshot` and `set_current_snapshot` both move the `main` ref backward, but they differ in what happens to the snapshots in between: `rollback_to_snapshot` requires the target to be an ancestor of the current snapshot and removes the intervening history from the linear log going forward, while `set_current_snapshot` will point at any snapshot, ancestor or not, which is how you recover from a bad `rollback` or jump across a branch. Time travel reads are bounded by whatever `expire_snapshots` has left retained — a snapshot that has already been expired, and whose files have already been deleted, cannot be recovered by any query.
+Both procedures move the `main` ref. `rollback_to_snapshot` only moves it backward: the target must be an ancestor of the current snapshot. `set_current_snapshot` points `main` at any snapshot, ancestor or not, which is how you recover from a bad `rollback` or jump across a branch. Time travel reads are bounded by whatever `expire_snapshots` has left retained — a snapshot that has already been expired, and whose files have already been deleted, cannot be recovered by any query.
 
 ### 6.13 Branching and tagging — Write-Audit-Publish
 
@@ -584,6 +584,8 @@ INSERT INTO db.orders.branch_audit_2026_08_20 SELECT * FROM staging.new_orders;
 ALTER TABLE db.orders CREATE TAG released_2026_08_20 AS OF VERSION 8241119302913;
 CALL catalog.system.fast_forward('db.orders', 'main', 'audit_2026_08_20');
 ```
+
+`fast_forward` works only while `main` is still at the fork point. When `main` got a commit of its own since then, the call fails with "Cannot fast-forward: main is not an ancestor". In that case `cherrypick_snapshot` can copy an append snapshot of the branch onto the current `main`.
 
 This is the **Write-Audit-Publish** pattern: write to a branch, audit it there with the production table's real query engines and validation logic, and only fast-forward `main` once the audit passes — all without ever exposing a consumer of `main` to unvalidated data, and without a separate staging table to keep schema-synced.
 
@@ -729,9 +731,11 @@ Three more v3 capabilities round out the seven named in §1, each solving a narr
 
 A `rewrite_data_files` pass against a large, actively-written partition can take minutes; the streaming writer landing new rows into that same partition does not stop for it. This is a specific, important instance of the general commit protocol (§6.3), worth walking through concretely because "does compaction lose in-flight writes" is a natural worry.
 
-The rewrite action records the **starting sequence number** it began planning against — effectively, "I am replacing these specific input files, which represent the table's state up to sequence N." When it commits, its requirement is not "the table hasn't changed at all" (which would make compaction on a busy table nearly impossible to ever land) but a narrower one: "the specific files I am replacing are still present and haven't themselves been replaced by someone else." A concurrent streaming writer appending *new* files during the compaction window is invisible to this requirement — those new files were never among the rewrite's inputs, so the rewrite's commit and the streamer's commits do not conflict, and both succeed independently. What *does* conflict is two compaction jobs (or a compaction and a delete operation) targeting overlapping input files at the same time, which correctly forces one to retry against the other's result.
+The rewrite action records the **starting sequence number** it began planning against — effectively, "I am replacing these specific input files, which represent the table's state up to sequence N." When it commits, its requirement is not "the table hasn't changed at all" (which would make compaction on a busy table nearly impossible to ever land) but a narrower one: "the specific files I am replacing are still present and haven't themselves been replaced by someone else." A concurrent streaming writer appending *new* files during the compaction window does not break this requirement, because those files were never among the rewrite's inputs. The rewrite reads the table metadata again when it commits, checks its inputs against that file list and commits on top, and the new files stay in the table. When another commit lands in that short moment, the swap is refused and the rewrite repeats these steps. What *does* conflict is a second compaction that already replaced one of the inputs, or a new positional delete or deletion vector for one of them. Iceberg does not retry then: the commit fails with a `ValidationException` ("Missing required files to delete" or "found new position delete for replaced data file"), and the rewrite has to be planned again on the current files.
 
-This is the mechanism that makes §14's hourly, `where`-scoped compaction schedule safe to run continuously alongside a live CDC sink without the elaborate branch-and-fast-forward dance a large ad hoc rewrite needed in §10.3 — routine compaction's input set is narrow and short-lived enough that it rarely collides with a concurrent streamer's appends, while an ad hoc, slow, wide rewrite has a much larger window in which something else's commit can invalidate its assumptions.
+<!-- clip the-rewrite-leaves-the-new-file-in-place -->
+
+This is the mechanism that makes §14's hourly, `where`-scoped compaction schedule safe to run continuously alongside a live CDC sink. The input set of a routine compaction is narrow and its run is short, so another job rarely replaces one of its inputs. A slow, wide, ad hoc rewrite holds a large input set for a long time, and one changed input is enough to make its commit fail (§14).
 
 ### 6.26 Multi-table transactions via Nessie
 
@@ -904,7 +908,7 @@ The practical effect on the §8.8 decision: XTable makes the format choice **les
 
 **Cause.** The Flink upsert sink was committing every 15 seconds at roughly 300 changed rows per commit, producing on the order of 5,700 tiny data files a day and a matching number of small equality-delete files (the table was still on v2). No compaction job was ever scheduled — the team had run `rewrite_data_files` once, manually, during initial setup, and treated it as done. Every query was now opening thousands of sub-megabyte files and joining each one against its own delete file.
 
-**Fix.** An hourly `rewrite_data_files` scoped with `where` to the partitions touched in the last two hours, plus `rewrite_position_delete_files` on the same cadence. Query latency returned to sub-second within one compaction cycle. The structural fix was recognizing that a streaming sink's default flush behavior *guarantees* small files — compaction on a CDC table is not an optimization to schedule "when you get to it," it is a required, ongoing part of the pipeline from day one.
+**Fix.** An hourly `rewrite_data_files` scoped with `where` to the partitions touched in the last two hours, with the options `delete-file-threshold` = 1, so that each data file with a pending delete is rewritten without the deleted rows, and `remove-dangling-deletes` = true, which drops the equality-delete files that no live data file needs any more. Query latency returned to sub-second within one compaction cycle. The structural fix was recognizing that a streaming sink's default flush behavior *guarantees* small files — compaction on a CDC table is not an optimization to schedule "when you get to it," it is a required, ongoing part of the pipeline from day one.
 
 **The alert.** A scheduled check on `db.orders.files` for average `file_size_in_bytes` trending down and file count trending up, alongside a check that the compaction job's last successful run is recent.
 
@@ -922,9 +926,9 @@ The practical effect on the §8.8 decision: XTable makes the format choice **les
 
 **Symptom.** A one-time backfill job writing to a table that also receives continuous streaming writes causes the streaming writer's commit success rate to collapse; both jobs eventually start failing with retry-exhaustion errors.
 
-**Cause.** The backfill job and the streaming sink were both committing against the *same table*, with the backfill issuing large, infrequent commits and the streamer issuing small, frequent ones. Every backfill commit invalidated whatever base the streaming writer had staged its metadata against, forcing a retry; with commits arriving every few seconds from the streamer and taking tens of seconds each from the backfill, most streaming commits lost the race and exhausted `commit.retry.num-retries` (default 4) before the backoff window (`commit.retry.max-wait-ms`, default 60s) gave them a real shot.
+**Cause.** The backfill job and the streaming sink were both committing against the *same table*, and the backfill ran as 64 parallel tasks that each committed their own small batch, several commits per second in total. Each of these commits moved the pointer. The streaming writer re-read the table, rebuilt its metadata and tried again, but another backfill commit had already landed. Most streaming commits lost the race and used up `commit.retry.num-retries` (default 4). The backfill tasks also lost against each other.
 
-**Fix.** The backfill was pointed at a **branch** (§6.13) instead of `main`, ran to completion there with no contention from the streaming writer, was validated, and was fast-forwarded onto `main` in a single fast, uncontended commit. Where a branch genuinely cannot be used, the fallback is raising `commit.retry.num-retries` and `commit.retry.total-timeout-ms` for the lower-priority job and accepting higher latency, never for both jobs at once — that just makes the collision take longer to resolve, not less likely to happen.
+**Fix.** The backfill wrote to a **branch** (§6.13) as one single append commit. That does not touch `main`, so the streaming writer had no contention. After validation, `CALL catalog.system.cherrypick_snapshot('db.orders', <snapshot_id>)` added the files of that snapshot to the current `main` in one commit. A `fast_forward` would have failed here, because the streamer had moved `main` since the fork. Where a branch cannot be used, collect the backfill into a few large commits; an append that loses the race only rebuilds its metadata. Raising `commit.retry.num-retries` for the lower-priority job helps, but raising it for both jobs only makes the collision take longer to resolve.
 
 **The alert.** Commit-retry-count metrics (most engines expose these per write) trending up is the earliest signal, well before outright failures start.
 
@@ -954,7 +958,7 @@ The practical effect on the §8.8 decision: XTable makes the format choice **les
 
 **Cause.** The table was partitioned by `(customer_id, order_date)` with no bucketing, on a workload with millions of distinct customers. The result was, effectively, one or a handful of tiny files per partition value and a correspondingly enormous number of partitions — each with its own manifest entries to plan against. Manifest-list and manifest scanning (§4.1's whole pruning argument) is cheap *per file*, but its cost is proportional to how many manifest entries exist, and a table with millions of partitions has millions of entries to scan even before any pruning logic runs.
 
-**Fix.** Replaced the raw `customer_id` partition with `bucket(16, customer_id)`, cutting distinct partition values from millions to 16 while preserving most of the pruning benefit for point lookups by customer, and combined it with `month(order_date)` rather than the raw date. Planning time dropped from ten seconds to sub-100ms. The general rule this confirms: **a partition transform's job is to bound cardinality**, and any partition key with unbounded or very high cardinality needs a `bucket`/`truncate` transform between it and the partition spec, never the raw column.
+**Fix.** Replaced the raw `customer_id` partition with `bucket(16, customer_id)`, cutting the partitions of one month from millions to at most 16 while preserving most of the pruning benefit for point lookups by customer, and combined it with `month(order_date)` rather than the raw date. Planning time dropped from ten seconds to sub-100ms. The general rule this confirms: **a partition transform's job is to bound cardinality**, and any partition key with unbounded or very high cardinality needs a `bucket`/`truncate` transform between it and the partition spec, never the raw column.
 
 **The alert.** `SELECT COUNT(*) FROM db.orders.partitions` trending toward the millions on a table that isn't genuinely that large is the early signal, well before planning latency becomes a support ticket.
 
@@ -994,9 +998,9 @@ The practical effect on the §8.8 decision: XTable makes the format choice **les
 
 **Cause.** An engineer investigating a data-quality question two weeks earlier had used `CALL catalog.system.set_current_snapshot('db.orders', snapshot_id => <old_id>)` to inspect the table's state as of a specific past point, intending it as a temporary, local debugging step. `set_current_snapshot` does not create a session-scoped view — it moves the table's actual `main` ref (§6.12) for every reader, permanently, until something moves it again. The engineer's investigation concluded, but nothing ever pointed `main` back at the live snapshot, and the CDC sink's own commits — which build on whatever `main` currently is — continued landing on top of that old point, silently forking the table's effective history away from what every dashboard assumed it was tracking.
 
-**Fix.** `main` was restored to the correct current snapshot, and the standing rule adopted afterward was procedural: any investigative use of `set_current_snapshot` against a production table's `main` ref happens on a **branch**, never on `main` directly — `CALL catalog.system.set_current_snapshot('db.orders', branch => 'debug_investigation', snapshot_id => <old_id>)` gives the same point-in-time view with zero risk of ever being forgotten in a state that affects live readers. Where a read-only look at history is all that's needed, `VERSION AS OF` / `TIMESTAMP AS OF` (§6.12) is strictly safer than either — it can never move anything, because it isn't a write.
+**Fix.** `main` was restored to the correct current snapshot, and the standing rule adopted afterward was procedural: any investigative use of `set_current_snapshot` against a production table's `main` ref is forbidden. `ALTER TABLE db.orders CREATE BRANCH debug_investigation AS OF VERSION <old_id>` gives the same point-in-time view under its own name, and a forgotten branch does not affect the readers of `main`. Where a read-only look at history is all that's needed, `VERSION AS OF` / `TIMESTAMP AS OF` (§6.12) is strictly safer than either — it can never move anything, because it isn't a write.
 
-**The alert.** A daily check comparing `main`'s current `snapshot-id` against the most recent entry in `db.table.history` — any table where those two values persistently disagree with what a healthy CDC sink should be producing is exactly this failure mode, and it is invisible to any check that only looks at whether jobs are running successfully, since every job involved genuinely was.
+**The alert.** A daily query on `db.orders.history` for rows with `is_current_ancestor = false`. A table that only moves forward has none. After a wrong `set_current_snapshot`, the snapshots that `main` left behind show up there, and no check that only looks at job success can see it, since every job involved was healthy.
 
 ---
 
@@ -1089,8 +1093,8 @@ Iceberg uses optimistic concurrency: both writers read the current `metadata.jso
 A snapshot's manifest list (`snap-<id>-<uuid>.avro`) is the top-level index for that snapshot: one row per manifest, each row carrying a partition-value summary so the planner can skip whole manifests without opening them. Each manifest underneath is itself an Avro file with one row per data file or delete file, carrying per-column min/max bounds for further pruning at the file level. Manifests are shared across snapshots when nothing in them changed — a snapshot that only appends new files gets a new manifest list that reuses every prior manifest unchanged and adds one new manifest for the new files, which is why a commit's metadata write cost is proportional to what changed, not to the table's total size.
 
 **Q: You need to backfill 200 million rows into a live Iceberg table without blocking the streaming writer that's also hitting it — what's the mechanism?**
-**Short:** Commit the backfill to a branch, validate it there, then fast-forward `main` onto it in a single uncontended commit.
-Creating a branch (`ALTER TABLE ... CREATE BRANCH backfill_2026`) gives the backfill job an independent, freely-committable pointer sharing the table's history up to the fork point, so its many large commits never race the streaming writer's frequent small ones for the `main` pointer. Once the backfill is complete and validated — ideally by running the production table's real queries against the branch — `CALL catalog.system.fast_forward('db.table', 'main', 'backfill_2026')` moves `main` in one fast commit. This is the Write-Audit-Publish pattern, and it is the structural fix for the commit-retry storm that happens when two very differently-paced writers fight over the same pointer.
+**Short:** Write the backfill to a branch as one append, validate it there, then cherry-pick that snapshot onto `main`, which the streamer has moved on.
+Creating a branch (`ALTER TABLE ... CREATE BRANCH backfill_2026`) gives the backfill job its own pointer with the table's history up to the fork point, so its commits never race the streaming writer for the `main` pointer. Once the backfill is validated, ideally with the production table's real queries against the branch, `cherrypick_snapshot` adds the files of its append snapshot to the current `main` in one commit. `fast_forward` is simpler, but it works only when `main` had no commit since the fork, for example because the sink was paused and its events waited in Kafka. This is the Write-Audit-Publish pattern, and it avoids the commit-retry storm of §10.3. One limit: a backfilled row that the stream also updates needs care, because an equality delete only removes rows from older commits.
 
 **Q: What exactly does a v3 deletion vector replace, and why is it faster to read?**
 **Short:** It replaces positional delete files with one Puffin-encoded roaring bitmap per data file, turning a per-row join into an O(1) bitmap lookup.
@@ -1121,8 +1125,8 @@ A Hive table's partition is a literal directory path segment and a literal colum
 Copy-on-write's cost is proportional to the size of every file touched by a change, not to the number of rows changed — deleting one row from a 512MB file rewrites the full 512MB file. A CDC sink processing hundreds of row-level changes a second under that model would be rewriting enormous files continuously. Merge-on-read's cost is proportional to rows changed: write a small delete marker (or merge into a deletion vector on v3) plus a small file for the new values, and defer the expensive full-file rewrite to a scheduled compaction. The tradeoff moves to the read side — every scan pays the delete-file join or bitmap-lookup cost until compaction catches up — which is exactly why a CDC-fed table needs a compaction cadence matched to its churn rate, not a nightly afterthought.
 
 **Q: What's the risk in running a large one-time backfill against the same table a streaming writer is actively committing to?**
-**Short:** A commit-retry storm — the backfill's large, slow commits keep invalidating the streamer's staged metadata, and the streamer exhausts its retry budget.
-Both writers are doing optimistic concurrency against the same pointer, so every commit either wins the race outright or forces the other side to rebuild its metadata and retry. A backfill issuing large, infrequent, slow commits against a streamer issuing small, frequent, fast ones creates asymmetric contention: the streamer's rapid retries keep losing to whichever commit lands in between, and can exhaust `commit.retry.num-retries` (default 4) before its `commit.retry.max-wait-ms` (default 60 seconds) backoff gives it a real shot. The fix is isolating the backfill onto a branch so it never contends for the `main` pointer at all, then fast-forwarding once validated — not raising retry limits on both sides, which just makes the collision slower to resolve rather than less likely.
+**Short:** A commit-retry storm: each backfill commit moves the pointer, so with many of them the streamer loses the race until its retries run out.
+Both writers use optimistic concurrency against the same pointer, so every commit either wins the race or has to rebuild its metadata and retry. Only a commit that lands moves the pointer; a backfill that is still writing files disturbs nobody. The danger is a backfill that commits often, for example many parallel tasks with small batches. The streamer then finds a moved pointer at every try and can exhaust `commit.retry.num-retries` (default 4). The fix is to collect the backfill into a few large commits, or to write it to a branch and cherry-pick it onto `main` once validated. Raising retry limits on both sides only makes the collision slower to resolve.
 
 **Q: Why does the REST catalog matter more than any specific catalog product?**
 **Short:** It is the interface every major engine vendor's Iceberg client now implements, which is what actually delivers multi-engine interoperability rather than just multi-engine *reading*.
@@ -1224,9 +1228,9 @@ A warehouse-native table (Snowflake native, a plain Databricks-managed Delta tab
 **Short:** Without `PURGE` it's recoverable — the catalog pointer is gone but every data file is still on disk; with `PURGE` the files are actually deleted and gone.
 A plain `DROP TABLE` only removes the catalog entry — the table becomes unreachable through normal queries, but its data files, manifests and `metadata.json` history are untouched in object storage, so re-registering the table against its last known `metadata.json` location (via `register_table`, §4.8) recovers it fully with no data loss. `DROP TABLE ... PURGE` actually deletes every file the table's history references, which is irreversible — there is no snapshot, branch or tag that survives a purge. The practical guidance: know which form of drop a runbook or a script issues, and treat `PURGE` with the same "confirm before you run it" discipline as `remove_orphan_files` without `dry_run`.
 
-**Q: Why doesn't a routine hourly compaction job need the branch-and-fast-forward treatment the ad hoc rewrite in this page's case study needed?**
-**Short:** A narrow, short-lived rewrite's input file set rarely overlaps a concurrent streamer's new appends, so the two don't actually conflict at the compare-and-swap layer.
-A compaction's commit requirement is that the *specific input files it is replacing* are still present — not that the whole table is unchanged (§6.25) — and a concurrent streaming writer's new files were never among those inputs, so its commits and the compaction's don't collide. What actually caused the case study's incident was a large, slow, wide rewrite whose long build time gave many more commits a window to land in between, multiplying the chance of a genuine conflict with either the compaction job or the streamer. The takeaway that generalizes: scope and duration are what determine collision risk, not the mere fact that multiple writers target the same table.
+**Q: Why does a routine hourly compaction succeed next to a streaming writer when the wide ad hoc rewrite in this page's case study failed?**
+**Short:** A rewrite commits only if all its input files are still there without new deletes, and a narrow, short rewrite rarely loses one of them.
+A compaction's commit requirement is that the *specific input files it is replacing* are still present — not that the whole table is unchanged (§6.25) — and a concurrent streaming writer's new files were never among those inputs, so its appends stay in the table and the compaction still commits. The case study's rewrite took every file of the table as input and ran for 50 minutes, and in that time the hourly compaction replaced some of those files. Scope and duration decide the risk, not the mere fact that several writers use the same table.
 
 **Q: What's the actual difference between `register_table` and a normal `CREATE TABLE ... AS SELECT` for bringing existing Parquet data into Iceberg?**
 **Short:** `register_table` points a new catalog entry at an already-existing valid `metadata.json` with zero new writes; CTAS reads and rewrites every row into new Iceberg-managed files.
@@ -1250,7 +1254,7 @@ Debezium's worst-case position loss (a dropped replication slot) is unrecoverabl
 
 **Q: A debugging session used `set_current_snapshot` against a production table's `main` ref — what's actually wrong with that, beyond bad hygiene?**
 **Short:** It permanently moves what every reader sees, table-wide, until something moves it back — unlike a query-scoped time-travel read, it has no automatic expiry or session boundary.
-`VERSION AS OF`/`TIMESTAMP AS OF` (§6.12) are read-only and scoped to one query — they can never affect another reader. `set_current_snapshot` rewrites the `main` ref itself, exactly the pointer every other reader and every writer building on `main` resolves against, and it stays that way indefinitely because nothing about the operation is temporary by construction. The safe pattern for investigative use is running it against a **branch**, never `main` directly, so an operator's forgotten cleanup step costs nothing rather than silently forking a table's effective history for every downstream consumer (§10.10).
+`VERSION AS OF`/`TIMESTAMP AS OF` (§6.12) are read-only and scoped to one query — they can never affect another reader. `set_current_snapshot` rewrites the `main` ref itself, exactly the pointer every other reader and every writer building on `main` resolves against, and it stays that way indefinitely because nothing about the operation is temporary by construction. The safe pattern for an investigation is a **branch** created at the old snapshot (`CREATE BRANCH ... AS OF VERSION`), so a forgotten cleanup step does not affect the readers of `main` (§10.10).
 
 **Q: What does `gc.enabled: false` actually protect, and when would you deliberately set it?**
 **Short:** It's the master switch that makes `expire_snapshots` and `remove_orphan_files` into no-ops on that table — a safety valve while a table is under active investigation.
@@ -1289,11 +1293,11 @@ With `gc.enabled` at its default `true`, both maintenance procedures function no
 - **Decide upsert versus append-only-plus-dedupe per table, based on who queries it.** Upsert for a table consumers query directly; append-only for a raw landing table feeding a transform layer, to avoid delete-file churn nobody needs (§6.17).
 - **Size the compaction cadence to ingestion rate, not to a calendar default.** A sink flushing every few seconds guarantees small files; the compaction job has to run often enough that the small-file backlog never grows unbounded between runs.
 - **Build idempotent merge keys into the sink configuration**, matching Debezium's own idempotent-consumer guidance — a redelivered upstream event should converge to the same row state on re-merge, not create a duplicate or a spurious update.
-- **Use a branch for a large backfill against a table with an active streaming writer.** Fast-forwarding onto `main` after validation avoids the commit-retry storm two very differently-paced writers create when both target `main` directly (§10.3).
+- **Use a branch for a large backfill against a table with an active streaming writer.** After validation, `fast_forward` publishes it when `main` did not move, and `cherrypick_snapshot` publishes an append when `main` did (§10.3).
 
 ### Concurrency and commits
 
-- **Treat `commit.retry.num-retries` and `commit.retry.total-timeout-ms` as symptoms to investigate, not knobs to raise reflexively.** A commit-retry storm usually means two writers should not both be targeting the same pointer directly; a branch is the structural fix.
+- **Treat `commit.retry.num-retries` and `commit.retry.total-timeout-ms` as symptoms to investigate, not knobs to raise reflexively.** A commit-retry storm usually means that one writer commits too often; fewer and larger commits, or a branch, are the structural fix.
 - **Scope writes as narrowly as the workload allows.** A write touching one partition contends far less than a full-table rewrite running concurrently with a streaming writer on the same table.
 
 ### Observability
@@ -1330,6 +1334,8 @@ With `gc.enabled` at its default `true`, both maintenance procedures function no
 ## 14. Case Study — Real-Time Order Analytics: CDC from PostgreSQL into an Iceberg Lakehouse
 
 ### The situation
+
+This case is an example. Its company and its figures are invented, and they are chosen to fit together.
 
 A mid-size e-commerce platform runs its order-management system on **PostgreSQL 17**, roughly **1,800 order-related writes per second at peak**, and feeds a nightly nine-hour batch ETL into a warehouse for analytics and a fraud-review dashboard. The nightly batch means fraud analysts investigate transactions up to 24 hours stale, and a recurring finance request — same-day gross merchandise value — cannot be answered without a manual export. The mandate: sub-five-minute freshness for the `orders` and `order_items` tables in the analytics lakehouse, no rewrite of the order-management application, and a design the data platform team (three engineers) can operate without adding headcount.
 
@@ -1409,7 +1415,7 @@ The checkpoint interval change is the one worth dwelling on: the team's first in
 
 ### Why upsert, and why format-version 3 from day one
 
-Direct upsert into a table BI tools query means every change is visible to analysts within the sink's flush interval, with no downstream deduplication step to build and maintain. The team chose v3 at launch rather than starting on v2 and upgrading later specifically because of §8.5's one-way-door problem — the estate had exactly one reader (a single Trino cluster the platform team also controlled), so auditing every reader for v3 support was a one-time, low-risk check rather than an ongoing coordination burden, and starting on v3 meant the equality deletes of every commit could be converted to deletion vectors, which a v2 table cannot store.
+Direct upsert into a table BI tools query means a change is visible to analysts about 90 seconds after the source commit (p50), with no downstream deduplication step to build and maintain. The team chose v3 at launch rather than starting on v2 and upgrading later specifically because of §8.5's one-way-door problem — the estate had exactly one reader (a single Trino cluster the platform team also controlled), so auditing every reader for v3 support was a one-time, low-risk check rather than an ongoing coordination burden, and starting on v3 meant the equality deletes of every commit could be converted to deletion vectors, which a v2 table cannot store.
 
 ### The small-file problem, on schedule this time
 
@@ -1426,7 +1432,7 @@ CALL rest.system.rewrite_data_files(
 
 ### The backfill: three years of order history, no downtime
 
-Launch required loading three years of existing history — roughly 640 million `orders` rows — into a table the live CDC pipeline was already writing to. Rather than pause ingestion, the team created a `backfill_2026` branch, ran a Spark batch job reading directly from a PostgreSQL replica to populate it (bypassing the Debezium/Kafka path entirely for the bulk load, since a one-time historical load has none of CDC's ordering or duplicate concerns), validated row counts and spot-checked fraud-flagged orders against the branch, and fast-forwarded `main` onto it in a single commit once satisfied.
+Launch required loading three years of existing history, roughly 640 million `orders` rows, while the shop kept running. The team first started Debezium, so that every change from that moment waited in Kafka, whose retention was set to 14 days. A `backfill_2026` branch then took the bulk load: a Spark batch job read directly from a PostgreSQL replica and wrote to the branch. The team validated row counts, spot-checked fraud-flagged orders against the branch, and fast-forwarded `main` onto it. Only then did the Flink sink start, from the beginning of the Kafka topics.
 
 ```sql
 ALTER TABLE analytics.orders CREATE BRANCH backfill_2026;
@@ -1435,7 +1441,7 @@ ALTER TABLE analytics.orders CREATE BRANCH backfill_2026;
 CALL rest.system.fast_forward('analytics.orders', 'main', 'backfill_2026');
 ```
 
-Because the branch shared no contention with `main`, the live CDC sink's commits — arriving every 20 seconds throughout the four-day backfill — never once failed a retry, and the fast-forward at the end was a single, fast, uncontended commit rather than a multi-hour merge operation.
+The order matters twice. `fast_forward` needs a `main` with no commits since the fork, and the sink had made none. The upserts of the sink also have to come after the history, because an equality delete only removes rows from older commits. Changes that are both in the replica copy and in Kafka are applied again by key and end in the same row. The four days of waiting events were worked off in a few hours, and the order-management application never stopped.
 
 ### Schema evolution mid-pipeline: adding a column with zero coordination
 
@@ -1454,11 +1460,11 @@ The one process change this prompted: the platform team added a Slack notificati
 
 ### The commit-contention incident
 
-Six weeks post-launch, a data engineer kicked off an ad hoc analytical rewrite — reformatting `order_items` with a new sort order to speed up a specific dashboard query — directly against `main`, running concurrently with the hourly compaction job and the continuous CDC sink. Within twenty minutes, the CDC sink's commit success rate dropped from effectively 100% to under 40%, and the Flink job began logging `CommitFailedException` after exhausting its retry budget.
+Six weeks post-launch, a data engineer kicked off an ad hoc analytical rewrite, reformatting `order_items` with a new sort order to speed up a specific dashboard query. It ran directly against `main`, next to the hourly compaction job and the continuous CDC sink. After 50 minutes of work its commit failed with `ValidationException: Missing required files to delete`. Two more attempts ended the same way, and the three together used two and a half hours of the dedicated Spark pool.
 
-**Cause.** Three writers — the CDC sink (frequent, small commits), the scheduled compaction (hourly, moderate-size commits), and the ad hoc rewrite (one very large, slow commit) — were all racing for the same `main` pointer at once. The rewrite's single commit took several minutes to build; every commit the CDC sink or the compaction job attempted during that window lost the compare-and-swap race and had to retry, and enough of those retries stacked up that some genuinely exhausted `commit.retry.num-retries` before the rewrite finally landed.
+**Cause.** The rewrite took every data file of the table as input and put all of them into one commit. A rewrite may only commit when all of its inputs are still in the table and got no new deletes (§6.25). In 50 minutes the hourly compaction had already replaced some of them, so the check failed and all the work was lost. The sink's appends were not the problem: a rewrite that only meets new files commits on top of them.
 
-**Fix.** The standing rule adopted afterward: any ad hoc or one-time large operation against a table with an active streaming writer goes through a branch and a fast-forward, no exceptions, exactly like the original backfill. The CDC sink's own `commit.retry.total-timeout-ms` was also raised from the 30-minute default to 45 minutes as a second line of defense, accepting slightly higher tail latency on rare contention in exchange for not failing outright.
+**Fix.** The standing rule adopted afterward: an ad hoc rewrite goes partition by partition through `where`, skips the partitions that the hourly compaction works on, and sets `partial-progress.enabled`, so that the groups of files land in up to ten commits (`partial-progress.max-commits`) and one conflict costs one of them. The hourly compaction is also paused for a table while a wide rewrite runs on it.
 
 ### Capacity and outcome numbers
 
@@ -1469,7 +1475,7 @@ Six weeks post-launch, a data engineer kicked off an ad hoc analytical rewrite �
 | New files per peak commit (pre-compaction) | ~40-60 | Data and equality-delete files, per active writer and table partition |
 | Compaction cadence | Hourly, `where`-scoped | Bounds each run to ~2 hours of recent activity |
 | `write.target-file-size-bytes` | 256 MB | Chosen below the 512 MB default for faster per-run compaction |
-| Historical backfill volume | 640M rows, `orders` | Loaded via a branch, zero contention with live CDC |
+| Historical backfill volume | 640M rows, `orders` | Loaded via a branch before the sink started; changes waited in Kafka |
 | Backfill duration | 4 days | Spark batch job against a PostgreSQL replica |
 | Query latency, fraud dashboard | 24h stale -> **p50 ~90s** | End-to-end: WAL commit to queryable in Iceberg |
 | Nightly batch ETL | Retired | Replaced entirely by the CDC pipeline |
@@ -1482,7 +1488,7 @@ Six weeks post-launch, a data engineer kicked off an ad hoc analytical rewrite �
 | Nightly ETL cluster | Fixed nine-hour reserved compute window, seven nights a week | Retired entirely | The single largest line-item removed |
 | Streaming infrastructure (Kafka, Connect, Flink) | None | New, continuous | Traded a large batch window for a smaller but continuous footprint |
 | Storage — raw retained history | One warehouse copy | Iceberg files plus 5 days of superseded snapshots | `expire_snapshots`' 5-day window keeps the overhead bounded and predictable |
-| Compaction compute | N/A | Dedicated hourly Spark pool | A new, deliberately isolated line-item after the incident in §10.3's shape forced separating it from the shared analyst cluster |
+| Compaction compute | N/A | Dedicated hourly Spark pool | A new, deliberately isolated line item, because compaction and analyst queries starved each other on the shared cluster |
 | Manual export tooling for finance's same-day GMV request | Ad hoc analyst time, weekly | Eliminated — a standing dashboard query | Not a line item that appeared on any budget before, but a real recurring cost in analyst hours |
 
 The net change was not a straightforward cost reduction — the nightly batch window's large, predictable cost was traded for a smaller, continuous one plus new infrastructure the team hadn't operated before. The team's own framing to leadership was accurate and worth stating plainly: the win was **freshness and correctness** (§10's small-file and expiry pitfalls notwithstanding, once the maintenance schedule was tuned), not a cost-savings pitch — and evaluating the project on cost alone would have undersold what actually justified it.
@@ -1524,7 +1530,7 @@ Success with `orders` and `order_items` prompted the fraud team to ask for the s
 
 **The incident this shape avoided.** Because `payment_events_raw` never issues a merge, it carries **no delete files at all** — every write is a plain append, so there is nothing for §6.8's join-cost problem to ever apply to, and the table's read latency stayed flat through the entire onboarding regardless of compaction cadence. The cost moved instead to the downstream materialized view recomputing "latest status per payment," which the team scheduled as its own incremental job reading `_last_updated_sequence_number` (§6.10) to process only rows that changed since its last run, rather than reprocessing the whole table.
 
-**What carried over unchanged from the first pipeline**, because the underlying mechanics didn't care which table was involved: hourly `where`-scoped compaction, the branch-and-fast-forward pattern for the historical backfill, the same REST catalog (now serving two independent source databases through the same Polaris deployment, which is exactly the multi-table capacity concern §10.7 describes — the team explicitly re-checked catalog commit latency headroom before onboarding the second, much higher-throughput source), and the same alerting suite from §13's Observability list.
+**What carried over unchanged from the first pipeline**, because the underlying mechanics didn't care which table was involved: hourly `where`-scoped compaction, the capture-first, branch, then fast-forward order for the historical backfill (on this append-only table an event that is both in the replica copy and in Kafka is stored twice, so the downstream view drops doubles by event id), the same REST catalog (now serving two independent source databases through the same Polaris deployment, which is exactly the multi-table capacity concern §10.7 describes — the team explicitly re-checked catalog commit latency headroom before onboarding the second, much higher-throughput source), and the same alerting suite from §13's Observability list.
 
 ### Interview discussion points
 
@@ -1533,8 +1539,8 @@ Success with `orders` and `order_items` prompted the fraud team to ask for the s
 | "Why direct capture instead of an outbox here?" | These are already the analytics tables, not an inter-service contract — the outbox tradeoff (§6.17) exists to protect a physical schema from leaking across a team boundary, and there is no boundary to protect when analytics is the intended consumer of the physical schema itself |
 | "Why upsert instead of append-only-plus-dedupe?" | Both tables are queried directly by BI and fraud tooling — append-only would have pushed "latest row per key" computation onto every dashboard query, which is the wrong tradeoff for a consumer-facing table (§6.17) |
 | "Why v3 at launch instead of the safer v2-then-upgrade path?" | A single-reader estate made the usual one-way-door risk (§8.5) a one-time audit instead of an ongoing coordination cost — this is a decision that does not generalize to a multi-reader estate |
-| "How did the backfill avoid disrupting live ingestion?" | A branch, not a maintenance window — §6.13's Write-Audit-Publish pattern, validated then fast-forwarded in one uncontended commit |
-| "What actually caused the commit-contention incident, mechanically?" | Three independent writers optimistically racing the same pointer (§6.3); the ad hoc rewrite's long single commit statistically dominated the compare-and-swap race against the CDC sink's frequent small ones |
+| "How did the backfill avoid disrupting live ingestion?" | Changes waited in Kafka while the history was loaded on a branch (§6.13), validated and fast-forwarded; the sink started after that |
+| "What actually caused the commit-contention incident, mechanically?" | The wide rewrite held all files as input for 50 minutes; the hourly compaction replaced some of them, so the rewrite's commit check failed (§6.25) |
 | "What would you flag as the biggest single risk in this design a year later?" | Compaction and catalog health both being fully automated with no human toil is the design goal, but it also means a silent failure in either (§10.1, §10.7) has no human in the loop to notice it before it becomes a query-latency incident — the standing mitigation is the alerting in §13's Observability list, not the automation itself |
 
 ### What the team would do differently

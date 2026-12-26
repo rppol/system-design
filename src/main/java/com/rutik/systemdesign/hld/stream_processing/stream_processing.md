@@ -602,6 +602,8 @@ The choice rarely comes down to raw throughput — all four rows in this table s
   *Metric:* count of windows actually emitted for the backfilled range versus the count calendar arithmetic predicts for that range — a large shortfall is the direct, countable signature of processing-time windows compressing under replay speed.
   *Fix:* event-time windowing is immune to this entirely, because the window boundary is derived from the data's own timestamps, not from when the job happened to process it — the concrete, mechanical reason event time is the default for anything that must survive a replay or backfill.
 
+<!-- clip rebuilt-table-gets-todays-date -->
+
 - **Out-of-order data silently dropped by an unconfigured default.**
   A job that never explicitly sets allowed lateness or a side output for late data (§4.2, §6.1) is, by most engines' defaults, simply discarding any event that arrives after its window's watermark has passed — with no error and no warning, only a counter (`numLateRecordsDropped` in Flink) that nobody watches by default.
   *Symptom:* a specific event a customer or auditor can independently confirm happened (a support ticket referencing an exact transaction or click) is simply absent from the aggregate for its correct window, with nothing in the logs pointing at why.

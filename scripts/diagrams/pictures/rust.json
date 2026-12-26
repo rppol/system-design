@@ -54,7 +54,7 @@
 "vzivx719tp-r2": {"cand":"scene:service","q1":"shield-warning","safe":"shield-check|1","q2":"cpu","stay":"wrench","q3":"chart-bar","q4":"plug|1","shrink":"resize","q5":"users","ramp":"graduation-cap","score":"scales|1"},
 "x422wxvzlb-r2": {"b":"binary","r":"timer","d":"floppy-disk","sc":"tag|1","col":"scene:callstack|1","svg":"fire","dm":"translate|1"},
 "z5nm0s0uf2-r2": {"app":"code|1","reg":"scene:registry","deps":"package|1","logc":"scroll|1","envf":"funnel","fmtl":"brackets-curly","otl":"path","logb":"bridge","stdout":"terminal-window","bsp":"scene:batch","blp":"scene:batch","otlp":"paper-plane-right"},
-"z9rns6yvzu-r2": {"tick":"scene:eventloop","ev":"gauge","drv":"plugs-connected","gq":"timer","fromg":"scene:queue","lifo":"stack","run":"play-circle","local":"scene:slots","steal":"arrows-split","park":"pause-circle"},
+"1qbg6ikqct8-r2": {"firstg":"scene:queue","tick":"scene:eventloop","ev":"gauge","drv":"plugs-connected","gq":"timer","fromg":"scene:queue","lifo":"stack","run":"play-circle","local":"scene:slots","steal":"arrows-split","park":"pause-circle"},
 "zeu9t2p5km-r2": {"cli":"browser|1","acc":"plug|1","rt":"scene:threads|1","tls":"lock-key|1","hy":"globe|1","stack":"scene:layers|1","fwd":"paper-plane-right|1","pool":"scene:slots|1","org":"scene:server|1","snap":"camera|1","cp":"sliders|1","reap":"broom|1","obs":"chart-line-up|1"},
 "zrvz0zt47x-r2": {"py":"scene:worker","ext":"plug|1","router":"signpost|1","cfg":"sliders|1","core":"shield-check|1","cpp":"archive|1","diff":"scales|9","metrics":"chart-line-up|9"}
 }

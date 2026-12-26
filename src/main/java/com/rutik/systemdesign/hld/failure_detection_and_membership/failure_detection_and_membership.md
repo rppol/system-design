@@ -190,6 +190,8 @@ arXiv 2017) address SWIM's false positives under slow message processing: a node
 notices missing nack responses slows its own probing ("local health awareness"), and the
 suspicion timeout starts long and shortens as independent confirmations arrive.
 
+<!-- clip witnesses-pull-the-deadline-closer -->
+
 ### 4.7 Membership Views
 
 | View | How it is maintained | Consistency | Example |
@@ -407,7 +409,8 @@ memberlist's `DefaultLANConfig()`:
 
 Worked numbers for a 1,000-node cluster: the base suspicion timeout is
 `4 x log10(1000) x 1 s = 12 s`, and Lifeguard may stretch it towards `6 x 12 = 72 s` when no
-other member confirms the suspicion; each update is retransmitted `4 x ceil(log10(1001)) =
+other member confirms the suspicion. One confirmation brings it to about 34 s, and two
+(`SuspicionMult - 2`) bring it to 12 s. Each update is retransmitted `4 x ceil(log10(1001)) =
 16` times. Per-node load stays at about one probe per second plus five gossip rounds per second
 (15 messages, 3 random peers per round), regardless of N. The WAN profile is far more patient: 3 s probe timeout, 5 s probe
 interval and a suspicion multiplier of 6.

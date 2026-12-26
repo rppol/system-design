@@ -503,6 +503,8 @@ before the row**. On create, a row without a blob is visible and sweepable. On d
 row `DELETED` first (so readers stop seeing it), then delete blobs, then hard-delete the row
 last, so a crash at any step leaves a row that still points at what must be cleaned up.
 
+<!-- clip address-book-goes-last -->
+
 ### 6.5 Garbage Collection Is Three Separate Collectors
 
 1. **Incomplete multipart uploads.** Parts of an upload that is never completed or aborted stay

@@ -740,6 +740,8 @@ gaps within a few microseconds (illustrative), so in a burst the handler sent th
 for messages it was about to receive. The re-request server throttled the firm, and real gaps then went unfilled.
 Set the gap timeout from the measured A/B skew (§6.2).
 
+<!-- clip false-gaps-use-up-the-repair-lane -->
+
 ### 10.5 Treating heartbeats as optional
 
 A handler ignored packets with message count 0. In a quiet pre-open period line A failed, and the
@@ -1030,9 +1032,14 @@ public class ConflatingClient {
 }
 ```
 
-Updating a queued instrument preserves its place in send order. In this example, the client
-sees all 50 instruments within five send cycles, and the queue holds at most 50 entries. Each update keeps its sequence number, so the client
-knows how many it skipped. The trades channel stays unconflated, with a hard cap: a client that
+Updating a queued instrument preserves its place in send order. In this example, the client sees all
+50 instruments within five send cycles, and the queue holds at most 50 entries. Do not remove the
+old entry and add the new one at the back: with this feed the same 10 instruments would then be
+first in every send, and the other 40 would never reach the client. Each update keeps its sequence
+number, so the client knows how many it skipped.
+The trades channel stays unconflated, with a hard cap: a client that
 exceeds it gets a snapshot of recent trades and a resync message instead of a growing queue. The
 same rule, a bounded buffer with a stated overflow action, governs the multicast handler's ring
 buffer in the Java handler case study and the arbitration timeout in §6.2.
+
+<!-- clip fresh-quotes-send-the-same-instruments-first -->

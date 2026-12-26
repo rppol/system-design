@@ -60,7 +60,7 @@ And the name confusion that is *not* a homonym: **Cadence**. Temporal is a 2019 
 
 - **Not a batch scheduler.** It has no data intervals, no backfill semantics, no notion of "yesterday's partition". That is [Apache Airflow's](../apache_airflow/apache_airflow.md) job, and §8 spends a whole table on the difference.
 - **Not a message broker.** It does not fan out an event to N unknown subscribers, and it is not where you put 200,000 clickstream events per second. That is Kafka's job ([`backend/kafka_deep_dive`](../../backend/kafka_deep_dive/kafka_deep_dive.md)).
-- **Not a data-processing engine.** Payloads are capped (2 MB hard, 256 KB before it warns). You pass an S3 URI, not a DataFrame.
+- **Not a data-processing engine.** Payloads are capped (2 MB hard, 512 KB before it warns). You pass an S3 URI, not a DataFrame.
 - **Not low-latency RPC.** Every workflow step costs several database writes. A workflow step is a ~10–50 ms floor operation, not a 200 μs one.
 - **Not a BPMN modeller.** There is no drawing surface an analyst edits; the process *is* code in a general-purpose language. Camunda occupies the other end of that axis (§8).
 
@@ -170,10 +170,10 @@ Temporal keeps two logically separate stores, and they are configured, sized and
 
 | Mode | Backend | You get | You lose |
 |---|---|---|---|
-| **Standard visibility** | The same SQL database | Listing by workflow type, workflow ID, status, start/close time | **Custom search attributes**, rich List Filter expressions, `ORDER BY` on custom fields — the Web UI's advanced search box is effectively disabled |
-| **Advanced visibility** | **Elasticsearch** (visibility schema **v14** on 1.31) or **OpenSearch** | Custom typed search attributes, SQL-like List Filters, keyword-list matching, efficient large-scale listing | An extra stateful system to run, and eventual consistency between writing and being listable |
+| **SQL store** | **PostgreSQL 12+**, **MySQL 8.0.17+**, or SQLite for development | Custom typed search attributes and SQL-like List Filters, with no extra system | Throughput: list-heavy load competes with a SQL database |
+| **Search store** | **Elasticsearch** (visibility schema **v14** on 1.31) or **OpenSearch 2+** | The same query features, built for high-volume listing | An extra stateful system to run, and eventual consistency between writing and being listable |
 
-**The decision rule.** Advanced visibility is not optional at scale — but it also cannot be retrofitted for free, because the index must be backfilled. Choose it on day one if you will ever need to answer "find me every execution for tenant X". `[1.31]` also allows advanced visibility on modern PostgreSQL/MySQL for some workloads, but Elasticsearch remains the reference deployment for large clusters.
+**The decision rule.** Both rows are *advanced visibility*. The older *standard visibility*, with predefined fields only, was removed in server 1.24, and Cassandra cannot hold a visibility store. Start on PostgreSQL or MySQL, and move to Elasticsearch or OpenSearch when list load grows; dual visibility writes to both stores during that move. Register the search attributes on day one if you will ever need to answer "find me every execution for tenant X", because an execution that closed without the attribute does not get it later.
 
 ### 4.4 Worker taxonomy and deployment shapes
 
@@ -276,7 +276,7 @@ The dotted arrows are all worker-initiated: workers **poll**, the Service never 
 ### 5.2 One workflow's event history, annotated (ASCII — the two-column alignment carries the meaning)
 
 ```
-  id  event type                        written by   what it means
+  id  event type                        reported by  what it means
  ───  ────────────────────────────────  ──────────  ─────────────────────────────────────
    1  WorkflowExecutionStarted          server      the start request, input, timeouts
    2  WorkflowTaskScheduled             server      "someone please advance this"
@@ -300,7 +300,7 @@ The dotted arrows are all worker-initiated: workers **poll**, the Service never 
               warn at 10,240 events / 10 MB      TERMINATE at 51,200 events / 50 MB
 ```
 
-Read the "written by" column: the worker writes only `*TaskCompleted` events, and every other event is the server reacting. That is the two-plane split expressed as a log.
+Read the "reported by" column: the worker reports only that a task is done, and the server writes every event into the history. That is the two-plane split expressed as a log.
 
 ### 5.3 Replay after a worker crash
 
@@ -440,7 +440,7 @@ xychart-beta
     line "with Continue-As-New: 11,000 at most" [0, 8000, 1000, 9000, 2000, 10000, 3000, 11000]
 ```
 
-The rising line is a loop with no Continue-As-New: it crosses the **10,240-event warning** around iteration 1,300 and is **terminated by the server at 51,200 events**. The sawtooth is the same loop calling Continue-As-New every few thousand events — same workflow ID, new run ID, fresh history, unbounded lifetime.
+The chart takes 8 events per iteration as an example. The rising line is a loop with no Continue-As-New: it crosses the **10,240-event warning** around iteration 1,300 and is **terminated by the server at 51,200 events**. The sawtooth is the same loop calling Continue-As-New every few thousand events — same workflow ID, new run ID, fresh history, unbounded lifetime.
 
 ---
 
@@ -483,7 +483,7 @@ $ temporal workflow show --workflow-id order-1043-2026 --output json | head -40
 | Continue-As-New | `WorkflowExecutionContinuedAsNew` | Terminal for the current run, immediately starting a new run under the same workflow ID |
 | Terminal | `WorkflowExecutionCompleted` \| `Failed` \| `TimedOut` \| `Canceled` \| `Terminated` | Starts the retention clock |
 
-**The arithmetic you should carry in your head.** One activity is about **3 events**; one workflow task is **2–3 events**. So a workflow that calls 40 activities and sleeps twice costs roughly `40 × 3 + 42 × 3 ≈ 250` events — comfortably fine. A workflow polling once a minute for a week costs `10,080 × 6 ≈ 60,000` events — terminated. History budgets are *event-count* budgets, and you estimate them by counting activities and awaits, not by counting bytes.
+**The arithmetic you should carry in your head.** One activity is about **3 events**; one workflow task is **2–3 events**. So a workflow that calls 40 activities and sleeps twice costs roughly `40 × 3 + 42 × 3 ≈ 250` events — comfortably fine. A workflow polling once a minute for a week costs `10,080 × 11 ≈ 111,000` events (an activity, a timer and two workflow tasks per poll) — terminated. History budgets are *event-count* budgets, and you estimate them by counting activities and awaits, not by counting bytes.
 
 ### 6.2 The workflow task cycle — your code emits commands, not events
 
@@ -833,7 +833,7 @@ if err := w.Run(worker.InterruptCh()); err != nil { log.Fatal(err) }
 
 ### 6.10 Versioning and safe deploys — the deep one
 
-Long-lived executions guarantee that **old histories will be replayed by new code**. This is not an edge case; it is the steady state.
+Without version pinning, long-lived executions make sure that **old histories will be replayed by new code**. This is not an edge case; it is the steady state. Only the **Pinned** behaviour below keeps an execution on the build it started on.
 
 #### What actually breaks
 
@@ -947,7 +947,7 @@ Treat this as mandatory, not as a nicety. It is the difference between a determi
 |---|---|---|
 | Event history length | **10,240 events** | **51,200 events** — the execution is **terminated** |
 | Event history size | **10 MB** | **50 MB** — terminated |
-| Single payload (blob) | **256 KB** | **2 MB** (SDK external storage, public preview, moves larger payloads out of history) |
+| Single payload (blob) | **512 KB** | **2 MB** (SDK external storage, public preview, moves larger payloads out of history) |
 | Pending activities | — | **2,000** (docs recommend staying under 500) |
 | Pending child workflows | — | **2,000** (same recommendation) |
 | Pending signals to other executions | — | **2,000** |
@@ -1107,7 +1107,7 @@ Use `temporal workflow cancel` by default. `terminate` as routine cleanup is a d
 
 Setting `WorkflowExecutionTimeout` on an entity workflow that continues-as-new forever is a common self-inflicted wound: the execution dies at the deadline no matter how healthy it is.
 
-**At-least-once and the two duplicate-producing races.** Temporal guarantees an activity runs *at least* once. Duplicates happen concretely when:
+**At-least-once and the two duplicate-producing races.** An activity that succeeds has run *at least* once: Temporal retries it until one attempt reports success, or until a timeout or the retry policy ends the chain. An activity can also end with no attempt at all, when `ScheduleToStart` runs out in the queue (§6.4). Duplicates happen concretely when:
 
 1. the activity completes its side effect and the worker crashes **before** `RespondActivityTaskCompleted` reaches the Service — the Service never learns it succeeded and retries after `StartToClose`;
 2. the activity is slow, `StartToClose` fires while the work is still running, and the retry starts a **second concurrent** execution of the same side effect.
@@ -1240,7 +1240,9 @@ Four languages, one program: reserve, wait an hour durably, ship. The `sleep` in
 
 ### 6.17 Testing
 
-**The time-skipping test environment** is the feature that makes long workflows testable at all. It runs a real Temporal server (or an in-process equivalent) whose clock jumps forward whenever every workflow is blocked on a timer — so a 30-day sleep completes in microseconds and the whole test suite stays fast.
+**The time-skipping test environment** is the feature that makes long workflows testable at all. It runs a test server with its own clock. While the test waits for a workflow result, the clock jumps to the next timer whenever no workflow task and no activity is running. A 30-day sleep then takes milliseconds, and the whole test suite stays fast. While an activity runs, the clock goes at normal speed, so an activity that takes 5 real seconds still costs 5 real seconds. In Python `start_time_skipping()` starts this server; `start_local()` runs a normal development server with no time skipping.
+
+<!-- clip the-test-clock-jumps-when-all-work-waits -->
 
 ```python
 async def test_subscription_charges_twelve_times():
@@ -1271,7 +1273,7 @@ A sensible pyramid: many workflow unit tests with mocked activities and time ski
 
 The rule: **shards are cheap, and you cannot go up — so over-provision.** A dev cluster's default (often 4 for `start-dev`) in production is one of the most expensive mistakes in this module, because the fix is a migration. Production clusters commonly run in the low thousands (512, 1,024, 4,096, 8,192 are all typical, chosen as powers of two), sized for where you expect to be in three years, not where you are today. The cost of extra shards is some metadata and some per-shard overhead on the History pods; the cost of too few is a rebuild.
 
-**Throughput is measured in state transitions per second.** A "state transition" is one durable step of a workflow's state machine — scheduling an activity, recording its completion, firing a timer. It is the right unit because it is what hits persistence, and it is also the unit **Temporal Cloud bills on** (as Actions). A useful mental model: a workflow with N activities costs roughly `3N + 3` state transitions over its life.
+**Throughput is measured in state transitions per second.** A "state transition" is one durable step of a workflow's state machine — scheduling an activity, recording its completion, firing a timer. It is the right unit because it is what hits persistence, and it is not the unit of a Temporal Cloud bill: Cloud counts **Actions**, such as a workflow start, an activity attempt, a timer or a signal, and no workflow tasks. A useful mental model: a workflow with N activities in sequence costs roughly `6N` state transitions over its life, 3 for each activity and 3 for each workflow task between them.
 
 **Persistence is always the ceiling.** Not CPU on the Frontend, not memory on Matching — the database. Every state transition is one or more writes, and the cluster goes exactly as fast as the store will accept them. This is why the Cassandra-versus-Postgres choice (§4.3) is a throughput choice, and why the first question about any slow Temporal cluster is "what is `persistence_latency` doing?".
 
@@ -1332,7 +1334,7 @@ client = await Client.connect("temporal.internal:7233",
 **What Cloud takes off your plate:**
 
 - the Cassandra/Postgres fleet and its backups, compaction, and upgrades;
-- the Elasticsearch cluster behind advanced visibility;
+- the visibility store, an Elasticsearch or OpenSearch cluster at high list load;
 - server version upgrades and schema migrations;
 - **HA namespaces** with managed multi-region replication and failover;
 - per-namespace **export** of closed histories to your bucket;
@@ -1340,7 +1342,7 @@ client = await Client.connect("temporal.internal:7233",
 
 **What stays yours no matter what:** your **workers**, your **code**, your **dependencies**, your **codec keys**, your determinism discipline, and your versioning strategy. Cloud does not run a line of your code (§1), so the hardest parts of operating Temporal — deploys that do not break replay, worker capacity, idempotency — are unchanged.
 
-**Billing shape.** Cloud charges primarily per **Action** (roughly: a state transition — starting a workflow, scheduling an activity, recording its completion, firing a timer, delivering a signal), plus **storage** billed in GB-hours for active and retained histories, plus a support tier. The practical consequences are the same two every time: **chatty workflows are expensive** (a poll loop that ticks every 10 seconds is an enormous Action bill for very little business value), and **retention is a storage bill** (90-day retention on high-volume workflows costs real money). Verify current Action definitions and prices against Temporal's published pricing before you build a cost model — the taxonomy has changed more than once and is not something to quote from memory.
+**Billing shape.** Cloud charges primarily per **Action** (starting a workflow, each activity attempt, a timer, a signal, a query, a recorded heartbeat; workflow tasks and activity completions are not counted), plus **storage** billed in GB-hours for active and retained histories, plus a support tier. The practical consequences are the same two every time: **chatty workflows are expensive** (a poll loop that ticks every 10 seconds is an enormous Action bill for very little business value), and **retention is a storage bill** (90-day retention on high-volume workflows costs real money). Verify current Action definitions and prices against Temporal's published pricing before you build a cost model — the taxonomy has changed more than once and is not something to quote from memory.
 
 **The decision rule, not a sales pitch:**
 
@@ -1501,7 +1503,7 @@ temporal workflow reset --workflow-id order-1043-2026 --event-id 12 --reason "re
 | State transitions per second, single Postgres (managed, well-provisioned) | **hundreds to low thousands** | Single-writer bound; the most common self-hosted ceiling |
 | State transitions per second, healthy Cassandra cluster | **tens of thousands** | Scales horizontally; the reason large clusters run Cassandra |
 | Event overhead per activity | **~3 events**, a few writes | Independent of retry count |
-| Event overhead per workflow task | **2–3 events** | So the total is ~`3N + 3` for N activities |
+| Event overhead per workflow task | **2–3 events** | N activities in sequence need N + 1 workflow tasks, so about `6N + 5` events |
 | Activity round-trip floor (warm worker, sync match, trivial body) | **~10–50 ms** | Dominated by two persistence round trips plus the poll path |
 | Sticky-hit workflow task | **single-digit ms** of worker CPU | The fast path |
 | Sticky-miss workflow task, 5,000-event history | **hundreds of ms** of worker CPU | Full replay; this is why cache-miss storms hurt |
@@ -1656,7 +1658,7 @@ Temporal's advantages in 2026 are maturity, five first-class SDKs, an MIT licenc
 - **It is a single-step background job with a retry.** Celery, Sidekiq or SQS is less machinery for the same outcome.
 - **You cannot operate a stateful tier and will not pay for Cloud.** A badly run Temporal cluster is worse than no Temporal cluster, because now the outage takes every business process with it.
 - **You need sub-10 ms step latency.** The floor is two persistence round trips (§6.22).
-- **You are moving bulk data.** The payload cap is 2 MB hard, 256 KB before it warns. Pass pointers.
+- **You are moving bulk data.** The payload cap is 2 MB hard, 512 KB before it warns. Pass pointers.
 - **Your team will not accept the determinism constraint.** It is a permanent tax on how workflow code is written and reviewed, and a team that fights it will produce a stalled cluster and blame the product.
 
 ### The decision table
@@ -1678,15 +1680,15 @@ Temporal's advantages in 2026 are maturity, five first-class SDKs, an MIT licenc
 
 1. **The silent freeze.** A deploy introduces a non-determinism bug. Every in-flight execution stops advancing, the workflow-task retry loop hides it, nothing is marked failed, and no alert fires because nothing *failed*. Discovered hours later by a customer. **Fix:** alert on `workflow_task_execution_failed` and on executions whose current workflow-task attempt exceeds 1; roll the worker back, which resumes everything.
 2. **`ScheduleToStart` set "for safety".** A 30-second `ScheduleToStart` across all activities, then a rolling deploy drains workers for 45 seconds and thousands of activities fail at once — and are not retried, by design. **Fix:** remove it; bound the chain with `ScheduleToClose` and alert on the schedule-to-start *metric* instead.
-3. **The hanging activity with no `StartToClose`.** An HTTP call to a partner with no client-side timeout and no `StartToClose`; the socket hangs and the activity occupies a slot for eleven hours. **Fix:** `StartToClose` is not optional. Set it to the longest a single attempt may legitimately take.
+3. **The hanging activity with no `StartToClose`.** An HTTP call to a partner with no client-side timeout and no `StartToClose`; the socket hangs and the activity occupies a slot for eleven hours. **Fix:** set `StartToClose` on every activity. The server accepts `ScheduleToClose` alone, but a hung attempt then holds its slot until the whole chain ends. Set it to the longest a single attempt may legitimately take.
 4. **Go map iteration.** A workflow iterating `map[string]Item` to schedule activities. It passes review, passes tests, and runs fine for weeks — until a worker restart forces a replay, the map yields a different order, the command sequence diverges, and the execution wedges. **Fix:** sort keys into a slice; run `workflowcheck` in CI.
 5. **`time.Now()` in workflow code.** It works perfectly. It keeps working until the first replay, then the branch that "took less than an hour" evaluates differently and the history diverges. **Fix:** `workflow.Now()`, and a replay-test gate that would have caught it (§6.10).
-6. **The polling loop that got terminated.** A workflow polling an external system every 30 seconds, waiting for approval. Six days later it hits **51,200 events** and the server *terminates* it — no compensation, no `finally`. **Fix:** Continue-As-New on an event-count threshold, or replace polling with a Signal from a webhook.
+6. **The polling loop that got terminated.** A workflow polling an external system every 30 seconds, waiting for approval. At 11 events per poll (3 for the activity, 2 for the timer, 3 for each of two workflow tasks) it writes 31,680 events a day, so on day two it hits **51,200 events** and the server *terminates* it — no compensation, no `finally`. **Fix:** Continue-As-New on an event-count threshold, or replace polling with a Signal from a webhook.
 7. **The signal lost at the Continue-As-New boundary.** A cancellation signal arrives while the workflow is continuing-as-new and is silently dropped; the order ships anyway. **Fix:** `wait_condition(all_handlers_finished)` before continuing, and carry any unprocessed buffer into the next run's input.
 8. **The Query handler that mutated state.** Someone "optimised" a status query by caching a computed field on the workflow object. The mutation exists only in one worker's memory; the next replay diverges, far from the code that caused it. **Fix:** queries are read-only, enforced in review.
 9. **The double charge.** The payment activity succeeded, the worker was OOM-killed before responding, Temporal retried after `StartToClose`, and the customer was charged twice. **Fix:** idempotency keys derived from `workflowId + activityId` — never from `attempt`, which increments.
 10. **`numHistoryShards` left at the dev-server value.** The cluster was stood up from the quickstart, shipped, and grew. At the throughput ceiling the only options are a new cluster and a namespace migration. **Fix:** choose the shard count as a three-year capacity decision on day one; over-provision, because you cannot go up.
-11. **Standard visibility, then a search requirement.** Launched on standard visibility for simplicity. Six months later support needs "all executions for tenant X", which requires a custom search attribute, which requires advanced visibility, which requires Elasticsearch **and a backfill of the existing index**. **Fix:** decide visibility on day one.
+11. **A search attribute that nobody registered.** Six months after launch support needs "all executions for tenant X". The history knows the tenant, but no custom search attribute was set, so the visibility store cannot filter by it. A new attribute only covers executions that set it from then on. **Fix:** decide the search attributes on day one.
 12. **Retention left at 3 days.** The self-hosted default. An audit asks for last quarter's approval trail; the histories were deleted 87 days ago and archival was never enabled. **Fix:** set retention deliberately, enable archival before you need it, and write business-level records to your own store rather than treating Temporal as the system of record.
 13. **A child workflow per line item.** A 50,000-item bulk import fans out one child per item. The parent hits the **2,000 pending-children** ceiling, and long before that its own history is unmanageable. **Fix:** batch — one child per 500 items, or activities in bounded parallel batches with a semaphore.
 14. **Sticky-cache thrash after a scale-down.** An autoscaler halves the worker fleet at 2am. Every cached execution's next task misses the sticky cache, the survivors replay thousands of long histories, CPU pins at 100%, latency explodes, and the incident is filed as "Temporal outage". **Fix:** scale down gradually, size the sticky cache (Go 10,000 / Java 600 defaults), and alert on `sticky_cache_miss`.
@@ -1701,7 +1703,7 @@ Temporal's advantages in 2026 are maturity, five first-class SDKs, an MIT licenc
 
 - **Server:** **Temporal** — the MIT-licensed server binary running four roles (Frontend, History, Matching, internal Worker), deployed as four Deployments in production, pinned here at 1.32.1.
 - **Core persistence:** **Cassandra**, **PostgreSQL**, **MySQL**, **SQLite** — Cassandra 5.0.4+ for the highest write throughput, Postgres or MySQL on core schema v1.19 for most self-hosted clusters, SQLite for the dev server only.
-- **Advanced visibility:** **Elasticsearch**, **OpenSearch** — the searchable index behind custom search attributes and List Filter queries, on visibility schema v14 for the 1.31 server line.
+- **Visibility:** **PostgreSQL**, **MySQL**, **Elasticsearch**, **OpenSearch**. This is the searchable index behind custom search attributes and List Filter queries, on visibility schema v14 for the 1.31 server line.
 
 ### 11.2 Developer surface
 
@@ -1772,9 +1774,9 @@ Workflow code is re-executed from the start on every replay, so any value that c
 **Short:** No — activity execution is at-least-once by design, so idempotency is the application's responsibility.
 No. Temporal guarantees an activity runs **at least** once, never exactly once, because it cannot know whether a side effect completed when the worker died before reporting. Two concrete races produce a duplicate: the activity succeeds and the worker crashes before `RespondActivityTaskCompleted`, or `StartToClose` fires while the work is still running and a second attempt starts concurrently. The fix is an idempotency key derived from stable identifiers — `workflowId + activityId` — passed to the downstream system; never derive it from `attempt`, which increments on every retry, and never generate a fresh UUID inside the activity.
 
-**Q: The server terminated a workflow after six days of a polling loop — why, and what is the fix?**
+**Q: The server terminated a workflow after three days of polling every 30 seconds. Why, and what is the fix?**
 **Short:** It crossed the 51,200-event history limit, which terminates the execution outright, with no compensation run.
-Every loop iteration writes events — roughly three per activity and two to three per workflow task — so a 30-second poll for six days accumulates well past the **10,240-event warning** and hits the **51,200-event hard limit**, at which point the Service terminates the execution. Termination is a hard stop: no `finally`, no compensation. The structural fix is **Continue-As-New** on an event-count threshold, checking `workflow.info().get_current_history_length()`, so each run starts with a fresh history under the same workflow ID. The better fix is usually to stop polling entirely and have the external system send a Signal.
+Every loop iteration writes events. A poll with a local activity writes six: one marker, two for the timer and three for the workflow task. At one poll every 30 seconds that is 17,280 events a day. The run passes the **10,240-event warning** on day one and hits the **51,200-event hard limit** at the end of day three. With a normal activity a poll writes 11 events: three for the activity, two for the timer and three for each of two workflow tasks. That is about 32,000 a day, and the limit already comes on day two. At the limit the Service terminates the execution. Termination is a hard stop: no `finally`, no compensation. The structural fix is **Continue-As-New** on an event-count threshold, checking `workflow.info().get_current_history_length()`, so each run starts with a fresh history under the same workflow ID. The better fix is usually to stop polling entirely and have the external system send a Signal.
 
 **Q: You added Continue-As-New and now some customer signals vanish — what is the race and how do you close it?**
 **Short:** Signals arriving during the Continue-As-New transition, or handlers still running when it fires, are dropped; drain handlers first and carry the buffer forward.
@@ -1844,9 +1846,9 @@ The default is `initialInterval: 1s`, `backoffCoefficient: 2.0`, `maximumInterva
 **Short:** It becomes a TimerStarted event plus a durable server-side timer row, and consumes no worker, no thread and no memory while it waits.
 The worker emits a `StartTimer` command, the History service writes `TimerStarted` and inserts a timer task keyed on the fire time, and the workflow task completes — the worker keeps nothing open. Thirty days later the History service's timer processor writes `TimerFired` and schedules a workflow task, and a worker resumes the execution by replaying its history. The waiting cost is one database row. The caveats worth stating: timers are second-resolution and fire promptly rather than precisely, and `workflow.Now()` is frozen at the workflow task's start time, so you cannot measure elapsed time with it inside a task.
 
-**Q: What is the difference between standard and advanced visibility, and what do you lose without Elasticsearch?**
-**Short:** Standard visibility uses the main SQL store and supports only predefined fields; advanced visibility adds custom search attributes and List Filter queries.
-Standard visibility writes the searchable record into the same SQL database and can list only by predefined fields — workflow type, workflow ID, status, start and close time. Advanced visibility indexes into Elasticsearch or OpenSearch and adds **custom typed search attributes** (Keyword, Text, Int, Double, Bool, Datetime, KeywordList) with SQL-like List Filter expressions, which is what makes "every failed order for tenant 42 since Monday" possible in the UI, the CLI and batch operations. Without it you cannot answer per-entity questions at all. Both modes are **eventually consistent** — the visibility record is written asynchronously — so never build correctness on a list query; use `DescribeWorkflowExecution` when you need a strongly consistent read.
+**Q: Which visibility stores can a self-hosted Temporal use, and when do you need Elasticsearch?**
+**Short:** PostgreSQL 12+, MySQL 8.0.17+, Elasticsearch or OpenSearch. All support custom search attributes; the last two are for a high list load.
+The visibility store holds one searchable record per execution, and all current stores support **custom typed search attributes** (Keyword, Text, Int, Double, Bool, Datetime, KeywordList) with SQL-like List Filter expressions. That is what makes "every failed order for tenant 42 since Monday" possible in the UI, the CLI and batch operations. PostgreSQL or MySQL is enough for a small or medium cluster and adds no new system. Elasticsearch or OpenSearch is the choice when many executions are written and listed. The old standard visibility, with predefined fields only, was removed in server 1.24. Every store is **eventually consistent**, because the record is written asynchronously, so never build correctness on a list query; use `DescribeWorkflowExecution` when you need a strongly consistent read.
 
 **Q: What does an activity heartbeat buy you beyond liveness detection?**
 **Short:** Resumable progress via persisted heartbeat details, and cancellation delivery — a heartbeat is the only channel by which an activity learns it was cancelled.
@@ -1874,11 +1876,11 @@ By default the Service stores every payload in plaintext and anyone with Web UI 
 
 **Q: Temporal Cloud versus self-hosted — how do you decide, and what does Cloud actually bill for?**
 **Short:** Cloud removes the persistence fleet, Elasticsearch, upgrades and multi-region failover, and bills mainly per Action plus storage GB-hours.
-Cloud takes the stateful tier: the Cassandra or Postgres fleet, Elasticsearch, version and schema upgrades, HA namespaces with managed multi-region failover, export, and managed RBAC and SSO. What stays yours is everything that matters most — your **workers**, your code, your codec keys, your determinism discipline and your versioning strategy — because Cloud still runs none of your code. Billing is primarily per **Action** (roughly a state transition) plus storage GB-hours plus support, so chatty workflows and long retention are the two things that dominate the bill. Choose Cloud when you have no team that wants to own a stateful tier or you need managed multi-region; self-host when volume makes a fixed fleet cheaper, residency rules forbid a vendor, or you need a custom authorizer.
+Cloud takes the stateful tier: the Cassandra or Postgres fleet, Elasticsearch, version and schema upgrades, HA namespaces with managed multi-region failover, export, and managed RBAC and SSO. What stays yours is everything that matters most — your **workers**, your code, your codec keys, your determinism discipline and your versioning strategy — because Cloud still runs none of your code. Billing is primarily per **Action** (a workflow start, an activity attempt, a timer, a signal) plus storage GB-hours plus support, so chatty workflows and long retention are the two things that dominate the bill. Choose Cloud when you have no team that wants to own a stateful tier or you need managed multi-region; self-host when volume makes a fixed fleet cheaper, residency rules forbid a vendor, or you need a custom authorizer.
 
 **Q: How do you test a workflow that sleeps for 30 days, and what belongs in CI?**
-**Short:** Use the time-skipping test environment, which fast-forwards the clock whenever every workflow is blocked on a timer, and gate CI on replay tests.
-The SDK's **time-skipping test environment** runs a real server whose clock jumps forward whenever all workflows are blocked on timers, so twelve 30-day sleeps complete in milliseconds of wall clock. Mock the activities in the test worker so you assert on the workflow's logic and, importantly, on the **sequence** of activities, since sequence is what determinism cares about. In CI, three things belong: those unit tests, integration tests against `temporal server start-dev` covering real serialization and routing, and — the non-negotiable one — **replay tests** running the SDK replayer against a corpus of exported production histories, which is the only mechanism that catches a determinism regression before it freezes production.
+**Short:** Use the time-skipping test environment, which jumps to the next timer when no workflow or activity is running, and gate CI on replay tests.
+The SDK's **time-skipping test environment** runs a test server whose clock jumps to the next timer whenever no workflow task and no activity is running, so twelve 30-day sleeps complete in milliseconds of wall clock. Mock the activities in the test worker so you assert on the workflow's logic and, importantly, on the **sequence** of activities, since sequence is what determinism cares about. In CI, three things belong: those unit tests, integration tests against `temporal server start-dev` covering real serialization and routing, and — the non-negotiable one — **replay tests** running the SDK replayer against a corpus of exported production histories, which is the only mechanism that catches a determinism regression before it freezes production.
 
 **Q: What is Nexus, and what problem does it solve that a child workflow does not?**
 **Short:** Nexus is a cross-namespace, cross-team call boundary; a child workflow only works inside one namespace and one team's ownership.
@@ -1912,7 +1914,7 @@ This is Pinned's genuinely awkward case: "keep the old build alive until it drai
 
 - **Be deterministic by construction, not by review.** No clock reads, no randomness, no I/O, no env-var or feature-flag reads, no unordered iteration in workflow code. Where the SDK cannot enforce it (Go especially), run `workflowcheck` in CI.
 - **Every side effect is an activity.** If it touches the network, the disk, a clock or a random source, it belongs in an activity — including the ones that feel too small to bother with.
-- **Keep payloads small and pass pointers.** An S3 URI, a row ID, a document key. The 256 KB warning is a design signal, not a nuisance, and small payloads are a security practice too. Where the code cannot avoid large values, let the SDK's external storage do the claim check (§6.11) rather than hand-rolling it per activity.
+- **Keep payloads small and pass pointers.** An S3 URI, a row ID, a document key. The 512 KB warning is a design signal, not a nuisance, and small payloads are a security practice too. Where the code cannot avoid large values, let the SDK's external storage do the claim check (§6.11) rather than hand-rolling it per activity.
 - **Derive idempotency keys from `workflowId + activityId`.** Stable across attempts. Never from `attempt`, never from a UUID generated inside the activity.
 - **Always set `StartToClose`.** Leave `ScheduleToStart` unset unless you can articulate exactly which mis-routing you are detecting.
 - **Register all signal and update handlers before the first await**, so there is no window in which one is missing.
@@ -1941,7 +1943,7 @@ This is Pinned's genuinely awkward case: "keep the old build alive until it drai
 - **Alert on `workflow_task_execution_failed` and on rising workflow-task attempt counts** — the only signals that see a silent freeze.
 - **Watch `persistence_latency` first** in any slowness investigation; the database is always the ceiling.
 - **Size and monitor the sticky cache** (Go 10,000, Java 600 defaults) and scale worker fleets down gradually to avoid replay storms.
-- **Decide retention, archival and visibility mode on day one.** All three are painful to retrofit, and the self-hosted 3-day retention default is a development default.
+- **Decide retention, archival and search attributes on day one.** All three are painful to retrofit, and the self-hosted 3-day retention default is a development default.
 - **Set `terminationGracePeriodSeconds` above the SDK's worker stop timeout** so in-flight activities finish instead of being SIGKILLed.
 
 ### Security
@@ -1978,8 +1980,8 @@ A `provisioning_runs` table with a `state` enum, one SQS queue per step, a consu
 
 One `ProvisioningWorkflow` per tenant, workflow ID `provision-{tenantId}`, on task queue `provisioning-tq`, with Python workers on Kubernetes.
 
-- Each of the nine steps is an **activity** with `StartToClose` sized to the step and an idempotency key of `workflowId + activityId`.
-- The SSO step is a **Signal wait** with a 60-day timer as the escape hatch: `await workflow.wait_condition(lambda: self.sso_ready, timeout=timedelta(days=60))`. The customer's IT portal posts a webhook that signals the workflow. No polling, no cron, no queue.
+- Each of the nine steps starts with an **activity** with `StartToClose` sized to the step and an idempotency key of `workflowId + activityId`.
+- The activity of the SSO step sends the upload link. A **Signal wait** with a 60-day timer as the escape hatch follows: `await workflow.wait_condition(lambda: self.sso_ready, timeout=timedelta(days=60))`. The customer's IT portal posts a webhook that signals the workflow. No polling, no cron, no queue.
 - Compensation is a **stack**: each undo goes on it just before its step, and the stack unwinds newest-first on failure (§6.15), so it cannot drift out of sync with the forward path the way the hand-written version did.
 - A `status` **Query** and a `CustomerId` **search attribute** replace the three SQL queries. Support answers "where is Acme?" in the Web UI in seconds.
 - An **Update** lets sales change the tenant's plan tier mid-provisioning, with a validator rejecting the change after the verification step.
@@ -2003,7 +2005,7 @@ One `ProvisioningWorkflow` per tenant, workflow ID `provision-{tenantId}`, on ta
 
 Worker sizing is driven by concurrency, not throughput: 9,000 concurrent executions are almost all *asleep* in a Signal wait, consuming nothing. Only the ~30 actively advancing at any moment need slots. **Three worker pods** with 100 activity slots each was over-provisioned by a wide margin and was kept that way because the cost was negligible next to the incident cost it removed.
 
-**The build-versus-buy number.** Temporal Cloud at ~26,000 Actions/day plus ~5 GB of storage was well under the loaded cost of one engineer-week per month maintaining the previous system — before counting the incidents. Self-hosting would have meant a three-node Postgres, an Elasticsearch cluster, and on-call for a stateful tier that did not previously exist. They chose Cloud, with the MIT licence as the exit story if the bill ever outgrew a fleet.
+**The build-versus-buy number.** Temporal Cloud at roughly 5,000 Actions/day (400 runs with a start, 9 activities, a timer and a signal each) plus ~5 GB of storage was well under the loaded cost of one engineer-week per month maintaining the previous system — before counting the incidents. Self-hosting would have meant a three-node Postgres for persistence and visibility, and on-call for a stateful tier that did not previously exist. They chose Cloud, with the MIT licence as the exit story if the bill ever outgrew a fleet.
 
 ### The versioning strategy for a 45-day-lived workflow
 
@@ -2015,7 +2017,7 @@ They moved to **Worker Deployments with Pinned behaviour** (§6.10, GA in 1.31).
 
 | Failure | What happens now |
 |---|---|
-| Worker OOM mid-activity | Sticky task times out in 5s, another worker replays, the activity retries under its policy, the idempotency key prevents a duplicate bucket |
+| Worker OOM mid-activity | The heartbeat timeout, or `StartToClose` without heartbeats, ends the attempt; the activity retries on another worker, and the idempotency key prevents a duplicate bucket |
 | SSO never configured | The 60-day timer fires, the workflow compensates fully and closes as `Failed`, with the reason in the history |
 | Storage provisioning permanently fails | `OutOfQuota` is non-retryable, compensation unwinds the schema and the tenant record, and support sees the exact failing step in the UI |
 | Bad deploy with a determinism bug | Pinned versioning means in-flight executions never see it; if it reaches a new execution, workflow tasks fail, the alert fires on `workflow_task_execution_failed`, and rollback resumes everything |

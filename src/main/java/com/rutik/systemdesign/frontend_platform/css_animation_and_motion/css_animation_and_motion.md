@@ -326,6 +326,8 @@ function flip(el, mutate, duration = 300) {
 
 The first `getBoundingClientRect()` read can use up-to-date layout. The second forces synchronous layout if the mutation invalidates it. FLIP measures twice per animation.
 
+<!-- clip the-card-is-laid-out-before-it-slides -->
+
 **Where it breaks.** The inverting `scale` scales rendered content along with the box, so text
 in a card growing from 200 px to 400 px is squashed at the start and a border radius becomes an
 ellipse. Mitigations: animate `translate` only and let size snap; counter-scale the inner

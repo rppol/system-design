@@ -398,7 +398,9 @@ the same instant retries at the same instant. If a restart disconnects 40,000 ta
 
 **Why the cap, and why stability rather than `open`.** The uncapped ceiling is 128 seconds at attempt 8 and about 17 minutes at attempt 11. With the cap, the 12 waits total at most 241 seconds and average 120.5 seconds, plus connection time. And a load balancer
 that accepts a connection then closes it 100 ms later produces a perfect `onopen` every time,
-so resetting the counter there turns backoff into a tight loop at `BASE`.
+so resetting the counter there keeps each wait below 1 second, and backoff becomes a tight loop.
+
+<!-- clip a-brief-open-cannot-reset-backoff -->
 
 **When to give up.** On a *classification*, not just a count: a `4001` "token rejected" or a
 `1008` policy close must never be retried, while `1006` and `1011` should be. Past the attempt

@@ -386,7 +386,7 @@ event-time axis (seconds past 12:00:00) -------------------------------->
       [   tumbling window [12:00:00, 12:00:10)   )
 
 arrivals, in wall-clock order (watermark = max event-time seen so far - 5s):
-  e1  ts=03   watermark -> 00     window still open, e1 buffered
+  e1  ts=03   watermark -> -02    window still open, e1 buffered
   e2  ts=07   watermark -> 02     window still open, e2 buffered
   e3  ts=12   watermark -> 07     window still open (07 < 10)
   e4  ts=15   watermark -> 10     WATERMARK CROSSES 10: window [00,10) fires
@@ -395,9 +395,11 @@ arrivals, in wall-clock order (watermark = max event-time seen so far - 5s):
   e5  ts=04   watermark stays 10, ts=04 < 10 -> LATE EVENT, but within
               allowedLateness(1 minute) -> window [00,10) RE-FIRES with
               {e1, e2, e5}, superseding the earlier result
-  e6  ts=02   watermark stays 10 (e6 does not advance it), ts=02 < 10
-              AND past the 1-minute allowedLateness window -> routed to
-              the side output, never contributes to any window result
+  e6  ts=75   watermark -> 70     70 = window end 10 + 60 s of allowed
+                                   lateness: state of [00,10) is dropped
+  e7  ts=02   watermark stays 70 (e7 does not advance it), its window has
+              no state any more -> routed to the side output, never
+              contributes to any window result
 ```
 
 `allowedLateness(Time.minutes(1))` keeps a fired window's state alive for one extra minute
@@ -405,7 +407,7 @@ past its watermark trigger specifically to absorb `e5`-shaped lateness — every
 during that window emits an updated result, which is why a downstream sink consuming a
 windowed aggregation must be able to handle an updated value for a window it already saw,
 not assume one-result-per-window. Once allowed lateness expires, state for that window is
-discarded, and anything arriving after that — `e6` — has nowhere correct to go; a
+discarded, and anything arriving after that, such as `e7`, has nowhere correct to go; a
 `.sideOutputLateData(lateTag)` on the window operator routes it to a separate stream instead
 of silently dropping it, so a pipeline can at minimum count or archive what it missed rather
 than lose the fact that it happened.
@@ -438,17 +440,21 @@ Key configuration (`CheckpointingOptions`, current defaults):
 
 **Aligned vs. unaligned checkpoints.** Under the default **aligned** mode with
 `EXACTLY_ONCE`, a task with multiple input channels must wait for the barrier to arrive on
-*every* channel before snapshotting, buffering records that keep arriving on channels whose
-barrier already passed — this is correct, but under backpressure, buffering can take a long
+*every* channel before snapshotting, holding back records that keep arriving on channels whose
+barrier already passed. This is correct, but under backpressure the wait can take a long
 time, stalling the checkpoint. **Unaligned checkpoints**
-(`execution.checkpointing.unaligned.enabled: true`) let a task snapshot as soon as the
-*first* barrier arrives, snapshotting the in-flight buffered records on the not-yet-arrived
-channels *as part of its own state* rather than waiting for them — trading a larger
-checkpoint (it now includes in-flight buffer contents) for a bounded, backpressure-immune
-checkpoint duration. Flink's own recommendation is to enable unaligned checkpoints
+(`execution.checkpointing.unaligned.enabled: true`) let a task react as soon as the
+*first* barrier reaches its input buffers. The task sends that barrier downstream at once
+and saves every record the barrier overtakes *as part of its own state*: records that wait
+in its input buffers, records still in front of the barriers on the other channels, and
+records in its output buffers. After a restore the task processes those saved records first.
+The price is a larger checkpoint, and the gain is a checkpoint duration that hardly depends
+on backpressure. Flink's own recommendation is to enable unaligned checkpoints
 specifically when a job is checkpointing under sustained backpressure and aligned checkpoint
 durations are unpredictable; for a healthy, non-backpressured pipeline aligned checkpoints
 are usually smaller and simpler to reason about.
+
+<!-- clip the-first-barrier-takes-the-queued-records -->
 
 **Incremental checkpoints and the changelog state backend.** With
 `execution.checkpointing.incremental: true` on RocksDB or ForSt, each checkpoint uploads
@@ -522,10 +528,10 @@ which stateful operator by a generated ID *unless you assign one explicitly* wit
 `.uid("my-operator-name")`. That generated ID is derived from the operator's position and
 structure in the graph — reorder operators, add a new one upstream, or even just recompile
 with a different Flink or library version in some cases, and the generated IDs can shift.
-On restore, Flink matches savepoint state to the running job by UID; a mismatched UID means
-that operator's state silently comes back empty rather than failing the restore, because a
-missing UID is, from the runtime's point of view, indistinguishable from "this operator is
-new and legitimately starts from scratch." **Every stateful operator should carry an
+On restore, Flink matches savepoint state to the running job by UID. When saved state finds
+no operator with its ID, the restore fails with "Cannot map checkpoint/savepoint state for
+operator". With `--allowNonRestoredState` (§6.3) Flink skips that state instead, and the
+renamed operator starts empty. **Every stateful operator should carry an
 explicit `.uid()`, set once, and never changed for that operator's lifetime** — see §10.3
 for what happens without it.
 
@@ -533,8 +539,8 @@ for what happens without it.
 
 Internal exactly-once — state updates are never lost or duplicated across a failure — is
 what `execution.checkpointing.mode: EXACTLY_ONCE` alone provides. Making that guarantee hold
-**through** a sink to an external system additionally requires the sink itself to
-participate in the checkpoint protocol via **two-phase commit**:
+**through** a sink to an external system additionally requires either an idempotent sink, as
+in §14, or a sink that participates in the checkpoint protocol via **two-phase commit**:
 
 ```mermaid
 flowchart LR
@@ -576,8 +582,8 @@ KafkaSink<String> sink = KafkaSink.<String>builder()
 ```
 
 ```java
-// fixed: transaction.timeout.ms comfortably exceeds checkpoint interval,
-// while staying under the broker's transaction.max.timeout.ms ceiling
+// fixed: transaction.timeout.ms is three times the checkpoint interval and
+// not above the broker's transaction.max.timeout.ms (default 900000)
 env.enableCheckpointing(Duration.ofMinutes(5).toMillis());
 KafkaSink<String> sink = KafkaSink.<String>builder()
     .setKafkaProducerConfig(Map.of("transaction.timeout.ms", "900000")) // 15 min
@@ -587,8 +593,8 @@ KafkaSink<String> sink = KafkaSink.<String>builder()
 
 The operational guidance directly from Flink's own connector documentation: size
 `transaction.timeout.ms` for the **worst case**, not the average — checkpoint interval plus
-the maximum time a restart-and-recovery cycle might add before the next commit — and keep
-it under the broker's `transaction.max.timeout.ms`. Because Flink's design fails safe (an
+the maximum time a restart-and-recovery cycle might add before the next commit. Never set it
+above the broker's `transaction.max.timeout.ms`. Because Flink's design fails safe (an
 aborted transaction takes the job down rather than silently committing partial or duplicate
 data), the actual production cost of getting this wrong is availability, not correctness: a
 crash-loop and reprocessing from the last good checkpoint, not silently duplicated or lost
@@ -681,17 +687,20 @@ with an experimental ordered async mode, and Python UDFs defined inline in the p
 
 ### 6.8 Restart strategies and failover regions
 
-A task failure and a checkpoint failure are recovered the same way: the job (or a scoped
-part of it) restarts from the last completed checkpoint. Two independent settings decide
-the blast radius and the pacing of that restart:
+After a task failure, the job (or a scoped part of it) restarts from the last completed
+checkpoint. A failed checkpoint causes the same restart only when more checkpoints in a row
+fail than `execution.checkpointing.tolerable-failed-checkpoints` (default 0) allows. Two
+independent settings decide the blast radius and the pacing of that restart:
 
 **Failover strategy** (`jobmanager.execution.failover-strategy`, default **`region`** since
 Flink 1.10) decides *how much* of the job restarts. The `region` strategy groups tasks into
 disjoint "pipelined regions" — connected via pipelined (in-memory) edges — and, on a single
-task's failure, restarts only the smallest set of regions actually affected, rather than the
-whole job. A job with a `keyBy` shuffle between two otherwise-independent stages typically
-splits into multiple regions at that boundary, so a failure downstream of the shuffle does
-not force the upstream source to re-read and reprocess data it already emitted successfully.
+task's failure, restarts only the smallest set of regions actually affected: the region of the
+failed task and the regions that consume its output. In a streaming job a `keyBy` shuffle is a pipelined edge too, so both stages and
+all their parallel tasks form one region and restart together. Separate regions exist where
+no pipelined edge joins the tasks: two pipelines in one job, a source and sink with no
+shuffle (one region per parallel slice), or a batch job, where blocking exchanges cut the
+graph.
 The legacy `full` strategy restarts the entire job on any task failure — strictly more
 disruptive, and effectively only relevant for debugging or for jobs with no meaningful
 region boundaries to exploit.
@@ -700,7 +709,7 @@ region boundaries to exploit.
 
 | Strategy | Behavior | When checkpointing is enabled and nothing else is configured |
 |---|---|---|
-| `exponential-delay` | Backoff doubles (times a configurable multiplier) after each consecutive failure, up to a cap, resetting after a period of stability | **The default**: initial backoff 1s, max backoff 1min, multiplier 1.5, jitter 0.1, reset-backoff threshold 1 hour, infinite attempts before that reset |
+| `exponential-delay` | Backoff is multiplied by a configurable factor after each consecutive failure, up to a cap, resetting after a period of stability | **The default**: initial backoff 1s, max backoff 1min, multiplier 1.5, jitter 0.1, reset-backoff threshold 1 hour, infinite attempts before that reset |
 | `fixed-delay` | A constant delay between every restart attempt, up to a maximum attempt count | Explicit opt-in only |
 | `failure-rate` | Restarts unless failures exceed a configured rate (`restart-strategy.failure-rate.max-failures-per-interval` over `restart-strategy.failure-rate.failure-rate-interval`), at which point the job is declared failed outright | Explicit opt-in only |
 
@@ -1081,11 +1090,12 @@ duration observed (not the average), while confirming it still stayed under the 
 treated as a **single coupled setting**, changed together and reviewed together, never one
 without the other.
 
-### 10.3 A rescale failed because operators had no explicit `uid()`
+### 10.3 A rescale lost its state because operators had no explicit `uid()`
 
 **Symptom.** A routine rescale from parallelism 8 to parallelism 16, done via savepoint
-(§6.3), restores successfully with no error — but a downstream deduplication operator's
-counts silently reset to zero, and duplicate records start appearing in the output.
+(§6.3) by a deploy script that always passes `--allowNonRestoredState`, restores with no
+error. But a downstream deduplication operator's counts silently reset to zero, and
+duplicate records start appearing in the output.
 
 **Cause.** The job's operators had no explicit `.uid()` calls; Flink had been generating
 IDs from each operator's position in the graph. An unrelated code change earlier that
@@ -1093,11 +1103,11 @@ sprint had added a new logging-only `map()` step upstream of the deduplication o
 harmless on its own, but it shifted every downstream operator's position in the graph, which
 shifted every downstream operator's *generated* UID. On restore, the savepoint's state for
 the (old-UID) deduplication operator no longer matched the (new-UID) deduplication operator
-in the running job, so Flink treated it as a brand-new stateful operator starting from
-empty state — silently, because a missing-UID mismatch is indistinguishable from "this
-operator is legitimately new."
+in the running job. Flink stops such a restore by default, but the flag told it to skip the
+state that found no operator, so the deduplication operator started from empty state.
 
-**Fix.** Every stateful operator in the job was given an explicit, permanent `.uid()`, and a
+**Fix.** Every stateful operator in the job was given an explicit, permanent `.uid()`, the
+script stopped passing `--allowNonRestoredState`, and a
 CI check was added that fails the build if any stateful operator lacks one. The general
 lesson: **`uid()` is not a rescale-time concern, it is a day-one concern** — the incident
 that exposes a missing `uid()` is never the rescale itself, it's whatever unrelated upstream
@@ -1116,6 +1126,8 @@ input channels, that one silent partition held the global watermark at its last-
 indefinitely, which meant no window anywhere in the job could ever be judged "complete" —
 every window kept waiting for a watermark advance that the idle partition would never
 contribute.
+
+<!-- clip the-idle-input-lets-go-of-the-watermark -->
 
 **Fix.** `WatermarkStrategy.withIdleness(Duration.ofMinutes(1))` (§6.1) added to the source's
 watermark strategy, excluding an idle partition from the watermark-minimum calculation once
@@ -1151,17 +1163,19 @@ from the routine pre-deployment savepoint the team already took by habit.
 ### 10.6 A traffic-driven rescale hit a hard ceiling nobody expected
 
 **Symptom.** A job running comfortably at parallelism 32 needs to scale to parallelism 96
-ahead of a planned traffic event. The rescale request is accepted, the job restarts from a
-savepoint — and comes back up still running at 32, with no error surfaced anywhere obvious.
+ahead of a planned traffic event. The job is stopped with a savepoint and submitted again at
+96, and the restore fails: "The maximum parallelism of the restored state is lower than the
+configured parallelism". The job only starts again at its old size.
 
 **Cause.** The job had been launched over a year earlier with `pipeline.max-parallelism`
 left at whatever the deployment tooling's template default computed at the time — a value
 just above the original launch parallelism, with no headroom built in. Key groups (§6.12)
 are fixed at that ceiling for the life of the job's state, and a rescale can only
-redistribute existing key groups across more instances, never create more of them; asking
-for parallelism above `maxParallelism` silently clamps to whatever the ceiling allows,
-because the request is not actually invalid, it is just unsatisfiable given the current key
-group count, and Flink does not treat that as a fatal error worth failing the deploy over.
+redistribute existing key groups across more instances, never create more of them. So Flink
+checks the requested parallelism against the maximum parallelism stored with the state and
+refuses to restore when the request is larger. When the new submission itself still sets
+`pipeline.max-parallelism` below 96, Flink refuses it even earlier, before it looks at the
+state.
 
 **Fix.** There was no in-place fix — reaching genuine parallelism 96 required a full state
 migration: reading the existing savepoint through the State Processor API, rewriting it
@@ -1251,9 +1265,9 @@ Related reading: [Kafka deep dive](../../backend/kafka_deep_dive/kafka_deep_dive
 
 ## 12. Interview Questions with Answers
 
-**Q: A rescale from 8 to 16 parallelism restores cleanly with no errors, but a downstream operator's counts silently reset to zero — what happened?**
-**Short:** A missing `.uid()` meant the operator's generated ID shifted, so the savepoint's state matched to "a new operator" instead of the real one.
-Flink identifies which slice of savepoint state belongs to which operator by an ID that, unless you call `.uid("name")` explicitly, is generated from the operator's position in the graph. Any upstream graph change — adding, removing, or reordering an operator — can shift that generated ID even for operators nobody touched, and on restore a mismatched ID looks identical to "this operator is legitimately new," so its state comes back empty rather than the restore failing loudly. The fix is giving every stateful operator an explicit, permanent `uid()` from day one, verified by a CI check, because the incident that exposes a missing one is almost never the rescale itself — it's whatever unrelated change shifted the graph beforehand.
+**Q: A rescale from 8 to 16 parallelism with `--allowNonRestoredState` restores with no errors, but a downstream operator's counts reset to zero. What happened?**
+**Short:** With no `.uid()` the operator's generated ID shifted, so its saved state found no operator and the flag let Flink skip it.
+Flink identifies which slice of savepoint state belongs to which operator by an ID that, unless you call `.uid("name")` explicitly, is generated from the operator's position in the graph. Any upstream graph change — adding, removing, or reordering an operator — can shift that generated ID even for operators nobody touched. By default a restore then fails, because saved state has no operator to go to; `--allowNonRestoredState` turns that failure into a skip, and the operator starts empty. The fix is keeping that flag out of routine deploys and giving every stateful operator an explicit, permanent `uid()` from day one, verified by a CI check, because the incident that exposes a missing one is almost never the rescale itself — it's whatever unrelated change shifted the graph beforehand.
 
 **Q: Your KafkaSink job with EXACTLY_ONCE delivery starts failing intermittently after someone widened the checkpoint interval to reduce overhead — why?**
 **Short:** The Kafka transaction opened between checkpoints outlived its own `transaction.timeout.ms` before the wider-interval checkpoint could commit it.
@@ -1289,7 +1303,7 @@ A watermark is a control signal, not a hard guarantee: `WatermarkStrategy.forBou
 
 **Q: Why does unaligned checkpointing make checkpoint duration more predictable under backpressure, and what's the cost?**
 **Short:** It snapshots as soon as the first input barrier arrives instead of waiting for all channels, at the cost of a larger checkpoint that includes in-flight buffered data.
-Under the default aligned mode, a task with multiple input channels must buffer records still arriving on channels whose barrier hasn't shown up yet, waiting for every channel's barrier before it can snapshot — under sustained backpressure, that buffering wait can stretch unpredictably, dragging out the whole checkpoint. `execution.checkpointing.unaligned.enabled: true` lets a task snapshot the instant its first barrier arrives, capturing the not-yet-arrived channels' in-flight buffer contents as part of its own state rather than waiting for their barriers, which bounds checkpoint duration independent of how backpressured the pipeline is. The tradeoff is checkpoint size: an unaligned checkpoint includes buffered in-flight records the aligned version never would, so it's a deliberate choice for jobs actually suffering unpredictable aligned-checkpoint durations under load, not a default to flip everywhere.
+Under the default aligned mode, a task with multiple input channels must hold back the channels whose barrier has arrived and process the others until every channel's barrier is there. Under sustained backpressure that wait can stretch unpredictably, dragging out the whole checkpoint. `execution.checkpointing.unaligned.enabled: true` lets a task react to the first barrier: it forwards the barrier at once and saves the records that the barrier overtakes as part of its own state, so the checkpoint no longer waits for slow channels to drain. The tradeoff is checkpoint size: an unaligned checkpoint includes buffered in-flight records the aligned version never would, so it's a deliberate choice for jobs actually suffering unpredictable aligned-checkpoint durations under load, not a default to flip everywhere.
 
 **Q: How does the changelog state backend reduce checkpoint time compared to plain incremental RocksDB checkpoints?**
 **Short:** It continuously streams individual state mutations to durable storage as they happen, so a checkpoint only has to flush the small pending buffer, not snapshot the state store.
@@ -1352,8 +1366,8 @@ Incremental checkpointing relies on the state backend having some persistent, di
 Flink 2.x's unified DataStream API can execute a bounded source in `RuntimeExecutionMode.BATCH`, using batch-optimized scheduling rather than pipelined streaming — so it is not technically incapable of the workload. The mismatch is operational: a nightly batch job doesn't need a continuously running, checkpoint-tuned, savepoint-managed cluster sitting idle the other 23 hours of the day, and every hour of that idle cluster is cost and operational surface with nothing to show for it. Unless the same cluster is also running genuine streaming jobs that justify keeping it up continuously, a scheduled Spark batch job or an Airflow-orchestrated pipeline is the better fit for "aggregate this bounded dataset on a schedule," reserving Flink for the workloads that actually need its always-on, low-latency pipelined execution model (§9).
 
 **Q: A single task failure restarts your entire 200-task job instead of just the affected part — why, and what's the fix?**
-**Short:** `jobmanager.execution.failover-strategy` is set to `full` instead of the default `region`, which restarts the whole graph on any task failure.
-The `region` failover strategy (default since Flink 1.10) groups tasks connected by pipelined edges into disjoint regions and, on a task failure, restarts only the smallest set of regions actually affected, leaving healthy, independent regions of the job running untouched. The `full` strategy restarts everything on any failure regardless of where it occurred, which is strictly more disruptive and mostly relevant only as a debugging fallback or for jobs with no meaningful region boundaries to exploit — for instance a single unbroken chain with no independent branches. If a job explicitly configures `full` (or an older deployment inherited that setting from before 1.10 shipped `region` as the default), switching it back to `region` is almost always a pure improvement with no downside for a graph that has any structural independence to exploit.
+**Short:** One `keyBy` joins all tasks of a streaming job into one pipelined region, so even the default `region` failover strategy restarts them all.
+The `region` failover strategy (the default since Flink 1.10) restarts the region of the failed task and every region that consumes its output (§6.8). A region is a set of tasks joined by pipelined exchanges, and in streaming mode every exchange is pipelined. So one `keyBy` or `rebalance` between two stages joins all their parallel tasks into a single region. Only tasks without such a link restart alone: a second pipeline in the same job, or one parallel slice of a job with no shuffle. Also check that `jobmanager.execution.failover-strategy` is not set to `full`, which restarts everything on any failure regardless of where it occurred. To limit the damage, put independent pipelines into separate jobs, and keep the restart short with incremental checkpoints.
 
 **Q: Why does Flink default to exponential-delay restarts instead of just retrying immediately or failing fast?**
 **Short:** It retries near-instantly for an isolated failure but backs off up to a minute for a sustained one, avoiding both slow recovery and a hammering crash loop.
@@ -1387,9 +1401,9 @@ The DDL-declared watermark strategy computes the same bounded-out-of-orderness w
 **Short:** Access to every buffered element and window metadata at fire time, at the cost of buffering the whole window instead of maintaining a constant-space running aggregate.
 An `AggregateFunction` paired with a window updates a single running accumulator incrementally as each element arrives, so the window's state footprint stays constant regardless of how many elements land in it — the right default for anything expressible as sum, count, min, max, or a custom associative combine. A `ProcessWindowFunction` instead buffers every raw element until the window fires, then hands the full `Iterable` of elements plus the window's start/end timestamps to your code — necessary when the logic genuinely needs to see every element (computing a median, or emitting metadata about the window itself), but the memory cost scales with elements-per-window rather than staying flat. The standard pattern for getting both is combining them: an `AggregateFunction` for the incremental aggregate, with a `ProcessWindowFunction` wrapped around it purely to attach window metadata to the already-computed single result, which keeps the constant-space property while still exposing the window boundaries downstream.
 
-**Q: A job rescale request to parallelism 96 gets accepted and restores from a savepoint, but the job comes back up still running at 32 — no error anywhere. What happened?**
-**Short:** `pipeline.max-parallelism` was left at a value close to the original launch parallelism, and it silently caps how far any future rescale can go.
-Key groups — the fixed-count internal partitioning of keyed state — are set by `maxParallelism` at job launch and stay fixed for the life of the job's state; a rescale can only redistribute existing key groups across more instances, never create additional ones, so requesting a parallelism above the key-group ceiling silently clamps to whatever the ceiling allows rather than failing loudly, because the request itself isn't invalid, only unsatisfiable given the current key-group count. Recovering the ability to scale further requires a genuine state migration: reading the existing savepoint through the State Processor API, rewriting it under a job graph with a higher `maxParallelism`, and restarting fresh from the rewritten savepoint. The standing fix is setting `maxParallelism` generously above any realistically anticipated future scale at job-creation time, since it is one of the few settings in Flink that cannot be changed later through a routine savepoint restore.
+**Q: A job runs at parallelism 32. You submit it from its savepoint at 96 and the restore fails, but at 32 it starts. What happened?**
+**Short:** `pipeline.max-parallelism` was left close to the launch parallelism, and state with that few key groups cannot be restored at a higher parallelism.
+Key groups — the fixed-count internal partitioning of keyed state — are set by `maxParallelism` at job launch and stay fixed for the life of the job's state; a rescale can only redistribute existing key groups across more instances, never create additional ones, so a restore at a parallelism above the key-group ceiling fails with "The maximum parallelism of the restored state is lower than the configured parallelism". Recovering the ability to scale further requires a genuine state migration: reading the existing savepoint through the State Processor API, rewriting it under a job graph with a higher `maxParallelism`, and restarting fresh from the rewritten savepoint. The standing fix is setting `maxParallelism` generously above any realistically anticipated future scale at job-creation time, since it is one of the few settings in Flink that cannot be changed later through a routine savepoint restore.
 
 **Q: What's the difference between Reactive Mode and the Flink Kubernetes Operator's autoscaler, and do you need both?**
 **Short:** Reactive Mode scales a job to match however many TaskManagers exist; the autoscaler is what actually decides when to add or remove them based on real load.

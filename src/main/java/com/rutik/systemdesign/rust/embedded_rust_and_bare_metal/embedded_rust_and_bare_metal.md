@@ -80,7 +80,8 @@ peripheral" is `Peripherals::take()` returning `Some` once. "Shared with an inte
    `critical_section::Mutex` for anything larger. Edition 2024 denies references to
    `static mut` by default.
 5. **Critical sections are short.** On a single core, `critical_section::with` masks
-   interrupts. Every microsecond inside it is added latency for every interrupt.
+   interrupts. An interrupt that arrives inside waits
+   for the end, so the section's full length counts in every interrupt's worst-case latency.
 6. **Registers are volatile.** MMIO reads and writes go through `read_volatile` and
    `write_volatile`, which PACs wrap for you. A plain write can be merged or removed.
 7. **The stack has no guard page.** On Cortex-M the default layout puts the stack at the top of
@@ -653,7 +654,8 @@ pub fn ticks() -> u32 {
 }
 ```
 
-These two compile on the host with `std`. On the device the same types come from `core`. For a
+Both snippets use `std` paths, so you can check them on the host: the first fails with E0277 and
+the second compiles. On the device the same types come from `core`. For a
 multi-word struct the fix is `critical_section::Mutex<RefCell<T>>` (6.5). The usual "fix" in
 ported code was `static mut`, and edition 2024 rejects a reference to it:
 
@@ -691,8 +693,17 @@ large buffers into `static` storage with a known size.
 
 A motor loop at 20 kHz missed deadlines after someone added `defmt::info!` inside a
 `critical_section::with` block. With RTT in blocking mode the call waited for the host to drain
-the buffer, and interrupts stayed masked the whole time. Keep critical sections to a few
-instructions. Move logging out of them, and out of the highest-priority task.
+the buffer, and interrupts stayed masked the whole time. The loop has 50 µs per round, so a wait
+of 200 µs costs four rounds.
+
+<!-- clip the-host-holds-up-the-motor-interrupt -->
+
+Keep critical sections to a few instructions, and move logging out of them and out of the
+highest-priority task. That alone is not enough. defmt-rtt 1.3.1 holds a critical section of its
+own while it writes a frame, so in blocking mode a full buffer masks interrupts from any log line.
+probe-rs sets blocking mode when it attaches. A build with a deadline enables the crate's
+`disable-blocking-mode` feature: a full buffer then overwrites lines that the host has not read,
+and no call waits.
 
 ### The update that bricked 3% of units
 
@@ -822,12 +833,13 @@ calls for you. Volatile does not make an access atomic or ordered against normal
 needs barriers.
 
 **Q: How long may a critical section be?**
-**Short:** As short as possible, a few instructions, because on a single core it masks interrupts and adds its length to every interrupt's latency.
+**Short:** As short as possible, a few instructions, because on a single core it masks interrupts, and one that arrives inside waits until the section ends.
 
 `critical_section::with` on a single-core Cortex-M disables interrupts for the closure's
 duration. A 200 µs section in a system with a 50 µs deadline breaks that deadline no matter
 how fast the handler is. Copy data in or out inside the section and do the work outside. Never
-log, wait on a bus, or allocate inside one. RTIC's priority-ceiling locks avoid masking
+log, wait on a bus, or allocate inside one. defmt-rtt takes a critical section for each frame, so
+enable its `disable-blocking-mode` feature where a deadline matters. RTIC's priority-ceiling locks avoid masking
 unrelated interrupts entirely.
 
 **Q: What is defmt and why is it smaller than core::fmt?**
@@ -985,7 +997,7 @@ the audio task.
 | Unsafe review rule | every `unsafe` block needs a `// SAFETY:` comment and a second reviewer; `clippy::undocumented_unsafe_blocks` set to deny | the original cast would not have passed review |
 
 **Result.** Audio frames went from 1 in 200 lost to none in the soak test, and the HardFaults
-stopped. RAM use rose by 2 KB for the second buffer, out of 256 KB. The broader policy for
+stopped. RAM use rose by 2 KB for the two static frames, out of 256 KB. The broader policy for
 `unsafe` is in [unsafe Rust and undefined behavior](../unsafe_rust_and_undefined_behavior/unsafe_rust_and_undefined_behavior.md),
 and the full device design is in the
 [sensor node firmware case study](../case_studies/design_a_sensor_node_firmware.md).

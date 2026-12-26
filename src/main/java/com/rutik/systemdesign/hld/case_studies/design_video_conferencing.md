@@ -318,6 +318,8 @@ An SFU receives SRTP packets from each sender and, for each receiver, decides wh
 
 **Why rewriting is needed.** Each simulcast layer is its own RTP stream with its own SSRC and sequence numbers. If the SFU switches a receiver from the 720p layer (sequence 41,200) to the 360p layer (sequence 9,850), the receiver's decoder sees a sequence jump of minus 31,350 and treats it as massive loss or reordering. The SFU keeps a per-receiver, per-track offset and rewrites every outgoing packet so the sequence continues from where the last one ended. Discord describes the same requirement from the silence side: because it stops sending audio during silence, "both client and server must be prepared to cease receiving audio data any time and rewrite audio/video packet sequence numbers" (§6).
 
+<!-- clip two-layer-streams-join-one-packet-line -->
+
 ```java
 /** Per receiver, per track: keeps outgoing sequence numbers continuous across layer switches. */
 public final class SeqRewriter {

@@ -617,6 +617,8 @@ await pending;
 `delay()` is a plain `setTimeout`, so once `vi.useFakeTimers()` replaces the timer functions the
 test owns the clock for mocked latency like everything else.
 
+<!-- clip the-reply-waits-for-the-test-to-move-time -->
+
 ### Pitfall 4: baselines from the wrong machine
 
 A screenshot generated on macOS and compared on Linux differs in font hinting on every glyph.

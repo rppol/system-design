@@ -430,6 +430,8 @@ The router names each child order `<parent>.<n>` and keeps the parent's partitio
 
 The router never sends a second child for a quantity that is still open at another venue. If a child is in Unknown state, its quantity counts as open. This rule costs fill rate during a session outage, and it is the rule that stops the broker from buying 2,000 shares for a 1,000-share order.
 
+<!-- clip unknown-child-keeps-its-slice -->
+
 #### Kill switches
 
 The router has two limits that do not depend on any venue. The first is a per-parent ratio: the total quantity of children sent for a parent must not exceed the parent quantity, checked before each send. The second is a firm-wide rate on child orders per second per symbol, with an alert at a multiple of the 30-day p99 and a hard stop above that. Section 9 has the war story that these limits answer.
@@ -752,7 +754,7 @@ The checklist comes from [Money Movement Invariants](cross_cutting/money_movemen
 1. The router marks the session down and stops sending new children to it. New orders route to the next destination in the ranking.
 2. Every child that was sent and not acknowledged goes to Unknown. Its quantity stays reserved and counts as open.
 3. When the session logs back on, the FIX engine requests a resend of the gap. Each child in Unknown gets an order status request.
-4. Children the wholesaler does not know are canceled in the OMS, their reservations are released, and the parent can route the quantity again.
+4. The OMS closes each child that the wholesaler does not know. Its quantity goes back to the parent, the parent's reservation stays, and the router can route the quantity again.
 5. If the session stays down for more than 2 minutes (assumption), operations cancel the Unknown children by phone with the wholesaler's desk and record the call in the case.
 
 ### Runbook: a hard break in drop-copy reconciliation

@@ -270,8 +270,8 @@ is opt-in. In Rust it is the default. Ownership rules are in
 
 ### 6.3 Tasks: futures, goroutines and virtual threads
 
-A Rust `async fn` compiles to a state machine. Its size is the largest set of values alive
-across any `.await`, known at compile time. There is no stack to grow.
+A Rust `async fn` compiles to a state machine. Its size is its arguments
+plus the largest set of values alive across any `.await`, known at compile time. There is no stack to grow.
 
 ```rust
 use std::mem::size_of_val;

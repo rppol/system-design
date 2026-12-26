@@ -133,7 +133,7 @@ The middle two rows are where Debezium's reputation comes from, and the last row
 
 7. **The defaults are tuned for a demo, not for your database.** `plugin.name=decoderbufs`, `heartbeat.interval.ms=0`, `snapshot.max.threads=1`, `tombstones.on.delete=true` and `decimal.handling.mode=precise` are all reasonable choices for the project and wrong choices for most production deployments. Read §6.1 line by line before shipping.
 
-8. **Capture the smallest surface that answers the question.** A `table.include.list` scoped to one outbox table means the WAL retained behind a stalled slot is bounded by *outbox traffic*, not by every write in the database. Scope is a reliability control, not a tidiness preference.
+8. **Capture the smallest surface that answers the question.** A `table.include.list` scoped to one outbox table means fewer events to decode, publish and store, and no physical schema in the contract. It does not shrink the WAL that a stalled slot holds back: a slot keeps every WAL segment after its `restart_lsn`, whoever wrote it.
 
 ---
 ## 4. Types / Architectures / Strategies
@@ -249,7 +249,7 @@ The `source` block carries `version`, `connector`, `name`, `ts_ms`, `ts_us`, `ts
 
 **`source.ts_ms` is the COMMIT timestamp since `[2.6.0.CR1]`** (DBZ-7628). Before that release it was the transaction's *begin* time. This is a semantic change to a field many pipelines use as their event time and as their conflict-resolution version, and it is invisible on upgrade: nothing errors, the numbers just mean something slightly different. On a long transaction the two can differ by minutes.
 
-Distinguish it from the envelope's own top-level `ts_ms`, which is **when Debezium processed the record**, not when the database committed it. `source.ts_ms` minus the envelope `ts_ms` is your end-to-end capture lag, and confusing the two produces a lag metric that is always zero.
+Distinguish it from the envelope's own top-level `ts_ms`, which is **when Debezium processed the record**, not when the database committed it. The envelope `ts_ms` minus `source.ts_ms` is your capture lag. A metric that uses only one of the two cannot show a lag.
 
 ### 4.6 The transformation taxonomy — what an SMT is for, and which ones matter
 
@@ -370,15 +370,15 @@ Time, left to right. The connector interleaves chunk reads with the live log str
                 deduplicate window ---------------------------------->
 
   Rule: any row in the chunk whose key ALSO appeared in the log between the low
-        and high watermark is DROPPED from the chunk. The log event is newer and
-        already correct, so the chunk's photograph of it is stale by definition.
+        and high watermark is DROPPED from the chunk. The log event is as new as
+        the chunk row or newer, and it is sent anyway.
 
   chunk keys      : k1 k2 k3 ... k9 ... k42 ... k50
   seen in window  :       k3      k9      k42
   emitted as op=r : k1 k2 __  ... __  ... ___ ... k50      (3 rows suppressed)
 ```
 
-*This is Netflix's DBLog watermark technique, adopted by Debezium. It needs no table lock and no stopped stream: correctness comes from the fact that a log event inside the window is unconditionally newer than the chunk row for the same key. The cost is two writes to the signal table per chunk — which is exactly what `INSERT_DELETE` watermarking exists to clean up.*
+*This is Netflix's DBLog watermark technique, adopted by Debezium. It needs no table lock and no stopped stream: a log event inside the window is at least as new as the chunk row for the same key, so the chunk row can go. The cost is two writes to the signal table per chunk — which is exactly what `INSERT_DELETE` watermarking exists to clean up.*
 
 ### 5.4 The four runtimes, one connector
 
@@ -459,7 +459,7 @@ flowchart LR
               +----------------------------------------+
 ```
 
-*Three of the four quadrants are recoverable inconvenience. The fifth box is the one that is not: a dropped slot is unrecoverable event loss, because a re-snapshot gives you the current row values and can never reconstruct the intermediate transitions a downstream audit log or a materialised counter needed. `DROP REPLICATION SLOT` on a busy primary during an incident is the most expensive single command in this technology.*
+*Three of the four quadrants are recoverable inconvenience. The fifth box is the one that is not: a dropped slot is event loss that the log cannot repair, because a re-snapshot gives you the current row values and can never reconstruct the intermediate transitions a downstream audit log or a materialised counter needed. `DROP REPLICATION SLOT` on a busy primary during an incident is the most expensive single command in this technology.*
 
 ### 5.6 Outbox end to end, one transaction to two sinks
 
@@ -495,7 +495,7 @@ Every subsection below is one of the two questions from §1: *where do I start* 
 
 ### 6.1 The annotated PostgreSQL connector configuration
 
-Every value below is the **real default** read from `PostgresConnectorConfig.java` at `v3.6.0.Final`, not a placeholder. Comments mark the ones you must change.
+The JSON is a production configuration. The table under it gives the **real default** of each property, read from `PostgresConnectorConfig.java` at `v3.6.0.Final`, and says which ones to change.
 
 ```json
 {
@@ -568,7 +568,7 @@ Every value below is the **real default** read from `PostgresConnectorConfig.jav
 | `decimal.handling.mode` | **`precise`** | `double` or `string` | `precise` emits `org.apache.kafka.connect.data.Decimal`, which serialises to **base64 bytes plus a scale** in JSON. That is correct and unreadable, and it is §10.8 |
 | `skipped.operations` | **`t`** | keep or `none` | Truncates are skipped by default. If your consumer needs to know about a `TRUNCATE`, set `none` |
 | `signal.enabled.channels` | `source` | keep | `source` means the signal table. `kafka` and `jmx` and `file` are the alternatives |
-| `signal.poll.interval.ms` | 5000 | keep | How often the signal table is polled |
+| `signal.poll.interval.ms` | 5000 | keep | How often the connector checks its channels for a signal that has arrived |
 
 **Two things the table cannot show.** First, `topic.prefix` is immutable in practice: it is the first component of every topic name *and* part of the offset key, so changing it re-snapshots. Second, `heartbeat.action.query` is separate from `heartbeat.interval.ms` and does a different job — the interval sends a heartbeat *message*, the query performs a *write* to the source database. §6.4 explains why you frequently need both.
 
@@ -674,18 +674,18 @@ The catch: **the connector can only report an LSN it has actually seen.** And lo
 - the outbox is quiet — it is 2 a.m. and nobody is ordering anything,
 - but the rest of the database is extremely busy, writing gigabytes of WAL for tables Debezium does not capture.
 
-The connector receives nothing. It has no new LSN to report. `confirmed_flush_lsn` sits still while `pg_current_wal_lsn()` races ahead, and the retained WAL grows at the speed of the *uncaptured* traffic. Every dashboard says the connector is healthy — because it is. It is idle, and idle is the problem.
+The connector has nothing to send to Kafka, so it commits no offset and reports no new LSN. `confirmed_flush_lsn` sits still while `pg_current_wal_lsn()` races ahead, and the retained WAL grows at the speed of the *uncaptured* traffic. Every dashboard says the connector is healthy — because it is. It is idle, and idle is the problem.
 
 **`heartbeat.interval.ms` is the fix, and it defaults to 0 (off).** With it set, the connector emits a heartbeat message on its own heartbeat topic on that interval, and critically, sending a heartbeat gives it an occasion to flush the current LSN back to the server even when no captured change has occurred. Ten seconds is a normal value.
 
-**Sometimes the heartbeat alone is not enough**, and this is the subtlety that catches people twice. On some configurations the server has produced no decodable output at all for the slot, so there is nothing for the connector to advance *to*. `heartbeat.action.query` closes that gap by having the connector periodically execute a write **against a captured table** in the source database:
+**The heartbeat message alone is not enough when the busy tables are in another database of the same server.** All databases of a server share one WAL, but a slot decodes only its own database. The server then sends the connector nothing, and there is no newer LSN to report. `heartbeat.action.query` closes that gap by having the connector periodically execute a write **against a captured table** in the source database:
 
 ```sql
 CREATE TABLE dbz_heartbeat (id int PRIMARY KEY, ts timestamptz NOT NULL);
 INSERT INTO dbz_heartbeat (id, ts) VALUES (1, now());
 ```
 
-with `heartbeat.action.query` set to an upsert on it and `dbz_heartbeat` added to `table.include.list`. That write generates WAL in the publication, the connector decodes it, and it now has a fresh LSN to confirm. The cost is one tiny write every heartbeat interval; the benefit is that the slot cannot silently freeze.
+with `heartbeat.action.query` set to an upsert on it and `dbz_heartbeat` added to `table.include.list`. That write generates WAL in the publication, the connector decodes it, and it now has a fresh LSN to confirm. The cost is one tiny write every heartbeat interval. PostgreSQL can then recycle the WAL before that position, the part that other databases wrote included.
 
 **`lsn.flush.timeout.action`** (default **`fail`**) governs what happens if the flush does not complete within the timeout: `fail` stops the connector loudly, `warn` logs and carries on, `ignore` is silent. Keep `fail`. A connector that cannot flush is a connector that is accumulating WAL on your primary, and you want that to page someone.
 
@@ -769,7 +769,9 @@ The algorithm, per chunk:
 6. **Remove from the chunk every key seen in that window**, then emit the survivors as `r` events.
 7. Repeat.
 
-**Why the dedupe is correct.** A key that changed inside the window has a log event that is, by construction, at a later position than the chunk's read. Emitting the chunk row would overwrite newer state with older state. Dropping it is not lossy, because the log event carries the current value and is emitted anyway.
+**Why the dedupe is correct.** A key that changed inside the window changed either after the `SELECT`, so the chunk row is stale, or between the low watermark and the `SELECT`, so the chunk row repeats what the log event says. In both cases the log event is as new as the chunk row or newer, and it is emitted anyway, so dropping the chunk row loses nothing. A key that changed before the low watermark keeps its chunk row, because the `SELECT` ran later and read the new value.
+
+<!-- clip live-events-pull-matches-from-the-chunk -->
 
 **Why this needs no locks.** Correctness comes entirely from the ordering of the two watermark records relative to the chunk read in the log. Nothing is locked, nothing is blocked, and the live stream is never paused.
 
@@ -787,7 +789,7 @@ The algorithm, per chunk:
 
 ### 6.9 The signalling subsystem
 
-A signal is how you tell a running connector to do something. `signal.enabled.channels` defaults to **`source`**, meaning the connector polls a table in the source database.
+A signal is how you tell a running connector to do something. `signal.enabled.channels` defaults to **`source`**, meaning a signal is a row that you insert into a table of the source database.
 
 ```sql
 CREATE TABLE public.debezium_signal (
@@ -889,7 +891,7 @@ The reason this happens to competent teams is that **`cleanup.policy=compact` is
 
 And the fifth case, which is not in the grid because it is not the same kind of problem:
 
-> **The PostgreSQL slot is dropped or invalidated: that is DATA LOSS, not inconvenience.** Dropping a slot releases the WAL, PostgreSQL recycles it, and a newly created slot begins at the *current* LSN. Every change between the old `restart_lsn` and now is gone from the log permanently. A re-snapshot restores the current *row values*, so a store that only needs current state recovers — but any consumer that needed the individual **transitions** (an audit trail, an event-sourced projection, an incrementing counter, a downstream that reacts to `status: PENDING -> SHIPPED`) has lost events that cannot be reconstructed from anywhere.
+> **The PostgreSQL slot is dropped or invalidated: that is DATA LOSS, not inconvenience.** Dropping a slot releases the WAL, PostgreSQL recycles it, and a newly created slot begins at the *current* LSN. Every change between the old `restart_lsn` and now is gone from the log permanently. A re-snapshot restores the current *row values*, so a store that only needs current state recovers — but any consumer that needed the individual **transitions** (an audit trail, an event-sourced projection, an incrementing counter, a downstream that reacts to `status: PENDING -> SHIPPED`) has lost events that the log cannot give back. Only a second copy helps, such as outbox rows that still stand in their table (§14).
 
 The same shape applies elsewhere: MySQL binlogs expired past `binlog_expire_logs_seconds`, a MongoDB resume token older than the oplog window, Oracle archive logs deleted by RMAN. In every case the log is the only copy, and the connector's position is only useful while the log behind it still exists.
 
@@ -1037,7 +1039,7 @@ That is the general lesson: **the defaults are column names, not conventions the
 
 | Value | Emits | Consequence |
 |---|---|---|
-| **`precise`** | `org.apache.kafka.connect.data.Decimal` — an unscaled `bytes` value plus a `scale` in the schema | With Avro this is exact and correct. With **JSON** the bytes serialise as **base64**, so `19.99` arrives as `"B58="` with `"scale": 2` sitting in the schema you probably are not reading (§10.8) |
+| **`precise`** | `org.apache.kafka.connect.data.Decimal` — an unscaled `bytes` value plus a `scale` in the schema | With Avro this is exact and correct. With **JSON** the bytes serialise as **base64**, so `19.99` arrives as `"B88="` with `"scale": 2` sitting in the schema you probably are not reading (§10.8) |
 | `double` | A 64-bit float | Readable and lossy. Fine for a dashboard, wrong for money |
 | `string` | The decimal as a string | Readable and exact. **The right default for JSON pipelines carrying money** — parse it into your own decimal type at the consumer |
 
@@ -1093,7 +1095,7 @@ The exceptions: MongoDB **sharded clusters** can run one task per shard, because
 |---|---|---|---|
 | `orders-hot` | `dbz_orders` | `orders`, `order_lines` | Highest volume. Isolate so a slow consumer here does not stall everything |
 | `catalog` | `dbz_catalog` | `products`, `categories` | Low volume, different consumers, different retention |
-| `outbox` | `dbz_outbox` | `outbox` | Bounded WAL retention: a stall here holds back only outbox traffic |
+| `outbox` | `dbz_outbox` | `outbox` | Few events and a contract of its own: a slow table elsewhere does not delay it. A stall here still holds back the whole server's WAL |
 
 **The costs of the split are real and worth stating.** Each slot independently pins WAL, so three slots mean three ways to fill the disk and three `catalog_xmin` values holding back autovacuum. Each connection decodes independently, so the primary's decoding CPU multiplies. And **ordering across connectors is gone entirely** — if `orders` and `order_lines` must be applied in commit order relative to each other, they must be in the same connector. Split along consistency boundaries, not along table sizes.
 
@@ -1147,7 +1149,7 @@ CREATE TABLE public.outbox (
 );
 
 -- Insert-only, so REPLICA IDENTITY is irrelevant and the before image is always null.
--- Rows are deleted by a janitor (step 7); the WAL record is what matters, not the row.
+-- A janitor deletes rows after three days (step 7). Debezium reads the WAL record; the row is the second copy.
 
 -- The signal table, for incremental snapshots (6.9).
 CREATE TABLE public.debezium_signal (
@@ -1165,7 +1167,7 @@ INSERT INTO public.dbz_heartbeat (id, ts) VALUES (1, now());
 
 GRANT SELECT ON public.outbox, public.debezium_signal, public.dbz_heartbeat TO debezium;
 GRANT INSERT, UPDATE ON public.dbz_heartbeat TO debezium;
-GRANT INSERT ON public.debezium_signal TO debezium;
+GRANT INSERT, DELETE ON public.debezium_signal TO debezium;
 
 -- Created by hand so the DBA, not autocreate, owns it.
 CREATE PUBLICATION dbz_publication
@@ -1187,8 +1189,9 @@ public Order ship(UUID orderId, String trackingNumber) {
         "OrderShipped",                          // type          -> header
         json.write(Map.of(
             "orderId",  orderId,
+            "status",   "SHIPPED",
             "tracking", trackingNumber,
-            "shippedAt", Instant.now().toString()))));
+            "shippedAtEpochMs", Instant.now().toEpochMilli()))));
 
     return order;                                // COMMIT: both rows, or neither
 }
@@ -1307,18 +1310,19 @@ public void onOrderEvent(ConsumerRecord<String, JsonNode> rec) {
           SET status   = EXCLUDED.status,
               tracking = EXCLUDED.tracking,
               version  = EXCLUDED.version
-          WHERE search_orders.version <= EXCLUDED.version
+          WHERE search_orders.version < EXCLUDED.version
         """, orderId, e.path("status").asText(), e.path("tracking").asText(), version);
 }
 ```
 
-The `WHERE ... version <= EXCLUDED.version` clause is doing all the work. Redelivery is a no-op, reordering is a no-op, and the final state is correct regardless of arrival order. Nothing here requires exactly-once from the pipeline.
+The `WHERE ... version < EXCLUDED.version` clause is doing all the work. Redelivery is a no-op, an older event that arrives late is a no-op, and the final state is correct regardless of arrival order. It needs a version that grows with each change of one order; when two changes can share a millisecond, send a counter of the row and not a time. Nothing here requires exactly-once from the pipeline.
 
 **Step 7 — the janitor, and why deletes matter to the design.**
 
 ```sql
--- Runs every 5 minutes. Rows older than an hour have long since been captured.
-DELETE FROM public.outbox WHERE created_at < now() - interval '1 hour';
+-- Runs every 5 minutes. Rows stay for three days, so the events of a lost slot
+-- can be read again (section 14).
+DELETE FROM public.outbox WHERE created_at < now() - interval '3 days';
 ```
 
 The subtlety: **a DELETE on a captured table generates its own WAL record and therefore its own change event.** With `tombstones.on.delete: false` and `EventRouter` in the chain the delete produces nothing useful downstream, but it is still decoded and processed, so a janitor deleting 100,000 rows in one statement produces a burst of 100,000 change events the connector must chew through. Delete in bounded batches, and consider `skipped.operations: d` on an outbox connector so deletes are dropped at the source of the pipeline rather than filtered later.
@@ -1368,7 +1372,7 @@ The second query is the one to keep on the dashboard. A backfill reads rows; it 
 
 | Shape | Typical volume | The constraint that bites first |
 |---|---|---|
-| **Outbox for service integration** | 10–500 events/s | Nothing, usually. Bounded WAL retention is the reason it is safe |
+| **Outbox for service integration** | 10–500 events/s | Nothing, usually. A stalled slot still retains the WAL of the whole server |
 | **Full-table capture into a warehouse** | 5k–50k events/s | Source decoding CPU, then sink write throughput. Batch at the sink |
 | **Cache and search-index invalidation** | Bursty, 100–20k events/s | Consumer lag during a bulk update. A single `UPDATE` touching a million rows produces a million events |
 | **Audit and compliance trail** | Whatever the database does | `REPLICA IDENTITY FULL` WAL amplification, and the fact that a lost slot loses events irrecoverably |
@@ -1443,10 +1447,11 @@ The asymmetry to internalise is the first row. Connect's default is durable; the
 | Application changes | **None** — this is the whole appeal | Every write path must also insert an outbox row |
 | Events per business action | One per row touched, so a three-table transaction is three events on three topics | Exactly one, with the aggregate boundary you chose |
 | Ordering across the aggregate | Not guaranteed (§6.13) | Guaranteed, because it is one row keyed by the aggregate id |
-| WAL retained behind a stalled slot | Bounded by **all** captured tables' traffic | Bounded by **outbox** traffic |
+| WAL retained behind a stalled slot | Everything the **server** writes | Everything the **server** writes. The capture list changes nothing |
+| After a lost slot | Re-snapshot gives current rows, the transitions are gone | Outbox rows that still exist can be read again, one per transition |
 | Deletes | Free | You must emit them deliberately |
 
-**Direct capture is right for derived read models** — a search index, a cache, a warehouse — where the consumer genuinely wants the rows and a schema change is a coordinated migration anyway. **The outbox is right for integration between services**, where leaking your physical schema across a team boundary is the thing you are trying to avoid, and where the last two rows of that table are the operational argument nobody thinks of until the first incident.
+**Direct capture is right for derived read models** — a search index, a cache, a warehouse — where the consumer genuinely wants the rows and a schema change is a coordinated migration anyway. **The outbox is right for integration between services**, where leaking your physical schema across a team boundary is the thing you are trying to avoid, and where outbox rows kept for a few days are a second copy of the events when a slot is lost (§14).
 
 ### 8.6 Serialization: JSON, Avro or protobuf
 
@@ -1520,7 +1525,7 @@ The table is the argument. Exactly-once into Kafka solves a problem you mostly d
 
 | Situation | Choose | Why |
 |---|---|---|
-| Microservice integration, no dual writes | **Debezium plus outbox** | One transaction, explicit event contract, bounded WAL retention |
+| Microservice integration, no dual writes | **Debezium plus outbox** | One transaction, explicit event contract, events that can be read again from the table |
 | Search index and cache off a legacy schema | **Debezium direct capture** | No application change; deletes and intermediates included |
 | One PostgreSQL to one warehouse | **Managed CDC** | Fewer moving parts than a Connect cluster you would run for one pipeline |
 | Sink is Kinesis or Google Pub/Sub, no Kafka anywhere | **Debezium Server** | Removes Kafka entirely — but configure a durable offset store |
@@ -1564,7 +1569,9 @@ The split is worth internalising because it predicts the triage path. A "where d
 
 **Cause.** `table.include.list` covered one low-traffic table. Overnight that table saw no writes, while the rest of the database wrote gigabytes. The connector received no decodable change, so it had no new LSN to confirm, so `confirmed_flush_lsn` stood still while `pg_current_wal_lsn()` raced away. **The connector was idle, and idle was the failure.**
 
-**Fix.** `heartbeat.interval.ms: 10000` — it defaults to **0, off**. Where that is not enough because the server produces no output for the slot at all, add `heartbeat.action.query` writing to a small captured heartbeat table (§6.4), so there is always fresh WAL in the publication for the connector to advance past. If you are on 3.3 or earlier, also take the `[3.4]` pgjdbc keepalive-flush fix (DBZ-9641) before debugging further.
+<!-- clip a-heartbeat-write-releases-the-wal -->
+
+**Fix.** `heartbeat.interval.ms: 10000` — it defaults to **0, off**. Where the busy tables are in another database of the same server, the server produces no output for the slot at all, so add `heartbeat.action.query` writing to a small captured heartbeat table (§6.4), so there is always fresh WAL in the publication for the connector to advance past. If you are on 3.3 or earlier, also take the `[3.4]` pgjdbc keepalive-flush fix (DBZ-9641) before debugging further.
 
 **The alert.** The same retained-WAL metric as 10.1, plus a flatline check on `TotalNumberOfEventsSeen` — flat while the database is demonstrably busy is this exact signature.
 
@@ -1620,7 +1627,7 @@ The split is worth internalising because it predicts the triage path. A "where d
 
 ### 10.8 Prices arrived as base64 and the warehouse loaded them as text
 
-**Symptom.** A `price` field in the CDC topic reads `"B58="`. Downstream, the warehouse column is a string of gibberish and a month of revenue reporting is wrong.
+**Symptom.** A `price` field in the CDC topic reads `"B88="`. Downstream, the warehouse column is a string of gibberish and a month of revenue reporting is wrong.
 
 **Cause.** `decimal.handling.mode` defaults to **`precise`**, which emits a Kafka Connect `Decimal` — unscaled **bytes** plus a `scale` carried in the schema. With Avro that is exact and invisible. With the JSON converter and `schemas.enable=false` the bytes serialise as base64 and the scale is discarded, so the value is both unreadable and unrecoverable at the consumer.
 
@@ -1711,7 +1718,7 @@ A logical replication slot exists to guarantee the WAL a consumer has not read i
 
 **Q: Retained WAL is climbing but the connector is RUNNING with zero lag and zero errors — why?**
 **Short:** The captured tables are idle while the rest of the database is busy, so the connector has no new LSN to confirm and the slot cannot advance.
-Logical decoding only delivers WAL for tables in the publication. If your `table.include.list` covers a quiet table while everything else writes gigabytes, the connector receives nothing, has nothing to acknowledge, and `confirmed_flush_lsn` stands still while `pg_current_wal_lsn()` races away. It is idle, and idle is the failure. The fix is `heartbeat.interval.ms`, which **defaults to 0, off** — set it to about 10 seconds so the connector gets a periodic occasion to flush its LSN. Where that is still not enough, add `heartbeat.action.query` writing to a small captured heartbeat table, which manufactures WAL inside the publication for the connector to advance past. On 3.3 and earlier also take the `[3.4]` pgjdbc keepalive-flush fix, DBZ-9641.
+Logical decoding only delivers WAL for tables in the publication. If your `table.include.list` covers a quiet table while everything else writes gigabytes, the connector receives nothing, has nothing to acknowledge, and `confirmed_flush_lsn` stands still while `pg_current_wal_lsn()` races away. It is idle, and idle is the failure. The fix is `heartbeat.interval.ms`, which **defaults to 0, off** — set it to about 10 seconds so the connector gets a periodic occasion to flush its LSN. Where the busy tables are in another database of the same server, also add `heartbeat.action.query` writing to a small captured heartbeat table, which manufactures WAL inside the publication for the connector to advance past. On 3.3 and earlier also take the `[3.4]` pgjdbc keepalive-flush fix, DBZ-9641.
 
 **Q: The connector fails to start with a slot error on RDS and the grants all look correct — what is it?**
 **Short:** `plugin.name` defaults to `decoderbufs`, a C extension no managed PostgreSQL ships, and the resulting error reads like a permissions problem.
@@ -1735,7 +1742,7 @@ Log compaction keeps the latest record per key. The schema history is not a set 
 
 **Q: Decimal values are arriving as base64 strings — why, and what do you change?**
 **Short:** `decimal.handling.mode` defaults to `precise`, which emits unscaled bytes plus a schema-carried scale, and the JSON converter serialises those bytes as base64.
-`precise` is exactly right with Avro or protobuf, where the logical type is preserved and the consumer sees a decimal. With plain JSON the bytes become base64 and the scale is often dropped with the schema, so `19.99` arrives as `"B58="` and is unrecoverable at the consumer. For a JSON pipeline set `decimal.handling.mode: string` — exact and readable, parsed to a decimal type at the consumer. `double` is readable and lossy, acceptable for a dashboard and wrong for money. Check `time.precision.mode` at the same time: `connect` forces millisecond precision and truncates a microsecond column.
+`precise` is exactly right with Avro or protobuf, where the logical type is preserved and the consumer sees a decimal. With plain JSON the bytes become base64 and the scale is often dropped with the schema, so `19.99` arrives as `"B88="` and is unrecoverable at the consumer. For a JSON pipeline set `decimal.handling.mode: string` — exact and readable, parsed to a decimal type at the consumer. `double` is readable and lossy, acceptable for a dashboard and wrong for money. Check `time.precision.mode` at the same time: `connect` forces millisecond precision and truncates a microsecond column.
 
 **Q: Deleted rows never disappear from the search index — where did the delete events go?**
 **Short:** `ExtractNewRecordState` with `delete.tombstone.handling.mode: drop` discards delete events entirely, silently, with no error and no metric.
@@ -1758,8 +1765,8 @@ Two tasks reading one replication slot would either duplicate the stream or corr
 Both intact: restart, seconds. Offsets intact and history lost: `snapshot.mode: recovery` rebuilds the history from the current schema and resumes at the offset — but **only if no DDL has occurred since**, otherwise it silently misreads older log records against today's schema. Offsets lost, history intact: full re-snapshot, because nothing supplies a starting position. Both lost: full re-snapshot from zero. PostgreSQL is a partial exception because `pgoutput` decodes against the live catalog and the connector keeps no schema-history topic. The reason to know this grid cold is that the second cell is the only one with a correctness precondition that Debezium cannot verify for you.
 
 **Q: Someone dropped the replication slot to free disk during an incident — how bad is that?**
-**Short:** That is unrecoverable event loss, not inconvenience: the WAL is released and recycled, and a new slot starts at the current LSN.
-Everything between the old `restart_lsn` and now is gone from the log permanently, because the log is the only copy. A re-snapshot restores the current *row values*, so a search index or a cache recovers fully — but any consumer that needed the individual **transitions** has lost them: an audit trail, an event-sourced projection, a counter that increments per change, a workflow that reacts to `PENDING -> SHIPPED`. Nothing can reconstruct those. The same shape applies to MySQL binlogs aged out past `binlog_expire_logs_seconds`, a MongoDB resume token older than the oplog window, and Oracle archive logs removed by RMAN. This is why the answer to a full disk is `max_slot_wal_keep_size` decided in advance, not `DROP REPLICATION SLOT` decided at 3 a.m.
+**Short:** That is event loss that the log cannot repair: the WAL is released and recycled, and a new slot starts at the current LSN.
+Everything between the old `restart_lsn` and now is gone from the log permanently, and for directly captured tables the log is the only copy. A re-snapshot restores the current *row values*, so a search index or a cache recovers fully — but any consumer that needed the individual **transitions** has lost them: an audit trail, an event-sourced projection, a counter that increments per change, a workflow that reacts to `PENDING -> SHIPPED`. Only a second copy can give those back, such as outbox rows that still stand in their table (§14). The same shape applies to MySQL binlogs aged out past `binlog_expire_logs_seconds`, a MongoDB resume token older than the oplog window, and Oracle archive logs removed by RMAN. This is why the answer to a full disk is `max_slot_wal_keep_size` decided in advance, not `DROP REPLICATION SLOT` decided at 3 a.m.
 
 **Q: Walk through the snapshot modes and say which one you would pick for a 4 TB table.**
 **Short:** `initial` is the default and snapshots everything; for 4 TB you almost always want `no_data` plus a bulk copy, or an incremental snapshot instead.
@@ -1767,7 +1774,7 @@ The PostgreSQL set `[3.6]` is `initial`, `no_data`, `initial_only`, `when_needed
 
 **Q: How does an incremental snapshot stay correct without locking the table?**
 **Short:** It writes low and high watermarks to the signal table around each chunk read and drops any chunk row whose key also appeared in the log between them.
-Correctness comes entirely from ordering in the log, not from locks. The connector writes a low watermark, reads a chunk with `WHERE pk > :last ORDER BY pk LIMIT 1024`, writes a high watermark, and then — as it consumes the log — notes every key appearing between the two markers. Those keys are removed from the chunk before it is emitted, because a log event inside the window is by construction newer than the chunk's photograph of the same row, and the log event is emitted anyway. Nothing is locked, streaming never pauses, and progress is stored in the offset so a restart resumes at the last completed chunk. This is Netflix's DBLog watermark technique, adopted by Debezium — the influence runs that direction, not the reverse. Tune `incremental.snapshot.chunk.size` (default 1024) and prefer `INSERT_DELETE` watermarking so the signal table does not accumulate two rows per chunk forever.
+Correctness comes entirely from ordering in the log, not from locks. The connector writes a low watermark, reads a chunk with `WHERE pk > :last ORDER BY pk LIMIT 1024`, writes a high watermark, and then — as it consumes the log — notes every key appearing between the two markers. Those keys are removed from the chunk before it is emitted, because a log event inside the window is at least as new as the chunk's copy of the same row, and the log event is emitted anyway. Nothing is locked, streaming never pauses, and progress is stored in the offset so a restart resumes at the last completed chunk. This is Netflix's DBLog watermark technique, adopted by Debezium — the influence runs that direction, not the reverse. Tune `incremental.snapshot.chunk.size` (default 1024) and prefer `INSERT_DELETE` watermarking so the signal table does not accumulate two rows per chunk forever.
 
 **Q: You need to backfill a newly captured table without stopping the pipeline — what do you do?**
 **Short:** Insert an `execute-snapshot` signal into the signal table naming the collection, and note that the filter key is `additional-conditions`, plural.
@@ -1775,7 +1782,7 @@ Add the table to `table.include.list` and the publication, then insert a row int
 
 **Q: What is in a Debezium change event, and what is the difference between ts_ms and source.ts_ms?**
 **Short:** The envelope is `before`, `after`, `op`, `source`, `transaction` and `ts_ms`; the top-level `ts_ms` is when Debezium processed it, `source.ts_ms` is when the database committed it.
-Operations are `r` (snapshot read), `c`, `u`, `d`, `t` (truncate) and `m` (a logical decoding message). The `source` block carries `version`, `connector`, `name`, `ts_ms`, `ts_us`, `ts_ns`, `snapshot`, `db`, `schema`, `table`, `collection` and `sequence`, plus the connector's position field. **`source.ts_ms` has been the COMMIT timestamp since `[2.6.0.CR1]`** (DBZ-7628); before that it was the transaction's begin time, and on a long transaction the two differ by minutes. That change is invisible on upgrade — nothing errors, a field many pipelines use as event time and as a conflict-resolution version just means something slightly different. Subtracting the two timestamps gives your end-to-end capture lag; confusing them gives you a lag metric that is always zero.
+Operations are `r` (snapshot read), `c`, `u`, `d`, `t` (truncate) and `m` (a logical decoding message). The `source` block carries `version`, `connector`, `name`, `ts_ms`, `ts_us`, `ts_ns`, `snapshot`, `db`, `schema`, `table`, `collection` and `sequence`, plus the connector's position field. **`source.ts_ms` has been the COMMIT timestamp since `[2.6.0.CR1]`** (DBZ-7628); before that it was the transaction's begin time, and on a long transaction the two differ by minutes. That change is invisible on upgrade — nothing errors, a field many pipelines use as event time and as a conflict-resolution version just means something slightly different. The top-level `ts_ms` minus `source.ts_ms` is the capture lag.
 
 **Q: Can you get exactly-once with Debezium, and should you?**
 **Short:** Kafka Connect's KIP-618 support gives exactly-once into Kafka on Kafka 3.3+, but it says nothing about your sink, so idempotent consumers are the better investment.
@@ -1831,7 +1838,7 @@ LogMiner is the default and needs no extra licence, but it is genuinely expensiv
 
 **Q: Kafka is down for two hours. What happens to Debezium and to your database?**
 **Short:** The connector cannot produce, so it stops committing offsets, so the replication slot stops advancing and WAL accumulates on your primary.
-The chain is the important part: Connect's producer blocks or errors, back-pressure reaches the Debezium task, the task stops flushing its LSN, `restart_lsn` freezes, and PostgreSQL retains every segment from that point. **A Kafka outage becomes a database disk-space problem**, which is the coupling most teams do not anticipate. Debezium buffers a little in memory (`max.queue.size`, 8192 records) and that is all. The mitigations are structural rather than reactive: `max_slot_wal_keep_size` so the database sheds the slot instead of filling, retained-WAL alerting with enough headroom to fix Kafka first, and capturing the smallest surface you can so the WAL retained is bounded by that table's traffic rather than the whole database's.
+The chain is the important part: Connect's producer blocks or errors, back-pressure reaches the Debezium task, the task stops flushing its LSN, `restart_lsn` freezes, and PostgreSQL retains every segment from that point. **A Kafka outage becomes a database disk-space problem**, which is the coupling most teams do not anticipate. Debezium buffers a little in memory (`max.queue.size`, 8192 records) and that is all. The mitigations are structural rather than reactive: `max_slot_wal_keep_size` so the database sheds the slot instead of filling, retained-WAL alerting with enough headroom to fix Kafka first, and outbox rows that stay in their table for a few days, so that a lost slot does not mean lost events. A smaller capture list does not help here, because the slot retains the WAL of the whole server.
 
 **Q: What makes a CDC consumer idempotent, and why is that better than chasing exactly-once?**
 **Short:** An upsert on the primary key guarded by a version comparison against `source.ts_ms`, so redelivery and reordering both become no-ops.
@@ -1863,7 +1870,7 @@ That it does not exist for their runtime. The **Debezium Management Platform** �
 ### Configuration
 
 - **Turn heartbeats on.** `heartbeat.interval.ms: 10000`, and add `heartbeat.action.query` against a small captured table wherever captured tables can be idle while the database is busy.
-- **Scope `table.include.list` as narrowly as the requirement allows.** It bounds decoding cost, event volume and — the reason that matters most — the WAL retained behind a stalled slot.
+- **Scope `table.include.list` as narrowly as the requirement allows.** It bounds decoding cost, event volume and storage. It does not bound the WAL behind a stalled slot, which is that of the whole server.
 - **Use `publication.autocreate.mode: filtered` or `disabled`**, never the `all_tables` default, which spends primary CPU decoding tables you discard.
 - **Raise `snapshot.max.threads` from its default of 1** before concluding the initial snapshot is too slow.
 - **Choose the converter first, then the handling modes.** Avro or protobuf with a registry makes `precise` decimals and `adaptive` temporals correct and invisible; plain JSON obliges you to set `decimal.handling.mode: string`.
@@ -1892,7 +1899,7 @@ That it does not exist for their runtime. The **Debezium Management Platform** �
 - **Alert on retained WAL per slot and on `wal_status != 'reserved'`** before anything else.
 - **Page on `SnapshotRunning` becoming true unexpectedly.** An unordered re-snapshot always means the connector lost its position.
 - **Rehearse the recovery paths** — offsets lost, history lost, both lost — on a copy, before you need them at 3 a.m. Especially verify the "no DDL since the offset" precondition on `snapshot.mode: recovery`, because that is the one that produces silently wrong data rather than a loud failure.
-- **Never resolve a disk-space incident with `DROP REPLICATION SLOT`.** That is unrecoverable event loss. Decide `max_slot_wal_keep_size` in advance so the database makes that call for you.
+- **Never resolve a disk-space incident with `DROP REPLICATION SLOT`.** That is event loss that the log cannot repair. Decide `max_slot_wal_keep_size` in advance so the database makes that call for you.
 - **Use the Connect offsets API** (`GET`, `PATCH`, `DELETE` on `/connectors/{name}/offsets`) rather than hand-producing tombstones into `connect-offsets`.
 - **Test the connector's version at startup.** Assert `source.version` matches the release you deployed; a silently stale image is otherwise indistinguishable from a correct one.
 
@@ -1909,6 +1916,8 @@ That it does not exist for their runtime. The **Debezium Management Platform** �
 
 ### The situation
 
+This case is an example. Its company and its figures are invented, and they are chosen to fit together.
+
 A logistics company runs a fifteen-year-old PostgreSQL 17 monolith: **900 tables, 3.2 TB, roughly 4,000 write transactions per second at peak**. Four downstream systems — a customer-facing tracking portal, a partner API, a data warehouse and a fraud-scoring service — are all fed by the same **nightly ETL**: a 90-minute job that dumps twelve tables, transforms them, and loads them into each consumer.
 
 The nightly sync has three problems, in increasing order of how much anyone cares:
@@ -1921,17 +1930,19 @@ The mandate: sub-minute freshness for the four consumers, no application rewrite
 
 ### Why not simply capture all 900 tables
 
-The obvious move is direct capture of everything, and it is rejected on two grounds, one of which is operational and decides it.
+The obvious move is direct capture of everything, and it is rejected on two grounds.
 
 The design objection is that 900 tables of physical schema become the integration contract for four teams. Every `ALTER TABLE` in a fifteen-year-old monolith — of which there are several a week — becomes a potential downstream break, and the monolith team is the last group that will accept that constraint.
 
-The operational objection is the one that ends the discussion. **The WAL retained behind a stalled slot would be bounded by the whole database's write volume**: 4,000 transactions per second, measured at roughly 38 GB of WAL per hour at peak. The database volume has 400 GB free. That is a **ten-hour** window between "the sink is down" and "the primary is read-only", and the last time Kafka had a bad day it was down for six.
+The operational objection is about load. 4,000 transactions per second produce roughly 38 GB of WAL per hour at peak. One connector task would have to decode, publish and store all of it, and most of these events have no reader.
 
 ### The design
 
 **One connector. One slot. `table.include.list` scoped to the outbox table only.**
 
-The twelve aggregates the four consumers actually need get an outbox write added to their service methods — twelve code paths, not 900 tables. The remaining 888 tables stay entirely uncaptured. The consequence that made the design acceptable to the DBA: **WAL retention behind the slot is now bounded by outbox traffic, not by the database.** Measured outbox volume is about 340 events per second at peak, averaging 1.1 KB, which is roughly **1.4 GB of WAL per hour**. Against 400 GB free that is a **twelve-day** window instead of ten hours.
+The twelve aggregates the four consumers actually need get an outbox write added to their service methods — twelve code paths, not 900 tables. The remaining 888 tables stay entirely uncaptured. Measured outbox volume is about 340 events per second at peak, averaging 1.1 KB, which is roughly 1.4 GB per hour through the connector instead of 38 GB.
+
+The outbox does not solve the risk that worries the DBA. **A stalled slot retains the WAL of the whole server, not only that of the captured table.** At 38 GB per hour, the 400 GB of free space last about **ten hours**, and the last time Kafka had a bad day it was down for six. The DBA accepted the slot on two conditions. `max_slot_wal_keep_size` is 250 GB, so PostgreSQL gives up the slot before the disk is full. And outbox rows stay in their table for **three days**, so the events of a lost slot can be read again.
 
 ```sql
 CREATE TABLE public.outbox (
@@ -1980,11 +1991,11 @@ The one thing that had to be planned: those 2.1 million events go to a topic the
 
 Month seven. The Kafka cluster loses two of three brokers in a rack failure and stays degraded for **47 hours**.
 
-What happened: the Connect producer blocked, back-pressure reached the Debezium task, the task stopped flushing its LSN, and `restart_lsn` froze. Retained WAL grew at roughly 1.4 GB per hour and reached **64 GB** by the time Kafka recovered.
+What happened: the Connect producer blocked, back-pressure reached the Debezium task, the task stopped flushing its LSN, and `restart_lsn` froze. The alert at 40 GB of retained WAL fired after two hours. At about 20 GB per hour on average, retained WAL reached the 250 GB ceiling after twelve and a half hours. PostgreSQL then invalidated the slot (`wal_status = lost`) and recycled the WAL.
 
-What did not happen: the primary did not run out of disk. The twelve-day headroom the scoping decision bought was the difference between an inconvenience and a second, larger outage. The retained-WAL alert fired at 20 GB — about fourteen hours in — and the on-call engineer's runbook said, correctly, *do not drop the slot*, with the reasoning attached: dropping it would have released 64 GB of WAL and lost 47 hours of shipment transitions that the audit trail is legally required to hold.
+What did not happen: the primary did not run out of disk, and no event was lost. Every transition of the 47 hours was still a row in the outbox, about 30 million of them, because the janitor only deletes rows older than three days.
 
-When Kafka came back the connector drained 64 GB of retained WAL in 38 minutes and the slot returned to normal. Two changes came out of the review: `max_slot_wal_keep_size` was set to 200 GB as a backstop, and the alert threshold was lowered to 8 GB so the page arrives with days of headroom rather than hours.
+When Kafka came back, the team stopped the connector, dropped the dead slot and deleted the stored offsets with the Connect REST API (§6.10), because a connector with an old offset refuses to start on a new slot. Started again with `snapshot.mode: no_data`, it created a new slot. The team then sent an `execute-snapshot` signal for `public.outbox` with a filter on `created_at` from one hour before the outage. At the speed of the backfill above, 30 million rows take about twelve hours, so the replay ended before the janitor reached the first of them. The `EventRouter` treats a snapshot row like an insert, so the old events went to their normal topics. They came in the order of the primary key, a random UUID, and not in time order, so the version guard of each consumer did the sorting; the event history in the warehouse sorts by `created_at`. Two changes came out of the review: the steps are now a tested runbook, and the retained-WAL alert pages a second time at half of the ceiling.
 
 ### Capacity math
 
@@ -1992,18 +2003,20 @@ When Kafka came back the connector drained 64 GB of retained WAL in 38 minutes a
 |---|---|---|
 | Outbox events at peak | 340/s | 12 aggregates, measured |
 | Average event size | 1.1 KB | payload plus envelope, before compression |
-| WAL generated by outbox writes | ~1.4 GB/h | 340/s x 1.1 KB x 3600, plus index and TOAST overhead |
+| Outbox events through the connector | ~1.4 GB/h | 340/s x 1.1 KB x 3600 |
+| WAL of the whole server at peak | ~38 GB/h | Measured. This is what a stalled slot retains |
 | Free space on the DB volume | 400 GB | — |
-| **Survivable sink outage** | **~12 days** | 400 GB / 1.4 GB per hour |
-| Same figure if all 900 tables were captured | **~10 hours** | 38 GB/h of whole-database WAL |
-| Outbox rows retained | 1 hour | Janitor deletes older rows every 5 minutes |
-| Steady-state outbox table size | ~1.3 GB | 340/s x 3600 x 1.1 KB |
+| Time until the disk is full, with no ceiling | **~10 hours** | 400 GB / 38 GB per hour, the same for one captured table or 900 |
+| Slot ceiling | 250 GB | `max_slot_wal_keep_size`, 6.5 hours at peak |
+| **Outage without lost events** | **3 days** | Outbox rows can be read again. For a long outage, pause the janitor until the replay is done |
+| Outbox rows retained | 3 days | Janitor deletes older rows every 5 minutes |
+| Outbox table size | up to ~97 GB | 340/s x 259,200 s x 1.1 KB, if the peak rate held all day |
 | Kafka retention on `outbox.event.*` | 30 days | The replay window for rebuilding a consumer |
-| Kafka storage for CDC topics | ~1.1 TB | 340/s x 1.1 KB x 30 days x RF 3, before compression |
+| Kafka storage for CDC topics | ~2.9 TB | 340/s x 1.1 KB x 30 days x RF 3, before compression |
 
 ### Deletes are part of the design, not an afterthought
 
-The janitor deleting outbox rows older than an hour is not free: **a DELETE on a captured table generates its own WAL record and therefore its own change event.** A naive `DELETE FROM outbox WHERE created_at < now() - interval '1 hour'` clearing 1.2 million rows in one statement produced a burst of 1.2 million change events, which the connector dutifully decoded and which pushed capture lag to eleven minutes.
+The janitor deleting outbox rows older than three days is not free: **a DELETE on a captured table generates its own WAL record and therefore its own change event.** The first version ran once an hour. Its `DELETE FROM outbox WHERE created_at < now() - interval '3 days'` cleared 1.2 million rows in one statement and produced a burst of 1.2 million change events, which the connector dutifully decoded and which pushed capture lag to eleven minutes.
 
 Two changes fixed it. The janitor now deletes in batches of 10,000 with a short pause between them, and the connector sets **`skipped.operations: d`** so deletes on the outbox are dropped at the front of the pipeline rather than filtered somewhere downstream. The connector-level `tombstones.on.delete` is also `false`, since a tombstone per deleted outbox row is pure noise.
 
@@ -2018,4 +2031,4 @@ Two changes fixed it. The janitor now deletes in batches of 10,000 with a short 
 | Tables captured | 12 dumped nightly | **1** |
 | New systems to operate | — | Kafka Connect, and one replication slot to watch |
 
-The last row is the honest cost. The team traded a fragile nightly job for a distributed system and a database object that can take the primary down if nobody watches it. What made that trade safe was not the connector's configuration but the **scoping decision**: capturing one outbox table instead of 900 business tables is what turned a ten-hour blast radius into a twelve-day one, and it is the decision this case study exists to make memorable.
+The last row is the honest cost. The team traded a fragile nightly job for a distributed system and a database object that can take the primary down if nobody watches it. Two decisions made that trade safe: a ceiling on the slot, so that a sink outage cannot fill the disk of the primary, and **outbox rows that outlive the slot**, so that a lost slot costs a replay and no events.

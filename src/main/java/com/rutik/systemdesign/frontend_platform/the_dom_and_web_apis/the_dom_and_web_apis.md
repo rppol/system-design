@@ -326,7 +326,7 @@ delegate their bubbling twins `focusin`, `focusout`, `mouseover`, `mouseout`.
 ### 6.6 Passive listeners
 
 `touchstart`, `touchmove`, `wheel` and `mousewheel` are **passive by default** when registered
-on `window`, `document` or `document.body`. On any other element the default is still
+on `window`, `document`, `document.documentElement` or `document.body`. On any other element the default is still
 non-passive:
 
 ```js
@@ -354,6 +354,8 @@ design: a non-passive listener *might* cancel, so the compositor cannot move a p
 main thread reports back, and the region becomes a non-fast scroll region. To genuinely cancel
 a gesture — a pull-to-refresh, a drawing canvas — pass `{ passive: false }` explicitly, or use
 CSS `touch-action: none`, which needs no main-thread round trip at all.
+
+<!-- clip the-swipe-waits-for-permission -->
 
 ### 6.7 The three observers
 
@@ -850,7 +852,7 @@ mutate during iteration; it also gives you a real Array with `map` and `filter`.
 
 Chrome logs `[Intervention] Unable to preventDefault inside passive event listener invocation.`
 and scrolls anyway. `touchstart`, `touchmove` and `wheel` are passive by default on `window`,
-`document` and `document.body` only — elsewhere the default still blocks, adding 90-140 ms of
+`document`, `document.documentElement` and `document.body` only — elsewhere the default still blocks, adding 90-140 ms of
 scroll latency per touch on mid-range Android. Mark them passive, or use CSS `touch-action`.
 
 **Q: Why is the DOM not the same thing as your HTML?**

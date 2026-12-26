@@ -813,6 +813,8 @@ The button now deletes confirmed data only. If unsent changes exist, the app fir
 
 Attachments were uploaded after the note, and the reading device treated a missing object as deleted. It removed the reference and synced the "cleaned" note. 0.3% of notes with pictures lost a reference in one week.
 
+<!-- clip reader-cuts-the-link-before-the-file-arrives -->
+
 A reader must never repair data that it did not create. A missing object is now a display state (§4.6), and only the cleanup job on the server deletes anything.
 
 ### Pitfall Summary

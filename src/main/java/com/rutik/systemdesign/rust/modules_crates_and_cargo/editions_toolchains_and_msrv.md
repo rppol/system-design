@@ -228,7 +228,7 @@ newer dependency stays as it is until you run `cargo update`.
 
 ### 6.3 Edition 2024 change list
 
-Every item below is `[ed2024]` and stabilized in 1.85. The migration lint is the one
+Every item below is `[ed2024]` and stabilized in 1.85, except let chains, which need 1.88 (6.5). The migration lint is the one
 `cargo fix --edition` runs.
 
 | Change | Migration lint | Automatic | Can change runtime behavior |
@@ -282,6 +282,8 @@ On edition 2024 the `Ref` from `slot.borrow()` drops before the `else` block run
 "RefCell already borrowed" at runtime, because the temporary lives until the end of the whole
 `if let`. The same rule applies to a `Mutex` or `RwLock` guard, where edition 2021 can
 deadlock instead of panic.
+
+<!-- clip the-read-guard-drops-before-else -->
 
 ### 6.5 Let chains
 
@@ -417,7 +419,7 @@ msrv:
 
 ### 6.10 Nightly features
 
-A `#![feature(...)]` attribute compiles only on nightly. A production crate that needs one
+A `#![feature(...)]` attribute is an error on stable and beta, and compiles on nightly. A production crate that needs one
 ties every user to a nightly toolchain and to a feature that can change or disappear.
 Policy for a service team:
 
@@ -709,7 +711,7 @@ Use `cargo msrv` when you choose the value and `cargo hack` in CI to hold it.
 **Q: Should a production crate depend on nightly features?**
 **Short:** No; a feature gate ties every user to nightly and to an API that can change, so keep nightly to tools like Miri and cargo fuzz.
 
-`#![feature(...)]` compiles only on nightly, and unstable features change or disappear
+Stable and beta reject `#![feature(...)]`, and unstable features change or disappear
 without a deprecation cycle. Every consumer of the crate must then run nightly too.
 `RUSTC_BOOTSTRAP=1` makes stable accept feature gates, but it exists to build the compiler
 and gives no stability promise. Use nightly only for tools that need it, pin its date in

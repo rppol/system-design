@@ -73,7 +73,7 @@ DuckDB on one large instance handles hundreds of gigabytes with no cluster at al
 
 | Change in 4.0 | What breaks |
 |---|---|
-| ANSI SQL mode on by default (`spark.sql.ansi.enabled=true`) | Invalid casts, integer overflow and division by zero now raise errors instead of returning `NULL` |
+| ANSI SQL mode on by default (`spark.sql.ansi.enabled=true`) | Invalid casts and division by zero now raise errors instead of returning `NULL`, and integer overflow raises an error instead of wrapping around |
 | JDK 17 default, JDK 8 and 11 dropped | Images and clusters on Java 11 cannot run 4.x |
 | Scala 2.13 only, 2.12 dropped | Every Scala JAR must be rebuilt for 2.13 |
 | Mesos removed | Standalone, YARN and Kubernetes remain |
@@ -328,7 +328,9 @@ the Spark 4.3 tuning guide:
 | `spark.sql.adaptive.skewJoin.skewedPartitionFactor` | 5.0 | Skewed if larger than 5x the median partition... |
 | `spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes` | 256 MB | ...and larger than 256 MB |
 | `spark.sql.adaptive.autoBroadcastJoinThreshold` | same as `spark.sql.autoBroadcastJoinThreshold` | Runtime broadcast threshold |
-| `spark.sql.adaptive.localShuffleReader.enabled` | `true` | Reads shuffle locally after a switch to broadcast join |
+| `spark.sql.adaptive.localShuffleReader.enabled` | `true` | After a switch to a broadcast join, a task reads the big side's blocks of one map output, on the executor that holds them where possible |
+
+<!-- clip a-finished-shuffle-changes-the-next-join -->
 
 The `parallelismFirst=true` default is a trap on shared clusters. It tells AQE to keep many
 small partitions so the job uses every core. On a cluster where other jobs also want those
@@ -811,7 +813,7 @@ Related reading: [data pipelines and processing](../../ml/data_pipelines_and_pro
 AQE's skew optimization detects partitions larger than 5x the median and above 256 MB at a join's shuffle boundary, splits them, and replicates the matching side. A `groupBy` or a window keyed on one hot value has nothing to replicate: every row for that key must meet in one task. Find the key first (the stage's task-level metrics in the Spark UI show the outlier's input size). If it is junk, such as a bot or a `NULL` placeholder, filter it. If it is real, aggregate by `(key, salt)` with a small random salt, then aggregate the partial results by `key`.
 
 **Q: After upgrading to Spark 4.0, jobs that ran for years fail with CAST_INVALID_INPUT and DIVIDE_BY_ZERO. What changed and how do you fix it?**
-**Short:** Spark 4.0 turned ANSI SQL mode on by default, so bad casts, overflow and division by zero raise errors instead of NULL, and try_cast or try_divide restore NULL where intended.
+**Short:** Spark 4.0 turned ANSI SQL mode on by default, so bad casts and 1/0 raise errors, not NULL, and overflow no longer wraps. try_cast and try_divide give NULL where intended.
 With `spark.sql.ansi.enabled` defaulting to `true`, `CAST('abc' AS INT)` errors instead of returning `NULL`, integer overflow errors instead of wrapping, and `1/0` errors. Those old results were silent data corruption in many pipelines. Fix each site by stating intent: `try_cast`, `try_add`, `try_divide` and `try_element_at` return `NULL` on bad input, and widen columns that overflow. Turning ANSI off globally restores the old behavior and the old hidden bugs, so keep it only as a short migration bridge.
 
 **Q: Executors on Kubernetes keep dying with OOMKilled, but the Spark UI shows the heap half used. What is going on?**
@@ -937,8 +939,8 @@ A cluster has fixed costs: executor startup, scheduling, shuffle machinery and t
 ### The situation
 
 A consumer app logs 8 TB of compressed Parquet clickstream a day into an Iceberg table. A
-nightly job sessionizes events per user (30-minute inactivity gap), joins sessions to a 300 GB
-user dimension and a product table, and writes a sessions table that the morning dashboards
+nightly job joins the events to a product table, sessionizes them per user (30-minute inactivity
+gap), joins the sessions to a 300 GB user dimension, and writes a sessions table that the morning dashboards
 and the ML feature pipeline read. The job runs on Spark 4.3 on Kubernetes, scheduled by
 Airflow. It takes 5 hours 40 minutes and must finish within 3 hours, before the 06:00 feature
 build. The spot-node bill is the second-largest line in the data platform budget.

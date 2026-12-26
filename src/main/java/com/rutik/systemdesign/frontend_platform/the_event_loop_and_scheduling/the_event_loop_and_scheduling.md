@@ -15,7 +15,7 @@ it is **put the work somewhere else**, and there are only four somewhere-elses:
 | Where | Mechanism | Buys you |
 |-------|-----------|----------|
 | Later in the same turn | microtask queue | ordering guarantees, drains before rendering |
-| A later turn | `setTimeout`, `scheduler.postTask()`, `scheduler.yield()` | a rendering opportunity in between |
+| A later turn | `setTimeout`, `scheduler.postTask()`, `scheduler.yield()` | a chance to render in between |
 | Just before paint | `requestAnimationFrame` | a write that lands in the frame it belongs to |
 | Another thread | Web Worker | real parallelism, at the cost of no DOM |
 
@@ -47,12 +47,13 @@ the waiter will not abandon it halfway. Microtasks are the follow-up requests th
 customer makes before the waiter walks away — "and a fork, and salt" — all honoured *before
 the next customer is looked at*. Keep adding them and the kitchen never sends a plate.
 
-**Why it matters.** Rendering is not a task. It is a **rendering opportunity** the browser
-takes between tasks, if it gets one. A 180 ms task at 60 Hz costs 10 consecutive frames.
+**Why it matters.** Rendering is a task too. At each **rendering opportunity** the browser
+queues one, and it waits behind the running task like a click does. A 180 ms task at 60 Hz
+costs 10 consecutive frames.
 
 **Key insight, and the one that catches everyone.** Tasks and microtasks look
-interchangeable — both "run this later" — and they are not. A `setTimeout` chain lets the
-page render between every link; an identical `queueMicrotask` chain renders **zero frames**,
+interchangeable, because both "run this later", and they are not. A `setTimeout` chain gives the
+page a chance to render between its links; an identical `queueMicrotask` chain renders **zero frames**,
 because the microtask queue must be *empty* before the loop moves on, and a microtask that
 enqueues a microtask never lets it empty.
 
@@ -62,12 +63,13 @@ enqueues a microtask never lets it empty.
 
 1. **One task per turn, run to completion.** Nothing preempts a running task — not a click,
    not a timer, not the compositor asking for a frame.
-2. **The microtask queue drains to empty** after every task, and before rendering. It is
-   drained, not stepped.
+2. **The microtask queue drains to empty** after every task, before the browser picks the next
+   one, rendering included. It is drained, not stepped.
 3. **There is not one task queue.** The spec defines multiple **task sources**, and the
    browser picks which to service — which is why a click can jump ahead of a pending timer.
-4. **Rendering is an opportunity, not a queue entry.** The browser takes it roughly at the
-   display refresh rate, and skips it entirely when the page is hidden.
+4. **Rendering has its own task source.** At a rendering opportunity, roughly once per display
+   refresh, HTML queues a task that updates the rendering, and the browser chooses when to run
+   it. A hidden page gets none.
 5. **`requestAnimationFrame` is inside the frame; `setTimeout` is between frames**, and a
    worker gives you a second thread but never a second DOM.
 6. **50 ms is the line.** A task at or above 50 ms is a *long task* by spec and is the unit
@@ -87,9 +89,10 @@ choice to the browser so it can prioritise. Chromium's ordering, highest first:
 | Task source | Examples | Practical priority |
 |-------------|----------|--------------------|
 | User interaction | `click`, `keydown`, `pointerdown` | highest — serviced ahead of pending timers |
-| `postTask` user-blocking | `scheduler.postTask(fn, { priority: "user-blocking" })` | equal to input |
-| Networking | `fetch` response, XHR `load` | high |
-| DOM manipulation | `MutationObserver` delivery, custom events | normal |
+| `postTask` user-blocking | `scheduler.postTask(fn, { priority: "user-blocking" })` | high, behind input |
+| Rendering | the task that runs rAF, style, layout and paint | normal, raised while an input waits for its paint or frames run late |
+| Networking | `fetch` response, XHR `load` | normal |
+| DOM manipulation | `load` event of an image | normal |
 | Timers | `setTimeout`, `setInterval` | normal, and clamped |
 | `postTask` background | `{ priority: "background" }` | lowest that still runs |
 | Idle | `requestIdleCallback` | only in leftover frame time |
@@ -102,11 +105,11 @@ mid-priority queue, no earlier than the clamp allows".
 | Mechanism | Runs | Renders in between | Use it for |
 |-----------|------|--------------------|------------|
 | `queueMicrotask` / `.then` | end of the current task | **never** | ordering, state consistency |
-| `scheduler.postTask` | a future task, at a chosen priority | yes | prioritised background work |
-| `scheduler.yield` | a future task, at the *original* priority | yes | splitting a long task in place |
-| `setTimeout(fn, 0)` | a future task, clamped | yes | the universal fallback |
+| `scheduler.postTask` | a future task, at a chosen priority | possible, not certain | prioritised background work |
+| `scheduler.yield` | a future task, at the *original* priority | possible, not certain | splitting a long task in place |
+| `setTimeout(fn, 0)` | a future task, clamped | possible, not certain | the universal fallback |
 | `requestAnimationFrame` | before the next paint | that frame | visual writes only |
-| `requestIdleCallback` | leftover time after paint | yes | genuinely optional work |
+| `requestIdleCallback` | leftover time after paint | yes, when a frame is due | genuinely optional work |
 
 ### 4.3 The three ways a page becomes unresponsive
 
@@ -129,33 +132,33 @@ A long task blocks main-thread paint until it returns. A microtask chain blocks 
 
 ## 5. Architecture Diagrams
 
-### 5.1 One turn on a timeline, and one turn that overruns
+### 5.1 One frame on a timeline, and one task that overruns
 
 ```
-  ONE EVENT-LOOP TURN AT 60 Hz - a rendering opportunity every 16.7 ms
+  ONE FRAME AT 60 Hz - a rendering opportunity every 16.7 ms
 
   0 ms                                                           16.7 ms
   |--------------------------------------------------------------------|
-  | task    | microtask drain | rAF callbacks | style+layout | paint   |
-  | click   | promise jobs    | write styles  | recalc       | draw    |
+  | task 1  | microtask drain | task 2: update the rendering           |
+  | click   | promise jobs    | rAF callbacks | style+layout | paint   |
   | 3.1 ms  | 0.8 ms          | 2.4 ms        | 4.2 ms       | 2.0 ms  |
   |--------------------------------------------------------------------|
     ^ exactly ONE       ^ drains to EMPTY        12.5 ms used, 4.2 spare
-      task per turn       before rendering
+      task per turn       before the next task
 
-  THE NEXT TURN - one 180 ms task, and the rendering opportunity never comes
+  THE NEXT TURN - one 180 ms task, and the rendering task waits for it
 
   0 ms         16.7        33.3        50.0       ...        180 ms
   |------------|-----------|-----------|-----------|-----------|
   |    one 180 ms task on the main thread, not preemptible     |
   |------------|-----------|-----------|-----------|-----------|
         ^ click at 9 ms                             ^ handler at 180 ms
-        10 rendering opportunities missed, 171 ms of input delay
+        10 frames missed, 171 ms of input delay
 ```
 
 The two bars differ in one respect only: the length of the first box. Nothing in the second is
-slow in a rendering sense — style, layout and paint never ran at all, because the loop cannot
-reach them until the task returns.
+slow in a rendering sense: style, layout and paint did not run at all, because the loop
+picks no other task until this one returns.
 
 ### 5.2 The loop itself, one full turn
 
@@ -166,15 +169,17 @@ flowchart LR
     classDef micro fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef rend fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef idle fill:#2c313a,stroke:#56b6c2,color:#abb2bf
-    P(["pick ONE task<br/>from a task source"])
+    R(["display refresh<br/>page visible"])
+    P(["pick ONE task<br/>the browser chooses<br/>the source"])
     T(["run it to completion<br/>no preemption"])
+    A(["rendering task<br/>rAF callbacks, then<br/>style, layout, paint"])
     M(["drain microtask queue<br/>until EMPTY"])
-    R{"rendering<br/>opportunity?"}
-    A(["rAF callbacks<br/>then style, layout, paint"])
-    I(["idle period left?<br/>run rIC callbacks"])
-    P --> T --> M --> R
-    R -->|"yes: page visible<br/>and frame due"| A --> I --> P
-    R -->|"no: hidden tab<br/>or no frame due"| P
+    I(["nothing to run?<br/>run rIC callbacks"])
+    R -->|"queues a<br/>rendering task"| P
+    P -->|"any other task"| T --> M
+    P -->|"rendering task"| A --> M
+    P -->|"no task ready"| I --> P
+    M -->|"next turn"| P
     class P pick
     class T task
     class M micro
@@ -183,8 +188,8 @@ flowchart LR
 ```
 
 The microtask box is the dangerous one: it is a **loop**, not a step. Anything it enqueues is
-appended to the same queue it is draining, so the arrow to the rendering opportunity is never
-taken.
+appended to the same queue it is draining, so the arrow back to the pick is never taken and
+the rendering task stays in its queue.
 
 ### 5.3 Why a click overtakes a pending timer
 
@@ -194,7 +199,7 @@ flowchart LR
     classDef loop fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     U(["user interaction<br/>click, keydown"])
     N(["networking<br/>fetch settled"])
-    D(["DOM manipulation<br/>observers, events"])
+    D(["DOM manipulation<br/>image load events"])
     TM(["timers<br/>setTimeout,<br/>setInterval"])
     BG(["postTask<br/>background"])
     L(["event loop<br/>chooses a source"])
@@ -220,24 +225,27 @@ among timers* is still FIFO by expiry.
 ```js
 // The HTML spec's event loop processing model, compressed to what matters.
 while (true) {
-  const task = pickTaskFromSomeTaskSource();   // ONE task, chosen source, may be none
+  const task = pickTaskFromSomeTaskSource();   // ONE task, the browser chooses the source
   if (task) run(task);                         // runs to completion, nothing preempts it
 
   while (microtaskQueue.length) {              // DRAIN, not step
     run(microtaskQueue.shift());               // a microtask may push onto this same queue
   }
 
-  if (isRenderingOpportunity()) {              // roughly at the display refresh rate
-    runAnimationFrameCallbacks();              // rAF, in registration order
-    recalculateStyle(); layout(); paint();     // owned by the rendering-pipeline module
-  }
-  if (idleTimeRemainsInThisFrame()) runIdleCallbacks();
+  if (noTaskIsReady()) runIdleCallbacks();     // until the next frame, 50 ms at most
 }
+
+// In parallel, at each rendering opportunity, roughly at the display refresh rate:
+queueTaskOnRenderingTaskSource(() => {
+  runAnimationFrameCallbacks();                // rAF, in registration order
+  recalculateStyle(); layout(); paint();       // owned by the rendering-pipeline module
+});
 ```
 
 Three facts fall out of this shape. `run(task)` has no timeout, so a slow task is a frozen
 page. The microtask `while` has no bound, so an unbounded chain never exits it. And rendering
-sits after both, so both can starve it.
+is a task of its own, so it waits for both, and its order against a timer that is due is the
+choice of the browser.
 
 ### 6.2 Tasks versus microtasks — the distinction that matters most
 
@@ -264,6 +272,8 @@ let b = 0;
 
 Allow about 2,500 ms for the task version if most timers wait around 4 ms. The browser can handle input and paint between tasks.
 
+<!-- clip each-microtask-refills-the-drain -->
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -273,8 +283,8 @@ sequenceDiagram
     L->>MQ: task ends, drain the queue
     MQ->>MQ: run step 1, it enqueues step 2
     MQ->>MQ: 500 steps, the queue is never empty
-    Note over L,RD: the loop cannot leave the drain, so rendering is never reached
-    L-->>RD: no rendering opportunity for 500 ms
+    Note over L,RD: the loop cannot leave the drain, so the rendering task cannot start
+    L-->>RD: the rendering task waits 500 ms
 ```
 
 ### 6.3 Promise scheduling, and the ordering question you will be asked
@@ -303,7 +313,7 @@ Semantics belong to
 
 ### 6.4 `requestAnimationFrame` — inside the frame, before paint
 
-An rAF callback runs after the microtask drain and **before style, layout and paint in the
+An rAF callback runs inside the rendering task, **before style, layout and paint in the
 same turn**, which makes it the correct place to write a visual change: the write lands right
 before the layout that was going to happen anyway.
 
@@ -551,10 +561,10 @@ the source of truth.
 
 | Dimension | Microtask | Task | rAF | rIC |
 |-----------|-----------|------|-----|-----|
-| Renders before it runs again | never | yes | it *is* the frame | yes |
+| Renders before it runs again | never | possible, not certain | it *is* the frame | yes, when a frame is due |
 | Latency to run | sub-millisecond | >= 4 ms if a clamped timer | up to 16.7 ms | unbounded |
 | Runs in a hidden tab | yes | throttled to 1/s, then 1/min | **no** | rarely |
-| Can starve rendering | **yes, completely** | no | only by overrunning | no |
+| Can starve rendering | **yes, completely** | only by overrunning | only by overrunning | only by overrunning |
 | Right for | state consistency, ordering | chunked work | visual writes | optional work |
 
 | Dimension | `scheduler.yield()` | `scheduler.postTask()` | `setTimeout(0)` | `MessageChannel` |
@@ -626,7 +636,7 @@ function processAll(items) {
   Promise.resolve().then(() => processAll(items));   // still the SAME microtask drain
 }
 
-// FIX — one item per task. The loop turns, the page paints, the user can cancel.
+// FIX: one item per task. The loop turns, the page can paint, the user can cancel.
 async function processAll(items) {
   while (items.length) {
     handle(items.shift());
@@ -666,12 +676,12 @@ first `await`, which is why `5` is synchronous and `6` is not. `queueMicrotask` 
 share one queue, so registration order decides `3` before `4`. The task always runs last.
 
 **Q: Why does an infinite microtask chain freeze the page when an equivalent `setTimeout` chain does not?**
-**Short:** An unbounded microtask chain never lets the drain loop exit, and rendering sits after that loop, so the browser never reaches a rendering opportunity.
+**Short:** An unbounded microtask chain never lets the drain loop exit, and rendering is a separate task that waits for that loop, so the browser never paints.
 
-The event loop drains the microtask queue **to empty** before rendering; a microtask that
-enqueues another is appended to the queue being drained, so the exit condition is never met.
+The event loop drains the microtask queue **to empty** before it picks the next task, and
+rendering is such a task; a microtask that enqueues another is appended to the queue being drained, so the exit condition is never met.
 The same 500 x 1 ms of work chained as microtasks paints **0 frames**; chained as tasks it
-paints about 150 and stays clickable, at 5x the wall-clock time. Chain tasks, not microtasks.
+can paint about 150 and stays clickable, at 5x the wall-clock time. Chain tasks, not microtasks.
 
 **Q: What makes a task "long", and why does that number matter?**
 **Short:** Any task occupying the main thread for 50 ms or more is a long task by the Long Tasks API definition, because input arriving during it cannot be handled until it returns.
@@ -685,7 +695,7 @@ better on `long-animation-frame` (Chromium 123+), whose `blockingDuration` and p
 **Short:** Awaiting a scheduler yield point splits one task into several and resumes at the front of its own priority queue, so unrelated timers cannot overtake the remaining work.
 
 Insert `await scheduler.yield()` every 200-250 items and each chunk becomes its own task, with
-a rendering opportunity in between. `setTimeout(fn, 0)` also yields, but the continuation goes
+a chance to render in between. `setTimeout(fn, 0)` also yields, but the continuation goes
 to the **back** of a mid-priority queue and is clamped to 4 ms once nesting exceeds 5 levels,
 so a page with busy timers can starve your own work. Feature-detect: `scheduler.yield()`
 reaches about 72.8% of traffic and Safari has no `scheduler` at all.
@@ -699,7 +709,7 @@ rAF also tracks the real refresh rate — 8.3 ms on a 120 Hz panel — and **sto
 background tab**, while timers are only throttled. Use rAF for visual writes, never as a timer.
 
 **Q: When exactly does code after an `await` run?**
-**Short:** Resumption after await is queued as a microtask, so it runs in the current turn's drain, before rendering and before any pending task.
+**Short:** Once the awaited value settles, the rest of the function is queued as a microtask, so it runs in the drain of that turn, before the next task and before the next paint.
 
 `await` is `.then` with different syntax: `async f(){ const v = await g(); use(v); }` schedules
 `use(v)` exactly as `g().then(use)` does. A native promise or a plain value costs one microtask
@@ -750,10 +760,10 @@ side-channel read primitive. In exchange you get zero-copy shared memory across 
 coordinated with `Atomics.wait` and `Atomics.notify`.
 
 **Q: Is there one task queue, and how can a click run before an earlier timer?**
-**Short:** Task sources are separate queues and the spec lets the browser choose which to service, so user interaction is picked ahead of a timer that was queued first.
+**Short:** Each task source feeds one task queue and the spec lets the browser choose which queue to serve, so Chromium can run a click ahead of a timer that was queued first.
 
-Chromium services input and `user-blocking` tasks above networking, above DOM manipulation and
-timers, above `background` tasks, above idle callbacks. Ordering is only guaranteed **within**
+Chromium services input first, then `user-blocking` tasks, then networking, DOM manipulation
+and timers at one normal level, then `background` tasks, then idle callbacks. Ordering is only guaranteed **within**
 a source: two timers with the same expiry run in registration order. This is also why
 `postTask` priorities work at all, and why a page flooded with timers still answers a click.
 
@@ -796,7 +806,7 @@ second.
 **Q: What do `scheduler.postTask()`'s priorities mean in practice?**
 **Short:** Posting with an explicit priority lets background work sit behind input permanently, and a TaskController can promote or abort it after the fact.
 
-`user-blocking` is peer to input and should be rare; `user-visible` is the default and suits
+`user-blocking` comes right behind input and should be rare; `user-visible` is the default and suits
 anything the user is waiting on; `background` runs only when nothing better is queued —
 prefetching, index building, cache warming. Construct a `TaskController`, pass its `signal`,
 and call `setPriority("user-blocking")` when the user asks for the result, or `abort()` on
@@ -813,12 +823,14 @@ the check looks only at input. A loop that calls `scheduler.yield()` when
 second, and works the same outside Chromium, where `isInputPending` never shipped.
 
 **Q: What exactly is a "rendering opportunity", and when does the browser skip one?**
-**Short:** The rendering opportunity is a checkpoint the loop reaches after every microtask drain, and the browser skips it whenever painting would produce nothing a user could see.
+**Short:** A rendering opportunity is a moment, at most once per display refresh, when the browser can show the page, so it queues a task that updates the rendering.
 
-It is taken at most once per display refresh — 16.7 ms at 60 Hz, 8.3 ms at 120 Hz — and skipped
-entirely for a hidden document, a cross-origin iframe scrolled out of view, or a document with
-no visible change pending. This is why rAF callbacks never fire in a background tab, and why a
-long task does not merely delay a frame: it deletes every opportunity that fell inside it.
+It comes at most every 16.7 ms at 60 Hz and every 8.3 ms at 120 Hz. The queued task runs rAF
+callbacks, style, layout and paint, and the browser chooses when to run it among the other
+tasks. A hidden document gets no update, and a document with no visible change and no rAF
+callback is left out. This is why rAF callbacks never fire in a background tab, and why a long
+task costs more than one frame: the page paints once after it, whatever number of refreshes
+fell inside it.
 
 ---
 

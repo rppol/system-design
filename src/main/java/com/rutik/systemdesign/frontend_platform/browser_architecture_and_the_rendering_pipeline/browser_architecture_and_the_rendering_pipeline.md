@@ -584,7 +584,7 @@ same-origin` plus `Cross-Origin-Embedder-Policy: require-corp` opts into full cr
 isolation, the precondition for `SharedArrayBuffer`.
 
 **A scroll that stuttered because of one listener.** A product page bound
-`document.addEventListener("touchstart", fn)` for a carousel. A non-passive listener may call
+`document.addEventListener("touchstart", fn, { passive: false })` for a carousel. A non-passive listener may call
 `preventDefault()`, so the compositor cannot scroll until the main thread confirms it did
 not, and the whole document becomes a non-fast scroll region — 90-140 ms of added scroll
 latency per touch on a mid-range Android device. `{ passive: true }` removed it entirely.
@@ -827,9 +827,11 @@ is opt-in via `Origin-Agent-Cluster`, and full cross-origin isolation needs COOP
 **Q: Which thread handles scrolling, and when does it fall back to the main thread?**
 **Short:** Scrolling runs on the compositor thread by default, which is why a page scrolls while JavaScript is busy, until a non-passive listener forces the compositor to wait.
 
-A `touchstart` or `wheel` listener registered without `{ passive: true }` may call
-`preventDefault()`, so the compositor must ask the main thread first — the region becomes a
-non-fast scroll region, adding 90-140 ms per touch on mid-range Android. Mark every
+A `touchstart` or `wheel` listener on an element may call `preventDefault()` unless it is
+registered with `{ passive: true }`, so the compositor must ask the main thread first. The region
+becomes a non-fast scroll region, adding 90-140 ms per touch on mid-range Android. On `window`,
+`document`, `<html>` and `<body>` these listeners are passive by default, and only
+`{ passive: false }` has this effect. Mark every
 scroll-adjacent listener passive; the API is in
 [The DOM and Web APIs](../the_dom_and_web_apis/the_dom_and_web_apis.md).
 

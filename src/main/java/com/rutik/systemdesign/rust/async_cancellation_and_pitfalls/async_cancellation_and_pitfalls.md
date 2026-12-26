@@ -37,7 +37,7 @@ This page also collects the other async traps that show up in production: blocki
 ## 3. Core Principles
 
 1. **Drop is cancellation.** A dropped future runs no more of its body. Destructors of its saved locals run in reverse order.
-2. **Cancellation happens only at `.await`.** Code between two `.await`s runs to completion once started. That is the unit of atomicity in async Rust.
+2. **A started future stops only at an `.await`.** Code between two `.await`s runs to completion once started. That is the unit of atomicity in async Rust. A future dropped before its first poll runs none of its body.
 3. **Cancel safe means restartable.** The tokio docs define it: if a future has not completed, it must be a no-op to drop it and recreate it.
 4. **Cooperative cancellation is a signal, abort is a drop.** A `CancellationToken` asks tasks to stop at a point they choose. `abort()` drops them at the next poll.
 5. **Cleanup is sync.** `Drop` cannot `.await`. Async cleanup runs before the drop, in an explicit `close().await`, or in a spawned task.
@@ -257,6 +257,8 @@ loop {
 `tokio_util::codec::FramedRead` packages this pattern: it owns the buffer, and `StreamExt::next` on it is cancel safe.
 
 **Sending inside `select!`.** `tx.send(msg)` in a branch loses `msg` if another branch wins. Reserve capacity first, then send synchronously:
+
+<!-- clip reserve-the-slot-before-moving-the-message -->
 
 ```rust
 // fragment: tokio 1.54.1
@@ -698,9 +700,9 @@ At 20,000 excess messages per second of 2 KB each, an unbounded channel grows by
 `Arc<Semaphore>` with `acquire_owned()` gives an `OwnedSemaphorePermit` that can move into a spawned task and releases in `Drop`, even if the task is aborted. It bounds concurrent uploads, database calls or `spawn_blocking` use. `Semaphore::acquire` is not cancel safe only in that it loses its FIFO place.
 
 **Q: Which code in an async function can be cancelled, and which cannot?**
-**Short:** Only the await points are cancellation points; code between two awaits always runs to completion once it starts.
+**Short:** Once a future has started, only its await points are cancellation points; code between two awaits always runs to completion.
 
-That makes the stretch between awaits the unit of atomicity. Keep invariants intact at each `.await`: update a struct fully before awaiting, not half before and half after. A multi-step update that spans awaits needs a design that tolerates stopping in the middle, such as a write-ahead record or an idempotent replay.
+A future that is dropped before its first poll runs none of its body. After that, the stretch between two awaits is the unit of atomicity. Keep invariants intact at each `.await`: update a struct fully before awaiting, not half before and half after. A multi-step update that spans awaits needs a design that tolerates stopping in the middle, such as a write-ahead record or an idempotent replay.
 
 **Q: Why should a cancelled async task release resources in `Drop` impls?**
 **Short:** Drop impls are the only code that runs when a future is cancelled, so permits, leases and gauges released there are released on every path.

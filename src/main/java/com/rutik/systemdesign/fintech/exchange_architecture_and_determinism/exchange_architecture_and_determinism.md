@@ -683,6 +683,8 @@ replicas logged the same wrong id, so a replica-agreement test passed. A test th
 expiry output against the orders left in the book catches it. Read the key and value into locals
 before calling `remove`.
 
+<!-- clip the-successor-takes-the-expired-orders-place -->
+
 ---
 
 ## 11. Technologies & Tools

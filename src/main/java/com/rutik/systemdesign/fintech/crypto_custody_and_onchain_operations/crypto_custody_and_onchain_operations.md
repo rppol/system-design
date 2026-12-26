@@ -260,8 +260,8 @@ Rules that follow:
 ### 6.2 Confirmations, finality and reorgs
 
 A block can be replaced by a competing block at the same height. Transactions in the losing
-block return to the mempool, and some never confirm again (a double spend in the replacing
-block, or a fee too low). So a custodian credits a deposit only at a depth its policy accepts.
+block go back to the mempool if they are still valid. Some never confirm again (a double spend
+in the replacing block makes them invalid, or their fee is too low). So a custodian credits a deposit only at a depth its policy accepts.
 
 Ethereum proof of stake uses 12-second slots and 32-slot epochs. A checkpoint is finalized when
 a supermajority link (2/3 of staked ETH) joins two checkpoints. In the normal case that
@@ -282,6 +282,8 @@ The indexer keys every credit by `(chain, tx_hash, output_or_log_index)`, so rep
 after a restart never credits twice. On a reorg it compares the stored block hash at each
 height with the canonical one, and for any credited deposit whose block left the chain it
 writes a reversing entry.
+
+<!-- clip a-replaced-block-sends-a-reversal-to-the-ledger -->
 
 ```java
 import java.util.*;
@@ -977,8 +979,8 @@ what keeps the books right when it happens.
 
 1. Write a confirmation policy per chain, sized to deposit amount, and review it when the
    chain's security changes.
-2. Key every deposit credit by `(chain, tx_hash, output_or_log_index)` with a unique
-   constraint.
+2. Key every deposit credit by `(chain, tx_hash, output_or_log_index)`, with a unique
+   index on the credits that are not reversed.
 3. Store the signed transaction per withdrawal id before the first broadcast. Retries resend
    it. Fee bumps reuse the nonce or inputs.
 4. Allocate EVM nonces from one locked row per sending address.
@@ -1025,11 +1027,12 @@ SELECT account_id, sum(amount) AS balance FROM deposit_credit_v0 GROUP BY accoun
 
 Nothing failed. Alice saw 1 BTC instead of 0.5 BTC and could withdraw it.
 
-**Fix.** The deposit key is a primary key, credits and reversals are separate append-only
-entries, and the solvency check reads holdings and liabilities from the same database:
+**Fix.** A unique index allows one live credit for each deposit key, credits and reversals are
+separate append-only ledger entries, and the solvency check reads holdings and liabilities from the same database:
 
 ```sql
 CREATE TABLE deposit (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     chain       text    NOT NULL,
     tx_hash     text    NOT NULL,
     out_index   int     NOT NULL,
@@ -1037,8 +1040,9 @@ CREATE TABLE deposit (
     asset       text    NOT NULL,
     amount      numeric(78,0) NOT NULL CHECK (amount > 0),
     block_hash  text    NOT NULL,
-    PRIMARY KEY (chain, tx_hash, out_index)
+    reversed    boolean NOT NULL DEFAULT false
 );
+CREATE UNIQUE INDEX deposit_live ON deposit (chain, tx_hash, out_index) WHERE NOT reversed;
 
 CREATE TABLE ledger_entry (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1060,12 +1064,16 @@ CREATE TABLE onchain_holding (
 CREATE FUNCTION credit_deposit(p_chain text, p_tx text, p_idx int, p_acct text,
                                p_asset text, p_amt numeric, p_block text)
 RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    v_id bigint;
 BEGIN
-    INSERT INTO deposit VALUES (p_chain, p_tx, p_idx, p_acct, p_asset, p_amt, p_block)
-    ON CONFLICT DO NOTHING;
+    INSERT INTO deposit (chain, tx_hash, out_index, account_id, asset, amount, block_hash)
+    VALUES (p_chain, p_tx, p_idx, p_acct, p_asset, p_amt, p_block)
+    ON CONFLICT DO NOTHING
+    RETURNING id INTO v_id;
     IF FOUND THEN
         INSERT INTO ledger_entry (account_id, asset, amount, reason, ref)
-        VALUES (p_acct, p_asset, p_amt, 'deposit', p_chain || ':' || p_tx || ':' || p_idx);
+        VALUES (p_acct, p_asset, p_amt, 'deposit', v_id::text);
     END IF;
 END $$;
 
@@ -1074,10 +1082,13 @@ SELECT credit_deposit('btc', 'ab12', 0, 'alice', 'BTC', 50000000, 'h100'); -- re
 SELECT credit_deposit('btc', 'cd34', 1, 'bob',   'BTC', 20000000, 'h101');
 
 -- block h100 is reorganized out: post a reversal, keep the credit
+WITH gone AS (
+    UPDATE deposit SET reversed = true
+    WHERE block_hash = 'h100' AND NOT reversed
+    RETURNING id, account_id, asset, amount
+)
 INSERT INTO ledger_entry (account_id, asset, amount, reason, ref)
-SELECT account_id, asset, -amount, 'reorg_reversal', chain || ':' || tx_hash || ':' || out_index
-FROM deposit WHERE block_hash = 'h100'
-ON CONFLICT (reason, ref) DO NOTHING;
+SELECT account_id, asset, -amount, 'reorg_reversal', id::text FROM gone;
 
 INSERT INTO onchain_holding VALUES ('bc1q-hot', 'BTC', 20000000);
 
@@ -1095,8 +1106,10 @@ FROM liabilities l
 JOIN (SELECT asset, sum(amount) AS held FROM onchain_holding GROUP BY asset) h USING (asset);
 ```
 
-The second call to `credit_deposit` hits the primary key and writes nothing. The reversal is a
-new entry with its own unique `(reason, ref)`, so a replayed reorg handler is also a no-op. The
+The second call to `credit_deposit` hits the unique index and writes nothing. The reversal marks
+the deposit row and adds a ledger entry in one statement, so a replayed reorg handler finds no
+row and is also a no-op. If a later block includes the transaction again, the index no longer
+counts the reversed row, and `credit_deposit` writes a new credit. The
 solvency query sums only positive balances: a negative account (a customer who withdrew a
 reversed deposit) is a receivable to collect, not a reduction in what the exchange owes
 everyone else. That is the same reason the Merkle sum tree in §6.7 rejects negative leaves.

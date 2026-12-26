@@ -544,7 +544,7 @@ impl Config {
     pub fn publish(&self, next: Snapshot) {
         let old = self.current.swap(Arc::new(next));
         // The old snapshot may still have readers. Hand our reference to the
-        // reaper so the last drop is unlikely to happen on a request worker.
+        // reaper, which keeps it until it is the only owner.
         let _ = self.reaper.send(old);
     }
 }
@@ -552,9 +552,11 @@ impl Config {
 
 `load()` returns a guard that is cheaper than cloning an `Arc`, and the request copies out the small route result (cluster id, timeouts, header rules as `Arc`s) before it awaits anything. Holding the guard across an `.await` defeats its fast path, so the rule is the same as for the pool lock: load, copy out, drop.
 
-**The Rust-specific problem is reclamation.** In Go, the old snapshot becomes garbage and the collector frees it later on its own threads. In Rust, the old snapshot is freed by `drop`, on whichever thread drops the last `Arc`. A request that loaded the old snapshot through `load_full()`, or kept one route's `Arc<RouteTable>`, can be the last owner. Then that request's worker runs the destructor for a 120 MiB table built from about 2 million small allocations. That is 30 to 45 ms of `free` calls inside one request, and every other task queued on that worker waits too.
+**The Rust-specific problem is reclamation.** In Go, the old snapshot becomes garbage and the collector frees it later on its own threads. In Rust, the old snapshot is freed by `drop`, on whichever thread drops the last `Arc`. A request that loaded the old snapshot through `load_full()`, or that still holds a guard when `swap` runs, can be the last owner. Then that request's worker runs the destructor for a 120 MiB table built from about 2 million small allocations. That is 30 to 45 ms of `free` calls inside one request, and every other task queued on that worker waits too.
 
-The reaper thread takes the swap's reference and holds it for a grace period longer than the longest request (30 s here), then drops it. Most of the time the reaper is the last owner. When a slow request outlives the grace period, that request still pays, so the routes keep large tables behind one more `Arc` and the reaper retries `Arc::try_unwrap` until it succeeds, which makes the reaper the last owner in every case where request code only holds small per-route pieces. The p99.9 effect is in §2: 48 ms during a config push without the reaper, 3.2 ms with it.
+<!-- clip the-reaper-takes-the-last-reference -->
+
+The reaper thread takes the reference that `swap` returns. A first version kept it for a fixed grace period, longer than the longest request (30 s here), and then dropped it. That is not enough: a request that outlives the grace period is the last owner again, and its worker pays. So the reaper calls `Arc::try_unwrap`, which succeeds only for the sole owner and gives the `Arc` back if somebody else still holds one. The reaper keeps that `Arc` and tries again later. It is then always the last owner, and the table is freed on its thread. The p99.9 effect is in §2: 48 ms during a config push without the reaper, 3.2 ms with it.
 
 ### 4.6 Cancel-safe forwarding
 
@@ -715,7 +717,7 @@ use tikv_jemallocator::Jemalloc;
 static GLOBAL: Jemalloc = Jemalloc;
 ```
 
-The full memory model, including container limits, allocation-failure aborts, dhat and heaptrack, is in [Memory Budgets Without a GC](cross_cutting/memory_budgets_without_a_gc.md). The point for this proxy: alert on RSS minus allocator-reported live bytes, not on RSS alone. That gap is fragmentation, and no amount of tuning the code's allocation rate will close it on glibc.
+The full memory model, including container limits, allocation-failure aborts, dhat and heaptrack, is in [Memory Budgets Without a GC](cross_cutting/memory_budgets_without_a_gc.md). The point for this proxy: alert on RSS minus allocator-reported live bytes, not on RSS alone. A gap that grows is mostly fragmentation: free memory that the allocator keeps. Fewer allocations make it smaller, but on glibc they do not remove its cause, the many arenas.
 
 ### 4.9 The `unsafe` surface
 
@@ -818,11 +820,11 @@ The Go study argues the Go-versus-Envoy case. The Rust case is different in one 
 
 1. **Added latency p50, p99, p99.9 per route.** Proxy total minus upstream time. The only latency the proxy owns.
 2. **Upstream reuse ratio per origin.** `1 - new_upstream_connections / upstream_requests`. Alert under 99%. A drop is the earliest sign of a pool bug or an origin closing idle connections early.
-3. **RSS minus allocator live bytes.** jemalloc `stats.allocated` against cgroup RSS. A growing gap is fragmentation. A growing live number is a leak or a load change.
+3. **RSS minus allocator live bytes.** jemalloc `stats.allocated` against cgroup RSS. A growing gap points to fragmentation. A growing live number is a leak or a load change.
 4. **Tokio runtime metrics.** Worker busy ratio, global and local queue depth, steal count, blocking-pool threads. A local queue near its 256 slots on one worker with idle peers means stealing is not keeping up, usually because tasks are too coarse.
 5. **Task poll time histogram.** Any poll over 1 ms is a bug: a blocking call or a long synchronous loop on a worker.
 6. **Shed and limit counters.** `load_shed` 503s per route and `concurrency_limit` saturation. Shedding is correct behavior at capacity. Shedding below 60% CPU is a stuck dependency.
-7. **Config version per instance and reaper queue depth.** A reaper queue that grows means snapshots outlive the grace period, so some request holds old routes.
+7. **Config version per instance and reaper queue depth.** A reaper queue that grows means that some request holds an old snapshot for a long time.
 
 ### Runbook: p99 added latency over 2 ms
 
@@ -983,7 +985,7 @@ Any method may be retried when a reused keep-alive connection failed before the 
 **Q: Config reload uses arc-swap. Where is the old snapshot freed, and why does it matter?**
 **Short:** On the thread that drops its last `Arc`, which can be a request worker freeing a large table mid-request, so a reaper thread should own that drop.
 
-`ArcSwap::load` gives readers a cheap guard with no lock and no refcount write, which removes the contention the arc-swap docs describe for `RwLock<Arc<T>>`. It does not decide when memory is freed. In Go the collector frees the old snapshot later on its own threads. In Rust the destructor runs on whichever thread drops the last reference. If a request kept a full snapshot `Arc` and finished after the swap, its worker frees a 120 MiB table of about 2 million allocations, 30 to 45 ms of `free`, and stalls every task queued on that worker. Send the old `Arc` from `swap` to a reaper thread that holds it past the longest request and drops it there, and copy small values out of the snapshot instead of keeping the snapshot.
+`ArcSwap::load` gives readers a cheap guard with no lock and no refcount write, which removes the contention the arc-swap docs describe for `RwLock<Arc<T>>`. It does not decide when memory is freed. In Go the collector frees the old snapshot later on its own threads. In Rust the destructor runs on whichever thread drops the last reference. If a request kept a full snapshot `Arc` and finished after the swap, its worker frees a 120 MiB table of about 2 million allocations, 30 to 45 ms of `free`, and stalls every task queued on that worker. Send the old `Arc` from `swap` to a reaper thread that keeps it until `Arc::try_unwrap` succeeds and frees it there, and copy small values out of the snapshot instead of keeping the snapshot.
 
 **Q: How do you estimate memory per connection for 200,000 connections?**
 **Short:** Use Little's Law to split idle from active connections, then add future size, buffers held while idle, and TLS state for each group.

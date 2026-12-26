@@ -206,10 +206,10 @@ flowchart LR
     classDef br fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef nd fill:#2c313a,stroke:#98c379,color:#abb2bf
     subgraph Browser
-      B1(["pick ONE task<br/>from a task source"])
+      B3(["display refresh<br/>queues a rendering task<br/>rAF, style, layout, paint"])
+      B1(["pick and run ONE task<br/>the browser chooses"])
       B2(["drain microtasks"])
-      B3(["rendering opportunity<br/>rAF, style, layout, paint"])
-      B1 --> B2 --> B3 --> B1
+      B3 --> B1 --> B2 --> B1
     end
     subgraph Node["Node, drain is nextTick then microtasks"]
       N1(["timers"])
@@ -818,7 +818,7 @@ thousands of connections on one thread. The practical consequence: raising `UV_T
 does nothing for an HTTP proxy and everything for a service writing uploads to disk.
 
 **Q: How is Node's event loop different from the browser's?**
-**Short:** Six named phases in a fixed cycle with a blocking poll step and an extra queue above microtasks, versus one task picked from prioritised sources followed by a rendering opportunity.
+**Short:** Six named phases in a fixed cycle with a blocking poll step and an extra queue above microtasks, versus one task at a time that the browser picks, with rendering as one of those tasks.
 
 Node runs timers, pending callbacks, idle/prepare, poll, check and close callbacks in order,
 draining `process.nextTick` then microtasks after every callback. It blocks on purpose in poll,

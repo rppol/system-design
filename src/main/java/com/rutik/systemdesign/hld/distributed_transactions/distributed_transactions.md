@@ -59,6 +59,8 @@ Adds a **pre-commit** phase between prepare and commit, plus per-step timeouts, 
 - **Guarantee**: non-blocking under coordinator crash (no network partition).
 - **Cost**: an extra network round trip on every transaction; still vulnerable to inconsistency under network partitions (a partitioned-off participant can independently commit while the rest of the cluster aborts). **3PC is rarely used in practice** — it's covered here because it appears in interviews as "what 2PC is missing," but real systems jump straight to Saga or TCC instead.
 
+<!-- clip pre-commit-message-lets-the-voters-finish -->
+
 ### 4.3 Saga Pattern (Orchestration vs. Choreography)
 
 A saga is a sequence of **local transactions**, each committing independently, where each step *i* has a corresponding **compensating transaction** *C(i)* that semantically undoes step *i* if a later step fails. There is no global lock and no coordinator that blocks participants.
@@ -1151,4 +1153,6 @@ Under half a row per cycle means the job is effectively idle and can afford an e
 2. **Debezium's initial snapshot phase replayed the entire `outbox` table's history** on first deployment, causing payments-service to receive ~3 months of historical `FundsDebited` events. Because consumers were already idempotent (by design, per Best Practice #2), this was a non-event operationally — but it did spike Kafka consumer lag alerts for ~20 minutes, which the on-call team initially mistook for an incident. **Lesson: idempotent consumers turn potential incidents into noisy-but-harmless events — but document the expected noise so on-call doesn't page unnecessarily.**
 
 3. **The reconciliation job's 10-minute "stuck" threshold was initially too aggressive** relative to the external payment network's documented (but rarely hit) 12-minute worst-case timeout — a transfer still legitimately in flight looked abandoned, so the job occasionally fired compensations for transfers that were about to succeed. Widened the threshold to 20 minutes (worst-case timeout + buffer) while leaving the 15-minute scan interval alone, eliminating false-positive compensations entirely. **Lesson: a reconciliation job's staleness threshold must exceed the slowest legitimate path it is watching, or the safety net becomes the failure source.**
+
+<!-- clip the-credit-beats-the-bank-payment -->
 

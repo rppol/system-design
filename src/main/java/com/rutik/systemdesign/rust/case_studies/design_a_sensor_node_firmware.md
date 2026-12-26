@@ -11,7 +11,7 @@
 
 ## Intuition
 
-> **Design intuition**: A battery sensor node has three budgets that C firmware enforces by habit and finds on the bench: RAM, microamps, and the right to replace its own code in the field. Rust with `no_std` and Embassy moves two of them into the compiler and the linker. Every task is a `static` whose size the compiler computes, so a RAM overrun is a link error, not a field crash. Every peripheral is a value that one owner holds, so a UART cannot stay on after its driver drops. The executor puts the core to sleep whenever no future is ready, so idle is the default state instead of a loop you write. The third budget, the field update, still needs a design: embassy-boot's A/B swap, a watchdog, and a self-test that decides when the new image is good.
+> **Design intuition**: A battery sensor node has three budgets that C firmware enforces by habit and finds on the bench: RAM, microamps, and the right to replace its own code in the field. Rust with `no_std` and Embassy moves two of them into the compiler and the linker. Every task is a `static` whose size the compiler computes, so tasks and buffers that do not fit in RAM are a link error, not a field crash. Only the stack needs a check at run time (§4.4). Every peripheral is a value that one owner holds, so a UART cannot stay on after its driver drops. The executor puts the core to sleep whenever no future is ready, so idle is the default state instead of a loop you write. The third budget, the field update, still needs a design: embassy-boot's A/B swap, a watchdog, and a self-test that decides when the new image is good.
 
 This is a **Rust runtime** case study about a `no_std` binary on a microcontroller. No Go or Python study covers this ground, because neither language runs on a 256 KB part without a runtime under it, so this study has no sibling to avoid. The word "edge" means something else in [MLOps: Edge and On-Device Deployment](../../mlops/edge_and_on_device_deployment/edge_and_on_device_deployment.md), which is about models on phones and gateways. Here the edge is a coin cell and a radio.
 
@@ -206,7 +206,7 @@ flowchart LR
     class wdt base
 ```
 
-Four async tasks share one thread-mode executor. The sample task owns the I2C bus. The report task owns the BLE host and the flash log. The OTA task owns the flash controller for the DFU slot. The supervisor owns the watchdog handle and pets it only when every other task has set its alive bit since the last pet. No two tasks share a peripheral, and the type system enforces that, because each driver takes its peripheral singleton by value.
+Four async tasks share one thread-mode executor. The sample task owns the I2C bus. The report task owns the BLE host and the flash log. The OTA task owns the flash controller for the DFU slot. The supervisor owns the watchdog handle and pets it only when every other running task has set its alive bit within its own time limit. No two tasks share a peripheral, and the type system enforces that, because each driver takes its peripheral singleton by value.
 
 ```mermaid
 stateDiagram-v2
@@ -323,7 +323,7 @@ async fn supervise(mut dog: WatchdogHandle) {
     let mut tick = Ticker::every(Duration::from_secs(2));
     loop {
         tick.next().await;
-        if sensor_core::alive::take_all() {
+        if sensor_core::alive::all_in_time() {
             dog.pet();
         }
     }
@@ -334,7 +334,7 @@ Three choices in this code carry the design:
 
 - `Sensor<Twim<'static>>` is concrete. Embassy task functions cannot be generic, so the driver stays generic in `sensor-driver` and becomes concrete at the task boundary. The host tests use the same generic driver with a mock bus.
 - `try_send` and a drop counter, not `send().await`. The sampler never waits for the reporter. If the channel is full, the sample goes to the counter, and the counter goes to the gateway. A blocked sampler would also stop setting its alive bit, and the watchdog would reset a node whose only fault is a slow radio.
-- The supervisor pets the watchdog only when every task reported since the last pet. A watchdog that one task pets proves only that this one task runs.
+- The supervisor pets the watchdog only when every running task has set its alive bit within that task's own time limit. A watchdog that one task pets proves only that this one task runs.
 
 ### 4.2 Peripheral ownership: why a forgotten peripheral is hard to write
 
@@ -456,6 +456,8 @@ flip-link does not measure stack depth. Interrupt handlers run on the same main 
 
 embassy-boot splits flash into four partitions: BOOTLOADER, ACTIVE, DFU and BOOTLOADER STATE. The application writes the next image into DFU. On reset the bootloader swaps the two partitions page by page, in both directions, and boots the result. The Embassy book describes the swap as power-fail safe because the old ACTIVE image moves into DFU during the swap, so "the operation can be reversed if the update is interrupted or the new firmware does not flag that it booted successfully".
 
+<!-- clip trial-boot-swaps-the-old-pages-back -->
+
 Two sizing rules come from the same book:
 
 - DFU must be at least one page bigger than ACTIVE, because the swap uses the extra page for a power-safe copy. ACTIVE is 384 KB (96 pages), so DFU is 388 KB (97 pages).
@@ -558,9 +560,11 @@ if state == State::Revert {
 }
 ```
 
+The watchdog runs during the self-test too, and the round trip can take 120 seconds against a timeout of 5. So the self-test has an alive bit of its own and sets it every second while it waits for the gateway. Each bit has its own time limit, because the sampler wakes only every 60 seconds and the report task every 900: 3 seconds for the self-test, 70 for the sampler and 960 for the report task. `all_in_time` checks only the tasks that run at that moment: the report and OTA tasks join when they start.
+
 The gateway round trip is in the self-test on purpose. An image whose sensor loop works but whose BLE stack cannot connect would pass a sensor-only test, mark itself good, and leave the node with no path for the next update. The rule: the self-test must exercise every component the next update needs.
 
-The swap copies 97 pages both ways. On the reference board a full swap takes about 3 seconds at the CPU's active current, which is 0.0025 mAh. Four updates a year cost the battery nothing measurable. The radio transfer costs more: 182 KB at an effective 10 KB/s over BLE is 18 seconds of radio at 6.4 mA, or 0.032 mAh per update.
+The swap moves 96 pages each way, so it makes 192 page copies. The nRF52840 product specification gives 85 ms for a page erase and 41 µs for a 32-bit word, which is 127 ms per copy and about 24 seconds for a full swap. At the CPU's active current of 3 mA that is 0.02 mAh. Four updates a year cost the battery nothing measurable. The radio transfer costs more: 182 KB at an effective 10 KB/s over BLE is 18 seconds of radio at 6.4 mA, or 0.032 mAh per update.
 
 ### 4.6 Drivers that test on the host
 
@@ -755,7 +759,7 @@ The HIL stage runs on two nRF52840 development kits and two production boards. E
 
 defmt formats on the host, not on the device. The format strings go into the ELF file, and the device sends only an index and the argument bytes over RTT. `probe-rs run` decodes them with the ELF. On the node this means a log call costs a few bytes in a 1 KB ring buffer and no string formatting code.
 
-One mode setting needs care. The defmt-rtt docs say that probe-rs puts RTT into blocking mode to avoid losing data, and that the program "may block forever if probe-rs disconnects at runtime", because the buffer fills and the next write waits. A technician who attaches a probe in the field and then unplugs it can stop the node. The release build enables the crate's `disable-blocking-mode` feature, so a full buffer drops messages instead.
+One mode setting needs care. The defmt-rtt docs say that probe-rs puts RTT into blocking mode to avoid losing data, and that the program "may block forever if probe-rs disconnects at runtime", because the buffer fills and the next write waits. A technician who attaches a probe in the field and then unplugs it can stop the node. The release build enables the crate's `disable-blocking-mode` feature, so a full buffer overwrites unread messages and the call does not wait.
 
 `DEFMT_LOG=info` in the release build removes `debug!` and `trace!` calls at compile time. The error and warn levels stay, because a field return goes to the bench and the probe reads the RTT buffer from RAM after a halt.
 
@@ -845,7 +849,7 @@ The firmware has two `unsafe` sites. cortex-m-rt requires the `HardFault` handle
 
 1. **Battery voltage by node age.** Plot voltage at the end of each radio event against days since install. A cohort that falls faster than the budget curve has a sleep-current bug, and the slope tells you how large.
 2. **Reset reasons per 1,000 nodes per day.** Separate watchdog, `HardFault`, brownout and software reset. A brownout rise in winter is a cold battery. A watchdog rise after a release is a stuck task.
-3. **Boot state after each update ring.** Count `Boot`, `Revert`, and nodes that did not report within 2 hours. `Revert` above 0.5 percent of a ring stops the rollout.
+3. **Boot state after each update ring.** Count `Boot`, `Revert`, and nodes that did not report within 2 hours of their own update. `Revert` above 0.5 percent of a ring stops the rollout.
 4. **Dropped-sample counter.** Sum the per-node counter. A rise means the report task cannot drain the channel, usually because the gateway is down.
 5. **Firmware version distribution.** Each node reports its version. A long tail of old versions means nodes that cannot complete an update, usually because they are at the edge of radio range.
 
@@ -859,7 +863,7 @@ The firmware has two `unsafe` sites. cortex-m-rt requires the `HardFault` handle
 | Ring 2 | 4,000 nodes (10 percent) | 48 h | same |
 | Fleet | 40,000 nodes | | |
 
-Each gateway updates two nodes at the same time. One node takes about 18 seconds of transfer, a swap of about 3 seconds, and up to 120 seconds of trial boot. With 100 nodes per gateway that is about 50 transfers in sequence at 2 nodes each, roughly 2 hours per gateway, and all 400 gateways run in parallel.
+Each gateway updates two nodes at the same time. One node takes about 18 seconds of transfer, a swap of about 24 seconds, and up to 120 seconds of trial boot. With 100 nodes per gateway that is about 50 transfers in sequence at 2 nodes each, roughly 2.3 hours per gateway, and all 400 gateways run in parallel.
 
 ### Runbook: battery voltage falls faster than the budget after a release
 
@@ -884,7 +888,7 @@ Each gateway updates two nodes at the same time. One node takes about 18 seconds
 | Setting | Why |
 |---|---|
 | `DEFMT_LOG=info` | Removes `debug!` and `trace!` at compile time in release builds |
-| defmt-rtt feature `disable-blocking-mode` | A full RTT buffer drops frames. Without it, a probe that disconnects after it set blocking mode can stop the node |
+| defmt-rtt feature `disable-blocking-mode` | A full RTT buffer overwrites unread frames. Without it, a probe that disconnects after it set blocking mode can stop the node |
 | Watchdog timeout `32768 * 5` ticks | 5 seconds. Long enough for a flash page erase and a slow I2C read, short enough to catch a hang in the trial boot |
 | `memory.x` RAM `LENGTH = 64K` | Keeps statics and stack inside the retained sections |
 | `linker = "flip-link"` | Stack overflow becomes a `HardFault`, not silent corruption |
@@ -921,7 +925,7 @@ The incidents below are illustrative composites for this design. Their node coun
 | HIL gate limit | 4.50 µA | 4.46 years |
 | 3-year ceiling | 6.69 µA | 3.00 years |
 | Gateway down, node retries a connection every 5 minutes | about 4.6 µA | 4.4 years |
-| Four updates a year (transfer, swap, trial) | +0.02 to +0.11 µA | under 3 percent shorter |
+| Four updates a year (transfer, swap, trial) | +0.02 to +0.12 µA | under 3 percent shorter |
 | Full RAM retained (no power-off) | about 5.0 µA | 4.0 years |
 | Core never sleeps | 3.0 mA | 2.4 days |
 
@@ -955,8 +959,8 @@ Each added 32 KB of retained RAM costs about 0.17 µA. That makes RAM growth a b
 ```
 Nodes                              40,000
 Per-node transfer                  182 KB at 10 KB/s = 18 s
-Per-gateway (100 nodes, 2 at once) 50 x (18 s + 3 s swap + up to 120 s trial) = about 2 h
-Fleet, gateways in parallel        about 2 h of wall clock per ring
+Per-gateway (100 nodes, 2 at once) 50 x (18 s + 24 s swap + up to 120 s trial) = about 2.3 h
+Fleet, gateways in parallel        about 2.3 h of wall clock per ring
 Rings, with soak                   lab, canary 72 h, ring 1 48 h, ring 2 48 h, fleet
 Calendar time to full fleet        about 8 days
 ```
@@ -1001,7 +1005,7 @@ The driver crate depends on `embedded-hal` and `embedded-hal-async`, not on emba
 RTIC models tasks as interrupt handlers with a priority-ceiling protocol, which gives provable response times and no lock deadlocks. That is the right tool for a control loop with a fixed deadline. This node has no such loop: a sample that is 50 ms late is still correct. Every task is a sequence of waits, and `async fn` writes a sequence of waits as straight-line code. Embassy's time driver on RTC1 keeps timers running in sleep, embassy-boot covers updates, and one stack serves all tasks. If a hard-deadline task appears later, it can run on an interrupt-priority Embassy executor, or the node can move to RTIC for that part.
 
 **Q: How do you bound RAM when there is no heap at all?**
-**Short:** Every buffer is a static, a task future, or a fixed-capacity collection, so the linker map holds the full budget and an overrun is a link error.
+**Short:** Every buffer is a static, a task future, or a fixed-capacity collection, so the linker map lists them all and an overrun there is a link error. Only the stack needs a separate check.
 
 Task futures are statics sized by the compiler. Channels and batches use fixed capacities in the type, such as `Channel<_, Sample, 16>` and `heapless::Vec<Sample, 16>`. Driver buffers come from `StaticCell`. That leaves one region the linker does not size: the stack. CI sums the static sections from the linker map against a limit, so a change that grows a task by 4 KB fails in the pull request. Each queue also needs an overflow policy, because a bounded queue that blocks its producer moves the problem into the scheduler. Here the sampler drops and counts.
 
@@ -1013,7 +1017,7 @@ embassy-boot swaps the two images page by page, in both directions, so that the 
 **Q: What does defmt change about the cost of logging on a sensor node?**
 **Short:** Format strings stay in the ELF on the host, the device sends only an index and raw argument bytes, and compile-time levels remove debug logs from release.
 
-A `printf`-style logger links formatting code and stores every string in flash, and a UART transport keeps a peripheral and its clock on. defmt interns the strings into the ELF, sends small binary frames over RTT, and lets `probe-rs` decode them on the host. `DEFMT_LOG` filters levels at compile time. One trap remains: probe-rs switches RTT to blocking mode, so a node can halt on a full buffer after a probe disconnects, and release builds enable defmt-rtt's `disable-blocking-mode` feature to drop frames instead. The practical effect is that the release build can keep warn and error logs without a flash or power cost, and a technician with a probe can read them in the field.
+A `printf`-style logger links formatting code and stores every string in flash, and a UART transport keeps a peripheral and its clock on. defmt interns the strings into the ELF, sends small binary frames over RTT, and lets `probe-rs` decode them on the host. `DEFMT_LOG` filters levels at compile time. One trap remains: probe-rs switches RTT to blocking mode, so a node can halt on a full buffer after a probe disconnects, and release builds enable defmt-rtt's `disable-blocking-mode` feature, which overwrites unread frames instead. The practical effect is that the release build can keep warn and error logs without a flash or power cost, and a technician with a probe can read them in the field.
 
 **Q: Two tasks on different executor priorities share a channel. What changes?**
 **Short:** The channel's raw mutex must be one that is sound across interrupt priorities, such as the critical-section one, not the thread-mode one.

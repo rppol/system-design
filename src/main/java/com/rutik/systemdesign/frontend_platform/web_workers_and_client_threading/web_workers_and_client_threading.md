@@ -447,7 +447,10 @@ The worker draws and the frame presents even while the main thread is stuck in a
 What stays on the main thread: pointer and wheel events, hit testing, tooltips drawn as DOM, the
 canvas size in CSS, and `devicePixelRatio`. Forward resize and pointer positions to the worker
 as messages. After `transferControlToOffscreen()`, the main thread cannot call `getContext()` on
-that element again.
+that element again. To draw new data during such a task, the worker needs its own source, such as a
+`WebSocket` that it opened itself.
+
+<!-- clip the-chart-keeps-drawing-while-the-pointer-waits -->
 
 ### 6.7 `SharedWorker` and cross-tab leader election
 

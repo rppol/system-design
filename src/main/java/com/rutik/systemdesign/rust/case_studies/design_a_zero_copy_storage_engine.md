@@ -805,6 +805,8 @@ async fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize>;
 
 The submission queue entry holds the buffer's address. If the caller drops the future after submission, the borrow ends and the caller can free or reuse the buffer, and the kernel then writes into memory that someone else owns. A safe API cannot depend on the caller to await completion, so the buffer must move into the operation:
 
+<!-- clip the-kernel-keeps-the-buffer-after-cancel -->
+
 ```rust
 // fragment
 use tokio_uring::fs::File;
@@ -823,7 +825,7 @@ async fn read_leaf(file: &File, page_no: u64) -> std::io::Result<Vec<u8>> {
 }
 ```
 
-tokio-uring 0.5.0 documents this model ("Ownership of resources are passed to the kernel"), and requires Linux 5.10 or later. monoio and glommio use the same owned-buffer shape. The completed `Vec<u8>` becomes the cache's `Arc<[u8]>` with `Arc::from(vec)`. That call copies once into the `Arc` allocation, so a cache that wants zero copies allocates `Arc<[u8]>`-compatible buffers up front or registers a fixed buffer pool with the ring.
+tokio-uring 0.5.0 documents this model ("Ownership of resources are passed to the kernel"), and requires Linux 5.10 or later. monoio uses the same owned-buffer shape. glommio allocates the read buffer itself and returns it in a `ReadResult`, and its `write_at` takes the buffer by value. The completed `Vec<u8>` becomes the cache's `Arc<[u8]>` with `Arc::from(vec)`. That call copies once into the `Arc` allocation, so a cache that wants zero copies allocates `Arc<[u8]>`-compatible buffers up front or registers a fixed buffer pool with the ring.
 
 A thread-pool host keeps `pread` on the reader thread: 100 k misses per second across 32 threads is 28% blocked time. A Tokio host with a moderate miss rate uses `spawn_blocking`. A thread-per-core runtime with deep queues uses io_uring, and tests use the in-memory `Disk`.
 
@@ -938,7 +940,7 @@ LMDB's mapped reads are about 3.3x faster at 32 threads. Part of that gap is the
 | fjall | 3.1.13, MSRV 1.90 | LSM comparison point |
 | memmap2 | 0.9.12, MSRV 1.65 | read-only snapshot export behind `unsafe fn open` |
 | zerocopy | 0.8.63, MSRV 1.56 (crates.io) | checked struct views over page headers |
-| tokio-uring | 0.5.0 (crates.io), Linux 5.10+ | owned-buffer async file I/O on Tokio (monoio 0.2.4 and glommio 0.9.0 use the same model) |
+| tokio-uring | 0.5.0 (crates.io), Linux 5.10+ | owned-buffer async file I/O on Tokio (monoio 0.2.4 uses the same model, and glommio 0.9.0 allocates read buffers itself) |
 | tokio | 1.54.1, MSRV 1.85 | async host, `spawn_blocking`, `Semaphore` |
 | cargo-fuzz | 0.13.2 | page and operation fuzz targets |
 | loom | 0.7.2, MSRV 1.65 | registry and refcount interleavings |
@@ -1057,7 +1059,7 @@ A point read visits 6 pages, and the root and top branches are the same for ever
 **Q: Why must an io_uring read API take an owned buffer in Rust?**
 **Short:** A future can be dropped after submission, ending the borrow while the kernel still holds the buffer address, so the buffer must move into the operation.
 
-With a borrowed `&mut [u8]`, dropping the future returns the buffer to the caller. The caller can then free or reuse it while the kernel still writes to that address. Safe code must not be able to cause that, and Rust cannot force a caller to await to completion. So tokio-uring, monoio and glommio take the buffer by value and return it with the result, `(io::Result<usize>, Vec<u8>)`. If the future is dropped, the runtime keeps the buffer until the completion arrives. Design the page cache so a completed buffer becomes a cache page with at most one copy.
+With a borrowed `&mut [u8]`, dropping the future returns the buffer to the caller. The caller can then free or reuse it while the kernel still writes to that address. Safe code must not be able to cause that, and Rust cannot force a caller to await to completion. So tokio-uring and monoio take the buffer by value and return it with the result, `(io::Result<usize>, Vec<u8>)`. glommio allocates the read buffer itself and hands it out when the read is done. If the future is dropped, the runtime keeps the buffer until the completion arrives. Design the page cache so a completed buffer becomes a cache page with at most one copy.
 
 **Q: The write transaction holds a `MutexGuard` for the single-writer lock. What breaks when the host moves to Tokio?**
 **Short:** MutexGuard is not Send, so the write transaction is not Send, and any future that holds it across an await cannot be passed to tokio::spawn.

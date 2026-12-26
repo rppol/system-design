@@ -24,7 +24,7 @@ This page owns the future model: `poll`, `Waker`, the generated state machine, f
 
 > **One-line analogy**: A Rust future is a recipe card with a bookmark. Calling the `async fn` prints the card. Nothing cooks until a chef (the executor) picks it up, works until the next "wait for the oven" step, puts the bookmark in, and leaves a buzzer (the `Waker`) with the oven so it can call the chef back.
 
-**Mental model.** Read every `.await` as a possible `return Pending` that saves the local variables into a struct. The struct is the future. Its size is the largest set of locals alive across any one `.await`. Its `Send`-ness is the `Send`-ness of every value in that struct. Its address must stay fixed once polling starts, because some of those saved locals can point at other saved locals.
+**Mental model.** Read every `.await` as a possible `return Pending` that saves the local variables into a struct. The struct is the future. Its size is a small tag, plus the arguments, plus the largest set of locals and inner futures saved at one `.await`. On rustc 1.99.1 an argument that is still used after an `.await` takes its room twice. Its `Send`-ness is the `Send`-ness of every value in that struct. Its address must stay fixed once polling starts, because some of those saved locals can point at other saved locals.
 
 **Why it matters.** Most async compile errors in Rust are questions about that struct. "Future is not `Send`" means a non-`Send` value is saved across an `.await`. "Recursion in an async fn requires boxing" means the struct would contain itself. "`PhantomPinned` cannot be unpinned" means you tried to get a movable reference to a struct that has promised not to move. A stack overflow in a deep async call chain usually means the struct grew to tens of kilobytes because a large buffer lived across an `.await`.
 
@@ -140,6 +140,8 @@ memcpy the future to 0x8000 (a move)
 | slice ptr = 0x1008        | ----> old address: dangling
 +---------------------------+
 ```
+
+<!-- clip the-future-moves-and-its-pointer-stays -->
 
 `Pin` closes this hole at the type level. After the first poll, the executor only holds a `Pin<&mut F>` or a `Pin<Box<F>>`, and safe code cannot get the `&mut F` that a move needs. The compiler-generated state machine is the sound abstraction. `Pin` alone does not make a hand-written self-referential struct safe.
 
@@ -309,7 +311,7 @@ enum HandleFuture {
 
 `Suspend1` borrows `name` from its own variant. That is the self-reference from §5, and the reason the generated type is `!Unpin`.
 
-The size is the size of the largest variant plus the tag. These numbers come from rustc 1.99.1 on aarch64 Linux:
+The size is the tag, plus the arguments, which keep their room in every state, plus the largest set of saved locals and child futures. These numbers come from rustc 1.99.1 on aarch64 Linux:
 
 ```rust
 use std::mem::size_of_val;
@@ -660,7 +662,7 @@ async fn walk(depth: u32) -> u32 {
 }
 ```
 
-Each level now allocates once. For a tree walk of 100,000 nodes that is 100,000 allocations. An explicit work stack (`Vec`) in a loop is often faster.
+Each level now allocates once. For a tree walk of 100,000 nodes that is about 100,000 allocations. An explicit work stack (`Vec`) in a loop is often faster.
 
 ### 10.3 `Pin::new` on a `!Unpin` value
 
@@ -756,7 +758,7 @@ Executors do not busy-poll. A pending task leaves the run queue and returns only
 Each `async fn` future stores the child futures it awaits inline. A recursive call stores its own type inside itself. `Box::pin(walk(n - 1)).await` stores a pointer instead. The cost is one allocation per level. For deep recursion, an explicit stack in a loop avoids both the allocation per level and the risk of a long pointer chain.
 
 **Q: How large is the future an `async fn` produces?**
-**Short:** It is the size of the largest set of locals alive across any single await, plus inlined child futures and a state tag.
+**Short:** It is the arguments, plus the largest set of locals and child futures saved at one await, plus a state tag; an argument used after an await counts twice.
 
 On rustc 1.99.1, an `async fn` that keeps a `u64` across one `.await` is 16 bytes, and one that keeps a `[u8; 4096]` across one `.await` is 4098 bytes. Sequential awaits reuse the same storage, so awaiting that 4 KiB child twice gives 4099 bytes, not 8 KiB. These are layout facts of one compiler, not language promises. Measure with `std::mem::size_of_val(&fut)`.
 
@@ -857,7 +859,7 @@ The `Future` contract leaves behaviour after `Ready` unspecified. Generated stat
 
 A team ran a tonic service on tokio 1.54.1 that fans each request out to 4 backends and merges the results. Peak load was 12,000 requests per second on 8 workers. Two changes landed in one sprint.
 
-**Change 1: a per-request cache with `RefCell`.** An engineer added a `Rc<RefCell<LruCache>>` shared by the fan-out futures of one request, to avoid repeated lookups. The handler stopped compiling: tonic's generated service needs `Send` futures, and the `Rc` and the `RefMut` were alive across the backend `.await`s.
+**Change 1: a per-request cache with `RefCell`.** An engineer added a `Rc<RefCell<LruCache>>` shared by the fan-out futures of one request, to avoid repeated lookups. The handler stopped compiling: tonic's generated service needs `Send` futures, and the `Rc` was alive across the backend `.await`s.
 
 ```rust
 // BROKEN

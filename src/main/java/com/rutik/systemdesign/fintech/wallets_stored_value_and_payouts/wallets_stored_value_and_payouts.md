@@ -953,6 +953,8 @@ runs a data-modifying `WITH` to completion even when the outer insert skips the 
 balance drops and no payout row records it. A request with a new id finds too little balance
 and creates nothing.
 
+<!-- clip the-skipped-row-keeps-the-debit -->
+
 **Outcome (illustrative).** Negative balances from double cash-outs dropped to zero. The daily
 FBO check, which had flagged the evening as a 2.1% shortfall against the ledger's expected
 outflow, returned to a zero unexplained difference, and the team added an alert on any

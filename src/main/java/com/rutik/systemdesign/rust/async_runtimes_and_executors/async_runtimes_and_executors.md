@@ -14,7 +14,7 @@ A Rust future does nothing until something polls it, and `std` ships nothing tha
 
 The runtime choice decides how tasks map to threads, whether tasks must be `Send`, which I/O types your code can use, and what blocking a thread costs. This page holds the section's decision model for that choice: async at all, then tokio multi-thread, tokio `current_thread`, thread-per-core (monoio, glommio), smol or embassy.
 
-The kernel contracts underneath (readiness vs completion, epoll vs io_uring) belong to [Async I/O and Event Loops](../../cs_fundamentals/processes_threads_and_context_switching/async_io_and_event_loops.md). Rust adds one rule on top: with io_uring, the kernel writes into your buffer after you submit, and a Rust future can be dropped at any `.await`, so a completion-based runtime must own the buffer for the life of the operation. That is why monoio and glommio take buffers by value. The future model is in [Async, Futures and Pinning](../async_futures_and_pinning/async_futures_and_pinning.md). Tokio's scheduler internals are in [Tokio Deep Dive](tokio_deep_dive.md).
+The kernel contracts underneath (readiness vs completion, epoll vs io_uring) belong to [Async I/O and Event Loops](../../cs_fundamentals/processes_threads_and_context_switching/async_io_and_event_loops.md). Rust adds one rule on top: with io_uring, the kernel writes into your buffer after you submit, and a Rust future can be dropped at any `.await`, so a completion-based runtime must own the buffer for the life of the operation. That is why monoio takes buffers by value, and glommio reads a file into a buffer that it allocates itself. The future model is in [Async, Futures and Pinning](../async_futures_and_pinning/async_futures_and_pinning.md). Tokio's scheduler internals are in [Tokio Deep Dive](tokio_deep_dive.md).
 
 ---
 
@@ -22,7 +22,7 @@ The kernel contracts underneath (readiness vs completion, epoll vs io_uring) bel
 
 > **One-line analogy**: The executor is a kitchen's head chef deciding which order to work on next. The reactor is the row of oven timers and doorbells. The chef never stares at an oven. A buzzer (the waker) tells the chef which order is ready to continue.
 
-**Mental model.** Picture N worker threads, each with a queue of task pointers. A worker pops a task, calls `poll`, and the task runs until its next `.await` on something not ready. The task registers its waker with the reactor and returns `Pending`. The worker pops the next task. When the reactor sees the socket become readable, it calls `wake`, and the task goes back on a queue. The only time a worker sleeps is when every queue is empty.
+**Mental model.** Picture N worker threads, each with a queue of task pointers. A worker pops a task, calls `poll`, and the task runs until its next `.await` on something not ready. The task registers its waker with the reactor and returns `Pending`. The worker pops the next task. When the reactor sees the socket become readable, it calls `wake`, and the task goes back on a queue. A worker sleeps when it finds no task to run. With work stealing it also looks in the queues of the other workers first. With thread-per-core it looks only in its own, so it can sleep while another core still has work.
 
 **Why it matters.** Three production failures come straight from this model. A task that calls a blocking function holds its worker thread, so every task queued behind it waits. A runtime with work stealing moves tasks between threads, so every task must be `Send`. A library that creates `tokio::net::TcpStream` panics with "there is no reactor running" when called from smol or from a plain thread.
 
@@ -225,6 +225,12 @@ fn main() {
 }
 ```
 
+The queue of this executor has a limit, and `try_send` does not wait for a free place. The waker is an `Arc<Task>`, so a wake that finds the queue full drops that `Arc`. If no other waker for the task is left, the task and its future are freed unfinished, even though the timer or the socket has done its part.
+
+<!-- clip the-only-wake-hits-a-full-queue -->
+
+Tokio does not lose a wake this way. A task that finds no place in a full local queue goes to the shared queue, which is a linked list with no limit.
+
 What tokio adds on top: N worker threads with local queues and stealing, a reactor that calls `wake` from epoll events, a hierarchical timer wheel, a blocking pool, a budget that makes a busy task yield, and metrics. The full picture is in [Tokio Deep Dive](tokio_deep_dive.md).
 
 ### 6.2 Tokio flavours in code
@@ -296,7 +302,7 @@ monoio and glommio run one executor per core and never move a task. Tasks need n
 
 <!-- clip ring-me-or-bring-it -->
 
-Their I/O API differs from tokio's because of io_uring. With epoll, a read happens inside `poll`: the kernel says "readable", then the future calls `read(fd, &mut buf)`. If the future is dropped, nothing is in flight. With io_uring, the future submits "read into this buffer" and the kernel may write into the buffer later. If the future is dropped while the operation is in flight and the buffer was a borrowed `&mut [u8]`, the kernel would write into memory that the program has already freed or reused. So these runtimes take the buffer by value and give it back with the result:
+Their I/O API differs from tokio's because of io_uring. With epoll, a read happens inside `poll`: the kernel says "readable", then the future calls `read(fd, &mut buf)`. If the future is dropped, nothing is in flight. With io_uring, the future submits "read into this buffer" and the kernel may write into the buffer later. If the future is dropped while the operation is in flight and the buffer was a borrowed `&mut [u8]`, the kernel would write into memory that the program has already freed or reused. So the runtime must own the buffer. glommio allocates the buffer of a file read itself and returns it in a `ReadResult`. monoio takes your buffer by value and gives it back with the result:
 
 ```rust
 // fragment: monoio 0.2.4, from the project README echo example
@@ -621,7 +627,7 @@ Teams split a control plane from a data plane this way, so a burst on one cannot
 Under load this can mean thousands of thread creations per second, plus lost connection pools, because pools bound to the old runtime die with it. Create one runtime at startup, keep its `Handle`, and use `handle.block_on` from non-runtime threads. A `current_thread` runtime in a `LazyLock` is a cheap option for a sync library facade.
 
 **Q: What is the cost of using io_uring through a thread-per-core runtime instead of tokio?**
-**Short:** You lose the tokio ecosystem; hyper, tonic and sqlx expect tokio's I/O traits, while monoio and glommio use owned-buffer traits of their own.
+**Short:** You lose the tokio ecosystem; hyper, tonic and sqlx expect tokio's I/O traits, while monoio has owned-buffer traits and glommio has the `futures` I/O traits.
 
 The kernel requirements are real too: glommio needs Linux 5.8+ and at least 512 KiB of locked memory, and monoio needs Linux 5.6+ for its io_uring driver. Measure first. Many services spend their time in TLS, parsing and the application, not in syscalls, and see little gain.
 

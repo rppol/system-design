@@ -296,7 +296,10 @@ Two bugs compound here: (1) the lock's expiry is disconnected from the protected
 nothing checks, at write time, whether the lock that authorized this write is still the
 current one; and (2) the unconditional `DELETE` in `finally` can release a lock that a
 *different* client now legitimately holds, an accidental second split-brain window on top
-of the first.
+of the first. The second bug is the same race as in a TTL cache: an unconditional remove takes
+away the entry that another client has just put under the key.
+
+<!-- clip remove-deletes-the-fresh-value -->
 
 **FIX — a lease that mints a fencing token, enforced at the storage layer, not the lock:**
 

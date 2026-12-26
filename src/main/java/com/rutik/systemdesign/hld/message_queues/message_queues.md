@@ -527,6 +527,8 @@ When a consumer joins or leaves a group, partitions are reassigned. During rebal
 
 That asymmetry is the whole reason for the `expected_consumers * 2` rule. Adding a consumer takes seconds; adding partitions to a live keyed topic changes which partition a key hashes to and breaks per-key ordering across the boundary. You buy the headroom up front because the cheap direction is one-way.
 
+<!-- clip more-lines-split-one-customer -->
+
 | Symbol | What it is |
 |--------|------------|
 | `P` | Partition count on the topic. Fixed upward-only after creation |

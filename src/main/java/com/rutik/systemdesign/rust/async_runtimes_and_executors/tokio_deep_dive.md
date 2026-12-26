@@ -24,7 +24,7 @@ The runtime choice (tokio vs smol vs thread-per-core vs embassy) is made in [Asy
 
 > **One-line analogy**: Each worker is a cashier with a short line (256 people) and one "next up" spot at the counter. A shared overflow line feeds every cashier. A cashier with no line walks over and takes half of a busy cashier's line. Customers who need a long phone call (blocking work) go to a separate call centre so the cashiers keep serving.
 
-**Mental model.** A worker loops: take the LIFO slot task if there is one, else the local queue, else every so often the global queue, else steal, else park on the I/O driver. Every 61 tasks it also checks the driver for new events. A task runs until it returns `Pending`, and each tokio resource it touches spends one unit of a 128-unit budget, so a task that never waits on anything still yields when the budget runs out.
+**Mental model.** A worker loops: every so often it takes a task from the global queue first. In all other rounds it takes the LIFO slot task if there is one, else a task from the local queue, else from the global queue, else it steals, else it parks on the I/O driver. Every 61 tasks it also checks the driver for new events. A task runs until it returns `Pending`, and each tokio resource it touches spends one unit of a 128-unit budget, so a task that never waits on anything still yields when the budget runs out.
 
 **Why it matters.** Most tokio incidents are one of four shapes: a worker blocked by sync code, a task that never yields, a queue that grows because producers outpace consumers, or a blocking pool that fills. Each has a signature in runtime metrics or `tokio-console`, and each signature only makes sense if you know the loop above.
 
@@ -37,7 +37,7 @@ The runtime choice (tokio vs smol vs thread-per-core vs embassy) is made in [Asy
 1. **Local first.** A worker prefers its LIFO slot, then its local queue, because those need no cross-thread synchronization.
 2. **Overflow moves half.** When the 256-slot local queue is full, the worker moves 128 tasks plus the new one to the global queue in one batch.
 3. **Steal half.** An idle worker picks a random victim and moves half of its local queue. The runtime lets only about half of the workers search at once, to limit contention.
-4. **The budget forces yields.** Each task poll starts with a budget of 128. Tokio resources (channels, sockets, timers) consume it. At zero they return `Pending` and wake the task at once, so it goes to the back of the queue.
+4. **The budget forces yields.** Each task that a worker takes from a queue starts with a budget of 128. Tasks that it then polls from the LIFO slot share what is left. Tokio resources (channels, sockets, timers) consume it. At zero they return `Pending`. The worker wakes the task only after its next check of the I/O driver, so other tasks and new events run first.
 5. **Blocking work never runs on a worker.** `spawn_blocking` and `tokio::fs` use the blocking pool. `block_in_place` turns the current worker into a blocking thread and hands its queue to a new worker.
 6. **One thread drives I/O at a time.** The driver sits behind a try-lock. A worker that parks with no work takes the driver; other parked workers wait on a condvar.
 
@@ -50,7 +50,7 @@ The runtime choice (tokio vs smol vs thread-per-core vs embassy) is made in [Asy
 | Structure | Owner | Capacity | Filled by | Drained by |
 |---|---|---|---|---|
 | LIFO slot | One worker | 1 task | A task woken by a task running on that worker | The same worker, next. Not stealable |
-| Local run queue | One worker | 256 tasks | Spawns and wakes on that worker | The owner (LIFO end) and thieves (half at a time) |
+| Local run queue | One worker | 256 tasks | Spawns and wakes on that worker | The owner (oldest first) and thieves (half at a time) |
 | Inject queue | Runtime | Unbounded linked list | Wakes from non-worker threads, overflow batches | Any worker, every `global_queue_interval` ticks or when local work is empty |
 | Blocking queue | Blocking pool | Unbounded, no backpressure | `spawn_blocking`, `tokio::fs` | Up to 512 blocking threads |
 
@@ -95,12 +95,14 @@ flowchart TD
     ev -->|"yes"| drv("Poll I/O and timers<br/>without blocking")
     ev -->|"no"| gq{"Global queue<br/>interval reached?"}
     drv --> gq
-    gq -->|"yes"| fromg("Take from<br/>global queue")
+    gq -->|"yes"| firstg("Try the global<br/>queue first")
+    firstg -->|"found"| run("Poll task<br/>budget 128")
+    firstg -->|"empty"| lifo
     gq -->|"no"| lifo{"LIFO slot<br/>has a task?"}
-    lifo -->|"yes, under 3 in a row"| run("Poll task<br/>budget 128")
+    lifo -->|"yes, under 3 in a row"| run
     lifo -->|"no"| local{"Local queue<br/>has a task?"}
     local -->|"yes"| run
-    local -->|"no"| fromg
+    local -->|"no"| fromg("Take from<br/>global queue")
     fromg -->|"found"| run
     fromg -->|"empty"| steal("Steal half from<br/>a random worker")
     steal -->|"found"| run
@@ -111,7 +113,7 @@ flowchart TD
     class tick io
     class ev,gq,lifo,local mathOp
     class drv,park frozen
-    class fromg,steal base
+    class firstg,fromg,steal base
     class run train
 ```
 
@@ -176,6 +178,8 @@ as time advances:       level-2 slot expires -> entries cascade to level 1, then
 fire:                   level-0 slot reached -> waker.wake()
 ```
 
+<!-- clip a-deadline-drops-through-the-wheels -->
+
 Insert and cancel are O(1). Each level is 64 times coarser than the one below, and an entry moves down levels as its deadline approaches. Resolution is 1 ms at the bottom, which is why `tokio::time::sleep` documents millisecond granularity.
 
 ---
@@ -198,7 +202,7 @@ When a task is woken:
 
 ### 6.2 The coop budget
 
-Before polling a task, the worker sets a budget of 128. Each tokio resource operation that could make progress (a channel `recv`, a socket read, a `Semaphore::acquire`) calls `poll_proceed`, which spends one unit. At zero, the resource returns `Pending` and wakes the task right away, so the task goes back on the queue and the worker moves on.
+Before the worker polls a task from a queue, it sets a budget of 128. The tasks that it polls from the LIFO slot right after that spend the same budget. Each tokio resource operation that could make progress (a channel `recv`, a socket read, a `Semaphore::acquire`) calls `poll_proceed`, which spends one unit. At zero, the resource returns `Pending` and puts the waker on a deferred list. The worker wakes that list after its next driver poll, at the latest at the 61-task check, so other ready tasks run first.
 
 ```rust
 // fragment: tokio 1.54.1
@@ -511,7 +515,7 @@ Stealing happens only after the worker's own LIFO slot, local queue and the glob
 For request/response pairs over channels, running the woken task next keeps data in cache and cuts latency. The cost is that queued tasks wait. Tokio limits it: after 3 LIFO polls in a row the slot pauses until a task from the queue runs, the budget is not reset for LIFO polls, and the slot cannot be stolen. `disable_lifo_slot` turns it off, but it is an unstable API.
 
 **Q: What is the coop budget, and when does it fail to help?**
-**Short:** Each task poll gets 128 units, and tokio resources spend one per operation; at zero they force a yield. Pure CPU loops spend nothing and never yield.
+**Short:** A task taken from a queue gets 128 units, and tokio resources spend one per operation; at zero they force a yield. Pure CPU loops spend nothing and never yield.
 
 The budget stops a task that always finds a ready channel or socket from monopolizing a worker. It only works through tokio resources. A loop over a `Vec`, a hash computation or a sync library call never touches it. For those, call `coop::consume_budget().await` or `yield_now().await` in the loop, or move the work off the worker.
 

@@ -800,6 +800,8 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 - Riders saw less accurate ETAs — the app showed each driver's last-known position, not their current one — and a handful of "dispatched" drivers turned out to be farther away than estimated.
 - Driver apps buffered location updates locally (max 5 minutes of buffer) and replayed them once the ingestion service recovered.
 
+<!-- clip one-outage-makes-every-driver-look-offline -->
+
 **Fix**: Stateless ingestion pods restarted within 30-60 seconds. The index was fresh again after one or two rounds of pings (4-8 seconds), because each driver sends a new position every 4 seconds. The 2-3 minutes of replay filled only the trip history (GPS traces), old positions bring nothing to the index.
 
 **Lesson**: A geospatial "nearest driver" index is a derived cache, not a source of truth. Every consumer — matching, ETA display, surge calculation — needs an explicit staleness threshold and a documented degraded-mode behavior, or an index outage silently becomes a correctness bug (the wrong driver shown as "closest").

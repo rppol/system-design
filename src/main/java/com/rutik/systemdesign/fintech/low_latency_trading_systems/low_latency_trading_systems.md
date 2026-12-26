@@ -365,7 +365,9 @@ Prices are `long` ticks, as everywhere in this section. The kill switch is a `vo
 
 ### 6.9 FPGA tick-to-trade
 
-An FPGA design moves the decision into hardware. Software running on the host computes, before the event, a small table: "if the best offer on symbol X drops to price P, send this pre-encoded buy order". The FPGA parses the feed as bytes arrive, compares fields against the table, and when a rule fires it sends the stored packet, sometimes before the whole feed message has arrived. Risk checks run in the same logic. The software updates the table between events.
+An FPGA design moves the decision into hardware. Software running on the host computes, before the event, a small table: "if the best offer on symbol X drops to price P, send this pre-encoded buy order". The FPGA parses the feed as bytes arrive, compares fields against the table, and when a rule fires it sends the stored packet, sometimes before the whole feed packet has arrived. Risk checks run in the same logic. The software updates the table between events.
+
+<!-- clip the-order-leaves-before-the-feed-ends -->
 
 The cost is development speed and flexibility. A change to the strategy logic is a hardware build, and only simple rules fit. Most firms use FPGA for feed handling and a few reflex strategies, and keep everything else in software.
 

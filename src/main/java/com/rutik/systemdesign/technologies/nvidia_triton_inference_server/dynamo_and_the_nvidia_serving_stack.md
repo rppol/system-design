@@ -261,8 +261,8 @@ flowchart LR
     class K3 mathOp
 ```
 
-Round-robin treats every request as stateless and pays a full recompute on every turn of a
-conversation; the KV router scores each candidate worker by how much of the request's
+Round-robin treats every request as stateless. With N replicas, a follow-up turn misses the node
+that holds its history (N-1) times out of N and pays a full recompute; the KV router scores each candidate worker by how much of the request's
 prefix it already holds and sends the request there instead, turning a cache miss into a
 hit.
 
@@ -295,8 +295,8 @@ descriptors — the requesting side does not need the remote engine to explicitl
 anything over. It supports five backends: **RDMA/InfiniBand**, **RoCE via UCX**, a **TCP
 fallback** (works anywhere, slowest), **NVMe-oF** (spilling to fast local storage), and an
 **S3-compatible** object-store backend (for the coldest tier). The result is a zero-copy,
-non-blocking GPU-to-GPU handoff — no trip through host DRAM, no request-response
-round-trip, just a direct write into the decode worker's cache pool.
+non-blocking GPU-to-GPU handoff — no trip through host DRAM, the blocks go
+straight into the decode worker's cache pool.
 
 ### 6.3 KV-Cache Tiering After KVBM
 
@@ -324,10 +324,14 @@ only had to survive *somewhere* Dynamo knows how to find and re-fetch quickly.
    cheaper or different SKU than the decode fleet.
 3. On completion, the prefill worker's KV cache blocks are transferred via NIXL directly
    into the decode worker's cache pool — non-blocking, so the prefill GPU is free to start
-   the next request's prefill immediately rather than waiting on the transfer.
+   the next request's prefill immediately rather than waiting on the transfer. With vLLM
+   the decode worker pulls the blocks; with SGLang and TensorRT-LLM the prefill worker
+   pushes them. The decode worker needs the blocks before it can write the first token.
 4. The decode worker begins generating tokens from the transferred cache, streaming them
    back to the client. This phase is bandwidth-bound: it wants more VRAM headroom for more
    concurrent sequences, not more raw compute.
+
+<!-- clip decode-waits-while-prefill-moves-on -->
 
 Splitting these phases onto separate GPU pools is reported (NVIDIA's own materials, and
 third-party benchmarks such as SemiAnalysis's InferenceX run on Blackwell) to raise
@@ -798,7 +802,7 @@ The most likely cause is that the request was routed by a naive load balancer (r
 
 ---
 
-## 14. Case Study — Splitting a Mixed Fleet: 40 CV Models Stay, 3 LLMs Move
+## 14. Case Study: Splitting a Mixed Fleet, 40 CV and Tabular Models Stay, 3 LLMs Move
 
 **Problem.** A platform team runs a single Triton fleet: 37 computer-vision models (object
 detectors, classifiers, embedders), 3 tabular fraud-scoring models, and 3 large language
@@ -806,8 +810,8 @@ models (a 70B chat assistant, a 13B summarizer, an 8B code-completion model), al
 set of Triton replicas on a shared pool of A100 nodes. The 3 LLMs are each large enough to
 need multi-GPU tensor parallelism, and the chat assistant in particular serves long,
 multi-turn conversations at growing QPS. A round-robin LB in front of multiple LLM-serving
-replicas means every follow-up turn has roughly a 1-in-N chance of missing the node that
-holds its prior context, forcing a full prompt recompute on a majority of turns as replica
+replicas means a follow-up turn has only a 1-in-N chance of reaching the node that
+holds its prior context, and an (N-1)-in-N chance of missing it, forcing a full prompt recompute on a majority of turns as replica
 count grows.
 
 **The wrong move, considered and rejected.** The team's first instinct is to migrate the

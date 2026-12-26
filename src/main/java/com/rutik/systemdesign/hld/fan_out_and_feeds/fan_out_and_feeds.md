@@ -712,6 +712,8 @@ pulled timelines, and readers saw them twice for a day. **Fix:** remove duplicat
 direction, from pull to push, old posts are in no inbox. Keep pulling the author until the inbox floors pass the time of the
 switch.
 
+<!-- clip pull-stays-until-the-floor-passes -->
+
 ### 5. Blocked author still in the feed
 
 A user blocked a harasser, and three of his posts stayed in her feed, because the purge ran before a delayed push. **Fix:**

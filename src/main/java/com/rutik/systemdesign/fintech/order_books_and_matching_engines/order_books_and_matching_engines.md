@@ -182,6 +182,8 @@ outright. The engine publishes the implied price and, when an order hits it, exe
 one atomic match across several books. That breaks the "one book, one thread" assumption, so
 the simple design runs the related books in one matching thread.
 
+<!-- clip two-books-make-a-quote-in-a-third -->
+
 ---
 
 ## 5. Architecture Diagrams

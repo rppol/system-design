@@ -378,6 +378,8 @@ An inflow during the weekend lowers the peak only if it arrives before the low p
 the total net outflow instead of the running peak underfunds an account whose inflows arrive
 late.
 
+<!-- clip the-same-inflow-leaves-a-deeper-low -->
+
 ### 6.3 A customer FX quote with lock and expiry
 
 The quote stores the rate as a `BigDecimal`, the expiry as an `Instant`, and converts minor

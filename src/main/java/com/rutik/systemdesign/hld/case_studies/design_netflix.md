@@ -801,14 +801,16 @@ sequenceDiagram
 **Scenario**: A Comcast head-end's OCA fails during peak hours; 100K subscribers' streams need a new source.
 
 **Behavior**:
-- Each client periodically reports its current CDN endpoint to the steering service.
-- Steering re-routes affected clients to:
+- Each OCA reports its health to the control plane, so the steering service leaves the failed one out of new lists.
+- A client that is playing already has an ordered list of OCAs (§4), and it goes down that list:
   1. A neighboring OCA in the same ISP (lowest preference change).
   2. A regional OCA in the IX (Internet Exchange Point).
   3. OCAs at a more distant site as last resort.
 - ABR (adaptive bitrate) algorithm on the client detects throughput change and drops bitrate if necessary to avoid rebuffer.
 
 **TTR**: <30 seconds for new client connections; existing streams continue from chunk buffer (~30s ahead) and seamlessly re-bind to the new OCA.
+
+<!-- clip buffer-plays-through-the-source-switch -->
 
 ### War Story 3: Cassandra Region-Wide Slow-Down
 **Scenario**: Compaction storm or GC pause on a Cassandra cluster causes p99 reads to spike from 5ms to 500ms.

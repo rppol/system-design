@@ -87,9 +87,9 @@ compare-and-swap in full).
 ## 3. Core Principles
 
 1. **A position that lives on only one server is a position that dies with that server.**
-   PostgreSQL's pre-17 slot, MySQL's file:pos offset, and SQL Server's CDC capture job all
-   share this defect in different clothes; only a GTID set and a MongoDB resume token were
-   designed from the start to outlive one specific instance.
+   PostgreSQL's pre-17 slot and MySQL's file:pos offset share this defect in different clothes.
+   A GTID set, a MongoDB resume token and, between synchronous replicas of an availability
+   group, a SQL Server LSN outlive one specific instance (§6.5).
 
 2. **"Failover-safe" is a property of the *pair* — source feature plus connector
    configuration — never of either alone.** PostgreSQL 17 shipped failover slots; Debezium had
@@ -98,9 +98,9 @@ compare-and-swap in full).
 
 3. **Verify a failover-safety claim against the specific deployment, not the specific
    database.** "PostgreSQL supports failover slots" is true; "your RDS for PostgreSQL 17
-   instance is using them" depends on four parameter-group settings (§6.2); "your Aurora
+   instance is using them" depends on five parameter-group settings (§6.3); "your Aurora
    PostgreSQL cluster is using them" is a claim this page could not verify from AWS's own docs
-   and explicitly declines to make (§6.3).
+   and explicitly declines to make (§6.4).
 
 4. **A lakehouse table is a merge target, not a log.** CDC's guarantee ends at "you received
    the changes in order, at least once." What the table *shows* a reader is a function of your
@@ -191,9 +191,11 @@ sequenceDiagram
 ```
 
 *The step that fails silently is the one between steps 3 and 5: if `synchronized_standby_slots` on
-the primary never named the standby's physical slot, the logical slot could advance past what
-the standby has durably received, and the "seamless" resumption in step 6 resumes from a position
-the new primary cannot actually serve.*
+the primary never named the standby's physical slot, Debezium could receive changes that the
+standby had not yet received, and after the "seamless" resumption in step 6 Kafka holds rows that
+the new primary does not have.*
+
+<!-- clip the-standby-ack-holds-back-the-cdc-feed -->
 
 ### 5.2 Collapsing the parent's recovery grid (ASCII — extends debezium_change_data_capture.md §6.12)
 
@@ -298,15 +300,16 @@ mechanism; this is the exhaustive checklist a runbook needs.
 |---|---|---|---|
 | 1 | `wal_level = logical` | both primary and standby | Logical decoding cannot run at all |
 | 2 | The logical slot was created with `failover => true`, or `slot.failover=true` was set on the connector while it pointed at the **primary** on PostgreSQL **17+** | primary | An ordinary, non-propagating slot is created silently — no error |
-| 3 | `sync_replication_slots = on` on the standby, with `primary_conninfo` including `dbname=`, and `hot_standby_feedback = on` | standby | The sync worker never starts, or starts and cannot see catalog rows it needs |
-| 4 | `synchronized_standby_slots` on the primary names the standby's **physical** replication slot | primary | Logical decoding never waits for the standby, so the standby can be handed a slot state it has not durably received |
+| 3 | `sync_replication_slots = on` on the standby, with `primary_conninfo` including `dbname=`, `primary_slot_name` set to its physical slot, and `hot_standby_feedback = on` | standby | The sync worker never starts, or starts and cannot see catalog rows it needs |
+| 4 | `synchronized_standby_slots` on the primary names the standby's **physical** replication slot | primary | Logical decoding never waits for the standby, so Debezium can be ahead of the new primary |
 
 **The ordering hazard inside fact 4 is the one runbooks miss.** `synchronized_standby_slots`
 makes the primary's logical WAL sender block until the named physical slot confirms receipt —
-this is what guarantees the standby is never behind what a subscriber has already consumed. Get
-the physical slot name wrong (a common copy-paste error when a standby is rebuilt and its
-physical slot is recreated under a new name) and the primary happily synchronizes a logical
-slot state the standby cannot actually serve, and you find out only at promotion.
+this is what guarantees the standby is never behind what a subscriber has already consumed. A
+name that no longer exists (a common result of a standby rebuilt with a physical slot under a
+new name) stops the change feed: PostgreSQL does not proceed until the named slot exists. The
+silent cases are an empty setting, and the name of a slot that belongs to another standby than
+the one you promote. Then the subscriber can be ahead of the new primary.
 
 Verify readiness before a **planned** switchover with the query PostgreSQL's own failover
 documentation gives for exactly this purpose:
@@ -558,7 +561,7 @@ must flatten with that SMT, set `delete.tombstone.handling.mode=rewrite` and
 
 - **A financial-services platform running PostgreSQL across three availability zones** adopted
   PG17 failover slots specifically to close the maintenance window where a routine minor-version
-  patch, applied via a planned standby promotion, had previously meant an hour-long re-snapshot
+  patch, applied via a planned standby promotion, had previously meant a days-long re-snapshot
   of a 40 TB outbox-adjacent table every quarter. The change moved planned maintenance from
   "schedule a re-snapshot" to "verify `failover_ready` and proceed."
 
@@ -646,9 +649,11 @@ sink's table and the readers.
 
 A team running PostgreSQL 16 (not 17) treated a routine standby promotion as a non-event because
 "Debezium handles reconnection." It does — to a new connection, with no slot. The new primary
-had never held the logical slot at all, because failover slots did not exist on 16; the
-connector created a fresh slot at the current LSN on first contact with the new primary, and
-every change between the old `restart_lsn` and the promotion was gone. The fix was not a
+had never held the logical slot at all, because failover slots did not exist on 16. The connector
+found no slot for its stored offset and stopped with an error that this position "is no longer
+available on the server". A fresh slot could only start at the current LSN, so every change between
+the old `restart_lsn` and the new slot was gone from the log, and the team had to delete the offset
+and take a full re-snapshot. The fix was not a
 Debezium change — it was a PostgreSQL major-version upgrade to 17, followed by the two-sided
 configuration in §6.1.
 
@@ -657,11 +662,12 @@ configuration in §6.1.
 A team enabled `sync_replication_slots` on the standby and `slot.failover` on the connector, saw
 `synced = true` in `pg_replication_slots`, and considered the job done. They had not set
 `synchronized_standby_slots` on the primary, so the primary's logical WAL sender never waited for
-the standby to confirm before advancing — the standby's copy of the slot state trailed the
-primary's actual position by an unbounded amount depending on load. The promotion that followed
-resumed from a position earlier than the primary had reached, which produced duplicate events
-downstream — recoverable, because idempotent consumers handled it, but only by luck: a
-non-idempotent consumer would have double-applied real writes.
+the standby to confirm before it sent a change to Debezium. The standby trailed the primary by an
+amount that depended on load. At the promotion that followed, Debezium had already published the
+last few changes, but the standby had never received their WAL. Kafka then held rows that the new
+primary did not have. Debezium resumed from its last committed offset. Events after that offset
+came twice when the new primary had them too. Idempotent consumers absorbed the duplicates; the rows that existed only downstream had
+to be found and removed by hand.
 
 ### 10.3 An idle captured table, invisible traffic, and a slot that filled the disk across a failover window
 
@@ -746,7 +752,7 @@ Debezium can only request a failover-enabled slot when talking to PostgreSQL 17 
 
 **Q: What does `synchronized_standby_slots` actually guarantee, and what happens if it names the wrong slot?**
 **Short:** It makes the primary's logical WAL sender wait for a named physical slot to confirm before advancing, guaranteeing the standby is never behind.
-Setting `synchronized_standby_slots` to a standby's physical replication slot name causes logical decoding on the primary to block sending further changes until that physical slot has confirmed receipt of the corresponding WAL — this is what prevents a promoted standby from being handed a logical-slot position it never actually received. If the parameter names the wrong slot (a common error after rebuilding a standby under a new physical slot name), the primary happily synchronizes the logical slot's apparent state while the standby genuinely lags behind it, and `pg_replication_slots.synced` on the standby can read `true` while the position is not actually safe to fail over to. The fix is operational discipline: whenever a standby's physical slot is recreated, `synchronized_standby_slots` on the primary must be updated in the same change, and readiness must be verified with the `failover_ready` query before any planned promotion, not assumed from `synced` alone.
+Setting `synchronized_standby_slots` to a standby's physical replication slot name causes logical decoding on the primary to block sending further changes until that physical slot has confirmed receipt of the corresponding WAL — this is what prevents Debezium from publishing a change that the promoted standby never received. If the parameter names a slot that does not exist (a common error after rebuilding a standby under a new physical slot name), logical replication does not proceed at all, so the feed stops until the name is fixed. If it names an existing slot of a different standby, the wait protects that standby and not the one you promote, and `pg_replication_slots.synced` there can read `true` while the subscriber is already ahead of it. The fix is operational discipline: whenever a standby's physical slot is recreated, `synchronized_standby_slots` on the primary must be updated in the same change, and readiness must be verified with the `failover_ready` query before any planned promotion, not assumed from `synced` alone.
 
 **Q: Does PostgreSQL 17's failover-slot feature close every case in the parent module's four-quadrant recovery table?**
 **Short:** No — it closes only the "slot lost to an ordinary HA promotion" share of the fifth, ungridded case; the four quadrants are unchanged.
@@ -806,7 +812,7 @@ The Debezium Management Platform (Conductor plus the Stage UI) manages Debezium 
 
 **Q: A backfill of historical rows into a live CDC-fed Iceberg table caused the streaming sink's commits to start failing — what's the actual cause, and how does it relate to failover-slot discipline?**
 **Short:** Multiple writers raced for the same table pointer via optimistic concurrency, echoing the "don't block a fast writer" rule from slot handling.
-Iceberg's commit protocol is optimistic: every writer builds new metadata against the table's current state and attempts an atomic compare-and-swap, and a large, slow-to-build commit (a historical backfill) held the table pointer contested long enough that the continuous CDC sink's frequent small commits kept losing the race and exhausting their retry budget ([`apache_iceberg`](../apache_iceberg/apache_iceberg.md) §12 has the full retry mechanics). The structural fix — committing the backfill to a branch and fast-forwarding `main` onto it once validated — has the same shape as the failover-slot principle in §3 of this page: never let an operation with a long completion time hold a shared coordination point (a table pointer, a replication slot, a physical-standby confirmation) that a fast, continuous operation also depends on. Any one-time large write against a table with an active streaming writer should go through a branch by default, not as a lesson learned after the first contention incident.
+Iceberg's commit protocol is optimistic: every writer builds new metadata against the table's current state and attempts an atomic compare-and-swap. A backfill that runs as many parallel tasks with small batches commits several times per second, and each of its commits moves the pointer. The commits of the continuous CDC sink then keep losing the race and use up their retry budget ([`apache_iceberg`](../apache_iceberg/apache_iceberg.md) §10.3 has the incident, §12 the retry mechanics). The structural fix is to write the backfill to a branch as one append and to publish it in one commit once validated: `fast_forward` works when the sink has not committed since the fork, and `cherrypick_snapshot` when it has. Failover slots follow the same idea: a table pointer, a replication slot and a physical-standby confirmation are shared coordination points, and a one-time job must not take one away from a fast, continuous operation that also depends on it. Any large backfill into a table with an active streaming writer should go through a branch by default, not as a lesson learned after the first contention incident.
 
 **Q: What's the honest limit of "PostgreSQL 17 solved CDC failover" as a claim?**
 **Short:** It solved the ordinary-HA share of PostgreSQL's own failover story; it did nothing for MySQL's, SQL Server's, or MongoDB's failure modes, and nothing for deliberate slot loss anywhere.
@@ -833,7 +839,7 @@ The feature is scoped precisely to one connector family's one specific failure m
 - Schedule `rewrite_data_files` from day one for any table under continuous CDC upsert, and run `ConvertEqualityDeletes` when the table is on format-version 3. An equality-delete backlog degrades read latency silently, with no error to alert on.
 - Keep the delete signal all the way to the table. Feed a Flink upsert job the full envelope, feed the Iceberg Kafka Connect Sink through `DebeziumTransform`, and never let a delete reach that sink as a null-value tombstone.
 - Do not set `iceberg.tables.upsert-mode-enabled` on the Iceberg Kafka Connect Sink. The sink ignores it and appends. Use the Flink sink for a table that must show current state.
-- Route any one-time large write (a backfill, an ad hoc rewrite) against a table with an active CDC writer through a branch-and-fast-forward, never directly against `main`.
+- Load a large backfill through a branch: `fast_forward` publishes it when the CDC writer has not committed since the fork, and `cherrypick_snapshot` publishes one append when it has. Run an ad hoc rewrite partition by partition with `partial-progress.enabled`, away from the partitions that the hourly compaction works on.
 - Choose upsert vs append-only based on who reads the table directly, not on which mode "sounds more real-time" — append-only feeding a scheduled `MERGE` is often cheaper for a table nothing queries live.
 
 ---
@@ -841,6 +847,8 @@ The feature is scoped precisely to one connector family's one specific failure m
 ## 14. Case Study — A Multi-Region Order Platform: Surviving Failover, Landing in Iceberg
 
 ### The situation
+
+This case is an example. Its company and its figures are invented, and they are chosen to fit together.
 
 A logistics company runs order-management on **PostgreSQL 17**, active in **three AWS regions**
 (`us-east-1`, `eu-west-1`, `ap-southeast-1`), each region's primary paired with one same-region
@@ -857,7 +865,9 @@ the same links.
 
 Each region's PostgreSQL primary runs with `slot.failover=true` on its Debezium connector,
 `synchronized_standby_slots` naming the local standby's physical slot, and `sync_replication_slots`
-enabled on both the local and cross-region standby. The three regional connectors write to
+enabled on both the local and cross-region standby. Logical decoding waits only for the local
+standby, so after a promotion of the cross-region standby Debezium can be ahead of the new primary
+(§6.1). The three regional connectors write to
 three sets of Kafka topics on a shared Kafka cluster, all consumed by one **Flink job** that writes
 a single partitioned-by-region Iceberg table set (`bucket(8, region)`, `day(created_at)`) through
 the **Dynamic Iceberg Sink** in upsert mode. A regional failover changes which upstream instance
@@ -927,9 +937,10 @@ just the on-call database operator.
 The three regional connectors share one Flink job, so each table has one streaming writer. The
 only other regular writers against `main` are the conversion task and the hourly compaction. The
 team had read the commit-contention incident in
-[`apache_iceberg`](../apache_iceberg/apache_iceberg.md) §14, where an ad hoc rewrite made the
-sink lose its commits. It put every ad hoc analyst rewrite behind the same
-branch-and-fast-forward rule from day one.
+[`apache_iceberg`](../apache_iceberg/apache_iceberg.md) §14, where the hourly compaction
+replaced input files of a wide ad hoc rewrite, so that the rewrite could not commit. From day
+one, every ad hoc rewrite here goes partition by partition with `partial-progress.enabled`, and
+the hourly compaction is paused for that table while it runs.
 
 The Flink checkpoint interval, which is also the commit interval, was set to **60 seconds**. That
 is looser than the earlier case study's 20 seconds, because the fraud dashboard's actual

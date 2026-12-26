@@ -226,7 +226,7 @@ Two ways to get bytes from a file: copy them into a buffer with `read`, or map t
 | Syscalls per 4.5 KB file | open, fstat, read, close | open, fstat, mmap, close, munmap |
 | Page-table work | none | map, then unmap with a TLB flush that other threads can feel |
 | File changes during the run | the buffer is a private copy | `memmap2` documents undefined behavior if the file is modified, in or out of process |
-| Truncation during the run | the read returns fewer bytes | access past the new end raises `SIGBUS` on Linux |
+| Truncation during the run | the read returns fewer bytes | access to a page past the new end raises `SIGBUS` on Linux |
 | Safe Rust | yes | `Mmap::map` is `unsafe` |
 
 The last three rows decide it for a developer tool. In server mode the editor writes the file the tool is reading. A formatter on save truncates and rewrites. With `mmap`, that is a crash in the best case and a wrong lint in the worst, and the `unsafe` block's SAFETY comment would have to claim that no other process writes the file, which is false on a developer laptop. The [Unsafe Review and Soundness Checklist](cross_cutting/unsafe_review_and_soundness_checklist.md) rejects an `unsafe` block whose invariant the code cannot hold, so `sift` has no `mmap` and no `unsafe` on the read path.
@@ -244,7 +244,7 @@ pub enum Source {
     NotUtf8,
 }
 
-/// Reads `path` into `buf`, reusing its capacity. At most `max` bytes.
+/// Reads `path` into `buf`, reusing its capacity. A file above `max` bytes gives `TooLarge`.
 pub fn read_source(path: &Path, max: u64, buf: &mut String) -> io::Result<Source> {
     buf.clear();
     let file = File::open(path)?;
@@ -447,7 +447,7 @@ Against the `Box` tree, the arena node is 24 bytes and contiguous instead of 32 
 
 **When to use `bumpalo` instead.** `bumpalo` 3.20.3 hands out `&'bump T` references from a bump allocator and frees everything on `reset()`. It fits trees whose node types vary in size (a `Vec` of one enum pays the size of the largest variant for every node). It does not run `Drop` for values it holds, which is fine for nodes made of `&str` and integers and a leak for nodes that own a `String`. `sift` uses the `Vec` arena because every node fits in 24 bytes and indices are half the size of references.
 
-**The arena's one trap is retained capacity.** A worker that once parsed the 8 MiB file holds an arena sized for 233,000 lines (about 56 MiB of nodes at 10 nodes per line) for the rest of the run. Sixteen workers that each meet one big file hold 900 MiB. The fix is a cap: after each file, if `nodes.capacity()` is above 4 MiB worth of nodes, call `shrink_to(4 MiB worth)`. The general rule (retained capacity is live memory that no profiler calls a leak) is in [Memory Budgets Without a GC](cross_cutting/memory_budgets_without_a_gc.md).
+**The arena's one trap is retained capacity.** A worker that once parsed the 8 MiB file holds an arena sized for 233,000 lines (about 53 MiB of nodes at 10 nodes per line) for the rest of the run. Sixteen workers that each meet one big file hold about 850 MiB. The fix is a cap: after each file, if `nodes.capacity()` is above 4 MiB worth of nodes, call `shrink_to(4 MiB worth)`. The general rule (retained capacity is live memory that no profiler calls a leak) is in [Memory Budgets Without a GC](cross_cutting/memory_budgets_without_a_gc.md).
 
 The decision between `Box`, `Rc`, indices and arenas, and when each is right, is the decision model in [Smart Pointers and Interior Mutability](../smart_pointers_and_interior_mutability/smart_pointers_and_interior_mutability.md).
 
@@ -648,8 +648,8 @@ use seahash::hash;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-/// Everything that can change a file's diagnostics. If any field differs, re-lint.
-#[derive(PartialEq, Eq, Hash)]
+/// What the two-tier lookup compares. If only `len` or `mtime` differs, `content` decides.
+#[derive(Clone, Debug)]
 pub struct CacheKey {
     pub path: PathBuf,
     pub len: u64,
@@ -957,7 +957,9 @@ let key = (seahash::hash(bytes), env!("CARGO_PKG_VERSION"));
 
 ### 9.2 The `mmap` prototype and the editor that saved mid-read
 
-**What happened.** A prototype of server mode mapped files with `memmap2` to skip the copy. On a developer laptop, the formatter-on-save rewrote a file by truncating it and writing the new content. When the truncation landed while `sift` was scanning the map, the access past the new end raised `SIGBUS`, and the language server died. The editor restarted it, it re-read the workspace, and on a large workspace this happened several times an hour.
+**What happened.** A prototype of server mode mapped files with `memmap2` to skip the copy. On a developer laptop, the formatter-on-save rewrote a file by truncating it and writing the new content. When the truncation landed while `sift` was scanning the map, the access to a page past the new end raised `SIGBUS`, and the language server died. The editor restarted it, it re-read the workspace, and on a large workspace this happened several times an hour.
+
+<!-- clip the-file-shrinks-under-the-scan -->
 
 **The numbers.** 38 crash reports in the first week of the internal beta, from 120 users. Each crash cost a full workspace re-index of about 2 s with no diagnostics shown.
 
@@ -1020,16 +1022,16 @@ Per worker, typical file:
   source buffer ~64 KiB, arena 24 B x 10 nodes/line ~30 KiB, tokens ~15 KiB,
   interner ~200 KiB, rule scratch ~100 KiB                        ~0.5 MiB
 Per worker, just after the 8 MiB file, before shrink:
-  8 MiB source + 56 MiB arena + 28 MiB tokens                     ~92 MiB
+  8 MiB source + 53 MiB arena + 28 MiB tokens                     ~89 MiB
 
 Process:
   16 workers typical                                              ~8 MiB
-  16 workers worst case, no shrink                                ~1.5 GiB  <-- over budget
-  16 workers worst case, shrink above 4 MiB  (15 x 12 + 1 x 92)   ~270 MiB
+  16 workers worst case, no shrink                                ~1.4 GiB  <-- over budget
+  16 workers worst case, shrink above 4 MiB  (15 x 12 + 1 x 89)   ~270 MiB
   diagnostics ~5 MiB, cache in memory ~12 MiB, binary + libc ~40 MiB
 ```
 
-The shrink threshold in §4.4 is what turns the worst case from 1.5 GiB into about 270 MiB. Without it, the memory a worker holds depends on the largest file it happened to process, which is a function of scheduling, and two identical runs can differ by a gigabyte. RSS versus live allocation, and why a freed `Vec` does not always return memory to the OS, are in [Memory Budgets Without a GC](cross_cutting/memory_budgets_without_a_gc.md).
+The shrink threshold in §4.4 is what turns the worst case from 1.4 GiB into about 270 MiB. Without it, the memory a worker holds depends on the largest file it happened to process, which is a function of scheduling, and two identical runs can differ by a gigabyte. RSS versus live allocation, and why a freed `Vec` does not always return memory to the OS, are in [Memory Budgets Without a GC](cross_cutting/memory_budgets_without_a_gc.md).
 
 ### Cache size on disk
 
@@ -1056,7 +1058,7 @@ Async helps when a task spends most of its time waiting for a socket or a disk, 
 **Q: Would you `mmap` the source files?**
 **Short:** No: for many small files `read` into a reused buffer is cheaper, and `mmap` is `unsafe` with an invariant an editor saving the file breaks.
 
-ripgrep's README states the trade for its own workload: memory maps win for single large files and buffered reads win for large directories. A linter's input is 40,000 files of about 4.5 KB, where map and unmap syscalls and TLB flushes cost more than a copy. The stronger reason is soundness. `memmap2` marks every file-backed map `unsafe` because a modification by another process is undefined behavior, and a truncation raises `SIGBUS` on access past the new end. A developer tool runs next to an editor and a formatter that rewrite files, so the SAFETY comment would make a false claim. The copy costs about a microsecond per file.
+ripgrep's README states the trade for its own workload: memory maps win for single large files and buffered reads win for large directories. A linter's input is 40,000 files of about 4.5 KB, where map and unmap syscalls and TLB flushes cost more than a copy. The stronger reason is soundness. `memmap2` marks every file-backed map `unsafe` because a modification by another process is undefined behavior, and after a truncation, access to a page past the new end raises `SIGBUS`. A developer tool runs next to an editor and a formatter that rewrite files, so the SAFETY comment would make a false claim. The copy costs about a microsecond per file.
 
 **Q: What does the borrow checker stop you from doing with the syntax tree?**
 **Short:** It stops a token or node from outliving the source buffer it points into, so returning tokens from a function that owns the text fails with E0515.
