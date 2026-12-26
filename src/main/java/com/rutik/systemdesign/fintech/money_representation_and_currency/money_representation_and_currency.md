@@ -130,7 +130,7 @@ Rounding is to an integer here; the same rule applies at any scale.
 | `DOWN` (truncate toward zero) | 2 | 3 | -2 | 2 | 2 | Interest paid to a customer, fees you may not overcharge |
 | `UP` (away from zero) | 3 | 4 | -3 | 3 | 3 | Minimum charges, fees you must not undercharge |
 | `FLOOR` / `CEILING` | 2 / 3 | 3 / 4 | -3 / -2 | 2 / 3 | 2 / 3 | Sign-dependent rules, such as "never in the customer's disfavor" |
-| `UNNECESSARY` | throws | throws | throws | throws | throws | Parsing input: reject an amount with more decimals than the currency has |
+| `UNNECESSARY` | throws | throws | throws | throws | throws | Parsing input: reject an amount that needs rounding to fit the currency exponent |
 
 The mode is not a property of the number type. It is a property of the context: the same platform
 can use `HALF_UP` on a tax line, `HALF_EVEN` on an FX conversion and `DOWN` on interest it pays.
@@ -199,7 +199,7 @@ flowchart LR
     class ledger,resid base
 ```
 
-Rounding happens in exactly one node. The parse step rejects precision instead of rounding it,
+Rounding happens in exactly one node. The parse step rejects values that need rounding,
 and the display step formats without rounding again.
 
 ### 5.2 Rounding modes on a number line
@@ -214,8 +214,9 @@ and the display step formats without rounding again.
  CEILING    -2        -1         0         1         2         3     always toward +infinity
 ```
 
-Only `HALF_EVEN` sends half the ties up and half down. Over many ties its errors cancel, while
-`HALF_UP` adds half a unit per tie in one direction. §6.6 measures the difference on 100 values.
+`HALF_EVEN` picks the even neighbor at a tie. Errors can cancel when the even neighbor is below
+some ties and above others. Repeated `0.005` values all round down at two decimal places. §6.6
+measures the difference on 100 values.
 
 ### 5.3 Integer width against the largest amount you hold
 
@@ -238,8 +239,8 @@ is a function of the largest notional times 10 to the power of the scale.
 
 ### 6.1 A money value type
 
-A `Money` record holds a `long` and a `Currency`. Parsing uses `RoundingMode.UNNECESSARY`, so an
-input with more decimals than the currency allows is an error, not a silent rounding. Addition
+A `Money` record holds a `long` and a `Currency`. Parsing uses `RoundingMode.UNNECESSARY` and rejects values that need rounding. It accepts
+`10.990` USD as `1099` cents because the last zero can drop exactly. Addition
 uses `Math.addExact`, so overflow throws instead of wrapping.
 
 ```java
@@ -440,8 +441,8 @@ target currency's exponent. With an illustrative rate of 151.237 JPY per USD, 10
 Three rules keep conversions exact enough to reconcile:
 
 - **Convert totals, not lines.** Converting three 1.05 USD items at 0.9211 EUR per USD line by line
-  gives 0.97 x 3 = 2.91 EUR. Converting the 3.15 USD total gives 2.90 EUR. The two cents of
-  difference are real money, and the customer's receipt and the ledger must use the same rule.
+  gives 0.97 x 3 = 2.91 EUR. Converting the 3.15 USD total gives 2.90 EUR. The difference is one cent. The customer's
+  receipt and the ledger must use the same rule.
 - **Store the rate with its scale, side, source and timestamp.** "0.9211" means nothing without
   "EUR per USD, ask, provider X, 2026-11-06T14:00:00Z".
 - **Book the rounding residual.** The exact converted value minus the rounded value goes to an FX
@@ -503,8 +504,8 @@ is 50.000.
 | `HALF_UP` | 50.50 | +0.50 |
 | `HALF_EVEN` | 50.00 | 0 |
 
-`HALF_UP` pushes every tie the same way, so the bias grows with the count. `HALF_EVEN` sends half
-of the ties down. Use it where many rounded values are summed and no external rule says otherwise.
+In this positive sample, `HALF_UP` rounds every tie up. `HALF_EVEN` rounds half up and half down
+because the even neighbor alternates. Use it where many rounded values are summed and no external rule says otherwise.
 A tax authority that prints "round half up" overrides it on tax lines.
 
 ### 6.7 Mid, bid, ask and inverse-rate drift
@@ -794,11 +795,11 @@ divides on the way in. A single global exponent per currency charges the custome
 at one of the two ends.
 
 **Q: Why do accountants prefer `HALF_EVEN` to `HALF_UP`?**
-**Short:** HALF_EVEN sends half of the exact ties down and half up, so rounding errors cancel in a sum instead of piling up in one direction.
+**Short:** `HALF_EVEN` rounds ties to the even neighbor, so rounding errors can offset when the even neighbor falls on both sides across the sample.
 
 Round the 100 values 0.005, 0.015, ..., 0.995 to cents. The exact sum is 50.000. `HALF_UP` gives
-50.50 because every tie rounds up. `HALF_EVEN` gives 50.00. The bias of `HALF_UP` grows with the
-number of ties, which matters in FX batches and interest runs. A tax authority or a contract that
+50.50 because every tie rounds up. `HALF_EVEN` gives 50.00. The upward bias of `HALF_UP` grows with the number of positive ties, which matters in FX batches
+and interest runs. A tax authority or a contract that
 says "half up" still wins on the lines it governs.
 
 **Q: Does PostgreSQL's `round()` give the same result on `numeric` and `double precision`?**
@@ -926,7 +927,7 @@ sum to the converted total.
 
 - Model money as a value type that holds a `long` (or wider integer) and a currency, and refuses
   cross-currency arithmetic.
-- Parse amounts from strings with `RoundingMode.UNNECESSARY`, so extra decimals are rejected.
+- Parse amounts from strings with `RoundingMode.UNNECESSARY`, so any amount that needs rounding fails.
 - Keep a currency table from the ISO 4217 list, with a per-PSP exponent override.
 - Name the scale and rounding mode at every division, and take them from the §4.5 table.
 - Allocate with the largest remainder and a stored, deterministic tie-break.

@@ -6,7 +6,7 @@
 
 > **This case study is an illustrative composite.** The Vite 8 migration rules, the Turborepo cache semantics and the code are exact. The company, its 40 packages, its schedule and its measured numbers are constructed so that each migration problem appears once, in the order it usually appears.
 
-**Key insight:** Treat the migration as a strangler, not a cutover. Both bundlers build every migrated package in CI, an edge rule sends a growing share of real traffic to the new output, and a parity check compares module inventories, not total bytes. Expect the gaps to show up in week three, after the decision, and budget for them at the start. Keep the rollback a routing change, not a rebuild. Decide early which package will not migrate, and give it an owner and a deletion date instead of letting it block the finish.
+**Key insight:** Treat the migration as a strangler, not a cutover. CI builds webpack apps with both bundlers during their dual-build phase. An edge rule shifts traffic to Vite output, and a parity check compares module inventories. Budget for plugin gaps when each app starts its dual build. Keep the rollback a routing change, not a rebuild. Decide early which package will not migrate, and give it an owner and a deletion date instead of letting it block the finish.
 
 ---
 
@@ -15,15 +15,15 @@
 [Modules, Bundling and the Build Pipeline](../modules_bundling_and_the_build_pipeline/modules_bundling_and_the_build_pipeline.md) teaches the destination: ESM, tree-shaking, code splitting, Vite 8 on Rolldown, the dev server and source maps. It says nothing about the journey. This study is the journey for one organization:
 
 - **40 packages** in one pnpm workspace with Turborepo: 6 apps and 34 libraries.
-- **Starting tools:** 4 apps on webpack 5 with `babel-loader`, 2 apps and 1 library on Vite 7, and 31 libraries built with `tsc` or Rollup 4.
+- **Starting tools:** 4 apps on webpack 5 with `babel-loader`, 2 apps and 1 library on Vite 7, 24 libraries built with `tsc`, and 9 libraries built with Rollup 4.
 - **85 front-end engineers** across 9 teams, all of whom run the dev server daily.
 - **The pain:** main-app dev server cold start 94 s, HMR p50 4.1 s, production build 9 min 40 s on CI, full CI p50 31 min.
 
 The decision to move to Vite 8 was easy to make. The work was in four places that a config diff does not show:
 
-1. **Sequencing.** Libraries before apps, leaves before roots, and each app through a period where both bundlers build it and real traffic picks one of the outputs.
+1. **Sequencing.** Libraries before apps, leaves before roots, and webpack apps going through dual builds while the edge routes traffic to one output.
 2. **Proof.** A parity check that compares which modules each entry ships, not only how many bytes, and a chunk-hash check that shows a one-line change does not invalidate every cached asset.
-3. **Gaps.** Plugins and config shapes that do not move cleanly, found in week three when the first app with real build plugins migrated.
+3. **Gaps.** Plugins and config shapes that do not move cleanly, found in week six when `apps/web` started its dual build.
 4. **The end state.** One app stays on webpack, on purpose, with a fence around it.
 
 ```mermaid
@@ -432,7 +432,7 @@ The real plugin also walks each entry's static `imports` so that shared chunks c
 
 **Chunk-hash stability** is the second half of parity. With content-hashed file names, a one-line change in a leaf module should change the name of the chunk that contains it, the chunks that import it by name, and the HTML. It should not rename unrelated vendor chunks, because every renamed file is a cache miss for every returning user. [Frontend Delivery and Observability](../frontend_delivery_and_observability/frontend_delivery_and_observability.md) explains why immutable hashed assets make this the main lever on second-visit performance.
 
-The check builds twice, with one comment added to a leaf module in the second build, and counts renamed files:
+The check builds twice and counts output names that disappear after a change to a leaf module. The table shows a change that reaches the output:
 
 | Arm | Chunks | Renamed after a one-line leaf change | Renamed vendor chunks |
 |-----|--------|--------------------------------------|-----------------------|
@@ -442,9 +442,9 @@ The check builds twice, with one comment added to a leaf module in the second bu
 
 The first Vite configuration renamed 46 files for a one-line change, because the function-form `manualChunks` put a frequently edited shared utility into the vendor chunk, so every change to it renamed the 380 KB vendor file. Moving to `codeSplitting` groups with an explicit vendor test fixed it (§4.3).
 
-### 4.3 The plugin-API gaps found in week three
+### 4.3 The plugin-API gaps found in week six
 
-The decision to adopt Vite 8 was made in week 0 on the strength of a spike that migrated `apps/admin` in two days. The spike skipped the custom build plugins. In week three, `apps/web` started its dual build, and five gaps appeared in four days:
+The decision to adopt Vite 8 was made in week 0 on the strength of a spike that migrated `apps/admin` in two days. The spike skipped the custom build plugins. In week six, `apps/web` started its dual build, and five gaps appeared in four days:
 
 | Gap | Where it hit | Fix | Time |
 |-----|--------------|-----|------|
@@ -499,7 +499,7 @@ const chart = new Chart(el, config);
 
 Turborepo caches a task by hashing its inputs: files, declared environment variables, the lockfile and the root `package.json`. During the cutover two things threatened the cache.
 
-**Lockfile churn.** The root lockfile is part of Turborepo's global hash, so every change to it misses the cache for every task in the repo. In weeks 2 to 4 the team bumped Vite and plugin versions almost daily while fixing gaps, and the PR cache hit rate fell from 71% to 23%. CI p50 rose from 31 to 44 minutes, which breached the 25% requirement. The fix was procedural: version bumps were batched into one pull request on Mondays, and gap fixes used the versions already in the lockfile. The hit rate recovered to 68% the following week.
+**Lockfile churn.** The root lockfile is part of Turborepo's global hash, so every change to it misses the cache for every task in the repo. In weeks 2 to 4 the team bumped Vite and plugin versions almost daily while it moved the libraries, and the PR cache hit rate fell from 71% to 23%. CI p50 rose from 31 to 44 minutes, which breached the 25% requirement. The fix was procedural: version bumps were batched into one pull request on Mondays, and fixes used the versions already in the lockfile. The hit rate recovered to 68% the following week.
 
 **One environment variable that should have split the cache.** Early in the project, a single `build` task chose the bundler from an environment variable:
 
@@ -567,7 +567,7 @@ The fence turned the last 2.5% of the project from a blocker into an item with a
 
 ### 4.7 The hash stability check as code
 
-The table in §4.2 comes from a script that runs in CI on every pull request that touches a Vite config or a `codeSplitting` group. It builds the app in memory twice, appends a comment to one leaf module before the second build, and reports which output files changed name:
+The table in §4.2 comes from a script that runs in CI on every pull request that touches a Vite config or a `codeSplitting` group. It builds the app in memory twice and appends a comment to one leaf module before the second build. The script counts old output names that disappear, including files the build removes. If the build strips the comment and emits the same output, the count is zero:
 
 ```js
 // hash-stability.mjs - run from an app folder with: node hash-stability.mjs src/utils/format-price.ts
@@ -595,7 +595,7 @@ try {
 }
 ```
 
-The check picks the leaf module from a list of the 10 most frequently edited files in the last 90 days, from `git log`, because those are the files whose changes cost returning users the most. A vendor rename fails the build. A total rename count above 15 posts a warning on the pull request with the list of renamed files, which is usually enough for the author to see that a shared module landed in the wrong group.
+The check picks the leaf module from a list of the 10 most frequently edited files in the last 90 days, from `git log`, because those are the files whose changes cost returning users the most. A vendor rename fails the build. The script prints the total output count, the count of missing names, and the missing vendor names.
 
 ### 4.8 The developer experience during the dual period
 
@@ -612,8 +612,8 @@ timeline
     title Monorepo migration to Vite 8, 14 weeks
     Weeks 0 to 1 : Inventory of 40 packages : Parity, hash and edge-split tooling
     Weeks 2 to 4 : 9 Rollup libraries to library mode : 3 Vite 7 packages through rolldown-vite
-    Week 3 : 5 plugin gaps found in apps/web : 5.5 engineer-days from contingency
     Weeks 4 to 7 : apps/admin dual build and canary : Missing CSS found at 10 percent
+    Week 6 : 5 plugin gaps found in apps/web : 5.5 engineer-days from contingency
     Weeks 6 to 10 : apps/web dual build : 1, 10, 25, 50, 100 percent, one rollback
     Weeks 9 to 11 : apps/widget per partner canary : UMD output in library mode
     Weeks 12 to 14 : webpack removed from 3 apps : apps/reports fenced with owner and date
@@ -646,7 +646,7 @@ The HMR improvement reached developers in week 4 for admin and week 6 for web, f
 |------|--------|
 | spike on the easiest app | spike on the hardest app's plugin list, even if the spike only lists what breaks |
 | one `build` task with an environment switch for the first two weeks | two tasks from day one, with `env` declared |
-| daily dependency bumps during gap fixing | weekly batched bumps from the start |
+| daily dependency bumps while the libraries moved | weekly batched bumps from the start |
 | parity on bytes for the first app | inventory parity before the first canary |
 | widget partners told 2 weeks ahead | partners told at project start, with the loader URL check done first |
 
@@ -778,7 +778,7 @@ The webpack config used `DefinePlugin` to replace `process.env.PUBLIC_API_URL`. 
 
 ### 9.8 The spike that proved the easy parts
 
-The week-0 spike migrated `apps/admin` in two days and skipped the custom plugins, so the plan assumed two days per app. **Impact:** 5.5 engineer-days of unplanned gap work in week three (§4.3), absorbed by the 20% contingency. Without the contingency, the `apps/web` canary would have slipped by about two weeks. **Fix for next time:** a spike must include the largest app's full plugin list, even if it does not make the plugins work.
+The week-0 spike migrated `apps/admin` in two days and skipped the custom plugins, so the plan assumed two days per app. **Impact:** 5.5 engineer-days of unplanned gap work in week six (§4.3), absorbed by the 20% contingency. Without the contingency, the `apps/web` canary would have slipped by about two weeks. **Fix for next time:** a spike must include the largest app's full plugin list, even if it does not make the plugins work.
 
 ---
 
@@ -826,7 +826,7 @@ The first-load JavaScript went down mostly because the Vite arm dropped polyfill
 
 | Risk | Likelihood | Impact | Mitigation | Outcome |
 |------|------------|--------|------------|---------|
-| Plugin gaps after the decision | high | schedule | 20% contingency per phase | happened in week 3, absorbed |
+| Plugin gaps after the decision | high | schedule | 20% contingency per phase | happened in week 6, absorbed |
 | Revenue loss from a bad canary | medium | high | sticky split, automatic triggers, 1% first step | one rollback at 10%, no measurable revenue loss |
 | CI cost overrun during dual builds | medium | medium | separate tasks, remote cache warming | overran for two weeks from lockfile churn |
 | Partner breakage on the widget | medium | high | per-partner canary, loader URL check | one partner delayed 3 weeks |
@@ -844,7 +844,7 @@ After the project, keeping the build current costs about one engineer-day a mont
 ## 11. Interview Discussion Points
 
 **Q: How would you migrate a large monorepo from webpack to Vite 8 without a risky cutover?**
-**Short:** Migrate leaf libraries first, then build each app with both bundlers in CI and send a growing, sticky share of real traffic to the new output behind automatic rollback triggers.
+**Short:** Migrate leaf libraries first, then dual-build the webpack apps in CI and shift traffic in stages with automatic rollback.
 
 Order the work by the dependency graph so that both arms of an app consume the same library output. Build both arms on every commit into separate output folders, deploy both, and route by a hashed user id at the edge. Compare the arms on error rate, chunk-load failures and Core Web Vitals over the same hours. Keep the old build running for two weeks after 100%, so rollback stays a routing change. The plan needs contingency, because plugin gaps appear when the first app with real build plugins moves.
 
@@ -888,7 +888,7 @@ Migrating it is a poor trade, but leaving it unmanaged lets its old plugins pin 
 
 The Vite team recommends this gradual path for larger or complex projects. It cuts the search space for each failure in half. In this study it took an afternoon per package and found a Rolldown-specific build failure in the design system before any app depended on the new output.
 
-**Q: The spike went well. Why did the project still find gaps in week three?**
+**Q: The spike went well. Why did the project still find gaps in week six?**
 **Short:** The spike migrated the easiest app and skipped the custom plugins, so it proved only that the easy parts were easy.
 
 The gaps came from the largest app's real build plugins: object-form `manualChunks`, `require.context`, a custom alias resolver, a CommonJS library that relied on `build.commonjsOptions`, and an esbuild plugin in the optimizer. A useful spike includes the full plugin inventory of the hardest app, even if it only lists what breaks. Hold 20% contingency per phase regardless.

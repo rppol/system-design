@@ -128,9 +128,7 @@ flowchart LR
     class CI gate
 ```
 
-The two lint lanes are a real choice, not a pipeline: teams run the fast one on every save and
-the slow one in CI, or they run only one. The formatter lane never merges with either — it
-rewrites files and reports nothing.
+Teams can run the fast linter on save. The CI example runs the fast linter and then the type-aware linter. The formatter handles layout separately.
 
 ---
 

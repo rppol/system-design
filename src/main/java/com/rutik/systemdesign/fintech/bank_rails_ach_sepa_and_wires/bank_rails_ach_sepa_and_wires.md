@@ -460,11 +460,11 @@ INSERT INTO ach_entry VALUES
     ('091000010000001', 'debit',  'PPD', 120000, '2026-09-15', 'settled'),
     ('091000010000002', 'debit',  'PPD',  45000, '2026-10-20', 'settled'),
     ('091000010000003', 'credit', 'CCD', 900000, '2026-10-30', 'settled'),
-    ('091000010000004', 'debit',  'PPD',  30000, '2026-08-15', 'settled');
+    ('091000010000004', 'debit',  'PPD',  30000, '2026-08-14', 'settled');
 
 -- consumer debits that a receiver can still return as unauthorized on 2026-11-06
 SELECT trace_number, amount_cents, settled_on,
-       settled_on + 60 AS r10_window_closes
+       settled_on + 60 AS day_60
 FROM   ach_entry
 WHERE  direction = 'debit'
   AND  sec_code = 'PPD'
@@ -474,8 +474,9 @@ ORDER  BY settled_on;
 ```
 
 The query returns the two debits that settled on 2026-09-15 and 2026-10-20. Their total,
-$1,650.00, is money the Originator has received and can still lose. The 2026-08-15 debit is
-past its 60-day window.
+$1,650.00, is money the Originator has received and can still lose. The 2026-08-14 debit is
+past its 60-day window. The query finds day 60 only. A return can still arrive by the opening of
+business on the next banking day, so a release date needs the bank calendar (§10.1).
 
 ### 6.4 A pacs.008 with its references
 
@@ -670,20 +671,37 @@ public class AchHoldBroken {
 
 The fix keeps a risk-based share of the debit unavailable until the return window closes. The
 share is a product and risk decision (here an illustrative 80% held for a new user), not a
-rail rule. The 60-day window is the rail rule.
+rail rule. The 60-day window is the rail rule. The last return can reach the ODFI by the opening
+of business on the banking day after day 60. So the code counts 60 calendar days, then walks to
+the next banking day. It holds the share through that day.
 
 ```java
 // FIX
+import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.util.Set;
 
 public class AchHoldFixed {
     static final int RETURN_WINDOW_DAYS = 60;
+    static final Set<LocalDate> HOLIDAYS = Set.of(LocalDate.of(2026, 12, 25), LocalDate.of(2027, 1, 1));
 
     record Debit(long amountCents, LocalDate settledOn) {}
 
+    static boolean isBankingDay(LocalDate d) {
+        return d.getDayOfWeek() != DayOfWeek.SATURDAY
+                && d.getDayOfWeek() != DayOfWeek.SUNDAY
+                && !HOLIDAYS.contains(d);
+    }
+
+    static LocalDate lastReturnDay(LocalDate settledOn) {
+        LocalDate d = settledOn.plusDays(RETURN_WINDOW_DAYS + 1);
+        while (!isBankingDay(d)) d = d.plusDays(1);
+        return d;
+    }
+
     static long spendableCents(Debit d, LocalDate today, int heldPercent) {
         if (today.isBefore(d.settledOn())) return 0;
-        if (!today.isBefore(d.settledOn().plusDays(RETURN_WINDOW_DAYS))) return d.amountCents();
+        if (today.isAfter(lastReturnDay(d.settledOn()))) return d.amountCents();
         long held = Math.multiplyExact(d.amountCents(), heldPercent) / 100;
         return d.amountCents() - held;
     }
@@ -691,12 +709,17 @@ public class AchHoldFixed {
     public static void main(String[] args) {
         Debit d = new Debit(500_000L, LocalDate.of(2026, 11, 2));
         long early = spendableCents(d, LocalDate.of(2026, 11, 3), 80);
-        long late = spendableCents(d, LocalDate.of(2027, 1, 1), 80);
+        long lastDay = spendableCents(d, LocalDate.of(2027, 1, 4), 80);
+        long late = spendableCents(d, LocalDate.of(2027, 1, 5), 80);
         System.out.println(early + " " + late);
-        assert early == 100_000L && late == 500_000L;
+        assert early == 100_000L && lastDay == 100_000L && late == 500_000L;
     }
 }
 ```
+
+Day 60 after Monday 2026-11-02 is Friday 2027-01-01, a Federal Reserve holiday. The next banking
+day is Monday 2027-01-04, so the full amount is free on Tuesday 2027-01-05. As in §10.2, the
+holiday set is an input for the example.
 
 ### 10.2 Counting reversal days on the calendar
 

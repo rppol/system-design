@@ -10,8 +10,8 @@
 ## 1. Concept Overview
 
 A card payment has more parties than the two people who see it. The cardholder and the merchant
-see one charge. Behind it, at least five organizations each hold a different contract, a
-different ledger and a different liability:
+see one charge. A four-party scheme gives the cardholder, merchant, issuer, acquirer, and network distinct roles.
+In a three-party scheme, one company can fill the network, issuer, and acquirer roles.
 
 | Party | What it does | Who it has a contract with |
 |---|---|---|
@@ -21,9 +21,9 @@ different ledger and a different liability:
 | Acquirer | Bank that holds the merchant relationship and receives settlement for the merchant | Merchant (or PayFac), network |
 | Merchant | Sells the goods and carries the first loss on the disputes the network rules assign to it | Acquirer, or a PayFac |
 
-Around these five sit technical and commercial intermediaries: the gateway, the PSP, the
+Technical and commercial intermediaries also take part, including the gateway, the PSP, the
 processor, the payment facilitator (PayFac), the ISO or agent, the issuer processor, the BIN
-sponsor and the program manager. Each takes one slice of the work. None of them changes who
+sponsor, and the program manager. Each takes one slice of the work. None of them changes who
 owes whom at the end.
 
 The core lesson of this module is that two flows run through the same parties and they do not

@@ -284,7 +284,7 @@ Rules run in order of confidence. Each rule only sees items the earlier rules di
 | Rung | Rule | Example | Confidence |
 |---|---|---|---|
 | 1 | Exact reference, kind, amount, currency | ledger `tr_01JC9V3K` and PSP merchant ref `tr_01JC9V3K` | auto |
-| 2 | Exact reference, amount within a currency-specific tolerance | FX-converted capture off by 1 minor unit | auto, tolerance logged |
+| 2 | Exact reference, amount within a currency-specific tolerance | FX-converted capture off by 1 minor unit | auto, with a balancing rounding item |
 | 3 | Reference found in a free-text field | bank narrative contains `po_2026-11-06_EUR_77` | auto |
 | 4 | Amount, currency and value date window, unique candidate | payout of 1,283,073.63 EUR, bank credit of the same amount within 2 business days | auto only if exactly one candidate |
 | 5 | Amount and window, several candidates | two payouts of the same amount from two PSPs | human |
@@ -548,12 +548,12 @@ Write-offs need two people above a threshold (assumption: EUR 1,000 or the equiv
 
 ### 4.8 The match store, with the invariants in constraints
 
-Matches live in PostgreSQL. One table holds every item from every source. A match group links items in one layer, and a constraint trigger proves that each group nets to zero in one currency. A partial unique index stops an item from sitting in two active groups in the same layer.
+Matches live in PostgreSQL. One table holds every item from every source. A match group links items in one layer. A constraint trigger checks that each group nets to zero in one currency. For an accepted difference, the matcher adds a rounding item in the same currency with the opposite effect on the total. A partial unique index stops an item from sitting in two active groups in the same layer.
 
 ```sql
 CREATE TABLE recon_item (
     id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    origin       text    NOT NULL CHECK (origin IN ('ledger', 'psp', 'bank')),
+    origin       text    NOT NULL CHECK (origin IN ('ledger', 'psp', 'bank', 'rounding')),
     source       text    NOT NULL,
     source_ref   text    NOT NULL,
     kind         text    NOT NULL,
@@ -780,7 +780,7 @@ Recomputing fees in the payout equation turns every rounding difference into a c
 
 ### Decision 4: tolerance per currency and per rule, never global
 
-A tolerance of one minor unit means 0.01 USD, 1 JPY and 0.001 KWD. A global "within 1" rule accepts different real amounts in each currency. Tolerances live in the rule table by currency, and every match within tolerance writes the difference to a rounding account, so the total of all tolerated differences is visible.
+A tolerance of one minor unit means 0.01 USD, 1 JPY and 0.001 KWD. A global "within 1" rule accepts different real amounts in each currency. Tolerances live in the rule table by currency. The matcher links each balancing item to its rounding account posting so finance can see the total of the accepted differences.
 
 ### Decision 5: build the matcher, buy nothing in the money path
 

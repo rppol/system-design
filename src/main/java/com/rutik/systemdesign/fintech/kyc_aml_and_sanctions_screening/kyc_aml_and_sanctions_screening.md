@@ -15,7 +15,7 @@ Financial crime compliance asks four questions of every customer and every payme
 1. **Who is this?** Know your customer (KYC) for people and know your business (KYB) for
    companies, including the people who own and control the company.
 2. **May we deal with them at all?** Sanctions screening against government lists, at onboarding,
-   on every payment and every time a list changes.
+   when a list changes, and on payments when the rail and rules call for it.
 3. **Does their activity make sense?** Transaction monitoring compares activity with the
    customer's profile and with known laundering patterns, and raises alerts.
 4. **What must we report and keep?** Suspicious activity reports (SARs, called STRs in many
@@ -44,8 +44,8 @@ door and again at every gate, and watches the cameras for anyone who behaves str
 between.
 
 **Mental model.** Three loops run at different speeds. Onboarding runs once per customer and can
-take minutes or days. Payment screening runs on every payment and must answer in milliseconds to
-seconds. List and monitoring loops run in batch, hourly or daily, and re-check everyone you
+take minutes or days. Where the rail uses real-time payment screening, the check must answer
+within milliseconds to seconds. List and monitoring loops run in batch, hourly or daily, and re-check everyone you
 already accepted against what changed.
 
 **Why it matters.** The penalty asymmetry is extreme. A false positive costs an analyst a few
@@ -64,9 +64,9 @@ first and the matching second.
 1. **Risk-based approach.** Effort follows risk. A low-risk retail customer gets standard checks.
    A high-risk business in a high-risk corridor gets enhanced due diligence and tighter
    thresholds.
-2. **Screening is continuous.** Screen at onboarding, on each payment, and again for every
-   existing customer when a list adds an entry. A customer who was clean yesterday can be
-   designated today.
+2. **Screening is continuous.** Screen at onboarding, and again for every existing customer when a
+   list adds an entry. Screen a payment when the rail and its rules call for it (§6.5). A customer
+   who was clean yesterday can be designated today.
 3. **A confirmed US sanctions match is blocked, not just declined.** US persons must block the
    property of persons on OFAC's SDN List that is in the US or in their possession or control,
    and generally must not deal with them. Blocking means holding the funds, not returning them.
@@ -139,7 +139,7 @@ so it collects ownership from the customer and checks it.
 | Screening point | Low-risk tier | Standard tier | High-risk tier |
 |---|---|---|---|
 | Onboarding, sanctions | Fuzzy match, hold account opening on any hit above the threshold | Same, tighter threshold | Same, tightest threshold plus PEP and adverse media |
-| Each outbound payment, sanctions | Screen payee, payee bank and free-text fields | Same | Same, plus country and corridor rules |
+| Outbound payment where the rail and its rules call for it (§6.5), sanctions | Screen payee, payee bank and free-text fields | Same | Same, plus country and corridor rules |
 | List update | Rescreen every customer against new entries | Same | Same |
 | Transaction monitoring | Standard scenarios | Standard scenarios | Extra scenarios, lower alert thresholds |
 | Threshold (assumption, trigram similarity in §6.4) | 0.60 | 0.50 | 0.35 |
@@ -203,8 +203,8 @@ flowchart LR
     class ev frozen
 ```
 
-All three loops share one match engine and one evidence log. The list-update loop is the one
-teams forget: it is the only path that catches a customer designated after onboarding.
+All three loops share one match engine and one evidence log. The list-update loop can catch
+a customer designated after onboarding before they make another payment.
 
 ### 5.2 The 50 Percent Rule, two cases from OFAC FAQ 401
 
@@ -392,8 +392,8 @@ often a reason to exit the relationship.
 ### 6.4 The screening store and list-delta rescreen
 
 Lists change often. Each update is a version. When a new version arrives, two jobs run: screen
-every existing customer against the new entries, and keep screening new customers and payments
-against the full current list.
+every existing customer against the new entries, and keep screening new customers, and payments
+where the rail calls for it (§6.5), against the full current list.
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -454,9 +454,9 @@ written wrong and written right.
 
 ### 6.5 Payment screening
 
-Screen every party and free-text field that can name a person: originator, beneficiary,
-intermediary and beneficiary banks, addresses, and the remittance information. Sanctions
-evasion often lives in the free text ("payment for invoice, goods to [port city]"). Country and
+When you screen a payment, check every party and free-text field that can name a person:
+originator, beneficiary, intermediary and beneficiary banks, addresses, and the remittance
+information. Sanctions evasion often lives in the free text ("payment for invoice, goods to [port city]"). Country and
 port lists catch what name lists miss.
 
 Latency depends on the rail. A card authorization has no room for a human, so card programs
@@ -484,8 +484,8 @@ Monitoring scenarios are rules over windows of activity, tuned per customer segm
 
 The CTR rule already treats multiple cash transactions as one when the institution knows they
 are by or for the same person and they total more than $10,000 in one business day (31 CFR
-1010.313(b)). So the structuring pattern to monitor is the one the CTR rule cannot see: cash
-split across days, branches or people.
+1010.313(b)). Aggregate known same-day activity across branches and people acting for the same
+person. Monitor for structuring across business days and for links the CTR check does not know.
 
 An alert goes to an analyst. The analyst closes it with a reason or escalates it to a case. A
 case that finds suspicion leads to a SAR. The SAR deadline counts from initial detection, so the
@@ -765,10 +765,10 @@ evidence. The threshold, the auto-clear rules and the staffing plan change toget
 asks how you chose it, not what the number is.
 
 **Q: Why is screening only at onboarding not enough?**
-**Short:** Lists change, so a customer who was clean at sign-up can be designated later, and only a rescreen on each list update catches that.
+**Short:** Lists change, so a customer who was clean at sign-up can be designated later, and a rescreen on each list update catches that even without a payment.
 
-Every list version adds and removes entries. Rescreen all customers against each new entry, and
-screen each payment's counterparties against the full list. A rescreen job that only looks at
+Every list version adds and removes entries. Rescreen all customers against each new entry. Where
+the rail calls for per-payment checks, screen the payment's parties against the full list. A rescreen job that only looks at
 customers onboarded since the last run misses every existing customer who was just designated.
 
 **Q: How does OFAC's 50 Percent Rule work with indirect ownership?**

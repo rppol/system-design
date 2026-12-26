@@ -84,7 +84,7 @@ that hand-written cases never reach.
   algorithm when the aggressor quantity is at or above the displayed quantity at the level. If
   every resting order fills in full, the split does not matter.
 - **Every rounding in allocation needs a rule for the remainder.** Pro-rata shares are fractions.
-  The floors never add up to the aggressor quantity, so the leftover lots need a written owner.
+  Fractional shares can leave lots after flooring. The matching rule assigns those lots.
 - **Self-trade prevention runs per resting order.** The check compares the aggressor with each
   resting order it would hit, not with the whole level.
 - **The book's output is part of its contract.** Every add, fill, cancel and replace produces an
@@ -845,7 +845,7 @@ and size piles up at one level, pro-rata rewards size instead of speed. Ask whic
 product uses before you design its engine.
 
 **Q: Why does a pro-rata allocator need a rule for leftover lots?**
-**Short:** Pro-rata shares are fractions, and their floors add up to less than the aggressor quantity. Without a rule, lots that could fill are dropped.
+**Short:** A pro-rata allocator needs a rule to assign any lots left after it rounds fractional shares down.
 
 Three orders of 3 lots against an aggressor of 7 give shares of 2.33 each, floors of 2, a sum of
 6, and one lot left. The engine must give it to someone: largest remainder, time priority, or the
@@ -913,7 +913,7 @@ it would hit, not with the whole level.
 For each candidate price the engine sums buy interest at or above it and sell interest at or below
 it. Executable volume is the smaller sum. Ties on volume are common, so the surplus and reference
 rules matter. An engine that scans prices upward and keeps the first price with the top volume
-picks the lowest such price every time, which favours buyers in every tie.
+picks the lowest tied price. Buyers pay less when the full tie-break would pick a higher price.
 
 **Q: Who fills on the surplus side of an auction?**
 **Short:** Market orders first, then limits in price priority, and at the clearing price the surplus side is rationed by time priority or pro-rata.
@@ -1057,7 +1057,7 @@ public class UncrossFirstMax {
 ```
 
 The strict `>` keeps the first price with 1,100 shares, which is always the lowest price in a tie.
-Every tie went to buyers. Over a quarter (illustrative) the closing price sat one tick below the
+A buyer gains from this shortcut when the full rule would clear at a higher price. Over a quarter (illustrative) the closing price sat one tick below the
 venue's own surplus-minimizing price on 60 days. On those days every share in the auction traded
 one tick low: buyers paid less and sellers received less.
 

@@ -202,8 +202,8 @@ The clock starts at initial detection, not when the case closes. Retention start
 
 ### 6.1 A hash-chained audit table in PostgreSQL
 
-The table below blocks updates, deletes and truncation for every role, assigns a gapless chain
-position under a row lock, and hashes a canonical form of each row with the previous hash.
+With the triggers enabled, the table blocks updates, deletes, and truncation. It assigns a
+consecutive chain position under a row lock and hashes each row with the previous hash.
 `jsonb` is used for the payload because its text output has a fixed key order, so the same
 payload always hashes the same way. Plain `json` keeps the input text, and two writers that
 order keys differently would produce different hashes.
@@ -270,7 +270,7 @@ VALUES (0, '2026-11-06 09:30:00.000125+00', 'svc-oms', 'order.new', 'ord-1',
 
 The `pos`, `prev_hash` and `row_hash` values in the insert are placeholders that the trigger
 overwrites. Grant the application role `INSERT` and `SELECT` only. The trigger still stops a
-role that has `UPDATE` by mistake.
+role that has `UPDATE` by mistake. The table owner and superusers can disable the trigger.
 
 The check recomputes every hash and every link:
 
@@ -285,8 +285,9 @@ FROM audit_event
 ORDER BY pos;
 ```
 
-All three columns are true for an untouched chain. An edited row fails `row_ok`, a deleted
-row fails `gapless` and `link_ok`, and an inserted row in the middle fails `link_ok`.
+All three columns are true for an untouched chain. An edit that leaves the old hash fails
+`row_ok`. A missing interior row breaks sequence and link checks at the next row. To find a
+missing tail, compare a trusted checkpoint's position and hash against the row at that position.
 
 ### 6.2 Anchoring
 
@@ -575,7 +576,7 @@ SELECT * FROM audit_log_v0;
 ```
 
 ```sql
--- FIX: the append-only table from 6.1 refuses the update for every role
+-- FIX: the enabled trigger refuses the update
 DO $$
 DECLARE refused boolean := false;
 BEGIN
@@ -910,7 +911,7 @@ FROM audit_event;
 The internal check passed. The fill quantity changed from 100 to 1,000 and nothing flagged it.
 
 **Fix.** An anchor job copies the chain head to a WORM bucket in a separate account every hour.
-The check compares the stored hash at each anchored position with the anchor. The `anchor`
+The check requires a row at each anchored position and compares its hash with the anchor. The `anchor`
 table below stands in for the bucket listing that the check reads:
 
 ```sql
@@ -935,8 +936,8 @@ BEGIN
             UPDATE audit_event SET prev_hash = prev, row_hash = h WHERE pos = r.pos;
             prev := h;
         END LOOP;
-        IF EXISTS (SELECT 1 FROM anchor a JOIN audit_event e USING (pos)
-                   WHERE a.hash <> e.row_hash) THEN
+        IF EXISTS (SELECT 1 FROM anchor a LEFT JOIN audit_event e USING (pos)
+                   WHERE a.hash IS DISTINCT FROM e.row_hash) THEN
             RAISE EXCEPTION 'anchor mismatch';
         END IF;
     EXCEPTION WHEN raise_exception THEN
@@ -947,9 +948,8 @@ BEGIN
     END IF;
 END $$;
 
-SELECT count(*) AS anchored_rows_ok
-FROM anchor a JOIN audit_event e USING (pos)
-WHERE a.hash = e.row_hash;
+SELECT a.pos, a.hash IS NOT DISTINCT FROM e.row_hash AS anchor_ok
+FROM anchor a LEFT JOIN audit_event e USING (pos);
 ```
 
 The anchor check fails on the rewritten chain because the anchored hash at position 3 depends

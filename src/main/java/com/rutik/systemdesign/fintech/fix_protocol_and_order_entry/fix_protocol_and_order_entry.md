@@ -8,7 +8,7 @@
 
 FIX (Financial Information eXchange) is the message protocol that brokers, buy-side firms and venues use to send orders and receive fills. A FIX connection has two layers:
 
-- The **session layer** delivers messages in order, once, over a long-lived connection. It numbers every message in each direction, detects gaps, and asks the other side to send the missing range again.
+- The **session layer** keeps a message sequence in each direction over a long-lived connection. It detects gaps and asks the sender to replay or gap-fill the missing range.
 - The **application layer** carries the business messages: `NewOrderSingle` (35=D), `OrderCancelRequest` (35=F), `OrderCancelReplaceRequest` (35=G), `ExecutionReport` (35=8) and `OrderCancelReject` (35=9).
 
 Order entry is the path from a firm's order management system (OMS) to a venue's gateway and back. The firm sends a request with a client order id (`ClOrdID`, tag 11). The venue answers with execution reports. Each report says what happened (`ExecType`, tag 150) and what state the order is in after it (`OrdStatus`, tag 39).
@@ -34,7 +34,7 @@ The session clock counts messages. The order chain names requests. A resent mess
 
 **Why it matters.** Order entry failures are expensive in a way that most network bugs are not. A dropped fill means your position is wrong. A doubled fill means your risk system hedges a trade that never happened. A reused id can cancel the wrong order. None of these show up as an error in the logs, because each message on its own is valid.
 
-**Key insight.** FIX gives you ordered, gap-free delivery within a session. It does not give you exactly-once business effect. The OMS gets that by keying every fill on its execution id (`ExecID`, tag 17) and every request on its `ClOrdID`, the same idempotency rule that money movement uses in [Idempotency and Exactly-Once Money Movement](../idempotency_and_exactly_once_money_movement/idempotency_and_exactly_once_money_movement.md).
+**Key insight.** FIX recovers the ordered session sequence through resends and gap fills. It does not give you exactly-once business effect. The OMS gets that effect by keying every fill on its execution id (`ExecID`, tag 17) and every request on its `ClOrdID`, the same idempotency rule that money movement uses in [Idempotency and Exactly-Once Money Movement](../idempotency_and_exactly_once_money_movement/idempotency_and_exactly_once_money_movement.md).
 
 ---
 
@@ -137,7 +137,7 @@ sequenceDiagram
     Note over FE: expects 44, replay the queued 44
 ```
 
-`EndSeqNo=0` means "everything after `BeginSeqNo`". The gateway resends application messages and replaces administrative ones (a heartbeat at 42 here) with a gap fill. The engine holds 44 until 41 to 43 are in.
+`EndSeqNo=0` requests the range from `BeginSeqNo` onward, including `BeginSeqNo`. The gateway resends application messages and replaces administrative ones (a heartbeat at 42 here) with a gap fill. The engine holds 44 until it recovers positions 41 to 43.
 
 ### Order state from the firm's side
 
@@ -289,7 +289,7 @@ On each inbound message the engine compares `MsgSeqNum` with the number it expec
 | Lower | Y | A copy of a message already received. Drop it |
 | Lower | N | The other side reused numbers. Log out and alert a person |
 
-The sender answers a resend request in order. It resends each application message with `PossDupFlag=Y` and the original `SendingTime` in `OrigSendingTime`. It replaces each administrative message (heartbeats, test requests, the resend request itself) with a `SequenceReset` (35=4) that has `GapFillFlag=Y` (tag 123) and `NewSeqNo` (tag 36). It may also gap-fill application messages it chooses not to resend, such as an order that is now stale.
+The sender answers a resend request in order. It marks each application message it resends with `PossDupFlag=Y` and puts the original `SendingTime` in `OrigSendingTime`. It replaces each administrative message (heartbeats, test requests, the resend request itself) with a `SequenceReset` (35=4) that has `GapFillFlag=Y` (tag 123) and `NewSeqNo` (tag 36). It may also gap-fill application messages it chooses not to resend, such as an order that is now stale.
 
 `SequenceReset` without `GapFillFlag` is reset mode. It moves the expected number forward to `NewSeqNo` with no claim about the skipped messages. Use it only by agreement with the other side, because the skipped range is lost.
 
@@ -689,8 +689,8 @@ A partial fill is `150=F` (Trade) with `39=1` (PartiallyFilled). A status reply 
 `PossDupFlag` (43) means "this may have been sent before under this sequence number". It does not say whether you got the first copy. If your process restarted and lost its in-memory state, the resent copy may be the first one you see. So the dedupe key is the business id, `ExecID` (17), stored durably with the fill, and not the flag or the sequence number.
 
 **Q: What does a FIX engine do when an inbound MsgSeqNum is higher than the number it expects?**
-**Short:** It queues the message and sends one ResendRequest from the expected number to 0, which means everything after it, then replays the queue once the gap fills.
-The other side answers with the missing application messages flagged `PossDupFlag=Y` and gap fills (`SequenceReset` with `GapFillFlag=Y`) for administrative messages. The engine must not process message 44 before 41 to 43, because order events depend on order. It should also not send a second resend request for each queued message while the first is in progress.
+**Short:** The engine queues the message and requests recovery from the first missing sequence number onward with `EndSeqNo=0`.
+The other side answers with the missing application messages flagged `PossDupFlag=Y` and gap fills (`SequenceReset` with `GapFillFlag=Y`) for messages it skips. The engine processes message 44 after it recovers positions 41 to 43, because order events depend on order. It should also not send a second resend request for each queued message while the first is in progress.
 
 **Q: What should happen when a message arrives with a sequence number lower than expected and PossDupFlag is not set?**
 **Short:** That is a broken session, since the sender reused numbers, so the engine logs out and a person investigates before the session reconnects.

@@ -672,8 +672,8 @@ on the payment row, so a dispute webhook and a refund request cannot both pass t
 ### 10.2 Editing the chargeback row
 
 A team stored one row per chargeback with `status` and `amount` and updated both as the dispute
-moved. When a dispute was won and then lost at pre-arbitration, the row showed "lost, 100" and
-the ledger had no record that the money came back in between. Reconciliation against the
+moved. When funds returned with the response and left again at pre-arbitration, the row showed
+"lost, 100" and the ledger had no record of the funds returned with the response. Reconciliation against the
 acquirer's settlement file broke for every multi-stage dispute. One journal entry per money
 movement (§6.2) fixes it.
 
@@ -775,6 +775,8 @@ with the extended authorization indicator.
 **Q: How should a ledger record a dispute that is won and then lost?**
 **Short:** As three journal entries: funds taken at the dispute, returned with the response, and taken again when pre-arbitration is accepted, never as edits to one row.
 
+The first win is provisional. The response returns the funds, but the issuer can still continue to
+pre-arbitration. The state is final when the issuer stops, the acquirer accepts pre-arbitration, or arbitration decides.
 Dispute financials accompany a Dispute, a Dispute Response and a pre-Arbitration acceptance, so
 each is a money movement with its own entry. A state machine rejects impossible transitions, such
 as a "won" webhook after "lost". This is what lets the ledger reconcile with the acquirer's

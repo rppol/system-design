@@ -45,7 +45,7 @@ asks for a summary of the morning, then listens from the summary's number on.
 sequence number:
 
 1. **Arbitrate:** take the first copy of each sequence number from either line, drop the second.
-2. **Recover:** when a number is missing on both lines for too long, request it, or rebuild from a
+2. **Recover:** when neither line fills the gap before the timeout, request it, or rebuild from a
    snapshot if the hole is too big.
 3. **Apply:** feed messages in sequence order into a book builder, then publish the result to
    internal consumers, conflated or not.
@@ -112,7 +112,7 @@ not offer. See [UDP and QUIC](../../backend/udp_and_quic/udp_and_quic.md).
 | Mechanism | What it fixes | Cost |
 |---|---|---|
 | A/B arbitration | A packet lost on one line only | Twice the bandwidth, a dedupe step |
-| Retransmission request | A short gap on both lines | One unicast request and reply. MoldUDP64 sends the reply as a normal downstream packet |
+| Retransmission request | A short gap still open at timeout | One unicast request and reply. MoldUDP64 sends the reply as a normal downstream packet |
 | Snapshot | A late start, or a gap too large to request | A snapshot service. Nasdaq names GLIMPSE as the service for the current state of the book |
 | TCP replay | A full day from the start | Time: the handler replays everything |
 
@@ -242,8 +242,8 @@ stateDiagram-v2
 ```
 
 Most gaps end in "Gap wait", because the other line delivers the missing packet within
-microseconds. Only a gap on both lines reaches a request, and only a large one or a failed request
-goes back to a snapshot.
+microseconds. A short gap that remains at timeout triggers a request. A large gap or a failed request sends
+the handler back to a snapshot.
 
 ---
 
@@ -625,9 +625,9 @@ The connection management side (fan-out, sticky routing, reconnect storms) is in
 
 | Gap | Action | Why |
 |---|---|---|
-| One line only | Wait for the other line | Usually filled within the line skew |
-| Both lines, small (illustrative under 1,000 messages) | Retransmission request | Cheap, fast |
-| Both lines, large, or request failed | Snapshot plus buffered messages | Faster than asking for a long range |
+| Before the gap timeout | Wait for either line to fill it | Usually filled within the line skew |
+| Short gap at timeout (illustrative under 1,000 messages) | Retransmission request | Cheap, fast |
+| Large gap or failed request | Snapshot plus buffered messages | Faster than asking for a long range |
 | Start of day | TCP replay or snapshot | Depends on how late in the day |
 
 ---
@@ -778,7 +778,8 @@ ones.
 
 Arbitration costs twice the bandwidth and a dedupe step, and it fills most gaps within microseconds
 without a request. The handler holds packets that arrive ahead of a gap and waits a short time for
-the other line. Only a loss on both lines needs a retransmission. Monitor each line's own loss rate
+the other line. A short gap that is still open at timeout triggers a retransmission request.
+Monitor each line's own loss rate
 too, because when one line loses often, the other line becomes a single point of failure.
 
 **Q: A gap appears on both lines. Should the handler request a retransmission or take a snapshot?**
@@ -993,10 +994,10 @@ import java.util.Map;
 public class ConflatingClient {
     record Update(int instrument, long seq, long price) {}
 
-    final Map<Integer, Update> pending = new LinkedHashMap<>();   // instrument -> latest, send order kept
+    // Refresh the value in place so a busy instrument keeps its place in line.
+    final Map<Integer, Update> pending = new LinkedHashMap<>();
 
     void offer(Update u) {
-        pending.remove(u.instrument());                           // move to the back, keep only the latest
         pending.put(u.instrument(), u);
     }
 
@@ -1020,6 +1021,7 @@ public class ConflatingClient {
                 }
             }
             assert c.pending.size() <= 50;
+            if (seq == 500) assert lastSent.size() == 50;
         }
         for (Update u; (u = c.poll()) != null; ) lastSent.put(u.instrument(), u);
         assert lastSent.get(0).seq() == 100_000 && lastSent.get(49).seq() == 99_999;
@@ -1028,8 +1030,8 @@ public class ConflatingClient {
 }
 ```
 
-The slow client now sees each instrument's latest price within a few send cycles, and memory per
-client is bounded by the instrument count. Each update keeps its sequence number, so the client
+Updating a queued instrument preserves its place in send order. In this example, the client
+sees all 50 instruments within five send cycles, and the queue holds at most 50 entries. Each update keeps its sequence number, so the client
 knows how many it skipped. The trades channel stays unconflated, with a hard cap: a client that
 exceeds it gets a snapshot of recent trades and a resync message instead of a growing queue. The
 same rule, a bounded buffer with a stated overflow action, governs the multicast handler's ring

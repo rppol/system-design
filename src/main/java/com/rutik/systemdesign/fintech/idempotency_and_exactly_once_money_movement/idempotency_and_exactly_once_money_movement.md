@@ -20,8 +20,8 @@ This page owns three things the generic idempotency pattern does not cover:
 
 - **The key chain.** One logical payment carries a different identifier at every hop: the client's
   key, your API's idempotency key, the PSP's idempotency key, the ledger's transfer id, and the
-  rail's own reference (an ISO 20022 `EndToEndId` or UETR, an ACH trace number, a card ARN). Each
-  one must be derived from the one before and stored before the hop that uses it.
+  rail's own reference (an ISO 20022 `EndToEndId` or UETR, an ACH trace number, a card ARN). Derive local
+  retry keys from stored IDs. Save external references when they arrive.
 - **Unknown-outcome resolution.** A timeout is not a failure. The decision model in §4.4 says, per
   rail, whether to retry with the same key, query, wait for evidence, reverse, or never retry.
 - **Per-rail retry rules.** A card authorization can be reversed. An ACH entry can be reversed
@@ -92,9 +92,9 @@ Design each hop for the dedupe window that hop documents.
    idempotency, and only then decide what to do next.
 5. **Retry only inside the receiver's retention window.** A key the receiver has pruned is a new
    request. Your retry horizon must be shorter than the shortest retention on the chain.
-6. **Terminal states do not move.** A payment that has succeeded, failed or been reversed cannot be
-   moved to another state by a late message. Every transition is a compare-and-set on the current
-   state.
+6. **Check the current state.** Every transition is a compare-and-set on the current state. A
+   successful payment can move to `reversed` on a valid reversal. `failed` and `reversed` have no
+   outgoing transitions.
 7. **A webhook is evidence, not truth.** Verify it, then read the object from the provider's API,
    then apply the result through the state machine.
 8. **Authority is scoped.** The PSP or network record proves the card event. The ledger proves the
@@ -190,8 +190,8 @@ flowchart TD
     class never lossN
 ```
 
-The dotted edge is the action this chart exists to prevent. Every path that moves money again goes
-through a known outcome first.
+A same-key retry inside retention can execute the original operation if it never reached the
+receiver. The dotted edge shows the unsafe action of retrying an unknown outcome with a new key.
 
 | Rail | Retry with the same key? | Query | Evidence to wait for | Undo a duplicate | Never |
 |---|---|---|---|---|---|
@@ -338,9 +338,8 @@ and `ON CONFLICT`, which is the generic pattern the linked pages explain in deta
 
 ### 6.2 Terminal-state guard
 
-Every state change is a conditional `UPDATE` that names the states it may leave. A late or
-duplicate message that would move a terminal state updates zero rows, and the caller treats zero
-rows as "already decided".
+Every state change is a conditional `UPDATE` that names the states it may leave. A transition
+outside that list updates zero rows. The guard checks the current state and requested transition.
 
 ```sql
 CREATE FUNCTION advance(p_id BIGINT, p_to TEXT, p_ref TEXT DEFAULT NULL) RETURNS BOOLEAN
@@ -366,8 +365,10 @@ BEGIN
 END $$;
 ```
 
-The function returns `NULL` when no row matched, so the caller can tell "moved" from "already
-decided" without a second read.
+The function returns `NULL` when the current state does not permit the requested transition, or when
+the id does not exist. So the caller can tell "moved" from "not moved" without a second read. `NULL`
+does not mean that the payment is decided: a move from `pending_psp` to `reversed` also returns
+`NULL`. Read the state to find the reason.
 
 ### 6.3 Resolving an unknown outcome against a PSP
 
@@ -449,9 +450,9 @@ the resolver only queries, because a retry with a pruned key would be a new char
 
 ### 6.4 Retention: the retry horizon must be shorter than every key's life
 
-Every hop that dedupes on a key keeps it for a limited time. Your retry policy (including manual
-"retry stuck payments" tools and queue redelivery after an outage) must finish inside the shortest
-retention on the chain, with margin for clock differences.
+Some hops keep their keys for a limited time. Set the retry deadline from the shortest finite
+retention on the chain, with margin for clock differences. Apply the same deadline to manual
+retries and queue redelivery.
 
 | Hop | Retention | Implied retry horizon |
 |---|---|---|
@@ -770,8 +771,9 @@ needs a new id, mapped to the same business event key in your own table (§6.6).
 ### 10.6 A retry tool that outlives the key
 
 After a PSP outage, an engineer runs "retry all stuck payments" against charges up to five days
-old. Stripe may have pruned keys older than 24 hours, so each retry is a new charge. Retry tools
-check the age of each attempt and query instead of retrying past the retention.
+old. Stripe can treat a retry as a new request once it prunes the key. A retained key returns the saved
+result for a matching request. Retry tools check the attempt's age and query once the documented minimum
+retention ends.
 
 ---
 
@@ -794,7 +796,7 @@ check the age of each attempt and query instead of retrying past the retention.
 
 Networks drop replies, queues redeliver and webhooks repeat. You cannot control delivery to a PSP
 or a bank. You can control the effect: reuse one key per logical operation so receivers recognize
-repeats, guard state changes so late messages do nothing, and make each ledger event post once
+repeats, guard state changes so late messages cannot apply invalid transitions, and make each ledger event post once
 through a unique key.
 
 **Q: A call to the PSP timed out. Should you mark the charge failed?**
@@ -812,11 +814,12 @@ creates the attempt. Any worker that picks up the attempt later reads the stored
 key in the retry loop or in the HTTP client turns every retry into a new charge.
 
 **Q: Can you retry a PSP request with the same idempotency key at any time?**
-**Short:** Only inside the PSP's key retention, since Stripe can prune keys after 24 hours and Adyen keys last 7 to 14 days, and a pruned key makes the retry a new request.
+**Short:** Retry with the same key only inside the PSP's documented minimum retention, since the PSP can treat a retry after pruning as a new request.
 
-Every hop that dedupes on a key keeps it for a limited time. Retry tools, queue redelivery after an
-outage and manual reprocessing must check the attempt's age and switch to a status query past the
-shortest retention on the chain.
+Stripe can prune a key once it is at least 24 hours old, and an Adyen key is valid for 7 to 14 days.
+Other keys, such as ledger event keys, are permanent. Retry tools, queue
+redelivery, and manual reprocessing check the attempt's age and query after the shortest finite
+retention on the chain.
 
 **Q: What does Stripe do when the same idempotency key arrives with different parameters?**
 **Short:** It returns an error, because Stripe compares a retry's parameters with the original request to catch accidental reuse of a key.
@@ -835,7 +838,7 @@ to publish their expiry policy. Treat it as a convention to follow, and document
 for each case.
 
 **Q: What is the key chain in a payment, and why derive each key from the previous one?**
-**Short:** It is the sequence of identifiers from client key to API attempt, PSP key, ledger event key and rail reference, and deriving each one lets any restart recompute the same key.
+**Short:** The chain runs from the client key to the API attempt, PSP key, ledger key and rail reference. A restart recomputes each local key from the stored attempt id.
 
 `charge:{attempt}` for the PSP and `capture:{attempt}` for the ledger come from the stored attempt
 id, so no worker needs a lookup to reuse them. External references (the PSP charge id, the ARN, the
@@ -880,11 +883,12 @@ pass that check. The state machine catches them because the second
 transition from the same state does not exist.
 
 **Q: What is a terminal-state guard?**
-**Short:** A conditional update that changes a payment's state only when its current state is one the transition may leave, so a terminal state such as succeeded never moves on a late message.
+**Short:** A terminal-state guard updates a payment only when its current state permits the requested transition.
 
 Write it as `UPDATE ... WHERE id = ? AND state IN (allowed from-states)` and check the row count.
-Zero rows means the payment was already decided. Log it and investigate if the late message
-disagrees with the stored outcome.
+Zero rows means the current state does not permit the transition. Often the payment was already
+decided, but it can also be too early for the change, such as a reversal of a pending payment. Read
+the state, log it, and investigate if a late message disagrees with the stored outcome.
 
 **Q: What does TigerBeetle return when you submit a transfer id that already exists?**
 **Short:** `exists` if the stored transfer is identical, which you treat as created, or an `exists_with_different_*` code if a field differs, which signals a bug that gave two events one id.

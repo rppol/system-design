@@ -375,10 +375,9 @@ Every transaction from an EVM address carries a nonce. The chain accepts nonce `
 3. A withdrawal retried with a new nonce is a second payment. Both can confirm.
 
 EIP-1559 (status Final) splits the fee into a base fee per gas, which is burned, and a priority
-fee, which the validator keeps. The base fee moves at most 12.5% per block, because
-`BASE_FEE_MAX_CHANGE_DENOMINATOR` is 8, and the block gas target is half the limit
-(`ELASTICITY_MULTIPLIER` = 2). That bound lets a wallet set `maxFeePerGas` high enough to stay
-valid for `k` full blocks without guessing:
+fee, which the validator keeps. A full block raises the base fee by one eighth, rounded down, with a minimum increase of 1 wei.
+`BASE_FEE_MAX_CHANGE_DENOMINATOR` is 8, and `ELASTICITY_MULTIPLIER` is 2, so the gas target is
+half the limit. A wallet can apply the full-block rule `k` times to set `maxFeePerGas`.
 
 ```java
 import java.math.BigInteger;
@@ -942,11 +941,10 @@ segregation from the custodian's own assets, and regular reconciliation are the 
 make omnibus custody acceptable.
 
 **Q: Why does EIP-1559 make fee caps predictable?**
-**Short:** The base fee changes by at most 12.5% per block, so a cap computed for k full blocks stays valid for that long.
+**Short:** A wallet can bound the base fee by applying the full-block increase of one eighth, rounded down with a minimum of 1 wei, for each block.
 
-`BASE_FEE_MAX_CHANGE_DENOMINATOR` is 8, so a full block raises the base fee by one eighth.
-After 6 full blocks the worst case is about 2.03 times the start. A wallet sets
-`maxFeePerGas` to that bound plus the tip and pays only `baseFee + tip` if fees stay low. The
+At a base fee of 1 wei, a full block raises it to 2 wei. Starting at 20 gwei, the bound after
+6 full blocks is about 40.55 gwei. The wallet adds the tip to this bound to set `maxFeePerGas`. The
 base fee is burned, the tip goes to the validator.
 
 **Q: What does a key ceremony protect against?**

@@ -80,8 +80,7 @@ is recorded, classified and owned.
    `flaky` status turns it into information.
 8. **Every quarantined test has an owner and an expiry.** Otherwise quarantine is deletion with
    extra steps.
-9. **A visual diff is a statistical test.** Its false-positive rate multiplies by the number of
-   snapshots per run, so scope decides whether anyone still reads the results.
+9. **A visual diff is a statistical test.** With independent snapshots, the chance of at least one false positive rises as the run adds snapshots.
 
 ---
 

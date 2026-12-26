@@ -136,7 +136,7 @@ flowchart LR
     class i good
 ```
 
-The browser never reads your CSS grid during selection. If `sizes` is absent the slot is
+An explicit `sizes` list gives the browser the slot width before layout. A lazy image with `sizes="auto"` can use its laid-out width. If `sizes` is absent the slot is
 assumed to be the full viewport width, which is right for a hero and wrong for every card.
 
 ### 5.2 How `loading`, `fetchpriority` and `decoding` act on one image
@@ -265,16 +265,16 @@ width divided by the slot width from `sizes`. It then picks a candidate whose de
 to the device pixel ratio (DPR). The spec leaves the final choice to the browser, which may take
 a smaller file on a slow connection or reuse a larger file already in the cache.
 
-Worked example. A product card is 360 CSS px wide on desktop, and the candidates are 400w,
+Worked example. A product card is 336 CSS px wide in the 1440px desktop viewport, and the candidates are 400w,
 800w, 1200w and 1600w.
 
 | Case | Slot width | DPR | Device px needed | Densities (400/800/1200/1600) | Pick |
 |------|-----------|-----|------------------|-------------------------------|------|
-| Correct `sizes="360px"`, laptop | 360 | 2 | 720 | 1.1 / 2.2 / 3.3 / 4.4 | 800w |
+| Correct `sizes`, 1440 px viewport | 336 | 2 | 672 | 1.2 / 2.4 / 3.6 / 4.8 | 800w |
 | Correct `sizes`, phone at full width 390 px | 390 | 3 | 1170 | 1.0 / 2.1 / 3.1 / 4.1 | 1200w |
 | **No `sizes`**, 1440 px viewport | 1440 (100vw) | 2 | 2880 | 0.3 / 0.6 / 0.8 / 1.1 | 1600w |
 
-The third row downloads a 1600x900 file for a 720 px need: 1,440,000 pixels instead of 360,000,
+The third row downloads a 1600x900 file for a 672 px need: 1,440,000 pixels instead of 360,000,
 which is **4x the pixels** and roughly 4x the bytes in the same format. On a 24-card grid that is
 24 oversized files.
 
@@ -714,10 +714,7 @@ data.
 **Q: Why does an image with a correct `srcset` still download a file far larger than its slot?**
 **Short:** Because `sizes` is missing or wrong, so the browser assumes the slot is 100vw and picks the candidate for the whole viewport width.
 
-The browser picks a candidate before layout, using only the viewport width, the device pixel
-ratio and `sizes`. With no `sizes`, the slot is the full viewport. A 360 px card on a 1440 px
-screen at 2x then wants 2880 device pixels and gets the largest file, which is 4x the pixels of
-the right one. Write `sizes` to mirror the CSS grid, and update it when the grid changes.
+With explicit `sizes`, the browser can estimate display density from the slot width and pixel ratio before layout. Lazy images with `sizes="auto"` can use the laid-out width. Without `sizes`, a 336px card on a 1440px screen at 2x looks like it needs 2880 device pixels. The 1600w file has four times the pixels of the 800w candidate at the same aspect ratio.
 
 **Q: Is `loading="lazy"` on the LCP image ever correct?**
 **Short:** No, because lazy loading waits for layout before it fetches, so the LCP image starts late and at Low priority.
@@ -900,7 +897,7 @@ CLS at p75 of 0.18. The hero was the LCP element on 81% of mobile visits.
 **Diagnosis.** The LCP attribution showed most of the 3.9 s in resource load delay: the hero
 request started after layout because of `loading="lazy"`. The card images had no `sizes`, so on
 a 390 px phone at 3x each 2-column card (about 187 CSS px) asked for 1170 device pixels and got
-the 1600w file, against an 800w need of 561 device pixels. CLS attribution named three sources:
+the 1600w file. Each card needed 561 device pixels, which the 800w candidate could cover. CLS attribution named three sources:
 the hero box (no dimensions), the product title text (font swap), and the review-star embed.
 
 ```html
@@ -913,12 +910,14 @@ the hero box (no dimensions), the product title text (font swap), and the review
        width="2400" height="1000" fetchpriority="high" alt="Autumn collection">
 </picture>
 
-<!-- FIX 2: sizes mirrors the grid, the first row is eager, the rest lazy -->
+<!-- FIX 2: use the layout width for cards below the first row. -->
 <img src="/p/123-800.avif"
      srcset="/p/123-400.avif 400w, /p/123-800.avif 800w, /p/123-1600.avif 1600w"
      sizes="auto, (min-width: 1200px) calc((100vw - 96px) / 4), 50vw"
      loading="lazy" decoding="async" width="1600" height="1600" alt="Ridge shell">
 ```
+
+For first-row cards, use `loading="eager"` and omit `auto` from `sizes` so the browser can use the grid estimate immediately.
 
 ```css
 /* FIX 3: one variable latin file, a latin-ext file only when needed, tuned fallback */

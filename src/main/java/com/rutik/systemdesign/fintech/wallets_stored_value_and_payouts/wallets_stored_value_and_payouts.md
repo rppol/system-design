@@ -10,8 +10,9 @@
 
 A wallet balance is a promise. When a user "adds $100" to an app, the app now owes the user
 $100, and the cash sits in a bank account the app controls. The two numbers must agree every
-day: what the platform owes its users, and the cash it holds for them. Most of this module is
-about keeping those two numbers equal while money comes in, waits, gets reserved and goes out.
+day, once you count the payments in transit: what the platform owes its users, and the cash it
+holds for them. Most of this module is about keeping those two numbers in step while money comes
+in, waits, gets reserved and goes out.
 
 The topics:
 
@@ -48,8 +49,9 @@ engine that study assumes.
 **Mental model.** Every dollar a platform holds for users is in one of three places in the
 ledger: on its way in (pending), free to spend or withdraw (available), or held back for a
 known risk (reserved). Every dollar going out is a payout with a lifecycle that can end in
-"paid" and then, days later, "returned". The cash at the bank must equal the sum of all the
-user buckets, plus the platform's own money, every day.
+"paid" and then, days later, "returned". The daily check starts with the user buckets. It
+adds payouts that still sit at the bank and the platform's own funds, then accounts for any other
+items in transit.
 
 **Why it matters.** When the two numbers drift, users lose money. The CFPB says Synapse's
 partner banks held less than Synapse's records showed consumers were owed, a shortfall of
@@ -221,7 +223,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     users([Users]) -->|"top-ups, sales"| ledger("Platform ledger<br/>one balance per user")
-    ledger -->|"sum of user balances"| check{"daily check<br/>equal?"}
+    ledger -->|"user balances plus<br/>payouts in flight"| check{"daily check<br/>equal?"}
     bank("Partner bank<br/>FBO account, one balance") -->|"statement balance"| check
     check -->|"yes"| ok("Payouts continue")
     check -->|"no"| brk("Break: stop payouts<br/>and investigate")
@@ -294,6 +296,7 @@ both succeed.
 ```sql
 CREATE TABLE wallet_balance (
     user_id         bigint PRIMARY KEY,
+    bank_account_id text NOT NULL,
     currency        char(3) NOT NULL,
     pending_cents   bigint  NOT NULL DEFAULT 0 CHECK (pending_cents >= 0),
     reserved_cents  bigint  NOT NULL DEFAULT 0 CHECK (reserved_cents >= 0),
@@ -303,33 +306,35 @@ CREATE TABLE wallet_balance (
 CREATE TABLE payout (
     id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id      bigint NOT NULL REFERENCES wallet_balance (user_id),
+    bank_account_id text NOT NULL,
+    currency     char(3) NOT NULL,
     amount_cents bigint NOT NULL CHECK (amount_cents > 0),
     rail         text   NOT NULL CHECK (rail IN ('ach', 'same_day_ach', 'instant', 'card_push', 'wire')),
     state        text   NOT NULL CHECK (state IN ('scheduled', 'submitted', 'unknown', 'paid', 'failed', 'returned')),
     rail_ref     text UNIQUE
 );
 
-INSERT INTO wallet_balance VALUES (42, 'USD', 70000, 100000, 300000);
+INSERT INTO wallet_balance VALUES (42, 'FBO-US-1', 'USD', 70000, 100000, 300000);
 
 -- payout: debit available only if enough is there, in the same statement
 WITH debit AS (
     UPDATE wallet_balance
     SET    available_cents = available_cents - 250000
     WHERE  user_id = 42 AND available_cents >= 250000
-    RETURNING user_id
+    RETURNING user_id, bank_account_id, currency
 )
-INSERT INTO payout (user_id, amount_cents, rail, state)
-SELECT user_id, 250000, 'ach', 'scheduled' FROM debit;
+INSERT INTO payout (user_id, bank_account_id, currency, amount_cents, rail, state)
+SELECT user_id, bank_account_id, currency, 250000, 'ach', 'scheduled' FROM debit;
 
 -- a second payout of the same size finds too little and creates nothing
 WITH debit AS (
     UPDATE wallet_balance
     SET    available_cents = available_cents - 250000
     WHERE  user_id = 42 AND available_cents >= 250000
-    RETURNING user_id
+    RETURNING user_id, bank_account_id, currency
 )
-INSERT INTO payout (user_id, amount_cents, rail, state)
-SELECT user_id, 250000, 'ach', 'scheduled' FROM debit;
+INSERT INTO payout (user_id, bank_account_id, currency, amount_cents, rail, state)
+SELECT user_id, bank_account_id, currency, 250000, 'ach', 'scheduled' FROM debit;
 
 DO $$
 BEGIN
@@ -345,7 +350,9 @@ the ledger's own invariants.
 ### 6.2 Daily safeguarding check
 
 The check compares the sum of what the platform owes users with the bank balance of the FBO or
-safeguarding account, per currency and per account. A shortfall is a stop-the-line event.
+safeguarding account, per currency and per account. It adds funds reserved for payouts that the
+bank has yet to debit. The example reads balances at the statement close and records the funding
+account on each payout. A shortfall stops the payout run.
 
 ```sql
 CREATE TABLE fbo_statement (
@@ -353,36 +360,38 @@ CREATE TABLE fbo_statement (
     currency      char(3) NOT NULL,
     as_of         date   NOT NULL,
     closing_cents bigint NOT NULL,
-    PRIMARY KEY (account_id, as_of)
+    PRIMARY KEY (account_id, currency, as_of)
 );
 
-INSERT INTO wallet_balance VALUES (43, 'USD', 0, 0, 120000), (44, 'USD', 25000, 0, 80000);
+INSERT INTO wallet_balance VALUES (43, 'FBO-US-1', 'USD', 0, 0, 120000),
+                                  (44, 'FBO-US-1', 'USD', 25000, 0, 80000);
 INSERT INTO fbo_statement VALUES ('FBO-US-1', 'USD', '2026-11-05', 700000);
 
 WITH owed AS (
-    SELECT currency, sum(pending_cents + reserved_cents + available_cents) AS cents
-    FROM   wallet_balance GROUP BY currency
+    SELECT bank_account_id AS account_id, currency,
+           sum(pending_cents + reserved_cents + available_cents) AS cents
+    FROM   wallet_balance GROUP BY bank_account_id, currency
 ), in_flight AS (
-    SELECT w.currency, coalesce(sum(p.amount_cents), 0) AS cents
-    FROM   payout p JOIN wallet_balance w USING (user_id)
-    WHERE  p.state IN ('scheduled', 'submitted', 'unknown')
-    GROUP  BY w.currency
+    SELECT bank_account_id AS account_id, currency, sum(amount_cents) AS cents
+    FROM   payout
+    WHERE  state IN ('scheduled', 'submitted', 'unknown')
+    GROUP  BY bank_account_id, currency
 )
-SELECT s.account_id,
-       s.closing_cents                                 AS bank_cents,
-       o.cents                                         AS owed_cents,
-       f.cents                                         AS in_flight_cents,
-       s.closing_cents - o.cents - f.cents             AS unexplained_cents
+SELECT s.account_id, s.currency,
+       s.closing_cents AS bank_cents,
+       coalesce(o.cents, 0) AS owed_cents,
+       coalesce(f.cents, 0) AS in_flight_cents,
+       s.closing_cents - coalesce(o.cents, 0) - coalesce(f.cents, 0) AS unexplained_cents
 FROM   fbo_statement s
-JOIN   owed o      ON o.currency = s.currency
-JOIN   in_flight f ON f.currency = s.currency
+LEFT JOIN owed o USING (account_id, currency)
+LEFT JOIN in_flight f USING (account_id, currency)
 WHERE  s.as_of = DATE '2026-11-05';
 ```
 
 The query reports a bank balance of 700,000, 445,000 owed to users, 250,000 in payouts that
 left the balances but not yet the bank (the payout from §6.1), and an unexplained difference of
 5,000 cents. That 50.00 is a break to investigate before the next payout run. A real check also
-adds top-ups in flight and the platform's own funds in the account. The
+accounts for top-ups in flight and the platform's own funds in the account. The
 [reconciliation module](../reconciliation_and_settlement_files/reconciliation_and_settlement_files.md)
 owns matching and break handling.
 
@@ -687,7 +696,7 @@ last activity per balance, and run escheatment as a scheduled process with outre
 ## 12. Interview Questions with Answers
 
 **Q: Is a user's wallet balance money in a bank account?**
-**Short:** No. It is the platform's liability to the user, backed by cash in an FBO or safeguarding account that must equal the sum of all user balances.
+**Short:** No. It is the platform's liability to the user. The FBO or safeguarding account must hold cash for all user balances, plus payouts that have not left the bank.
 
 The bank usually sees one account for all users. Only the platform's ledger splits it per user.
 If the ledger and the bank drift apart, users lose money when they withdraw. Run a daily check
@@ -937,7 +946,7 @@ BEGIN
 END $$;
 ```
 
-A double tap resends the same `request_id`. Its insert fails on the primary key, and the error
+A retry can resend the same `request_id`. Its insert fails on the primary key, and the error
 rolls back the debit in the same statement. The service catches the error and returns the
 first payout. Do not add `ON CONFLICT (request_id) DO NOTHING` to this statement: PostgreSQL
 runs a data-modifying `WITH` to completion even when the outer insert skips the row, so the

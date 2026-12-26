@@ -40,8 +40,8 @@ General sharding mechanics are in [Database Sharding](../../hld/database_shardin
 ## 2. Intuition
 
 > **One-line analogy:** a hot account is a shop with one till. Every customer, whatever they buy,
-> must pay at that till, so the queue length depends only on how long each payment takes at the
-> till, not on how many shop assistants you hire.
+> must pay at that till. The queue grows when customers arrive faster than the till can take
+> payments, even if the shop adds assistants elsewhere.
 
 **Mental model.** Throughput through one row is the reciprocal of the time each transaction holds
 that row's lock. Adding application servers adds people to the queue. The ways out are the ways a

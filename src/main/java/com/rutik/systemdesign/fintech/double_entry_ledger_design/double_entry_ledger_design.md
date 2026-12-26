@@ -496,8 +496,8 @@ SELECT post_entry('fee:pi_2', '2026-11-06T10:00:00Z',
 
 ### 6.5 Holds, pending postings and available balance
 
-A hold is a pending entry: the same accounts and amounts as the eventual capture, in the
-`pending` layer. Available balance subtracts outstanding pending debits. A capture is one entry
+A hold is an entry in the `pending` layer that reserves the authorized amount on the accounts
+used for capture. Available balance subtracts outstanding pending debits. A capture is one entry
 that posts the captured amount and releases the whole hold, so a partial capture returns the
 difference to the customer in the same step.
 
@@ -917,7 +917,7 @@ balance of 30.00. Approving spend against the ledger balance lets the customer s
 money twice. Statements and interest use the ledger balance, and authorization uses available.
 
 **Q: How do you model a card authorization hold in a ledger?**
-**Short:** As a pending entry in a separate layer with the same accounts as the capture, which a later entry posts, voids or expires, so the hold is never edited in place.
+**Short:** A pending entry reserves the authorized amount, and a later entry releases that hold when the system captures, voids, or expires it.
 
 The pending layer reduces available balance without changing the ledger balance. The capture
 entry posts the captured amount and releases the full hold in one step, so a partial capture

@@ -82,15 +82,13 @@ experience optimizes a user who was already fine.
 
 | Metric | Measures | Attributes to | Ends when |
 |--------|----------|---------------|-----------|
-| LCP | Render time of the largest contentful element in the viewport | One element: an `img`, an `image` in SVG, a `video` poster, an element with a CSS `background-image`, or a block-level element containing text | The element paints, or the user interacts |
+| LCP | Render time of the largest contentful element in the viewport | One element: an `img`, an `image` in SVG, a `video` poster, an element with a CSS `background-image`, or a block-level element containing text | Candidates can update until the first qualifying input or scroll. Reporting also finalizes on page hide. |
 | INP | Full latency of a discrete click, tap or keypress | One interaction and its target element | The next frame is presented |
-| CLS | Largest burst of unexpected layout shift scores | The largest shift's source element | Never — accumulated over the page lifetime |
+| CLS | Largest burst of unexpected layout shift scores | The largest shift's source element | Tracks shifts across the page lifetime and reports the highest session-window score. |
 
 LCP element sizing has a trap: an image's LCP size is the **smaller of its intrinsic and displayed
 size**, so serving a 2400x1600 image into a 390px slot just wastes 1.3 MB. INP is not the strict
-maximum either — below 50 interactions it reports the worst one, above that it discards one per 50,
-so a 150-interaction page reports roughly the third-worst. That is robust to one freak GC pause and
-not at all robust to a handler that is slow every time.
+maximum on pages with 50 or more interactions. The estimator skips one of the slowest interactions per 50. At 150 interactions it reports the fourth-slowest.
 
 CLS uses a **session window**: shifts group into windows that close after a 1-second gap or after 5
 seconds total, and CLS is the worst window, not the lifetime sum. Before this change in June 2021,
@@ -194,18 +192,16 @@ Every source on the left is a dimension the browser had to guess; every fix is t
 ms         0    200   400   600   800  1000  1200  1400  1600
            |----|----|----|----|----|----|----|----|
 HTML doc   [============]                              TTFB 550ms, edge HIT
-main.css                [====]                         render-blocking, 180ms
-app.js                  [==========]                   defer, 420ms
-hero.avif                 [=====]                      fetchpriority high, 210ms
-inter.woff2               [===]                        preload crossorigin, 120ms
+main.css                 [===]                         render-blocking, 180ms
+app.js                   [=========]                   defer, 420ms
+hero.avif                     [===]                    fetchpriority high, 210ms
+inter.woff2              [=]                           preload crossorigin, 120ms
 tile-9.avif                             [=====]        loading lazy, below fold
                               ^                        FCP 780ms
                                        ^               LCP 1140ms
 ```
 
-The optimization is visible as geometry: `hero.avif` starts the moment the HTML arrives because the
-preload scanner found it in raw markup, it overlaps the render-blocking CSS instead of queueing
-behind it, and FCP at 780ms to LCP at 1140ms is just the 360ms the image needs.
+`hero.avif` starts earlier when the preload scanner finds it in markup. In the optimized breakdown its download starts at 750 ms, which is 550 ms of TTFB plus 200 ms of load delay. From FCP at 780 ms to LCP at 1,140 ms, the remaining 180 ms of download and 180 ms of render delay account for the gap.
 
 ---
 
@@ -272,20 +268,19 @@ sequenceDiagram
     U->>M: pointerdown at t=0
     Note over M: Input delay 210ms<br/>third-party tag script<br/>is mid-task
     M->>M: Handlers run, 190ms
-    Note over M: Processing duration<br/>sync sort of 480 items
+    Note over M: Processing duration<br/>sort and forced layout in handler
     M->>R: Style, layout, paint
-    Note over R: Presentation delay 80ms<br/>forced sync layout in handler
+    Note over R: Presentation delay 80ms<br/>rendering after handlers
     R-->>U: Next frame at t=480ms
     Note over U,R: INP for this interaction is 480ms
 ```
 
 - **Input delay** — the thread was already busy: a third-party tag, a client hydration pass, or a
   `JSON.parse` of a large payload. Almost never your own handler.
-- **Processing duration** — your handlers, the only segment fixed by editing the handler. See
+- **Processing duration** covers the handlers, including any layout they force. See
   [The Event Loop and Scheduling](../the_event_loop_and_scheduling/the_event_loop_and_scheduling.md)
   for `scheduler.yield()` and task-splitting mechanics.
-- **Presentation delay** — the frame afterwards: a huge DOM write, an expensive layout, or a forced
-  synchronous layout (reading `offsetHeight` after writing a class).
+- **Presentation delay** covers the time after the handlers until the browser presents the next frame. It can include style, layout, and paint.
 
 The primitive underneath is the **Long Animation Frames API** (`long-animation-frame`, Chrome 123+),
 reporting any rendering frame of 50ms or more with per-script durations and `blockingDuration`. It
@@ -293,17 +288,15 @@ supersedes `longtask`, which could say a 50ms+ task happened but never which scr
 
 ### 6.3 How a layout shift score is computed, and how to reserve space
 
-A single shift scores `impact fraction x distance fraction`. Take an element occupying 50% of the
-viewport, pushed down by 25% of viewport height:
+A single shift scores `impact fraction x distance fraction`. In a square viewport, take a full-width element that occupies the top half and moves down by 25% of the viewport height:
 
 ```
 impact fraction    = union of before (0..50%) and after (25..75%) = 75% = 0.75
-distance fraction  = 25% of viewport height                              = 0.25
+distance fraction  = move divided by the larger viewport dimension                              = 0.25
 layout shift score = 0.75 x 0.25                                         = 0.1875
 ```
 
-One banner, one shift, already 1.875x the entire 0.1 budget: the score scales with how much of the
-screen is involved, so "it only moves things a little" is never a defence.
+That single shift scores 0.1875 in this viewport, above the 0.1 budget.
 
 ```html
 <!-- BROKEN: the browser learns the aspect ratio only when the bytes arrive -->
@@ -588,8 +581,7 @@ so the request starts after CSS and often after JavaScript. Cost: 500ms to 1,200
 competing with the LCP image on the constrained networks where p75 users live. Budget 4 to 6.
 
 **Forced synchronous layout inside an interaction handler.** Reading `offsetHeight` or
-`getBoundingClientRect()` after writing to the DOM forces layout to run immediately, inside your
-handler, and it lands in INP's presentation delay. Batch reads before writes.
+`getBoundingClientRect()` can force pending layout inside your handler after a DOM write. That time counts toward INP's processing duration. Batch reads before writes.
 
 **Treating TBT as INP.** Different metrics on different clocks: a page can have a 30ms TBT and a
 700ms INP because the expensive handler only exists on the checkout button.
@@ -707,8 +699,8 @@ class of bug at the wrong priority, and DevTools warns about both.
 
 Input delay runs from the user's input to your first handler starting — the thread was already busy,
 usually with a third-party tag, a client hydration pass or a large `JSON.parse`. Processing duration
-covers all handlers and is the only segment fixed by editing your handler; presentation delay runs
-from the last handler to the painted frame. Long Animation Frames names the exact script.
+covers all handlers, including any layout they force; presentation delay runs from the last handler
+to the painted frame, and a smaller or later DOM write in the handler shortens it too. Long Animation Frames names the exact script.
 
 **Q: Why can CLS be near zero in Lighthouse and 0.25 in the field?**
 **Short:** Lighthouse stops measuring when the load ends, while field CLS accumulates for the whole page lifetime including shifts triggered by scrolling.
@@ -840,8 +832,8 @@ LCP p75 = 4,200ms
 
 INP p75 = 480ms   target: button.filter-apply
   input delay ................ 210ms  tag manager task of 320ms, seen in LoAF entries
-  processing duration ........ 190ms  synchronous re-sort of 480 products
-  presentation delay .......... 80ms  forced synchronous layout inside the handler
+  processing duration ........ 190ms  synchronous sort and forced layout in the handler
+  presentation delay .......... 80ms  rendering after the handler
 
 CLS p75 = 0.28
   0.17  cookie consent banner injected at ~1,200ms, pushes the grid down
@@ -888,7 +880,7 @@ real p75; use it as a direction, not a forecast.
 
 ```js
 // BROKEN: everything synchronous, and a layout read after a DOM write.
-// input delay 210ms (tag manager) + processing 190ms (sort) + presentation 80ms
+// Processing includes the sort and forced layout.
 filterButton.addEventListener('click', () => {
   const products = sortProducts(allProducts, currentSort);   // 480 items, ~150ms
   grid.innerHTML = renderGrid(products);                     // large DOM write
@@ -918,8 +910,8 @@ filterButton.addEventListener('click', async () => {
 | Intervention | Component | Before | After | Delta |
 |--------------|-----------|--------|-------|-------|
 | Tag manager deferred to first interaction or 3s idle | Input delay | 210ms | 45ms | **-165ms** |
-| Sort memoized, work moved after `scheduler.yield()`, storage write to idle | Processing duration | 190ms | 40ms | **-150ms** |
-| Layout read removed from the handler | Presentation delay | 80ms | 55ms | **-25ms** |
+| Sort memoized, work moved after `scheduler.yield()`, forced layout read removed, storage write moved to idle | Processing duration | 190ms | 40ms | **-150ms** |
+| Grid update deferred until after yielding | Presentation delay | 80ms | 55ms | **-25ms** |
 
 ### Step 4 — the CLS work
 
@@ -928,7 +920,7 @@ filterButton.addEventListener('click', async () => {
 .consent-banner { position: fixed; inset-block-end: 0; inset-inline: 0; z-index: 100; }
 /* FIX 2: every tile image gets a reserved box before its bytes arrive */
 .product-tile img { width: 100%; height: auto; aspect-ratio: 3 / 2; }
-/* FIX 3: metric-matched fallback so the Inter swap moves nothing */
+/* FIX 3: metric-matched fallback reduces shift during the Inter swap. */
 @font-face {
   font-family: "Inter Fallback"; src: local("Arial");
   size-adjust: 107%; ascent-override: 90%; descent-override: 22%; line-gap-override: 0%;

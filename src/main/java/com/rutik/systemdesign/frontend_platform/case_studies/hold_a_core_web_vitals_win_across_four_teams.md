@@ -1,6 +1,6 @@
 # Hold a Core Web Vitals Win Across Four Teams
 
-> A performance win is a snapshot. Four teams ship into the same pages every week, a marketing tool can add a script without a deploy, and the field data that grades you lags by 28 days. Keeping the win is a control system with an owner, a budget per team, a ratchet in CI and a way to catch the regressions that never pass through CI at all.
+> A performance win is a snapshot. Four teams ship into the same pages every week, a marketing tool can add a script without a deploy, and CrUX reports a rolling 28-day window. Keeping the win is a control system with an owner, a budget per team, a ratchet in CI and a way to catch the regressions that never pass through CI at all.
 
 > **Version anchor (2026-12-06).** Core Web Vitals: LCP good at or below **2.5 s**, INP good at or below **200 ms**, CLS good at or below **0.1**, each at the **75th percentile** of page loads, and a page passes only when all three pass. **INP replaced FID in March 2024.** CrUX: the CrUX API serves a **28-day rolling window updated daily**, the CrUX History API releases **40 weekly 28-day collection periods** every Monday, and CrUX on BigQuery releases monthly on the second Tuesday after each period. **Lighthouse 13.7** is current, Lighthouse 12.0 removed the built-in `budgets` feature, so byte and timing budgets live in **Lighthouse CI 0.16** assertions (`resource-summary:<type>:size`, `maxNumericValue`, `aggregationMethod: "median-run"`). The **Long Animation Frames API** (LoAF) shipped in **Chrome 123** and attributes main-thread time to the script URL that caused it. Firefox and Safari do not implement LoAF. **web-vitals 6** exposes LoAF entries in its INP attribution build.
 
@@ -14,7 +14,7 @@
 
 At the end of Q1 a home-goods retailer passed Core Web Vitals on mobile for the first time. Origin-level CrUX at p75 on phones went from LCP 3.9 s, INP 290 ms and CLS 0.19 to LCP 2.2 s, INP 160 ms and CLS 0.05. A two-person tiger team did the work in eleven weeks. Organic sessions from mobile search rose, and the work got a slide in the all-hands.
 
-Then the tiger team went back to their own teams, and the pages kept changing. Four teams ship into the same four templates:
+Then the tiger team went back to their own teams, and the pages kept changing. Four teams ship into the same five templates:
 
 | Team | Owns | Engineers | Ships |
 |------|------|-----------|-------|
@@ -133,7 +133,7 @@ share(k) > 0.25   when   k > 0.07 x 28 / 0.30 = 6.5 days
 | CrUX History API | 28 days, weekly points | first Monday after day 7 | day 28 |
 | Search Console CWV report | 28 days | about day 7, often shown later | day 28 |
 
-The arithmetic gives two rules. **Your own RUM is the only source that can page someone.** CrUX is a confirmation that arrives a week late. And **a fix also takes 28 days to clear CrUX**, so a regression that lived for 10 days can leave a "failing" label in Search Console for up to a month after you fixed it. Tell the business that before it happens.
+The arithmetic gives two rules. **Your own RUM is the only source that can page someone.** In this example CrUX crosses the threshold after about one week. And **a fix can take up to 28 days to clear CrUX**, because pre-fix samples stay in the window that long. Here a regression that lived for 10 days keeps the failing grade for about 22 days after the fix. Tell the business that before it happens.
 
 ### Change volume
 
@@ -230,7 +230,7 @@ flowchart LR
 3. The warehouse computes daily p75 per template and per script origin.
 4. An alert fires when a template's 3-day p75 crosses its alert line, or when one script origin exceeds its main-thread allowance.
 5. The alert routes to the owner from the budget file, using the attribution in the beacon: the release id for first-party code, the script origin for tags.
-6. The weekly review confirms the owner and the fix date. CrUX confirms the recovery 28 days later.
+6. The weekly review confirms the owner and the fix date. The team checks recovery in CrUX as pre-fix samples leave the window.
 
 ---
 
@@ -269,7 +269,8 @@ SELECT
 FROM rum.page_views
 WHERE template = 'pdp'
   AND form_factor = 'phone'
-  AND day BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY) AND CURRENT_DATE()
+  AND day >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)
+  AND day < CURRENT_DATE()
 GROUP BY 1, 2, 3, 4
 HAVING views > 2000
 ORDER BY p75_lcp_ms DESC;
@@ -277,7 +278,7 @@ ORDER BY p75_lcp_ms DESC;
 
 The result had one row that mattered. On devices reporting 2 GB of memory or less, with `lcp_element_kind = 'text'`, p75 LCP was 4.6 s, and that segment was 14% of PDP phone views. The LCP element was not the product image. It was the consent banner's text block, which rendered larger than the product image on small viewports and appeared after the consent script loaded. The Lighthouse run never saw the banner, because its profile had a consent cookie set from an earlier test fixture.
 
-Both numbers were correct. The lab measured a page that 86% of users saw. The field p75 was set by the 14% who saw a different page. The fix was to render the consent banner from server HTML with reserved space, so that the banner was no longer a late LCP candidate. The lab profile also changed: Lighthouse CI now runs PDP twice, once with and once without the consent cookie, and both runs must pass.
+Both numbers were correct. The lab missed a slow segment that made up 14% of PDP phone views. The segment's p75 cannot identify which views set the overall p75. The fix was to render the consent banner from server HTML with reserved space, so that the banner was no longer a late LCP candidate. The lab profile also changed: Lighthouse CI now runs PDP twice, once with and once without the consent cookie, and both runs must pass.
 
 **The rule this produces:** the lab cannot be wrong about what it measured, but it can be measuring the wrong page. When lab and field disagree, assume the lab profile is missing a segment and go find it in the field data before you argue about methodology.
 
@@ -628,7 +629,7 @@ The quarterly view puts three lines on one chart per template: own RUM 28-day p7
 
 | Decision | Chosen | Alternative | Why |
 |----------|--------|-------------|-----|
-| The grade | own RUM p75 per template, phone | CrUX origin p75 | RUM is daily and segmentable. CrUX is the external check, 28 days late |
+| The grade | own RUM p75 per template, phone | CrUX origin p75 | RUM is daily and segmentable. CrUX is the external check over a rolling 28-day window |
 | Lab role | regression detector, budgets tighter than field | lab as the grade | the lab measures one profile and no interactions. §4.1 |
 | Gate behavior | fail the build | warn | a warning that nobody reads is the same as no budget |
 | Aggregation | 5 runs, `median-run` | 1 run, or 3 runs | noise on shared runners. 5 runs keep false failures under 5% |
@@ -868,7 +869,7 @@ Put all four on the same timeline as deploys. Then check LoAF attribution groupe
 A Long Tasks entry's attribution is almost always `self` or `unknown`, and it can only name an iframe container. A `long-animation-frame` entry has a `scripts` array, and each entry carries `sourceURL`, `invoker`, `duration` and `forcedStyleAndLayoutDuration`. Grouping script duration by the origin of `sourceURL` charges main-thread time to a vendor. LoAF shipped in Chrome 123. Firefox and Safari do not support it, so the attribution covers Chromium users only, which is enough to find the culprit.
 
 **Q: How long does a regression take to show up in CrUX, and why does it matter?**
-**Short:** CrUX uses a 28-day window, so a full-traffic regression crosses a threshold after about a week and a fix needs up to 28 days to clear.
+**Short:** CrUX uses a rolling 28-day window, so a large regression can take about a week to cross a threshold and a fix can take up to 28 days to clear.
 
 With 18% of views above 200 ms before and 48% after, the 28-day share passes 25% after about 6.5 days. Daily RUM shows the same regression on day 1. That makes RUM the only source that can page someone, while CrUX is a delayed confirmation. It also means a 10-day regression can leave a failing label in Search Console for weeks after the fix, which you should tell stakeholders before it happens.
 

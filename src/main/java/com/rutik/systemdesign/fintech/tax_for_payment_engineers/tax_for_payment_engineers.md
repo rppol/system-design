@@ -155,23 +155,25 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    sale(["Sale of a digital<br/>service in the EU"]) --> b2b{"Valid VAT id<br/>of a business?"}
-    b2b -->|"yes, cross-border"| rc("Reverse charge<br/>no VAT on invoice")
-    b2b -->|"no"| thr{"Seller under EUR 10,000<br/>EU-wide threshold?"}
-    thr -->|"yes"| home("VAT of the seller's<br/>Member State by default")
-    thr -->|"no"| dest("VAT of the customer's<br/>Member State")
-    dest --> oss(["Declare through<br/>the OSS return"])
+    sale(["Cross-border digital service<br/>within the EU"]) --> b2b{"Valid VAT id<br/>of a business?"}
+    b2b -->|"yes"| rc("Reverse charge<br/>no VAT on invoice")
+    b2b -->|"no"| thr{"Seller eligible for the<br/>EUR 10,000 threshold?"}
+    thr -->|"yes"| opt{"Seller opts for<br/>destination VAT?"}
+    opt -->|"no"| home("VAT of the seller's<br/>Member State")
+    opt -->|"yes"| dest("VAT of the customer's<br/>Member State")
+    thr -->|"no"| dest
+    dest --> oss(["Option to declare<br/>through OSS"])
     rc --> evid(["Store VAT id check<br/>with the invoice"])
 
     class sale io
-    class b2b,thr mathOp
+    class b2b,thr,opt mathOp
     class rc,home,dest req
     class oss,evid base
 ```
 
-Two questions decide the VAT on an EU digital-services sale: is the buyer a business with a valid
-VAT id, and is the seller above the EU-wide EUR 10,000 threshold. Both answers come from data the
-system must store with the invoice.
+For a cross-border EU digital service, check whether the buyer is a business with a valid VAT ID.
+For a consumer sale, check whether the seller qualifies for the EUR 10,000 threshold and whether it
+opts for destination VAT. Store the data that supports the decision with the invoice.
 
 ### 5.3 Per-line versus per-invoice rounding
 
@@ -304,7 +306,7 @@ The two jurisdictions and their rates are illustrative. The point is the shape: 
 per jurisdiction, with the rate that applied on the tax date. The refund reads the stored rows,
 so a rate change between the sale and the refund does not change what is returned. Rounding each
 half (312.5 and 100) gives 313 and 100. With several partial refunds, the last refund should
-return the remaining tax exactly, so the sum of reversals never exceeds what was charged.
+return the remaining tax. Cap each earlier reversal at the remaining tax as well.
 
 ### 6.3 Economic nexus as a variable
 
@@ -418,13 +420,16 @@ and the platforms that produce it are in
 The EU changed its VAT rules for cross-border B2C e-commerce from 2021-07-01. The Commission's OSS
 portal states:
 
-- An EU-wide threshold of EUR 10,000 applies, counted over the current and the preceding calendar
-  year. Below it, telecommunications, broadcasting and electronic services, and intra-EU distance
-  sales of goods, follow the VAT rules of the supplier's Member State. The supplier can opt for
-  the customer's Member State instead, and the option binds it for two calendar years.
-- Above it, VAT is due in the customer's Member State. The seller can declare it through the One
-  Stop Shop (OSS) and register in one Member State only, instead of in each Member State. OSS is
-  optional, and its return does not replace the seller's domestic VAT return.
+- An EU-wide threshold of EUR 10,000 applies, counted without VAT over the current and the
+  preceding calendar year. It covers telecommunications, broadcasting and electronic services, and
+  intra-EU distance sales of goods.
+- A supplier established in only one Member State applies the VAT rules of that Member State to
+  these sales while their total is at most the threshold in each of the two years. The supplier can
+  opt for the customer's Member State instead, and the option binds it for two calendar years.
+- When the seller cannot use the threshold, VAT is due in the customer's Member State. The
+  seller can declare it through the One Stop Shop (OSS) and register in one Member State only,
+  instead of in each Member State. OSS is optional, and its return does not replace the seller's
+  domestic VAT return.
 - The Import One Stop Shop (IOSS) covers distance sales of low-value goods imported into the EU in
   consignments not exceeding EUR 150.
 
@@ -628,11 +633,17 @@ import java.math.RoundingMode;
 public class RefundTaxFix {
     static long reverse(long taxCharged, long taxAlreadyRefunded, long refundNet, long originalNet,
                         long netAlreadyRefunded) {
-        if (netAlreadyRefunded + refundNet == originalNet) {
-            return taxCharged - taxAlreadyRefunded;
+        if (originalNet <= 0 || netAlreadyRefunded < 0 || netAlreadyRefunded > originalNet
+                || refundNet <= 0 || refundNet > originalNet - netAlreadyRefunded
+                || taxAlreadyRefunded < 0 || taxAlreadyRefunded > taxCharged) {
+            throw new IllegalArgumentException("invalid refund amounts");
         }
-        return BigDecimal.valueOf(taxCharged).multiply(BigDecimal.valueOf(refundNet))
+        long remainingTax = taxCharged - taxAlreadyRefunded;
+        if (refundNet == originalNet - netAlreadyRefunded) return remainingTax;
+
+        long share = BigDecimal.valueOf(taxCharged).multiply(BigDecimal.valueOf(refundNet))
             .divide(BigDecimal.valueOf(originalNet), 0, RoundingMode.HALF_UP).longValueExact();
+        return Math.min(share, remainingTax);
     }
 
     public static void main(String[] args) {
@@ -641,13 +652,17 @@ public class RefundTaxFix {
         long second = reverse(taxCharged, first, 6_667, net, 3_333);
         System.out.println("refunded " + first + " then " + second);
         assert first == 633;
-        assert first + second == taxCharged : "never refund more tax than was charged";
+        assert first + second == taxCharged;
+        assert reverse(2, 0, 3, 10, 0) == 1;
+        assert reverse(2, 1, 3, 10, 3) == 1;
+        assert reverse(2, 2, 3, 10, 6) == 0;
+        assert reverse(2, 2, 1, 10, 9) == 0;
     }
 }
 ```
 
-The last partial refund takes the remainder, so rounding on earlier partial refunds can never make
-the total reversal exceed the tax charged.
+Cap each partial reversal at the remaining tax. The refund that exhausts the net amount takes
+whatever tax remains.
 
 ### 10.3 Other pitfalls
 
@@ -690,11 +705,11 @@ address, and keep the cache short so rate changes take effect. For a quote, an e
 acceptable. For the final invoice, call the engine with the full address.
 
 **Q: On a refund, do you recompute the tax or reverse the stored tax?**
-**Short:** Reverse the stored tax in proportion to the amount refunded. Recomputing at the refund-day rate can return more or less tax than the customer paid.
+**Short:** Reverse a proportional share of the stored tax up to the tax still refundable, and return the rest when the final refund exhausts the net amount.
 
 The invoice records the rate and amount per jurisdiction that applied on the tax date. A refund
-returns a share of those stored amounts. For several partial refunds, the last one returns the
-remainder, so rounding can never make the total reversal exceed the original tax. Link the refund
+returns a share of those stored amounts, capped at the tax remaining for each line and
+jurisdiction. The refund that exhausts the net amount returns the remaining tax. Link the refund
 to the original document in the tax engine so its reports net correctly.
 
 **Q: Why might net plus tax not equal a tax-inclusive price?**
@@ -755,13 +770,14 @@ and order history per seller, so keep seller identity and per-period counts and 
 not only aggregated balances.
 
 **Q: Where is VAT due on a B2C digital service sold to a consumer in another EU Member State?**
-**Short:** In the customer's Member State once the seller passes the EU-wide EUR 10,000 threshold. The seller can declare it through the One Stop Shop instead of registering in each country.
+**Short:** VAT is due in the customer's Member State when the seller opts for destination VAT or cannot use the EU-wide EUR 10,000 threshold.
 
-The rules changed on 2021-07-01. Below the threshold, telecommunications, broadcasting and
-electronic services follow the VAT rules of the supplier's Member State, unless the supplier opts
-for the customer's Member State. The system therefore
-needs the customer's location evidence, the seller's running EU cross-border total, and the
-rate per Member State and product type.
+The rules changed on 2021-07-01. The threshold covers telecommunications, broadcasting and
+electronic services, and intra-EU distance sales of goods. A seller established in only one Member
+State uses its home VAT rules below it, unless it opts for destination VAT. The seller can declare
+destination VAT through the One Stop Shop instead of registering in each country. The system needs
+the customer's location evidence, the seller's running EU cross-border total and its choice, and the
+VAT rate by Member State and product type.
 
 **Q: How does the reverse charge change the invoice?**
 **Short:** For a cross-border B2B service in the EU, the supplier charges no VAT and the business customer accounts for it, which requires a valid VAT id stored as evidence.
@@ -837,7 +853,7 @@ covered in
 1. Call the engine to estimate at checkout, commit at finalization, and reverse on refunds.
 2. Use your own invoice id as the engine's document code, so commits are idempotent.
 3. Store the engine's per-line, per-jurisdiction result and tax date on every invoice.
-4. Reverse stored tax on refunds, with the last partial refund taking the remainder.
+4. Cap each partial tax refund at the remaining tax. Return the remainder when the refund exhausts the net amount.
 5. Derive the net from the gross for tax-inclusive prices.
 6. Keep rounding policy, thresholds and rates in dated configuration with their sources.
 7. Require a product tax code on every catalog item.

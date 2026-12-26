@@ -111,7 +111,7 @@ flowchart LR
 | Error events, raw | about 1.4 per errored session, plus noise | about 210,000 | 60,000 | 3.5x over |
 | Spans | about 60 per session | about 144 M | 6 M | 24x over |
 | Replay sessions | all sessions | 2.4 M | 12,000 | 200x over |
-| Metric series, naive labels | see §4.6 | about 6.8 M active series | 120,000 | 57x over |
+| Metric series, naive labels | see §4.6 | about 11.9 M active series | 120,000 | about 99x the quota |
 
 Vitals fit at 100%. Everything else needs a decision, and each decision costs some diagnostic power. §4.1 makes those costs explicit.
 
@@ -184,7 +184,7 @@ flowchart LR
 | Component | Job | Budget it protects |
 |-----------|-----|--------------------|
 | Browser SDK bundle | vitals, errors, tracer, replay loader, scrubbing, session sampling decision | all |
-| `/t` ingest on the app origin | accept beacons, enforce 16 KB per request and per-session rate limits, drop malformed data | all |
+| `/t` ingest on the app origin | accept beacons, enforce 16 KiB per request and per-session rate limits, drop malformed data | all |
 | Label normalizer | map every label to an allowlist value or `other` | metric series |
 | `/api` same-origin proxy | send API calls through the app origin so `traceparent` needs no preflight | latency, gateway load |
 | OTel Collector | redaction (fail-closed), URL sanitizing, attribute drops, tail sampling | PII, spans |
@@ -244,13 +244,13 @@ backend:   server spans for sampled requests, about 0.5 per browser fetch span =
 total                                                         = 5.2 M spans, quota 6 M
 ```
 
-The sampling decision must be made **once per session**, in the browser, because the browser is the root of every trace. The first implementation got this wrong twice:
+For browser-rooted traces, keep one sampling bucket per session. Apply the rate for the current route to each new trace. The first implementation sampled each browser trace independently and made another decision on the server:
 
 ```ts
 // BROKEN: per-trace random sampling in the browser, independent sampling in the backend.
 // Each page load and each interaction is its own trace, so a session gets 2% of its traces,
-// never a full journey. The backend samples 1% on its own, so only 2% x 1% = 0.02% of
-// browser traces have a server half. The slow checkout call was never captured end to end.
+// which usually leaves gaps in the journey. Independent backend sampling keeps the server half
+// for 1% of sampled browser traces: 2% x 1% = 0.02% of all eligible pairs.
 const provider = new WebTracerProvider({
   sampler: new TraceIdRatioBasedSampler(0.02),
   spanProcessors: [new BatchSpanProcessor(new OTLPTraceExporter({ url: "/t/traces" }))],
@@ -259,8 +259,8 @@ const provider = new WebTracerProvider({
 ```
 
 ```ts
-// FIX: one decision per session, from a hash of the session id, with a higher rate for
-// checkout. Fragment: the app sets SESSION_ID and reads the current route from its router.
+// FIX: keep the session bucket fixed and use a higher sampling threshold at checkout.
+// Fragment: the app sets SESSION_ID, and currentRoute() reads the route from its router.
 import { WebTracerProvider } from "@opentelemetry/sdk-trace-web";
 import { BatchSpanProcessor, SamplingDecision, type Sampler, type SamplingResult } from "@opentelemetry/sdk-trace-base";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
@@ -491,10 +491,10 @@ Two cross-origin calls remained: a maps provider and a payment provider's tokeni
 
 ### 4.5 Alerting on a p75 Core Web Vital rather than an average
 
-Core Web Vitals are graded at p75, and an average hides exactly the shape that fails it. A page where 70% of interactions take 80 ms and 30% take 450 ms has a mean INP of about 190 ms, which looks "good", and a p75 of about 450 ms, which is "poor". This bimodal shape is common: the slow 30% are often one heavy handler or one device class.
+Core Web Vitals are graded at p75, and an average hides exactly the shape that fails it. If 70% of page views report INP of 80 ms and 30% report 450 ms, the mean is 191 ms. The p75 is 450 ms, which needs improvement. One device class or one heavy handler can account for the slow group.
 
 ```promql
-# BROKEN: alerts on the mean, which stays under 200 ms for the bimodal page above
+# BROKEN: alerts on the mean, which stays under 200 ms for the mix of page views above
 avg_over_time(web_vitals_inp_ms_avg{route="/hotels/:id"}[1h]) > 200
 ```
 
@@ -506,20 +506,22 @@ The fix has two parts. First, store vitals as histograms whose bucket boundaries
 | INP, ms | 50, 100, 150, **200**, 300, 400, **500**, 800, 1500 |
 | CLS, x1000 | 25, 50, **100**, 150, **250**, 400, 1000 |
 
-The bold values are the good and poor thresholds for each metric. Second, alert on the p75 and on the share of good page views, both computed from merged histograms per route, with a minimum sample count:
+The bold values mark the upper bounds for good and needs improvement. Second, alert on the p75 and on the share of good page views, both computed from merged histograms per route, with a minimum sample count:
 
 ```promql
-# FIX 1: p75 INP per route over 1 hour, only where there are at least 500 page views
+# FIX 1: p75 INP per route over 1 hour, with at least 500 INP samples
 histogram_quantile(0.75, sum by (le, route) (rate(web_vitals_inp_ms_bucket[1h])))
   > 200
 and on (route)
-  sum by (route) (increase(web_vitals_inp_ms_count[1h])) > 500
+  sum by (route) (increase(web_vitals_inp_ms_count[1h])) >= 500
 
 # FIX 2: share of good page views, the SLI form of the same grade. p75 passes when this is >= 0.75
 sum by (route) (rate(web_vitals_inp_ms_bucket{le="200"}[1h]))
   /
 sum by (route) (rate(web_vitals_inp_ms_count[1h]))
   < 0.75
+and on (route)
+  sum by (route) (increase(web_vitals_inp_ms_count[1h])) >= 500
 ```
 
 The share-of-good form is easier to alert on with burn rates, because it is a ratio that maps directly to an objective: "at least 75% of page views on this route have INP at or below 200 ms". The paging rule uses two windows, 1 hour and 6 hours, and pages only when both show the share below 0.75, which removes most single-hour noise without waiting a full day.
@@ -541,11 +543,11 @@ Metric series cost money per active series, and a browser can produce labels wit
 | `connection_class` | 4 |
 | `country` | 180 |
 | `release` | 6 live at once |
-| `metric` x histogram buckets | 3 metrics x about 11 series each (9 buckets plus `+Inf`, plus count and sum) |
+| `metric` x histogram series | 34 total: 9 + 9 + 7 finite buckets, plus `+Inf`, count, and sum for each metric |
 
 ```
-series = 300 x 3 x 4 x 180 x 6 x 33  = about 77 M possible
-active (not every combination occurs, about 9%)   = about 6.8 M
+series = 300 x 3 x 4 x 180 x 6 x 34  = 132,192,000 possible
+active (not every combination occurs, about 9%)   = about 11.9 M
 quota                                              = 120,000
 ```
 
@@ -559,11 +561,11 @@ The fix is to decide the label budget per metric and enforce it at ingest, where
 | `route` | 300 templated routes, unchanged, new routes default to `other` until registered | 300 |
 
 ```
-series = 300 routes x 3 devices x 21 countries x 4 releases x 33  = about 2.5 M possible
+series = 300 routes x 3 devices x 21 countries x 4 releases x 34  = about 2.57 M possible
 active, about 4% of combinations                                   = about 100,000
 ```
 
-That fits the quota with 20% headroom. Nothing was lost for good: the raw beacons in the warehouse keep every field, so a question like "INP by connection class in Brazil for release X" is a warehouse query, not a metric. **Metrics answer the questions you alert on. The warehouse answers the questions you investigate.**
+That leaves about 17% of the quota free. Nothing was lost for good: the raw beacons in the warehouse keep every field, so a question like "INP by connection class in Brazil for release X" is a warehouse query, not a metric. **Metrics answer the questions you alert on. The warehouse answers the questions you investigate.**
 
 The normalizer runs at the edge on every beacon. It is the only place where a label value is created, so it is the only place that needs to be right:
 
@@ -615,6 +617,7 @@ The vitals collector has one job on each page: send one small beacon with the fi
 import { onLCP, onINP, onCLS, onTTFB, type MetricWithAttribution } from "web-vitals/attribution";
 
 const MAX_BYTES = 16 * 1024;
+const encoder = new TextEncoder();
 const pending = new Map<string, object>();
 
 function record(m: MetricWithAttribution) {
@@ -629,7 +632,13 @@ function record(m: MetricWithAttribution) {
 function flush() {
   if (pending.size === 0) return;
   let body = JSON.stringify({ route: ROUTE_TEMPLATE, release: RELEASE_ID, device: DEVICE_CLASS, m: Object.fromEntries(pending) });
-  if (body.length > MAX_BYTES) body = JSON.stringify({ route: ROUTE_TEMPLATE, release: RELEASE_ID, device: DEVICE_CLASS, m: stripAttribution(pending), truncated: true });
+  if (encoder.encode(body).byteLength > MAX_BYTES) {
+    body = JSON.stringify({ route: ROUTE_TEMPLATE, release: RELEASE_ID, device: DEVICE_CLASS, m: stripAttribution(pending), truncated: true });
+    if (encoder.encode(body).byteLength > MAX_BYTES) {
+      pending.clear();
+      return;
+    }
+  }
   const queued = navigator.sendBeacon("/t/vitals", body);
   if (!queued && document.visibilityState === "visible") {
     fetch("/t/vitals", { method: "POST", body, headers: { "Content-Type": "application/json" } }).catch(() => {});
@@ -654,7 +663,7 @@ The edge measures loss directly: the HTML response for each server-rendered page
 |----------|--------|-------------|-----|
 | Cost unit | daily volume quota per signal | one monthly dollar figure | a quota maps to a sampling rate, a dollar figure does not |
 | Vitals rate | 100% | sample like traces | p75 of small segments needs every sample, and beacons are small |
-| Trace sampling | per session, by flow value, in the browser | per trace random | complete journeys, and the backend can honor one decision |
+| Trace sampling | fixed session bucket, with a higher cutoff at checkout | per trace random | consistent sampling within a flow, with the backend honoring each trace's flag |
 | Backend sampler | `ParentBased` | independent ratio | independent sampling leaves 99% of browser traces without a server half |
 | Endpoint | own origin `/t`, SDK `tunnel` | vendor endpoint | no key in the bundle, no ad-block loss, one place to enforce limits |
 | API origin | same origin through `/api` | CORS with `traceparent` allowed | removes 60 M preflights a day and a round trip per new URL |
@@ -777,7 +786,7 @@ The vendor RUM script sent beacons to the vendor's domain. Content blockers matc
 
 ### 9.6 The beacon that was too big
 
-A developer added the full LoAF entry list to the vitals beacon. On pages with many long frames, the payload passed 64 KiB, and `sendBeacon` returned `false`, because the beacon and keepalive quota is about 64 KiB in flight. The code did not check the return value. **Impact:** about 6% of beacons from the slowest pages were lost, which removed exactly the samples that set the p75, and INP p75 on two routes looked about 40 ms better than it was. **Fix:** cap the beacon at 16 KB by keeping the top 3 scripts, check the return value, and fall back to `fetch` without `keepalive` while the page is still visible.
+A developer added the full LoAF entry list to the vitals beacon. On pages with many long frames, the payload passed 64 KiB, and `sendBeacon` returned `false`, because the beacon and keepalive quota is about 64 KiB in flight. The code did not check the return value. **Impact:** about 6% of beacons from the slowest pages were lost, which removed exactly the samples that set the p75, and INP p75 on two routes looked about 40 ms better than it was. **Fix:** keep the top three scripts and check the 16 KiB cap in UTF-8 bytes. Strip attribution if needed and drop any payload still over the cap. If queuing fails while the page is visible, try `fetch` without `keepalive`.
 
 ### 9.7 RUM behind the consent banner
 
@@ -804,7 +813,7 @@ Replay is the tightest signal. The on-error rate is set so that the sum stays un
 | Item | Value |
 |------|-------|
 | Peak beacon rate | about 260 page views/s, about 700 beacons/s including errors and span batches |
-| Request size cap | 16 KB at the edge, 413 above it |
+| Request size cap | 16 KiB at the edge, 413 above it |
 | Per-session rate limit | 120 requests a minute, drops beyond it |
 | Edge compute | normalizer and scrubber, under 2 ms per request |
 | Collector instances | 3 for redundancy, each sized for the full peak |
@@ -843,12 +852,12 @@ Traffic is growing at about 30% a year. Vitals and errors grow linearly with tra
 **Q: How would you design a RUM and client observability pipeline under a fixed budget?**
 **Short:** Split it into per-signal volume quotas, keep vitals and deduplicated errors at full rate, sample traces by session and flow value, and enforce labels and PII rules at a first-party ingest.
 
-Turn the budget into daily quotas for spans, error events, metric series and replays, because a quota maps to a sampling rate. Vitals beacons are small and p75 of small segments needs every sample, so keep them at 100%. Errors stay at 100% with deduplication and a cap per fingerprint. Traces are sampled once per session in the browser, at a higher rate for high-value flows, and the backend honors that decision. Everything goes through an endpoint on your own origin, where size limits, label allowlists and scrubbing are enforced, and a controller lowers sample rates before a quota is hit.
+Turn the budget into daily quotas for spans, error events, metric series and replays, because a quota maps to a sampling rate. Vitals beacons are small and p75 of small segments needs every sample, so keep them at 100%. Errors stay at 100% with deduplication and a cap per fingerprint. The browser compares a fixed session bucket with the cutoff for the current flow. The backend honors each trace's sampled flag. Everything goes through an endpoint on your own origin, where size limits, label allowlists and scrubbing are enforced, and a controller lowers sample rates before a quota is hit.
 
 **Q: Why sample traces per session rather than per trace?**
-**Short:** Per-trace sampling gives each session a few disconnected traces, while a per-session decision keeps whole journeys and gives the backend one decision to honor.
+**Short:** A fixed session bucket keeps sampling consistent within a flow and lets checkout use a higher cutoff.
 
-In an SPA, each page load and each interaction starts a trace. A 2% per-trace sampler gives you 2% of the traces of every session, never a full path from search to checkout. A hash of the session id gives a stable decision for the whole session, and a higher rate for checkout means a sampled session stays sampled into checkout. On the backend, `ParentBasedSampler` reads the `traceparent` flag so every sampled browser trace has its server half. Independent backend sampling at 1% would leave 99% of browser traces without one.
+In an SPA, each page load and each interaction starts a trace. A 2% per-trace sampler gives you 2% of the traces of every session, never a full path from search to checkout. A hash of the session ID gives a fixed bucket. The higher checkout cutoff can start sampling a session that the base cutoff skipped. On the backend, `ParentBasedSampler` reads the `traceparent` flag so every sampled browser trace has its server half. Independent backend sampling at 1% would leave 99% of browser traces without one.
 
 **Q: Why keep Core Web Vitals beacons at 100% when you sample traces?**
 **Short:** A p75 for a small segment needs every sample to be stable, and a vitals beacon is about 700 bytes, so full collection is cheap.
@@ -866,14 +875,14 @@ With 25 distinct API URLs per session, that is about 25 preflights per session a
 PII arrives through URLs, breadcrumbs, request bodies, error messages and replays. In the browser, map paths to route templates with unknown paths becoming `other`, keep only allowlisted query parameters, drop console breadcrumbs, mask replay text and scrub error messages. Pin SDK defaults: in Sentry's JavaScript SDK 11, an unset `dataCollection` collects cookies and request bodies. In the collector, the `redaction` processor removes every attribute not in `allowed_keys` and masks values that match email and card patterns. A weekly scanner over stored events catches what both layers missed.
 
 **Q: Why alert on p75 instead of the average INP?**
-**Short:** Core Web Vitals are graded at p75, and an average hides bimodal pages, such as 70% of clicks at 80 ms and 30% at 450 ms, which average near 190 ms but fail at p75.
+**Short:** Grade INP at p75 across page views because a good-looking mean can hide slow views.
 
 Store vitals as histograms with bucket boundaries on the thresholds (200 and 500 ms for INP, 2.5 and 4 s for LCP, 0.1 and 0.25 for CLS). Compute p75 with `histogram_quantile` over merged buckets per route, and also the share of page views at or below the good threshold, which must stay at or above 0.75. Require a minimum sample per window, page only when two windows agree, and never average per-segment percentiles.
 
 **Q: What causes a metrics bill to explode, and how do you prevent it?**
 **Short:** Unbounded label values such as raw URLs, user ids or long-tail countries multiply active series, so enforce per-metric allowlists with an other bucket at ingest.
 
-Multiply the distinct values of each label by the histogram's series per metric, and the naive label set in this study reached about 6.8 M active series against a 120,000 quota. Folding countries to the top 20, releases to the last 3, and moving connection class to the warehouse brought it to about 100,000. The normalizer at the edge is the only place labels are created, so one tested function controls the bill. Raw URLs, user ids and error messages go to traces, the error tracker or the warehouse, never to metric labels.
+Multiply the distinct values of each label by the histogram's series per metric, and the naive label set in this study reached about 11.9 M active series against a 120,000 quota. Folding countries to the top 20, releases to the last 3, and moving connection class to the warehouse brought it to about 100,000. The normalizer at the edge is the only place labels are created, so one tested function controls the bill. Raw URLs, user ids and error messages go to traces, the error tracker or the warehouse, never to metric labels.
 
 **Q: How do you make sure production stack traces are readable?**
 **Short:** Use one release id everywhere, upload hidden source maps before deploy, block the deploy if upload fails, and verify with a synthetic error that the top frame symbolicates.
@@ -888,7 +897,7 @@ Content blockers match known telemetry domains, and the users they remove are no
 **Q: What can go wrong with sendBeacon?**
 **Short:** It shares an in-flight quota of about 64 KiB with keepalive fetches, returns false when the quota is exceeded, and silently loses the largest beacons, which often come from the slowest pages.
 
-Keep beacons small, here capped at 16 KB with only the top 3 LoAF scripts, check the return value, and fall back to `fetch` without `keepalive` while the page is still visible. Use `sendBeacon` at `pagehide` because a normal `fetch` started during unload can be cancelled. Measure beacon coverage against server-side page counts, because lost beacons bias p75 in the optimistic direction.
+Keep beacons small, with at most three LoAF scripts. Check the 16 KiB cap in UTF-8 bytes before and after you strip attribution. If queuing fails while the page is visible, try `fetch` without `keepalive`. Use `sendBeacon` at `pagehide` because a normal `fetch` started during unload can be cancelled. Measure beacon coverage against server-side page counts, because lost beacons bias p75 in the optimistic direction.
 
 **Q: Should a consent decision gate the RUM script?**
 **Short:** Gate what needs consent, such as replay and user identifiers, but if performance beacons carry no personal data, gating them removes the slowest sessions and flatters p75.

@@ -52,8 +52,7 @@ matters ends up.
 
 ## 3. Core Principles
 
-1. **Only `localStorage` and `sessionStorage` block.** Every other store is asynchronous and
-   works in workers. The Web Storage pair is synchronous, string-only and main-thread only.
+1. **Web Storage uses synchronous calls on the main thread.** IndexedDB, Cache API, and OPFS have asynchronous APIs. OPFS also offers synchronous file handles in dedicated workers.
 2. **One quota, one eviction unit.** IndexedDB, the Cache API and OPFS share an origin's
    quota, and eviction deletes the whole origin's data together.
 3. **IndexedDB transactions commit themselves.** A transaction commits once it has no pending
@@ -120,7 +119,7 @@ string. Booleans have no place on this line, which is the root of pitfall 1 in s
 | Mode | Evicted by | How you get it |
 |------|-----------|----------------|
 | Best-effort | disk pressure (LRU by origin), Safari's 7-day rule, the user | the default |
-| Persistent | the user only | `navigator.storage.persist()` returns `true` |
+| Persistent | user clearing or separate browser policies | `navigator.storage.persist()` returns `true` |
 | A named bucket (Chromium) | its own policy, separately from other buckets | `navigator.storageBuckets.open(name, { persisted, durability })`, Chrome 122 |
 
 A bucket has its own IndexedDB, Cache API and OPFS. Chrome can evict a cache bucket and keep the
@@ -407,8 +406,7 @@ const persisted = (await navigator.storage.persisted()) || (await navigator.stor
 ```
 
 Firefox shows a permission prompt. Chromium and Safari decide silently from the user's
-engagement with the site, and return `false` for a site the user has barely used. Persistent
-data is evicted only when the user clears it. Ask after a signal of real use, such as the
+engagement with the site, and return `false` for a site the user has barely used. Persistence protects against automatic eviction due to storage pressure. The user can still clear the data. Ask after a signal of real use, such as the
 first saved document or an install, not on first load. A `false` answer is an input to the
 design: sync sooner, show unsynced state, and keep server copies.
 
@@ -558,15 +556,13 @@ opaque third-party responses without a size cap. **Do NOT** read `localStorage` 
 
 ### Pitfall 1: the index that returns nothing
 
-A task list added an index on `done` to show open tasks. The query returned an empty array in
-every browser, no error anywhere, and a support ticket said the "open tasks" view was blank for
-all 30,000 users of the release.
+A task list added an index on `done` to show open tasks. A scan without a key found no index entries. The query that passed `false` as a key failed with `DataError`.
 
 ```js
-// BROKEN: booleans are not valid IndexedDB keys. Every record is stored,
-// none is added to the index, and the query finds zero rows.
+// BROKEN: the index skips boolean values and a boolean query key is invalid.
 store.createIndex("byDone", "done");
-await db.getAllFromIndex("tasks", "byDone", false);   // []
+await db.getAllFromIndex("tasks", "byDone");          // []
+await db.getAllFromIndex("tasks", "byDone", false);   // DataError
 
 // FIX: store the flag as a number, and migrate existing records in the same upgrade.
 store.createIndex("byDone", "doneN");
@@ -574,8 +570,7 @@ await db.getAllFromIndex("tasks", "byDone", 0);        // open tasks
 // upgrade step: for each record, r.doneN = r.done ? 1 : 0
 ```
 
-The same silent skip hits `null`, `undefined` and objects. A unit test that only checked "the
-query does not throw" passed.
+The index also skips missing fields, `null`, and plain objects. A test must check the result, even when an unfiltered scan succeeds.
 
 ### Pitfall 2: the upgrade that never finished
 
@@ -636,11 +631,11 @@ treat any `QuotaExceededError` as "evict caches first, then retry".
 ## 12. Interview Questions with Answers
 
 **Q: Your IndexedDB index on a boolean field returns no records. Why?**
-**Short:** Booleans are not valid IndexedDB keys, so records whose indexed field is true or false are stored but never added to the index, and the query matches nothing.
+**Short:** IndexedDB skips boolean values when it builds the index and rejects queries that use a boolean key.
 
 Valid keys are numbers, dates, strings, binary values and arrays of those. A record whose index
 key path yields `true`, `false`, `null`, `undefined` or an object is skipped by that index with
-no error. Store the flag as `0`/`1` or a string, and migrate existing records in the upgrade
+no error. An unfiltered scan of that empty index returns `[]`. Passing `false` as the query key raises `DataError`. Store the flag as `0`/`1` or a string, and migrate existing records in the upgrade
 that creates the new index.
 
 **Q: After a release, some users hang forever on database open. What is happening?**
@@ -841,9 +836,7 @@ openDB("inspect", 12, {
 
 The code had three defects. `getAll()` cloned every photo `Blob` reference and record into
 memory at once. `readExif()` awaited non-IndexedDB work, which let the versionchange transaction
-commit with only part of the work done. The next `put()` threw, the upgrade aborted, and the
-next open started again. Old tabs, with no `onversionchange` handler, blocked the upgrade
-completely.
+commit after creating the index, before the backfill. The next `put()` failed with `TransactionInactiveError`. The callback's rejected promise could not roll back the committed version, so another open at version 12 did not retry the upgrade. Old tabs without an `onversionchange` handler could block the upgrade before it started.
 
 ```js
 // FIX: schema-only upgrade, lazy data migration, and every connection yields.

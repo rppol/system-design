@@ -151,23 +151,21 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     trig(["Mark crosses<br/>liquidation price"]) --> cancel("Cancel the account's<br/>open orders")
-    cancel --> recheck{"Equity still<br/>below MM?"}
-    recheck -->|"no"| safe(["Position stays open"])
-    recheck -->|"yes"| mkt("Liquidation orders<br/>into the book")
-    mkt --> better{"Filled at or better<br/>than bankruptcy?"}
-    better -->|"yes"| surplus(["Surplus to the<br/>insurance fund"])
-    better -->|"no"| fundq{"Insurance fund<br/>covers the gap?"}
-    fundq -->|"yes"| absorb(["Insurance fund<br/>absorbs the loss"])
+    cancel --> mkt("Limit orders at<br/>bankruptcy price")
+    mkt --> rest{"Unfilled quantity?"}
+    rest -->|"no"| closed(["Position closed,<br/>surplus to the<br/>insurance fund"])
+    rest -->|"yes"| fundq{"Insurance fund<br/>can take the rest?"}
+    fundq -->|"yes"| absorb(["Fund takes position<br/>and later gain or loss"])
     fundq -->|"no"| adl(["ADL<br/>close profitable opposing<br/>positions at the<br/>bankruptcy price"])
 
     class trig io
     class cancel,mkt req
-    class recheck,better,fundq mathOp
-    class safe,surplus,absorb train
+    class rest,fundq mathOp
+    class closed,absorb train
     class adl lossN
 ```
 
-Each step runs only if the one before it did not close the gap. On Binance, ADL is the last step and runs only when the insurance fund cannot take over the bankrupt position. Other venues define other final steps, so read the contract's rules.
+The cancel always runs first. Each later step runs only for the quantity that the step before it left open. On Binance, ADL is the last step and runs only when the insurance fund cannot take over the bankrupt position. Other venues define other final steps, so read the contract's rules.
 
 ### Position states in the engine
 
@@ -181,7 +179,7 @@ stateDiagram-v2
     Warning --> Healthy : deposit or price recovers
     Warning --> Liquidating : equity below MM at mark
     Healthy --> Liquidating : gap move
-    Liquidating --> Closed : filled at or above bankruptcy
+    Liquidating --> Closed : filled at bankruptcy or better
     Liquidating --> TakenOver : insurance fund takes the rest
     Liquidating --> Deleveraged : fund cannot take it, ADL
     Closed --> [*]
@@ -352,7 +350,7 @@ public class MarkPrice {
 
 ### 6.4 Funding
 
-A perpetual has no expiry, so nothing forces its price to meet spot. Funding does: when the contract trades above the index, the rate is positive and longs pay shorts, which makes holding a long more expensive and pulls the price down. The reverse applies below the index.
+A perpetual uses funding to track the index. Longs pay shorts at a positive rate, making it more expensive to hold a long. At a negative rate, shorts pay longs. The rate depends on the premium and interest.
 
 Binance's USD-margined funding, as published (FAQ updated 2026-03-06), is a dated example of one venue's rule:
 
@@ -366,7 +364,7 @@ Binance's USD-margined funding, as published (FAQ updated 2026-03-06), is a date
 | Revert | An hourly contract reverts to 4 hours after 16 consecutive cycles at an absolute rate of 0.025% or less (from 2026-01-02) |
 | Payment | Funding amount = nominal value x F, where nominal value = mark price x size. Binance takes no fee on funding |
 
-When the premium is within 0.05% of the interest rate, the clamp makes F equal to the interest rate. The program computes three cases and checks that payments net to zero across longs and shorts.
+When the premium is within 0.05 percentage points of the interest rate, the bracketed term equals the interest rate. Before the cap, funding equals that term times `N / 8`. The program computes three cases and checks that payments net to zero across longs and shorts.
 
 ```java
 import java.math.BigDecimal;
@@ -425,10 +423,11 @@ At a rate of 0.15%, A pays 180, B pays 90 and C receives 270. In production the 
 The engine re-evaluates every account on every mark update. A simple design:
 
 1. Keep accounts in a structure ordered by distance to liquidation, for example by liquidation price per contract for isolated positions, or by margin ratio for cross accounts, so each mark update touches only the accounts that crossed.
-2. For each account that crossed, cancel its open orders first. Open orders hold IM, and cancelling them can restore the account above MM without any trade.
-3. If still below MM, reduce the position: some venues step down one risk-limit tier at a time, others close it in full.
-4. Send liquidation orders into the book, priced no worse than the bankruptcy price.
-5. Book the outcome against the insurance fund: a fill better than bankruptcy leaves a surplus, and a fill worse leaves a loss.
+2. Cancel open orders to release reserved IM and stop those orders from adding to the position. In §6.2, cancellation leaves both equity and position MM unchanged.
+3. Reduce the position. Some venues step down one risk-limit tier at a time, and others close it in full.
+4. Send liquidation orders with a limit at bankruptcy. The limit sets a floor for a sale and a ceiling for a buy.
+5. Book the surplus of a fill better than bankruptcy to the insurance fund. Who keeps it is a venue rule. This design credits the fund.
+6. Pass any unfilled quantity to the backstop. When the fund takes over at bankruptcy, it keeps any gain or covers any loss on its later fill.
 
 On Binance, the insurance fund absorbs losses and keeps profits of bankrupt positions it takes over. The program below books both cases for a long of 1 BTC with a bankruptcy price of 54,000, and checks that the trader's equity is zero in both: everything past bankruptcy belongs to the fund.
 
@@ -462,7 +461,7 @@ public class LiquidationOutcome {
 }
 ```
 
-The second fill leaves a 400 loss. The fund holds 300, so 100 goes to the next step of the waterfall. On Binance that step is ADL.
+The fund's second fill after takeover leaves a 400 loss. The fund holds 300, so 100 goes to the next step of the waterfall. On Binance that step is ADL.
 
 ### 6.6 ADL ranking
 
@@ -596,10 +595,10 @@ The hedge cuts IM by more than 80% in this grid. The risk is in the grid: if the
 
 | Step | Pays | Trigger | Engine requirement |
 |---|---|---|---|
-| Cancel open orders | Nobody: frees the account's own IM | Equity below MM | Atomic with the margin re-check |
-| Liquidation in the book | The trader, down to zero equity | Still below MM | Orders priced no worse than bankruptcy |
-| Surplus | The insurance fund receives it | Fill better than bankruptcy | Book the difference to the fund |
-| Insurance fund | The fund absorbs the gap | Fill worse than bankruptcy, or no fill | Fund balance per settlement asset, read on the hot path |
+| Cancel open orders | Nobody: frees the account's own IM | Equity below MM | Cancel before reducing the position |
+| Liquidation in the book | The trader, down to zero equity | Cancels applied, equity below MM | Orders priced no worse than bankruptcy |
+| Surplus | The insurance fund receives it in this design | Fill better than bankruptcy | Book the difference to the fund |
+| Insurance fund | The fund absorbs any loss after takeover | The liquidation order leaves quantity unfilled | Fund balance per settlement asset, read on the hot path |
 | ADL | Profitable opposing traders, closed at the bankruptcy price | The fund cannot take over | Ranked queue per contract and side, maintained continuously |
 
 Venues differ in the last step. Some spread a loss across all profitable traders (socialized loss) instead of closing specific positions. The engineering rule is the same: implement the venue's published order and make every step deterministic and auditable.
@@ -739,12 +738,12 @@ For a 10x long from 60,000 the bankruptcy price is 54,000. Liquidation starts ab
 Cross mode uses capital better, because spare margin supports any position, and it delays liquidation. It also means there is no fixed liquidation price per position. The engine evaluates the account, and when it acts it may close positions that were not losing.
 
 **Q: What does the insurance fund do in a liquidation?**
-**Short:** It takes the surplus when a liquidation fills better than the bankruptcy price and pays the gap when a fill is worse, so traders do not have to.
+**Short:** It takes the surplus of fills better than bankruptcy, and it takes over what the book cannot fill and pays any later loss, so other traders do not have to.
 On Binance it absorbs losses and keeps profits of bankrupt positions it takes over. The fund is held per settlement asset. When it cannot cover a gap, the next step runs, which on Binance is ADL. A shrinking fund is an early warning that liquidation is acting too late.
 
 **Q: How is Binance's USD-margined funding rate computed, as of the pin date?**
-**Short:** F = [average premium index + clamp(interest - premium, -0.05%, +0.05%)] / (8 / interval hours), with interest 0.01% per 8 hours and a cap per contract.
-The cap and floor are plus or minus 0.75 x the maintenance margin ratio for major contracts and plus or minus 2% for others. Within 0.05% of the interest rate, the clamp makes the rate equal to the interest rate. The payment is mark price x size x rate. This is Binance's rule from its FAQ updated 2026-03-06, not a general formula.
+**Short:** Binance scales the premium plus the clamped interest adjustment by interval hours divided by eight, then applies the contract's cap and floor.
+The cap and floor are plus or minus 0.75 x the maintenance margin ratio for major contracts and plus or minus 2% for others. Within 0.05 percentage points of the interest rate, the bracketed term equals interest. Multiply by `N / 8` before applying the cap and floor. The payment is mark price x size x rate. This is Binance's rule from its FAQ updated 2026-03-06, not a general formula.
 
 **Q: Is the funding interval fixed at 8 hours?**
 **Short:** No, it is a venue and contract rule: Binance defaults to 8 hours, moves a contract that hits its cap or floor to 1 hour, and reverts it to 4 hours after 16 calm cycles.
@@ -779,8 +778,8 @@ Nearest-tick rounding can move a long's trigger below the real crossing, leaving
 In an inverse contract the collateral is the coin itself, so a long loses on the position and on the value of its margin at once, and liquidates sooner in a crash. Binance notes that coin-margined contracts are more exposed to ADL because they share smaller insurance funds.
 
 **Q: Why does the liquidation engine cancel the account's open orders first?**
-**Short:** Resting orders hold initial margin, and releasing it can bring the account back above maintenance margin without any trade, which avoids a needless liquidation.
-Cancelling first also removes orders that could fill during the liquidation and change the position the engine is trying to close. The cancel and the margin re-check must be one atomic step in the engine's single-threaded state.
+**Short:** Cancel resting orders first to release their initial margin and stop them from filling during liquidation.
+In §6.2, equity and maintenance margin depend on the wallet and the open positions. Canceling an unfilled order changes neither.
 
 **Q: How do socialized loss and ADL differ?**
 **Short:** ADL closes specific profitable opposing positions in ranked order, while socialized loss spreads a shortfall across all profitable traders as a reduction of their gains.
@@ -806,7 +805,7 @@ Replay of the same log must produce the same liquidations, ADL fills and insuran
 - Liquidate on the mark price only, and publish each mark as an event on the sequenced log.
 - Round every trigger toward the venue's safety, and test that one tick past it is below MM.
 - Hold IM for resting orders, and price the check at the worse of the limit and the mark.
-- Cancel open orders and re-check margin as one atomic step before any liquidation trade.
+- Cancel the account's open orders before any liquidation trade, so that none of them fills while the engine closes the position.
 - Book realized PnL, unrealized PnL, funding, fees and insurance-fund movements as separate ledger entries.
 - Check that funding nets to zero each interval and that a positive rate debits longs.
 - Maintain the ADL queue continuously, and show each trader the same rank the engine uses.

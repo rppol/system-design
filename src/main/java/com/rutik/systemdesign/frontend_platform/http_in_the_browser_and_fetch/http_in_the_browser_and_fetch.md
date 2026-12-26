@@ -46,7 +46,7 @@ build this" but "which header or hint makes the existing layer do the right thin
 ## 3. Core Principles
 
 1. **`fetch` rejects on transport failure, never on status.** `res.ok` (status 200-299) is
-   the check; the rejection is a bare `TypeError` naming no cause.
+   the check for HTTP success. A network failure rejects with `TypeError`. An abort rejects with the signal's reason, such as `AbortError` or `TimeoutError`.
 2. **A `Response` body is a one-shot stream.** `res.clone()` before the first read if two
    consumers need it — before, never after.
 3. **The browser cache is a real HTTP cache.** The server's `Cache-Control` decides
@@ -112,7 +112,7 @@ Every one of these consumes the body. A second call throws
 ```mermaid
 flowchart LR
     entry(["await fetch"]) --> t{"Did a response<br/>arrive at all?"}
-    t -->|"no: DNS, TCP,<br/>abort, CORS"| rej(["Promise rejects<br/>with TypeError"])
+    t -->|"no: DNS, TCP,<br/>abort, CORS"| rej(["Promise rejects<br/>TypeError, or the<br/>abort reason"])
     t -->|yes| res(["Promise resolves"])
     res --> ok{"res.ok<br/>200 to 299?"}
     ok -->|no| bad(["4xx or 5xx<br/>YOU must check"])
@@ -177,8 +177,8 @@ A 304 still costs a full round trip — it saves bandwidth, not latency, which i
 ```mermaid
 flowchart LR
     f(["Request failed"]) --> cls{"Status class?"}
-    cls -->|"4xx except 408, 429"| stop(["Do not retry"])
-    cls -->|"5xx, 408, 429,<br/>network"| idem{"Method idempotent<br/>or has a key?"}
+    cls -->|"4xx except 408, 425, 429"| stop(["Do not retry"])
+    cls -->|"5xx, 408, 425, 429,<br/>network"| idem{"Method idempotent<br/>or has a key?"}
     idem -->|no| stop
     idem -->|yes| budget{"Retry budget<br/>left?"}
     budget -->|no| fail(["Surface the error"])
@@ -372,14 +372,10 @@ async function withRetry<T>(
 ```
 
 Three things there are load-bearing. **`status === 0` covers network failure**, the case most worth retrying — a dropped 4G
-packet is transient by definition. Every other 4xx is excluded: a `400` will be malformed
-again and a `401` token will be wrong again. `429` is the exception, and when it carries
-`Retry-After` that value replaces your backoff entirely.
+packet can be transient. The example allows 408, 425, and 429 among 4xx responses. For 425, retry without early data. Respect a valid `Retry-After` when the server sends one.
 
 **`Math.random() * ceiling` is full jitter, not decoration.** With plain backoff, 5,000
-clients that failed together retry at exactly 300 ms, 600 ms and 1,200 ms — three
-synchronised spikes of 5,000 into a server that is still failing. Full jitter spreads the
-same attempts uniformly across each window.
+clients that fail together wait 300 ms, then another 600 ms. Ignoring request time, those two retries start at 300 ms and 900 ms. Full jitter spreads those attempts across their wait windows.
 
 **`attempts = 3` is a budget.** Three attempts across a 14-request page is 42 requests
 worst case; unbounded retry on the same page is a self-inflicted denial of service. A
@@ -676,14 +672,14 @@ sessions and reversed a roadmap conclusion.
 ### Reach for retry when
 
 - The method is idempotent, or the request carries an idempotency key.
-- The failure is a network error, a 5xx, a 408, or a 429 with `Retry-After`, and you have a
+- The failure is a network error, a retryable 5xx, a 408, a 425, or a 429, and you have a
   bounded budget plus full jitter. Without both, do not retry.
 
 ### Do NOT
 
 - **Do not treat a resolved `fetch` as success.** Check `res.ok` at the single boundary
   every request passes through, not at 40 call sites.
-- **Do not retry a 4xx.** `400`, `401`, `403` and `404` will fail identically the second
+- **Skip other 4xx responses.** `400`, `401`, `403` and `404` will fail identically the second
   time; you are spending the user's battery to confirm it.
 - **Do not shard across subdomains, and do not `preload` speculatively.** Both cost
   handshakes or bandwidth the LCP resource needed. The bundling half of the same reversal is
@@ -795,9 +791,7 @@ are backwards from intuition: use `no-store` only for secrets and one-time token
 **Q: Why does exponential backoff need jitter?**
 **Short:** Identical backoff timers make every failed client retry at the same instant, rebuilding the exact traffic spike that caused the outage.
 
-If 5,000 tabs fail together at t=0, plain backoff has all of them retry at 300 ms, then at
-600 ms, then at 1,200 ms — three synchronised waves into a service that is still
-recovering. Full jitter, `Math.random() * base * 2 ** n`, spreads the same attempts
+If 5,000 tabs fail together and request time is negligible, plain backoff starts two synchronized waves at 300 ms and 900 ms. Full jitter, `Math.random() * base * 2 ** n`, spreads the same attempts
 uniformly across each window. Pair it with a bounded budget: jitter fixes the shape of the
 load, only a budget fixes the volume.
 
@@ -990,7 +984,7 @@ switch. Details in [`../../backend/http_protocols/http_protocols.md`](../../back
 2. **Every request carries a signal** — `AbortSignal.timeout(10_000)` as a floor, combined
    with a caller signal via `AbortSignal.any`.
 3. **Retry only idempotent methods, with full jitter and a budget** — three attempts, a
-   10-second ceiling, never a 4xx other than 408 and 429.
+   10-second ceiling, skip 4xx responses except 408, 425, and 429.
 4. **Honour `Retry-After`, and generate an idempotency key once per operation** — outside
    the retry loop, never per attempt.
 5. **`immutable` for hashed assets, `no-cache` for documents, `no-store` only for secrets.**
@@ -1028,14 +1022,11 @@ async function api(path: string, init?: RequestInit) {
 }
 ```
 
-Four independent defects. No `res.ok`, so a `503` page reached `res.json()` and threw a
-`SyntaxError` the `catch` treated as a network error, retrying every 503 through the full
-ladder. No jitter, so 6,000 tabs retried in lockstep. No budget, so 14 calls became 70 per
-tab. No timeout, so stalled requests held connections while retries piled up behind them.
+Without a `res.ok` check, an HTML `503` reached `res.json()`. The returned promise rejected with `SyntaxError` outside the `catch`. Only failures caught inside the loop entered this retry ladder. With no jitter, up to five attempts per call, and no request timeout, failed fetches could retry together and stalled fetches could hold connections.
 
 **Step 2 — the fix.** At t=1s, 6,000 tabs each sent 14 retries: 84,000 requests in one
-second against a gateway sized for 3,000 per second, and every shed request counted as a
-failure that advanced the ladder. The replacement adds the four missing controls.
+second against a gateway sized for 3,000 per second. When the gateway refused a connection, `fetch`
+itself rejected inside the `try`, so the refusal advanced the ladder. The replacement adds the four missing controls.
 
 ```ts
 // FIX: three attempts, an 8s deadline, a status filter, and one ok check
@@ -1045,6 +1036,7 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     try {
       const res = await fetch(path, { ...init, signal });
       if (!res.ok) throw new HttpError(res.status, await res.text(), path);
+      // await keeps a body failure inside this try, so the loop can retry it
       return res.status === 204 ? (undefined as T) : await res.json();
     } catch (err) {
       const status = err instanceof HttpError ? err.status : 0;
@@ -1057,12 +1049,11 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 **Step 3 — the caching that removed most of the traffic.** Nine of the 14 calls returned
 reference data changing at most hourly, sent with `Cache-Control: no-store` "to be safe".
-`max-age=60, stale-while-revalidate=600` took those nine off the network for any load within
-11 minutes of the last, cutting steady-state volume by 64%.
+`max-age=60, stale-while-revalidate=600` serves fresh responses from cache. For up to 600 seconds after they expire, the cache can serve stale responses while revalidating in the background. When all nine responses are fresh, five of the fourteen calls need the network.
 
 | Metric | Before | After |
 |--------|--------|-------|
-| Requests per page load, warm | 14 | 5 |
+| Foreground network requests per page load, warm | 14 | 5 with all nine cache entries usable |
 | Worst-case requests per tab during failure | 70 | 15 |
 | Peak requests per second at t=1s | 84,000 | 4,100 |
 | Recovery time after database healthy | 6 min | 8 s |
@@ -1071,11 +1062,9 @@ reference data changing at most hourly, sent with `Cache-Control: no-store` "to 
 
 **What the team took away.**
 
-1. A missing `res.ok` is not a cosmetic omission — it converted every application error
-   into a retriable network error and drove the ladder.
+1. Check `res.ok` before parsing a success body so the retry policy can act on the HTTP status.
 2. Jitter changes the shape of retry load; a budget changes the volume. Both are required,
    and the budget is the one that bounds the worst case.
 3. A timeout frees the connection; without one, retries queue behind requests that will
    never finish, and `Retry-After` answers the question your backoff was guessing at.
-4. The largest win was not in the retry code at all. Caching nine of fourteen calls removed
-   the traffic before any resilience logic had to handle it.
+4. The largest win was not in the retry code at all. Caching nine of fourteen calls removed them from the foreground network path while cached responses were usable.

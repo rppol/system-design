@@ -109,7 +109,7 @@ Worked through in §6.6.
    main thread    |== JS 9ms ==|= style 2 =|= layout 11 =|= paint 6 =|= composite 2 =|
                   |<---------------------- 30 ms --------------------------------->|
    frames out     v---------------- MISSED ---------------v
-                  0              16.7            33.4             50.1 ms   ~33 fps
+                  0              16.7            33.4             50.1 ms   30 fps
 
    The layout+paint block is not overhead you can tune away: it re-runs every frame,
    for as long as the animation lasts, on the same thread that must also answer input.
@@ -153,7 +153,7 @@ sequenceDiagram
     JS->>DOM: F — getBoundingClientRect on the start position
     JS->>DOM: apply the real class change
     JS->>DOM: L — getBoundingClientRect on the end position
-    Note over JS,DOM: both reads are forced layout, done once, not per frame
+    Note over JS,DOM: two layout reads per animation, not one per frame
     JS->>DOM: I — set transform equal to the inverse delta
     Note over JS,DOM: element is at its FINAL layout position, looking unmoved
     JS->>CT: P — animate transform back to none
@@ -310,7 +310,7 @@ change, read the end geometry, apply a transform cancelling the difference, anim
 function flip(el, mutate, duration = 300) {
   const first = el.getBoundingClientRect();          // F
   mutate();                                          // the real class or DOM change
-  const last = el.getBoundingClientRect();           // L — one forced layout, once
+  const last = el.getBoundingClientRect();           // L: read after the mutation
 
   const dx = first.left - last.left;                 // I
   const dy = first.top  - last.top;
@@ -324,8 +324,7 @@ function flip(el, mutate, duration = 300) {
 }
 ```
 
-Both `getBoundingClientRect()` calls are forced synchronous layouts, deliberately — twice per
-animation rather than eighteen times over a 300 ms run at 60 Hz. That trade is the point.
+The first `getBoundingClientRect()` read can use up-to-date layout. The second forces synchronous layout if the mutation invalidates it. FLIP measures twice per animation.
 
 **Where it breaks.** The inverting `scale` scales rendered content along with the box, so text
 in a card growing from 200 px to 400 px is squashed at the start and a border radius becomes an
@@ -354,10 +353,7 @@ anim.commitStyles();                  // write the final values to the style att
 anim.cancel();
 ```
 
-The decisive case is an **interruptible** animation. Reversing a CSS transition restarts it
-from the declared endpoint at full duration, so a drawer caught 20% open takes the whole 280 ms
-to close at a visibly wrong speed; `anim.reverse()` reverses from `currentTime` and takes
-56 ms. Composite modes are the second reason: the default `'replace'` discards the previous
+The decisive case is an **interruptible** animation. CSS can reverse a transition from its current value and shorten the return. WAAPI lets you reverse from `currentTime` or set playback time directly. Composite modes are the second reason: the default `'replace'` discards the previous
 animation on that property, while `composite: 'add'` layers them, which is how a hover lift and
 a drag offset share `transform` without either knowing about the other.
 
@@ -481,9 +477,7 @@ standard), so 2.2.2 is what you must pass — honouring the query satisfies both
 }
 ```
 
-`0.01ms` rather than `0` is deliberate: a zero duration means the animation never runs, so
-`animationend` and `transitionend` never fire and any code awaiting them deadlocks. `0.01ms`
-completes on the next frame and still fires the events.
+A CSS animation with zero duration can still fire `animationend`. A transition with zero duration and zero delay does not start. A short positive duration lets a transition start when the property changes.
 
 ```js
 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -549,7 +543,7 @@ reordering by transitioning `top` on 60 absolutely positioned cards. The Perform
 showed 11.4 ms of layout plus 6.2 ms of paint per frame, and the drag ran at roughly 22 fps
 on a 2019 ThinkPad. Rewritten as FLIP — two `getBoundingClientRect()` reads per card at the
 start, then `element.animate()` on `transform` — the per-frame main-thread cost fell to
-0.4 ms and the drag held 60 fps. The two forced layouts cost 3.1 ms once; the version they
+0.4 ms and the drag held 60 fps. The layout reads cost 3.1 ms once; the version they
 replaced was paying 17.6 ms eighteen times.
 
 **A marketing site that shipped a health defect.** A product page opened with a full-viewport
@@ -573,15 +567,15 @@ unloading whether to snapshot. One line added to the shared layout fixed every r
 | Dimension | CSS transitions and keyframes | Web Animations API |
 |-----------|------------------------------|--------------------|
 | Code size | one declaration, no JS | a function call plus lifecycle |
-| Interruptible mid-flight | restarts from the declared endpoint | `reverse()` from `currentTime` |
-| Addressable while running | no handle exists | `pause`, `seek`, `updatePlaybackRate` |
+| Interruptible mid-flight | a transition reverses from its current value | `reverse()` from `currentTime`, or seek |
+| Addressable while running | only through `getAnimations()` on the element or the document | `pause`, `seek`, `updatePlaybackRate` |
 | Layering two animations | last rule wins | `composite: 'add'` |
 | Runs before JS loads | yes | no |
 
 | Dimension | FLIP | View Transitions |
 |-----------|------|------------------|
 | What it animates | one element you chose | the whole view, or every named element |
-| Cost | 2 forced layouts, then compositor | 2 snapshots, rendering suspended during the callback |
+| Cost | 2 layout reads, then compositor | 2 snapshots, rendering suspended during the callback |
 | Content distortion | scale squashes text unless counter-scaled | cross-fade absorbs it by design |
 | Works across a navigation | no | yes, if both documents opt in |
 | Browser support | universal | check Baseline for cross-document |
@@ -684,12 +678,11 @@ why a page can be visibly unresponsive and still animate smoothly. So animate `t
 set that position once and express the motion as a transform on top of it.
 
 **Q: What problem does FLIP solve, and how does it work?**
-**Short:** Measuring both positions once and animating the inverting transform lets a genuine layout change play back entirely on compositor properties, at two forced layouts instead of one per frame.
+**Short:** FLIP measures before and after a layout change, then animates a transform without measuring on each frame.
 
 First: read `getBoundingClientRect()`. Last: apply the real class change and read it again.
 Invert: set a `transform` equal to the delta so the element looks unmoved despite being at its
-final position. Play: animate that transform to `none`. The two reads are forced synchronous
-layouts on purpose — 3.1 ms once, replacing 17.6 ms eighteen times over a 300 ms animation.
+final position. Play: animate that transform to `none`. A read forces layout only when layout is stale. The example measures both positions before playback.
 
 **Q: Why is `prefers-reduced-motion` a requirement rather than a nicety?**
 **Short:** Vestibular disorders make large-field motion cause nausea, vertigo and migraines lasting hours, so parallax and full-screen zooms are a health harm and the OS setting is the user already telling you.
@@ -700,7 +693,7 @@ WCAG 2.2 covers it with 2.2.2 Pause, Stop, Hide at Level A — any auto-starting
 without the vestibular load of a 600 px slide. Read it with `matchMedia` in JS and listen for
 `change`, since the user can flip the OS setting mid-session, and mirror the same rule in CSS
 with `@media (prefers-reduced-motion: reduce)`. Use `0.01ms` rather than `0` in the global
-reset so `transitionend` and `animationend` still fire and nothing waiting on them deadlocks.
+reset if the transition must start and emit events when the property changes.
 
 **Q: What does `will-change` actually cost?**
 **Short:** Layer promotion allocates roughly width times height times four bytes of GPU memory, so one full-screen layer on a 3x phone is about 13.6 MB and thirty of them get the tab killed.
@@ -743,13 +736,9 @@ how a team spends a week optimising an animation that was never dropping a frame
 frames track before you open the profiler, and only reach for paint flashing once it is red.
 
 **Q: When do you reach for the Web Animations API instead of CSS?**
-**Short:** Imperative control wins whenever an animation must be addressed while it is running — paused, seeked, reversed from its current position, retargeted, or layered on another.
+**Short:** Use the Web Animations API when code needs to seek, change playback speed, or combine animations on one property.
 
-The canonical case is a drawer the user can grab mid-slide. Reversing a CSS transition
-restarts from the declared endpoint at full duration, so a drawer caught 20% open takes the
-whole 280 ms to close at a visibly wrong speed; `anim.reverse()` reverses from `currentTime`
-and takes 56 ms. `composite: 'add'` is the other reason — a hover lift and a drag offset can
-both write `transform` without one clobbering the other, which no pair of CSS rules can do.
+A CSS transition can reverse a drawer from its current position. With WAAPI, a drag can also set `currentTime` directly. At normal speed, reversing 56 ms into playback takes 56 ms. Easing determines how far the drawer has moved at that point. With `composite: 'add'`, a hover lift and a drag offset can both contribute to `transform`.
 Keep CSS for declarative, fire-and-forget state changes, and reach for WAAPI the moment an
 animation has to be addressed after it has started.
 
@@ -843,8 +832,7 @@ left to animate, so match old to new by a stable key before you take the first m
 2. **Name every transitioned property.** `transition: all` is a defect ticket.
 3. **Ship the `prefers-reduced-motion` block in the same commit as the animation**, and make
    it replace rather than delete — a cross-fade where a slide was.
-4. **Use `0.01ms`, never `0`, in the global reduced-motion reset**, so `transitionend` and
-   `animationend` still fire and no code waiting on them deadlocks.
+4. **Use a short positive duration when the code needs a transition to start.** A CSS animation can still emit its end event at zero duration.
 5. **Give every entry animation reserved space.** Motion that changes layout is a CLS
    failure, not an animation bug.
 6. **Apply `will-change` before the animation and release it after** — if you cannot name the frame it fixed in a profile, delete it.
@@ -884,9 +872,7 @@ window.addEventListener('scroll', () => {
 ```
 
 The profile made the shared root cause obvious. The re-order was 11.4 ms of layout plus 6.2 ms
-of paint per frame. `will-change` on 48 cards had promoted 48 layers at 1236 x 2745 x 4 bytes
-each — the Rendering panel's layer borders lit up the entire grid in orange, and the tab was
-holding 340 MB of GPU memory. The scroll listener's read-then-write pattern forced layout on
+of paint per frame. `will-change` promoted 48 cards, and the tab held 340 MB of GPU memory. For scale, 48 full-viewport buffers at 1236 x 2745 x 4 bytes would use about 651 MB. The scroll listener's read-then-write pattern forced layout on
 every one of roughly 300 events per second of scrolling, which is what was destroying INP: the
 handler was blocking input response, not the animation.
 

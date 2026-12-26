@@ -44,8 +44,7 @@ unit of work here. This study is the program around 41 of them:
    One fix there closes findings on every page that uses the component.
 3. **Hold the ground.** An axe baseline in CI that can only shrink, and a manual screen-reader
    protocol on the 9 journeys, run before each release that touches them.
-4. **Tell the truth in the ACR.** A conformance report is a legal document. It lists what fails,
-   with a date for the fix.
+4. **Tell the truth in the ACR.** List what fails in the conformance report. Put fix dates in the cover letter.
 
 ```mermaid
 flowchart LR
@@ -285,9 +284,9 @@ gantt
     ACR to customers               :milestone, 2027-02-01, 0d
 ```
 
-Wave 1 holds the 12 journey blockers, so it starts on day one and runs in parallel across the
-team. Wave 2 holds the other findings under criteria that WCAG 2.1 already had, which the law
-cites. Wave 3 holds the six criteria new in 2.2, which must close before the re-audit. The ratchet goes
+Wave 1 holds the four root causes that block a journey. They cover 14 findings, and the audit counts
+12 of those as blockers. Wave 1 starts on day one and runs in parallel across the team. Wave 2 holds the other findings under criteria that WCAG 2.1 already had, which the law
+cites. Wave 3 holds four criteria added in WCAG 2.2. Wave 1 covers the other two, 2.5.7 and 3.3.8. Close all six before the re-audit. The ratchet goes
 live in week 4, after the baseline is recorded, so no fix in Wave 1 can be undone by a later
 merge.
 
@@ -366,7 +365,7 @@ for (const c of ranked) {
 
 Harm is a sort key, not a weight, for a reason worth stating in the review. As a weight, a cheap
 fix with wide reach outscores an expensive blocker: the focus ring (38 templates, 8 days) beats
-the seat map (2 templates, 40 days) by a factor of 28. Every blocker would then wait behind
+the seat map (2 templates, 40 days) by a factor of 95. Every blocker would then wait behind
 cosmetic wins, and a blind resident still could not pick a seat. The second key puts criteria that
 the law cites ahead of the six new in 2.2 at equal harm. The third key picks, within a wave, the
 fix that closes the most templates per engineer-day.
@@ -905,7 +904,7 @@ Neither the audit's criterion order nor axe impact measures harm. First collapse
 
 **Q: Why should harm be a sort key rather than a weight in the triage score?**
 **Short:** As a weight, cheap wide fixes outscore expensive blockers, so users stay blocked while the finding count falls.
-In this program the focus ring fix (38 templates, 8 days) outscored the seat map (2 templates, 40 days) by a factor of 28 on reach per day. With harm as a multiplier, every blocker waits behind cosmetic wins. As the first sort key, blockers ship first and the reach metric orders work within each wave. That is the difference between a report that looks good at week 8 and a resident who can book a pool lane at week 8.
+In this program the focus ring fix (38 templates, 8 days) outscored the seat map (2 templates, 40 days) by a factor of 95 on reach per day. With harm as a multiplier, every blocker waits behind cosmetic wins. As the first sort key, blockers ship first and the reach metric orders work within each wave. That is the difference between a report that looks good at week 8 and a resident who can book a pool lane at week 8.
 
 **Q: Which criteria are new in WCAG 2.2 at A and AA?**
 **Short:** Focus Not Obscured (Minimum), Dragging Movements, Target Size (Minimum), Consistent Help, Redundant Entry and Accessible Authentication (Minimum).

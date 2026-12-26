@@ -49,8 +49,8 @@ or refuse.
 
 **Mental model.** Picture a funnel. At the top are all online card payments. Merchant-initiated
 payments fall out first, because SCA does not apply to them. Small payments and low-risk payments
-fall out next through exemptions, if someone applies one and the issuer accepts it. Everything
-left gets a challenge.
+fall out next through exemptions, if someone applies one and the issuer accepts it. For payments that go through 3DS, the ACS
+can authenticate without a challenge or ask the customer for more evidence.
 
 **Why it matters.** A challenge costs conversion. A missing challenge where the issuer wanted one
 costs a soft decline and a second round trip. A wrong exemption costs fraud liability. Each of
@@ -862,7 +862,8 @@ END $$;
 - The mandate stores the SCA reference from signup. That is the evidence that the remote setup
   was authenticated.
 - An MIT row cannot carry an exemption or an authentication reference, and it must carry a
-  mandate. The constraints make the misclassification impossible to store.
+  mandate. These constraints check the fields on an MIT row. The renewal job still has to mark
+a renewal as `mit`, since the database also accepts CIT rows without a mandate.
 - A renewal declined with a retryable code follows the Visa retry limits and the written notice
   rule for declined MITs, both covered in
   [Card payments lifecycle](../card_payments_lifecycle/card_payments_lifecycle.md).

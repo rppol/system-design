@@ -264,13 +264,17 @@ matches nothing. Chinese needs the script more than the region: `zh-Hant` is Tra
 const SUPPORTED = ["en", "en-GB", "de", "pl", "ar", "ja", "pt-BR"] as const;
 
 // Lookup with fallback: pt-BR -> pt -> default. Exact match first, then the language alone.
-export function negotiate(requested: readonly string[], fallback = "en"): string {
+export function negotiate(
+  requested: readonly string[],
+  fallback = "en",
+  supported: readonly string[] = SUPPORTED,
+): string {
   for (const tag of requested) {
     let loc: Intl.Locale;
     try { loc = new Intl.Locale(tag); } catch { continue; }   // ignore malformed tags
-    const exact = SUPPORTED.find((s) => s.toLowerCase() === loc.baseName.toLowerCase());
+    const exact = supported.find((s) => s.toLowerCase() === loc.baseName.toLowerCase());
     if (exact) return exact;
-    const lang = SUPPORTED.find((s) => s === loc.language);
+    const lang = supported.find((s) => s === loc.language);
     if (lang) return lang;
   }
   return fallback;
@@ -395,7 +399,7 @@ const LOADERS = {
   ja: () => import("./locales/ja.json"),
 } as const;
 type Supported = keyof typeof LOADERS;
-const locale = negotiate([...navigator.languages]) as Supported;   // from 6.2
+const locale = negotiate(navigator.languages, "en", Object.keys(LOADERS)) as Supported;
 const messages = (await LOADERS[locale]()).default;
 ```
 
@@ -893,7 +897,11 @@ const LOADERS = {
   ar: () => import("./locales/ar.json"),
   ja: () => import("./locales/ja.json"),
 } as const;
-const locale = negotiate([urlLocale, savedLocale, ...navigator.languages].filter(Boolean));
+const locale = negotiate(
+  [urlLocale, savedLocale, ...navigator.languages].filter((tag): tag is string => Boolean(tag)),
+  "en",
+  Object.keys(LOADERS),
+);
 const messages = (await LOADERS[locale as keyof typeof LOADERS]()).default;
 
 // FIX 3: minor units and currency from the order, format from the locale

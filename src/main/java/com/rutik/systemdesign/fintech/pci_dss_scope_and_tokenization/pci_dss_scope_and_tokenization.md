@@ -71,10 +71,12 @@ irrelevant to the standard, and then you make the small remainder compliant.
 1. **Scope follows the data and the paths to it.** A system is in scope if account data flows
    through it, or if it connects to or can affect a system that holds account data. Network
    segmentation is how you cut the second kind of edge.
-2. **SAD is never stored after authorization, even if encrypted.** Requirement 3.3.1 says so,
-   and PCI SSC FAQ 1154 (July 2025) repeats it. PCI DSS sets no time limit on holding SAD before
+2. **SAD is never stored after authorization, even if encrypted.** Requirement 3.3.1 says so, and
+   PCI SSC FAQ 1154 (July 2025) repeats it. The rule binds merchants, PSPs, gateways and
+   processors. Issuers and companies that support issuing services are the only exception: they
+   can keep SAD for a legitimate issuing business need, under Requirement 3.3.3. PCI DSS sets no time limit on holding SAD before
    authorization. The card brands set their own rules on that, and the data must be protected
-   while you hold it. Issuers have a narrow, separate allowance.
+   while you hold it.
 3. **Tokenization is not encryption.** An encrypted PAN is the PAN plus a key problem. A random
    token is not derived from the PAN, so no key turns it back. Only a detokenize call into the
    vault does that, and that call is the thing you lock down.
@@ -495,7 +497,7 @@ reveals nothing about past transactions or other terminals. The cipher details a
 | Token, keyed fingerprint | Yes | Worthless outside the vault and the HMAC key |
 | BIN (6 or 8 digits) and last 4 | Yes, within FAQ 1091's maximum | Needed for routing, support and reconciliation |
 | Full PAN | No, outside the CDE | Pulls the log store and every reader into scope |
-| CVC, track data, PIN block | Never, anywhere, after authorization | Requirement 3.3.1, encrypted or not |
+| CVC, track data, PIN block | Never, anywhere, after authorization | Requirement 3.3.1, encrypted or not. §3 has the exception for issuing needs |
 | Expiry date | Yes, with the token | Low sensitivity alone, useful for retries and updater logic |
 | Unkeyed hash of the PAN | No | Brute-forceable from the BIN and last 4 (§10.1) |
 
@@ -994,8 +996,9 @@ public class DeadLetterFixed {
 }
 ```
 
-**Outcome (illustrative).** The checkout validated with SAQ A. The CDE shrank to the PSP's
-systems plus the checkout page and the pipeline that deploys it. The API team left CDE change
+**Outcome (illustrative).** The checkout validated with SAQ A. The PSP hosts the cardholder data
+environment. The merchant checkout page and its deploy pipeline stay in scope because they can
+affect payment security. The API team left CDE change
 control. Stored cards moved to network tokens through the PSP, which also cut failures from
 reissued cards. The one lasting cost is the script discipline on the checkout page, which the
 front-end team now owns.

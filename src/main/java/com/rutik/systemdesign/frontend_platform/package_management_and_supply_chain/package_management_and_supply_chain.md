@@ -29,8 +29,8 @@ blast radius is whatever credentials your CI job holds. What this module does **
 ## 2. Intuition
 
 > A package manager is a **constraint solver with a filesystem attached**. It reads a set of
-> version ranges, picks one version per package satisfying all of them, and writes that solution
-> to disk in a shape the module resolver can walk.
+> version ranges, selects versions that meet each dependency's constraints, and writes the tree
+> to disk for the module resolver. Different branches can use different versions of a package.
 
 **Mental model.** `package.json` is a wish list, the lockfile is the signed contract, and
 `node_modules` is the warehouse. Most incidents are one of three things: the wish list was vaguer
@@ -66,7 +66,7 @@ and the only artifact recording what you shipped is the lockfile.
 4. **Duplication is legal and invisible** until the duplicated package holds module-level state.
 5. **A peer dependency is a demand on the consumer**, not a thing the library installs.
 6. **The threat is transitive.** You audit 30 direct dependencies; the attacker publishes to one
-   of the other 1,070. And a diff nobody reads is not a control.
+   of the roughly 1,070 transitive packages. And a diff nobody reads is not a control.
 
 ---
 
@@ -187,7 +187,7 @@ flowchart LR
     classDef env fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef out fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef safe fill:#2c313a,stroke:#98c379,color:#abb2bf
-    D(["one of 1,100<br/>transitive packages"])
+    D(["one of roughly 1,070<br/>transitive packages"])
     H(["postinstall<br/>runs as your<br/>CI user"])
     E1(["NPM_TOKEN<br/>GITHUB_TOKEN"])
     E2(["cloud creds<br/>from OIDC"])
@@ -316,7 +316,7 @@ them. The two commands then differ in a way that decides reproducibility:
 
 | | `npm install` | `npm ci` |
 |---|---|---|
-| Reads | `package.json`, lockfile as a hint | the lockfile only |
+| Reads | `package.json` and the lockfile | `package.json` and the lockfile, which must agree |
 | Writes the lockfile | yes, whenever it can improve the tree | never |
 | Existing `node_modules` | patched in place | deleted first |
 | Lockfile out of sync | silently fixes it | **fails the build** |
@@ -456,7 +456,7 @@ task, or `nx run web:build --verbose`. Type-level monorepo mechanics — project
 
 Two properties define it. **An install executes code**: `preinstall`, `install` and `postinstall`
 scripts run as your user, with your environment, before any test. And **it is transitive**: 30
-direct dependencies mean roughly 1,100 maintainer accounts with a path into your CI runner, where
+direct dependencies in this example resolve to about 1,100 packages from several hundred publishers. Install scripts can reach the CI runner, where
 the environment typically holds an `NPM_TOKEN`, a `GITHUB_TOKEN` with write scope, and
 short-lived cloud credentials from OIDC.
 
@@ -823,7 +823,7 @@ package with `source-map-explorer`, the same measurement used in
 [Modules, Bundling and the Build Pipeline](../modules_bundling_and_the_build_pipeline/modules_bundling_and_the_build_pipeline.md).
 
 **Q: How do you decide whether to add a dependency at all?**
-**Short:** Transitive weight and maintainer count are the real cost, because each added package is another account with a path into your CI runner and its credentials.
+**Short:** Check transitive packages, install scripts, and their maintainers because the installed tree can run code in CI.
 
 Ask four things before installing: how many packages it adds transitively, whether it runs install
 scripts, when it was last published, and how many maintainers it has. Then ask the one that

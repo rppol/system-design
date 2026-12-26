@@ -182,7 +182,7 @@ The left box runs on the event clock and never blocks on billing. The middle box
 2. The job waits for the late-event grace period (1 hour here, an assumption) so that events in flight reach the rollups.
 3. Rating reads the rollups for the period, the change log for plan changes inside the period and the price versions, and writes a draft.
 4. The draft applies prepaid credits from the credit ledger, then calls the tax engine for a quote.
-5. Finalization assigns the next invoice number, commits the tax transaction, writes the revenue schedule and changes the status to `open` in one database transaction.
+5. Finalization commits tax with the tax engine first. One local database transaction assigns the next invoice number, writes the revenue schedule, and changes the status to `open`.
 6. Collection starts. A success marks the invoice `paid`. A failure starts dunning.
 
 ---
@@ -484,7 +484,7 @@ stateDiagram-v2
     deleted --> [*]
 ```
 
-`draft` is a working copy that anyone may change. `finalize` is the one-way door. It assigns the invoice number, commits the tax transaction and freezes every line. After that, only the status may move, and only along the arrows. A wrong amount on an `open` or `paid` invoice is fixed with a credit note, which is a new document with its own number that points at the invoice. A `void` is for an invoice that should never have existed, and it only applies before payment.
+`draft` is a working copy that anyone may change. `finalize` is the one-way door. After the tax engine commits tax, the local transaction assigns the invoice number and freezes every line. After that, only the status may move, and only along the arrows. A wrong amount on an `open` or `paid` invoice is fixed with a credit note, which is a new document with its own number that points at the invoice. A `void` is for an invoice that should never have existed, and it only applies before payment.
 
 This design keeps invoice numbers gap-free per issuing entity, so a gap in the sequence always points at a defect. The number comes from a counter row locked inside the finalize transaction, not from a database sequence, because a sequence skips a value when a transaction rolls back.
 
@@ -531,14 +531,21 @@ The customer's PDF, the tax engine's committed transaction, the revenue schedule
 -- FIX: lines of a non-draft invoice are frozen, and status moves only along the state machine
 CREATE FUNCTION freeze_invoice_lines() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
-    inv bigint;
-    st  text;
+    old_id bigint;
+    new_id bigint;
+    inv    record;
 BEGIN
-    IF TG_OP = 'DELETE' THEN inv := OLD.invoice_id; ELSE inv := NEW.invoice_id; END IF;
-    SELECT status INTO st FROM invoice WHERE id = inv;
-    IF st <> 'draft' THEN
-        RAISE EXCEPTION 'invoice % is %, its lines are frozen', inv, st;
-    END IF;
+    IF TG_OP <> 'INSERT' THEN old_id := OLD.invoice_id; END IF;
+    IF TG_OP <> 'DELETE' THEN new_id := NEW.invoice_id; END IF;
+
+    FOR inv IN
+        SELECT id, status FROM invoice
+         WHERE id IN (old_id, new_id) ORDER BY id FOR SHARE
+    LOOP
+        IF inv.status <> 'draft' THEN
+            RAISE EXCEPTION 'invoice % is %, its lines are frozen', inv.id, inv.status;
+        END IF;
+    END LOOP;
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
 END $$;
@@ -609,11 +616,11 @@ VALUES (1, 1001, 500, 'API usage billed twice for 2026-10-14');
 INSERT INTO credit_note (id, invoice_id, amount_minor, reason) VALUES (2, 1001, 12000, 'goodwill');
 ```
 
-The `FOR UPDATE` on the invoice row serializes two credit notes for the same invoice, so two agents who each issue a credit at the same moment cannot both pass the check. On a `paid` invoice the credit note must also say where the money goes: a refund through the payment rail, or a credit to the customer's balance for the next invoice.
+At `READ COMMITTED`, the `FOR UPDATE` on the invoice row serializes credit notes for that invoice. The second check sees the first credit and passes only if the combined amount stays within the invoice total. On a `paid` invoice the credit note must also say where the money goes: a refund through the payment rail, or a credit to the customer's balance for the next invoice.
 
 ### 4.7 The tax call
 
-Tax is a remote call in the middle of a money transaction, so it gets the same treatment as a PSP call: an idempotency key, a timeout, and a state that survives a crash between the call and the commit.
+Tax is a remote call with an idempotency key and a timeout. If the remote commit succeeds and the local commit fails, the invoice stays in draft. Retry the tax call with the same invoice ID before finalizing.
 
 | Step | Tax call | Key | On failure |
 |---|---|---|---|
@@ -721,7 +728,7 @@ final class RevenueSchedule {
 }
 ```
 
-1,200.00 over 365 days is 3.2876 a day. A schedule that rounds each day to 3.29 recognizes 1,200.85, and one that truncates to 3.28 recognizes 1,197.20. The integer split puts 3.29 on the first 280 days and 3.28 on the other 85, and the total is exact. A credit note produces a negative schedule over the remaining days of the credited line, so revenue already recognized stays recognized and the correction lands in the period of the credit.
+1,200.00 over 365 days is about 3.2877 a day. A schedule that rounds each day to 3.29 recognizes 1,200.85, and one that truncates to 3.28 recognizes 1,197.20. The integer split puts 3.29 on the first 280 days and 3.28 on the other 85, and the total is exact. A credit note produces a negative schedule over the remaining days of the credited line, so revenue already recognized stays recognized and the correction lands in the period of the credit.
 
 ---
 
@@ -774,7 +781,7 @@ Reopening a finalized invoice breaks immutability and the tax transaction. Dropp
 | Ingest transport | Apache Kafka | Partitioned log, replay for rollup rebuilds. See [Kafka Deep Dive](../../backend/kafka_deep_dive/kafka_deep_dive.md) |
 | Stream dedupe and rollups | Apache Flink or Kafka Streams with RocksDB state | Keyed state for the 48-hour id set, event-time windows for hourly rollups. See [Apache Flink](../../technologies/apache_flink/apache_flink.md) |
 | Event store | ClickHouse or Apache Pinot | Columnar scans for usage pages, late-event id checks and rollup rebuilds. See [Time Series Databases](../../database/time_series_databases/time_series_databases.md) |
-| Money tables | PostgreSQL 18 | Constraints and triggers for immutability, `FOR UPDATE` for credit-note caps, one transaction for finalize |
+| Money tables | PostgreSQL 18 | Constraints and triggers for immutability, `FOR UPDATE` for credit-note caps, one local transaction to finalize |
 | Workflows | Temporal | Dunning schedules, invoice jobs per anchor date |
 | Tax | A tax engine with quote and commit calls | Address to jurisdiction, product tax codes, filing data |
 | Collection | The payment orchestration layer | Cards, bank debits, network tokens, account updater |
@@ -840,7 +847,7 @@ The incidents below are illustrative. They apply this design's numbers to known 
 
 **Per-event rounding gave away 400.00 a month per customer.** A team priced API calls at 0.0004 each and rounded each event to cents. For 6 months, every metered line billed 0.00. 2,000 customers averaged 1 million calls a month, so the loss was about 400.00 x 2,000 x 6 = 4.8 million. Nobody noticed because the usage page showed the right quantities. The fix was rating on aggregates (§4.3) and a reconciliation that compares `quantity x unit price` with the line amount for every line.
 
-**Customers anchored on the 31st drifted to the 28th.** The period code added one month to the last period end. After February, about 6% of subscriptions (those anchored on the 29th to 31st) billed on the 28th. Each lost 1 to 3 days of service a month, and the support queue filled with "why was I charged early". The fix computed every boundary from the anchor (§4.4) and issued credit notes for the lost days.
+**Customers anchored on the 31st drifted to the 28th.** The period code added one month to the last period end. After February, about 6% of subscriptions (those anchored on the 29th to 31st) billed on the 28th. The drift moved billing dates earlier, so customers asked why charges arrived early. The fix computed every boundary from the anchor (§4.4) and issued credits for any service that the drift cut short.
 
 **A support tool edited 1,200 finalized invoices.** An internal admin page let support agents "fix" invoice lines. A quarter later, the tax filing differed from the invoice totals by 0.3%, and the auditors could not tie the revenue schedule to the invoices. Rebuilding the trail took 3 weeks. The fix was the database trigger in §4.6, credit notes for every correction, and a read-only admin page.
 
@@ -945,9 +952,9 @@ A category 1 code means the issuer will never approve, so the right next step is
 A cron scan of `past_due` invoices can run twice after a deploy, skip runs during an outage and then send two emails at once, and it must rebuild each invoice's history from tables on every run. A workflow per invoice sleeps until its next attempt and replays after a crash without repeating completed steps. A charge that times out at the PSP is an unknown outcome, so the workflow queries the PSP before it schedules the next attempt.
 
 **Q: Where does the tax call sit in the invoice lifecycle, and what happens when the tax engine is down?**
-**Short:** Quote at draft time and commit at finalization, keyed by the invoice id. If the engine is down, the invoice stays in draft and finalization waits, because an invoice must never finalize without tax.
+**Short:** Keep the invoice in draft until the remote tax commit succeeds, and use the same invoice ID on retries before the local finalization transaction.
 
-Credit notes and voids commit their own reversals, each keyed by its own document id, so a retry cannot double them. Store the rounding level (per line or per invoice) and the address snapshot on the invoice, so a later address change does not change a finalized tax amount. A late invoice is a communication problem. A finalized invoice with missing tax is a filing problem.
+The draft uses a tax quote. Credit notes and voids commit their own reversals, each keyed by its own document id, so a retry cannot double them. Store the rounding level (per line or per invoice) and the address snapshot on the invoice, so a later address change does not change a finalized tax amount. A late invoice is a communication problem. A finalized invoice with missing tax is a filing problem.
 
 **Q: 40% of subscriptions renew on the 1st. How do you finalize 1.2 million invoices within 6 hours?**
 **Short:** Start rating and tax quotes right after the grace period, rate-limit the tax and PSP calls to their vendor caps, and spread new customers' anchors to their signup dates.

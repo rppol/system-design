@@ -173,8 +173,8 @@ lock is risk the platform carries. Three strategies handle it:
 | Strategy | What the platform does | Who carries rate risk |
 |---|---|---|
 | Pass-through | Converts at the rate it gets when the payment executes, and shows the customer a rate only after | The customer |
-| Quote-and-lock, covered per trade | Locks the customer rate and buys the currency from a liquidity provider at once | The platform, for the seconds between quote acceptance and cover |
-| Quote-and-lock with netting and periodic hedging | Locks customer rates, nets opposite flows internally, and hedges the net position at intervals or above a threshold | The platform, on the open net position |
+| Quote-and-lock, covered per trade | Locks the customer rate and buys the currency from a liquidity provider at once | The platform, from the firm quote until it expires unused or the platform covers the accepted trade |
+| Quote-and-lock with netting and periodic hedging | Locks customer rates, nets opposite flows internally, and hedges the net position at intervals or above a threshold | The platform, on open quotes and the open net position |
 
 **Netting.** If one customer converts USD to EUR and another converts EUR to USD in the same
 hour, the platform can match them internally and trade only the difference. Netting cuts
@@ -269,8 +269,8 @@ sequenceDiagram
     Note over P,L: the 0.000060 move is the cost of carrying the open position
 ```
 
-The rates are illustrative. The platform's spread pays for the time between acceptance and
-cover. If the cover waits too long, a market move can exceed the spread.
+The rates are illustrative. The platform's spread pays for the rate risk from the quote to
+the cover. If the cover waits too long, a market move can exceed the spread.
 
 ### 5.3 A weekend for an instant payout account
 
@@ -534,7 +534,7 @@ prefund from the forecast and the line from the forecast error.
 | Factor | Pass-through | Quote-and-lock, cover per trade | Quote-and-lock, net and hedge |
 |---|---|---|---|
 | Customer experience | Rate known only after execution | Rate fixed for the lock | Rate fixed for the lock |
-| Platform rate risk | None | Seconds between acceptance and cover | The open net position until the hedge |
+| Platform rate risk | None | From the firm quote until it expires unused or the platform covers the trade | Open quotes, and the open net position until the hedge |
 | Spread cost | Provider spread on each trade | Provider spread on each trade | Spread on the net only |
 | Systems needed | Simple | Real-time cover execution | Real-time position, limits, hedge engine |
 | Fits | B2B payments where the payer accepts the rate | Low volume, many currency pairs | High volume with flows in both directions |
@@ -586,8 +586,8 @@ the market is volatile.
 ### 10.1 Accepting an expired quote
 
 An illustrative case: the FX service checks expiry against a timestamp the mobile app sends.
-A modified client sends an old timestamp and accepts a quote 20 minutes after it expired, after
-the currency moved 1.2%. A group of users repeats it on every large move.
+A modified client sends an old timestamp and accepts a quote 19 minutes and 30 seconds after
+expiry. The currency has moved 1.2%. A group of users repeats it on every large move.
 
 ```java
 // BROKEN

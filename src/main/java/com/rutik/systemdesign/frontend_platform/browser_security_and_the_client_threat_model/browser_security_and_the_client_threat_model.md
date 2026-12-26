@@ -385,7 +385,7 @@ This document requires 'TrustedHTML' assignment.
 ```
 
 The audit changes shape, from "every sink" to "every policy". Roll it out in Report-Only
-first, because every third-party script that touches the DOM will violate it. Trusted Types is
+first to find scripts that pass plain strings to protected sinks without an applicable default policy. Trusted Types is
 **Baseline Newly available since February 2026** — Chrome and Edge shipped it in 83 (May 2020),
 Safari in 26 (September 2025), Firefox last — so it is now a portable defence rather than
 Chromium-only hardening, and it is reasonable to require it in production.
@@ -409,7 +409,7 @@ Content-Security-Policy:
 | Token | Why it is there |
 |-------|----------------|
 | `'nonce-...'` | fresh per response from a CSRF-grade random source, so an injected tag cannot carry it and the HTML cannot be a cached static file |
-| `'strict-dynamic'` | a script loaded by a nonced script inherits trust, so bundlers keep working without a host allowlist; `'unsafe-inline' https:` are inert fallbacks for browsers that ignore nonces |
+| `'strict-dynamic'` | a script loaded by a nonced script inherits trust, so bundlers keep working without a host allowlist; `'unsafe-inline'` applies if the browser lacks nonce support, and `https:` applies if it lacks `strict-dynamic` support |
 | `object-src 'none'` and `base-uri 'none'` | `<object>` and `<embed>` execute outside `script-src`, and an injected `<base href>` retargets every relative script URL |
 | `frame-ancestors 'self'` | the clickjacking control; supersedes `X-Frame-Options`, takes a list, applies at every nesting level |
 | `report-to csp` | sends violations to the `csp` endpoint named in `Reporting-Endpoints`; `report-uri` is the deprecated fallback, ignored by browsers that support `report-to` |
@@ -474,8 +474,8 @@ Pitfall 1. On send, `postMessage(payload, "*")` hands the payload to whatever do
 the target, so name the origin for anything private.
 
 ```html
-<!-- Scripts run, but in an opaque origin: no cookies, no localStorage,
-     no DOM access to the parent, no form submission. -->
+<!-- Scripts run in an opaque origin with no script access to cookies, localStorage,
+     or the parent DOM. allow-forms permits form submission. -->
 <iframe src="https://untrusted.example/widget" sandbox="allow-scripts allow-forms"></iframe>
 
 <!-- BROKEN: allow-scripts plus allow-same-origin lets the frame reach its own
@@ -729,10 +729,7 @@ every test, because the tests all send messages from the right place.
 
 ### Pitfall 2: `unsafe-inline` added to make the site work
 
-A CSP rollout breaks inline scripts and the fastest fix is `'unsafe-inline'` in `script-src`,
-which disables the entire injection defence — an injected inline script is exactly what it
-permits. Move inline scripts to files or nonce them; if the deadline wins, ship
-`Content-Security-Policy-Report-Only`, which blocks nothing and still reports.
+When `'unsafe-inline'` takes effect in `script-src`, injected inline scripts can run. A browser that supports nonces ignores it in a directive with a nonce. Move inline scripts to allowed files or give them a nonce. Use `Content-Security-Policy-Report-Only` to report violations without blocking.
 
 ### Pitfall 3: assuming DOM-based XSS shows up in server logs
 
@@ -832,12 +829,9 @@ policy can check.
 
 
 **Q: Does a good CSP mean you can stop escaping output?**
-**Short:** No — CSP limits what an injection can do after it lands, so it reduces impact rather than removing the cause.
+**Short:** Keep escaping output because CSP limits the effects of injection while escaping prevents data from becoming markup or code.
 
-An injected script blocked from loading an external file can still read the DOM, read
-`localStorage` and exfiltrate through any permitted channel — a navigation, a form post, or
-your own reporting endpoint. Policies also degrade as directives are relaxed to unblock a
-feature, and one `'unsafe-inline'` disables the defence. Escape, sanitize, then add CSP.
+If injected code runs, it can read the DOM and `localStorage` and send data through channels the policy permits. An effective `'unsafe-inline'` weakens script restrictions. Escape, sanitize, then add CSP.
 
 **Q: Why is `allow-scripts` together with `allow-same-origin` dangerous on a sandboxed iframe?**
 **Short:** Together they let the framed document reach into its own origin, find its own iframe element, and remove the sandbox attribute.

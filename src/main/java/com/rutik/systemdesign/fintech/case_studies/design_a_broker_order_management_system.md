@@ -239,7 +239,7 @@ public class BrokenFillApply {
 }
 ```
 
-It prints `filled 120 of 100`. The customer now holds 20 shares that no venue sold them, and the cash debit is 20 shares too large. The code is correct for a network that delivers each message once. FIX does not promise that, and a resend after a reconnect is normal behavior.
+It prints `filled 120 of 100`. The OMS books 60 extra shares and debits cash for those 60 shares. The booked fill exceeds the order size by 20 shares. The code is correct for a network that delivers each message once. FIX does not promise that, and a resend after a reconnect is normal behavior.
 
 #### FIX: key the effect on ExecID and check CumQty
 
@@ -371,7 +371,7 @@ The buying-power service does not run this SQL per order at 20,000 per second. I
 
 ### 4.3 Smart order routing to wholesalers and exchanges
 
-The router chooses where each order goes. For a US retail broker there are two kinds of destination:
+The router chooses where each order goes. For a US retail broker there are three kinds of destination:
 
 | Destination | What it does with the order | What the broker can measure |
 |---|---|---|
@@ -631,7 +631,7 @@ The 600,000 orders queued overnight are the reason the peak is 20,000 per second
 The release is a controlled drain, not a flood:
 
 1. **Order.** Queued orders release in accept order, per partition. A customer who placed an order at 20:00 the night before goes ahead of one who placed it at 09:29. Each partition drains its own queue, so there is no global sort.
-2. **Rate.** Each partition releases at most 600 orders per second (assumption), so 32 partitions release about 19,200 per second, inside the 20,000 design point. The 600,000 orders drain in about 31 seconds.
+2. **Rate.** Each partition releases at most 600 orders per second (assumption), so 32 partitions release about 19,200 per second, inside the 20,000 design point. At that rate, 600,000 evenly split orders take 31.25 seconds to drain.
 3. **Price.** Each order recomputes its protection price from the NBBO at release, not at accept. If the new reservation is larger than the old one and the account cannot cover it, the order rejects with a reason before it routes.
 4. **Inventory.** Before 09:30, the fractional desk sizes each symbol's inventory to the queued fractional buy notional for that symbol, so the first fills come from stock that is already there.
 
@@ -645,7 +645,7 @@ xychart-beta
 
 The flat top is the throttle doing its job. Without it, the first second would carry most of the queue and the next 30 seconds would carry the rejects and the retries.
 
-The customer sees a delay of up to 31 seconds on a queued order. The app shows "queued for the open" until release, then "sent". Fairness here means a written rule (accept order per partition) that the broker can show to a customer and to an examiner, not equal latency for everyone.
+A queued order can wait longer than 31.25 seconds if its partition has more than an even share of the orders. The app shows "queued for the open" until release, then "sent". Fairness here means a written rule (accept order per partition) that the broker can show to a customer and to an examiner, not equal latency for everyone.
 
 ---
 
@@ -903,7 +903,7 @@ An exchange needs one writer per book, so it partitions by symbol. A broker has 
 **Q: How do you release 600,000 queued overnight orders at the open without breaking the venues?**
 **Short:** Drain each partition's queue in accept order at a fixed rate, reprice the protection limit at release, and pre-size fractional inventory for the queued demand.
 
-Releasing everything at 09:30:00 hits wholesaler session throttles, empties inventory sub-accounts and prices market orders off the first, widest quotes. A per-partition rate of 600 orders per second across 32 partitions drains the queue in about 31 seconds. The rate is a design assumption, sized to the session throttles. Accept order per partition is the fairness rule, and it is written down so the broker can show it to a customer or an examiner.
+Releasing everything at 09:30:00 hits wholesaler session throttles, empties inventory sub-accounts and prices market orders off the first, widest quotes. At 600 orders per second per partition, 32 evenly loaded partitions drain the queue in 31.25 seconds. A partition with more orders takes longer. The rate is a design assumption, sized to the session throttles. Accept order per partition is the fairness rule, and it is written down so the broker can show it to a customer or an examiner.
 
 **Q: Payment for order flow is part of the wholesaler relationship. Should the router use it to rank venues?**
 **Short:** No. The router ranks on measured execution quality, and payment for order flow goes into the Rule 606 disclosure and the best-execution review as a conflict to explain.

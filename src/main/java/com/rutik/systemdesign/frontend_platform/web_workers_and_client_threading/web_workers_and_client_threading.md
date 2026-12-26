@@ -246,10 +246,7 @@ w.postMessage("ping");             // queued until the worker finishes evaluatin
 Each worker also keeps its own heap for as long as it lives. Create workers once, early, and
 reuse them.
 
-**Termination.** `worker.terminate()` from the main thread and `self.close()` from inside both
-end the worker at once. Pending messages are dropped and no `finally` block runs. Do not rely
-on garbage collection to end a worker that has a message handler. Call `terminate()` when its
-job is done.
+**Termination.** `worker.terminate()` can interrupt running work, so cleanup in `finally` is not guaranteed. `self.close()` discards queued tasks and lets the current task finish, including its synchronous `finally` block. Call `terminate()` when the job is done, and do not rely on garbage collection to end the worker.
 
 ### 6.2 `postMessage` and the structured clone algorithm
 
@@ -335,11 +332,9 @@ The two COEP values differ in what they demand of embedded resources:
 | COEP value | Cross-origin `no-cors` subresource | Support |
 |------------|-----------------------------------|---------|
 | `require-corp` | blocked unless it sends `Cross-Origin-Resource-Policy` | Chrome 83, Firefox 79, Safari 15.2 |
-| `credentialless` | loaded, but without cookies | Chrome 96, Firefox 119, **not Safari** |
+| `credentialless` | loads without credentials | Chrome 96, Firefox 119, **not Safari** |
 
-`credentialless` is the practical choice for a page full of third-party images and scripts,
-because those vendors rarely send CORP. Safari still needs `require-corp`, so a page that wants
-`SharedArrayBuffer` in Safari must get CORP onto every cross-origin subresource or proxy it.
+`credentialless` is the practical choice for a page full of third-party images and scripts, because those vendors rarely send CORP. Safari does not support it, so a page that wants `SharedArrayBuffer` in Safari needs `require-corp`. For a cross-origin subresource, use a successful CORS load or send an appropriate CORP header for a `no-cors` load. A same-origin proxy can also serve the resource.
 
 **Why `Atomics` and not plain reads.** Plain reads and writes to shared memory have no ordering
 guarantee across threads. The compiler and CPU may reorder them, and one side can see a flag
@@ -824,8 +819,7 @@ is in Chrome 69, Firefox 105 and Safari 16.4, with WebGL in Safari 17.
 
 Both enable cross-origin isolation together with COOP `same-origin`. `credentialless` is
 easier for pages with third-party images and scripts, because few vendors send CORP. It is in
-Chrome 96 and Firefox 119 but not Safari, so a Safari audience still needs `require-corp` and
-CORP on every cross-origin subresource.
+Chrome 96 and Firefox 119 but not in Safari. For Safari, use `require-corp` with successful CORS loads or CORP for cross-origin `no-cors` loads.
 
 **Q: What is the difference between a dedicated worker, a shared worker and a service worker?**
 **Short:** A dedicated worker serves one page, a shared worker serves every same-origin tab that connects to it, and a service worker is a network proxy the browser starts and stops at will.
@@ -916,8 +910,7 @@ ws.onmessage = (e) => {
 ```
 
 **Step 1, the first attempt.** The team moved parse and merge into a dedicated worker and
-posted `book.rows` back after each message. INP got worse, to **470 ms**: the main thread now
-spent 25-40 ms per post deserializing 2,000 row objects, 40 times a second.
+posted `book.rows` back after each message. INP rose to 470 ms. The worker posted up to 40 updates per second. Deserializing 2,000 row objects took 25 to 40 ms per post, so arriving work could exceed the main thread's capacity.
 
 **Step 2, typed columns and transfer.** The worker writes price and size into a
 `Float64Array`, transfers its buffer, and coalesces: it posts at most once per animation frame
@@ -948,8 +941,7 @@ The main thread's receive cost fell below 1 ms per frame.
 The chart kept drawing at the display rate through main-thread bursts.
 
 **Step 4, one socket per user.** A Web Locks leader tab owns the socket and rebroadcasts raw
-frames on a `BroadcastChannel`. Each tab's book worker subscribes to the channel directly,
-because `BroadcastChannel` works inside workers, so frames never touch any main thread. Desktop
+frames on a `BroadcastChannel`. The leader's main thread receives each socket message and broadcasts it. Each book worker receives the broadcast directly. Desktop
 Chrome, Firefox and Safari users could have used a `SharedWorker`, but Android Chrome before 148
 could not, and one code path was simpler.
 

@@ -168,8 +168,9 @@ sequenceDiagram
     A->>R: request with the access token
 ```
 
-The verifier never leaves the tab, so a code stolen from a log, a `Referer` header or a
-malicious app on the same device cannot be exchanged.
+The verifier never appears in the redirect URL. The tab sends it only to the token endpoint, and
+the issuer requires it to exchange the code. So a thief who takes the code from a log, a `Referer`
+header or a malicious app on the same device cannot exchange it without the verifier.
 
 ### BFF versus the browser holding a token
 
@@ -274,7 +275,7 @@ function base64url(bytes: ArrayBuffer): string {
 
 export async function makePkce() {
   const random = crypto.getRandomValues(new Uint8Array(32));
-  const verifier = base64url(random.buffer);          // 43 chars, never leaves this tab
+  const verifier = base64url(random.buffer);          // 43 chars, sent only to the token endpoint
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   return { verifier, challenge: base64url(digest) };  // only the challenge goes in the URL
 }
@@ -957,7 +958,7 @@ working in another had been hitting raw `401` screens mid-action.
 | Refresh calls per dashboard load | 11 | 1 |
 | Reuse-detection events per week | 340 | 0 |
 | "Logged out while working" tickets per week | 610 | 4 |
-| Tokens reachable by page script | 2 | 0 |
+| Tokens reachable by page script | 2 | 1 |
 | Stale authenticated tabs after logout | up to 5 | 0 |
 
 **What the team took away.**

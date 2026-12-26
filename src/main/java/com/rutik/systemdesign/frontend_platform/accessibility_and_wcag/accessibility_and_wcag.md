@@ -102,7 +102,7 @@ gives you the chance to reimplement four of them wrong.
 
 ### 4.2 The 2.2 AA criteria that audits actually flag
 
-These thirteen account for the large majority of findings in a typical commercial audit. The
+These fourteen criteria account for the large majority of findings in a typical audit. The
 six marked **new in 2.2** are the ones a team that last audited against 2.1 has never been
 tested on, and they are disproportionately represented in first-time 2.2 findings.
 
@@ -114,7 +114,7 @@ tested on, and they are disproportionately represented in first-time 2.2 finding
 | **2.1.2** No Keyboard Trap | A | focus can always move back out | Escape, or Tab out |
 | **2.4.7** Focus Visible | AA | the focused element has a visible indicator | any visible change; `outline: none` alone fails |
 | **2.4.11** Focus Not Obscured | AA, **new in 2.2** | the focused element is not fully hidden by author content | sticky headers and cookie bars are the usual cause |
-| **2.5.7** Dragging Movements | AA, **new in 2.2** | anything done by dragging has a single-pointer alternative | a reorder list needs move-up/move-down buttons; a slider needs arrow keys and a number input |
+| **2.5.7** Dragging Movements | AA, **new in 2.2** | anything done by dragging has a single-pointer alternative | a reorder list needs move-up/move-down buttons; a slider can have clickable step buttons |
 | **2.5.8** Target Size (Minimum) | AA, **new in 2.2** | pointer targets are large enough | **24 x 24 CSS px**, or spaced so 24px circles do not overlap |
 | **3.2.6** Consistent Help | A, **new in 2.2** | help mechanisms appear in the same relative order on every page that has them | the support link moving from header to footer between routes fails it |
 | **3.3.7** Redundant Entry | A, **new in 2.2** | information already given is not asked for again in the same process | a checkout re-asking for the shipping address at the billing step, with no copy-forward |
@@ -452,14 +452,14 @@ discoverable credentials, fallback ordering — are owned by
 accessibility reason to prefer them, on top of the phishing-resistance reason that module
 gives.
 
-The other three new criteria have a similarly narrow test. **2.5.7** asks whether every
-drag interaction has a single-pointer alternative: a kanban board needs a keyboard or menu
-move, a range slider needs arrow keys, a signature pad needs a typed-name fallback.
-**3.2.6** asks whether the help affordance — a phone number, a chat launcher, a contact link
-— sits in the same relative place on every page that has one; moving it between header and
-footer across routes is the failure. **3.3.7** asks whether a multi-step process re-requests
-information the user already gave it; a checkout that cannot copy the shipping address
-forward to billing fails, and the fix is usually a checkbox, not new markup.
+Five other WCAG 2.2 criteria appear in the table. **2.4.11** checks that author content
+does not fully hide the focused control. **2.5.7** requires a single-pointer way to perform
+dragging actions unless dragging is essential or the browser controls it. Use a clickable
+move menu on a kanban board or clickable step buttons beside a slider. **2.5.8** checks
+that pointer targets meet the 24 x 24 CSS px minimum or an exception, such as sufficient
+spacing. **3.2.6** requires repeated help options to appear in the same relative order.
+**3.3.7** requires the same process to fill in or offer information the user already gave,
+unless an exception applies. A checkout can offer a checkbox to copy the shipping address.
 
 ### 6.8 Screen readers in practice
 

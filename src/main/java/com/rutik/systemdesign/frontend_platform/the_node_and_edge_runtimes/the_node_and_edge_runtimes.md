@@ -235,9 +235,7 @@ the browser has no equivalent of. Promise and `await` semantics are identical, a
 
 Two things govern the cycle in §5.1. The **poll timeout** is `0` when a `setImmediate` is
 pending and otherwise the milliseconds until the nearest timer, so an idle process sleeps in
-the kernel rather than spinning. And after every lap libuv recomputes whether any **referenced
-handle or request** remains — which is why `node script.js` sometimes never exits: one open
-server, one unref'd interval or one live database pool keeps that count above zero.
+the kernel rather than spinning. The loop stays alive while it has referenced handles or active requests. An open server, a referenced interval, or a live database connection can keep it running. An interval with `unref()` does not keep it alive by itself.
 `process.exit()` hides the bug; `server.close()` and `pool.end()` fix it.
 
 ### 6.2 `setTimeout(fn, 0)` versus `setImmediate(fn)`
@@ -654,8 +652,7 @@ app.post("/login", (req, res) => {
   const ok = bcrypt.compareSync(req.body.password, user.hash);   // 250 ms, thread held
   res.json({ ok });
 });
-// At 20 logins/second the loop is 5 s behind within a second, and Kubernetes restarts the
-// pod on a failed liveness probe - a CPU bug that presents as a crash loop.
+// At 20 logins per second, about 4 s of CPU work queues in the first second.
 
 // FIX - the async form runs on the libuv thread pool, so 4 hashes overlap and the loop
 // stays free to accept sockets, fire timers and answer /healthz.
@@ -768,8 +765,7 @@ connections and stall. Code shared between browser and server needs the cancel t
 
 Node's concurrency is borrowed from the kernel: 10,000 sockets cost no threads because `epoll`
 watches them. The instant your code computes, the borrowing stops. A 250 ms `compareSync` at 20
-requests per second puts the loop 5 seconds behind within a second, and the failed liveness
-probe presents as a crash loop rather than a CPU bug. Move anything over roughly 50 ms of CPU
+requests per second brings in 5 seconds of CPU work each second. The thread can complete about one second of work, leaving about four seconds queued after the first second. A blocked liveness probe can trigger a restart. Move anything over roughly 50 ms of CPU
 off the loop.
 
 **Q: Will `setTimeout(fn, 0)` or `setImmediate(fn)` run first?**

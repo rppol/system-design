@@ -166,7 +166,7 @@ flowchart LR
     class recon io
 ```
 
-The vault is the only component in full PCI DSS scope. The router never holds a PAN in memory. It passes a vault reference to a small forwarding service inside the vault's scope, which builds the PSP request with the PAN or the network token and its cryptogram. Every attempt is written to the attempt store before the PSP call and updated after it, so a crash between the two leaves an attempt in state `sent`, which the layer treats as unknown.
+The vault and forwarding service are part of the cardholder data environment. The router never holds a PAN in memory. It passes a vault reference to the forwarding service, which builds the PSP request with the PAN or the network token and its cryptogram. Every attempt is written to the attempt store before the PSP call and updated after it, so a crash between the two leaves an attempt in state `sent`, which the layer treats as unknown.
 
 **The path of one payment:**
 
@@ -270,7 +270,7 @@ SELECT i.id, i.status, a.seq, a.psp, a.outcome, a.psp_ref
 
 The vault exists because a PSP's token works only at that PSP. A merchant that stores cards through PSP A's tokens cannot charge those cards through PSP B. Multi-PSP routing for stored cards therefore needs the merchant, or a vault vendor acting for it, to hold the credential.
 
-That choice decides PCI scope. The vault and the forwarding service that builds PSP requests store, process and transmit account data, so they are in full PCI DSS scope under v4.0.1, the only active version (PCI SSC, announced 2024-06-11). The rest of the layer stays out of scope by never seeing a PAN. The browser side is a separate question. An embedded PSP or vault iframe does not by itself make the merchant SAQ A eligible: the January 2025 SAQ A, effective 2025-03-31, requires that all account-data functions are outsourced to PCI DSS compliant third parties, that the merchant stores, processes and transmits no account data electronically, and that the merchant confirms its site is not susceptible to attacks from scripts (PCI SSC blog, 2025-01-30). A merchant with its own vault does not meet those criteria. [PCI DSS Scope and Tokenization](../pci_dss_scope_and_tokenization/pci_dss_scope_and_tokenization.md) owns the scope decision model.
+That choice decides PCI scope. The vault stores account data, and the forwarding service processes and transmits it. PCI DSS v4.0.1, the only active version (PCI SSC, announced 2024-06-11), also applies to systems that connect to the cardholder data environment or can affect its security. The browser side is a separate question. An embedded PSP or vault iframe does not by itself make the merchant SAQ A eligible: the January 2025 SAQ A, effective 2025-03-31, requires that all account-data functions are outsourced to PCI DSS compliant third parties, that the merchant stores, processes and transmits no account data electronically, and that the merchant confirms its site is not susceptible to attacks from scripts (PCI SSC blog, 2025-01-30). A merchant with its own vault does not meet those criteria. [PCI DSS Scope and Tokenization](../pci_dss_scope_and_tokenization/pci_dss_scope_and_tokenization.md) owns the scope decision model.
 
 **What the router may see.** Routing needs the BIN and the last four digits for logs and support. PCI SSC FAQ 1091 sets the most a stored truncated PAN may keep: for a 16-digit PAN, at most "first 8, any other 4", and for a 15-digit Amex, at most "first 6, last 4" (FAQ dated June 2022). The vault writes exactly that into the card's metadata record for the router. It is a storage maximum, so the router stores no more than that.
 
@@ -884,7 +884,7 @@ On an $80 payment, a PSP that approves 1.5 points more and costs 26 cents more w
 **Q: Why does a multi-PSP merchant need its own vault?**
 **Short:** A PSP's card token works only at that PSP. To charge a stored card at any PSP, the merchant or its vault vendor must hold the PAN or a network token it provisioned.
 
-The vault and the service that builds PSP requests store and transmit account data, so they are in full PCI DSS scope. The router stays out of scope by handling only a vault reference, the BIN and the last digits. Network tokens are bound to the party that provisioned them. Adyen, for example, says its network tokenization applies only to payments Adyen acquires, so portable tokens must come from the merchant's own vault.
+The vault stores account data, and the forwarding service processes and transmits it. The router handles only a vault reference, the BIN, and the last digits. Its PCI DSS scope also depends on its access to the cardholder data environment and its effect on that environment's security. Network tokens are bound to the party that provisioned them. Adyen, for example, says its network tokenization applies only to payments Adyen acquires, so portable tokens must come from the merchant's own vault.
 
 **Q: Does an embedded vault iframe keep the merchant at SAQ A?**
 **Short:** Not by itself. SAQ A requires all account-data functions outsourced, no electronic account data on merchant systems, and a site not susceptible to script attacks.

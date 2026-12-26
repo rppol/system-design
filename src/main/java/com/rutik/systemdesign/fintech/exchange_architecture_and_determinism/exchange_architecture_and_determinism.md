@@ -356,7 +356,7 @@ public class DeterministicEngine {
 
 The expiry scan here walks the whole book on every input to keep the example short. A real
 engine keeps a timer queue ordered by `(expiresAt, orderId)` and pops only what is due. The rule
-is the same: expiry happens at the first input whose timestamp passes the deadline, so every
+is the same: expiry happens at the first input whose timestamp reaches or passes the deadline, so every
 replica expires the order at the same sequence number. A venue that must expire orders while no
 other input arrives has the sequencer emit timer inputs on a fixed interval.
 
@@ -753,11 +753,11 @@ services as replicated state machines on Raft. The engine on top stays the same 
 code.
 
 **Q: Why must timers be inputs instead of callbacks inside the engine?**
-**Short:** A callback fires at a wall-clock moment that differs per replica and per replay. A timer input fires at one sequence number for everyone.
+**Short:** A sequenced timer input lets every replica and replay expire an order at the same sequence number.
 
-A good-till-date order expires when the first input with a timestamp past the deadline arrives,
-or when the sequencer emits a timer input. Either way, every replica expires it between the same
-two inputs. A callback inside the engine could expire it before an incoming fill on one replica
+A good-till-date order expires on the first input at or after its deadline. A sequenced timer
+input can trigger expiry when orders stop arriving. Every replica expires it at the same sequence
+number. A callback inside the engine could expire it before an incoming fill on one replica
 and after it on another, and the two books differ from that point.
 
 **Q: Why is cancel-on-disconnect applied as a sequenced input?**
@@ -959,7 +959,7 @@ public class SequencedExpiry {
 }
 ```
 
-Order 10 now expires at the first input whose timestamp is past `t + 30`, on every replica and in
+Order 10 now expires at the first input whose timestamp reaches or passes `t + 30`, on every replica and in
 every replay. To expire it while no orders arrive, the sequencer emits a timer input every
 millisecond (illustrative interval). The venue added a release check: a static scan rejects any
 call to `System.currentTimeMillis`, `System.nanoTime`, `Instant.now` or `Math.random` in the

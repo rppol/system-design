@@ -59,7 +59,7 @@ On the left, A and B each deliver 100 and receive 100, so after netting they hav
 
 **DvP removes principal risk.** Securities move only if the cash moves, at the same moment, at the CSD. Without DvP one side can deliver and not be paid.
 
-**Settlement date drives availability.** Cash and securities from a trade become usable on the settlement date, computed in business days on the right calendar.
+**Settlement date drives availability.** Compute the scheduled settlement date in business days on the market calendar. Cash and securities become usable when settlement is confirmed.
 
 ---
 
@@ -360,7 +360,7 @@ public class DefaultWaterfall {
 }
 ```
 
-A $61.5 million close-out loss uses all of the defaulter's $48 million, all of the CCP's $5 million tranche, and $8.5 million of the other members' default fund. A surviving member's systems must book that $8.5 million share as a loss and replenish its contribution on the CCP's timetable.
+A $61.5 million close-out loss uses all of the defaulter's $48 million, all of the CCP's $5 million tranche, and $8.5 million of the other members' default fund. Each surviving member books its allocated share of the $8.5 million loss and replenishes its contribution on the CCP's timetable.
 
 ### 6.7 Settlement dates on a calendar
 
@@ -662,7 +662,7 @@ public class SettlementDateFixed {
 | Item | Before | After |
 |---|---|---|
 | Settlement date | Trade date plus calendar days | Business days on a per-market calendar |
-| Calendar | Hard-coded weekends | Data, loaded yearly, with an owner and an expiry alert |
+| Calendar | Calendar-day addition without a weekend check | Data, loaded yearly, with an owner and an expiry alert |
 | Test data | Monday to Thursday trades | Every weekday, the days around each holiday, and month end |
 | Withdrawable cash | Released on the computed date | Released on the CSD's settlement confirmation |
 | Cutover | One cycle constant | A dated switch from T+2 to T+1 at 2027-10-11, set by the transition terms |

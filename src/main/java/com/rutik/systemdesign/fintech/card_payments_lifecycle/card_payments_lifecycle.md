@@ -415,8 +415,8 @@ of fees. The fee split is in
 in [PSPs, acquirers, issuers and networks](../psps_acquirers_issuers_and_networks/psps_acquirers_issuers_and_networks.md).
 
 The clearing record must match its authorization through the network transaction identifier.
-Issuers match clearing to authorization to release the hold and post the transaction. A clearing
-record for a different amount, or with no matching authorization, is a dispute waiting to happen.
+Issuers match clearing to authorization to release the hold and post the transaction. A valid
+partial capture can clear for less than the authorization, as in §6.3. A clearing record without a matching authorization can lead to a dispute.
 
 ### 6.5 Decline handling and retries
 

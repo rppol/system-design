@@ -204,13 +204,12 @@ TCP has no liveness opinion on an idle connection, and the middlebox told neithe
 xychart-beta
     title "Reconnect delay by attempt, base 500 ms"
     x-axis "Attempt" [1, 2, 3, 4, 5, 6, 7, 8]
-    y-axis "Delay in seconds" 0 --> 70
-    bar "capped at 30 s" [0.5, 1, 2, 4, 8, 16, 30, 30]
-    bar "uncapped" [0.5, 1, 2, 4, 8, 16, 32, 64]
+    y-axis "Delay ceiling in seconds" 0 --> 130
+    bar "capped at 30 s" [1, 2, 4, 8, 16, 30, 30, 30]
+    bar "uncapped" [1, 2, 4, 8, 16, 32, 64, 128]
 ```
 
-The first bar is capped at 30 s, the second is uncapped doubling: by attempt 8 that client is 64
-seconds from noticing the server returned. Jitter then picks uniformly in `[0, delay]`.
+With a base of 500 ms and a first attempt numbered 1, the uncapped ceiling reaches 128 s at attempt 8. Full jitter picks a wait below the ceiling.
 
 ### Two channels, two sets of guarantees
 
@@ -379,7 +378,7 @@ guarantees.
 const BASE = 500, CAP = 30_000, MAX_ATTEMPTS = 12, STABLE_MS = 10_000;
 let attempt = 0, stableTimer: number | undefined;
 
-// full jitter: uniform in [0, ceiling], so no two clients pick the same instant
+// Full jitter spreads retries across the wait window.
 const nextDelay = () => Math.random() * Math.min(CAP, BASE * 2 ** attempt);
 
 function connect() {
@@ -388,21 +387,16 @@ function connect() {
   ws.onopen = () => { stableTimer = setTimeout(() => { attempt = 0; }, STABLE_MS); };
   ws.onclose = () => {
     clearTimeout(stableTimer);
-    if (++attempt > MAX_ATTEMPTS) return showReconnectButton();   // ~7 min of trying
+    if (++attempt > MAX_ATTEMPTS) return showReconnectButton();   // 12 waits total
     setTimeout(connect, nextDelay());
   };
 }
 ```
 
 **Why jitter and not just backoff.** Deterministic doubling means every client that dropped at
-the same instant retries at the same instant. A restart disconnects 40,000 tabs, and 500 ms
-later all 40,000 arrive together — a self-inflicted thundering herd that stops the server
-finishing its own startup, so it fails again and the fleet re-synchronises harder. Full jitter
-spreads the same attempts across the ceiling: at attempt 6 that is a 16-second window, roughly
-2,500 connections a second instead of 40,000 at once.
+the same instant retries at the same instant. If a restart disconnects 40,000 tabs at once, a deterministic first wait of 1 s puts all 40,000 retries in one burst. Full jitter spreads attempt 6 over a 30-second window, averaging about 1,333 retries per second.
 
-**Why the cap, and why stability rather than `open`.** Uncapped doubling reaches 64 seconds by
-attempt 8 and 17 minutes by attempt 11, long after the server returned. And a load balancer
+**Why the cap, and why stability rather than `open`.** The uncapped ceiling is 128 seconds at attempt 8 and about 17 minutes at attempt 11. With the cap, the 12 waits total at most 241 seconds and average 120.5 seconds, plus connection time. And a load balancer
 that accepts a connection then closes it 100 ms later produces a perfect `onopen` every time,
 so resetting the counter there turns backoff into a tight loop at `BASE`.
 
@@ -704,7 +698,7 @@ turned the silent failure into a 35-second reconnect.
 
 ```ts
 // BROKEN: every disconnected client retries at the same instant, forever.
-// A restart drops 40,000 tabs; 1 s later 40,000 handshakes arrive inside 80 ms.
+// A restart drops 40,000 tabs; the first retry starts 2 s later for all 40,000.
 ws.onclose = () => {
   attempt++;
   setTimeout(connect, 1000 * 2 ** attempt);   // no jitter, no cap, no give-up
@@ -728,17 +722,15 @@ The signature: reconnect storms correlating exactly with deploy timestamps.
 ### Pitfall 2: re-registering handlers on every reconnect
 
 ```ts
-// BROKEN: `connect` adds a listener to the same emitter each time. After 6 reconnects
-// every message is rendered 6 times, and memory grows with the reconnect count.
+// BROKEN: each connect call adds a distinct callback to the long-lived store.
 function connect() {
   ws = new WebSocket(URL);
-  store.addEventListener("change", pushLocalEdits);   // FIX: register once, outside connect
+  store.addEventListener("change", (event) => pushLocalEdits(event));
   ws.onmessage = onEnvelope;
 }
 ```
 
-`ws.onmessage = fn` is assignment and safe on a fresh socket; `addEventListener` on anything
-longer-lived than the socket is not. The tell is a render count growing by one per reconnect.
+Each closure is a different callback, so each store change calls every registered closure. Six reconnects after the initial connection leave seven callbacks. Register `pushLocalEdits` once outside `connect()`. The DOM deduplicates an identical callback, event type, and capture flag on the same target. The message handler belongs to each socket.
 
 ### Pitfall 3: one socket per tab instead of one per user
 
@@ -832,7 +824,7 @@ writes.
 A deploy drops 40,000 sockets at once; with deterministic doubling all 40,000 retry within
 milliseconds of each other, the new pods exhaust descriptors during startup, crash, and the
 fleet re-synchronises harder. Full jitter picks uniformly in `[0, ceiling]`, spreading
-attempt 6 over 16 seconds — 2,500 connections a second, not 40,000 — for one `Math.random()`.
+attempt 6 over 30 seconds, at about 1,333 retries per second on average.
 
 **Q: A socket reports `readyState === OPEN` but no messages arrive. What is happening?**
 **Short:** TCP silently dies at a NAT box or a sleeping radio without an RST, so the browser keeps reporting OPEN and your sends keep succeeding into nothing.
@@ -1013,9 +1005,7 @@ every deploy produced a 90-second window where nobody could connect at all, whic
 had come to treat as normal.
 
 **Step 1 — the silent deaths.** Time-since-last-message came out bimodal: healthy sockets
-under 40 seconds, and a tail with no message for over an hour while `readyState` read 1. Every
-affected agent was on a hotspot, whose CGNAT dropped the mapping after 120 seconds of silence
-— and idle gaps over two minutes were routine. Neither end received an `RST`.
+under 40 seconds, and a tail with no message for over an hour while `readyState` read 1. Every affected agent was on a hotspot. That pattern did not identify which hop failed first. On a silent connection, the load balancer's 60-second idle timeout expires before a 120-second carrier timeout.
 
 **Step 2 — the deploy storm.** The reconnect logic was three lines:
 

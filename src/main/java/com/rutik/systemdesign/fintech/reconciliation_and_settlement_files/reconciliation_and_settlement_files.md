@@ -189,8 +189,8 @@ flowchart LR
 ```
 
 Each arrow is one match and each match uses a key both sides carry. The charge id joins the
-ledger to the PSP line, and the payout id joins the PSP batch to the bank credit. A break in the
-first hop is an accounting problem. A break in the second hop is usually timing.
+ledger to the PSP line, and the payout id joins the PSP batch to the bank credit. Either hop can show a timing break. For example, the ledger may have a charge before the PSP
+reports it, or the PSP may report a payout before the bank credits it.
 
 ### 5.2 Why a correct day still shows breaks
 
@@ -226,9 +226,8 @@ action. A recon system that cannot tell this pattern from a lost charge pages pe
   Matching it to the rebuilt net of the lines in po_1 succeeds.
 ```
 
-The bank sees one number. The PSP report explains it. Reconciliation rebuilds the bank number
-from the lines and then compares, so a mismatch points at the line that is wrong, not at the
-whole payout. The fees here are illustrative.
+The bank sees one number. The PSP report explains it. Reconciliation rebuilds the payout total from the lines and compares it with the bank credit.
+A difference identifies the payout to investigate. Use line-level evidence to find the cause. The fees here are illustrative.
 
 ---
 

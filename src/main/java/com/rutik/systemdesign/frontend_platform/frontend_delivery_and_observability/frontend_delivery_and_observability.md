@@ -31,10 +31,7 @@ user complained about is the same request as the slow query in the database log.
 | The chunk 404 without a service worker | The service-worker update trap: [PWA, Service Workers and Offline](../pwa_service_workers_and_offline/pwa_service_workers_and_offline.md) |
 | Where the app is served from | What an edge runtime can execute: [The Node and Edge Runtimes](../the_node_and_edge_runtimes/the_node_and_edge_runtimes.md) |
 
-**Verified 2026-09-02:** Core Web Vitals thresholds are LCP under **2.5 s**, INP under
-**200 ms**, CLS under **0.1**, all at the **75th percentile** of real users via CrUX. `web-vitals`
-is at **v6** (6.2.3, 2026-10-05), which reports soft navigations where the browser supports
-them; the FID export was removed in v5. OpenTelemetry's browser SDK
+Core Web Vitals grade the 75th percentile of real user visits. Good scores are LCP at or below 2.5 s, INP at or below 200 ms, and CLS at or below 0.1. The examples use `web-vitals` 6.2.3, which can report soft navigations in browsers that support them. OpenTelemetry's browser SDK
 (`@opentelemetry/sdk-trace-web`) is stable for tracing; browser **metrics** and **logs** are not.
 
 ---
@@ -46,11 +43,7 @@ them; the FID export was removed in v5. OpenTelemetry's browser SDK
 > content hash. Reprint the catalogue every visit, never renumber a product, and never throw
 > away last week's stock until the last customer holding last week's catalogue has gone home.
 
-**Mental model for the two cache headers.** There is exactly one mutable file in your build —
-`index.html` — and it is a list of pointers. Everything it points at is immutable by
-construction, because its name contains a hash of its bytes. So the HTML gets `no-cache` (check
-with me every time) and every hashed file gets `max-age=31536000, immutable` (never ask again).
-One revalidation buys you the whole application.
+**Mental model for the two cache headers.** The entry HTML points to content-hashed assets. Revalidate stable URLs such as `index.html`, `/build.json`, and `/sw.js` with `no-cache`. Serve hashed assets with `max-age=31536000, immutable`.
 
 **Why it matters.** The alternative is guessing. Teams without content hashes set
 `max-age=300` on everything, ship a fix, and spend the next five minutes unable to say which
@@ -67,7 +60,7 @@ are wrong. Purge is for the HTML and for mistakes, not for assets.
 
 1. **A hashed filename is the cache key.** Content changed means URL changed means the cache
    was never wrong. This makes the CDN and the browser cache both correct without coordination.
-2. **Exactly one file may be mutable.** The entry HTML. Everything else is addressed by content.
+2. **Revalidate files that change at stable URLs.** Use content hashes for bundled assets and revalidate the entry HTML, build manifest, and service worker.
 3. **A deploy is a pointer flip, not a file copy.** Upload the whole build, verify it, then
    change one reference. Anything else has a window where two builds are live in one page.
 4. **Old builds are load-bearing.** A running tab is a client of the previous deploy and stays
@@ -235,12 +228,10 @@ Both numbers are correct measurements of different things.
 
 ### 6.1 The hash, the pointer and the two headers
 
-The build emits a graph. `index.html` is the only node with a stable name; every edge out of it
-carries a content hash computed from the file's bytes (plus, for a chunk, the hashes of its own
-imports — which is why changing one leaf can rename its parents).
+The entry HTML has a stable name. The asset URLs in this example carry content hashes. A chunk can include hashed import URLs in its bytes, so changing a leaf can rename its parents.
 
 ```html
-<!-- dist/index.html - the entire mutable surface of the deploy -->
+<!-- dist/index.html points to hashed assets. -->
 <link rel="stylesheet" href="/assets/idx-9qL7fH2s.css">
 <link rel="modulepreload" href="/assets/vnd-K2p8dR1w.js">
 <script type="module" src="/assets/app-B7xK2p9q.js"></script>
@@ -254,6 +245,7 @@ upload time, not a server config:
   "headers": [
     { "for": "/assets/*",  "values": { "Cache-Control": "public, max-age=31536000, immutable" } },
     { "for": "/*.html",    "values": { "Cache-Control": "public, no-cache" } },
+    { "for": "/build.json", "values": { "Cache-Control": "public, no-cache" } },
     { "for": "/sw.js",     "values": { "Cache-Control": "public, no-cache" } }
   ]
 }
@@ -453,8 +445,7 @@ resource load delay" says the image is discovered late — add `fetchpriority="h
 What to do with each of those splits belongs to
 [Web Performance and Core Web Vitals](../web_performance_and_core_web_vitals/web_performance_and_core_web_vitals.md).
 
-**Sampling.** Vitals are one small beacon per page view and are usually kept at 100 percent; a
-250-byte beacon at 40,000 page views a day is 10 MB. Traces are the expensive signal. Sample at
+**Sampling.** Vitals beacons are small and are usually kept at 100 percent. The example sends one beacon per metric callback. Four 250-byte reports per page view at 40,000 views a day total 160,000 beacons and 40 MB. Traces are the expensive signal. Sample at
 the **session** level, not the event level — a 10 percent event sample gives you 10 percent of
 each trace, which is nothing; a 10 percent session sample gives you complete traces for 10
 percent of users. Always keep 100 percent of sessions that produced an error.
@@ -574,7 +565,7 @@ browser-rooted traces have no server half, which is the exact half you wanted. N
 browser send OTLP directly to a vendor endpoint with a real API key in the bundle: point it at
 your own collector path on your own origin, which also avoids ad blockers eating the beacon.
 
-At 40,000 sessions a day with 10 percent trace sampling that is roughly 40,000 vitals beacons,
+At 40,000 one-page sessions a day with 10 percent trace sampling that is roughly 160,000 vitals beacons,
 300 filtered error events and 100,000 spans — a small bill anywhere. The number that grows
 dangerously is spans per session: one `fetch` instrumentation on a 2-second poll emits 1,800
 spans in an hour-long session by itself, so cap it with a sampler or exclude the polling URL.
@@ -620,8 +611,7 @@ already public; the *source* was the disclosure.
 
 ## 9. When to Use / When NOT to Use
 
-**Use content-hashed immutable assets** for every build output without exception; it is the only
-invalidation strategy that cannot be wrong. **Use atomic deploys with a pointer flip** wherever
+**Use content-hashed immutable assets** for bundled files. Revalidate files that change at stable URLs. **Use atomic deploys with a pointer flip** wherever
 the platform offers them, and emulate the ordering by hand where it does not. **Use retention
 plus import-failure detection together** — retention prevents the common case, detection covers
 the long tail. **Use server-side flag evaluation** for anything visible above the fold. **Use the
@@ -656,7 +646,7 @@ function App() {
 // flag lands, and CLS 0.31 fails the 0.1 threshold on its own.
 
 // FIX - bootstrap synchronously from the server-inlined payload, fall back to last-known,
-// and reserve the height so a late correction cannot shift anything.
+// and reserve enough height for both variants at the current width.
 const boot = window.__FLAGS__ ?? JSON.parse(localStorage.getItem("flags") ?? "{}");
 
 function App() {
@@ -673,9 +663,7 @@ function App() {
 // LCP back to 1.9 s, CLS 0.02.
 ```
 
-The reserved `minHeight` is what makes the fallback safe rather than merely faster: even when the
-bootstrap guess is wrong, the correction swaps content inside a fixed box and contributes no
-layout shift.
+`minHeight: 520` reserves 520px. If both variants fit at the current width, a swap keeps the content below the box in place. A taller variant can grow the box and shift that content.
 
 ---
 
@@ -718,7 +706,7 @@ prompt a reload.
 **Short:** A content hash makes the URL change whenever the bytes change, so the file can be cached forever, but the list of those URLs must be revalidated every load or the new names are never discovered.
 
 The pair is what makes invalidation unnecessary: `app-B7x.js` can never be stale, because
-different bytes would be `app-Q8m.js`. The HTML is the single mutable pointer, so it costs one
+different bytes would be `app-Q8m.js`. The HTML keeps a stable URL and points at the current names, so it costs one
 conditional request — about 350 bytes and a 304 from a nearby PoP — to learn the entire new
 graph. `immutable` matters beyond `max-age` because a reload otherwise forces revalidation of
 every subresource, so a user pressing refresh pays one conditional request per file; `immutable`
@@ -778,7 +766,7 @@ the rollback the same week you build the pipeline, because the failure mode only
 you need it.
 
 **Q: What is the flash of wrong content with client-side feature flags, and how do you avoid it?**
-**Short:** Evaluating a flag in the browser means the first paint renders the default variant and swaps when the payload lands, producing both a visible flicker and a layout shift.
+**Short:** A late flag response can swap the visible variant and cause a layout shift if the reserved space is too small.
 
 The flag response typically arrives 200-600 ms after first paint, so users see variant A become
 variant B, and if the two differ in height that is a CLS contribution — 0.31 in one real case
@@ -844,7 +832,8 @@ user, it is not a static asset and belongs on a different cache policy entirely.
 **Q: How do you sample RUM and traces without losing the sessions you care about?**
 **Short:** Head sampling decides at page load and keeps a whole session or none of it, which preserves complete traces at the cost of missing rare slow sessions unless you always keep errors.
 
-Vitals beacons are ~250 bytes and usually run at 100 percent — 40,000 page views a day is 10 MB.
+Vitals beacons are about 250 bytes and usually run at 100 percent: four metric callbacks per view
+across 40,000 views a day send about 40 MB.
 Traces are the expensive signal, so sample at the **session** level: a 10 percent per-span sample
 gives you a tenth of every trace, which is useless, while a 10 percent session sample gives
 complete traces for a tenth of users. Always force-keep sessions that produced an error or a
@@ -898,8 +887,8 @@ quietly becomes a line item nobody owns.
 
 ## 13. Best Practices
 
-1. **Content-hash every asset and set `max-age=31536000, immutable`; set `no-cache` on HTML and
-   `sw.js`.** This is the whole invalidation strategy and it has no downside.
+1. **Content-hash every asset and set `max-age=31536000, immutable`; set `no-cache` on HTML,
+   `build.json` and `sw.js`.** This is the whole invalidation strategy and it has no downside.
 2. **Never delete on deploy.** Additive upload, HTML last, prune on a nightly schedule 30 days
    back. Retention is what makes rollback a pointer flip.
 3. **Ship import-failure detection with a 10-second reload guard** in every code-split app, and

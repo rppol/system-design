@@ -169,7 +169,7 @@ during graph building keeps its module in every chunk that reaches it.
               |                                      |
         utils/index.ts (barrel)                utils/index.ts (barrel)
           +-- export * from "./date"    KEEP   +-- export * from "./date"    KEEP
-          +-- export * from "./crypto"  DROP   +-- export * from "./crypto"  KEEP
+          +-- export * from "./crypto"  DROP   +-- export * from "./crypto"  DROP
           +-- export * from "./charts"  DROP   +-- export * from "./charts"  KEEP
                                                        ^ charts.ts line 1 runs
                                                          Chart.register(BarElement)
@@ -177,8 +177,7 @@ during graph building keeps its module in every chunk that reaches it.
   BUNDLE:  4.1 KB                        BUNDLE:  312 KB
 ```
 
-Identical import, identical usage. The only difference is one top-level call in a file three
-edges away that `main.ts` never mentions.
+Identical import, identical usage. The only difference is a top-level call in `charts.ts`, two import edges from `main.ts`. The call keeps the chart module and the code it needs.
 
 ### 5.3 Dev server versus production build
 
@@ -315,8 +314,7 @@ export const CalendarIcon = /*#__PURE__*/ createIcon("calendar", PATH_D);
 **Why barrels are expensive.** A barrel `index.ts` re-exporting 200 modules creates 200 edges
 from every file that imports one symbol. Shaking cuts them only if all 200 are ESM, none has a
 top-level effect, and `export *` resolves completely; one offender pins itself and its
-transitive dependencies. Measured in a real app: three icons from a 1,412-icon barrel added
-**298 KB** of minified JavaScript, and the same three by deep path added **1.9 KB**. **CJS
+transitive dependencies. In a measured build, the barrel import yielded 298 KB of minified JavaScript, including 296.4 KB of icons. Deep imports reduced the icon share to 1.9 KB. **CJS
 dependencies are shake-resistant** for the reason above — a CommonJS date library with 62
 locales in one entry ships all 62 whichever one you call.
 
@@ -559,9 +557,7 @@ module contributed which bytes; `source-map-explorer` works from a built chunk p
 alone, so it can analyse an artifact you did not build; `size-limit` is the enforcement, failing
 the pull request when a chunk crosses its budget.
 
-**"First load JS"** counts every byte fetched, parsed and executed before the route is
-interactive — entry chunk, everything it statically imports, framework runtime, render-blocking
-CSS — and **not** lazily imported route chunks. A dashboard reporting "main chunk 142 KB"
+**"First load JS"** counts the JavaScript the route loads to become interactive, including entry chunks, their static imports, and the framework runtime. A lazy chunk counts if the route needs it during startup. A dashboard reporting "main chunk 142 KB"
 against a real first load of 380 KB is reporting the wrong number.
 
 ```mermaid
@@ -574,7 +570,7 @@ pie showData
 ```
 
 Those blocks are the classic surprises: a date library's **full locale set** for an app that
-renders English, an **icon library imported as a barrel** (three icons, 298 KB, see 6.2), and a
+renders English, an **icon library imported as a barrel** (296.4 KB of icon code for three imports, see §6.2), and a
 **polyfill bundle for browsers you dropped** — a stale `browserslist` targeting Android 4 makes
 the transpiler lower `async`/`await` to generators and inject regenerator plumbing everywhere,
 and a modern target commonly cuts 15-25% of the output.
@@ -849,7 +845,7 @@ required check on every pull request.
 
 Shaking can cut those edges when every re-exported module is ESM and side-effect-free, but a
 single offender defeats it and drags its transitive dependencies along. A measured case: three
-icons from a 1,412-icon barrel added 298 KB, and the same three by deep path added 1.9 KB. Use
+icons from a 1,412-icon barrel pulled in 296.4 KB of icon code in a 298 KB build. The same three by deep path added 1.9 KB of icons. Use
 deep imports in application code, and keep barrels for small, audited, ESM-only surfaces.
 
 **Q: What exactly does `"sideEffects": false` promise, and when is it wrong?**
@@ -955,9 +951,9 @@ plugin reaching into webpack internals instead of public hooks. Choose Vite when
 unbundled dev serving and can afford the plugin rewrite.
 
 **Q: What does "first load JS" actually count?**
-**Short:** First load counts every byte fetched, parsed and executed before the route is interactive — the entry chunk, everything it statically imports, the framework runtime and render-blocking CSS.
+**Short:** First-load JavaScript includes the entry chunk, its static imports, and any other JavaScript the route needs to become interactive.
 
-It excludes lazily imported route chunks, which is the whole point of splitting. A dashboard
+Chunks deferred until after startup stay outside this total. Render-blocking CSS can delay the route and has its own byte count. A dashboard
 showing "main chunk 142 KB" against a real first load of 380 KB is measuring the wrong thing.
 Read it from the build output or a treemap, track it per route, and connect it to LCP via
 [Web Performance and Core Web Vitals](../web_performance_and_core_web_vitals/web_performance_and_core_web_vitals.md).

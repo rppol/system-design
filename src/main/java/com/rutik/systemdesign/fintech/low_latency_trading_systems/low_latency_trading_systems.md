@@ -679,7 +679,7 @@ public class QuoteLogBroken {
 }
 ```
 
-**Fix.** The team isolated the strategy core and moved the exporter off it. The quoting thread now writes a fixed binary record (symbol, bid, ask, time) into a preallocated ring of `long` slots, and a logger thread on another core drains it. When the ring is full, the hot thread drops the record and counts the drop, so logging can never stall quoting.
+**Fix.** The team isolated the strategy core and moved the exporter off it. The quoting thread now writes a fixed binary record (symbol, bid, and ask) into a preallocated ring of `long` slots, and a logger thread on another core drains it. When the ring is full, the hot thread drops the record and counts the drop, so logging can never stall quoting.
 
 ```java
 public class QuoteLogFixed {

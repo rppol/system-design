@@ -27,7 +27,7 @@ Everything here builds on: [Exchange Architecture and Determinism](../exchange_a
 - **Index and mark price.** The engine computes an index price per market from several spot venues and a mark price from the index and the venue's own book. Margin, liquidation and unrealized PnL use the mark price, never the last trade price.
 - **Funding.** At each funding boundary, the engine computes the rate per market and moves cash between longs and shorts. Intervals are per contract: 8 hours by default, shorter for some contracts.
 - **Liquidation.** When an account's equity falls below maintenance margin, the engine cancels its open orders and closes the position through the book, in parts for large positions.
-- **Insurance fund and ADL.** A position that the book cannot close above its bankruptcy price goes to the insurance fund. When the fund cannot take it, ADL closes opposing profitable positions at a defined price.
+- **Insurance fund and ADL.** The insurance fund takes the part of a position that the book cannot close at the bankruptcy price or better. When the fund cannot take it, ADL closes opposing profitable positions at a defined price.
 - **Ledger.** Every cash movement (funding, realized PnL, fees, liquidation results, ADL) posts as a balanced journal entry.
 - **Replay.** The engine's state after any sequence number is a pure function of the snapshot before it and the events since.
 
@@ -188,7 +188,7 @@ sequenceDiagram
 **Index price.** The index is the engine's view of the spot price. It is a median-based average of quotes from several spot venues. Each constituent quote is an input with a timestamp. The design rules are general:
 
 - Drop a constituent whose quote is older than a limit (10 seconds here, an assumption).
-- Drop a constituent that is too far from the median of the rest (1% here, an assumption), so one bad venue cannot move the index.
+- Drop quotes more than 1% from the median of all fresh quotes (an assumption for this design). Take the median again after filtering.
 - Require a minimum number of constituents (3 here). Below that, the index is "degraded" and the mark price uses its fallback.
 - Compute the result in integer micro-units. Two replicas that average `double` values in a different order can differ in the last bit, and a last-bit difference can decide whether a position is liquidated.
 
@@ -348,7 +348,7 @@ The cross update is linear in the price change, so the engine keeps, per account
 
 ### 4.3 Funding: the mechanism, two venues, and exact settlement
 
-Funding pulls the perpetual's price toward the index. If the contract trades above the index, the funding rate is positive and longs pay shorts. If it trades below, shorts pay longs. The venue is not a party to the payment: funding is paid between longs and shorts.
+Funding pulls the perpetual's price toward the index. Longs pay shorts at a positive funding rate, and shorts pay longs at a negative rate. The premium is one input to the rate. The venue is not a party to the payment: funding is paid between longs and shorts.
 
 The general shape of the rate is a **premium** (how far the contract trades from the index, averaged over the interval), plus an **interest** term, with the difference clamped, and the result capped. Each venue sets the parameters per contract.
 
@@ -368,7 +368,7 @@ A worked example of Binance's 8-hour formula with the default interest I = 0.01%
 | 0.100% | -0.090% | -0.050% | 0.050% |
 | -0.040% | 0.050% | 0.050% | 0.010% |
 
-In a quiet market the rate sits at the interest rate, because the clamp absorbs small premiums. A 1 BTC long at an illustrative price of 100,000 USDT pays 10 USDT per 8 hours at 0.01%.
+At the 8-hour interval, the rate equals the interest rate when the premium is within 0.05 percentage points of it. A 1 BTC long at an illustrative price of 100,000 USDT pays 10 USDT per 8 hours at 0.01%.
 
 **When a boundary is "now".** Funding is due at a timestamp, for example 08:00:00 UTC. In this design the funding timer submits a `FundingTick` event to the sequencer at that time. The tick carries the rate inputs, and the risk stage settles every open position at the tick's sequence number. A position opened at sequence number tick + 1 does not pay. A position closed at tick - 1 does not pay. The rule is "open at the tick's sequence number", which every replica can evaluate, not "open at 08:00:00.000", which depends on clocks. Perpetual markets run 24/7 with UTC boundaries and no holidays, so the business-day rules in [Business Days, Cut-offs and Value Dates](cross_cutting/business_days_cutoffs_and_value_dates.md) do not apply to funding. They do apply to the bank and stablecoin rails that fund the accounts.
 
@@ -510,7 +510,7 @@ stateDiagram-v2
     Healthy --> Liquidating : buffer below zero
     Liquidating --> Healthy : partial close restores margin
     Liquidating --> Liquidating : next slice after cooldown
-    Liquidating --> Closed : book closes position above bankruptcy price
+    Liquidating --> Closed : book closes at bankruptcy price or better
     Liquidating --> Backstop : equity below backstop threshold or book cannot fill
     Backstop --> Closed : insurance fund takes position
     Backstop --> Deleveraged : fund cannot take position
@@ -520,10 +520,10 @@ stateDiagram-v2
 
 The steps inside `Liquidating`:
 
-1. **Cancel open orders.** The account's resting orders hold initial margin. Canceling them frees margin and can restore the buffer by itself. The cancel goes through the sequencer like any other cancel.
-2. **Recompute.** If the buffer is still below zero after the cancels apply, the engine sends a liquidation order.
+1. **Cancel open orders.** The account's resting orders hold initial margin, and a fill of one would change the position during the close. Canceling them releases that margin and stops such fills. It does not change the buffer, which is equity minus maintenance margin (section 4.2). The cancel goes through the sequencer like any other cancel.
+2. **Recompute.** Fills and mark changes can arrive before the cancels apply. The engine computes the buffer again and sends a liquidation order if the buffer is still below zero.
 3. **Close in slices.** A large position sent to the book at once can sweep many price levels and push the mark down, which liquidates the next account. So a large position closes in parts with a pause between them. Hyperliquid's documentation, read 2026-11-06, gives one concrete rule: for positions larger than 100k USDC, only 20% goes to the book as a market liquidation order, and after a block in which any position of a user is partially liquidated, there is a 30-second cooldown.
-4. **Limit the price.** Each liquidation order is an immediate-or-cancel order with a limit at the bankruptcy price. It never fills below the price at which the trader's equity is zero. Whatever the book cannot fill at that price goes to the backstop.
+4. **Limit the price.** Each liquidation order is an immediate-or-cancel order with a limit at the bankruptcy price. The limit is the minimum sale price for a long and the maximum buy price for a short. The backstop takes any unfilled quantity.
 5. **Backstop.** The insurance fund, or a backstop liquidity provider, takes the remaining position at the bankruptcy price. Hyperliquid's rule: if equity falls below 2/3 of maintenance margin and the book liquidation fails, its liquidator vault can take over the position, and the maintenance margin is not returned to the user.
 
 Maintenance margin rates come from risk limit tiers. Hyperliquid documents one simple form: maintenance margin is half of the initial margin at the asset's maximum leverage, which ranges from 3x to 40x, so maintenance margin is between 1.25% and 16.7% (Hyperliquid docs, read 2026-11-06). This design uses tiers per market, configured by sequenced admin events, so a tier change applies at a known sequence number.
@@ -543,7 +543,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     loss([Position below<br/>maintenance]) --> mrg(Trader margin<br/>absorbs first)
-    mrg --> book(Close in book<br/>above bankruptcy)
+    mrg --> book(Close in book<br/>at bankruptcy price or better)
     book -->|filled| done([Closed])
     book -->|not filled| fund(Insurance fund<br/>takes position)
     fund -->|fund can pay| done
@@ -557,7 +557,7 @@ flowchart LR
     class done train
 ```
 
-Binance describes its fund this way: the insurance fund absorbs the losses of bankrupt positions it takes over, and it keeps the profits from them (Binance insurance fund FAQ). So a liquidation that closes above the bankruptcy price adds to the fund, and one that closes below takes from it. Over a quiet month the fund grows. In a fast market it can fall quickly.
+Binance describes its fund this way: the insurance fund absorbs the losses of bankrupt positions it takes over, and it keeps the profits from them (Binance insurance fund FAQ). The fund gains when it closes a position at a better price than bankruptcy and loses when it closes at a worse price. Over a quiet month the fund grows. In a fast market it can fall quickly.
 
 Design choices for the fund in this engine:
 
@@ -580,7 +580,7 @@ Two dated examples of the ranking and the price:
 | Binance (ADL FAQ updated 2026-01-13) | Only if the insurance fund cannot take over a bankrupt position | `PnL% * effective_leverage` when PnL% is 0 or more, `PnL% / effective_leverage` when PnL% is negative. Highest rank first | The bankruptcy price of the bankrupt position, with no fee |
 | Hyperliquid (docs read 2026-11-06) | When a user's account value, or an isolated position's value, becomes negative | Sorting index `(mark_price / entry_price) x (notional_position / account_value)`, which ranks by unrealized PnL and position size against account value | The previous mark price, against the underwater user |
 
-Both put the opposing positions with the largest profit and the highest leverage first. The loss goes to the traders with the largest gains and the largest exposure to the move. The `RiskMath` fence in section 4.2 implements Binance's rank. Its output shows the two rules a production queue needs: account 30 (PnL 50%, `effective_leverage` 10, rank 5.00) goes before account 31 (PnL 200%, `effective_leverage` 2, rank 4.00), and account 31 goes before account 32 at the same rank 4.00 only because the tie-break orders by account id. Without an explicit tie-break, the order of equal ranks depends on the sort's input order, and two replicas that built the candidate list from different map iteration orders would deleverage different traders.
+Both use a combined score to rank opposing positions. A position with a smaller gain can rank higher. The `RiskMath` fence in section 4.2 implements Binance's rank. Its output shows the two rules a production queue needs: account 30 (PnL 50%, `effective_leverage` 10, rank 5.00) goes before account 31 (PnL 200%, `effective_leverage` 2, rank 4.00), and account 31 goes before account 32 at the same rank 4.00 only because the tie-break orders by account id. Without an explicit tie-break, the order of equal ranks depends on the sort's input order, and two replicas that built the candidate list from different map iteration orders would deleverage different traders.
 
 **Keeping the queue cheap.** ADL is rare, and the ranking depends on the mark price, so the engine does not maintain a fully sorted queue on every mark event. It keeps a bucketed index per market and side (5 buckets by rank quantile, assumption) that it refreshes once a second for display, and it computes the exact ranking for one market and side only when ADL starts. The exact ranking for the largest side of the largest market is 150,000 positions, which sorts in a few milliseconds.
 
@@ -865,9 +865,9 @@ At an 8-hour interval, a funding boundary writes 2 million postings in 500 marke
 ## 11. Interview Discussion Points
 
 **Q: Why does a perpetual future need funding when a dated future does not?**
-**Short:** A dated future converges to spot at expiry. A perpetual never expires, so funding payments between longs and shorts are what pull its price toward the index.
+**Short:** A perpetual uses funding payments between longs and shorts to track the index because it has no expiry date.
 
-At expiry a dated future settles against spot, so its price must approach spot as expiry nears. A perpetual has no such date. Funding makes the side that trades rich pay the other side at each interval, so holding that side costs money and the price is pulled back. The payment is between longs and shorts, and the venue is not a party to it. Teach the mechanism, then cite a venue's formula with its date, because each venue sets its own.
+At expiry a dated future settles against spot, so its price must approach spot as expiry nears. A perpetual has no such date. Funding uses the premium and interest to set a rate. At each interval, longs pay if the rate is positive, and shorts pay if it is negative. The payment is between longs and shorts, and the venue is not a party to it. Teach the mechanism, then cite a venue's formula with its date, because each venue sets its own.
 
 **Q: Why liquidate on the mark price and not the last traded price?**
 **Short:** The last price can be moved by one large order on a thin book. The mark price combines the index and damped book data, so a short spike cannot trigger liquidations.
@@ -892,10 +892,10 @@ Replayed later, a clock is always past the boundary, so funding settles at the f
 **Q: What are the liquidation price and the bankruptcy price, and why does the gap between them matter?**
 **Short:** Liquidation is where equity meets maintenance margin, bankruptcy is where equity is zero. The gap is the room the liquidation has to close the position without a loss to others.
 
-For an isolated long, the liquidation price is (qE - M) / (q(1 - mmr)) and the bankruptcy price is E - M/q, ignoring fees. With entry 100,000, size 1, margin 5,000 and mmr 0.5%, they are 95,477.39 and 95,000. A fill inside the gap is paid by the trader's margin. A fill below 95,000 is a loss for the insurance fund. Each liquidation order carries a limit at the bankruptcy price for that reason.
+For an isolated long, the liquidation price is (qE - M) / (q(1 - mmr)) and the bankruptcy price is E - M/q, ignoring fees. With entry 100,000, size 1, margin 5,000 and mmr 0.5%, they are 95,477.39 and 95,000. A fill inside the gap is paid by the trader's margin. A sale below 95,000 would cost the insurance fund. The trader's liquidation order has a sell limit at 95,000.
 
 **Q: What is ADL, and how is it different from liquidation?**
-**Short:** ADL is the venue-defined last step after the insurance fund cannot take a bankrupt position. It closes opposing profitable positions against it, ranked by profit and leverage.
+**Short:** When the fund cannot take a bankrupt position, ADL closes positions on the other side in order of the venue's combined rank.
 
 Liquidation closes the losing trader's position in the market. ADL closes the positions of winning traders who did nothing wrong, so it runs only when the book and the fund have both failed. Binance ranks by `PnL% * effective_leverage` and closes at the bankruptcy price with no fee. Hyperliquid closes at the previous mark price. Use an explicit tie-break in the ranking, because equal ranks in a different order close different traders on different replicas.
 

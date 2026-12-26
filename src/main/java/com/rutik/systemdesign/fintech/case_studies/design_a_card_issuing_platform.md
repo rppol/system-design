@@ -611,7 +611,7 @@ stateDiagram-v2
 
 ### 4.8 Issuer-side disputes
 
-On the issuer side, a dispute starts with the cardholder and ends with a network chargeback to the merchant's acquirer. Two clocks run at once, and they do not match.
+On the issuer side, a dispute starts with the cardholder's report. The issuer may raise a network chargeback before it closes the investigation. Two clocks run at once.
 
 For a US consumer debit program, Reg E (12 CFR 1005.11) sets the issuer's clock. The consumer must give notice within 60 days after the statement is sent. The issuer investigates within 10 business days, or within up to 45 days if it gives provisional credit within 10 business days. For a new account in its first 30 days the limits are 20 business days and 90 days, and for POS debit transactions and transfers not initiated in a state the longer limit is 90 days. For a credit card program, Reg Z (12 CFR 1026.13) applies instead: notice within 60 days of the first statement, acknowledgment within 30 days, and resolution within 2 complete billing cycles and never more than 90 days.
 
@@ -626,7 +626,7 @@ Day 30     merchant responds with prior-transaction evidence, or does not
 by day 45  investigation closes. Won: credit stands. Lost: credit reversed with notice
 ```
 
-The workflow keeps both clocks as timers, counts Reg E deadlines in business days on the cardholder's calendar, and posts each money step through the ledger entries in §4.6. The full dispute lifecycle and the fight-or-accept decision live in [Disputes, Chargebacks and Refunds](../disputes_chargebacks_and_refunds/disputes_chargebacks_and_refunds.md).
+The workflow keeps both clocks as timers. It counts the Reg E deadlines stated in business days on the financial institution's business calendar. It counts the 45- and 90-day limits in calendar days and posts each money step through the ledger entries in §4.6. The full dispute lifecycle and the fight-or-accept decision live in [Disputes, Chargebacks and Refunds](../disputes_chargebacks_and_refunds/disputes_chargebacks_and_refunds.md).
 
 ### 4.9 Stand-in and outages
 
@@ -894,9 +894,9 @@ Some force posts are legitimate and some are fraud, and the issuer's remedy for 
 Expire too early and the freed money gets spent before the merchant clears, which turns the clearing into a force post that can go negative. Expire too late and the cardholder loses access to money for no reason. The window is a lookup by network, country and transaction type, and an incremental authorization does not extend it.
 
 **Q: A US debit cardholder reports an unauthorized charge. What clocks does the issuer run?**
-**Short:** Reg E: investigate within 10 business days, or up to 45 days with provisional credit within 10 business days. The network clock runs too, 120 days from processing for a Visa 10.4 dispute.
+**Short:** Reg E generally gives 10 business days to investigate or 45 calendar days with timely provisional credit, while the Visa 10.4 clock runs for 120 calendar days from processing.
 
-New accounts in their first 30 days get 20 business days and 90 days, and POS debit transactions get the 90-day limit. A credit card program uses Reg Z instead: resolution within 2 complete billing cycles and never more than 90 days. Count Reg E deadlines in business days on a real calendar. Expect the merchant to answer with prior undisputed transactions on the same device as evidence.
+New accounts in their first 30 days get 20 business days and 90 days, and POS debit transactions get the 90-day limit. A credit card program uses Reg Z instead: resolution within 2 complete billing cycles and never more than 90 days. Use the institution's business calendar for the Reg E deadlines stated in business days. Expect the merchant to answer with prior undisputed transactions on the same device as evidence.
 
 **Q: Why keep the balance in the database but velocity counters in a cache?**
 **Short:** A balance that is wrong by one authorization loses money, and a velocity count that is wrong by one is a policy miss. Only the first must be exact.

@@ -231,8 +231,8 @@ sequenceDiagram
     PB-->>App: settled
 ```
 
-The second payment never happens. A timeout moves the payment to an unknown state, and only a
-status query with the same `EndToEndId` resolves it.
+The second payment never happens. A timeout moves the payment to an unknown state.
+A status query or a late status message can resolve it using the same `EndToEndId`.
 
 ### 5.2 Pay by bank through open banking
 
@@ -732,7 +732,7 @@ problem one level down: its account at the bank must cover a weekend of outflows
 outflows, prefund before the last banking-day cut-off, and alert at a floor.
 
 **Q: What should a client do when an instant payment request times out?**
-**Short:** Treat the payment as unknown and query its status with the same EndToEndId, and never send a second request with a new reference.
+**Short:** Keep the payment unknown until a status query or a late message gives its final status under the original `EndToEndId`.
 
 A timeout means no reply arrived, not that the payment failed. The rail may have settled it.
 A retry with a new reference can send the money twice, with no rail undo. Keep the reference
@@ -811,9 +811,9 @@ pending.
 **Q: How do you refund a payment that arrived on an instant rail?**
 **Short:** Send a new outbound credit transfer to the payer with its own reference, linked to the original payment, because the rail has no reversal of a settled payment.
 
-Cap the sum of refunds at the original amount, check the payee account details again, and
-post the refund as its own journal entry. If the payer's account is closed, the refund fails
-and needs another route. A negative amount on the original row moves no money.
+Cap the total of pending and settled refunds at the original amount. Check the payee account
+details again and post the refund as its own journal entry after the bank confirms settlement.
+If the payer's account is closed, the refund fails and needs another route. A negative amount on the original row moves no money.
 
 **Q: How do participant limits change a payout design on RTP or FedNow?**
 **Short:** The effective limit is the lowest of the network limit, each bank's own limit and your product limit, so the payout engine must look up the receiving bank's limit before it sends.
@@ -898,46 +898,64 @@ public class PayByBankRefundBroken {
 ```
 
 The fix makes a refund a new outbound instant payment with its own reference, linked to the
-original, capped at the amount still refundable, and booked only when the bank accepts it.
+original. The request reserves part of the refundable amount. A final settlement message from
+the bank triggers the booking.
 
 ```java
 // FIX
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 public class PayByBankRefund {
     record Payment(String endToEndId, long amountPence) {}
     record Refund(String endToEndId, String originalId, long amountPence) {}
 
-    static final Map<String, Long> REFUNDED = new HashMap<>();
-    static final List<Refund> BANK_OUTBOUND = new ArrayList<>();
+    static final Map<String, Refund> BANK_OUTBOUND = new HashMap<>();
+    static final Map<String, Refund> BOOKED = new HashMap<>();
 
     static Refund refund(Payment p, String refundId, long pence) {
-        long already = REFUNDED.getOrDefault(p.endToEndId(), 0L);
-        if (pence <= 0 || already + pence > p.amountPence()) {
+        Refund request = new Refund("RF-" + refundId, p.endToEndId(), pence);
+        Refund prior = BANK_OUTBOUND.get(request.endToEndId());
+        if (prior != null) {
+            if (!prior.equals(request)) throw new IllegalArgumentException("refund id already used");
+            return prior;
+        }
+        long reserved = BANK_OUTBOUND.values().stream()
+            .filter(r -> r.originalId().equals(p.endToEndId()))
+            .mapToLong(Refund::amountPence).sum();
+        if (pence <= 0 || pence > p.amountPence() - reserved) {
             throw new IllegalArgumentException("refund exceeds the refundable amount");
         }
-        Refund r = new Refund("RF-" + refundId, p.endToEndId(), pence);
-        BANK_OUTBOUND.add(r);                       // a new credit transfer to the payer
-        REFUNDED.merge(p.endToEndId(), pence, Long::sum);
-        return r;
+        BANK_OUTBOUND.put(request.endToEndId(), request);
+        return request;
+    }
+
+    static void settled(String endToEndId) {
+        Refund request = BANK_OUTBOUND.get(endToEndId);
+        if (request == null) throw new IllegalArgumentException("unknown refund id");
+        BOOKED.putIfAbsent(endToEndId, request);
     }
 
     public static void main(String[] args) {
         Payment bill = new Payment("BILL-5521", 14_000);
-        refund(bill, "1", 3_500);
+        Refund first = refund(bill, "1", 3_500);
+        Refund replay = refund(bill, "1", 3_500);
+        assert replay.equals(first) && BANK_OUTBOUND.size() == 1;
         refund(bill, "2", 10_500);
         boolean rejected = false;
         try { refund(bill, "3", 1); } catch (IllegalArgumentException e) { rejected = true; }
         System.out.println("bank payments=" + BANK_OUTBOUND.size() + " third rejected=" + rejected);
-        assert BANK_OUTBOUND.size() == 2 && rejected;
+        assert BANK_OUTBOUND.size() == 2 && rejected && BOOKED.isEmpty();
+        settled(first.endToEndId());
+        settled(first.endToEndId());
+        assert BOOKED.size() == 1 && BOOKED.get(first.endToEndId()).equals(first);
     }
 }
 ```
 
 **Outcome (illustrative).** Refunds now appear on the bank statement with their own references,
-reconciliation matches each one to its refund row, and the refund cap stops double refunds when
-an agent clicks twice. The supplier added the payee-check result to each refund record, which
-it uses when a customer claims a refund went to the wrong account.
+and reconciliation matches each one to its refund row. A second click that reuses the same ID
+returns the existing refund. The cap limits the total across different IDs. The example shows
+the successful settlement path. In production, a final rejection releases the reservation and
+keeps the request ID with the rejection. The supplier stores the payee-check result with each
+refund and uses it when a customer claims a refund went to the wrong account.

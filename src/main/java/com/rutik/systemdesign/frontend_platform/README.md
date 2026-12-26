@@ -335,7 +335,7 @@ what each one was briefed to teach.
 2. **`migrate_a_40_package_monorepo_to_vite_8`** (DONE): migration as a project with a schedule
    and a rollback, not a config diff. Teaches: strangler sequencing with dual builds
    running side by side; proving parity through bundle diff and chunk-hash stability; the
-   plugin-API gaps discovered in week three, after the decision was already made; CI cache
+   plugin-API gaps discovered in week six, after the decision was already made; CI cache
    invalidation during cutover; the rollback plan and its trigger; and the one package that
    never migrates and why that is an acceptable end state.
    `modules_bundling_and_the_build_pipeline` teaches the destination and nothing about the

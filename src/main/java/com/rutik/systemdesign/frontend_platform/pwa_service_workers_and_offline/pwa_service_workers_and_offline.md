@@ -79,7 +79,7 @@ endpoints — never serve cache-first, at any hit rate.
 | **Cache API** | asynchronous, promise | `Request`/`Response` pairs, headers intact | share of the origin quota | HTTP responses, from a service worker |
 | **OPFS** | async, plus sync handles in a worker | file handles, byte ranges | share of the origin quota | SQLite in WASM, large binaries, random-access writes |
 
-The decisive property is the first column. `localStorage` is the only one that blocks: a
+Both `localStorage` and `sessionStorage` use synchronous calls on the main thread. A
 `JSON.parse` of a 2 MB blob costs roughly 120 ms of frozen main thread on a mid-tier Android
 phone against an INP budget of 200 ms at p75, so everything hot or large belongs in IndexedDB
 or OPFS. Why blocking the main thread costs interactivity is
@@ -186,11 +186,14 @@ flowchart LR
     ob --> on{"Online?"}
     on -->|no| park(["Park op, badge<br/>N pending"])
     park --> on
-    on -->|yes| send(["POST with<br/>Idempotency-Key"])
-    send --> ok{"2xx?"}
-    ok -->|yes| del(["Delete op<br/>from outbox"])
-    ok -->|"409 conflict"| merge(["Resolution<br/>path"])
-    ok -->|"5xx or timeout"| park
+    on -->|yes| send(["PUT or DELETE<br/>with Idempotency-Key"])
+    send --> ok{"Result?"}
+    ok -->|"2xx"| del(["Delete op<br/>from outbox"])
+    ok -->|"409 conflict"| merge(["Resolve conflict"])
+    merge -->|success| del
+    merge -->|failure| park
+    ok -->|"5xx, timeout,<br/>retryable 4xx"| park
+    ok -->|"other 4xx"| rej(["Move op to rejected<br/>user fixes or discards"])
     classDef start fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef dec   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef good  fill:#2c313a,stroke:#98c379,color:#abb2bf
@@ -198,10 +201,10 @@ flowchart LR
     class edit,local start
     class on,ok dec
     class ob,send,del good
-    class park,merge warn
+    class park,merge,rej warn
 ```
 
-Every arrow back into `send` is why the key is generated once per **operation**.
+Every retry uses the operation's original idempotency key.
 
 ### Picking the store
 
@@ -354,12 +357,16 @@ swapped controller to fail to find.
 ```ts
 import { openDB, type IDBPDatabase } from "idb";   // ~1.2 KB gzipped promise wrapper
 
-interface Op { id: string; kind: "put" | "del"; noteId: string; body?: string; at: number; }
+interface Op {
+  seq?: number;            // key that the outbox store generates; sets the replay order
+  id: string; kind: "put" | "del"; noteId: string; body?: string; at: number;
+}
 
 const db: Promise<IDBPDatabase> = openDB("notes", 1, {
   upgrade(d) {
     d.createObjectStore("notes", { keyPath: "id" }).createIndex("updatedAt", "updatedAt");
-    d.createObjectStore("outbox", { keyPath: "id" });    // insertion order = replay order
+    d.createObjectStore("outbox", { keyPath: "seq", autoIncrement: true });
+    d.createObjectStore("rejected", { keyPath: "seq" });   // ops the server refused for good
   },
 });
 
@@ -369,7 +376,7 @@ export async function saveLocal(note: Note) {
   const tx = (await db).transaction(["notes", "outbox"], "readwrite");
   await Promise.all([
     tx.objectStore("notes").put(note),
-    tx.objectStore("outbox").put({
+    tx.objectStore("outbox").add({
       id: crypto.randomUUID(), kind: "put", noteId: note.id, body: note.body, at: Date.now(),
     } satisfies Op),
     tx.done,
@@ -380,21 +387,22 @@ export async function saveLocal(note: Note) {
 ### 6.5 Replaying the outbox
 
 ```ts
+const RETRY_4XX = new Set([401, 408, 425, 429]);       // sign in or wait, then send again
+
 async function flushOutbox(): Promise<void> {
   const d = await db;
-  for (const op of await d.getAll("outbox")) {          // FIFO: order is causality
-    try {
-      const res = await fetch(`/api/notes/${op.noteId}`, {
-        method: op.kind === "del" ? "DELETE" : "PUT",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": op.id },
-        body: op.kind === "del" ? undefined : JSON.stringify({ body: op.body, at: op.at }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (res.status === 409) { await resolveConflict(op, await res.json()); }
-      else if (!res.ok && res.status < 500) { await d.delete("outbox", op.id); continue; }
-      else if (!res.ok) return;                          // 5xx: stop, keep order, retry later
-      await d.delete("outbox", op.id);                   // delete ONLY after the 2xx
-    } catch { return; }                                  // offline or timeout: try again later
+  for (const op of await d.getAll("outbox")) {
+    const res = await fetch(`/api/notes/${op.noteId}`, {
+      method: op.kind === "del" ? "DELETE" : "PUT",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": op.id },
+      body: op.kind === "del" ? undefined : JSON.stringify({ body: op.body, at: op.at }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 409) await resolveConflict(op, await res.json());
+    else if (res.status >= 400 && res.status < 500 && !RETRY_4XX.has(res.status)) {
+      await d.put("rejected", op);                     // keep the edit, unblock the queue
+    } else if (!res.ok) throw new Error(`Outbox request failed: ${res.status}`);
+    await d.delete("outbox", op.seq);
   }
 }
 ```
@@ -402,21 +410,23 @@ async function flushOutbox(): Promise<void> {
 **`Idempotency-Key` is `op.id`, generated when the user typed, not when the request was
 sent.** The `PUT` reaches the server, the row is written, the response is lost to a dropped
 packet, and the client replays 40 seconds later — a server keying on the operation id returns
-the original 200 and writes nothing. Stopping on a 5xx rather than skipping is deliberate:
-ops are causally ordered, and a rename replayed against a server that never saw the create
-yields a 404 and a lost edit.
+the original 200 and writes nothing. The generated `seq` key sets replay order. The UUID identifies the operation across retries. Delete the queued entry after a 2xx or after conflict handling succeeds. A network error, a timeout,
+a 5xx or a retryable 4xx leaves it at the front and stops the pass, because later operations can
+depend on it. Any other 4xx fails the same way each time, so the operation moves to the `rejected`
+store and the queue goes on. Show that store to the user, who can fix or discard each operation.
 
 ### 6.6 Background Sync, and what to do where it does not exist
 
 The page calls `registration.sync.register("outbox")`; the worker answers a `sync` event
-with `e.waitUntil(flushOutbox())`, and a rejected promise schedules another attempt.
+with `e.waitUntil(flushOutbox())`. A fetch failure or a retryable response leaves the operation queued and rejects the promise, so the browser can retry.
 Background Sync's real value is firing **with no tab open**, with the browser's own backoff
 behind it. It is Chromium-only — Safari and Firefox have not shipped it — so it layers over a
 manual path rather than replacing it: `flushOutbox()` on the `online` event, on
 `visibilitychange` to visible, and on a 30-second interval for the online-but-lying case. The
 `visibilitychange` trigger catches the common sequence where the phone was in a tunnel, the
 user pocketed it, the tab froze, and no `online` event ever reached a page that was not
-running to receive it.
+running to receive it. In the page, call `flushOutbox().catch(() => {})`: the operation is still
+queued, and the next trigger sends it again. In the worker, let the rejection reach `waitUntil()`.
 
 ### 6.7 The manifest and install
 
@@ -830,7 +840,7 @@ first, then open the transaction around the writes alone.
 **Short:** Background Sync retries queued work with no tab open and its own backoff, which nothing else can do, but it ships only in Chromium.
 
 `registration.sync.register("outbox")` asks the browser to fire a `sync` event in the worker
-when it believes connectivity is back, and a rejected `waitUntil` schedules another attempt.
+when it believes connectivity is back. If the promise passed to `waitUntil()` rejects, the browser can try the sync again.
 Safari and Firefox have not shipped it, so it must layer over a manual path: flush on
 `online`, on `visibilitychange` to visible, and on an interval. Feature-detect it.
 
@@ -955,16 +965,15 @@ one tablet two hours fast won every conflict it entered for eleven days. 214 not
 content in the first month, and users learned to photograph notes before syncing.
 
 ```ts
-// FIX: merge per field, use the server clock for ordering, keep the loser.
+// FIX: merge per field, and treat local edits as possible conflicts when the server revision changed.
 async function onConflict(local: Note, server: Note): Promise<Note> {
   const dirty = new Set(local.dirtyFields ?? []);
   const merged: Note = { ...server, rev: server.rev };
   const contested: string[] = [];
 
   for (const f of ["title", "body", "tags"] as const) {
-    if (!dirty.has(f)) continue;                       // server value wins by default
-    const both = server.serverUpdatedAt > local.syncedAt;
-    if (!both) { (merged as any)[f] = local[f]; continue; }          // only we changed it
+    if (!dirty.has(f)) continue;
+    if (server.rev === local.rev) { (merged as any)[f] = local[f]; continue; }
     if (f === "tags") merged.tags = [...new Set([...local.tags, ...server.tags])];
     else { if (f === "title") (merged as any)[f] = local[f]; contested.push(f); }
   }
@@ -973,21 +982,21 @@ async function onConflict(local: Note, server: Note): Promise<Note> {
 }
 ```
 
-**The rule per field, decided by what the data means, not by convention.**
+**The rule per field.** A changed record revision flags local edits as possible conflicts. The snippet does not tell which fields changed on the server. Use the common revision's field values if you need to distinguish edits to separate fields.
 
 | Field | Resolution | Why |
 |-------|-----------|-----|
 | `tags` | set union | tags are additive; a union loses nothing and duplicates are free |
-| `title` | last-write-wins by server receipt time, loser kept | short, cheap to retype, a prompt is not worth the interruption |
-| `body` | never auto-resolved — both versions kept, user chooses | it is the work product; silent loss here is the whole failure |
+| `title` | prefer the local title and keep both copies | short, cheap to retype, a prompt is not worth the interruption |
+| `body` | keep the server body in the merged note and let the user choose between copies | it is the work product; silent loss here is the whole failure |
 | `deleted` | delete wins over an edit | a technician who deleted a note has decided; an edit racing it is stale |
 | `updatedAt` | server receipt time | device clocks are wrong 3.1% of the time |
 
 ```mermaid
 flowchart LR
-    c(["409 from server"]) --> f{"Which field<br/>changed on both?"}
+    c(["409 from server"]) --> f{"Which field<br/>did the client edit?"}
     f -->|tags| u(["Union<br/>auto-resolved"])
-    f -->|title| lww(["Server-clock LWW<br/>loser stored"])
+    f -->|title| lww(["Use local title<br/>keep both copies"])
     f -->|body| ask(["Keep both<br/>show banner"])
     f -->|"deleted flag"| del(["Delete wins"])
     ask --> banner(["Conflicting version<br/>from van-laptop"])
@@ -1000,11 +1009,7 @@ flowchart LR
     class u,lww,ask,del,banner,pick warn
 ```
 
-**Telling the user their change lost.** A lost edit is never silent and never
-unrecoverable: a merged note carries a banner — "This note was also edited on van-laptop at
-14:52. View the other version" — opening a side-by-side diff from the `conflicts` store,
-which keeps both copies for 90 days. Losing a title silently is acceptable; losing 600 words
-silently is what destroyed trust in version one.
+**Telling the user their change lost.** For a body conflict, the note shows a banner that opens a side-by-side diff. A title can resolve without a prompt. The `conflicts` store keeps both copies of those edits for 90 days.
 
 **Tombstones.** Deletes write `{ deleted: true, deletedAt }` and replicate normally; the
 server retains them for **90 days**, since the longest observed offline stretch was 61 days
@@ -1021,8 +1026,7 @@ resurrect 400 notes. At about 180 bytes each they add 2.4 MB a month across the 
 
 1. Conflict resolution is a per-field product decision. There is no global answer, and the
    fields differ in what losing them costs.
-2. Never let a device clock decide a winner. Order by server receipt time, and keep the
-   device id in the client timestamp only as a deterministic tiebreak.
+2. Use the server revision to detect a stale record. Keep both copies when you cannot tell whether a dirty field changed on both devices.
 3. A delete must be a write, or deletion stays indistinguishable from "not yet synced".
 4. Auto-resolution is a UX feature: 81% resolved silently is what made the remaining 19% of
    prompts credible enough that users read them.

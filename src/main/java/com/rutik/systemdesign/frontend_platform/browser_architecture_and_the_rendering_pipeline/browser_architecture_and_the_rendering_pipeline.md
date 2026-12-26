@@ -36,8 +36,8 @@ the browser is forced to do it.**
 
 ## 2. Intuition
 
-> A browser is a **compiler with a deadline**. It compiles bytes into pixels, and it must
-> finish a full pass every 16.7 ms while a user is looking at it.
+> A browser is a **compiler with a deadline**. It compiles bytes into pixels. To update every refresh, it has about 16.7 ms per frame at 60 Hz or 8.3 ms at 120 Hz.
+> A frame can skip stages when earlier results still apply.
 
 **Mental model.** A print shop with one typesetter and many press operators. The typesetter
 (the main thread) reads the manuscript, decides where every word sits, and hands finished
@@ -438,8 +438,7 @@ independently. The triggers, roughly by how often they surprise people:
 `will-change` is a **hint, not an instruction** — the browser may ignore it, and Chrome caps
 how much it honours. The memory arithmetic is unforgiving: a layer costs `width * height * 4`
 bytes, so a full-screen layer is **8.3 MB** at 1920x1080 and **13.6 MB** on a phone with a
-412x915 CSS viewport at DPR 3 (a 1236x2745 backing store). Forty promoted cards is over
-500 MB of GPU memory and an OOM tab.
+412x915 CSS viewport at DPR 3 (a 1236x2745 backing store). Forty layers of that phone size use about 543 MB of pixel data, versus about 332 MB at 1920x1080. The device and browser limits determine whether the tab runs out of memory.
 
 **Layer explosion** is usually implicit: promote one element with `translateZ(0)` and every
 element that overlaps it and paints after it must be promoted too, or the paint order breaks.
@@ -658,7 +657,7 @@ a measurement, because the same technique fixes one trace and damages the next.
 ### Pitfall 1: the read-write-read loop over a list (BROKEN → FIX)
 
 ```js
-// BROKEN — measuring inside the same loop that writes, so layout flushes 200 times
+// BROKEN: the first read of each batch can flush layout
 function equalizeCards(cards) {                 // cards.length === 200
   cards.forEach(card => {
     const tallest = Math.max(...cards.map(c => c.getBoundingClientRect().height));
@@ -667,7 +666,7 @@ function equalizeCards(cards) {                 // cards.length === 200
 }
 // [Violation] Forced reflow while executing JavaScript took 340ms
 
-// FIX — one measurement pass, then one write pass: 1 layout instead of 200
+// FIX: read before writing so layout flushes at most once
 function equalizeCards(cards) {
   const heights = cards.map(c => c.getBoundingClientRect().height);   // all reads
   const tallest = Math.max(...heights);
@@ -676,7 +675,7 @@ function equalizeCards(cards) {
 ```
 
 The inner `cards.map()` makes the broken version quadratic: 200 iterations times 200 reads is
-40,000 rect calls, each flushing because the previous iteration wrote. 340 ms against 6 ms.
+40,000 rect calls. Only the first read of each batch can flush layout, at most 200 times total or 199 if layout starts clean. 340 ms against 6 ms.
 
 ### Pitfall 2: `will-change` applied globally
 
@@ -800,9 +799,9 @@ Layers panel names the promotion reason and the memory cost per layer.
 **Q: Why should `will-change` not be applied to many elements permanently?**
 **Short:** Each promoted layer costs `width * height * 4` bytes of GPU memory, so a full-screen layer is 8.3 MB on desktop and 13.6 MB on a DPR-3 phone.
 
-`will-change` is a hint the browser may ignore, and Chrome caps how much it honours. A
-permanent `will-change: transform` on 40 cards is over 500 MB of layer memory and an OOM tab
-on mobile. Naming a non-compositable property such as `will-change: left` is worse still: the
+`will-change` is a hint the browser may ignore, and Chrome caps how much it honours. Forty
+permanent layers of that phone size use about 543 MB of pixel data, and a phone tab can run out
+of memory. Naming a non-compositable property such as `will-change: left` is worse still: the
 element is promoted and still runs layout every frame. Apply it on hover, release after.
 
 **Q: Why does a crashed tab not take the browser down, while a busy tab can still feel like it froze?**

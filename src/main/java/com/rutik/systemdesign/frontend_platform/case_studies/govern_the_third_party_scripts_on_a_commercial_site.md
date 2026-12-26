@@ -22,7 +22,7 @@ outside engineering add it, through a tool built to skip code review. Four mecha
 browser enforces or a build checks govern it: a **registry** with an owner, purpose, consent
 category and expiry per tag, **attribution** of milliseconds and bytes per tag, a **loader**
 that is the only code allowed to create a third-party script element, and a **CSP generated from
-the registry**, so an unregistered tag cannot send data anywhere.
+the registry** for that template. A tag that bypasses the loader can still use those allowed destinations.
 
 ---
 
@@ -264,7 +264,7 @@ flowchart LR
 
 | Component | Owns | Runs where | Fails how |
 |-----------|------|-----------|-----------|
-| `tags.json` registry | the list of permitted tags and their rules | repo, reviewed by CODEOWNERS | a tag added in the tag manager but not here is blocked by CSP |
+| `tags.json` registry | the list of permitted tags and their rules | repo, reviewed by CODEOWNERS | the loader uses the registry, and CSP restricts destinations per template |
 | CI checks | owner present, expiry not past, budget sums within allowance | build | a red build, which forces the renewal conversation |
 | Build step | CSP header per template, loader config | build | a policy that does not match the registry is impossible by construction |
 | Consent banner (CMP) | the user's choice per category, GPC detection | page | if it fails to load, every non-essential category stays denied |
@@ -306,14 +306,13 @@ reviewer, stops a beacon to a host the registry did not list.
 
 ### 4.1 Inventory: HTML scan, crawler and CSP reports
 
-No single source sees every tag. Each of the three below has a blind spot, and the blind spots
-do not overlap.
+All three sources can miss the same tag. A runtime tag that fires after an interaction the crawler skips and contacts an allowed host can escape all three.
 
 | Source | Sees | Misses |
 |--------|------|--------|
 | HTML template scan | tags that engineering hard-coded | everything the tag manager adds at runtime |
 | Nightly crawler (Playwright + CDP) | every request in a scripted session, with the initiator chain | tags that fire only after a scroll, a click, or a real user's cookie state |
-| CSP reports from real browsers | every destination a real session tried, on every path | anything the policy already allows, so it only finds the unregistered |
+| CSP reports from real browsers | reported policy violations in real sessions | requests the template policy already allows |
 
 The crawler is the core. It loads each template in each consent state and records, for every
 request, which script started it. The initiator chain is what turns "a request to
@@ -397,9 +396,9 @@ requires one approval from the privacy team and one from the front-end platform 
   "id": "session-replay-a",
   "vendor": "replay-a.example",
   "owner": "growth-analytics@shop.example",
-  "purpose": "funnel drop-off diagnosis on cart and checkout",
+  "purpose": "funnel drop-off diagnosis on cart",
   "consent": "analytics",
-  "pages": ["cart", "checkout"],
+  "pages": ["cart"],
   "strategy": "idle",
   "src": "https://cdn.replay-a.example/r.js",
   "connect": ["https://ingest.replay-a.example"],
@@ -413,7 +412,7 @@ requires one approval from the privacy team and one from the front-end platform 
 
 Every field is a decision made once, in writing. `owner` is a distribution list, because people
 change teams and tags outlive them. `expires` is at most two quarters out. `pages` limits the tag
-to templates where its purpose applies: this replay tag loaded on all 38 templates and needs 2.
+to the templates where it serves a purpose. This replay tag belongs on cart. With `pci: false`, the policy generator also excludes it from checkout.
 
 **Attribution in the field.** The cost of a tag on a real phone is a number only RUM can
 produce. The Long Animation Frames API reports each frame of 50 ms or more, with the scripts
@@ -486,7 +485,7 @@ The output, 28 days after the attribution build shipped, for the product templat
 | Tag | Owner | Consent | KB gzip | Main thread p75 | Share of INP input delay | Decision |
 |-----|-------|---------|---------|-----------------|--------------------------|----------|
 | Tag manager container | marketing-ops | n/a | 96 | 410 ms | 22% | keep, prune contents |
-| Session replay A | growth-analytics | analytics | 48 | 380 ms | 19% | limit to cart and checkout |
+| Session replay A | growth-analytics | analytics | 48 | 380 ms | 19% | limit to cart |
 | A/B testing B | product | functional | 71 | 290 ms | 14% | keep, server-side for 3 tests |
 | Chat widget C | support | functional | 214 | 260 ms | 9% | facade (§4.3) |
 | Ad pixel D | paid-social | marketing | 38 | 150 ms | 6% | worker (§4.4) |
@@ -694,10 +693,7 @@ enforcement. Reports arrive at a `Reporting-Endpoints` URL as JSON. The first we
 3. Alert on a domain that is new in the last 24 hours and seen on at least 50 distinct
    sessions. Below 50 sessions it is usually one user's extension or malware on their machine.
 
-After enforcement, a tag published in the tag manager without a registry entry still loads,
-because it inherits trust through the container, but it cannot send a beacon. The marketer sees no
-data in the vendor dashboard, and the CSP alert names the domain within 10 minutes. That pair, a
-broken tag plus a precise alert, brought every later tag through the registry without policing.
+A tag published outside the registry can still load when it inherits trust through the container. The template's CSP blocks a beacon to a destination it disallows. A beacon to an already permitted destination can still pass.
 
 ### 4.6 Consent gate in the tag loader
 
@@ -739,7 +735,7 @@ export function boot(tags: Tag[], stored: Category[] | null) {
 export function onConsentChange(next: Category[]) {
   const revoked = [...granted].some((c) => c !== "necessary" && !next.includes(c));
   if (revoked) {
-    // A running script cannot be unloaded. Persist the choice, clear its cookies, reload.
+    // A running script cannot be unloaded, so persist the choice and reload.
     document.cookie = `consent=${next.join(",")}; path=/; max-age=15552000; SameSite=Lax; Secure`;
     location.reload();
     return;
@@ -982,9 +978,9 @@ engineering point is that the choice is visible and reversible.
 
 The replay tag ran on all 38 templates, including the checkout, where it captured keystrokes in
 the address fields. Its masking setting covered `input[type=password]` and nothing else.
-Limiting it to its stated purpose (`pages: ["cart", "checkout"]`, masking on every input, card
-fields already in the provider's iframe) removed it from 36 templates. **Impact:** 380 ms of main
-thread off the product page at p75, and 48 KB off 36 templates.
+Limiting it to its stated purpose (`pages: ["cart"]`, masking on every input) removed it from 37
+templates, including the checkout. **Impact:** 380 ms of main thread off the product page at p75,
+and 48 KB off 37 templates.
 
 ### 9.2 Resource Timing `transferSize` read as 0
 
@@ -1052,11 +1048,11 @@ edge, samples at 5% after enforcement, and drops extension reports before storag
 
 **Q: How do you find out which third-party scripts a site actually runs?**
 **Short:** Combine an HTML scan, a nightly crawler that records each request's initiator per consent state, and CSP reports from real browsers.
-No one source is enough. The HTML scan misses everything the tag manager adds at runtime. A Playwright crawler with a CDP session sees runtime tags and, through `Network.requestWillBeSent`'s initiator stack, which script loaded which, which is how fourth parties appear. It still misses tags that need a real user's state or a scroll path the script did not take. CSP Report-Only reports from real browsers fill that gap, because every session reports every destination the policy did not list. Run the crawler in at least three consent states, because the "no answer" state is your legal test.
+No one source is enough. The HTML scan misses everything the tag manager adds at runtime. A Playwright crawler with a CDP session sees runtime tags and, through `Network.requestWillBeSent`'s initiator stack, which script loaded which, which is how fourth parties appear. It still misses tags that need a real user's state or a scroll path the script did not take. CSP Report-Only can reveal requests from real browsers that the crawler missed when those requests violate the proposed policy. Run the crawler in at least three consent states, because the "no answer" state is your legal test.
 
 **Q: Why can't `script-src` restrict which vendors a tag manager loads?**
 **Short:** Under `'strict-dynamic'`, scripts created by a trusted script are trusted and host allowlists in `script-src` are ignored.
-A nonce plus `'strict-dynamic'` is the policy shape that works with a tag manager, because the container creates scripts at runtime that cannot carry the nonce. The price is that the host list you might write in `script-src` is ignored. Enforcement therefore moves to `connect-src`, `img-src` and `frame-src`, which govern where data goes. A tag that loads without approval cannot send a beacon, which is the outcome that matters for both privacy and skimming. Add `gtm.blocklist` with `nonGoogleScripts` so the container itself cannot publish custom HTML tags that bypass your loader.
+A nonce plus `'strict-dynamic'` is the policy shape that works with a tag manager, because the container creates scripts at runtime that cannot carry the nonce. The price is that the host list you might write in `script-src` is ignored. Enforcement therefore moves to `connect-src`, `img-src` and `frame-src`, which govern where data goes. The destination rules apply to the whole template. A tag can use a destination another tag added to the policy. Add `gtm.blocklist` with `nonGoogleScripts` so the container itself cannot publish custom HTML tags that bypass your loader.
 
 **Q: How do you attribute INP to a specific third-party tag?**
 **Short:** Join the web-vitals INP attribution with Long Animation Frames entries and sum script durations by the script's sourceURL domain.
@@ -1076,7 +1072,7 @@ Partytown proxies DOM calls from the worker to the main thread through `Atomics`
 
 **Q: What makes a consent gate actually gate?**
 **Short:** Default deny, a single loader that is the only creator of third-party scripts, and revocation that persists the choice and reloads.
-The usual defect is ordering: the banner and the tags load in parallel, so tags fire before the user chooses. A loader that reads the stored choice, grants only `necessary` when there is none, queues everything else by category, and injects only on grant fixes that by construction. A running script cannot be unloaded, so withdrawal must save the choice, clear cookies and reload. Honor Global Privacy Control as a marketing opt-out where the law recognizes it. Then prove it nightly with a crawler run in the "no answer" state.
+The usual defect is ordering: the banner and the tags load in parallel, so tags fire before the user chooses. A loader that reads the stored choice, grants only `necessary` when there is none, queues everything else by category, and injects only on grant fixes that by construction. A running script cannot be unloaded, so on withdrawal the example saves the choice and reloads with the updated consent. Clear vendor cookies separately if your withdrawal flow calls for it. Honor Global Privacy Control as a marketing opt-out where the law recognizes it. Then prove it nightly with a crawler run in the "no answer" state.
 
 **Q: Google consent mode has basic and advanced modes. Which do you ship?**
 **Short:** Basic mode blocks Google tags until consent, advanced mode loads them and sends cookieless pings while denied, and the privacy team chooses per market.

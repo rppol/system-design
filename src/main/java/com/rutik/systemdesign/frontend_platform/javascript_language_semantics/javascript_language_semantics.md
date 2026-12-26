@@ -277,7 +277,7 @@ sequenceDiagram
 ```js
 "use strict";
 "abc".toUpperCase();      // "ABC" — boxed into a String, read, wrapper discarded
-"abc".custom = 1;         // TypeError: Cannot create property 'custom' on string 'abc'
+try { "abc".custom = 1; } catch (err) { console.log(err.name); } // TypeError
 typeof null;              // "object" — the 1995 bug, kept for web compatibility
 
 const base = { kind: "base", describe() { return this.kind; } };
@@ -285,7 +285,8 @@ const mid  = Object.create(base, { kind: { value: "mid", enumerable: true } });
 const leaf = Object.create(mid);
 leaf.describe();                 // "mid" — this is leaf, kind found 1 hop up
 Object.hasOwn(leaf, "kind");     // false — inherited, and the ES2022 form is null-proto safe
-leaf.kind = "leaf";              // creates an OWN property, shadowing mid
+try { leaf.kind = "leaf"; } catch (err) { console.log(err.name); } // TypeError
+Object.defineProperty(leaf, "kind", { value: "leaf" }); // own property shadows mid.kind
 Object.getPrototypeOf(mid).kind; // "base" — the parent was never touched
 ```
 
@@ -706,15 +707,15 @@ as strings in its HTTP API for the same reason.
 
 ```js
 // BROKEN: the number is rounded during parsing, before any of your code runs
-const tweet = JSON.parse('{"id": 1050118621198921728}');
-tweet.id;                                   // 1050118621198921700, a different tweet
-tweet.id === 1050118621198921728;           // true: both literals round to the same double
+const tweet = JSON.parse('{"id": 1050118621198921729}');
+BigInt(tweet.id);                           // 1050118621198921728n
+tweet.id === 1050118621198921729;           // true: both literals round to the same double
 
 // FIX 1: the server sends IDs as strings, and the client never does math on them
-const t = JSON.parse('{"id_str": "1050118621198921728"}');
+const t = JSON.parse('{"id_str": "1050118621198921729"}');
 // FIX 2: when you cannot change the server, read the source text in the reviver
-const exact = JSON.parse('{"id": 1050118621198921728}', (k, v, ctx) =>
-  k === "id" ? BigInt(ctx.source) : v);    // 1050118621198921728n
+const exact = JSON.parse('{"id": 1050118621198921729}', (k, v, ctx) =>
+  k === "id" ? BigInt(ctx.source) : v);    // 1050118621198921729n
 ```
 
 The second comparison is the trap that hides this bug in tests: the wrong value equals the
@@ -757,13 +758,13 @@ that deep-merged a JSON request body into defaults gave every object in the proc
 attacker's properties. The same class of bug lives in hand-written merges:
 
 ```js
-// BROKEN — a "__proto__" key in untrusted JSON writes to Object.prototype
+// BROKEN: a __proto__ key can change the merge target's prototype
 function merge(target, src) {                      // for...in also walks the prototype chain
   for (const k in src) target[k] = src[k];
   return target;
 }
 merge({}, JSON.parse('{"__proto__":{"isAdmin":true}}'));
-({}).isAdmin;                                      // true — for every object in the process
+({}).isAdmin;                                      // undefined on a fresh object
 
 // FIX — block the three dangerous keys and use a null-prototype target
 const BLOCKED = new Set(["__proto__", "constructor", "prototype"]);
@@ -816,8 +817,11 @@ if (opts.offset == null) scrollToTop(); // FIX — the one legitimate == idiom
 const target = { first: "Ada", get name() { return this.first; } };
 const bad  = new Proxy(target, { get(t, k)       { return t[k]; } });          // receiver lost
 const good = new Proxy(target, { get(t, k, recv) { return Reflect.get(t, k, recv); } });
-Object.create(bad ).first = "Grace";   // getter runs with this === target, returns "Ada"
-Object.create(good).first = "Grace";   // returns "Grace" — the getter saw the real receiver
+const badChild = Object.create(bad);
+const goodChild = Object.create(good);
+badChild.first = goodChild.first = "Grace";
+badChild.name;  // "Ada": the getter receives target
+goodChild.name; // "Grace": the getter receives goodChild
 ```
 
 Vue 3's reactivity system passes the receiver through `Reflect.get(target, key, receiver)` in
@@ -902,10 +906,10 @@ gives `ReferenceError: Cannot access 'x' before initialization`, where `var` wou
 `-0`. Hence `[NaN].indexOf(NaN)` is -1 while `[NaN].includes(NaN)` is true; use `Number.isNaN`.
 
 **Q: Why does `JSON.parse` return the wrong value for a 64-bit ID, and how do you prevent it?**
-**Short:** A JS number is a double that is exact only up to 2^53 - 1, so a larger integer is rounded during parsing; send such IDs as strings or read `context.source` in a reviver.
+**Short:** JSON number parsing can round large integer IDs, so send those IDs as strings or read the original digits in a reviver.
 
 `JSON.parse` converts every JSON number to a `number` before your code sees it, so
-`1050118621198921728` becomes `1050118621198921700` with no error. Twitter hit this when its
+`1050118621198921729` rounds to the double whose exact integer value is `1050118621198921728`. Twitter hit this when its
 Snowflake IDs passed 2^53 in 2010 and added a string `id_str` field; Discord returns its
 Snowflake IDs as strings for the same reason. A test with the same literal passes, because
 both sides round to the same double. Make 64-bit IDs strings in the API contract, or use a
@@ -1073,7 +1077,7 @@ subgraph became collectable with no teardown code — retention mechanics belong
 **Outcome over 14 days.** Steady-state memory after 7 hours fell from 520 MB to 148 MB, a 71%
 reduction; re-renders per store write fell from 40 to an average of 1.2; p75 interaction latency
 fell from 310 ms to 84 ms; OOM kills went from 19 in the prior 14 days to zero. The diff was 11
-lines, and an ESLint `no-var` rule made bugs 1 and 3 unrepeatable.
+lines, and ESLint's `no-var` rule catches the loop declaration in bug 3. The dependency cache in bug 1 needs its own fix.
 
 **The lesson.** All three bugs were language-semantics bugs wearing a framework costume: binding
 lifetime in a loop, reference strength in a collection, and receiver forwarding in a trap. No

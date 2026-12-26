@@ -149,8 +149,7 @@ why round-tripping silently normalises your markup.
 ```
 
 `{ capture: true }` fires on the way down at steps 1-4, a normal listener on the way up at 6-9,
-and both fire at step 5 in registration order. `event.currentTarget` reads as `null` once
-dispatch finishes, so capturing it inside a `setTimeout` gives you nothing.
+and both fire at step 5. At the target, capture listeners run first. Registration order applies within each group. `event.currentTarget` reads as `null` after dispatch finishes.
 
 ### 5.3 Delegation: one listener instead of five thousand
 
@@ -492,7 +491,7 @@ function addItem(item) {
 function removeItem(id) {
   cart = cart.filter(i => i.id !== id);              // 1 updated
   document.getElementById(`row-${id}`).remove();     // 2 updated -- badge forgotten.
-}                                                    // Three sources of truth, two stale.
+}                                                    // The badge still shows the old count.
 ```
 
 Count the update sites. With three representations of the cart and two operations, the code
@@ -719,10 +718,10 @@ use `innerHTML` with any value from user input, a URL or an API response, **do N
 ### Pitfall 1: polling geometry in a scroll handler
 
 ```js
-// BROKEN — 40 forced layouts on every one of ~60 scroll events per second
+// BROKEN: up to 40 geometry reads per scroll event, mixed with class writes
 window.addEventListener("scroll", () => {
   for (const card of cards) {                       // cards.length === 40
-    const r = card.getBoundingClientRect();         // flush layout, every card
+    const r = card.getBoundingClientRect();         // can flush pending layout
     if (r.top < innerHeight && r.bottom > 0) card.classList.add("seen");
   }
 });
@@ -974,8 +973,7 @@ moves once the content is on screen.
 **Q: If the DOM is fast, why do frameworks exist?**
 **Short:** Imperative DOM code fails on maintainability rather than speed — state and DOM become separate representations of the same fact and drift apart across hundreds of interactions.
 
-Add an item in three places and forget one on removal, and you have three sources of truth, two
-stale. The declarative answer collapses them: mutate state, let the framework derive the DOM. A
+Update three representations on add and two on removal, and one remains stale. The declarative answer collapses them: mutate state, let the framework derive the DOM. A
 framework does strictly more work than a correct hand-written mutation. Vanilla stays viable
 with discipline: this repo's `game/app.js` is 594,796 bytes of dependency-free JS with no build
 step, while React 19.3.1's runtime adds about 79 KB minified and gzipped before any app code.
@@ -1011,10 +1009,10 @@ in `Layout`, all of it nested inside a `scroll` handler, plus 118 ms of style re
 appended page and heap growing 4.6 MB per page. Three defects, all in the same 30 lines:
 
 ```js
-// BROKEN 1 — visibility polled per post, per scroll event: 2,000 forced layouts at 60 Hz
+// BROKEN 1: 2,000 geometry reads on each scroll event
 window.addEventListener("scroll", () => {
   for (const post of document.getElementsByClassName("post")) {   // live: re-queries
-    const r = post.getBoundingClientRect();                       // READ -> flush layout
+    const r = post.getBoundingClientRect();                       // can flush pending layout
     if (r.top < innerHeight && r.bottom > 0) trackImpression(post.dataset.id);
   }
   if (scrollY + innerHeight > document.body.scrollHeight - 400) loadNextPage();

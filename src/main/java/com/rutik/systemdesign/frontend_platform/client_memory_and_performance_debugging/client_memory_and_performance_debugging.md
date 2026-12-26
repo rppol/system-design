@@ -191,17 +191,17 @@ churn. The upper series has the same peaks but a floor climbing 60, 92, 128, 164
 ```
         window                       shallow   retained
           |
-          +-- appState  ------------      56        4,812,000
+          +-- appState  ------------      56        4,947,144
                 |
-                +-- rows  (Array) --      131,088   4,811,000
+                +-- rows  (Array) --      131,088   4,947,088
                       |
                       +-- row[0] --       72        1,204
                       +-- row[1] --       72        1,204   (each row also
                       +-- ...             ...       ...      holds a detached
                       +-- row[3999] --    72        1,204     <tr> subtree)
 
-  Sorting by shallow size puts the 131 KB Array on top and hides the 4.8 MB problem.
-  Sorting by retained size puts appState on top, which is where the fix goes.
+  Sorting by shallow size puts the 131 KB Array on top and hides the 4.95 MB problem.
+  Sorting by retained size puts appState above rows. Follow the path to the rows it holds.
 ```
 
 Retained size is computed over the dominator tree: it is what the heap loses if the object
@@ -237,10 +237,7 @@ immediately; closure inspection last because it is the slowest read.
 
 A node removed from the document is not freed if JavaScript still points at it. The
 reference does not have to be to the node you removed — a reference to any descendant keeps
-the whole detached subtree alive, because `parentNode` walks upward. A module-scope
-`Map<string, HTMLTableRowElement>` written to on every render (the §14 case) is the canonical
-instance: ten refreshes of a 4,000-row table leave 40,000 rows on the heap and one in the
-document. Find them by taking a snapshot and typing `Detached` into the class filter, which
+the whole detached subtree alive, because `parentNode` walks upward. A module-scope `Map<string, HTMLTableRowElement>` holds the last row for each ID it has seen. In §14, per-row listeners also keep replaced rows alive. Find them by taking a snapshot and typing `Detached` into the class filter, which
 lists them as `Detached HTMLTableRowElement`. The Memory panel's **Detached elements**
 profiling type does the same in one click and names the retaining JS object beside each.
 
@@ -407,7 +404,7 @@ wall-clock time, and the two columns that decide your next move are:
 ```
   Call tree (total time)            Bottom-Up (self time)
   ------------------------------    ------------------------------
-  renderGrid          1,240 ms      formatCurrency        890 ms   <- the actual cost
+  renderGrid          1,240 ms      formatCurrency        680 ms   <- the actual cost
     formatRow         1,180 ms        Intl.NumberFormat     210 ms
       formatCurrency    890 ms      layoutRow              95 ms
         Intl.Number..   210 ms      renderGrid             60 ms   <- only 60 ms of its own
@@ -415,7 +412,7 @@ wall-clock time, and the two columns that decide your next move are:
 
 Total time is what a function plus everything it called cost; self time excludes callees.
 `renderGrid` at 1,240 ms total and 60 ms self is a router, not a problem. `formatCurrency`
-at 890 ms self is the problem, and Bottom-Up sorted by self time finds it in one click.
+at 680 ms self is the problem, and Bottom-Up sorted by self time finds it in one click.
 
 ```mermaid
 flowchart LR
@@ -547,7 +544,7 @@ built on it has length 0. Any module call that allocates can trigger a grow.
 const heap = new Uint8Array(exports.memory.buffer);
 function readResult(ptr, len) {
   exports.prepare();                        // allocates, may call memory.grow()
-  return heap.slice(ptr, ptr + len);        // empty: heap.buffer is detached
+  return heap.slice(ptr, ptr + len);        // TypeError if memory grew
 }
 
 // FIX: create the view after the last call that can allocate
@@ -557,8 +554,7 @@ function readResult(ptr, len) {
 }
 ```
 
-The symptom is an empty result or a `TypeError` about a detached buffer, only on large
-inputs, because small inputs never trigger a grow. Generated bindings such as `wasm-bindgen`
+This `slice()` throws `TypeError` when the buffer is detached. The example only grows memory for large inputs. Generated bindings such as `wasm-bindgen`
 and Emscripten re-read `memory.buffer` for this reason. Hand-written glue must do it too.
 
 **Pointers in JS wrappers leak when the wrapper dies first.** A JS object that holds a
@@ -722,7 +718,7 @@ Retainers pane to see which object owns the reference and delete that edge.
 
 Shallow size is the object's own bytes — an array of 4,000 pointers is 131 KB regardless of
 what it points at. Retained size is computed over the dominator tree and includes everything
-reachable only through that object, so the same array can retain 4.8 MB of detached rows.
+reachable only through that object, so the same array can retain 4.95 MB of detached rows.
 Sorting by shallow size puts small fat objects on top and hides the real owner. Always sort
 by retained size, then open Retainers on the top row.
 
@@ -828,7 +824,7 @@ always a module-scope container.
 **Short:** Self time attributes only the work a function did itself, while total time includes everything it called, so only self time names the culprit.
 
 A router at 1,240 ms total and 60 ms self is not slow; it called something that is. Switch to
-Bottom-Up and sort by self time to find the 890 ms `formatCurrency` underneath it. Total time
+Bottom-Up and sort by self time to find the 680 ms of self time in `formatCurrency` underneath it. Total time
 is what you use afterwards, to decide whether to optimise that function or to stop calling it
 so often.
 
@@ -860,7 +856,7 @@ to trace through. The equivalent 100,000 `{x, y, z}` objects measure roughly 5 M
 a WASM boundary, and is pure obfuscation in a settings form — measure before converting.
 
 **Q: Why does a typed array over WebAssembly memory suddenly read as empty?**
-**Short:** A `memory.grow()` replaced the `ArrayBuffer` and detached the old one, so every view built on it now has length 0; create views after the last call that can allocate.
+**Short:** When non-shared WebAssembly memory grows, it detaches the old buffer and its typed array views report length zero.
 
 Linear memory grows in 64 KiB pages, and on a non-shared memory each grow swaps in a new
 `ArrayBuffer`. A `Uint8Array` cached at startup still points at the old, detached buffer.
@@ -913,7 +909,7 @@ and with Reporting API `crash` reports carrying `reason: "oom"`.
 ### The trading dashboard that had to be reloaded at lunchtime
 
 **The system.** An institutional price grid, 4,000 instrument rows, updating on a WebSocket
-feed at roughly 200 messages per second, one route in a client-side-routed SPA. Traders kept
+feed with bursts of about 200 messages per second, one route in a client-side-routed SPA. Traders kept
 it open from 08:00 to 17:00. By 13:00 route transitions took 900 ms, by 16:00 the tab held
 2.1 GB, and the team's documented workaround was "reload after lunch".
 
@@ -922,8 +918,7 @@ it open from 08:00 to 17:00. By 13:00 route transitions took 900 ms, by 16:00 th
 per transition on a page whose visible state was byte-identical at both ends.
 
 **Step 2 — read the retainers.** The Comparison view's top row by retained size was
-`Detached HTMLTableRowElement`, 3.4 million of them across the day. The retaining chain read
-`window` to `rowCache` to a `Map` entry to the node.
+`Detached HTMLTableRowElement`, 40,000 of them after the ten transitions. A row still in the cache had a retaining path through `rowCache`. Replaced rows had a path through their resize callbacks.
 
 ```ts
 // BROKEN: strong keys, no eviction, and a listener per row on a target that never dies.
@@ -933,17 +928,14 @@ function renderRows(data: Row[]) {
   tbody.replaceChildren();                          // rows leave the document
   for (const d of data) {
     const tr = buildRow(d);
-    rowCache.set(d.id, tr);                         // ...and are retained here forever
+    rowCache.set(d.id, tr);                         // replaces the cached row for this ID
     window.addEventListener("resize", () => fitRow(tr, d));   // never removed
     tbody.append(tr);
   }
 }
 ```
 
-Three defects stacked. The `Map` retained every row ever built. Each `resize` listener
-retained its own `tr` and `d` through the closure, independently of the `Map`. And with
-`replaceChildren` firing 200 times per second on a feed burst, the population grew about
-800,000 rows per hour.
+The `Map` kept the latest row for each ID, including IDs the table stopped showing. Each `resize` listener kept its own row and data alive. Each full render left 4,000 rows behind, so ten transitions left 40,000.
 
 ```ts
 // FIX: metadata weakly keyed by the live node, one delegated listener, bounded rendering.
@@ -976,7 +968,7 @@ the same pattern six weeks later, in a different component, before review.
 |--------|--------|-------|
 | Retained per route transition | 35.8 MB | 0.4 MB |
 | Heap at 17:00 | 2,100 MB | 141 MB |
-| Detached rows across a session | 3.4 million | under 5,000 |
+| Detached rows after 10 cycles | 40,000 | under 5,000 |
 | `resize` listeners after 10 cycles | 40,000 | 1 |
 | Route transition at 16:00 | 900 ms | 42 ms |
 | Tab discards per week, p95 device | 31 | 0 |
@@ -985,7 +977,7 @@ the same pattern six weeks later, in a different component, before review.
 
 1. The absolute number was never the bug report. 118 MB to 476 MB across a cycle that should
    have netted zero was, and it took four minutes to measure.
-2. Two independent retainers held the same nodes. Fixing the `Map` alone would have moved
-   the number 30 percent and convinced everyone the diagnosis was wrong.
+2. Two retainers held rows. Every row in the `Map` also had its own listener, so fixing the
+   `Map` alone would have freed no rows and convinced everyone the diagnosis was wrong.
 3. The largest win was not the leak fix. Rendering 12 changed cells instead of 4,000 rows
    removed the allocation pressure that had turned a slow leak into a same-day outage.

@@ -491,8 +491,8 @@ SELECT i.invoice_id,
 FROM invoice i;
 ```
 
-The `CHECK` on `status` and `number` assigns the invoice number at finalization, so a draft that
-is discarded never consumes a number. The trigger blocks every change to the lines of a non-draft
+The finalization update assigns the invoice number. The `CHECK` requires the number to be
+null on a draft and present after finalization, so a discarded draft consumes no number. The trigger blocks every change to the lines of a non-draft
 invoice. §10.2 shows the attempt and the credit note that replaces it.
 
 ### 6.5 Billing anchors and month ends
@@ -809,7 +809,7 @@ customer, meter and quantity in the same second are both billable. Keep the ids 
 longest retry window, and record the received time apart from the occurred time.
 
 **Q: What do you do with usage events that arrive after the invoice for their period is finalized?**
-**Short:** Never reopen the invoice. Rate the event at its own time and add it as an adjustment line on the next invoice, with the original service period on the line.
+**Short:** Rate the late event at its own time and add an adjustment to the next draft invoice with the original service period.
 
 A grace window before finalization (an hour or a day, as an assumption you size from observed
 lateness) catches most late events. Anything later becomes an adjustment that names the period it
@@ -997,8 +997,8 @@ The system now says the paid November invoice totals 940,000 cents. The customer
 record and the payment all say 900,000. Reconciliation shows a 40,000-cent difference on an invoice
 marked paid, and revenue for November is wrong in a period finance may have closed.
 
-**Fix.** A late event never touches a non-draft invoice. It goes onto the next open invoice as an
-adjustment line that names the original service period.
+**Fix.** Add the late event to the next draft invoice before finalization. The adjustment line
+names the original service period.
 
 ```java
 // FIX

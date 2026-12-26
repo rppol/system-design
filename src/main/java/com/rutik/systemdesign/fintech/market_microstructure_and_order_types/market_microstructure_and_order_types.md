@@ -226,9 +226,8 @@ nothing to the NBBO, because they display no quote. The two exchanges feed it.
   99.99                                     600
 ```
 
-No single venue shows the NBBO here: Venue X alone has a 0.03 spread. Venue Y happens to hold
-both best prices, but a router that read only Venue X would see 100.00 by 100.03 and pay 0.01
-too much on a buy. The midpoint 100.015 falls between two ticks, which is the problem §6.1 and
+Venue Y shows both sides of the NBBO. A router that reads only Venue X sees 100.00 by 100.03
+and can pay 0.01 more on a buy. The midpoint 100.015 falls between two ticks, which is the problem §6.1 and
 §14 solve.
 
 ### 5.3 Venue types by transparency and counterparty
@@ -340,9 +339,8 @@ public class SpreadCost {
 }
 ```
 
-The buyer paid half the quoted spread because the fill was at 100.03, inside the 100.04 offer.
-That gap between quoted and effective spread is the price improvement a wholesaler or a
-midpoint ATS reports to win order flow.
+The buyer pays 0.01 above the 100.02 midpoint, a quarter of the quoted spread. The effective
+spread is 0.02, half the quoted spread. Price improvement is 0.01 against the 100.04 offer.
 
 ### 6.3 Building the NBBO and checking for a trade-through
 
@@ -625,8 +623,10 @@ public class LongTickCheck {
 }
 ```
 
-`longValueExact` throws if the text has more decimals than the scale, which is the correct
-answer for a price finer than the venue allows.
+`longValueExact` rejects a scaled value with a fractional part or one outside the `long` range.
+Extra trailing zeros can convert exactly. The scale is 4 digits, so `100.295` becomes `1002950`
+units and the tick of 0.01 becomes 100 units. The tick check rejects the price because
+`1002950 % 100` is 50.
 
 ### 10.2 The iceberg that kept its place
 
@@ -744,12 +744,12 @@ doubled value. Tick rules also change: the 2024 Reg NMS amendments set a $0.005 
 stocks, with relief to the first business day of November 2027. Keep tick tables as dated data.
 
 **Q: What is the difference between the quoted spread and the effective spread?**
-**Short:** The quoted spread is ask minus bid on the book. The effective spread is twice the distance from the trade price to the mid.
+**Short:** The quoted spread is the bid-to-ask gap, and the effective spread is twice the execution price's distance from the midpoint.
 
 A buy that fills at 100.03 when the book is 100.00 by 100.04 pays an effective spread of
-2 x 0.01 on a mid of 100.02, about 2 bps, against a quoted spread of about 4 bps. The difference
-is price improvement. Wholesalers and midpoint venues publish effective-spread statistics to
-show it. Compute it with `BigDecimal` and an explicit rounding mode, from prices held as longs.
+2 x 0.01 on a mid of 100.02, about 2 bps, against a quoted spread of about 4 bps. Price
+improvement is 0.01 against the offer. Compute the effective spread with `BigDecimal` and an
+explicit rounding mode, from prices held as longs.
 
 **Q: How does a midpoint peg go wrong on a one-tick-wide market?**
 **Short:** The mid falls between two ticks. If the engine rounds it to the tick grid, the "midpoint" order trades at the bid or the ask.

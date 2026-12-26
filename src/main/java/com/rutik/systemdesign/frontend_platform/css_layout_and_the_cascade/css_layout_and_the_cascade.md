@@ -59,9 +59,7 @@ container queries *and* forces containment. The second job is the one that bites
 
 ## 3. Core Principles
 
-1. **The cascade is a sort, not a search.** Every declaration for a property is collected,
-   then ordered by origin and importance, then layer, then specificity, then source order.
-   Nothing is skipped and nothing is "overridden" — one value wins the sort.
+1. **The cascade sorts applicable declarations.** It compares origin and importance, encapsulation context, style attributes, layers, specificity, scoping proximity, and source order.
 2. **Specificity is a tuple, never a number.** `(id, class, type)` compares
    left to right, and 11 classes never beat 1 id. Thinking of it as 0-1-1-0 arithmetic is
    the mistake that produces `!important`.
@@ -147,15 +145,17 @@ flowchart LR
     classDef spe fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef ord fill:#2c313a,stroke:#98c379,color:#abb2bf
     D(["every declaration<br/>for one property"]) --> O(["1. origin and<br/>importance"])
-    O -->|"still tied"| I(["2. style attribute<br/>beats any selector"])
-    I -->|"still tied"| L(["3. cascade layer<br/>order"])
-    L -->|"still tied"| S(["4. specificity<br/>id, class, type"])
-    S -->|"still tied"| T(["5. last one<br/>in source order"])
+    O -->|"still tied"| C(["2. encapsulation context"])
+    C -->|"still tied"| I(["3. style attribute<br/>before selector rules"])
+    I -->|"still tied"| L(["4. cascade layer<br/>order"])
+    L -->|"still tied"| S(["5. specificity<br/>id, class, type"])
+    S -->|"still tied"| P(["6. scoping proximity"])
+    P -->|"still tied"| T(["7. last one<br/>in source order"])
     T --> W(["the cascaded value<br/>one winner, always"])
     class D,W inp
-    class O org
+    class O,C org
     class I,L lay
-    class S spe
+    class S,P spe
     class T ord
 ```
 
@@ -348,7 +348,7 @@ grow, do shrink, size from content.
 
 | Shorthand | Expands to | Behaviour |
 |-----------|-----------|-----------|
-| `flex: 1` | `1 1 0%` | all items equal width regardless of content |
+| `flex: 1` | `1 1 0%` | equal shares when the items have equal flex factors and their minimum sizes allow it |
 | `flex: auto` | `1 1 auto` | items grow from their content size, so longer text stays wider |
 | `flex: none` | `0 0 auto` | never grows, never shrinks — the right value for an icon |
 | `flex: 0 1 200px` | as written | 200px preferred, may shrink, never grows |
@@ -386,7 +386,7 @@ If a track is wider than you asked for, this is the reason.
 ```
 
 `auto-fill` creates as many tracks as fit and **keeps the empty ones**, so three cards in a
-1200px container sit at 260px each with space to the right. `auto-fit` collapses empty tracks
+1200px container sit at 288px each, with a fourth track left empty. `auto-fit` collapses empty tracks
 to zero, so those same three stretch to 389px each. Use `auto-fit` for a gallery, `auto-fill`
 when the column rhythm must stay stable as items are added. The `min(260px, 100%)` guard is
 required — a bare `minmax(260px, 1fr)` overflows a 240px phone, because 260px is a hard floor.
@@ -705,7 +705,7 @@ as its own compositing root, and Elements shows a "stacking context" badge.
 ### Pitfall 2: a flex item that refuses to shrink
 
 ```css
-/* BROKEN — one long URL in .cell pushes the row 340px past its container. */
+/* BROKEN: a long URL makes the cells overflow the capped row. */
 .row  { display: flex; gap: 12px; max-inline-size: 600px; }
 .cell { flex: 1; }                       /* min-width: auto = min-content = the whole URL */
 
@@ -713,10 +713,7 @@ as its own compositing root, and Elements shows a "stacking context" badge.
 .cell { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
 ```
 
-`min-width: auto` on flex items is the initial value, not something you set, and grid items
-carry the same default — the grid idiom is `minmax(0, 1fr)` in place of `1fr`. The symptom is
-always the same: a container that is wider than its declared `max-width`, with no rule
-anywhere in DevTools that explains the width.
+Flex and grid items start with `min-width: auto`. A grid can use `minmax(0, 1fr)` to let a track shrink. In this example the row stays within 600px, but its contents overflow.
 
 ### Pitfall 3: one unlayered vendor rule outranks every layer
 
@@ -826,8 +823,8 @@ and if you declared a single-column grid you wanted flex. A page grid of flex ro
 
 Set `min-inline-size: 0` on the item and it will shrink; add `overflow-wrap: anywhere` or
 `overflow: hidden` to decide what happens to the content. Grid items carry the identical
-default, where the idiom is `minmax(0, 1fr)` instead of `1fr`. The symptom is a container wider
-than its own declared `max-width` with no rule in DevTools that explains it.
+default, where the idiom is `minmax(0, 1fr)` instead of `1fr`. The symptom is content that
+spills out of a row while the row itself stays within its `max-width`.
 
 **Q: How does specificity work, and why is it not a single number?**
 **Short:** Specificity compares three independent counts — ids, then class-like selectors, then type-like selectors — left to right with no carrying, so eleven classes never beat one id.
@@ -895,10 +892,10 @@ an HTML attribute that inherits down the DOM; select on computed direction with 
 rather than `[dir="rtl"]`, and use `dir="auto"` per field for user-generated text.
 
 **Q: What is the difference between `auto-fit` and `auto-fill`?**
-**Short:** Auto-fill keeps empty tracks at their minimum size while auto-fit collapses them to zero, so with a 1fr maximum auto-fit stretches the existing items to fill the row.
+**Short:** Auto-fill keeps empty tracks while auto-fit collapses them to zero, so with a 1fr maximum auto-fit stretches the existing items to fill the row.
 
-Three cards in a 1200px container with `repeat(auto-fill, minmax(260px, 1fr))` sit at 260px
-each with empty space to the right; `auto-fit` stretches them to 389px each. Use `auto-fit` for
+Three cards in a 1200px container with a 16px gap and `repeat(auto-fill, minmax(260px, 1fr))` sit
+at 288px each, with a fourth track left empty; `auto-fit` stretches them to 389px each. Use `auto-fit` for
 a gallery that should always look full and `auto-fill` when the column rhythm must stay stable.
 Both need `minmax(min(260px, 100%), 1fr)`, or the grid overflows any narrower viewport.
 

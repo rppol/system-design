@@ -44,10 +44,7 @@ forms, images, scripts — and breaking those retroactively was never an option.
 preflight, and of `SameSite`. Every mitigation in this module exists because a request can
 have effects on the server whether or not the caller is allowed to read what comes back.
 
-**Key insight.** A CORS error is never a client-side bug you can fix in client-side code.
-The browser is enforcing a decision the *server* failed to express. No amount of header
-setting on the request fixes it, which is why the `mode: "no-cors"` "fix" people find is
-not a fix — it silences the error by making the response permanently unreadable.
+**Key insight.** The server grants CORS permission through response headers. The client can fix a bad URL, such as a redirect before a preflighted endpoint. Using `mode: "no-cors"` makes the response opaque to script.
 
 ---
 
@@ -57,10 +54,9 @@ not a fix — it silences the error by making the response permanently unreadabl
    `http://app.example` are different origins. So are `app.example` and
    `www.app.example`, and `:443` and `:8443`. Nothing about "the same company" or "the
    same domain" enters into it.
-2. **The policy restricts reading, not sending.** A cross-origin `<img>`, `<script>`,
-   `<form>` submit and a `fetch` all leave the browser. Only the *response* is gated.
+2. **CORS can gate the request and the response.** A failed preflight stops the actual request. Without a required preflight, a request can reach the server even if script cannot read the response.
 3. **CORS is a server-side relaxation, expressed in response headers.** The client cannot
-   opt itself in. Every `Access-Control-*` header is set by the server.
+   opt itself in. In a preflight, the browser sends `Access-Control-Request-Method` and, when needed, `Access-Control-Request-Headers`.
 4. **A preflight is a separate real HTTP request.** `OPTIONS`, sent before the actual one,
    carrying no credentials and no body. A server that routes `OPTIONS` to authentication
    will fail every preflight.
@@ -327,12 +323,11 @@ const res = await fetch("https://api.example/me");
 const res = await fetch("https://api.example/me", { credentials: "include" });
 ```
 
-...and the server must satisfy three conditions simultaneously:
+...and the server must return an explicit allowed origin and allow credentials:
 
 ```
 Access-Control-Allow-Origin: https://app.example      # explicit, never *
 Access-Control-Allow-Credentials: true
-Vary: Origin                                          # so caches do not cross wires
 ```
 
 If the server echoes `*` while the client sends credentials, the browser rejects the
@@ -340,8 +335,7 @@ response even though every header "looks" permissive. The specification forbids 
 combination because `*` means "any origin", and any-origin plus ambient credentials is the
 exact hole the same-origin policy exists to close.
 
-The fourth part is the cookie itself: it must carry `SameSite=None; Secure` to be attached
-cross-site at all. All four have to hold. Three out of four fails silently as "logged out".
+The fourth part is an eligible cookie. A cross-site fetch needs `SameSite=None; Secure` and a browser policy that permits the cookie. Include `Vary: Origin` if the server chooses the allowed origin from the request, so caches keep those responses separate.
 
 ### 6.4 `SameSite` and what changed under it
 
@@ -432,8 +426,7 @@ for the routing layer.
 
 ### 6.8 CSRF still exists, and CORS does not stop it
 
-CORS governs reads. A cross-site `<form method="POST">` needs no CORS approval at all, and
-under `SameSite=Lax` a top-level navigation still carries the cookie. So:
+A cross-site `<form method="POST">` needs no CORS approval. An explicit `SameSite=Lax` cookie can accompany a top-level cross-site GET, but the browser omits it on a cross-site POST. The example assumes a `SameSite=None; Secure` cookie that the browser allows.
 
 ```html
 <!-- BROKEN: this submits with the victim's cookie if SameSite is None -->
@@ -878,9 +871,7 @@ and, after a platform migration, moved its API from `https://app.acme.test/api` 
 `https://api.acme.test`. Cookie sessions, 40,000 daily users, 11 engineers.
 
 **The symptom.** Immediately after the cutover, every user was signed out on load. The
-network panel showed `200` responses. CORS had been configured; `Access-Control-Allow-Origin`
-was present. Three engineers spent a day widening CORS configuration that was already
-correct.
+network panel showed `200` responses. The response had `Access-Control-Allow-Origin`. Three engineers spent a day widening CORS rules while the requests still lacked cookies.
 
 **Step 1: the request, not the response.** The diagnosis took two minutes once someone
 looked at the right half of the exchange: the outgoing request had **no Cookie header at
@@ -902,8 +893,7 @@ Set-Cookie: session=...; HttpOnly; Secure; Path=/
 Access-Control-Allow-Origin: *
 ```
 
-Three independent defects, each individually sufficient to produce "logged out", and each
-invisible in the response headers everyone was staring at.
+Either client credentials mode or cookie scope can leave the request without a cookie. The response's wildcard origin also blocks script from reading a credentialed response.
 
 **Step 2: the three-part fix.** `app.acme.test` and `api.acme.test` share the site
 `acme.test`, so `SameSite=Lax` was never the blocker; the cookie's scope was.

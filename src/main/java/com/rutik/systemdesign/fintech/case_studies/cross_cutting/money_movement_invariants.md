@@ -48,7 +48,7 @@ The idempotency-key pattern, its race and its storage are in [distributed transa
 ## 3. Core Principles
 
 - **Conservation is per currency.** A USD 10.00 debit and a EUR 10.00 credit sum to zero as numbers and are still wrong. An FX trade is two balanced legs, one per currency, through FX clearing accounts.
-- **Available is derived, and the floor is on available.** Available balance is the ledger balance minus holds and pending debits. The constraint is on available, because a customer spends available, not ledger.
+- **Available is derived, and the floor is on available.** Available balance is the posted balance minus reserved funds, including holds and pending debits. The constraint is on available, because a customer spends available, not ledger.
 - **Exactly once is an effect, never a delivery.** Messages arrive more than once. The ledger accepts the effect once per idempotency key and returns the stored result for a repeat.
 - **History is written once.** Posted rows are never updated or deleted. A correction is a reversing entry that points at the original. A partial refund is a new transfer, not a partial reversal.
 - **Every external movement has one internal twin.** An unexpected bank credit still gets an internal transfer, to a suspense account. Then I5 stays exact, and the break is visible as a suspense balance with an age.
@@ -758,7 +758,7 @@ The trigger groups the entry's postings by currency and raises if any sum is not
 **Q: Is a negative balance always a bug?**
 **Short:** No. A customer account may go negative only to an overdraft limit that a product sets, and accounts that mirror outside balances, such as a PSP receivable, move sign with timing.
 
-The floor rule applies to available balance on accounts with a customer promise. Put `overdraft_limit` on the balance row, zero by default, and check `posted - held >= -overdraft_limit`. A bank clearing account or a PSP receivable has no floor, because the PSP can net refunds before sales. Reconciliation watches those accounts instead.
+The floor rule applies to available balance on accounts with a customer promise. Put `overdraft_limit` on the balance row, zero by default, and check `posted - held >= -overdraft_limit`. The `held` column includes pending debits that still reserve funds. A bank clearing account or a PSP receivable has no floor, because the PSP can net refunds before sales. Reconciliation watches those accounts instead.
 
 **Q: Does an idempotency key give you exactly-once money movement?**
 **Short:** It gives exactly-once effect inside one system for one key scope. A retry with a new key, or a downstream call with no key, still moves money twice.

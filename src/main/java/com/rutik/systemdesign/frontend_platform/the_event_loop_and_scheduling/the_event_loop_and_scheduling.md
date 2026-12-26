@@ -115,7 +115,7 @@ flowchart LR
     classDef bad fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef mid fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef fix fill:#2c313a,stroke:#98c379,color:#abb2bf
-    A(["one long task<br/>click dead for N ms"]) --> AF(["chunk and yield"])
+    A(["one long task<br/>delays input and paint"]) --> AF(["chunk and yield"])
     B(["microtask starvation<br/>total freeze, zero paint"]) --> BF(["convert the chain<br/>to tasks"])
     C(["many medium tasks<br/>jerky, never frozen"]) --> CF(["batch, coalesce,<br/>drop work"])
     class A,B bad
@@ -123,8 +123,7 @@ flowchart LR
     class AF,BF,CF fix
 ```
 
-Only the middle one produces no paint at all, which is why a total freeze is diagnostically
-useful: it points at a microtask chain, not at slow code.
+A long task blocks main-thread paint until it returns. A microtask chain blocks it until the queue drains. Use the trace to see which work fills the gap.
 
 ---
 
@@ -259,12 +258,11 @@ let b = 0;
   work();
   if (++b < 500) setTimeout(viaTask, 0);       // a NEW task -> the loop turns
 })();
-// 500 turns, ~2,500 ms wall clock (1 ms work + a >= 4 ms clamp each).
-// Frames painted: ~150. Clicks handled: all of them, within one frame.
+// 500 steps. The 4 ms timer minimum applies after nesting exceeds five.
+// Each task gives the browser a chance to paint or handle input.
 ```
 
-The task version takes **5x longer** and the page stays usable throughout. That trade — slower
-in total, responsive at every moment — is the entire discipline.
+Allow about 2,500 ms for the task version if most timers wait around 4 ms. The browser can handle input and paint between tasks.
 
 ```mermaid
 sequenceDiagram
@@ -457,10 +455,7 @@ while (queue.length) {
 }
 ```
 
-A time budget bounds how often you yield. One yield per 50 ms of work is at most 20 yields
-per second, and no single task grows into a long task. `isInputPending` also never shipped
-outside Chromium, so the time-budget loop is the only version that behaves the same in every
-browser. Treat `isInputPending()` as an API to recognize in old code, not to add to new code.
+A 50 ms budget yields at most 20 times per second. The loop checks only after each item, so a chunk can exceed its budget and count as a long task. Use a lower budget and split any item that can take too long.
 
 ### 6.7 Web Workers — a second thread, not a second DOM
 
@@ -604,8 +599,7 @@ function renderReport(rows) {                        // rows.length === 20000
   table.appendChild(frag);
 }
 
-// FIX — same work, 80 tasks of ~18 ms each. The loop turns between chunks, so every
-// intermediate frame paints and every click is answered within one frame.
+// FIX: 80 chunks of about 18 ms each with a chance for input and paint between chunks.
 async function renderReport(rows) {
   const frag = document.createDocumentFragment();
   for (let i = 0; i < rows.length; i++) {
