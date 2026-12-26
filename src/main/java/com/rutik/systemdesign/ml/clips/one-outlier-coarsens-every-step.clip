@@ -1,0 +1,147 @@
+# One weight is far too large. Why do all the others get worse?
+writer ml-14
+page ml/model_compression_and_efficiency/model_compression_and_efficiency.md
+example 0 3 6 7 12 16 0.72 weights made up inside the range of the page, and 16 steps drawn in place of 256
+stage 36 35.4 10
+R bar 15.7,2.2 gold w=200 0.1464 "range" "1.76"
+AX cells 18.5,19.0 grey "_" side=346 tall=2
+t0 cells 6.43,19.0 grey "_" side=3 tall=18
+t1 cells 7.86,19.0 grey "_" side=3 tall=18
+t2 cells 9.3,19.0 grey "_" side=3 tall=18
+t3 cells 10.73,19.0 grey "_" side=3 tall=18
+t4 cells 12.16,19.0 grey "_" side=3 tall=18
+t5 cells 13.59,19.0 grey "_" side=3 tall=18
+t6 cells 15.02,19.0 grey "_" side=3 tall=18
+t7 cells 16.45,19.0 grey "_" side=3 tall=18
+t8 cells 17.88,19.0 grey "_" side=3 tall=18
+t9 cells 19.32,19.0 grey "_" side=3 tall=18
+t10 cells 20.75,19.0 grey "_" side=3 tall=18
+t11 cells 22.18,19.0 grey "_" side=3 tall=18
+t12 cells 23.61,19.0 grey "_" side=3 tall=18
+t13 cells 25.04,19.0 grey "_" side=3 tall=18
+t14 cells 26.47,19.0 grey "_" side=3 tall=18
+t15 cells 27.9,19.0 grey "_" side=3 tall=18
+z text 13.59,21.0 "0"
+c0 dot 6.03,9.6 orange hidden
+k0 dot 6.03,9.6 orange hidden
+w0 dot 6.03,9.6 blue "-0.62"
+c1 dot 8.47,9.6 orange hidden
+k1 dot 8.47,9.6 orange hidden
+w1 dot 8.47,9.6 blue
+c2 dot 12.13,9.6 orange hidden
+k2 dot 12.13,9.6 orange hidden
+w2 dot 12.13,9.6 blue
+c3 dot 14.81,9.6 orange hidden
+k3 dot 14.81,9.6 orange hidden
+w3 dot 14.81,9.6 blue
+c4 dot 17.86,9.6 orange hidden
+k4 dot 17.86,9.6 orange hidden
+w4 dot 17.86,9.6 blue
+c5 dot 27.5,9.6 orange hidden
+k5 dot 27.5,9.6 orange hidden
+w5 dot 27.5,9.6 blue "1.14"
+c6 dot 22.37,9.6 orange hidden
+O dot 22.37,9.6 blue "0.72"
+t text 35.4,5.9 right ""
+cO dot 29.25,21.7 orange hidden
+Q cells 24,25.4 purple hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=3 tall=18
+qt text 1.1,25.4 left ""
+l1 text 1.1,28.6 left "blue: 7 real weights, grey: 16 steps"
+l2 text 1.1,30.6 left ""
+l3 text 1.1,32.6 left ""
+l4 text 1.1,34.4 left ""
+
+> To save memory a weight may only take a few steps. Spread them over the range.
+quote chop that range into 256 evenly spaced buckets
+quote = 1.76 / 255
+quote observed over the range [-0.62, +1.14]
+expect 7 w0+w1+w2+w3+w4+w5+O blue
+expect 16 t0+t1+t2+t3+t4+t5+t6+t7+t8+t9+t10+t11+t12+t13+t14+t15
+
+> Each weight goes to the nearest step. The steps are close, so it hardly moves.
+quote Snap to the nearest grid point. This is where information is destroyed
+show c0+c1+c2+c3+c4+c5+c6
+then move c0 6.43,17.3 trail
+move c1 7.86,17.3 trail
+move c2 12.16,17.3 trail
+move c3 15.02,17.3 trail
+move c4 17.88,17.3 trail
+move c5 27.9,17.3 trail
+move c6 22.18,17.3 trail
+then set l2 "orange: what the model keeps"
+expect 7 c0+c1+c2+c3+c4+c5+c6 orange
+
+> Now one weight is 11.4, not 0.72. The same 16 steps must reach that far too.
+quote Suppose one weight in that tensor were 11.4 instead of 1.14
+quote range 12.02 ->  scale 0.047137
+hide c0+c1+c2+c3+c4+c5+c6
+then set O ""
+move O 34.6,9.6
+fill R 1
+set R "12.02"
+then set t "11.4, far to the right"
+then move t0 3.81,19.0
+move t1 13.59,19.0
+move t2 23.37,19.0
+move t3 33.14,19.0
+move t4 36.3,19.0
+move t5 36.3,19.0
+move t6 36.3,19.0
+move t7 36.3,19.0
+move t8 36.3,19.0
+move t9 36.3,19.0
+move t10 36.3,19.0
+move t11 36.3,19.0
+move t12 36.3,19.0
+move t13 36.3,19.0
+move t14 36.3,19.0
+move t15 36.3,19.0
+then hide t4+t5+t6+t7+t8+t9+t10+t11+t12+t13+t14+t15
+set l1 "blue: 7 real weights, grey: 16 steps, 12 are further right"
+expect 4 t0+t1+t2+t3+t4+t5+t6+t7+t8+t9+t10+t11+t12+t13+t14+t15
+
+> The other 6 go to the nearest step again. It is far now: 6 weights, 3 values.
+quote Every other weight in the tensor is now quantized 6.8x more coarsely
+show k0+k1+k2+k3+k4+k5
+then move k0 3.81,17.3 trail
+move k1 3.81,15.7 trail
+move k2 13.59,17.3 trail
+move k3 13.59,15.7 trail
+move k4 13.59,14.1 trail
+move k5 23.37,17.3 trail
+then set l3 "with 256 steps too, the gaps are 6.8 times wider"
+expect 6 k0+k1+k2+k3+k4+k5 orange
+
+> One fix: the group with the large weight gets its own steps. The others recover.
+quote give each output channel its own range so one bad channel cannot poison the rest
+hide k0+k1+k2+k3+k4+k5
+set t ""
+set l3 ""
+then show Q
+set qt "own steps for 11.4"
+move O 29.25,21.7
+then show t4+t5+t6+t7+t8+t9+t10+t11+t12+t13+t14+t15
+then move t0 6.43,19.0
+move t1 7.86,19.0
+move t2 9.3,19.0
+move t3 10.73,19.0
+move t4 12.16,19.0
+move t5 13.59,19.0
+move t6 15.02,19.0
+move t7 16.45,19.0
+move t8 17.88,19.0
+move t9 19.32,19.0
+move t10 20.75,19.0
+move t11 22.18,19.0
+move t12 23.61,19.0
+move t13 25.04,19.0
+move t14 26.47,19.0
+move t15 27.9,19.0
+fill R 0.1464
+set R "1.76 for the 6"
+set l1 "blue: 7 real weights, grey and purple: 16 steps each"
+then show c0+c1+c2+c3+c4+c5+cO
+then move cO 29.25,23.7
+then set l3 "one range for all: 6 weights became 3 values"
+set l4 "a range for each group: 6 values again"
+expect 7 c0+c1+c2+c3+c4+c5+cO orange

@@ -186,6 +186,8 @@ The final answer is `C1 = {1, 2, 4}` and `C2 = {8, 9, 11}` with inertia `9.33`. 
 
 **Why the initialization matters so much.** Nothing above guarantees the *global* minimum — only that `J` stops falling. A different start can freeze into a worse local optimum with a higher final `J`, which is exactly why sklearn's `n_init=10` runs the whole loop ten times and keeps the lowest-inertia result, and why `init="k-means++"` spreads the initial centroids apart instead of dropping two of them on top of each other as this walk deliberately did.
 
+<!-- clip assign-then-move-until-no-point-switches -->
+
 ### DBSCAN Reachability
 
 ```mermaid
@@ -200,7 +202,7 @@ flowchart TD
 
     p([Unvisited point p]) --> nbr["Find all points within\neps radius → N(p)"]
     nbr --> test{"|N(p)| ≥ min_samples?"}
-    test -->|"no"| noise["Mark NOISE\nlabel = -1"]
+    test -->|"no"| noise["Mark as noise for now\nMay join later as border"]
     test -->|"yes"| core["p is a CORE point"]
     core --> expand["Expand cluster: add all\ndensity-reachable points\nBFS/DFS over neighbors"]
 
@@ -211,7 +213,7 @@ flowchart TD
     class core,expand train
 ```
 
-A point seeds a cluster only when its eps-neighborhood holds at least min_samples points (a CORE point); sparser points are labeled noise (-1). Because clusters grow by chaining density-reachable neighbors, DBSCAN recovers arbitrary shapes that centroid-based k-means cannot.
+A point can start or grow a cluster if its radius contains at least `min_samples` points, including itself. This is a core point. A non-core point can join as a border point if a core point reaches it. DBSCAN labels the remaining points noise. Clusters can follow chains of core points, so they can have irregular shapes.
 
 The whole algorithm rests on one test applied to every point:
 
@@ -229,7 +231,7 @@ That framing explains DBSCAN's two headline properties in one go. There is no `k
 | Symbol | What it is |
 |--------|------------|
 | `eps` | Neighborhood radius. The "how close counts as close" dial, in the same units as your (scaled) features |
-| `min_samples` | How many neighbors make a point dense. Rule of thumb in the code below: `2 * n_features` |
+| `min_samples` | How many points in the circle, `p` included, make `p` dense. Rule of thumb in the code below: `2 * n_features` |
 | `N(p)` | The set of points within `eps` of `p`. Conventionally **includes `p` itself** |
 | Core point | Dense enough to seed and grow a cluster |
 | Border point | Not dense itself, but inside some core point's circle — it joins, it never recruits |
@@ -254,13 +256,15 @@ That framing explains DBSCAN's two headline properties in one go. There is no `k
      C:  {C, A, B, D}       |N(C)| = 4  >= 3   -> CORE
      D:  {D, C}             |N(D)| = 2  <  3   -> not core...
                             ...but D is in N(C) and C is core -> BORDER
-     E:  {E}                |N(E)| = 1  <  3   -> not core, in nobody's circle -> NOISE
+     E:  {E}                |N(E)| = 1  <  3   -> not core, outside every core circle -> NOISE
 
   result:  cluster 0 = {A, B, C, D}      labels = [0, 0, 0, 0, -1]
            E         = noise (-1)
 ```
 
-Notice how sensitive the answer is to the two knobs. Drop `eps` to `1.2` and `D` (nearest neighbor at `1.500`) is cut loose as a second noise point; raise `min_samples` to `4` and only `C` stays core, so `A` and `B` demote to border and the cluster survives but nothing else could have seeded it. This knife-edge is Pitfall 4 in Section 10 — on unscaled data every distance is dominated by the largest-range feature, `eps = 0.5` becomes meaningless, and DBSCAN returns one giant blob.
+Notice how sensitive the answer is to the two knobs. Drop `eps` to `1.2` and `D` (nearest neighbor at `1.500`) is cut loose as a second noise point; raise `min_samples` to `4` and only `C` stays core, so `A` and `B` demote to border and the cluster survives but nothing else could have seeded it. This knife-edge is Pitfall 4 in Section 10 — on unscaled data every distance is dominated by the largest-range feature. With salary in rupees, `eps = 0.5` is far too small, and DBSCAN labels almost every point noise.
+
+<!-- clip cluster-spreads-only-through-crowded-points -->
 
 ### PCA Pipeline
 
@@ -286,7 +290,7 @@ flowchart TD
     class project train
 ```
 
-Centering first is essential — PCA finds directions of maximum variance, and an off-center cloud would bias the first component toward the mean vector rather than the true spread. Keeping the top-k eigenvectors retains the most variance per dimension kept.
+PCA centers the data to measure spread around the mean. If you use the uncentered data matrix, a large mean can pull the first axis toward the offset. Keeping the top-k eigenvectors retains the most variance for k axes.
 
 The two equations doing the work in that pipeline:
 
@@ -338,7 +342,9 @@ The payoff of that framing is that PCA is not choosing among your original colum
 
 Keeping only PC1 collapses 2-D to 1-D while throwing away 1.42% of the variance. That trade is the entire PCA decision, and the same arithmetic scales up — with four eigenvalues `4.0, 1.5, 0.4, 0.1` (total `6.0`) the ratios are `66.67%, 25.00%, 6.67%, 1.67%` and the cumulative curve reads `66.67%, 91.67%, 98.33%, 100%`, so a 95% target keeps 3 of 4 components. It is exactly the calculation behind "MNIST 784 pixels to 154 components at 95% variance" in Section 7.
 
-**Why centering is not optional, and why scaling comes first.** Skip the centering and `X^T X / (n-1)` measures spread around the *origin*, not around the data — PC1 then points at the mean vector and reports enormous "variance" that is really just offset. Skip the scaling and the covariance is denominated in whatever unit is biggest: with `age` in years and `salary` in rupees, `C[salary][salary]` dwarfs everything, `lambda_1` is ~100% salary, and PC1 is nothing but a re-labeled salary column.
+**Centered data and feature scale.** Without centering, `X^T X / (n-1)` includes the effect of the mean offset from the origin. An axis can then reflect that offset instead of the spread around the mean. Rescale features when their units should have comparable influence. Otherwise a feature such as salary in rupees can dominate age in years.
+
+<!-- clip axis-turns-until-the-shadow-is-widest -->
 
 ### Choosing k — the Elbow Method
 
@@ -826,7 +832,7 @@ A data scientist ran k-means with k=10 "because it seemed right." Production seg
 A researcher used 2-D t-SNE coordinates as input features for a downstream classifier. t-SNE distances are meaningless — the algorithm distorts global distances to preserve local topology. The classifier performed worse than random on held-out data. Fix: use UMAP (which can transform new points and preserves more structure) or PCA for feature extraction; use t-SNE for visualization only.
 
 **Pitfall 4: DBSCAN eps sensitivity.**
-Setting eps=0.5 on un-scaled data with mixed feature ranges caused DBSCAN to produce a single massive cluster (everything was "nearby" in relative terms). Fix: always scale; use k-distance plot to select eps empirically.
+Setting eps=0.5 on un-scaled data with mixed feature ranges caused DBSCAN to label almost every point noise, because the largest-range feature pushed all distances far above 0.5. Fix: always scale; use k-distance plot to select eps empirically.
 
 **Pitfall 5: Ignoring noise points in evaluation.**
 Team computed silhouette score on DBSCAN output including noise label -1. sklearn does not warn — it silently treats -1 as one more cluster, and because noise points are scattered all over the space that pseudo-cluster is maximally incohesive, dragging the reported score down (often to a negative number) and making a good clustering look broken. Fix: mask out noise points (`labels != -1`) before calling `silhouette_score`, and report the noise fraction separately.
@@ -864,9 +870,9 @@ k-means++ selects the first centroid randomly, then chooses each subsequent cent
 The silhouette score measures how similar each point is to its own cluster versus the nearest other cluster: `(b - a) / max(a, b)` where `a` = mean intra-cluster distance and `b` = mean nearest-cluster distance. Range is -1 to +1; > 0.7 indicates strong structure, 0.25–0.5 is weak, negative values mean the point likely belongs to a different cluster. To pick k, compute the mean silhouette for each candidate k and take the k that maximizes it, using the elbow plot as a cross-check.
 
 **Q: How does DBSCAN define a cluster, and what are core, border, and noise points?**
-**Short:** DBSCAN labels points core, border, or noise based on how many neighbors fall within a set radius.
+**Short:** Core points have enough nearby points, including themselves. Border points sit within a core point's radius. The remaining points are noise.
 
-DBSCAN classifies points as: core (has at least `min_samples` neighbors within radius `eps`), border (within eps of a core point but not itself a core point), or noise (neither). A cluster is the set of all density-connected core points and their border points. Noise points receive label -1. This allows DBSCAN to find arbitrarily shaped clusters and explicitly identify outliers.
+DBSCAN classifies points as: core (has at least `min_samples` points within radius `eps`, including itself), border (within eps of a core point but not itself a core point), or noise (neither). A cluster is the set of all density-connected core points and their border points. Noise points receive label -1. This allows DBSCAN to find arbitrarily shaped clusters and explicitly identify outliers.
 
 **Q: When would you choose DBSCAN over k-means?**
 **Short:** Choose DBSCAN for unknown cluster counts or irregular shapes, and k-means for large, globular, interpretable clusters.

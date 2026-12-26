@@ -500,8 +500,10 @@ word?* — multiply the two answers, and reassign the word to a topic drawn in p
 product."
 
 There are no gradients, no matrices, no learning rate. It is pure counting: pluck a token, decrement
-two counters, score `K` options, sample, increment two counters, move to the next token. That is the
+three counters, score `K` options, sample, increment three counters, move to the next token. That is the
 whole algorithm, and it is why a C++ implementation like tomotopy is so fast.
+
+<!-- clip one-word-leaves-and-picks-a-new-topic -->
 
 | Symbol | What it is |
 |--------|------------|
@@ -528,7 +530,7 @@ whole algorithm, and it is why a C++ implementation like tomotopy is so fast.
                                                           sum   = 9.572e-03   1.0000
 
   Sample from [0.1453, 0.7337, 0.1210] -> "billing" with probability 73.4%.
-  Increment n_d,billing and n_billing,refund. Next token.
+  Increment n_d,billing, n_billing,refund and n_billing. Next token.
 ```
 
 Read the fight between the two factors. The **document** prefers shipping (24 tokens already there

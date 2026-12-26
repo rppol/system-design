@@ -1,0 +1,148 @@
+# Ann was named 100 words ago. How does a network still know it is "her" key?
+writer ml-17
+page ml/recurrent_neural_networks/recurrent_neural_networks.md
+stage 36 39.8 10
+example 1 0 20 0.9 0.99 0.81 0.73 0.66 0.59 0.98 0.97 0.96 0.95 100 5 powers of 0.9 and 0.99, computed in Python
+t1 text 1.6,1.6 left "example: a plain RNN keeps 0.9 at each word"
+RG cells 20.9,4.1 grey "x0.9 x0.9 x0.9 x0.9 x0.9" side=54 tall=20
+RS cells 20.9,6.6 blue hidden "0.90 0.81 0.73 0.66 0.59" side=54 tall=22
+LS cells 20.9,18.4 teal hidden "0.99 0.98 0.97 0.96 0.95" side=54 tall=22
+R cells 3.5,6.6 blue hidden "1.00" side=44 tall=22
+L cells 3.5,18.4 teal hidden "1.00" side=44 tall=22
+A cells 3.5,12.5 gold "Ann" side=44 tall=20
+W cells 20.9,12.5 grey "who met Bob in Rome" side=54 tall=20
+X cells 32.5,12.5 gold hidden "Tom" side=44 tall=20
+LG cells 18,20.9 grey "x0.99 x0.99 x0.99 x0.99" side=54 tall=20
+LH cells 32.5,20.9 grey "x0.99" side=54 tall=20
+tw text 20.9,12.5 ""
+hide RS[0..4]+LS[0..4]
+t2 text 1.6,22.9 left "LSTM: a forget gate says how much to keep"
+P plot 19.5,30.8 grey w=290 h=92 x=0..100 y=0..1.05 tick=20 "words read since then, one mark: 20" "how much of the fact Ann is left"
+cr curve P blue hidden "5,0.59049 6,0.53144 7,0.47830 8,0.43047 9,0.38742 10,0.34868 11,0.31381 12,0.28243 13,0.25419 14,0.22877 15,0.20589 16,0.18530 17,0.16677 18,0.15009 19,0.13509 20,0.12158 21,0.10942 22,0.09848 23,0.08863 24,0.07977 25,0.07179 26,0.06461 27,0.05815 28,0.05233 29,0.04710 30,0.04239 31,0.03815 32,0.03434 33,0.03090 34,0.02781 35,0.02503 36,0.02253 37,0.02028 38,0.01825 39,0.01642 40,0.01478 41,0.01330 42,0.01197 43,0.01078 44,0.00970 45,0.00873 46,0.00786 47,0.00707 48,0.00636 49,0.00573 50,0.00515 51,0.00464 52,0.00417 53,0.00376 54,0.00338 55,0.00304 56,0.00274 57,0.00247 58,0.00222 59,0.00200 60,0.00180 61,0.00162 62,0.00146 63,0.00131 64,0.00118 65,0.00106 66,0.00096 67,0.00086 68,0.00077 69,0.00070 70,0.00063 71,0.00056 72,0.00051 73,0.00046 74,0.00041 75,0.00037 76,0.00033 77,0.00030 78,0.00027 79,0.00024 80,0.00022 81,0.00020 82,0.00018 83,0.00016 84,0.00014 85,0.00013 86,0.00012 87,0.00010 88,0.00009 89,0.00008 90,0.00008 91,0.00007 92,0.00006 93,0.00006 94,0.00005 95,0.00004 96,0.00004 97,0.00004 98,0.00003 99,0.00003 100,0.00003"
+cl curve P teal hidden "5,0.95099 6,0.94148 7,0.93207 8,0.92274 9,0.91352 10,0.90438 11,0.89534 12,0.88638 13,0.87752 14,0.86875 15,0.86006 16,0.85146 17,0.84294 18,0.83451 19,0.82617 20,0.81791 21,0.80973 22,0.80163 23,0.79361 24,0.78568 25,0.77782 26,0.77004 27,0.76234 28,0.75472 29,0.74717 30,0.73970 31,0.73230 32,0.72498 33,0.71773 34,0.71055 35,0.70345 36,0.69641 37,0.68945 38,0.68255 39,0.67573 40,0.66897 41,0.66228 42,0.65566 43,0.64910 44,0.64261 45,0.63619 46,0.62982 47,0.62353 48,0.61729 49,0.61112 50,0.60501 51,0.59896 52,0.59297 53,0.58704 54,0.58117 55,0.57535 56,0.56960 57,0.56391 58,0.55827 59,0.55268 60,0.54716 61,0.54169 62,0.53627 63,0.53091 64,0.52560 65,0.52034 66,0.51514 67,0.50999 68,0.50489 69,0.49984 70,0.49484 71,0.48989 72,0.48499 73,0.48014 74,0.47534 75,0.47059 76,0.46588 77,0.46122 78,0.45661 79,0.45204 80,0.44752 81,0.44305 82,0.43862 83,0.43423 84,0.42989 85,0.42559 86,0.42133 87,0.41712 88,0.41295 89,0.40882 90,0.40473 91,0.40068 92,0.39668 93,0.39271 94,0.38878 95,0.38490 96,0.38105 97,0.37724 98,0.37346 99,0.36973 100,0.36603"
+cz curve P teal hidden "100,0.366 100,0"
+dr dot P:0,1 blue hidden
+dl dot P:0,1 teal hidden
+r text 1.6,38.8 left ""
+b text P:4,1 left ""
+
+> Both read "Ann". Much later the text needs this fact: is it her key, or his?
+quote The hidden state at step t
+move A 3.5,12.5
+show R from A
+show L from A
+then show dr
+show dl
+set b "both: 1.00"
+expect 1 R blue
+expect 1 L teal
+
+> The plain RNN mixes in each new word. Each time only 0.9 of the old stays.
+quote With a per-step gradient factor of 0.9 the magnitude decays as 0.9^t
+show RS
+set b ""
+move R 9.3,6.6
+then send W[0] R grey
+then set R[0] "0.90"
+paint RG[0] gold
+move dr P:1,0.9000
+then show RS[0] from RS[0]
+then move R 15.1,6.6
+then send W[1] R grey
+then set R[0] "0.81"
+paint RG[1] gold
+move dr P:2,0.8100
+paint RG[0] grey
+then show RS[1] from RS[1]
+then move R 20.9,6.6
+then send W[2] R grey
+then set R[0] "0.73"
+paint RG[2] gold
+move dr P:3,0.7290
+paint RG[1] grey
+then show RS[2] from RS[2]
+then move R 26.7,6.6
+then send W[3] R grey
+then set R[0] "0.66"
+paint RG[3] gold
+move dr P:4,0.6561
+paint RG[2] grey
+then show RS[3] from RS[3]
+then move R 32.5,6.6
+then send W[4] R grey
+then set R[0] "0.59"
+paint RG[4] gold
+move dr P:5,0.5905
+paint RG[3] grey
+
+> The LSTM has a gate. At 0.99 it keeps nearly all, and new words are added to it.
+quote Forget gate, in `(0,1)`. `1` = keep this memory slot untouched; `0` = wipe it.
+quote The cell state c_t is updated by ADDITION
+paint RG[4] grey
+show LS
+move L 9.3,18.4
+then send W[0] L grey
+then set L[0] "0.99"
+paint LG[0] gold
+move dl P:1,0.9900
+then show LS[0] from LS[0]
+then move L 15.1,18.4
+then send W[1] L grey
+then set L[0] "0.98"
+paint LG[1] gold
+move dl P:2,0.9801
+paint LG[0] grey
+then show LS[1] from LS[1]
+then move L 20.9,18.4
+then send W[2] L grey
+then set L[0] "0.97"
+paint LG[2] gold
+move dl P:3,0.9703
+paint LG[1] grey
+then show LS[2] from LS[2]
+then move L 26.7,18.4
+then send W[3] L grey
+then set L[0] "0.96"
+paint LG[3] gold
+move dl P:4,0.9606
+paint LG[2] grey
+then show LS[3] from LS[3]
+then move L 32.5,18.4
+then send W[4] L grey
+then set L[0] "0.95"
+paint LH[0] gold
+move dl P:5,0.9510
+paint LG[3] grey
+
+> Go on to 100 words. The RNN has 0.00003 of Ann left, the LSTM still has 0.37.
+quote vanilla RNN, factor 0.9 over 100 steps: 0.9^100 = 0.0000266 dead
+quote LSTM, f_t = 0.99 over 100 steps: 0.99^100 = 0.366 alive
+math 0.9 ^ 100 = 0.00003
+math 0.99 ^ 100 = 0.37
+hide W+RS+LS+RG+LG
+then set tw "... 100 words later: her key"
+paint LH[0] grey
+set R[0] ""
+set L[0] ""
+follow dr cr
+follow dl cl
+then set R[0] "~0"
+set L[0] "0.37"
+then set r "after 100 words: RNN 0.00003, LSTM 0.37"
+
+> A new text begins. The gate can also go to 0: it wipes Ann, and there is room.
+quote `1` = keep this memory slot untouched; `0` = wipe it.
+set tw "a new text begins:"
+then show X
+then set t2 "LSTM: the forget gate goes to 0, red: wipe"
+set LH[0] "x0"
+paint LH[0] red
+then trace cz
+move dl P:100,0
+set L[0] ""
+then set L[0] "0"
+set r "after 100 words: RNN 0.00003, LSTM 0.37, then wiped"
+then send X L gold
+then set L[0] "Tom"
+paint L[0] gold
+expect 1 L gold "Tom"

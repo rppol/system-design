@@ -1,0 +1,157 @@
+# Inverted dropout: random drops and the same mean
+writer ml-20
+page ml/training_deep_networks/training_deep_networks.md
+stage 36 35.3 10
+math (0 + 4) / 2 = 2
+math (0 + 2) / 2 = 1
+math (0 + 6) / 2 = 3
+math (0 + 8) / 2 = 4
+math 0.5 * 100 = 50
+example 1 2 two possible masks, shown as opposite draws to illustrate the mean
+names text 1.3,2.0 left "Inputs to dropout"
+maskName text 34.5,2.0 right "Drop chance: 50%"
+la text 1.3,18.6 left "Pass A"
+lb text 1.3,15 left hidden "Pass B"
+lm text 1.3,22.8 left hidden "Mean"
+li text 1.3,27.1 left hidden "Eval"
+l0 text 1.3,31.0 left ""
+l1 text 1.3,33.1 left "Blue: input. Green: kept. Red: dropped."
+i0 cells 8.0,4.4 blue "1" side=30 tall=21
+ag0 cells 5.0,10.7 red "off" side=28 tall=21
+a0 cells 8.0,10.7 blue hidden "1" side=29 tall=21
+bg0 cells 5.0,10.7 green hidden "x2" side=28 tall=21
+b0 cells 8.0,10.7 blue hidden "1" side=29 tall=21
+pa0 cells 8.0,18.6 red hidden "0" side=22 tall=19
+pb0 cells 8.0,15 green hidden "2" side=22 tall=19
+m0 cells 8.0,22.8 purple hidden "1" side=29 tall=21
+e0 cells 8.0,4.4 blue hidden "1" side=26 tall=21
+i1 cells 15.6,4.4 blue "2" side=30 tall=21
+ag1 cells 12.6,10.7 green "x2" side=28 tall=21
+a1 cells 15.6,10.7 blue hidden "2" side=29 tall=21
+bg1 cells 12.6,10.7 red hidden "off" side=28 tall=21
+b1 cells 15.6,10.7 blue hidden "2" side=29 tall=21
+pa1 cells 15.6,18.6 green hidden "4" side=22 tall=19
+pb1 cells 15.6,15 red hidden "0" side=22 tall=19
+m1 cells 15.6,22.8 purple hidden "2" side=29 tall=21
+e1 cells 15.6,4.4 blue hidden "2" side=26 tall=21
+i2 cells 23.2,4.4 blue "3" side=30 tall=21
+ag2 cells 20.2,10.7 red "off" side=28 tall=21
+a2 cells 23.2,10.7 blue hidden "3" side=29 tall=21
+bg2 cells 20.2,10.7 green hidden "x2" side=28 tall=21
+b2 cells 23.2,10.7 blue hidden "3" side=29 tall=21
+pa2 cells 23.2,18.6 red hidden "0" side=22 tall=19
+pb2 cells 23.2,15 green hidden "6" side=22 tall=19
+m2 cells 23.2,22.8 purple hidden "3" side=29 tall=21
+e2 cells 23.2,4.4 blue hidden "3" side=26 tall=21
+i3 cells 30.8,4.4 blue "4" side=30 tall=21
+ag3 cells 27.8,10.7 green "x2" side=28 tall=21
+a3 cells 30.8,10.7 blue hidden "4" side=29 tall=21
+bg3 cells 27.8,10.7 red hidden "off" side=28 tall=21
+b3 cells 30.8,10.7 blue hidden "4" side=29 tall=21
+pa3 cells 30.8,18.6 green hidden "8" side=22 tall=19
+pb3 cells 30.8,15 red hidden "0" side=22 tall=19
+m3 cells 30.8,22.8 purple hidden "4" side=29 tall=21
+e3 cells 30.8,4.4 blue hidden "4" side=26 tall=21
+
+> In training, a random mask drops some units. It doubles the rest.
+quote Fresh Bernoulli(`1 - p`) draw per unit per forward pass
+quote The compensation factor applied to survivors
+then show a0 from i0
+show a1 from i1
+show a2 from i2
+show a3 from i3
+then
+set a0[0] "0"
+paint a0[0] red
+set a1[0] "4"
+paint a1[0] green
+set a2[0] "0"
+paint a2[0] red
+set a3[0] "8"
+paint a3[0] green
+then move a0 8.0,18.6
+move a1 15.6,18.6
+move a2 23.2,18.6
+move a3 30.8,18.6
+
+> The next pass draws a fresh mask. Here the other units get through.
+quote Fresh Bernoulli(`1 - p`) draw per unit per forward pass
+quote The compensation factor applied to survivors
+hide ag0+ag1+ag2+ag3
+show bg0+bg1+bg2+bg3+lb
+then show b0 from i0
+show b1 from i1
+show b2 from i2
+show b3 from i3
+then
+set b0[0] "2"
+paint b0[0] green
+set b1[0] "0"
+paint b1[0] red
+set b2[0] "6"
+paint b2[0] green
+set b3[0] "0"
+paint b3[0] red
+then move b0 8.0,15
+move b1 15.6,15
+move b2 23.2,15
+move b3 30.8,15
+
+> Take the mean of both passes. Doubled values make up for the dropped ones.
+quote train-time expectation and inference output agree, unit for unit
+hide bg0+bg1+bg2+bg3
+set maskName "Example: opposite masks"
+show lm
+set l0 "Purple: mean of pass A and pass B."
+then show pb0 from b0
+show pa0 from a0
+then move pb0 11.8,17.3
+then move pb0 9.6,22.8
+move pa0 6.6,22.8
+then hide pa0+pb0
+then show m0 from m0
+then show pb1 from b1
+show pa1 from a1
+then move pb1 19.4,17.3
+then move pb1 17.2,22.8
+move pa1 14.2,22.8
+then hide pa1+pb1
+then show m1 from m1
+then show pb2 from b2
+show pa2 from a2
+then move pb2 27.0,17.3
+then move pb2 24.8,22.8
+move pa2 21.8,22.8
+then hide pa2+pb2
+then show m2 from m2
+then show pb3 from b3
+show pa3 from a3
+then move pb3 34.6,17.3
+then move pb3 32.4,22.8
+move pa3 29.4,22.8
+then hide pa3+pb3
+then show m3 from m3
+expect 4 m0+m1+m2+m3 purple
+
+> At evaluation, all units pass as they are. Their values match the train means.
+quote no mask, no scaling
+hide maskName
+show li
+then show e0 from i0
+show e1 from i1
+show e2 from i2
+show e3 from i3
+then move e0 11.8,7.6
+move e1 19.4,7.6
+move e2 27.0,7.6
+move e3 34.6,7.6
+then move e0 11.8,25.1
+move e1 19.4,25.1
+move e2 27.0,25.1
+move e3 34.6,25.1
+then move e0 8.0,27.1
+move e1 15.6,27.1
+move e2 23.2,27.1
+move e3 30.8,27.1
+then set l0 "Eval output equals the mean train output."
+expect 4 e0+e1+e2+e3 blue

@@ -1,0 +1,190 @@
+# Old logs, new policy: why do 20,000 long runs count as 11?
+writer ml-18
+page ml/reinforcement_learning/offline_rl.md
+stage 36 32.8 10
+example 0 0.001 0.011 0.028 0.034 0.043 0.046 0.057 0.19 0.26 0.27 0.33 0.34 0.43 0.56 0.59 0.73 0.74 0.75 0.93 0.94 0.95 0.96 1 1.2 1.3 1.4 1.5 2 2.7 2.8 2.9 3 4 4.6 5.0 5 5.5 6 6.6 7 7.9 8 10 11 20 21 57 98 100 621 6542 16003 20000 eight simulated runs with the spread of the page, their results, factors, shares and averages
+b1 bar 18.5,4.2 blue w=160 0 "run 1: 4" ""
+b2 bar 18.5,6.35 blue w=160 0 "run 2: 6" ""
+b3 bar 18.5,8.5 blue w=160 0 "run 3: 5" ""
+b4 bar 18.5,10.65 blue w=160 0 "run 4: 7" ""
+b5 bar 18.5,12.8 blue w=160 0 "run 5: 3" ""
+b6 bar 18.5,14.95 blue w=160 0 "run 6: 5" ""
+b7 bar 18.5,17.1 blue w=160 0 "run 7: 8" ""
+b8 bar 18.5,19.25 blue w=160 0 "run 8: 2" ""
+st text 1.1,22 left "steps done: 0"
+e bar 18.5,24.4 gold w=160 0 "estimate" ""
+h text 1.1,1.6 left "run and its result, bar: how much it counts"
+l1 text 1.1,28 left "gold: the average result, 0 to 10"
+l2 text 1.1,30.7 left ""
+op text 12,22 left ""
+m1 cells 32,11.72 purple hidden "x0.94|x1.2|x0.96|x2.7|x0.93|x1.3|x1.4|x0.94" side=48 tall=17.5
+m2 cells 32,11.72 purple hidden "x1.5|x0.56|x0.94|x0.73|x1.3|x0.95|x0.43|x0.75" side=48 tall=17.5
+m3 cells 32,11.72 purple hidden "x0.94|x0.19|x2.9|x0.33|x1.2|x0.26|x0.74|x0.59" side=48 tall=17.5
+m4 cells 32,11.72 purple hidden "x0.34|x1.5|x0.046|x0.043|x0.034|x0.27|x2.8|x0.028" side=48 tall=17.5
+m5 cells 32,11.72 purple hidden "<0.001|<0.001|x0.011|<0.001|<0.001|<0.001|x0.057|<0.001" side=48 tall=17.5
+
+> 8 logged runs of an old policy, each with a result. Each counts the same: 1/8.
+quote importance ratios (mean 1, moderate spread)
+math (4 + 6 + 5 + 7 + 3 + 5 + 8 + 2) / 8 = 5
+then fill b1 0.125
+fill b2 0.125
+then fill b3 0.125
+fill b4 0.125
+then fill b5 0.125
+fill b6 0.125
+then fill b7 0.125
+fill b8 0.125
+then fill e 0.5
+set e "5.0"
+
+> A new policy: multiply each run by its chance to act so, over the old chance.
+quote importance ratio pi_e(a|s) / pi_b(a|s)
+quote At `H=1`, 20,000 logged trajectories are worth 16,003 real samples
+set l1 "purple: new chance / old chance, gold: average"
+then show m1
+set op "times the factor of step 1"
+then move m1 23,11.72
+then hide m1
+fill b1 0.1172
+fill b2 0.1529
+fill b3 0.1197
+fill b4 0.3359
+fill b5 0.1157
+fill b6 0.1602
+fill b7 0.1757
+fill b8 0.1169
+set st "steps done: 1"
+then
+then set op "then scaled: all 8 bars = 100%"
+fill b1 0.0906
+fill b2 0.1181
+fill b3 0.0925
+fill b4 0.2596
+fill b5 0.0894
+fill b6 0.1238
+fill b7 0.1358
+fill b8 0.0903
+fill e 0.5504
+set e "5.5"
+then set l2 "test with 20,000 such runs: worth 16,003"
+
+> The next steps multiply again. After 5 steps the bars drift apart.
+quote multiplied across a trajectory of length `H`
+quote H=  5  mean(W)=0.997  var(W)=2.044   ESS= 6542.4
+set l2 ""
+then show m2
+set op "times the factor of step 2"
+then move m2 23,11.72
+then hide m2
+fill b1 0.1374
+fill b2 0.0665
+fill b3 0.0868
+fill b4 0.1891
+fill b5 0.1197
+fill b6 0.1179
+fill b7 0.0588
+fill b8 0.0676
+set st "steps done: 2"
+then
+then set op "then scaled: all 8 bars = 100%"
+fill b1 0.1628
+fill b2 0.0788
+fill b3 0.1028
+fill b4 0.2241
+fill b5 0.1419
+fill b6 0.1398
+fill b7 0.0697
+fill b8 0.0801
+fill e 0.5049
+set e "5.0"
+then show m3
+set op "times the factor of steps 3 to 5"
+then move m3 23,11.72
+then hide m3
+fill b1 0.1530
+fill b2 0.0149
+fill b3 0.2998
+fill b4 0.0742
+fill b5 0.1644
+fill b6 0.0363
+fill b7 0.0519
+fill b8 0.0476
+set st "steps done: 5"
+then
+then set op "then scaled: all 8 bars = 100%"
+fill b1 0.1817
+fill b2 0.0178
+fill b3 0.3560
+fill b4 0.0881
+fill b5 0.1952
+fill b6 0.0431
+fill b7 0.0617
+fill b8 0.0565
+fill e 0.4637
+set e "4.6"
+then set l2 "test with 20,000 such runs: worth 6,542"
+
+> After 20 steps run 7 alone counts more than all others. Most bars are near 0.
+quote H= 20  mean(W)=0.985  var(W)=30.280  ESS=  621.1
+set l2 ""
+then show m4
+set op "times the factor of steps 6 to 20"
+then move m4 23,11.72
+then hide m4
+fill b1 0.0615
+fill b2 0.0264
+fill b3 0.0165
+fill b4 0.0038
+fill b5 0.0066
+fill b6 0.0116
+fill b7 0.1712
+fill b8 0.0016
+set st "steps done: 20"
+then
+then set op "then scaled: all 8 bars = 100%"
+fill b1 0.2055
+fill b2 0.0883
+fill b3 0.0552
+fill b4 0.0127
+fill b5 0.0220
+fill b6 0.0388
+fill b7 0.5723
+fill b8 0.0053
+fill e 0.6565
+set e "6.6"
+then set l2 "test with 20,000 such runs: worth 621"
+set b7 "57%"
+
+> After 100 steps the estimate is the result of one run: 7.9, and run 7 had 8.
+quote the entire batch's estimate is effectively decided by a handful of trajectories
+quote H=100  mean(W)=0.282  var(W)=148.697 ESS=   10.7
+set b7 ""
+set l2 ""
+then show m5
+set op "times the factor of steps 21 to 100"
+then move m5 23,11.72
+then hide m5
+fill b1 0.0000
+fill b2 0.0000
+fill b3 0.0006
+fill b4 0.0000
+fill b5 0.0000
+fill b6 0.0000
+fill b7 0.0326
+fill b8 0.0000
+set st "steps done: 100"
+then
+then set op "then scaled: all 8 bars = 100%"
+fill b1 0.0001
+fill b2 0.0002
+fill b3 0.0188
+fill b4 0.0000
+fill b5 0.0002
+fill b6 0.0000
+fill b7 0.9807
+fill b8 0.0000
+fill e 0.7942
+set e "7.9"
+then set l2 "test with 20,000 such runs: worth 11. Keep runs short"
+set b7 "98%"
+quote To keep ESS above 10% of the batch, solve `1.25^-H >= 0.1`, which gives `H <= 10`

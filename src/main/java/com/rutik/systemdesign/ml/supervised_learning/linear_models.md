@@ -197,9 +197,11 @@ That one difference — does the penalty's *slope* fade near zero or stay consta
   never exactly zero -- 0.7 times something positive is always positive
 ```
 
-Both start at 0.5 and both land on 0.350000 after one step, which is what makes the contrast so sharp: the mechanism, not the magnitude, is what differs. L1 subtracts a fixed 0.15 every time, so it *arrives* at zero in four steps and the vanishing subgradient holds it there. L2 multiplies by 0.7 every time, an infinite sequence that approaches zero asymptotically and reaches it never. Ask sklearn to count `np.abs(coef_) < 1e-6` (as `compare_regularization` does in Section 6.1) and Lasso reports real zeros while Ridge reports none.
+Both start at 0.5 and both land on 0.350000 after one step. Here the L1 update subtracts 0.15 until soft thresholding clamps the weight at zero. The L2 update multiplies by 0.7, so the weight stays positive at every finite step in exact arithmetic.
 
-**Why the clamp matters.** A naive L1 subgradient step from `0.05` would land on `-0.10` and then bounce back to `+0.05` forever, oscillating around zero instead of settling. Real solvers apply the proximal / soft-thresholding operator shown above — "if the step would cross zero, stop at zero" — which is why coordinate descent, not plain gradient descent, is the standard Lasso solver and why sklearn's `Lasso` needs `max_iter=5000` on hard problems.
+<!-- clip fixed-steps-hit-zero-shrinking-steps-never-do -->
+
+**Why the clamp matters.** A naive L1 subgradient step from `0.05` would land on `-0.10` and then bounce back to `+0.05` forever, oscillating around zero instead of settling. Soft thresholding clamps the step at zero. Scikit-learn uses coordinate descent for Lasso, with a soft-threshold update for each weight.
 
 ### 4.3 Logistic Regression Variants
 
@@ -319,6 +321,8 @@ w5 = 0.9               w5 = 0.4               w5 = 0.3
 ```
 
 ### 5.4 Multicollinearity Visualization
+
+<!-- clip twin-features-let-the-weights-swing -->
 
 ```
 Without multicollinearity     With multicollinearity
@@ -576,6 +580,8 @@ Put the two runs side by side and the contrast is not subtle:
           toward 0 -- CONVERGENCE        sign of w flips each time as it
                                          overshoots the minimum -- DIVERGENCE
 ```
+
+<!-- clip gradient-descent-rate -->
 
 The alternating sign in Run B is the fingerprint of a too-large learning rate: the step from `w = 4` is so long it lands past zero at `-4.8`, *further* from the minimum than it started, and the next gradient is bigger, so the next overshoot is bigger. The threshold for `f(w) = w^2` is exact — the per-step multiplier is `(1 - 2*lr)`, so `lr < 1.0` converges, `lr = 1.0` oscillates forever between `+4` and `-4`, and `lr > 1.0` diverges. In production you see this as a loss curve that goes to `NaN` within a few dozen batches, and the first thing to try is always dividing the learning rate by 10.
 
@@ -1049,6 +1055,8 @@ flowchart TD
 - Precision at threshold 0.30: 0.42
 - Recall at threshold 0.30: 0.81
 - Expected value gain vs. no model: +$3.1M per quarter
+
+<!-- clip alert-bar-moves-precision-recall -->
 
 **Explainability**: top-3 features by absolute coefficient magnitude: filing_delay_days (+ risk if > 30 days), log_claim_amount (+ risk if > $15k), prior_claims_count (+ risk if > 2). Every rejected claim generates a human-readable explanation citing these factors — satisfying the regulatory requirement.
 

@@ -367,6 +367,8 @@ flowchart TD
 
 The E-step (teal) and M-step (green) alternate; each full cycle provably raises the orange log-likelihood node's value, so the purple convergence gate is a monotone test on `Δ ln p(X)`.
 
+<!-- clip shares-and-bells-take-turns-until-both-settle -->
+
 ### 5.2 Log-likelihood is monotone non-decreasing across iterations
 
 ```mermaid
@@ -488,6 +490,8 @@ Reading EM as floor-raising rather than as two ad-hoc update rules is what makes
 ```
 
 That reopened gap of `0.626796` is exactly what the *next* E-step closes for free, which is why EM's improvements come in two flavors every round and why the target can rise faster than the bound. It also shows why a decreasing log-likelihood is impossible in a correct implementation: the chain has no step that permits it.
+
+<!-- clip floor-rises-to-touch-then-pushes-the-likelihood-up -->
 
 ### 6.2 Hand-rolled EM in numpy
 
@@ -642,7 +646,9 @@ Sigma[k] = (gamma[:, k, None] * diff).T @ diff / Nk[k]
 Sigma[k] += reg_covar * np.eye(D)                              # floor eigenvalues >= reg_covar
 ```
 
-sklearn exposes this as the `reg_covar` constructor argument (default `1e-6`). If you still see collapse, the additional fixes are: use `init_params="k-means"` (better starts avoid empty/degenerate components), reduce K, switch to `covariance_type="diag"` or `"tied"` (fewer parameters to collapse), and increase `n_init` so a bad run is discarded.
+sklearn exposes this as the `reg_covar` constructor argument (default `1e-6`). If you still see collapse, the additional fixes are: use `init_params="kmeans"` (the default) or `"k-means++"` (better starts avoid empty/degenerate components), reduce K, switch to `covariance_type="diag"` or `"tied"` (fewer parameters to collapse), and increase `n_init` so a bad run is discarded.
+
+<!-- clip one-bell-shrinks-onto-a-single-point -->
 
 ### 6.4 sklearn GaussianMixture — covariance types, BIC selection, anomaly scoring
 

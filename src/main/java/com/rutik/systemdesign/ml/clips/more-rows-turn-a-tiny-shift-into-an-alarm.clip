@@ -1,0 +1,129 @@
+# Almost nothing changed. Why does the drift alarm ring when more data comes?
+writer ml-14
+page ml/monitoring_and_drift_detection/monitoring_and_drift_detection.md
+example 10 samples of each size, drawn in Python from one and the same normal curve, gaps measured with scipy
+example 0.001 0.1 marks of the axis, each 10 times the one below
+example 40,000 0.0096 0.01 a size between the two of the page, limit 1.36 x sqrt(2 / n)
+example 1000 0.02 0.061 0.002 rounded values of the page: 1,000 rows, D 0.0199, limits 0.0608 and 0.0019
+stage 36 42.9 10
+T plot 7.8,4.8 w=126 h=56 x=-3.2..3.2 y=0..1.05 "" ""
+f0 curve T blue "-3.20,0.006 -3.07,0.009 -2.93,0.014 -2.80,0.020 -2.67,0.029 -2.53,0.040 -2.40,0.056 -2.27,0.077 -2.13,0.103 -2.00,0.135 -1.87,0.175 -1.73,0.223 -1.60,0.278 -1.47,0.341 -1.33,0.411 -1.20,0.487 -1.07,0.566 -0.93,0.647 -0.80,0.726 -0.67,0.801 -0.53,0.867 -0.40,0.923 -0.27,0.965 -0.13,0.991 0.00,1.000 0.13,0.991 0.27,0.965 0.40,0.923 0.53,0.867 0.67,0.801 0.80,0.726 0.93,0.647 1.07,0.566 1.20,0.487 1.33,0.411 1.47,0.341 1.60,0.278 1.73,0.223 1.87,0.175 2.00,0.135 2.13,0.103 2.27,0.077 2.40,0.056 2.53,0.040 2.67,0.029 2.80,0.020 2.93,0.014 3.07,0.009 3.20,0.006"
+f1 curve T orange hidden "-3.20,0.005 -3.07,0.008 -2.93,0.012 -2.80,0.017 -2.67,0.025 -2.53,0.036 -2.40,0.050 -2.27,0.068 -2.13,0.092 -2.00,0.122 -1.87,0.159 -1.73,0.204 -1.60,0.256 -1.47,0.317 -1.33,0.384 -1.20,0.458 -1.07,0.536 -0.93,0.617 -0.80,0.697 -0.67,0.774 -0.53,0.844 -0.40,0.904 -0.27,0.951 -0.13,0.983 0.00,0.999 0.13,0.997 0.27,0.977 0.40,0.941 0.53,0.890 0.67,0.827 0.80,0.755 0.93,0.677 1.07,0.596 1.20,0.516 1.33,0.439 1.47,0.367 1.60,0.301 1.73,0.242 1.87,0.192 2.00,0.149 2.13,0.114 2.27,0.086 2.40,0.063 2.53,0.046 2.67,0.033 2.80,0.023 2.93,0.016 3.07,0.011 3.20,0.007"
+SQ curve T grey "0.75,0.38 1.45,0.38 1.45,0.76 0.75,0.76 0.75,0.38"
+q0 text T:1.4,0.57 ""
+q1 text 16.0,4.56 ""
+E plot 19.2,4.8 w=60 h=56 x=1.02..1.17 y=0.49..0.64 "" ""
+e0 curve E blue "1.02,0.5944 1.07,0.5641 1.12,0.5341 1.17,0.5044"
+e1 curve E orange hidden "1.02,0.6247 1.07,0.5944 1.12,0.5641 1.17,0.5341"
+et text 19.2,8.6 "enlarged"
+link q0 q1
+k1 text 23.2,2.8 left "blue: old data"
+k2 text 23.2,4.8 left ""
+k3 text 23.2,6.8 left ""
+P plot 19.75,19.8 w=300 h=150 x=0..3 y=0.7..3.15 "" "KS test: largest gap between two samples"
+m1 text 4.2,25.46 right "0.001"
+m2 text 4.2,19.34 right "0.01"
+m3 text 4.2,13.22 right "0.1"
+Z0 text P:0.5,3.02 ""
+Z1 text P:1.5,3.02 ""
+Z2 text P:2.5,3.02 ""
+d00 cells P:0.131,2.568 grey hidden "_" side=6 tall=2
+d01 cells P:0.705,2.380 grey hidden "_" side=6 tall=2
+d02 cells P:0.377,2.633 grey hidden "_" side=6 tall=2
+d03 cells P:0.623,2.519 grey hidden "_" side=6 tall=2
+d04 cells P:0.869,2.643 grey hidden "_" side=6 tall=2
+d05 cells P:0.541,2.623 grey hidden "_" side=6 tall=2
+d06 cells P:0.787,2.613 grey hidden "_" side=6 tall=2
+d07 cells P:0.213,2.653 grey hidden "_" side=6 tall=2
+d08 cells P:0.295,2.415 grey hidden "_" side=6 tall=2
+d09 cells P:0.459,2.672 grey hidden "_" side=6 tall=2
+d10 cells P:1.131,1.763 grey hidden "_" side=6 tall=2
+d11 cells P:1.705,1.690 grey hidden "_" side=6 tall=2
+d12 cells P:1.377,1.690 grey hidden "_" side=6 tall=2
+d13 cells P:1.623,1.663 grey hidden "_" side=6 tall=2
+d14 cells P:1.869,1.833 grey hidden "_" side=6 tall=2
+d15 cells P:1.541,1.613 grey hidden "_" side=6 tall=2
+d16 cells P:1.787,1.653 grey hidden "_" side=6 tall=2
+d17 cells P:1.213,1.792 grey hidden "_" side=6 tall=2
+d18 cells P:1.295,1.653 grey hidden "_" side=6 tall=2
+d19 cells P:1.459,1.881 grey hidden "_" side=6 tall=2
+d20 cells P:2.131,1.146 grey hidden "_" side=6 tall=2
+d21 cells P:2.705,0.778 grey hidden "_" side=6 tall=2
+d22 cells P:2.377,1.146 grey hidden "_" side=6 tall=2
+d23 cells P:2.623,0.954 grey hidden "_" side=6 tall=2
+d24 cells P:2.869,1.146 grey hidden "_" side=6 tall=2
+d25 cells P:2.541,0.778 grey hidden "_" side=6 tall=2
+d26 cells P:2.787,1.000 grey hidden "_" side=6 tall=2
+d27 cells P:2.213,1.000 grey hidden "_" side=6 tall=2
+d28 cells P:2.295,1.041 grey hidden "_" side=6 tall=2
+d29 cells P:2.459,1.079 grey hidden "_" side=6 tall=2
+G curve P gold hidden "0,2.299 3,2.299"
+L0 curve P teal hidden "0.04,2.784 0.96,2.784"
+L1 curve P teal hidden "1.04,1.982 1.96,1.982"
+L2 curve P teal hidden "2.04,1.279 2.96,1.279"
+v0 text P:0.5,3.02 ""
+v1 text P:1.5,3.02 ""
+v2 text P:2.5,3.02 ""
+n0 text 9.75,28.8 "1,000 rows"
+n1 text 19.75,28.8 "40,000 rows"
+n2 text 29.75,28.8 "1,000,000 rows"
+B0 bell 9.75,33.2 grey hidden h=26
+B1 bell 19.75,33.2 grey hidden h=26
+B2 bell 29.75,33.2 grey hidden h=26
+S bar 12.0,35.6 purple hidden w=110 0 "PSI" ""
+BE bell 33.4,37.2 grey hidden h=24
+l1 text 1.1,37.9 left ""
+l2 text 1.1,39.8 left ""
+l3 text 1.1,41.7 left ""
+
+> A model learned from the blue data. The orange data of today is almost the same.
+quote the production mean moves by 0.05 standard deviations, shape unchanged
+trace f1
+then set k2 "orange: today"
+then trace e1
+then set k3 "true KS gap: 0.02"
+
+> Is a gap of 0.02 real? 10 pairs of samples from one source show what luck does.
+quote This gap is unlikely to be pure sampling noise
+show d00+d01+d02+d03+d04+d05+d06+d07+d08+d09 from Z0
+then set l1 "grey: gaps by pure luck"
+expect 10 d00+d01+d02+d03+d04+d05+d06+d07+d08+d09 grey
+
+> The test puts its limit above the luck: 0.061. The gap of 0.02 is below. Quiet.
+quote the smallest D that reaches p < 0.05
+quote D_crit fell from 0.0608 to 0.0019
+trace L0
+set v0 "limit 0.061"
+set l1 "grey: gaps by pure luck, teal: limit of the test"
+then trace G
+set l2 "gold: the true gap of today, 0.02"
+then show B0
+expect 1 B0 grey
+
+> With more rows, luck makes smaller gaps. So the limit falls, and the bell rings.
+quote The p-value scales with the square root of your sample size but the effect size does not
+show d10+d11+d12+d13+d14+d15+d16+d17+d18+d19 from Z1
+then trace L1
+set v1 "limit 0.010"
+then show B1
+then paint B1 red
+expect 1 B1 red
+
+> With a million rows even a tiny gap rings. But the gold line has not moved.
+quote so on big enough data, every difference is 'significant'
+quote 1,000,000 0.00192
+show d20+d21+d22+d23+d24+d25+d26+d27+d28+d29 from Z2
+then trace L2
+set v2 "limit 0.002"
+then show B2
+then paint B2 red
+expect 2 B0+B1+B2 red
+
+> So measure how large the change is. PSI says 0.0024, far below 0.1: no alarm.
+quote same 0.05 sd shift, 10 reference deciles: PSI = 0.0024
+quote 0.0024 vs the 0.1 watch threshold
+show S+BE
+then fill S 0.024
+set S "0.0024, watch from 0.1"
+then set l3 "the test: is there any gap? PSI: how large is it?"
+expect 1 BE grey

@@ -1,0 +1,110 @@
+# How can a parser build the tree of a sentence and look at only two words?
+writer ml-15
+page ml/natural_language_processing/syntactic_parsing.md
+stage 36 30.4 10
+P plot 18.5,10.5 hidden w=360 h=200 x=0..360 y=0..200
+c1 curve P gold hidden "158.0,21.0 156.4,28.6 154.6,33.7 152.2,37.7 149.2,41.0 145.5,43.6 141.1,45.5 136.2,46.6 131.0,47.0 125.8,46.6 120.9,45.5 116.5,43.6 112.8,41.0 109.8,37.7 107.4,33.7 105.6,28.6 104.0,21.0 109.2,27.1 104.0,21.0 101.7,28.6 104.0,21.0"
+c2 curve P gold hidden "296.0,21.0 294.1,28.6 292.0,33.7 289.2,37.7 285.6,41.0 281.2,43.6 276.0,45.5 270.1,46.6 264.0,47.0 257.9,46.6 252.0,45.5 246.8,43.6 242.4,41.0 238.8,37.7 236.0,33.7 233.9,28.6 232.0,21.0 237.4,26.9 232.0,21.0 229.9,28.7 232.0,21.0"
+c3 curve P gold hidden "178.0,21.0 181.9,37.4 186.5,48.2 192.3,57.0 199.8,64.2 209.0,69.8 220.0,73.8 232.1,76.2 245.0,77.0 257.9,76.2 270.0,73.8 281.0,69.8 290.2,64.2 297.7,57.0 303.5,48.2 308.1,37.4 312.0,21.0 314.1,28.7 312.0,21.0 306.7,26.9 312.0,21.0"
+c4 curve P gold hidden "36.0,21.0 39.8,37.4 44.3,48.2 50.1,57.0 57.4,64.2 66.6,69.8 77.3,73.8 89.3,76.2 102.0,77.0 114.7,76.2 126.7,73.8 137.4,69.8 146.6,64.2 153.9,57.0 159.7,48.2 164.2,37.4 168.0,21.0 170.1,28.7 168.0,21.0 162.7,27.0 168.0,21.0"
+tq text 1.1,2.5 left "queue"
+ts text 1.1,7.1 left "stack"
+R0 cells 8.1,7.1 grey "ROOT" side=48 tall=24
+r0 cells 4.1,19.7 grey "ROOT" side=56 tall=24
+r1 cells 10.9,19.7 grey "she" side=56 tall=24
+r2 cells 17.3,19.7 grey "eats" side=56 tall=24
+r3 cells 23.7,19.7 grey "red" side=56 tall=24
+r4 cells 31.1,19.7 grey "apples" side=60 tall=24
+o1 text 10.9,21.9 ""
+o2 text 17.3,21.9 ""
+o3 text 23.7,21.9 ""
+o4 text 31.1,21.9 ""
+w0 cells 10.9,2.5 blue "she" side=52 tall=24
+w1 cells 17.3,2.5 blue "eats" side=52 tall=24
+w2 cells 23.7,2.5 blue "red" side=52 tall=24
+w3 cells 31.1,2.5 blue "apples" side=52 tall=24
+M cells 19.8,24.7 grey "_ _ _ _ _ _ _ _" side=32 tall=18
+tm text 1.1,24.7 left "moves"
+h1 text 1.1,27.3 left "a trained model picks each move"
+h2 text 1.1,29.4 left ""
+
+> Words wait in a queue. Two moves put "she" and "eats" on the stack.
+quote SHIFT (move buffer front onto stack)
+then move w0 13.9,7.1
+then set M[0] "in"
+paint M[0] blue
+then move w1 19.7,7.1
+then set M[1] "in"
+paint M[1] blue
+expect 2 M blue "in"
+
+> The parser looks at the top two. "she" is the subject of "eats": arc, and out.
+quote LEFT-ARC (top is head of second, pop second)
+paint w0[0]+w1[0] orange
+set h2 "orange: the two words it looks at, gold: hangs on a word"
+then trace c1
+then move w0 r1
+then hide w0
+paint r1[0] gold
+set o1 "subject"
+set M[2] "out"
+paint M[2] gold
+then move w1 13.9,7.1
+paint w1[0] blue
+expect 1 M gold "out"
+
+> "red" does not hang on "eats", so there is no arc. The next word comes in.
+quote 5    ROOT eats red             apples                 SHIFT
+then move w2 19.7,7.1
+then set M[3] "in"
+paint M[3] blue
+then paint w1[0]+w2[0] orange
+then
+then paint w1[0]+w2[0] blue
+then move w3 25.5,7.1
+then set M[4] "in"
+paint M[4] blue
+expect 4 M blue "in"
+
+> "red" describes "apples": arc, and out. "apples" slides up next to "eats".
+quote ROOT eats red apples      -                      LEFT-ARC(amod)
+paint w2[0]+w3[0] orange
+then trace c2
+then move w2 r3
+then hide w2
+paint r3[0] gold
+set o3 "describes"
+set M[5] "out"
+paint M[5] gold
+then move w3 19.7,7.1
+paint w3[0] blue
+expect 2 M gold "out"
+
+> Nothing more has to hang on "apples". Now it goes out as the object of "eats".
+quote ROOT eats apples          -                      RIGHT-ARC(obj)
+paint w1[0]+w3[0] orange
+then trace c3
+then move w3 r4
+then hide w3
+paint r4[0] gold
+set o4 "object"
+set M[6] "out"
+paint M[6] gold
+paint w1[0] blue
+expect 3 M gold "out"
+
+> "eats" hangs on ROOT. Each word went in once and out once: 4 words, 8 moves.
+quote every token is pushed onto the stack exactly once and popped exactly once
+quote 4 SHIFTs + 4 arc actions = 8 = 2n
+paint w1[0]+R0[0] orange
+then trace c4
+then move w1 r2
+then hide w1
+paint r2[0] gold
+set o2 "verb"
+set M[7] "out"
+paint M[7] gold
+paint R0[0] grey
+set h1 "4 words in + 4 words out = 8 moves"
+expect 4 M gold "out"
+expect 4 M blue "in"

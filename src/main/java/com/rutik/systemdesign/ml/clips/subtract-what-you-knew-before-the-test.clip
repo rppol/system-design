@@ -1,0 +1,183 @@
+# A/B test: how can last week make the result of this week clearer?
+writer ml-14
+page ml/ml_system_design/ab_testing_for_ml.md
+stage 36 43 10
+example 20 25 30 5 10 7.1 made-up minutes of 20 people, built in Python: equal averages last week, correlation 0.7 in both groups
+A plot 5.9,14 w=88 h=170 x=0..88 y=5..55 "" ""
+B plot 18.6,14 w=138 h=170 x=5..55 y=5..55 hidden "minutes last week" ""
+D plot 31.1,14 w=88 h=170 x=0..88 y=5..55 hidden "" ""
+ty text 1.1,1.6 left "up: minutes on the site, one dot: one person"
+ua text 5.9,4.1 "this week"
+ud text 31.1,4.1 ""
+ta text 5.9,24 ""
+td text 31.1,24 ""
+tb text 18.6,4.1 ""
+G curve B gold hidden "8,12.1 52,42.9"
+V curve B grey hidden "30,5 30,55"
+b0 dot A:16,27.47 blue
+bs0 dot A:16,27.47 blue hidden
+b1 dot A:38,28.58 blue
+bs1 dot A:38,28.58 blue hidden
+b2 dot A:24,32.98 blue
+bs2 dot A:24,32.98 blue hidden
+b3 dot A:10,7.97 blue
+bs3 dot A:10,7.97 blue hidden
+b4 dot A:27,25.74 blue
+bs4 dot A:27,25.74 blue hidden
+b5 dot A:12,23.93 blue
+bs5 dot A:12,23.93 blue hidden
+b6 dot A:24,21.02 blue
+bs6 dot A:24,21.02 blue hidden
+b7 dot A:18,37.26 blue
+bs7 dot A:18,37.26 blue hidden
+b8 dot A:34,37.48 blue
+bs8 dot A:34,37.48 blue hidden
+b9 dot A:24,7.57 blue
+bs9 dot A:24,7.57 blue hidden
+o0 dot A:72,35.73 orange
+os0 dot A:72,35.73 orange hidden
+o1 dot A:64,46.46 orange
+os1 dot A:64,46.46 orange hidden
+o2 dot A:64,31.68 orange
+os2 dot A:64,31.68 orange hidden
+o3 dot A:50,22.49 orange
+os3 dot A:50,22.49 orange hidden
+o4 dot A:64,15.08 orange
+os4 dot A:64,15.08 orange hidden
+o5 dot A:50,16.21 orange
+os5 dot A:50,16.21 orange hidden
+o6 dot A:64,40.92 orange
+os6 dot A:64,40.92 orange hidden
+o7 dot A:60,36.13 orange
+os7 dot A:60,36.13 orange hidden
+o8 dot A:64,22.34 orange
+os8 dot A:64,22.34 orange hidden
+o9 dot A:50,32.96 orange
+os9 dot A:50,32.96 orange hidden
+ab curve A blue hidden "5,25 43,25"
+ao curve A orange hidden "46,30 84,30"
+db curve D blue hidden "5,25 43,25"
+do curve D orange hidden "46,30 84,30"
+l1 text 1.1,27 left "blue: old model, orange: new model"
+l2 text 1.1,29 left ""
+l3 text 1.1,31 left ""
+v1 bar 19.6,33.4 grey hidden w=140 0 "variance before" ""
+v2 bar 19.6,35.2 green hidden w=140 0 "after" ""
+n1 bar 19.6,37.8 grey hidden w=140 0 "test length before" ""
+n2 bar 19.6,39.6 green hidden w=140 0 "after" ""
+n3 text 1.1,41.9 left ""
+
+> Two groups use a site. Blue gets the old model, orange gets the new one.
+quote Classic A/B | 50/50 user split, binary treatment
+expect 10 b0+b1+b2+b3+b4+b5+b6+b7+b8+b9 blue
+expect 10 o0+o1+o2+o3+o4+o5+o6+o7+o8+o9 orange
+
+> Orange is 5 minutes higher on average. Groups this wide could do that by luck.
+quote how much the metric bounces around on its own
+math 30 - 25 = 5
+math 100 - 49 = 51
+then trace ab+ao
+then set l2 "short lines: averages 25 and 30"
+set ta "wide"
+
+> Look at last week too. Who stayed long last week often stays long again.
+quote nothing else correlates with a user's revenue like that user's own past revenue
+show B
+then show bs0+bs1+bs2+bs3+bs4+bs5+bs6+bs7+bs8+bs9+os0+os1+os2+os3+os4+os5+os6+os7+os8+os9
+then move bs0 B:27.84,27.47
+move bs1 B:36.99,28.58
+move bs2 B:29.09,32.98
+move bs3 B:21.79,7.97
+move bs4 B:16.2,25.74
+move bs5 B:39.31,23.93
+move bs6 B:28.61,21.02
+move bs7 B:48.52,37.26
+move bs8 B:36.35,37.48
+move bs9 B:15.31,7.57
+move os0 B:32.2,35.73
+move os1 B:42.46,46.46
+move os2 B:39.01,31.68
+move os3 B:21.15,22.49
+move os4 B:30.41,15.08
+move os5 B:15.14,16.21
+move os6 B:36.2,40.92
+move os7 B:26.24,36.13
+move os8 B:14.41,22.34
+move os9 B:42.79,32.96
+
+> The gold line shows how much of this week you could know before the test.
+quote Subtract off the part of each user's metric you could already have predicted before the experiment started
+trace G
+then set l3 "gold: known from last week"
+
+> CUPED takes that out: each dot slides along the slope to last week's average.
+quote The regression slope of `Y` on `X`. How much of `Y` that `X` explains
+quote Y_cuped = Y - theta * (X - E[X])
+trace V
+set tb "last week's average"
+then show D
+set ud "corrected"
+then move bs0 B:30,28.99
+move bs1 B:30,23.69
+move bs2 B:30,33.62
+move bs3 B:30,13.72
+move bs4 B:30,35.4
+move bs5 B:30,17.41
+move bs6 B:30,22
+move bs7 B:30,24.29
+move bs8 B:30,33.04
+move bs9 B:30,17.85
+then
+then
+then move bs0 D:24,28.99
+move bs1 D:11,23.69
+move bs2 D:32,33.62
+move bs3 D:24,13.72
+move bs4 D:24,35.4
+move bs5 D:14,17.41
+move bs6 D:24,22
+move bs7 D:38,24.29
+move bs8 D:16,33.04
+move bs9 D:31,17.85
+then move os0 B:30,34.19
+move os1 B:30,37.74
+move os2 B:30,25.37
+move os3 B:30,28.69
+move os4 B:30,14.79
+move os5 B:30,26.62
+move os6 B:30,36.58
+move os7 B:30,38.76
+move os8 B:30,33.25
+move os9 B:30,24
+then
+then
+then move os0 D:50,34.19
+move os1 D:60,37.74
+move os2 D:50,25.37
+move os3 D:63,28.69
+move os4 D:64,14.79
+move os5 D:77,26.62
+move os6 D:75,36.58
+move os7 D:50,38.76
+move os8 D:64,33.25
+move os9 D:64,24
+
+> The averages are still 25 and 30. Only the spread is smaller: 49% less variance.
+quote `Y_cuped` has the same expected value as `Y`. You are removing noise, not shifting the answer
+quote A 0.7 correlation between X and Y cuts variance ~49%
+then trace db+do
+set td "narrower"
+show v1+v2
+then fill v1 1
+set v1 "100%"
+then fill v2 0.51
+set v2 "51%"
+
+> With less spread the same gap shows sooner: 15 days of test, not 30.
+quote rho = 0.7 -> variance -49% -> n x 0.51 -> a 30-day test becomes 15 days
+show n1+n2
+then fill n1 1
+set n1 "30 days"
+then fill n2 0.5
+set n2 "15 days"
+then set n3 "same chance to see the gap, if the weeks correlate 0.7"

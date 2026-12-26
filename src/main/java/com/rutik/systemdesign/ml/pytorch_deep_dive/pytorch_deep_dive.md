@@ -290,6 +290,8 @@ dimension spans across two contiguous subspaces). Use .reshape(...) instead.` (v
 which allocates and copies. Confirmed on 2.14: `t.transpose(1,2).reshape(2,12)` returns a tensor
 whose storage pointer differs from `t`'s.
 
+<!-- clip view-recuts-permute-moves -->
+
 **The autograd tape: forward builds it, backward consumes and frees it**
 
 ```mermaid
@@ -375,9 +377,9 @@ sequenceDiagram
 ```
 
 The queue is the point. Without a `synchronize()` — or a pair of `torch.cuda.Event`s recorded on
-the stream — you measured how fast Python can fill an outbox. Note there is no `;` anywhere in
-those Note bodies, because a semicolon truncates a sequenceDiagram note and takes the whole
-fence down at build time.
+the stream — you measured how fast Python can fill an outbox. The clip runs both versions on one time scale.
+
+<!-- clip timer-stops-before-the-gpu-starts -->
 
 **The `torch.compile` pipeline, and the three places it can go wrong**
 
@@ -404,7 +406,7 @@ flowchart LR
     chk -->|"yes"| run
     chk -->|"no"| recomp["RECOMPILE<br/>limit 8 per frame"]
     recomp --> dyn
-    recomp -->|"limit hit"| bail["Fall back to eager<br/>silently, forever"]
+    recomp -->|"limit hit"| bail["New values run eager<br/>old copies still run"]
 
     class fn,run io
     class dyn,aot mathOp
@@ -416,8 +418,9 @@ flowchart LR
 ```
 
 The three failure modes in one picture: a **graph break** shrinks the region you optimized, a
-**recompile** pays compilation cost repeatedly, and hitting the **recompile limit** silently
-gives up. The limit is `torch._dynamo.config.recompile_limit`, verified `= 8` in 2.14, with
+**recompile** pays compilation cost repeatedly, and hitting the **recompile limit** ends
+compilation for the frame, so every new value runs eager. The limit is
+`torch._dynamo.config.recompile_limit`, verified `= 8` in 2.14, with
 `accumulated_recompile_limit = 256` across all specializations of a frame.
 
 **Where a training step's memory actually goes (7B model, bf16 autocast, AdamW, per GPU)**
@@ -425,14 +428,15 @@ gives up. The limit is `torch._dynamo.config.recompile_limit`, verified `= 8` in
 ```mermaid
 xychart-beta
     title "Per-GPU memory by component, 7B params, AdamW, bf16 autocast, batch size 4"
-    x-axis ["bf16 params", "bf16 grads", "fp32 master", "Adam m+v", "activations", "allocator"]
+    x-axis ["fp32 params", "fp32 grads", "Adam m+v", "activations", "allocator"]
     y-axis "GiB" 0 --> 60
-    bar [13, 13, 26, 52, 9, 4]
+    bar [26, 26, 52, 9, 4]
 ```
 
 Optimizer state dominates and it is the thing people forget. AdamW keeps two fp32 moments per
 parameter — 8 bytes each — so a 7B model carries 52 GiB of moments before a single activation
-exists. That is why the first memory lever at scale is ZeRO/FSDP sharding of optimizer state,
+exists. Autocast keeps weights and gradients in fp32, 26 GiB each. The bars add up to 117 GiB,
+more than an 80 GiB card holds. That is why the first memory lever at scale is ZeRO/FSDP sharding of optimizer state,
 not activation checkpointing; the sharding strategy itself is
 [Distributed Training](../distributed_training/distributed_training.md)'s subject.
 
@@ -687,15 +691,18 @@ classic slow leak when someone leaves `create_graph=True` in a training loop by 
 
 ### Gradient checkpointing: the recompute-versus-memory trade
 
-`torch.utils.checkpoint.checkpoint(fn, *args, use_reentrant=False)` runs `fn` under `no_grad`,
-saves only its *inputs*, and re-runs `fn` with grad enabled during backward to rebuild the
+`torch.utils.checkpoint.checkpoint(fn, *args, use_reentrant=False)` runs `fn`,
+keeps its *inputs* in place of the activations, and runs `fn` again during backward to rebuild the
 activations it needs.
 
-For a network of N uniform layers, checkpointing every layer stores O(1) activations and
-recomputes everything: minimal memory, roughly one extra forward pass (~33% more compute for a
-forward-plus-backward step, since backward is about twice a forward). Checkpointing every
-sqrt(N)-th layer stores O(sqrt(N)) and recomputes O(sqrt(N)) — the classic sublinear-memory
-point, and usually the right one.
+For a network of N uniform layers, checkpointing every layer still stores the N layer inputs, so
+memory stays O(N), but the activations inside a layer exist for one layer at a time. Cutting the
+network into sqrt(N) segments stores sqrt(N) segment inputs plus the activations of one segment:
+O(sqrt(N)) in total, the classic sublinear-memory point, and usually the right one. Both cost
+roughly one extra forward pass (~33% more compute for a forward-plus-backward step, since backward
+is about twice a forward).
+
+<!-- clip recompute-a-segment-instead-of-keeping-it -->
 
 **`use_reentrant` is not optional in practice.** In 2.14 omitting it produces:
 
@@ -773,7 +780,7 @@ memory-and-latency problem. Note the allocator already calls it internally on an
 failure before it gives up, which is what makes the manual call redundant in the OOM case
 specifically.
 
-### Fragmentation and `PYTORCH_CUDA_ALLOC_CONF`
+### Fragmentation and `PYTORCH_ALLOC_CONF`
 
 The signature of fragmentation is an OOM message whose own numbers say there is room:
 
@@ -787,25 +794,30 @@ PyTorch but unallocated.
 Read that last clause. 11.43 GiB is sitting in the cache in blocks none of which is 2 GiB
 contiguous. Classic causes: variable sequence lengths (every batch wants a slightly different
 block size), a validation loop at a different batch size interleaved with training, and
-`torch.compile` autotuning allocating odd workspace sizes.
+`torch.compile` autotuning allocating odd workspace sizes. A segment can go back to the driver
+only when it is empty, so one live block keeps all the holes of its segment in the cache.
+
+<!-- clip free-holes-too-small-for-the-next-block -->
 
 ```bash
 # The one to try first. Uses CUDA virtual memory so a segment can grow in place
 # instead of the allocator needing a new contiguous physical region.
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export PYTORCH_ALLOC_CONF=expandable_segments:True
 
 # Older, blunter: never let a block larger than 128 MiB be split.
-export PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128
+export PYTORCH_ALLOC_CONF=max_split_size_mb:128
 
 # Trigger a garbage-collect-and-coalesce pass when reserved exceeds 80% of the budget.
-export PYTORCH_CUDA_ALLOC_CONF=garbage_collection_threshold:0.8
+export PYTORCH_ALLOC_CONF=garbage_collection_threshold:0.8
 
 # Combine with commas.
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True,garbage_collection_threshold:0.8
+export PYTORCH_ALLOC_CONF=expandable_segments:True,garbage_collection_threshold:0.8
 ```
 
 `expandable_segments:True` is the modern answer and it is close to free — it removes most
-fragmentation OOMs on variable-shape workloads. It is set via environment variable rather than
+fragmentation OOMs on variable-shape workloads. When memory runs out, PyTorch unmaps the empty
+pages of the segment and maps them again at another address, so holes that are each too small can
+serve one large block. It is set via environment variable rather than
 API because the allocator reads it once at first CUDA initialization; setting it after your
 first `.cuda()` does nothing. Two caveats: it can interact badly with libraries that take raw
 pointers into PyTorch memory and assume a stable mapping, and it changes the memory-snapshot
@@ -1023,8 +1035,11 @@ Every compiled artifact is guarded on the properties Dynamo specialized against:
 device, rank, whether it requires grad, contiguity, the *values* of Python scalars and strings
 it baked in, module and function identities, and the shapes it decided to treat as static. When
 a guard fails, Dynamo compiles a new specialization. When a frame accumulates
-`recompile_limit` (verified `= 8` in 2.14) specializations, **it stops trying and runs eager
-forever**, with a warning most people never see.
+`recompile_limit` (verified `= 8` in 2.14) specializations, **it compiles nothing more for that
+frame**. A call that matches one of the 8 still runs compiled. Every other call runs eager, after
+all the guards have said no, with a warning most people never see.
+
+<!-- clip ninth-new-value-drops-to-eager-for-good -->
 
 Measured on 2.14.1 with `torch._dynamo.testing.CompileCounter`, which counts backend
 invocations:
@@ -1074,7 +1089,8 @@ explanation = dynamo.explain(fn)(*args)        # graph_count, graph_break_count,
 ```
 
 Fixes, in order of preference: **pass a tensor instead of a Python scalar** when the value
-varies (verified: 1 compilation instead of 2, and no risk of the value being baked in); **hoist
+varies and no Python `if` reads it (verified: 1 compilation instead of 2, and no risk of the value
+being baked in); **hoist
 the string or flag out of the compiled region** so the specialization is made once; **bucket
 your shapes** by padding to multiples of 8 or 128 if you are on a version or a path where
 dynamic shapes are not kicking in; **`dynamic=True`** to force symbolic shapes from the first
@@ -1533,6 +1549,8 @@ That overlap is the whole design. Backward computes from the last layer to the f
 layers' gradients are ready first; so DDP reduces them while the rest of backward runs, and by
 the time backward finishes only the final bucket's communication remains.
 
+<!-- clip bucket-leaves-while-backward-still-runs -->
+
 ```python
 model = DDP(model, device_ids=[local_rank])
 # verified defaults on 2.14:
@@ -1868,17 +1886,16 @@ pair it with `persistent_workers=True`.
 **Pitfall 4 — a recompilation storm nobody noticed.** A ranking model got 1.6x from
 `torch.compile` in a benchmark and 0.85x in production. `TORCH_LOGS="recompiles"` showed the
 guard failing on a `str` argument: the forward took a `mode: str` parameter that varied across
-three request types, and a fourth code path passed a dynamically built string. Eight
-specializations later Dynamo hit `config.recompile_limit (8)`, silently disabled itself for that
-frame, and the model ran eager plus guard-checking overhead — slower than eager alone.
+three request types, and a fourth code path passed a dynamically built string, new on almost every request. Eight
+specializations later Dynamo hit `config.recompile_limit (8)` and compiled nothing more for that
+frame. Each new string then ran eager plus guard-checking overhead, slower than eager alone.
 **Fix:** hoist the string out of the compiled region and dispatch to three separately compiled
-callables. Also: run `fullgraph=True` in CI, and assert
-`torch._dynamo.utils.compile_times()` stops growing after warm-up.
+callables. Also: run `fullgraph=True` in CI, which raises an error at the recompile limit.
 
 **Pitfall 5 — clipping scaled gradients.** With fp16 and a `GradScaler`,
-`clip_grad_norm_(params, 1.0)` called before `scaler.unscale_(opt)` clips against a norm that is
-65536x too large — so no clipping happens at all, and the run that clipping was supposed to
-stabilize diverges around the point the scaler backs off. **Fix:** `scaler.unscale_(opt)` first,
+`clip_grad_norm_(params, 1.0)` called before `scaler.unscale_(opt)` compares the threshold with a norm that is
+65536x too large, so almost every step is clipped to a tiny fraction of its size and the model
+hardly learns. When the scale changes, the strength of the clipping changes with it. **Fix:** `scaler.unscale_(opt)` first,
 then clip, then `scaler.step(opt)`. Or move to bf16 and delete the scaler.
 
 **Pitfall 6 — `self.layers = [block1, block2]`.** A model with a plain Python list of modules
@@ -1933,7 +1950,7 @@ buffer the DMA has not filled. This is intermittent — it works when the GPU ha
 - **torch.utils.checkpoint** — activation checkpointing. Always pass `use_reentrant=False`.
 - **torch.profiler** — the stream-aware profiler; activities `CPU`, `CUDA`, `XPU`, `MTIA`, `HPU`. Exports Chrome traces and TensorBoard data.
 - **torch.cuda.memory._record_memory_history** — the memory snapshot recorder, dumped with `_dump_snapshot` and rendered at the PyTorch memory-viz page. The tool for an OOM.
-- **PYTORCH_CUDA_ALLOC_CONF** — allocator tuning; `expandable_segments:True` is the first thing to try against fragmentation.
+- **PYTORCH_ALLOC_CONF** — allocator tuning; `expandable_segments:True` is the first thing to try against fragmentation.
 - **CUDA graph capture:** **torch.cuda.CUDAGraph**, **torch.cuda.graph**, **torch.cuda.make_graphed_callables** — launch-overhead elimination for static-shape workloads.
 - **torch.cuda.Event** — the correct GPU timer. `elapsed_time` returns milliseconds.
 - **DistributedDataParallel** — gradient bucketing overlapped with backward. Default bucket 25 MiB, smaller first bucket.
@@ -1981,7 +1998,7 @@ A steady-state training loop has a flat memory profile — if it grows, somethin
 **Q: When should you call `torch.cuda.empty_cache()`?**
 **Short:** Almost never in a training loop; it only returns unused cached blocks, slows the next allocations, and the allocator already does it internally before an OOM.
 
-`empty_cache()` releases *unused* cached segments back to the driver. It cannot free anything a live tensor holds, so it does not fix a real out-of-memory condition, and the allocator already performs an internal cache flush and retry before raising `OutOfMemoryError` — which makes the manual call redundant in exactly the case people reach for it. What it costs is a device synchronization plus slower subsequent allocations, because those must call `cudaMalloc` again. The two legitimate uses are handing the GPU to another process or framework in the same container, and crossing a phase boundary with a very different allocation profile, such as moving from batch-64 training to batch-512 evaluation. For fragmentation, `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` is the real answer.
+`empty_cache()` releases *unused* cached segments back to the driver. It cannot free anything a live tensor holds, so it does not fix a real out-of-memory condition, and the allocator already performs an internal cache flush and retry before raising `OutOfMemoryError` — which makes the manual call redundant in exactly the case people reach for it. What it costs is a device synchronization plus slower subsequent allocations, because those must call `cudaMalloc` again. The two legitimate uses are handing the GPU to another process or framework in the same container, and crossing a phase boundary with a very different allocation profile, such as moving from batch-64 training to batch-512 evaluation. For fragmentation, `PYTORCH_ALLOC_CONF=expandable_segments:True` is the real answer.
 
 **Q: Your benchmark says a GPU op takes 13 microseconds. What is wrong?**
 **Short:** CUDA kernel launches are asynchronous, so without a synchronize you measured how fast Python enqueued work, not how long the GPU took.
@@ -2014,9 +2031,9 @@ Dynamo symbolically executes bytecode; when it hits something untraceable it emi
 Every compiled artifact carries guards on the properties it specialized against. Measured on 2.14 with `CompileCounter`: ten distinct tensor shapes cost **2** compilations, twelve distinct Python ints cost **2**, and ten distinct floats cost **2** — because `automatic_dynamic_shapes` is `True` by default, so the second distinct value promotes the dimension or scalar to symbolic and everything after reuses it. What still storms is anything Dynamo cannot make symbolic: six distinct `str` arguments cost **6** compilations, and four dtypes cost **4**. Sizes 0 and 1 also specialize separately, because 1 broadcasts and 0 is empty. So the modern recompile storm is a mode string or a dtype threaded through forward, not `batch_size=37`. Diagnose with `TORCH_LOGS="recompiles"`, which prints the exact failing guard.
 
 **Q: What happens when `torch.compile` hits its recompile limit?**
-**Short:** It stops compiling that frame and runs eager permanently, so you pay guard-checking overhead on top of eager and end up slower than not compiling.
+**Short:** It compiles nothing more for that frame: calls that match one of the 8 copies stay compiled, and every other call runs eager after all guards have failed.
 
-The limit is `torch._dynamo.config.recompile_limit`, verified `= 8` in 2.14, with `accumulated_recompile_limit = 256` across all specializations. On the ninth guard failure for a frame, Dynamo logs `torch._dynamo hit config.recompile_limit (8)` and permanently disables compilation for it. Verified: ten distinct string arguments produce exactly eight compilations and then stop. This is the worst outcome because it is invisible — the model still produces correct results, the process still looks compiled, and throughput is *below* eager because you are still paying guard evaluation. Catch it in CI by asserting that `torch._dynamo.utils.compile_times()` stops growing after warm-up, and fix the cause rather than raising the limit.
+The limit is `torch._dynamo.config.recompile_limit`, verified `= 8` in 2.14, with `accumulated_recompile_limit = 256` across all specializations. At the ninth distinct value for a frame, Dynamo logs `torch._dynamo hit config.recompile_limit (8)` and compiles nothing more for it. Verified: ten distinct string arguments produce exactly eight compilations, the last two run eager, and the first eight still run their compiled copies. This is the worst outcome because it is invisible: the model still produces correct results, the process still looks compiled, and each call with a new value is *slower* than eager because it also pays for the guards that fail. Catch it in CI with `fullgraph=True` or `torch._dynamo.config.fail_on_recompile_limit_hit = True`: both raise an error at the limit. Then fix the cause rather than raising the limit.
 
 **Q: Is TorchScript still the way to deploy a PyTorch model?**
 **Short:** No. `torch.jit.script` and `torch.jit.trace` are deprecated, and in 2.14 both emit a `FutureWarning` on every call, pointing you to `torch.compile` or `torch.export`.
@@ -2061,7 +2078,7 @@ Determinism has a hierarchy. Within one process on one GPU you can get it: seed 
 **Q: Why does the same model use different amounts of memory on two consecutive runs?**
 **Short:** The caching allocator's layout depends on allocation order and history, so fragmentation differs, and with `cudnn.benchmark=True` the selected algorithms differ too.
 
-Peak *allocated* memory is deterministic for a fixed model, batch and dtype. Peak *reserved* memory is not: the allocator's segments and splits depend on the exact order and sizes of requests, so a slightly different first few steps leave a different set of reusable blocks. Layer on `cudnn.benchmark=True`, which autotunes convolution algorithms on the first call and can pick one with a larger workspace, and on variable input shapes, which request block sizes the allocator has not cached. The observable symptom is a job that OOMs one time in five. Diagnose with `memory_stats()["num_alloc_retries"]` — a nonzero value means the allocator is already flushing and retrying on your critical path — and fix with `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
+Peak *allocated* memory is deterministic for a fixed model, batch and dtype. Peak *reserved* memory is not: the allocator's segments and splits depend on the exact order and sizes of requests, so a slightly different first few steps leave a different set of reusable blocks. Layer on `cudnn.benchmark=True`, which autotunes convolution algorithms on the first call and can pick one with a larger workspace, and on variable input shapes, which request block sizes the allocator has not cached. The observable symptom is a job that OOMs one time in five. Diagnose with `memory_stats()["num_alloc_retries"]` — a nonzero value means the allocator is already flushing and retrying on your critical path — and fix with `PYTORCH_ALLOC_CONF=expandable_segments:True`.
 
 **Q: What is the storage-versus-view distinction and why does it matter for correctness?**
 **Short:** A view shares the same bytes as its base, so an in-place write through either is visible through both, and autograd's version counter is what catches the resulting wrong gradients.
@@ -2086,7 +2103,7 @@ Backward frees each node's saved tensors as it walks past them, which is why a s
 **Q: How does activation checkpointing trade memory for compute, and what does it break?**
 **Short:** It saves only a segment's inputs and re-runs the forward during backward, costing roughly one extra forward pass and breaking anything with unrestored side effects.
 
-`torch.utils.checkpoint.checkpoint(fn, *args, use_reentrant=False)` runs `fn` under `no_grad`, keeps only its inputs, and re-executes it with grad enabled during backward. Checkpointing every layer gives O(1) activation memory for about 33% more compute; checkpointing every sqrt(N)-th layer gives the O(sqrt(N)) sublinear point and is usually the right choice. Three things it breaks. Dropout must produce the same mask on recompute — PyTorch stashes and restores RNG state by default, and disabling that silently corrupts your gradient. BatchNorm running statistics get updated twice per step, because the forward runs twice. And the reentrant implementation does not compose with `torch.compile` or with `torch.autograd.grad`, which is why `use_reentrant=False` is the recommendation and why 2.14 warns when you omit the argument.
+`torch.utils.checkpoint.checkpoint(fn, *args, use_reentrant=False)` runs `fn`, keeps only its inputs in place of the activations, and runs it again during backward. Checkpointing every layer still stores N layer inputs; cutting the network into sqrt(N) segments gives the O(sqrt(N)) sublinear point and is usually the right choice. Both cost about 33% more compute. Three things it breaks. Dropout must produce the same mask on recompute — PyTorch stashes and restores RNG state by default, and disabling that silently corrupts your gradient. BatchNorm running statistics get updated twice per step, because the forward runs twice. And the reentrant implementation does not compose with `torch.compile` or with `torch.autograd.grad`, which is why `use_reentrant=False` is the recommendation and why 2.14 warns when you omit the argument.
 
 **Q: What does AOTAutograd do that Dynamo does not?**
 **Short:** Dynamo captures only the forward from bytecode; AOTAutograd traces forward and backward together into ATen ops and decides what to save versus recompute.
@@ -2146,7 +2163,7 @@ A CUDA graph records a launch sequence once and replays it with a single call, c
 **Q: What are the three numbers `torch.cuda.memory_stats()` gives you that a memory summary does not?**
 **Short:** `num_ooms`, `num_alloc_retries` and the inactive-split bytes — the last two tell you fragmentation is already costing latency before it ever OOMs.
 
-`memory_summary()` prints a readable table; `memory_stats()` returns roughly ninety counters, and three of them are diagnostic in a way the table is not. `num_ooms` counts how many times the allocator actually failed. `num_alloc_retries` counts how many times it had to flush its cache and retry a `cudaMalloc` — a nonzero and growing value means you are fragmenting badly enough to pay a device synchronization on your critical path, with no OOM to tell you. `inactive_split_bytes.all.current` is the memory sitting in split blocks too small to satisfy requests, which is the direct fragmentation measure. Watch the retries counter in a long training job the way you would watch GC pauses in a JVM service; the fix is usually `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
+`memory_summary()` prints a readable table; `memory_stats()` returns roughly ninety counters, and three of them are diagnostic in a way the table is not. `num_ooms` counts how many times the allocator actually failed. `num_alloc_retries` counts how many times it had to flush its cache and retry a `cudaMalloc` — a nonzero and growing value means you are fragmenting badly enough to pay a device synchronization on your critical path, with no OOM to tell you. `inactive_split_bytes.all.current` is the memory sitting in split blocks too small to satisfy requests, which is the direct fragmentation measure. Watch the retries counter in a long training job the way you would watch GC pauses in a JVM service; the fix is usually `PYTORCH_ALLOC_CONF=expandable_segments:True`.
 
 **Q: What does `torch.func` give you that ordinary autograd does not?**
 **Short:** Composable function transforms — `grad`, `vmap`, `jacrev`, `hessian` — that operate on pure functions instead of accumulating into `.grad`, so they nest.
@@ -2186,8 +2203,8 @@ mean, and always state hardware, batch size, dtype, sequence length and PyTorch 
 number without those is not a measurement.
 
 **Develop with `fullgraph=True`, ship with whatever you like.** It converts silent graph breaks
-into errors that name the offending bytecode. Pair it with `TORCH_LOGS="recompiles"` in CI and an
-assertion that compile time stops growing after warm-up, so a recompile storm fails the build
+into errors that name the offending bytecode, and it raises at the recompile limit. Pair it with
+`TORCH_LOGS="recompiles"` in CI, so a recompile storm fails the build and the log names the guard,
 rather than halving production throughput.
 
 **Pass tensors, not Python scalars, into compiled regions when the value varies.** Verified: a
@@ -2241,15 +2258,15 @@ symptoms when the work started:
 - `torch.compile` was enabled and "did not help"
 
 **Step 1 — profile before touching anything.** Six steps under `torch.profiler` with
-`ProfilerActivity.CPU` and `CUDA`, exported as a Chrome trace. Three findings. There is a 480 ms
+`ProfilerActivity.CPU` and `CUDA`, exported as a Chrome trace. Three findings. There is a 1.55 s
 gap between the last kernel of one step and the first of the next — the GPU is starving. Within a
 step, the kernel timeline is dense but the *kernel count* is far higher than the model's op count
-suggests. And `torch._dynamo.utils.compile_times()` is still growing at step 300.
+suggests. And the job log holds one warning: `torch._dynamo hit config.recompile_limit (8)`.
 
 Order of work is set by that: fix the input pipeline (biggest single number), then the compile
 problem, then the memory, then the accuracy bug.
 
-**Step 2 — the 480 ms gap.** The loader had `num_workers=2`, no `persistent_workers`, no
+**Step 2 — the 1.55 s gap.** The loader had `num_workers=2`, no `persistent_workers`, no
 `pin_memory`, and a `__getitem__` doing PIL decode plus a torchvision transform chain. Two of
 those numbers were set during a debugging session eight months earlier and never revisited.
 
@@ -2264,26 +2281,26 @@ y = y.to("cuda", non_blocking=True)
 
 Verified by the single-preloaded-batch test before and after: step time with a fixed batch was
 1.35 s, so 1.55 s of the 2.9 s was pipeline. After the change the inter-step gap dropped to
-under 20 ms. **2.9 s -> 1.40 s.**
+about 50 ms. **2.9 s -> 1.40 s.**
 
 **Step 3 — the compile problem.** `TORCH_LOGS="recompiles"` on ten steps printed the failing
 guard immediately: the forward took an `aug_mode: str` argument ("light", "heavy", "none")
-selected per batch by a curriculum schedule, and a fourth path built a string dynamically. Nine
-distinct values, so Dynamo hit `config.recompile_limit (8)` around step 260 and permanently
-fell back to eager for that frame — which is why compiling "did not help": the model was running
-eager *plus* guard evaluation.
+selected per batch by a curriculum schedule, and a fourth path built a string from the step
+number, new on almost every batch. So Dynamo hit `config.recompile_limit (8)` within the first
+dozen steps, and from then on each new string ran eager, which is why compiling "did not help": most batches
+were running eager *plus* guard evaluation.
 
 The fix was structural, not a flag. The augmentation choice moved out of the model entirely into
 the dataset, so the compiled forward takes only tensors:
 
 ```python
-# before: model.forward(self, x, aug_mode: str)   <- guard on a string, 9 values, 9 specializations
+# before: model.forward(self, x, aug_mode: str)   <- guard on a string, new on most batches
 # after:  augmentation happens in __getitem__; forward takes only tensors
 model = torch.compile(model, fullgraph=True)      # now passes; would have raised before
 ```
 
-`fullgraph=True` was then left on in CI. Also added: an assertion that
-`compile_times()` stops changing after step 50. **1.40 s -> 0.95 s.**
+`fullgraph=True` was then left on in CI, where it also raises an error if a frame ever reaches the
+recompile limit again. **1.40 s -> 0.95 s.**
 
 **Step 4 — the intermittent OOM.** Memory snapshot over 600 steps with
 `_record_memory_history(max_entries=200_000)`. The profile was a sawtooth returning to a stable
@@ -2293,7 +2310,7 @@ fragmentation, caused here by a validation pass at batch 128 interleaved every 2
 training at batch 32.
 
 ```bash
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export PYTORCH_ALLOC_CONF=expandable_segments:True
 ```
 
 Reserved dropped to 58 GiB, retries to 0 over the same 600 steps, and the OOM stopped
@@ -2355,8 +2372,8 @@ because the model is convolutional and cuDNN's tensor-core kernels want NHWC.
 | Change | Step time | Cumulative speedup | Other effect |
 |---|---|---|---|
 | Baseline | 2.90 s | 1.0x | OOM 1 run in 4 |
-| DataLoader: workers 8, persistent, pinned, non_blocking | 1.40 s | 2.07x | inter-step gap 480 ms -> 20 ms |
-| Removed the `str` argument from the compiled forward | 0.95 s | 3.05x | recompiles 9 -> 1, `fullgraph=True` passes |
+| DataLoader: workers 8, persistent, pinned, non_blocking | 1.40 s | 2.07x | inter-step gap 1.55 s -> 0.05 s |
+| Removed the `str` argument from the compiled forward | 0.95 s | 3.05x | compilations 8 -> 1, `fullgraph=True` passes |
 | `expandable_segments:True` | 0.95 s | 3.05x | reserved 71 -> 58 GiB, retries 340 -> 0, **OOM gone** |
 | bf16 autocast + `channels_last` | 0.61 s | **4.75x** | activation memory down ~40% |
 | `eval()`/`train()` and DDP prefix fixes | 0.61 s | 4.75x | **accuracy gap closed: +3.4 points** |

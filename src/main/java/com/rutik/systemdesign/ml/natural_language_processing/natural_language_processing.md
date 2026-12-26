@@ -47,7 +47,7 @@ Key insight: TF-IDF and logistic regression stay competitive with fine-tuned BER
 1. Represent text as numbers — bag of words, TF-IDF, embeddings, or character n-grams.
 2. Normalize before representing — tokenize, lowercase, remove noise, then stem or lemmatize.
 3. Capture co-occurrence — words that appear in similar contexts have similar meanings (distributional hypothesis).
-4. Structural prediction needs structured models — sequence labeling tasks (NER, POS) benefit from CRF output layers that enforce label consistency (e.g., I-PER cannot follow B-LOC).
+4. Structural prediction needs structured models — sequence labeling tasks (NER, POS) benefit from CRF output layers that score label pairs (e.g., I-PER after B-LOC gets a low score).
 5. Evaluation is task-specific — accuracy for classification; F1 for NER; perplexity for language models; coherence for topic models.
 
 **Principles 1 and 3 in numbers — what IDF does to a common word.** scikit-learn's `TfidfVectorizer` (default `smooth_idf=True`) uses `idf(t) = ln((1 + n) / (1 + df(t))) + 1`. In a corpus of n = 10,000 documents:
@@ -137,7 +137,7 @@ See [bert_and_pretrained_models.md](bert_and_pretrained_models.md) for BERT/RoBE
 
 ### 4.4 Sequence Labeling (NER)
 
-BIO tagging: B-entity (Beginning), I-entity (Inside), O (Outside). For "New York City": B-LOC I-LOC I-LOC. CRF layer enforces valid transitions (I-LOC cannot follow B-PER).
+BIO tagging: B-entity (Beginning), I-entity (Inside), O (Outside). For "New York City": B-LOC I-LOC I-LOC. A CRF layer learns which tag pairs are likely (I-LOC after B-PER gets a low score); pin the forbidden pairs to a very low score to rule them out.
 
 ### 4.5 Topic Modeling
 
@@ -335,7 +335,7 @@ flowchart TD
     fwd --> cat["Concat fwd + bwd\n512d hidden per token"]
     bwd --> cat
     cat --> lin["Linear → per-token tag scores"]
-    lin --> crf["CRF layer\nenforces valid BIO transitions"]
+    lin --> crf["CRF layer\nscores tag pairs"]
     crf --> tags([B-ORG · O · O · B-LOC])
 
     class toks,tags io
@@ -345,7 +345,7 @@ flowchart TD
     class crf base
 ```
 
-The BiLSTM gives each token full-sentence context (forward + backward passes concatenated); the CRF then scores whole label sequences with Viterbi so it cannot emit illegal transitions like I-LOC after B-PER (§3, Pitfall 4).
+The BiLSTM gives each token full-sentence context (forward + backward passes concatenated); the CRF then scores whole label sequences with Viterbi, so illegal transitions like I-LOC after B-PER become rare, and impossible once those pairs are pinned to a very low score (§3, Pitfall 4).
 
 ### TextCNN Architecture
 
@@ -852,7 +852,7 @@ Applies here for text-length or frequency metrics: MAPE (Mean Absolute Percentag
 
 ### Pitfall 4: BIO tag inconsistency without CRF
 
-Without a CRF layer, a neural model can predict I-LOC following B-PER — a structurally invalid sequence. Adding a CRF output layer costs ~5% extra training time and reliably enforces valid BIO transitions, improving NER F1 by 1-3 points.
+Without a CRF layer, a neural model can predict I-LOC following B-PER — a structurally invalid sequence. Adding a CRF output layer costs ~5% extra training time and makes invalid BIO transitions rare (none with the forbidden pairs pinned to a very low score), improving NER F1 by 1-3 points on a BiLSTM.
 
 ### Pitfall 5: Word2Vec model size in production
 
@@ -935,7 +935,7 @@ BIO stands for Beginning, Inside, Outside. B-{entity} marks the first token of a
 
 **Q: Why add a CRF layer on top of BiLSTM for NER instead of just softmax?**
 **Short:** A CRF layer learns valid label transitions and finds the globally best tag sequence via Viterbi, where independent softmax can emit illegal tags.
-Softmax predicts each token's label independently, so it can output structurally invalid sequences like I-LOC following B-PER. A CRF layer learns transition scores between label pairs (e.g., the transition I-LOC -> B-PER is valid but I-PER -> B-LOC is unusual) and finds the globally optimal label sequence using Viterbi decoding. This typically improves NER F1 by 1-3 points and eliminates illegal tag sequences entirely.
+Softmax predicts each token's label independently, so it can output structurally invalid sequences like I-LOC following B-PER. A CRF layer learns transition scores between label pairs (e.g., B-LOC -> I-LOC scores high and B-PER -> I-LOC scores very low) and finds the globally optimal label sequence using Viterbi decoding. This typically improves NER F1 by 1-3 points and makes illegal tag sequences rare; pin the forbidden pairs to a very low score to rule them out.
 
 **Q: What is LDA and how do you evaluate topic model quality?**
 **Short:** LDA models documents as mixtures of topics over vocabulary words, and topic quality is best judged by coherence score, not perplexity.
@@ -995,7 +995,7 @@ A BiLSTM runs one LSTM left-to-right and a second right-to-left and concatenates
 
 1. Always build a TF-IDF + LogisticRegression baseline before investing in deep learning. On many production tasks, it achieves 85-90% of deep-learning performance at 1% of the cost and latency.
 2. Use sklearn Pipeline to wrap preprocessing, vectorization, and classification — this prevents data leakage and simplifies serialization with joblib.
-3. For NER, always use a CRF output layer or at minimum post-process outputs to enforce valid BIO sequences.
+3. For NER, use a CRF output layer with the forbidden pairs pinned, or at minimum post-process outputs, to enforce valid BIO sequences.
 4. Evaluate topic models with coherence score (C_v), not perplexity. Tune number of topics K by sweeping from 10 to 100 in steps of 10 and picking the elbow.
 5. For FastText/Word2Vec, keep min_count >= 5 to filter noise; lowering it below 2 significantly degrades embedding quality.
 6. Load large embedding models once at process startup. A 600MB model loaded per request will exhaust memory at 100 RPS.

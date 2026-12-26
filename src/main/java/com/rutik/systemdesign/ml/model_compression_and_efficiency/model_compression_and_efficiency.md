@@ -465,6 +465,8 @@ Two things fall out of that table. **Zero is exact** — `x = 0.0` maps to `q = 
 
 That single mechanism explains three otherwise-unrelated techniques in this module: **per-channel scales** (give each output channel its own range so one bad channel cannot poison the rest), **LLM.int8()** (pull outlier dimensions out into FP16 entirely), and **AWQ** (rescale salient channels before quantizing). All three are the same fix — stop letting the widest value set the grid for everything.
 
+<!-- clip one-outlier-coarsens-every-step -->
+
 ### Knowledge Distillation Training Loop
 
 ```python
@@ -576,10 +578,12 @@ At `T = 1` the student is being told "dog, with a rounding error attached." At `
 
     T = 1  ->  p_cat / p_truck = 4.48x    (cat is clearly more plausible)
     T = 4  ->  p_cat / p_truck = 1.45x    (still ordered, but much weaker)
-    T -> inf ->                   1.00x    (uniform -- all knowledge destroyed)
+    T -> inf ->                   1.00x    (uniform: the order is no longer visible)
 ```
 
-`T` trades *visibility* of the dark knowledge against its *sharpness*. Too low and the signal is numerically negligible; too high and every class looks alike and the student learns nothing but the uniform distribution. `T = 3-5` is the empirical sweet spot for classification, and it is the reason the `T^2` correction in the loss exists at all: the same flattening that makes the signal visible also shrinks its gradient by `1/T^2`.
+`T` trades *visibility* of the dark knowledge against its *sharpness*. Too low and the signal is numerically negligible; too high and all probabilities are almost equal: with the `T^2` factor the loss then becomes plain logit matching, in which the noisy logits of very unlikely classes count as much as the others. `T = 3-5` is the empirical sweet spot for classification, and it is the reason the `T^2` correction in the loss exists at all: the same flattening that makes the signal visible also shrinks its gradient by `1/T^2`.
+
+<!-- clip temperature-lifts-the-losing-classes -->
 
 ### Structured Pruning (Channel Pruning)
 

@@ -2744,7 +2744,7 @@ The skill is the reading order. A sawtooth returning to the same floor every ste
 
 It takes a comma-separated list of artifact names. `TORCH_LOGS="recompiles"` prints the exact guard that failed on every recompilation, which is the one that finds a recompile storm; `graph_breaks` names the bytecode that ended a graph; `output_code` dumps the Triton or C++ Inductor generated; and a `+` prefix such as `+dynamo` turns a component up to very verbose. `TORCH_COMPILE_DEBUG=1` is the heavier sibling that dumps the intermediate FX graphs as well.
 
-Reach for it the moment a compiled model is slower than you expected, because none of the three `torch.compile` failure modes announces itself: a graph break is not an error and warns nothing, a recompilation looks like normal warm-up, and hitting `recompile_limit` silently reverts the frame to eager forever. The programmatic counterparts are `torch._dynamo.utils.compile_times()` and `torch._dynamo.explain(fn)(*args)`, which are what you assert on in CI rather than reading logs by eye.
+Reach for it the moment a compiled model is slower than you expected, because none of the three `torch.compile` failure modes announces itself: a graph break is not an error and warns nothing, a recompilation looks like normal warm-up, and a frame that hits `recompile_limit` compiles nothing more, so every new value runs eager after one log line. The programmatic counterparts are `torch._dynamo.utils.compile_times()` and `torch._dynamo.explain(fn)(*args)`. In CI, `fullgraph=True` raises an error on a graph break and at the recompile limit.
 
 ### TransferBench
 **Short:** AMD tool that measures simultaneous copy bandwidth between devices.

@@ -1,0 +1,152 @@
+# A fixed state or a growing cache: which one gives a figure back?
+writer ml-18
+page ml/recurrent_neural_networks/state_space_models.md
+stage 36 32.8 10
+example 475 500 60 40 the fee, the wrong answer and the share that this state keeps at each step
+ls text 1.1,1.5 left "state: one box, the two bars show its mix"
+F cells 18,4.9 blue "_" side=322 tall=38
+So bar 19.7,4.05 blue w=250 1 "others" ""
+S bar 19.7,5.85 gold w=250 0 "the fee" ""
+D cells 18,10.2 grey "Note: The fee is $475 a year" side=44 tall=20
+C cells 18,15.6 grey "Note: _ _ _ _ _ _" side=44 tall=20
+X cells 18,17.6 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=16.6 tall=8
+lc text 1.1,19.5 left "KV cache: one new box for each token"
+lx text 1.1,21.5 left "small box in the cache: 2,048 tokens"
+b1 bar 14,24.1 blue w=140 0 "state" "3 MB (full bar: 6 GB)"
+b2 bar 14,26.4 blue w=140 0 "KV cache" "0.2 MB"
+example 0.2 0.4 0.6 0.8 0.9 1.1 1.3 the cache in MB after 1 to 7 tokens of 192 KB
+lg text 1.1,28.9 left "gold: the fee, blue: all other tokens"
+r text 1.1,31.2 left ""
+u1 value 8.4,10.2 blue hidden "The"
+d1 value 8.4,10.2 blue hidden "The"
+u2 value 13.2,10.2 blue hidden "fee"
+d2 value 13.2,10.2 blue hidden "fee"
+u3 value 18.0,10.2 blue hidden "is"
+d3 value 18.0,10.2 blue hidden "is"
+u4 value 22.8,10.2 gold hidden "$475"
+d4 value 22.8,10.2 gold hidden "$475"
+u5 value 27.6,10.2 blue hidden "a"
+d5 value 27.6,10.2 blue hidden "a"
+u6 value 32.4,10.2 blue hidden "year"
+d6 value 32.4,10.2 blue hidden "year"
+q value 18,10.2 orange hidden "the fee?"
+qu value 18,10.2 orange hidden "the fee?"
+qd value 18,10.2 orange hidden "the fee?"
+ag value 22.8,15.6 green hidden "cache: $475"
+ar value 18,4.9 red hidden "state: about $500"
+
+> A model reads a contract piece by piece (tokens). Two ways to remember it:
+quote they keep the constant-size recurrent state
+quote a KV cache that grows with every token
+paint D[0]+C[0] blue
+then paint D[1] blue
+show u1+d1
+then move u1 10.6,4.9
+move d1 8.4,15.6
+then hide u1+d1
+set C[1] "The"
+set b2 "0.4 MB"
+paint C[1] blue
+then paint D[2] blue
+show u2+d2
+then move u2 13.2,4.9
+move d2 13.2,15.6
+then hide u2+d2
+set C[2] "fee"
+set b2 "0.6 MB"
+paint C[2] blue
+then paint D[3] blue
+show u3+d3
+then move u3 18.0,4.9
+move d3 18.0,15.6
+then hide u3+d3
+set C[3] "is"
+set b2 "0.8 MB"
+paint C[3] blue
+
+> The fee comes. The cache gives it a box of its own. The state mixes it in.
+quote every past token's key/value is kept verbatim
+quote is a *lossy, fixed-size* summary that gets overwritten every step
+then paint D[4] gold
+show u4+d4
+then move u4 22.8,4.9
+move d4 22.8,15.6
+then hide u4+d4
+set C[4] "$475"
+set b2 "0.9 MB"
+paint C[4] gold
+fill S 0.4
+fill So 0.6
+expect 1 C gold "$475"
+
+> Each new token pushes the fee out of the mix. In the cache its box stays.
+quote (overwritten, not appended)
+math 0.4 * 0.6 = 0.24
+math 0.24 * 0.6 = 0.144
+math 1 - 0.4 = 0.6
+then paint D[5] blue
+show u5+d5
+then move u5 27.6,4.9
+move d5 27.6,15.6
+then hide u5+d5
+set C[5] "a"
+set b2 "1.1 MB"
+paint C[5] blue
+fill S 0.24
+fill So 0.76
+then paint D[6] blue
+show u6+d6
+then move u6 32.4,4.9
+move d6 32.4,15.6
+then hide u6+d6
+set C[6] "year"
+set b2 "1.3 MB"
+paint C[6] blue
+fill S 0.144
+fill So 0.856
+expect 1 C gold "$475"
+
+> After 32,768 tokens: cache 6 GB, state still 3 MB, the fee nearly gone from it.
+quote At 32,768 tokens (32K context)
+quote 6,144 MB = 6 GB
+quote 24 layers        = 3,072 KB     ~ 3 MB TOTAL
+math 2048 * 16 = 32768
+math 6 / 4 = 1.5
+math 1.5 + 3 = 4.5
+dim D
+then paint X[0..3] blue
+fill b2 1/4
+set b2 "1.5 GB"
+fill S 0.015
+fill So 0.985
+then paint X[4..7] blue
+fill b2 2/4
+set b2 "3 GB"
+then paint X[8..11] blue
+fill b2 3/4
+set b2 "4.5 GB"
+then paint X[12..15] blue
+fill b2 4/4
+set b2 "6 GB"
+expect 16 X blue
+
+> Now a question: what was the fee? It goes to both memories.
+quote What is the penalty clause amount?
+hide D
+then show q
+then show qu+qd
+hide q
+then move qu 18,8.7
+move qd 22.8,12.7
+
+> The cache still has the box of the fee. The state has a mix and can be wrong.
+quote a Transformer can retrieve any of them exactly
+quote plausible-sounding but wrong dollar figure
+hide qu+qd
+then move q 5,10.2
+then show q
+then show ar
+show ag
+then move ar 16,10.2
+move ag 28,10.2
+then set r "cache: exact and large, state: small, no exact copy"

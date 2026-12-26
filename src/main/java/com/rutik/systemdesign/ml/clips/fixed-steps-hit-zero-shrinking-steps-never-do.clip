@@ -1,0 +1,66 @@
+# Why L1 hits zero while L2 takes smaller steps
+writer ml-19
+page ml/supervised_learning/linear_models.md
+stage 36 29.8 10
+example 0..6 the start and six update steps
+P plot 18,14.5 hidden w=360 h=290 x=0..36 y=0..29
+z1 curve P grey "4.6,24 4.6,6.7"
+z2 curve P grey "21.6,24 21.6,6.7"
+h1 text 10.1,1.6 "Blue: L1 weight"
+h2 text 27.1,1.6 "Orange: L2 weight"
+zero1 text 4.6,3.6 "0"
+zero2 text 21.6,3.6 "0"
+max1 text 15.6,3.6 "0.5"
+max2 text 32.6,3.6 "0.5"
+row text 1.2,3.6 left "#"
+a dot 15.6,5.6 blue
+b dot 32.6,5.6 orange
+note1 text 1.2,24.4 left "L1: subtract 0.15 and stop at zero."
+note2 text 1.2,26.6 left "L2: keep 70% of the weight each time."
+final text 1.2,28.2 left ""
+t0 text 1.8,5.60 "0"
+t1 text 1.8,8.25 hidden "1"
+t2 text 1.8,10.90 hidden "2"
+t3 text 1.8,13.55 hidden "3"
+t4 text 1.8,16.20 hidden "4"
+t5 text 1.8,18.85 hidden "5"
+t6 text 1.8,21.50 hidden "6"
+
+> Both weights start at 0.5. The feature adds no useful signal in this example.
+quote Both start at 0.5 and both land on 0.350000 after one step.
+math 0.7 * 100 = 70
+math 0.1 * 1.5 = 0.15
+
+> The first step is the same size for both penalties.
+quote Both start at 0.5 and both land on 0.350000 after one step.
+move a 12.300000,8.25 trail
+move b 29.300000,8.25 trail
+then show t1
+
+> L1 takes the same amount again. L2 takes a share of the smaller weight.
+quote step 2   0.350000  ->  0.200000
+quote step 2   0.350000  ->  0.245000
+move a 9.000000,10.90 trail
+move b 26.990000,10.90 trail
+then show t2
+then move a 5.700000,13.55 trail
+move b 25.373000,13.55 trail
+then show t3
+
+> L1 stops at zero. The same full step would take it past zero.
+quote Soft thresholding clamps the step at zero.
+move a 4.600000,16.20 trail
+move b 24.241100,16.20 trail
+then show t4
+
+> L1 stays at zero. L2 is still above zero after the sixth step.
+quote the weight stays positive at every finite step in exact arithmetic
+quote step 6   0.084035  ->  0.058824
+move a 4.600000,18.85 trail
+move b 23.448770,18.85 trail
+then show t5
+then move a 4.600000,21.50 trail
+move b 22.894139,21.50 trail
+then show t6
+then set final "After 6 steps: L1 = 0, L2 is about 0.059."
+math 0.5 * 0.7 ^ 6 = 0.059

@@ -55,6 +55,8 @@ print(np.maximum(0.0, X @ W1 + b1) @ w2)     # [0. 1. 1. 0.]
 
 The hidden layer bends the input space so that the output layer's single line can separate it, which is the whole argument for nonlinear hidden units.
 
+<!-- clip hidden-layer-moves-xor-until-one-line-splits-it -->
+
 **Worked example: one backprop step by hand.** One sigmoid neuron, `x = 2`, `w = 0.5`, `b = 0`, label `y = 1`, binary cross-entropy. Forward: `z = 1.0`, `a = sigmoid(1.0) = 0.7311`, `L = -ln(0.7311) = 0.3133`. Backward: for sigmoid with BCE, `dL/dz = a - y = -0.2689`, so `dL/dw = (a - y) x = -0.5379`. With learning rate 0.1, `w = 0.5 + 0.1 x 0.5379 = 0.5538`, and the next forward pass gives `z = 1.1076`, `a = 0.7517`, `L = 0.2855`. The loss fell by 0.028 in one step, and the chain rule needed only two local derivatives, which is all backpropagation does at every node of a large graph.
 
 ---
@@ -227,6 +229,10 @@ The reason it is efficient is bookkeeping, not cleverness. Every layer receives 
 | `f'(z1)` | The activation's local slope. For ReLU: `1` if `z1 > 0`, else `0` |
 | `x` (in `dL/dW`) | The input that a weight multiplied. Big input, big share of the blame |
 | `eta` | Learning rate. How far along the negative gradient the optimizer actually steps |
+
+The clip walks back through a smaller network, with one weight in each layer and an open and a shut ReLU gate. It uses a squared error, and the walk below uses a sigmoid with cross-entropy.
+
+<!-- clip blame-multiplies-back-through-the-net -->
 
 **Walk a full backward pass with real numbers.** Continuing the exact same network from the forward walk above — `x = [1.0, 2.0]`, ReLU hidden layer, one sigmoid output, true label `y = 1`, learning rate `eta = 0.1`.
 
@@ -754,11 +760,11 @@ MLP Scoring Model
   Hidden 1: 256d + BatchNorm + ReLU + Dropout(0.3)
   Hidden 2: 128d + BatchNorm + ReLU + Dropout(0.3)
   Hidden 3: 64d + BatchNorm + ReLU
-  Output: 1d (sigmoid -> fraud probability)
+  Output: 1d (sigmoid -> raw fraud score)
          |
          v
 Threshold Decision
-  p >= 0.65 -> block transaction (high confidence fraud)
+  p >= 0.65 -> block transaction (a raw score, not a 65% chance of fraud)
   0.35 <= p < 0.65 -> step-up authentication
   p < 0.35 -> approve
   (Thresholds tuned to achieve FPR <= 0.3%)
@@ -836,13 +842,8 @@ def create_oversampled_loader(
     fraud_oversample_ratio: float = 50.0,   # expose each fraud 50x more often
 ) -> DataLoader:
     labels = dataset.labels.numpy()
-    class_counts = np.bincount(labels.astype(int))
-    # Inverse frequency weights: fraud gets weight ~50x legitimate
-    sample_weights = np.where(
-        labels == 1,
-        fraud_oversample_ratio / class_counts[1],
-        1.0 / class_counts[0],
-    )
+    # At a 0.05% fraud rate, weight 50 makes about 2.4% of each batch fraud
+    sample_weights = np.where(labels == 1, fraud_oversample_ratio, 1.0)
     sampler = WeightedRandomSampler(
         weights=torch.from_numpy(sample_weights).double(),
         num_samples=len(dataset),
@@ -996,7 +997,7 @@ with torch.no_grad():
 # BROKEN: train on imbalanced data without weighting or sampling
 loader = DataLoader(dataset, batch_size=4096, shuffle=True)
 criterion = nn.BCEWithLogitsLoss()   # no pos_weight
-# Epoch 1: model learns to predict 0 for everything; loss = 0.0003 (minimises BCE on majority)
+# Epoch 1: model learns to predict 0 for everything; loss = 0.0043 (looks low, but it is the loss of a constant score)
 # Recall = 0.0, FPR = 0.0, model is useless
 
 # FIX option A: BCEWithLogitsLoss pos_weight= (n_negative / n_positive)
@@ -1006,7 +1007,7 @@ criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([150.0]))
 # FIX option B: WeightedRandomSampler to oversample fraud in each batch
 sampler = WeightedRandomSampler(weights=sample_weights, num_samples=len(dataset), replacement=True)
 loader = DataLoader(dataset, batch_size=4096, sampler=sampler)
-# Each mini-batch has ~50% fraud vs 0.05% in unsampled data; recall improves to 0.93
+# With weight 50 for fraud, a mini-batch has ~2.4% fraud vs 0.05% unsampled; recall improves to 0.93
 ```
 
 **Pitfall 3 - Using sigmoid in the model then BCELoss causes numerical instability for extreme logits:**
@@ -1027,10 +1028,9 @@ loss = nn.BCEWithLogitsLoss(pos_weight=pos_weight)(logits, labels)   # never NaN
 | Metric | Rule-based baseline | MLP (no BN, no oversampling) | MLP + BN + oversampling |
 |---|---|---|---|
 | Recall | 0.72 | 0.81 | 0.93 |
-| Precision | 0.61 | 0.74 | 0.87 |
+| Precision (0.05% fraud rate) | 1.7% | 3.3% | 14% |
 | FPR | 2.1% | 1.2% | 0.28% |
-| AUC-ROC | 0.78 | 0.91 | 0.97 |
-| AUC-PR | 0.45 | 0.73 | 0.89 |
+| AUC-ROC | 0.85 | 0.91 | 0.97 |
 | Inference p50 (CPU, batch=256) | N/A | 2.1ms | 3.8ms |
 | Inference p99 (CPU, batch=256) | N/A | 4.2ms | 7.4ms |
 | Model size (ONNX) | N/A | 180 KB | 185 KB |
@@ -1045,7 +1045,7 @@ loss = nn.BCEWithLogitsLoss(pos_weight=pos_weight)(logits, labels)   # never NaN
 
 **Why is BCEWithLogitsLoss numerically superior to sigmoid followed by BCELoss?** For a logit x = 20, torch.sigmoid(20) rounds to exactly 1.0 in float32 (the true value is 1 - 2.1e-9, well inside float32's 1.2e-7 spacing near 1.0), so the probability handed to BCELoss has already lost all information about how confident the model was. If the label is 0, BCELoss must evaluate log(1 - p) = log(0): PyTorch clamps that log output at -100 so the loss stays finite, but the backward pass computes (p - y) / max(p(1-p), 1e-12), producing a gradient of magnitude ~1e12 that blows up the update. BCEWithLogitsLoss never forms p at all — it evaluates max(x, 0) - x*y + log(1 + exp(-|x|)), which returns exactly 20.0 here, and its gradient is simply sigmoid(x) - y, bounded in [-1, 1] for every logit. The practical consequence is a loss that keeps distinguishing confident-but-wrong predictions and a gradient that can never explode from saturation.
 
-**How does WeightedRandomSampler change the effective training distribution and what is the implication for threshold calibration?** WeightedRandomSampler makes each mini-batch contain approximately 50% fraud examples (from the 50x oversample ratio), while the true fraud rate is 0.05%. The model's output probabilities are calibrated to the training distribution, meaning p(fraud=1|x) from the model reflects the 50% fraud rate of the training batches, not the true 0.05% rate. The decision threshold must be adjusted post-training: the model outputs 0.5 for a transaction with equal probability of being the 0.05% fraud or 99.95% legitimate; calibrate the threshold using Platt scaling or isotonic regression on a calibration holdout set with the true class distribution.
+**How does WeightedRandomSampler change the effective training distribution and what is the implication for threshold calibration?** WeightedRandomSampler with a weight of 50 for fraud lifts the share of fraud in a mini-batch from 0.05% to about 2.4%. The loss then counts each fraud 100 times more (`pos_weight=100`), so the odds that the model learns are about 50 x 100 = 5,000 times too high. The decision threshold must be adjusted post-training: an output of 0.5 stands for true odds of about 1 to 5,000; calibrate the threshold using Platt scaling or isotonic regression on a calibration holdout set with the true class distribution.
 
 **What is the effect of adding more hidden layers versus wider hidden layers in this fraud MLP?** Wider layers (e.g., 512-512-512 versus 256-128-64) increase the model's capacity in each layer, allowing it to learn more feature combinations at the same depth. Deeper layers (adding a 4th or 5th hidden layer) allow the model to learn hierarchical feature representations - useful for image or text data with clear hierarchical structure. For tabular fraud data with 30 engineered features, empirical results show that a 3-layer MLP with adequate width (256-128-64) captures all meaningful non-linear interactions; adding a 4th layer improves AUC-ROC by only 0.001 while adding 15% to inference latency. Wider layers also benefit from BatchNorm more than deeper layers, as BN reduces the dead neuron problem that is more prevalent in deeper networks.
 

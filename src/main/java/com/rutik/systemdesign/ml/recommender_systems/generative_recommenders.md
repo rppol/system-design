@@ -85,7 +85,7 @@ Softmax attention normalizes weights to sum to 1 across the whole sequence, whic
 
 **Retrieval-as-decoding.** Once items are semantic IDs, retrieval is no longer an ANN search — it is autoregressive decoding. A seq2seq Transformer (TIGER) or a decoder-only sequence model (HSTU-style) is conditioned on the user's history and generates the target item's token sequence one codebook level at a time, using **beam search over the semantic-ID tree**: at each level, keep the top-B partial prefixes by cumulative log-probability, expand each into its children, and prune back to B. The beam search is walking a tree whose depth equals the number of codebook levels and whose branching factor equals each level's codebook size — a much smaller search than scanning an ANN index over millions of item vectors, and it naturally returns a ranked top-K by beam score rather than needing a separate nearest-neighbor step.
 
-The consequence for infrastructure is significant: there is no ANN index to build, shard, or refresh as the catalogue changes, but there is real sequential compute per request — `n_levels` forward passes through the decoder, each scoring `beam_width x codebook_size` candidates — that a static ANN lookup simply does not pay (Section 6 works the exact numbers; Section 8 quantifies the tradeoff).
+The consequence for infrastructure is significant: there is no ANN index to build, shard, or refresh as the catalogue changes, but there is real sequential compute per request — `n_levels` forward passes through the decoder, each scoring `beam_width x codebook_size` candidates after the first level — that a static ANN lookup simply does not pay (Section 6 works the exact numbers; Section 8 quantifies the tradeoff).
 
 **Scaling laws for recommendation.** Because HSTU shares parameters across items through a common token vocabulary rather than allocating a private embedding row per item, adding model depth or width improves the fit for the *whole* catalogue at once. Shopify reported this directly: HSTU showed "encouraging scaling behavior, where validation loss improves as model capacity grows" — the same power-law relationship between compute/parameters and loss that motivates scaling LLMs, and one a two-tower model's per-item embedding table cannot exhibit, because its capacity is spent on memorizing individual item rows rather than on shared structure.
 
@@ -248,6 +248,8 @@ what level 1's codebook must explain, and so on. Three levels of 256 entries add
 `256^3 ≈ 16.7M` distinct semantic IDs from just `768` total codebook rows — the arithmetic
 Section 6 works through with real tensor shapes.
 
+<!-- clip each-codebook-explains-what-is-left-over -->
+
 ### 5.3 Beam Search Over the Semantic-ID Tree (beam_width = 3)
 
 ```mermaid
@@ -262,9 +264,9 @@ flowchart TD
     expand0 --> prune0["keep top 3<br/>by cum. log-prob"]
 
     subgraph level1["Level 1 survivors"]
-        b1(["token 214<br/>logp -0.10"])
-        b2(["token 87<br/>logp -0.22"])
-        b3(["token 301<br/>logp -0.31"])
+        b1(["token 214<br/>logp -0.92"])
+        b2(["token 87<br/>logp -1.20"])
+        b3(["token 201<br/>logp -1.61"])
     end
     prune0 --> b1
     prune0 --> b2
@@ -276,9 +278,9 @@ flowchart TD
     expand1 --> prune1["keep top 3<br/>by cum. log-prob"]
 
     subgraph level2["Level 2 survivors"]
-        c1(["214, 87<br/>logp -0.35"])
-        c2(["214, 12<br/>logp -0.41"])
-        c3(["87, 200<br/>logp -0.44"])
+        c1(["214, 87<br/>logp -1.61"])
+        c2(["214, 12<br/>logp -2.12"])
+        c3(["87, 200<br/>logp -2.25"])
     end
     prune1 --> c1
     prune1 --> c2
@@ -305,10 +307,15 @@ flowchart TD
     class d1,d2,d3 io
 ```
 
+Each `logp` is a running sum. Token 214 has probability 0.40 (log -0.92), and 87 has probability 0.50
+after it (log -0.69), so `214, 87` stands at -1.61.
+
 At `beam_width = 3` the tree never carries more than 3 live prefixes at once, even though each
 level's true branching factor is the full 256-entry codebook — pruning after every level is
 what keeps beam search a bounded search rather than an exhaustive walk of `256^n_levels`
-possibilities.
+possibilities. The same search on the words of a sentence shows why more than one prefix is kept:
+
+<!-- clip second-best-first-word-wins-the-sentence -->
 
 ### 5.4 Embedding-Table Memory vs Catalogue Size
 
@@ -555,8 +562,9 @@ This is the headline number behind Section 8's memory tradeoff row.
 **Decoding as a tree walk.** `beam_search` expands `beam_width` partial sequences by all
 `codebook_size` children at each level, keeping only the top `beam_width` by cumulative
 log-probability — a search tree of depth `n_levels = 3` and branching factor `codebook_size = 256`,
-not a scan over every item. At `beam_width = 10` the decoder scores `10 x 256 = 2,560` candidates
-per level, `7,680` total across 3 levels, to retrieve 10 ranked items — far fewer scored candidates
+not a scan over every item. The first level has only the start token to expand, so it scores 256
+candidates. At `beam_width = 10` each later level scores `10 x 256 = 2,560`, which makes
+`256 + 2 x 2,560 = 5,376` in total, to retrieve 10 ranked items — far fewer scored candidates
 than a brute-force pass over 16.7M possible IDs, though still real sequential compute that an ANN
 index does not pay (Section 8).
 
@@ -737,14 +745,14 @@ Every number above is specific to its own benchmark or production surface (they 
 
 ### Decode Cost Sensitivity to Beam Width
 
-Beam width is the one knob that trades recall for latency most directly (Section 6, Section 12). At `codebook_size=256` and `n_levels=3`, the number of candidates the decoder scores grows linearly with beam width:
+Beam width is the one knob that trades recall for latency most directly (Section 6, Section 12). At `codebook_size=256` and `n_levels=3`, the first level always scores 256 candidates, and the number at each later level grows linearly with beam width:
 
-| `beam_width` | Candidates scored per level | Candidates scored across 3 levels |
+| `beam_width` | Candidates scored at levels 2 and 3, each | Candidates scored across 3 levels |
 |--------------|------------------------------|-------------------------------------|
-| 5 | 1,280 | 3,840 |
-| 10 | 2,560 | 7,680 |
-| 20 | 5,120 | 15,360 |
-| 50 | 12,800 | 38,400 |
+| 5 | 1,280 | 2,816 |
+| 10 | 2,560 | 5,376 |
+| 20 | 5,120 | 10,496 |
+| 50 | 12,800 | 25,856 |
 
 Recall gains from widening the beam taper off well before latency does — the marginal candidate a wider beam adds is increasingly unlikely to outrank what a narrower beam already found — which is why beam width is tuned against a measured recall curve and a hard latency ceiling, not raised by default whenever recall looks slightly low (Section 12).
 
@@ -907,7 +915,7 @@ Generative retrieval does not score a precomputed set of item vectors against a 
 **Q: How does beam width trade off against recall and latency in retrieval-as-decoding?**
 **Short:** A wider beam raises recall by keeping more candidates alive but multiplies the per-level forward-pass cost.
 
-Beam width sets how many partial semantic-ID prefixes survive pruning at every decoding level; a wider beam explores more of the tree before committing, which raises the odds the true next item's ID sequence is among the survivors, directly improving recall. But every level scores `beam_width x codebook_size` candidates through the decoder (Section 6: `beam_width=10` scores 2,560 candidates per level, 7,680 across 3 levels), so widening the beam scales that cost linearly and adds directly to per-request latency. Tune beam width against a measured latency budget and an offline recall curve, not a single default value, because the right tradeoff point is different for a 3M-item catalogue than a 500M-item one.
+Beam width sets how many partial semantic-ID prefixes survive pruning at every decoding level; a wider beam explores more of the tree before committing, which raises the odds the true next item's ID sequence is among the survivors, directly improving recall. But every level after the first scores `beam_width x codebook_size` candidates through the decoder (Section 6: `beam_width=10` scores 256 candidates at the first level and 2,560 at each of the next two, 5,376 in total), so widening the beam scales that cost almost linearly and adds directly to per-request latency. Tune beam width against a measured latency budget and an offline recall curve, not a single default value, because the right tradeoff point is different for a 3M-item catalogue than a 500M-item one.
 
 **Q: Where does diversity and popularity bias land in a generative recommender, compared to a classical one?**
 **Short:** Bias shifts from popularity-weighted negative sampling to whatever the sequence decoder's training data and beam scoring favor.
@@ -1122,7 +1130,7 @@ print(f"Float-table shrink: {memory_ratio:,.0f}x")
 # Float-table shrink: 27,902x
 ```
 
-**What decode latency actually costs**: At `beam_width=10` and `n_levels=3`, retrieval scores `10 x 256 = 2,560` candidates per decoding level, `7,680` total across the full decode (Section 6) — real sequential compute the incumbent's sub-5ms ANN lookup never pays. This is the number the team weighs against the cold-start visibility win: a fixed-index lookup is faster per request, but it has zero coverage for the listings this migration exists to help. In this design the team keeps the incumbent tower as the latency-critical path for the bulk of traffic and reserves the generative path's added decode cost for the blended fraction of each response, so the aggregate p99 stays inside the original 8ms budget even though any single generative-path candidate costs more to produce.
+**What decode latency actually costs**: At `beam_width=10` and codebook widths 1024/512/256, retrieval scores `1,024 + 10 x 512 + 10 x 256 = 8,704` candidates across the 3 codebook levels (Section 6) — real sequential compute the incumbent's sub-5ms ANN lookup never pays. This is the number the team weighs against the cold-start visibility win: a fixed-index lookup is faster per request, but it has zero coverage for the listings this migration exists to help. In this design the team keeps the incumbent tower as the latency-critical path for the bulk of traffic and reserves the generative path's added decode cost for the blended fraction of each response, so the aggregate p99 stays inside the original 8ms budget even though any single generative-path candidate costs more to produce.
 
 **What a hypothetical rollout could show**: If Phase 3's A/B test confirms the migration is working, the shape of the win is specific rather than diffuse — overall recall@100 stays roughly flat (the incumbent tower still serves the bulk of traffic unchanged), while cold-start-listing early-life visibility rises measurably in the first several days after listing creation, and the blended candidate source's own click-through on its injected fraction validates that its novel candidates are landing with users, not just diversifying the results for its own sake. A flat overall recall number paired with a real cold-start lift is the expected result shape for this kind of migration — a large uniform recall jump would actually be a signal to double-check the online evaluation for the ground-truth-bias failure mode in Pitfall 6, not a reason for extra confidence.
 

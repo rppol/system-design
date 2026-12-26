@@ -57,7 +57,7 @@ Three motivations drive MTL: (1) **shared representations** — features learned
 
 **Gradient surgery methods.**
 - *PCGrad (Yu et al., NeurIPS 2020):* when two task gradients conflict (negative dot product), project each onto the normal plane of the other, removing the conflicting component.
-- *CAGrad — Conflict-Averse Gradient (Liu et al., NeurIPS 2021):* find an update close to the average gradient while guaranteeing all task losses decrease at least as fast as the worst-case task; provably converges to a Pareto-stationary point.
+- *CAGrad — Conflict-Averse Gradient (Liu et al., NeurIPS 2021):* search near the average gradient for the update that makes the smallest per-task improvement as large as possible; with `0 <= c < 1` it provably converges to a stationary point of the average loss.
 
 **Multi-objective optimization.** *Scalarization* fixes weights and minimizes `Σ w_i L_i`. *MGDA (Sener & Koltun, NeurIPS 2018)* finds the min-norm convex combination of gradients, yielding a common descent direction.
 
@@ -565,7 +565,7 @@ def pcgrad(grads: list[torch.Tensor]) -> torch.Tensor:
     return torch.stack(projected, dim=0).sum(dim=0)
 ```
 
-Geometry: if task `i`'s gradient has a component pointing *against* task `j`'s gradient, PCGrad subtracts exactly that component, keeping only the part of `g_i` that does not hurt `j`. When gradients already agree (`dot ≥ 0`) it does nothing. CAGrad refines this idea: instead of pure projection it solves for the update closest to the average gradient subject to the worst-case task still decreasing — provably reaching a Pareto-stationary point.
+Geometry: if task `i`'s gradient has a component pointing *against* task `j`'s gradient, PCGrad subtracts exactly that component, keeping only the part of `g_i` that does not hurt `j`. When gradients already agree (`dot ≥ 0`) it does nothing. CAGrad refines this idea: instead of pure projection it searches a ball around the average gradient for the update that helps the worst-off task most. With a ball radius below the length of the average gradient (`c < 1`), it provably converges to a stationary point of the average loss.
 
 **Stated plainly.** "Before adding two task gradients together, check whether they are pulling against each other. If they are, shave off exactly the part of each that fights the other, then add what remains."
 
@@ -597,6 +597,8 @@ The dot product is doing double duty here: its *sign* is the conflict detector, 
                        = (-2, 4) + 1.0 x (3, -1)
                        = (1, 3)        check: (1,3) . (3,-1) = 3 - 3 = 0   ok
 ```
+
+<!-- clip conflicting-part-is-cut-from-the-step -->
 
 Now compare what each update actually delivers. A task's loss falls when the update direction has a positive dot product with that task's gradient:
 
@@ -660,7 +662,7 @@ The counter-intuitive part is minimizing the norm. You are not looking for the b
    d . g2 = (1)(-2) + (1)(4)  = 2   > 0     task 2 improves
 ```
 
-Both dot products are positive, so this single step lowers *both* losses — that is the guarantee PCGrad does not give you. Note `‖d‖ = 1.414` against `‖g1‖ = 3.162` and `‖g2‖ = 4.472`: the min-norm direction is less than half the length of either input, and the shrinkage is the price of insisting nobody gets hurt.
+Both dot products are positive, so a small step this way lowers *both* losses. MGDA gives that guarantee for any number of tasks. PCGrad gives it for two tasks only: with three or more, the pairwise projections can leave a sum that still hurts one of them. Note `‖d‖ = 1.414` against `‖g1‖ = 3.162` and `‖g2‖ = 4.472`: the min-norm direction is less than half the length of either input, and the shrinkage is the price of insisting nobody gets hurt.
 
 **Why zero norm means you have arrived.** As the model approaches the Pareto front the gradients rotate toward pointing directly opposite each other. At exactly 180 degrees with matched magnitudes, the min-norm point is the origin, `‖d‖ = 0`, and there is no direction left that helps both. That is Pareto-stationarity, and in practice a min-norm that decays toward zero is your convergence signal — training further only slides you *along* the front, trading one task for another, never improving both.
 
@@ -761,7 +763,7 @@ Critically, these combination weights are **not** learned by SGD — the true ob
 | GradNorm | Scale + rate | 1 extra backward | Balances gradient magnitudes; more expensive |
 | DWA | Rate | None | Cheap; only looks at loss ratios, ignores gradients |
 | PCGrad | Direction (conflict) | 1 backward/task | Projects away conflicting components |
-| CAGrad | Direction (conflict) | 1 backward/task + QP | Pareto-stationary guarantee; hyperparameter `c` |
+| CAGrad | Direction (conflict) | 1 backward/task + small optimization | Converges to a stationary point of the average loss for `c < 1`; hyperparameter `c` |
 
 ### 8.3 Scalarization vs MGDA
 
@@ -895,8 +897,8 @@ Track the variance of each expert's output over a fixed diagnostic batch; a coll
 The seesaw effect is when improving one task in a jointly trained model degrades another, so their metrics move up and down like a seesaw over training. It is caused by conflicting task gradients sharing the same parameters, and it is the specific symptom of negative transfer in recommenders. MMoE partially fixes it by per-task gating; PLE fixes it more thoroughly with task-specific experts, and PLE's paper is named for improving both tasks at once.
 
 **Q: How does CAGrad differ from PCGrad?**
-**Short:** CAGrad guarantees the worst-case task loss still decreases while staying close to the average gradient, unlike PCGrad's unguaranteed pairwise fix.
-CAGrad finds an update close to the average gradient while guaranteeing the worst-case task loss still decreases, whereas PCGrad only projects away pairwise conflicting components with no convergence guarantee. CAGrad solves a small constrained optimization with a hyperparameter `c` controlling how close to the average gradient to stay, and it provably converges to a Pareto-stationary point. PCGrad is simpler and cheaper; CAGrad is stronger when strict multi-objective guarantees matter.
+**Short:** CAGrad looks near the average gradient for the step that helps the worst-off task most; PCGrad only cuts pairwise conflicts and has no such goal.
+CAGrad searches a ball around the average gradient for the update that makes the smallest per-task improvement as large as possible, whereas PCGrad only projects away pairwise conflicting components. The radius of the ball is `c` times the length of the average gradient. With `0 <= c < 1` CAGrad provably converges to a stationary point of the average loss, but a single step can still raise one task's loss for any `c < 1`. PCGrad's main convergence proof covers two tasks with convex losses, and it has no control over which Pareto-stationary point it reaches. PCGrad is simpler and cheaper; CAGrad is the choice when you want to control which point it reaches.
 
 **Q: What is the data-efficiency benefit of multi-task learning?**
 **Short:** A sparsely labeled task borrows statistical strength from a densely labeled task sharing its representation, effectively training on more signal.

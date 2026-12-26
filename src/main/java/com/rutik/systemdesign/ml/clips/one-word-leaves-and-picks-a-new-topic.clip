@@ -1,0 +1,111 @@
+# How does a topic model learn that "refund" is about billing?
+writer ml-16
+page ml/natural_language_processing/topic_modeling.md
+stage 36 40 10
+example 25 4 3 13 181 10000 1 the counts before the word leaves and after it lands, when it was in shipping at first
+hd text 1.1,1.4 left "one ticket of 42 words, sorted by topic"
+n1 text 1.1,3.8 left "shipping"
+n2 text 1.1,5.9 left "billing"
+n3 text 1.1,8 left "login"
+a cells 20.1,3.8 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=6 tall=14
+b cells 14.1,5.9 orange hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=6 tall=14
+c cells 10.6,8 purple hidden "_ _ _ _ _" side=6 tall=14
+w cells 32.6,3.8 blue hidden "_" side=6 tall=14
+v cells 20.6,5.9 orange hidden "_" side=6 tall=14
+c1 text 33.8,3.8 left ""
+c2 text 33.8,5.9 left ""
+c3 text 33.8,8 left ""
+wl text 1.1,11 left ""
+R value 18,11 grey hidden "refund"
+wt text 23,11 left ""
+hb text 1.1,14.2 left ""
+b1 bar 18.4,16.3 blue hidden w=150 0 "shipping" ""
+b2 bar 18.4,18.4 orange hidden w=150 0 "billing" ""
+b3 bar 18.4,20.5 purple hidden w=150 0 "login" ""
+hp text 1.1,23.7 left ""
+p1 text 1.1,25.8 left ""
+p2 text 18.9,25.8 ""
+p3 text 34.6,25.8 right ""
+s1 cells 4.95,28.8 blue hidden "15%" side=45 tall=24
+s2 cells 18.9,28.8 orange hidden "73%" side=226 tall=24
+s3 cells 32.45,28.8 purple hidden "12%" side=37 tall=24
+M mark 4,28.5 gold hidden "draw"
+l1 text 1.1,36.6 left "one box: one word, its colour: its topic"
+l2 text 1.1,38.7 left ""
+
+> Each word of a ticket has a topic. The model checks them again, word by word.
+quote The ticket has 42 tokens, 41 after removing this one
+math 25 + 12 + 5 = 42
+show a+w
+then show b
+then show c
+then set c1 "25"
+set c2 "12"
+set c3 "5"
+expect 24 a blue
+
+> Take one word out, so that it has no vote about itself. Shipping falls to 24.
+quote Drop the `-i` and the token's current assignment is included in the counts scoring its own move
+move w 18,11
+set c1 "24"
+then hide w
+show R
+set wl "the word:"
+set l2 "grey: no topic yet"
+expect 1 R grey
+expect 0 w
+
+> The ticket is mostly shipping. But in all tickets, "refund" is mostly billing.
+quote how much does this document already use you
+quote how much do you already use this word
+quote 0 shipping       24    24.10      3    3.01   52,000   52,142
+quote 1 billing        12    12.10    180  180.01  310,000  310,142
+quote 2 login           5     5.10     20   20.01   88,000   88,142
+math 3.01 / 52142 * 10000 = 0.6
+math 180.01 / 310142 * 10000 = 5.8
+math 20.01 / 88142 * 10000 = 2.3
+set hb "how often 'refund' is in 10,000 words of a topic"
+show b1+b2+b3
+then fill b1 0.6/6.4
+fill b2 5.8/6.4
+fill b3 2.3/6.4
+then set b1 "0.6"
+set b2 "5.8"
+set b3 "2.3"
+
+> Multiply the two numbers of each topic. The parts of the strip are the chances.
+quote multiply the two answers, and reassign the word to a topic drawn in proportion to that product
+quote Sample from [0.1453, 0.7337, 0.1210] -> "billing" with probability 73.4%
+math 24 * 0.6 = 14
+math 12 * 5.8 = 70
+math 5 * 2.3 = 12
+math 100 * 0.1453 = 15
+math 100 * 0.7337 = 73
+math 100 * 0.1210 = 12
+set hp "words in the ticket x number of the bar"
+then set p1 "24 x 0.6 = 14"
+then show s1
+then set p2 "12 x 5.8 = 70"
+then show s2
+then set p3 "5 x 2.3 = 12"
+then show s3
+
+> Now draw at random. In 73 of 100 draws the mark stops on billing, as here.
+quote 26.6% of the time this token goes somewhere other than billing
+show M
+then move M 32,28.5
+then move M 8,28.5
+then move M 23,28.5
+then paint s2 gold
+set wt "drawn: billing"
+
+> "refund" is a billing word now. Billing has one more vote for the next word.
+quote Increment n_d,billing, n_billing,refund and n_billing. Next token
+paint s2 orange
+paint R orange
+then show v from R
+then set c2 "13"
+set l2 "after about 1,000 rounds, related words share a topic"
+quote Run ~1000 sweeps
+expect 1 v orange
+expect 1 R orange

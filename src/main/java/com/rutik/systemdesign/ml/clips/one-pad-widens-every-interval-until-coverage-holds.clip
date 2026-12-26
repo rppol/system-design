@@ -1,0 +1,158 @@
+# A shared correction for quantile intervals
+writer ml-20
+page ml/uncertainty_quantification_and_conformal_prediction/uncertainty_quantification_and_conformal_prediction.md
+stage 36 37 10
+example 10 20 30 evenly spaced tick labels for delivery minutes
+math 10 - 6 = 4
+math 6 + 2 * 1.9 = 9.8
+axis text 1.3,1.6 left "Delivery time in minutes"
+tickS text 1.3,3.8 left hidden "Score"
+tickA text 8.90,3.8 "10"
+tickB text 19.25,3.8 "20"
+tickC text 29.61,3.8 "30"
+P plot 18.6,16.1 hidden w=350 h=250 x=0..35 y=0..25 "" ""
+status text 1.3,31.6 left ""
+rankHead text 1.3,29.6 left ""
+legend text 1.3,34.0 left "Blue span: predicted interval. Mark: actual time."
+legend2 text 1.3,35.9 left "Red: outside the span. Green: inside."
+L0 curve P gold hidden "9.875,22.600 7.909,22.600"
+R0 curve P gold hidden "16.085,22.600 18.051,22.600"
+r0 cells 14.080,6.000 blue "_" side=62.1 tall=5
+d0 cells 15.115,6.000 green hidden "_" side=3 tall=15
+s0 cells 2.55,6.000 grey hidden "-2.0" side=31 tall=17
+L1 curve P gold hidden "12.463,20.550 10.496,20.550"
+R1 curve P gold hidden "18.672,20.550 20.639,20.550"
+r1 cells 16.668,8.050 blue "_" side=62.1 tall=5
+d1 cells 20.704,8.050 red hidden "_" side=3 tall=15
+s1 cells 2.55,8.050 grey hidden "0.9" side=31 tall=17
+L2 curve P gold hidden "6.770,18.500 4.803,18.500"
+R2 curve P gold hidden "12.980,18.500 14.946,18.500"
+r2 cells 10.975,10.100 blue "_" side=62.1 tall=5
+d2 cells 12.527,10.100 green hidden "_" side=3 tall=15
+s2 cells 2.55,10.100 grey hidden "-1.5" side=31 tall=17
+L3 curve P gold hidden "18.155,16.450 16.188,16.450"
+R3 curve P gold hidden "24.365,16.450 26.331,16.450"
+r3 cells 22.360,12.150 blue "_" side=62.1 tall=5
+d3 cells 23.395,12.150 green hidden "_" side=3 tall=15
+s3 cells 2.55,12.150 grey hidden "-2.0" side=31 tall=17
+L4 curve P gold hidden "15.568,14.400 13.601,14.400"
+R4 curve P gold hidden "21.777,14.400 23.744,14.400"
+r4 cells 19.772,14.200 blue "_" side=62.1 tall=5
+d4 cells 18.220,14.200 green hidden "_" side=3 tall=15
+s4 cells 2.55,14.200 grey hidden "-1.5" side=31 tall=17
+L5 curve P gold hidden "8.840,12.350 6.873,12.350"
+R5 curve P gold hidden "15.050,12.350 17.016,12.350"
+r5 cells 13.045,16.250 blue "_" side=62.1 tall=5
+d5 cells 16.771,16.250 red hidden "_" side=3 tall=15
+s5 cells 2.55,16.250 grey hidden "0.6" side=31 tall=17
+L6 curve P gold hidden "23.330,10.300 21.363,10.300"
+R6 curve P gold hidden "29.540,10.300 31.506,10.300"
+r6 cells 27.535,18.300 blue "_" side=62.1 tall=5
+d6 cells 24.947,18.300 green hidden "_" side=3 tall=15
+s6 cells 2.55,18.300 grey hidden "-0.5" side=31 tall=17
+L7 curve P gold hidden "10.910,8.250 8.943,8.250"
+R7 curve P gold hidden "17.120,8.250 19.086,8.250"
+r7 cells 15.115,20.350 blue "_" side=62.1 tall=5
+d7 cells 11.182,20.350 red hidden "_" side=3 tall=15
+s7 cells 2.55,20.350 grey hidden "0.8" side=31 tall=17
+L8 curve P gold hidden "14.015,6.200 12.048,6.200"
+R8 curve P gold hidden "20.225,6.200 22.191,6.200"
+r8 cells 18.220,22.400 blue "_" side=62.1 tall=5
+d8 cells 19.255,22.400 green hidden "_" side=3 tall=15
+s8 cells 2.55,22.400 grey hidden "-2.0" side=31 tall=17
+L9 curve P gold hidden "20.225,4.150 18.258,4.150"
+R9 curve P gold hidden "26.435,4.150 28.401,4.150"
+r9 cells 24.430,24.450 blue "_" side=62.1 tall=5
+d9 cells 29.501,24.450 red hidden "_" side=3 tall=15
+s9 cells 2.55,24.450 grey hidden "1.9" side=31 tall=17
+G cells 34.4,6.000 gold hidden "1.9" side=31 tall=17
+
+> Each span is a delivery-time interval. A mark shows the actual time.
+quote A delivery-ETA model
+quote raw coverage before correction: 6 / 10 = 60%
+then show d0+d1
+then show d2+d3
+then show d4+d5
+then show d6+d7
+then show d8+d9
+then set status "Before: 6 of 10 actuals inside."
+expect 6 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 green
+expect 4 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 red
+
+> Score each miss by its distance. An inside point gets a negative score.
+quote record how much room was to spare as a negative number
+quote sorted s_i : -2.0  -2.0  -2.0  -1.5  -1.5  -0.5  +0.6  +0.8  +0.9  +1.9
+show tickS
+set rankHead "Score: distance to the nearest edge of the span."
+then show s0 from d0
+show s1 from d1
+then show s2 from d2
+show s3 from d3
+then show s4 from d4
+show s5 from d5
+then show s6 from d6
+show s7 from d7
+then show s8 from d8
+show s9 from d9
+
+> Sort those scores. Rank 10 sets the pad at 1.9 minutes.
+quote q = the 10th smallest = +1.9
+quote ceil(11 x 0.9) = ceil(9.9) = 10
+then move s8 6.0,22.400
+move s3 6.0,12.150
+move s0 6.0,6.000
+then move s8 6.0,27.3
+then move s8 3.0,27.3
+move s3 6.34,27.3
+move s0 9.68,27.3
+then move s2 6.0,10.100
+move s4 6.0,14.200
+move s6 6.0,18.300
+then move s2 13.02,27.3
+move s4 16.36,27.3
+move s6 19.7,27.3
+then move s5 6.0,16.250
+move s7 6.0,20.350
+move s1 6.0,8.050
+then move s5 23.04,27.3
+move s7 26.38,27.3
+move s1 29.72,27.3
+then move s9 33.06,24.450
+hide tickS
+then move s9 33.06,27.3
+then paint s9[0] gold
+then set rankHead "Sorted: rank 10 of 10 gives the pad, 1.9."
+expect 1 s9 gold "1.9"
+
+> Add the pad to both ends of each span. In the end all 10 actuals fit.
+quote Apply [lo - q, hi + q] to every interval
+quote coverage after correction: 10 / 10 = 100%
+quote width 6.0 -> 9.8
+set status ""
+set rankHead "Gold: the pad, 1.9 minutes at each end."
+show G from s9
+then trace L0+R0
+then move G 34.4,8.050
+trace L1+R1
+then paint d1[0] green
+then move G 34.4,10.100
+trace L2+R2
+then move G 34.4,12.150
+trace L3+R3
+then move G 34.4,14.200
+trace L4+R4
+then move G 34.4,16.250
+trace L5+R5
+then paint d5[0] green
+then move G 34.4,18.300
+trace L6+R6
+then move G 34.4,20.350
+trace L7+R7
+then paint d7[0] green
+then move G 34.4,22.400
+trace L8+R8
+then move G 34.4,24.450
+trace L9+R9
+then paint d9[0] green
+then set status "Inside: 6 of 10 before, 10 of 10 after."
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 green

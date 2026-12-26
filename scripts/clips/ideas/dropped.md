@@ -370,6 +370,11 @@ weight-buckets-bypass-the-shared-file | comparison of 70 s and 4 s; the two halv
 one-suffix-token-swaps-per-step | The requested clip would teach an automated jailbreak procedure.
 recent-months-look-clean | mlops/clips/clean-rows-turn-into-fraud-later.clip shows the same idea; its marker is now in ml/case_studies/design_fraud_detection.md (2), with one sentence on the 120-day cutoff of that page
 one-layer-is-gathered-used-and-freed | llm/only-one-layer-is-whole-at-a-time shows it and is on the page already (ML.md says skip)
+same-test-rows-cancel-the-shared-noise | llm clip shared-questions-cancel-out shows the same mechanism (paired comparison on the same items narrows the interval); its marker is in ml/ml_system_design/training_pipeline_design.md 14
+l2-penalty-is-shrunk-for-the-noisy-weight | no finished script by this name; the batch L1/L2 clip covers the shrink steps
+good-split-pulls-the-signs-apart | existing clip uses XGBoost gradient sums and gamma rather than this page’s CART impurity example
+refit-on-new-samples-and-the-curves-wobble | no finished script by this name
+scaled-loss-lifts-tiny-gradients-and-a-blowup-halves-it | same mechanism in loss-scale-slides-small-gradients-into-the-fp16-window; reused on ml/training_deep_networks/training_deep_networks.md
 agreeing-items-cancel-and-the-regression-shows | same idea as the finished clip shared-questions-cancel-out (llm), which uses other numbers (198 questions), so no marker here
 closed-loop-client-hides-the-stall | same idea as tester-waits-with-the-server of backend-05, which that task file calls one clip for all. When it is made, its marker also fits inference_engine_operations_and_benchmarking.md below the table in 4.2
 peers-serve-the-pieces-they-already-have | the same idea is in the clip seeds-take-one-copy-peers-do-the-rest (mlops-03); no marker here, because its last frame has the case-study numbers (33 TB), not the 8.96 TB of this page

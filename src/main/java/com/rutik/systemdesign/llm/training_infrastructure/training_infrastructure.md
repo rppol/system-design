@@ -643,8 +643,8 @@ A: Sequence parallelism splits the tokens of a single sequence across GPUs, so a
 A: Two all-to-all exchanges per MoE layer: tokens are routed from every GPU to the GPUs hosting their selected experts, computed, then scattered back — and unlike TP's fixed all-reduce, all-to-all traffic depends on router decisions and can be heavily imbalanced. A hot expert receiving 3x its share of tokens creates stragglers and overflows its buffer; mitigations are a capacity factor (typically 1.0-1.25, dropping overflow tokens), auxiliary load-balancing losses on the router, and placing the hottest expert pairs within a node to exploit NVLink. EP composes with DP/TP/PP into 4D parallelism for large MoE models. Monitor per-expert token counts — routing imbalance shows up as MFU decline before it shows up in loss quality.
 
 **Q: What are the common pitfalls of mixed-precision training and how do you avoid them?**
-**Short:** Mixed-precision pitfalls include FP16 overflow needing loss scaling and BF16's lower mantissa precision in accumulation, largely avoided by using BF16 on Ampere-and-later GPUs.
-Mixed-precision training uses FP16 or BF16 for forward/backward passes while keeping FP32 master weights. Pitfalls: (1) FP16 overflow — gradients or activations exceed FP16 max (65,504), causing NaN loss. Fix: use loss scaling (multiply loss before backward, divide gradients after) or use BF16 (same range as FP32); (2) underflow — small gradients round to zero in FP16. Fix: dynamic loss scaling that adjusts the scale factor; (3) BF16 precision loss — BF16 has only 7 bits of mantissa vs FP16's 10 bits, causing precision issues in accumulation. Fix: keep running sums in FP32; (4) batch norm statistics — must stay in FP32 to maintain accuracy. Modern recommendation: use BF16 on Ampere+ GPUs (A100, H100) — it avoids overflow/underflow issues entirely because it has the same exponent range as FP32. FP16 with loss scaling is only needed on older GPUs (V100).
+**Short:** The main FP16 pitfall is small gradients that round to zero, which loss scaling prevents; BF16 has the range of FP32 and needs no scaling, but sums must stay in FP32.
+Mixed-precision training uses FP16 or BF16 for forward/backward passes while keeping FP32 master weights. Pitfalls: (1) underflow — small gradients round to zero in FP16. Fix: loss scaling (multiply the loss before backward, divide the gradients after); (2) FP16 overflow — scaled gradients or activations exceed FP16 max (65,504) and become inf, then NaN. Fix for scaled gradients: dynamic loss scaling, which skips that step and lowers the scale. Fix for activations: run that part of the forward pass in FP32, because the loss scale does not change it. BF16 (same range as FP32) avoids both; (3) BF16 precision loss — BF16 has only 7 bits of mantissa vs FP16's 10 bits, causing precision issues in accumulation. Fix: keep running sums in FP32; (4) batch norm statistics — must stay in FP32 to maintain accuracy. Modern recommendation: use BF16 on Ampere+ GPUs (A100, H100) — it avoids the overflow and underflow of FP16 because it has the same exponent range as FP32. FP16 with loss scaling is only needed on older GPUs (V100).
 
 **Q: How does gradient checkpointing trade compute for memory?**
 **Short:** Checkpointing every k layers instead of storing all activations can cut a 7B model's activation memory from about 30GB to 8GB for roughly one extra forward pass per segment.
@@ -1022,14 +1022,14 @@ def build_dataloader(dataset: torch.utils.data.Dataset) -> DataLoader:
     )
 ```
 
-**Pitfall 3 — Loss NaN from bf16 underflow in small gradient values:**
+**Pitfall 3 — Small updates that vanish in bf16 weights:**
 
 ```python
-# BROKEN: Gradient values for embedding layer fall below bf16 minimum (~1e-38).
-# Stored as 0.0 in bf16 — embedding weights never update.
+# BROKEN: the optimizer updates the bf16 weights directly. bf16 keeps 8 significant bits,
+# so an update below about 0.2% of a weight rounds away and that weight never changes.
 # Symptom: embedding loss plateaus at step 100, rest of model trains normally.
 
-# FIX: Keep optimizer states in FP32 (mixed precision standard practice).
+# FIX: Keep the master weights and optimizer states in FP32 (mixed precision standard practice).
 # BF16 for forward/backward compute; FP32 for optimizer state (master weights).
 # DeepSpeed / Megatron do this automatically with bf16.enabled=True.
 # Verify: check that optimizer param groups use .float() for master params.

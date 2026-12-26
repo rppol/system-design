@@ -1,0 +1,150 @@
+# Why does a model that learns only from old logs pick a bad action?
+writer ml-18
+page ml/reinforcement_learning/offline_rl.md
+stage 36 32.8 10
+example 1 2 5.7 5.4 5.1 10.5 9.9 the logged dots, the states before and the lowered values of this drawing
+G plot 19,9.7 w=310 h=136 x=-1..1 y=0..12 "price: lower or higher" "value"
+T curve G green hidden "-1.00,1.00 -0.96,1.23 -0.93,1.46 -0.89,1.69 -0.85,1.92 -0.82,2.15 -0.78,2.38 -0.75,2.61 -0.71,2.83 -0.67,3.06 -0.64,3.28 -0.60,3.50 -0.56,3.73 -0.53,3.97 -0.49,4.23 -0.45,4.49 -0.42,4.74 -0.38,4.98 -0.35,5.21 -0.31,5.41 -0.27,5.58 -0.24,5.71 -0.20,5.80 -0.16,5.86 -0.13,5.92 -0.09,5.97 -0.05,6.02 -0.02,6.06 0.02,6.10 0.05,6.14 0.09,6.16 0.13,6.18 0.16,6.20 0.20,6.20 0.24,6.15 0.27,6.00 0.31,5.77 0.35,5.47 0.38,5.13 0.42,4.76 0.45,4.38 0.49,3.99 0.53,3.62 0.56,3.29 0.60,3.00 0.64,2.75 0.67,2.51 0.71,2.27 0.75,2.05 0.78,1.82 0.82,1.60 0.85,1.38 0.89,1.17 0.93,0.95 0.96,0.72 1.00,0.50"
+L curve G orange hidden "-1.00,9.50 -0.96,8.96 -0.93,8.35 -0.89,7.70 -0.85,7.04 -0.82,6.38 -0.78,5.76 -0.75,5.19 -0.71,4.71 -0.67,4.33 -0.64,4.09 -0.60,4.00 -0.56,4.04 -0.53,4.15 -0.49,4.31 -0.45,4.52 -0.42,4.75 -0.38,4.99 -0.35,5.23 -0.31,5.46 -0.27,5.65 -0.24,5.81 -0.20,5.90 -0.16,5.96 -0.13,6.02 -0.09,6.07 -0.05,6.12 -0.02,6.16 0.02,6.20 0.05,6.24 0.09,6.26 0.13,6.28 0.16,6.30 0.20,6.30 0.24,6.24 0.27,6.09 0.31,5.86 0.35,5.58 0.38,5.26 0.42,4.94 0.45,4.62 0.49,4.34 0.53,4.11 0.56,3.96 0.60,3.90 0.64,4.01 0.67,4.33 0.71,4.81 0.75,5.44 0.78,6.17 0.82,6.97 0.85,7.82 0.89,8.68 0.93,9.52 0.96,10.30 1.00,11.00"
+L2 curve G orange hidden "-1.00,9.50 -0.96,8.96 -0.93,8.35 -0.89,7.70 -0.85,7.04 -0.82,6.38 -0.78,5.76 -0.75,5.19 -0.71,4.71 -0.67,4.33 -0.64,4.09 -0.60,4.00 -0.56,4.04 -0.53,4.15 -0.49,4.31 -0.45,4.52 -0.42,4.75 -0.38,4.99 -0.35,5.23 -0.31,5.46 -0.27,5.65 -0.24,5.81 -0.20,5.90 -0.16,5.96 -0.13,6.02 -0.09,6.07 -0.05,6.12 -0.02,6.16 0.02,6.20 0.05,6.24 0.09,6.26 0.13,6.28 0.16,6.30 0.20,6.30 0.24,6.25 0.27,6.12 0.31,5.91 0.35,5.64 0.38,5.33 0.42,4.99 0.45,4.63 0.49,4.27 0.53,3.91 0.56,3.59 0.60,3.30 0.64,3.04 0.67,2.78 0.71,2.52 0.75,2.27 0.78,2.01 0.82,1.76 0.85,1.51 0.89,1.26 0.93,1.01 0.96,0.75 1.00,0.50"
+L3 curve G orange hidden "-1.00,1.00 -0.96,1.25 -0.93,1.50 -0.89,1.75 -0.85,2.01 -0.82,2.26 -0.78,2.51 -0.75,2.76 -0.71,3.00 -0.67,3.24 -0.64,3.48 -0.60,3.70 -0.56,3.93 -0.53,4.17 -0.49,4.41 -0.45,4.66 -0.42,4.90 -0.38,5.13 -0.35,5.34 -0.31,5.53 -0.27,5.69 -0.24,5.82 -0.20,5.90 -0.16,5.96 -0.13,6.02 -0.09,6.07 -0.05,6.12 -0.02,6.16 0.02,6.20 0.05,6.24 0.09,6.26 0.13,6.28 0.16,6.30 0.20,6.30 0.24,6.25 0.27,6.12 0.31,5.91 0.35,5.64 0.38,5.33 0.42,4.99 0.45,4.63 0.49,4.27 0.53,3.91 0.56,3.59 0.60,3.30 0.64,3.04 0.67,2.78 0.71,2.52 0.75,2.27 0.78,2.01 0.82,1.76 0.85,1.51 0.89,1.26 0.93,1.01 0.96,0.75 1.00,0.50"
+C curve G purple hidden "-1.00,0.30 -0.96,0.52 -0.93,0.74 -0.89,0.95 -0.85,1.17 -0.82,1.39 -0.78,1.60 -0.75,1.82 -0.71,2.04 -0.67,2.26 -0.64,2.48 -0.60,2.70 -0.56,2.94 -0.53,3.19 -0.49,3.46 -0.45,3.74 -0.42,4.02 -0.38,4.28 -0.35,4.53 -0.31,4.76 -0.27,4.95 -0.24,5.10 -0.20,5.20 -0.16,5.27 -0.13,5.35 -0.09,5.41 -0.05,5.47 -0.02,5.53 0.02,5.58 0.05,5.62 0.09,5.65 0.13,5.68 0.16,5.69 0.20,5.70 0.24,5.64 0.27,5.47 0.31,5.22 0.35,4.90 0.38,4.52 0.42,4.12 0.45,3.70 0.49,3.30 0.53,2.91 0.56,2.57 0.60,2.30 0.64,2.07 0.67,1.86 0.71,1.66 0.75,1.46 0.78,1.28 0.82,1.10 0.85,0.92 0.89,0.75 0.93,0.57 0.96,0.39 1.00,0.20"
+sb text 1.1,20 left hidden "values of earlier states"
+d0 dot G:-0.55,3.23 blue hidden
+d1 dot G:-0.4,5.14 blue hidden
+d2 dot G:-0.32,5.11 blue hidden
+d3 dot G:-0.2,6.10 blue hidden
+d4 dot G:-0.1,5.57 blue hidden
+d5 dot G:-0.03,6.36 blue hidden
+d6 dot G:0.06,5.84 blue hidden
+d7 dot G:0.14,6.48 blue hidden
+d8 dot G:0.24,5.65 blue hidden
+d9 dot G:0.33,5.67 blue hidden
+d10 dot G:0.45,4.08 blue hidden
+d11 dot G:0.58,3.69 blue hidden
+D dot G:-1,9.5 gold hidden
+pk text 19,4 hidden "pick: 11"
+U user 18,22.3 grey hidden h=34
+un text 18,25.4 hidden "a customer"
+y1 value 30.6,4.2 gold hidden "try"
+y2 value 7.4,4.2 gold hidden "try"
+a1 value 21.5,22.3 green hidden "0.5"
+a2 value 14.5,22.3 green hidden "1"
+b1 bar 16,22 orange hidden w=130 0 "1 step back" ""
+b2 bar 16,24.3 orange hidden w=130 0 "2 steps back" ""
+w1 value 30.6,4.2 orange hidden "11"
+w2 value 20,22 orange hidden "10.5"
+c1 value 20.8,8.9 purple hidden "5.7"
+c2 value 20,22 purple hidden "5.4"
+q1 value 5.1,4.6 purple hidden "CQL"
+q2 value 32.9,4.6 purple hidden "CQL"
+l1 text 1.1,28.7 left "green: the real value, blue: actions in the logs"
+l2 text 1.1,31 left ""
+
+> A shop sets prices. Its logs hold prices near the usual one, not far from it.
+quote trained on logs from a behavior policy that rarely visited the extremes
+trace T
+then show d0+d1+d2+d3
+then show d4+d5+d6+d7
+then show d8+d9+d10+d11
+expect 12 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11 blue
+
+> A model learns the value of each price. At the ends it has no logs: it guesses.
+quote the network's own generalization error becomes a confident, wrong peak
+trace L
+then set l2 "orange: what the model believes"
+
+> It takes the price with the highest value: 11. No log says that this is true.
+quote greedy policy improvement reads the spike as "this is clearly the best action"
+quote line "learned Q" [9.5, 4.0, 5.9, 6.3, 3.9, 11.0]
+show D
+then follow D L
+then show pk
+then set l2 "orange: what the model believes, gold: its pick"
+
+> Live, it can try this price. The real reward is 0.5, so the guess falls.
+quote the agent tries the overvalued action, the environment reports the true reward
+quote line "true value" [1.0, 3.5, 5.8, 6.2, 3.0, 0.5]
+show U+un
+then show y1
+then move y1 21.5,22.3
+then hide y1
+show a1
+then move a1 30.6,14.2
+then move D G:1,0.5
+hide L
+set pk ""
+trace L2
+then hide a1
+
+> The next highest is the other end. A try brings that down too, and 6.3 is left.
+quote the error is gone in one step
+set pk ""
+then move D G:-1,9.5
+then set pk "pick: 9.5"
+then show y2
+then move y2 14.5,22.3
+then hide y2
+show a2
+then move a2 7.4,14.2
+then move D G:-1,1
+hide L2
+trace L3
+then hide a2
+set pk ""
+then move D G:0.2,6.3
+then set pk "pick: 6.3"
+
+> Go back. Logs allow no try. The 11 stays, and earlier states copy it.
+quote Offline, there is no environment to correct it.
+quote Bootstrapping then copies that inflation one step back each iteration, discounted by `gamma = 0.95`
+math 0.95 * 11 = 10.45
+math 0.95 * 10.45 = 9.93
+math 0.95 * 6.2 = 5.89
+math 0.95 * 5.89 = 5.6
+hide U+un+L3+D
+set pk ""
+then trace L
+then move D G:1,11
+then set pk "pick: 11"
+show D+b1+b2+sb
+set l1 "green: the real value, blue: logs"
+then show w1
+then move w1 20,22
+then hide w1
+fill b1 10.45/12
+set b1 "10.5, real: 5.9"
+then show w2
+then move w2 20,24.3
+then hide w2
+fill b2 9.93/12
+set b2 "9.9, real: 5.6"
+
+> One fix, CQL: press down each value that the logs do not support.
+quote pushes `Q(s,a)` down for actions not in the data and up for the logged action
+quote is a provable **lower bound** on the true value
+math 0.95 * 5.7 = 5.4
+math 0.95 * 5.4 = 5.1
+show q1+q2
+set pk ""
+then move q1 5.1,12.6
+move q2 32.9,12.6
+hide L
+trace C
+move D G:1,0.2
+set l2 "purple: the model with CQL, gold: its pick"
+then hide q1+q2
+move D G:0.2,5.7
+then set pk "pick: 5.7"
+then show c1
+then move c1 20,22
+then hide c1
+paint b1 purple
+fill b1 5.4/12
+set b1 "5.4, real: 5.9"
+then show c2
+then move c2 20,24.3
+then hide c2
+paint b2 purple
+fill b2 5.1/12
+set b2 "5.1, real: 5.6"

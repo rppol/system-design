@@ -36,8 +36,10 @@ The asymmetry is what makes this an operational rule rather than trivia. Upsampl
 |--------|------------|
 | `sample_rate` | Samples captured per second. 8 kHz phone, 16 kHz ASR standard, 44.1 kHz CD |
 | `f_max` (Nyquist frequency) | `sample_rate / 2` — the highest frequency the recording can represent |
-| Aliasing | What happens to content above `f_max`: it folds back down and masquerades as a lower tone |
+| Aliasing | What happens to content above `f_max` that no low-pass filter removed before sampling: it folds back down and masquerades as a lower tone |
 | "more than twice" | The strict inequality: a tone exactly at `f_max` can be sampled to a flat line |
+
+<!-- clip fast-tone-sampled-slowly-poses-as-a-slow-one -->
 
 **Walk one example.** The three sample rates that show up in practice, and what each throws away:
 
@@ -219,6 +221,8 @@ flowchart TD
 
 Emitting a real label advances the label position u without consuming new audio; emitting blank advances the audio frame t. This dual-advance rule is what makes RNN-T naturally streaming — everything inferable from frames up to t has already been emitted.
 
+<!-- clip blank-moves-the-audio-a-label-moves-the-text -->
+
 **Attention-based (LAS) encoder-decoder:**
 
 ```mermaid
@@ -247,6 +251,8 @@ flowchart LR
 ```
 
 Unlike CTC/RNN-T, nothing here enforces monotonic alignment — the attention weights are free to jump around, which is exactly what allows LAS to skip or repeat words on hard audio.
+
+<!-- clip each-output-word-reads-its-own-mix -->
 
 **Speaker verification pipeline:**
 
@@ -348,6 +354,8 @@ Result: S, E, E -> "SEE" (9 frames collapse to 3 letters)
 ```
 
 The blank between the two E-runs is not decoration — without it, all four E frames would be adjacent identical symbols and would collapse to a single E, producing "SE" instead of "SEE". This is exactly why CTC needs a blank symbol distinct from every real label: it is the only way to represent a genuinely repeated letter.
+
+<!-- clip repeats-merge-then-blanks-drop -->
 
 **Frame overlap at 25 ms window / 10 ms hop:**
 
@@ -839,6 +847,8 @@ def flow_matching_loss(model: nn.Module, x1: Tensor, cond: Tensor) -> Tensor:
 ```
 
 Inference starts from noise and takes a few Euler steps `x <- x + dt * model(x, t, cond)` from `t = 0` to `t = 1`. Because the path is near-straight, a few tens of steps suffice where a DDPM sampler takes up to 1,000, and every frame is produced in parallel.
+
+<!-- clip many-small-steps-walk-noise-into-data -->
 
 ### The WER metric — worked example
 

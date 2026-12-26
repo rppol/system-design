@@ -167,6 +167,8 @@ flowchart TD
 
 Deployment is staged so each step limits blast radius: shadow proves correctness and latency under real load with zero user impact, canary risks only 5% of traffic, and either gate can auto-rollback before a full rollout.
 
+<!-- clip third-bad-reading-aborts-the-canary -->
+
 ### Retraining Trigger Decision
 
 ```mermaid
@@ -1012,9 +1014,11 @@ Step 1 — Data validation (Airflow sensor + Great Expectations): 20 minutes. Va
 
 Step 2 — Feature computation (Spark on EMR, 50 nodes): 90 minutes. Point-in-time join of click events with user feature snapshots (as-of event timestamp). Produces 3 Parquet datasets: train (days 1-25), val (days 26-28), test (day 29-30).
 
+<!-- clip join-looks-only-backward -->
+
 Step 3 — HPO + Training (Optuna, 30 trials, 1 GPU node): 60 minutes. Searches over num_leaves, learning_rate, subsample, colsample_bytree. Final model trained with best params + early stopping on val set. Logged to MLflow.
 
-Step 4 — Validation gate (automated): 15 minutes. AUC must exceed 0.802 (current production: 0.798). Must improve by >= 0.003 AUC with p < 0.05. P99 inference latency < 10ms on 4-core CPU. Fairness gap < 8% across user age groups. If any gate fails: halt pipeline, alert on-call engineer, production model unchanged.
+Step 4 — Validation gate (automated): 15 minutes. AUC must be >= 0.780 and beat production (0.798) by >= 0.003 with p < 0.05. P99 inference latency < 10ms on 4-core CPU. Fairness gap < 8% across user age groups. If any gate fails: halt pipeline, alert on-call engineer, production model unchanged.
 
 Step 5 — Shadow deployment: 45 minutes. Deploy to shadow replica; receive 100% traffic; log scores. Alert if P99 latency > 10ms or if NaN rate > 0.01%.
 
@@ -1092,3 +1096,5 @@ def gate_paired(y: np.ndarray, p_new: np.ndarray, p_old: np.ndarray, min_gain: f
 ```
 
 Pairing removes the variance that the two models share (the same hard and easy rows), which is most of it, so a real 0.003 gain becomes detectable and a fake one stops passing. Bootstrapping 1,000 AUCs over the full 400M-row test window is too slow for a 15-minute gate stage: run it on a fixed random sample of 1-2M rows, or use DeLong's test for correlated ROC curves, which gives the paired variance in closed form.
+
+<!-- clip shared-questions-cancel-out -->

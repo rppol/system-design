@@ -1,0 +1,171 @@
+# The error names 4.5 GiB of free memory. Why does a request for 2 GiB fail?
+writer ml-17
+page ml/pytorch_deep_dive/pytorch_deep_dive.md
+stage 36 29.4 10
+example 0 1 1.5 2 3 3.5 4 4.5 5.5 6 7.5 8.5 9 9.5 10 11 12 13 0.5 the sizes of the made-up GPU and the blocks in this drawing
+t text 1.6,1.6 left "a small GPU with 13 GiB, one box: 0.5 GiB"
+A cells 18.5,8.7 grey hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=8 tall=22
+S1 cells 6.5,16.3 purple "_ _ _ _ _ _" side=8 tall=22
+S2 cells 13.7,16.3 purple "_ _ _ _ _ _" side=8 tall=22
+S3 cells 20.9,16.3 purple "_ _ _ _ _ _" side=8 tall=22
+S4 cells 28.1,16.3 purple "_ _ _ _ _ _" side=8 tall=22
+R cells 32.9,16.3 purple "_ _" side=8 tall=22
+H1 cells 4.1,8.7 orange hidden "_ _" side=8 tall=22
+H2 cells 12.5,8.7 orange hidden "_ _" side=8 tall=22
+H3 cells 19.1,8.7 orange hidden "_ _ _" side=8 tall=22
+H4 cells 28.1,8.7 orange hidden "_ _" side=8 tall=22
+Q cells 4.4,4.3 gold hidden "2GiB" side=44 tall=20
+l1 text 5.6,6.5 ""
+l2 text 14.2,6.5 ""
+l3 text 22.8,6.5 ""
+l4 text 31.4,6.5 ""
+h1 text 4.4,11 ""
+h2 text 14.2,11 ""
+h3 text 22.2,11 ""
+h4 text 32.6,11 ""
+la text 1.6,6.5 left ""
+d text 1.6,13.9 left "free at the driver"
+b1 bar 17.7,19.7 grey w=150 0 "reserved" "0 GiB"
+b2 bar 17.7,21.9 blue w=150 0 "in tensors" "0 GiB"
+m text 1.6,24.2 left ""
+g1 text 1.6,26.3 left "purple: at the driver, blue: in a tensor"
+g2 text 1.6,28.3 left ""
+
+> PyTorch takes memory from the driver in big segments and puts tensors into them.
+quote it grabs large **segments** from the driver and hands out **blocks** from them
+move S1 5.6,8.7
+then fill b1 6/26
+set b1 "3 GiB"
+paint S1[0..5] blue
+fill b2 6/26
+set b2 "3 GiB"
+move S2 14.2,8.7
+then fill b1 12/26
+set b1 "6 GiB"
+paint S2[0..5] blue
+fill b2 12/26
+set b2 "6 GiB"
+move S3 22.8,8.7
+then fill b1 18/26
+set b1 "9 GiB"
+paint S3[0..5] blue
+fill b2 18/26
+set b2 "9 GiB"
+move S4 31.4,8.7
+then fill b1 24/26
+set b1 "12 GiB"
+paint S4[0..5] blue
+fill b2 24/26
+set b2 "12 GiB"
+set l1 "segment 1"
+set l2 "segment 2"
+set l3 "segment 3"
+set l4 "segment 4"
+expect 24 S1+S2+S3+S4 blue
+expect 2 R purple
+
+> Some tensors are freed. PyTorch keeps the space for reuse, so "reserved" stays.
+quote keeping freed blocks in size-bucketed pools for reuse
+set g2 "orange: freed, kept by PyTorch"
+then paint S1[1..2] orange
+fill b2 22/26
+set b2 "11 GiB"
+then paint S2[2..3] orange
+fill b2 20/26
+set b2 "10 GiB"
+then paint S3[1..3] orange
+fill b2 17/26
+set b2 "8.5 GiB"
+then paint S4[3..4] orange
+fill b2 15/26
+set b2 "7.5 GiB"
+then set m "free inside PyTorch: 4.5 GiB"
+math 9 * 0.5 = 4.5
+math 15 * 0.5 = 7.5
+expect 9 S1+S2+S3+S4 orange
+expect 15 S1+S2+S3+S4 blue
+
+> A new tensor needs 2 GiB in one piece. It is wider than each free piece.
+quote in blocks none of which is 2 GiB contiguous
+show Q
+then set h1 "1 GiB"
+then move Q 14.2,4.3
+then set h2 "1 GiB"
+then move Q 22.2,4.3
+then set h3 "1.5 GiB"
+then move Q 32.6,4.3
+then set h4 "1 GiB"
+expect 9 S1+S2+S3+S4 orange
+
+> The driver has 1 GiB. No segment is empty, so none can go back: out of memory.
+quote only when it is empty, so one live block keeps all the holes of its segment in the cache
+quote torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.
+move Q 32.9,13.3
+then set d "free at the driver: 1 GiB"
+then move S1 5.6,9
+move S2 14.2,9
+move S3 22.8,9
+move S4 31.4,9
+then move S1 5.6,8.7
+move S2 14.2,8.7
+move S3 22.8,8.7
+move S4 31.4,8.7
+then paint Q[0] red
+set m "out of memory, with 4.5 GiB free inside PyTorch"
+
+> Go back. With expandable_segments:True the 4 segments are one that can grow.
+quote Uses CUDA virtual memory so a segment can grow in place
+hide Q
+set m "free inside PyTorch: 4.5 GiB"
+set l1+l2+l3+l4+h1+h2+h3+h4 ""
+then move S1 5.3,8.7
+move S2 12.5,8.7
+move S3 19.7,8.7
+move S4 26.9,8.7
+show A
+then set la "one segment, grey: addresses without memory"
+expect 9 S1+S2+S3+S4 orange
+
+> The end has no memory, the driver only 1 GiB: PyTorch gives empty pages back.
+quote PyTorch unmaps the empty pages of the segment
+math 11 * 0.5 = 5.5
+paint Q[0] gold
+move Q 32.9,4.3
+then show Q
+then hide S1[1..2]+S2[2..3]+S3[1..3]+S4[3..4]
+show H1 from H1
+show H2 from H2
+show H3 from H3
+show H4 from H4
+then move H1 22.1,16.3
+move H2 24.5,16.3
+move H3 27.5,16.3
+move H4 30.5,16.3
+then paint H1[0..1]+H2[0..1]+H3[0..2]+H4[0..1] purple
+fill b1 15/26
+set b1 "7.5 GiB"
+set m "free inside PyTorch: 0 GiB"
+set d "free at the driver: 5.5 GiB"
+expect 9 H1+H2+H3+H4 purple
+expect 1 Q gold
+
+> It takes 4 boxes again and puts them at the end: 2 GiB in one piece. It fits.
+quote maps them again at another address, so holes that are each too small can serve one large block
+math 4 * 0.5 = 2
+math 19 * 0.5 = 9.5
+math 9.5 - 7.5 = 2
+math 7 * 0.5 = 3.5
+move H1 31.7,8.7
+move H2 34.1,8.7
+then paint H1[0..1]+H2[0..1] orange
+fill b1 19/26
+set b1 "9.5 GiB"
+set m "free inside PyTorch: 2 GiB"
+set d "free at the driver: 3.5 GiB"
+then move Q 32.9,8.7
+then hide Q
+paint H1[0..1]+H2[0..1] blue
+fill b2 19/26
+set b2 "9.5 GiB"
+set m "the 2 GiB fit at the end, before: out of memory"
+expect 4 H1+H2 blue

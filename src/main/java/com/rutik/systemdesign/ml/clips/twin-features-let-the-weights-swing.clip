@@ -1,0 +1,61 @@
+# Why near-copy features make weights swing
+writer ml-19
+page ml/supervised_learning/linear_models.md
+stage 36 33.5 10
+example -0.03 0.04 2 1 0.01 -3 5 -2 4 1.01 0.98 values from the two-row least-squares example; ridge adds 0.01 times the squared weights
+header text 1.2,1.5 left "Weight pairs with low loss"
+P plot 18.5,14 w=218 h=218 x=-3..6 y=-4..5 "" ""
+left text 1.2,14 left "w2"
+bottom text 18.5,26.4 "w1"
+outer curve P grey hidden "3.7200,0.0000 3.6870,0.3356 3.5891,0.6582 3.4301,0.9556 3.2162,1.2162 2.9556,1.4301 2.6582,1.5891 2.3356,1.6870 2.0000,1.7200 1.6644,1.6870 1.3418,1.5891 1.0444,1.4301 0.7838,1.2162 0.5699,0.9556 0.4109,0.6582 0.3130,0.3356 0.2800,0.0000 0.3130,-0.3356 0.4109,-0.6582 0.5699,-0.9556 0.7838,-1.2162 1.0444,-1.4301 1.3418,-1.5891 1.6644,-1.6870 2.0000,-1.7200 2.3356,-1.6870 2.6582,-1.5891 2.9556,-1.4301 3.2162,-1.2162 3.4301,-0.9556 3.5891,-0.6582 3.6870,-0.3356 3.7200,-0.0000"
+inner curve P grey hidden "2.8600,0.0000 2.8435,0.1678 2.7945,0.3291 2.7151,0.4778 2.6081,0.6081 2.4778,0.7151 2.3291,0.7945 2.1678,0.8435 2.0000,0.8600 1.8322,0.8435 1.6709,0.7945 1.5222,0.7151 1.3919,0.6081 1.2849,0.4778 1.2055,0.3291 1.1565,0.1678 1.1400,0.0000 1.1565,-0.1678 1.2055,-0.3291 1.2849,-0.4778 1.3919,-0.6081 1.5222,-0.7151 1.6709,-0.7945 1.8322,-0.8435 2.0000,-0.8600 2.1678,-0.8435 2.3291,-0.7945 2.4778,-0.7151 2.6081,-0.6081 2.7151,-0.4778 2.7945,-0.3291 2.8435,-0.1678 2.8600,-0.0000"
+valley curve P grey hidden "-2.6,5 6,-3.6"
+floor curve P grey hidden "-3,4.6 5.6,-4"
+path curve P orange hidden "5,-3 -2,4"
+ridgeOuter curve P teal hidden "2.2529,-0.2627 2.2961,-0.1707 2.2886,-0.0333 2.2309,0.1443 2.1251,0.3550 1.9754,0.5910 1.7873,0.8431 1.5683,1.1016 1.3266,1.3565 1.0717,1.5982 0.8132,1.8172 0.5611,2.0053 0.3251,2.1550 0.1144,2.2608 -0.0632,2.3185 -0.2006,2.3260 -0.2926,2.2828 -0.3358,2.1908 -0.3284,2.0534 -0.2706,1.8758 -0.1649,1.6650 -0.0151,1.4291 0.1730,1.1770 0.3920,0.9185 0.6337,0.6636 0.8886,0.4219 1.1471,0.2029 1.3992,0.0148 1.6351,-0.1350 1.8459,-0.2407 2.0235,-0.2985 2.1609,-0.3059 2.2529,-0.2627"
+ridgeInner curve P teal hidden "1.6165,0.3737 1.6381,0.4197 1.6344,0.4884 1.6055,0.5772 1.5526,0.6825 1.4778,0.8005 1.3837,0.9266 1.2742,1.0558 1.1534,1.1833 1.0259,1.3041 0.8967,1.4136 0.7706,1.5077 0.6526,1.5825 0.5473,1.6354 0.4585,1.6643 0.3898,1.6680 0.3438,1.6464 0.3222,1.6004 0.3259,1.5317 0.3548,1.4429 0.4076,1.3375 0.4825,1.2196 0.5766,1.0935 0.6861,0.9643 0.8069,0.8368 0.9344,0.7160 1.0636,0.6065 1.1897,0.5124 1.3076,0.4375 1.4130,0.3847 1.5018,0.3558 1.5705,0.3521 1.6165,0.3737"
+fit dot P:2,-0.03 blue
+old dot P:5,-3 grey hidden
+ridgeFit dot P:1.014801,0.975051 teal hidden
+ridgeB dot P:0.980149,1.010049 teal hidden
+sideA text 1.2,28.5 left "Separate features"
+sideB text 1.2,30.3 left ""
+sideC text 1.2,32 left ""
+
+> With separate features, one pair of weights sits at the bottom of the loss.
+quote many near-optimal w vectors
+quote clear minimum
+trace outer+inner
+
+> Make the features near copies. Many weight pairs now fit almost as well.
+quote x2 = x1 + tiny noise
+quote elongated valley
+hide outer+inner
+trace valley+floor
+move fit P:5,-3
+set sideA "Near-copy features"
+set sideB "One target value: -0.03"
+then set sideC "Fit: (5, -3)"
+
+> A small target change sends the best pair to the other end of the valley.
+quote wildly unstable large +/- values for x1 and x2
+quote near-perfect multicollinearity
+show old
+set sideB "The same target: now 0.04"
+set sideC "Fit moves along the valley."
+then paint fit orange
+follow fit path
+then set sideC "Fit: (5, -3) to (-2, 4). Sum stays 2."
+math 5 - 3 = 2
+math 4 - 2 = 2
+
+> Ridge charges for large weights. Both fits now land near the same pair.
+quote adding alpha to the diagonal lifts every eigenvalue by alpha
+set sideA "Grey, orange: no penalty. Teal: Ridge."
+set sideB "No penalty: (5, -3) to (-2, 4)."
+set sideC ""
+hide valley+floor
+trace ridgeOuter+ridgeInner
+show ridgeFit from old
+show ridgeB from fit
+then set sideC "Ridge: (1.01, 0.98) to (0.98, 1.01)."

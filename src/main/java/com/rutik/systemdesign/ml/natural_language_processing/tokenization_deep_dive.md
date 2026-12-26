@@ -114,6 +114,8 @@ flowchart TD
 
 Worked trace on corpus `low×5, lower×2, newest×6, widest×3`: `("e","s")` appears 9 times → merge `es`; then `("es","t")`=9 → `est`; then `("l","o")`=7 → `lo`; and so on. The merges are recorded in order — that ordered list is the entire BPE model.
 
+<!-- clip top-pair-fuses-and-the-counts-move -->
+
 **Read it like this.** "Count every adjacent pair in the corpus, glue the single most common one together, and repeat — the ordered list of winners *is* the model."
 
 There is no objective function and no gradient here. BPE is pure greedy counting, which is why it trains in minutes on gigabytes of text and why its output is fully reproducible from the corpus alone.

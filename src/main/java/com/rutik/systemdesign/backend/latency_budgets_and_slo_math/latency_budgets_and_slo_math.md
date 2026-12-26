@@ -44,7 +44,7 @@ This module is the arithmetic. How latency composes serially and in parallel, wh
 
 | Composition | Formula | Effect on p99 | Where it shows up |
 |---|---|---|---|
-| **Serial** | `T = sum(t_i)` | Means add; variances add; p99 of the sum is *less* than the sum of p99s if hops are independent, and close to it if they are not | Gateway → auth → service → DB chain |
+| **Serial** | `T = sum(t_i)` | Means add; variances add; p99 of the sum is usually *less* than the sum of p99s if hops are independent, and close to it if they slow down together; rare long stalls can push it above the sum | Gateway → auth → service → DB chain |
 | **Parallel, all needed** | `T = max(t_i)` | The tail dominates: N leaves each with 1% chance of being slow gives `1 - 0.99^N` chance of a slow request | Scatter-gather, search shards, fan-out reads |
 | **Parallel, first-wins** | `T = min(t_i)` | The tail *improves*: hedged requests, this is why a duplicate request at p95 is cheap insurance | Hedged requests, multi-replica reads |
 | **Conditional** | `T = p*t_hit + (1-p)*(t_hit + t_miss)` | A 95% cache hit still pays the miss path 5% of the time, and p99 lives entirely in that 5% | Every cache |
@@ -54,11 +54,11 @@ The mathematics of serial composition contains a trap worth stating precisely. T
 
 ```
 Sum of the means .................... 50 ms   <- this is roughly your p50, not your p99
-Sum of the p99s .................... 250 ms   <- a conservative upper bound
+Sum of the p99s .................... 250 ms   <- a safe margin for smooth latencies, no strict limit
 True p99 of the sum (independent) .. ~126 ms  <- what you will actually measure
 ```
 
-**Budget on the sum of p99s.** It over-provisions by roughly 2x under independence, and that over-provision is exactly the safety margin you want — because independence is the assumption that fails first. When hops share a node, a GC pause, a connection pool or a saturated dependency, their slow moments *correlate*, and the true p99 climbs toward the sum-of-p99s bound. Budgeting on the sum of means is the version that is always wrong: it produces a budget for the median request and an SLO measured on the 99th.
+**Budget on the sum of p99s.** It over-provisions by roughly 2x under independence, and that over-provision is exactly the safety margin you want — because independence is the assumption that fails first. When hops share a node, a GC pause, a connection pool or a saturated dependency, their slow moments *correlate*, and the true p99 climbs toward the sum of the p99s. The sum is no strict limit, though: five independent hops of about 2ms that each stall for 200ms in 0.8% of calls have a p99 of 6ms each (sum 31ms) and a chain p99 of 212ms, so check each hop at p99.8 too. Budgeting on the sum of means is the version that is always wrong: it produces a budget for the median request and an SLO measured on the 99th.
 
 ### 4.2 The Physical Floor
 
@@ -169,8 +169,8 @@ Two things a budget sankey makes obvious immediately: how little of the promise 
 
 ```
 SERIAL: four hops, each p99 = 40 ms
-    |----40----|----40----|----40----|----40----|          total p99 <= 160 ms
-    A          B          C          D                     (sum of p99s bound)
+    |----40----|----40----|----40----|----40----|          budget 160 ms
+    A          B          C          D                     (sum of the p99s)
 
 PARALLEL: four hops, each p99 = 40 ms
     A |----40----|
@@ -496,9 +496,9 @@ resilience4j:
 ## 12. Interview Questions with Answers
 
 **Q: Why is the p99 of a sum not the sum of the p99s?**
-**Short:** Independent hops are rarely all slow at once, so the true p99 of a chain lands well below the sum of per-hop p99s, though correlation pushes it back up.
+**Short:** Independent hops are rarely all slow at once, so the p99 of a chain is usually well below the sum of the hop p99s, but rare long stalls can push it above.
 
-For a hop to contribute its p99 to a given request, that request must be unlucky at that hop; being unlucky at all five hops simultaneously is far rarer than being unlucky at one. Concretely, five independent hops each with a 10ms mean and a 50ms p99 sum to 250ms of p99s, but the true p99 of the total is around 126ms. You should still budget on the sum of p99s, for two reasons: it is conservative, and independence is the assumption that breaks first — when hops share a node, a GC pause, a connection pool or a saturated dependency, their slow moments correlate and the real p99 climbs toward that bound. What you must never do is budget on the sum of means, which produces a budget for the median request against an SLO measured at the 99th percentile.
+For a hop to contribute its p99 to a given request, that request must be unlucky at that hop; being unlucky at all five hops simultaneously is far rarer than being unlucky at one. Concretely, five independent hops each with a 10ms mean and a 50ms p99 sum to 250ms of p99s, but the true p99 of the total is around 126ms. You should still budget on the sum of p99s, for two reasons: it is conservative for smooth latencies, and independence is the assumption that breaks first — when hops share a node, a GC pause, a connection pool or a saturated dependency, their slow moments correlate and the real p99 climbs toward that sum. Rare long stalls are the exception: a long stall in 0.8% of calls lies beyond each hop's p99, so the p99 does not show it, but five such hops put it in 4% of requests, and the chain p99 can exceed the sum. What you must never do is budget on the sum of means, which produces a budget for the median request against an SLO measured at the 99th percentile.
 
 **Q: Why is parallel composition a maximum, and why does that make fan-out dangerous?**
 **Short:** A request needing all N parallel responses finishes with the slowest, so it draws from the tail once per leaf rather than once per request.

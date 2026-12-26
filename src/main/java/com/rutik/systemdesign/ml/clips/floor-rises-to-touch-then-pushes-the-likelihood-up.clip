@@ -1,0 +1,66 @@
+# EM: why plain EM cannot lower the log-likelihood
+writer ml-21
+page ml/unsupervised_learning/gaussian_mixtures_and_em.md
+stage 36 33.5 10
+example -12.19 -10.79 -10.16 -8.60 0.63 rounded scores and gap from the page walk
+P plot 18.4,13.7 w=296 h=174 x=0..2.36 y=-13..-8.2 "model fit" "log-likelihood"
+score text 2,25.9 left ""
+gap text 2,28 left ""
+legend text 2,30.4 left "Green: true score. Purple: lower bound. Gold: gap."
+history text 2,32.6 left ""
+trueA curve P green hidden "0.18000,-12.18687 0.22167,-12.12381 0.26333,-12.05885 0.30500,-11.99196 0.34667,-11.92312 0.38833,-11.85232 0.43000,-11.77952 0.47167,-11.70471 0.51333,-11.62787 0.55500,-11.54896 0.59667,-11.46796 0.63833,-11.38485 0.68000,-11.29961 0.72167,-11.21220 0.76333,-11.12262 0.80500,-11.03087 0.84667,-10.93699 0.88833,-10.84105 0.93000,-10.74321 0.97167,-10.64373 1.01333,-10.54313 1.05500,-10.44226 1.09667,-10.34265 1.13833,-10.24700 1.18000,-10.16027"
+trueB curve P green hidden "1.18000,-10.16027 1.22167,-10.12119 1.26333,-10.08089 1.30500,-10.03928 1.34667,-9.99631 1.38833,-9.95190 1.43000,-9.90595 1.47167,-9.85837 1.51333,-9.80904 1.55500,-9.75785 1.59667,-9.70465 1.63833,-9.64926 1.68000,-9.59151 1.72167,-9.53118 1.76333,-9.46799 1.80500,-9.40166 1.84667,-9.33182 1.88833,-9.25807 1.93000,-9.17994 1.97167,-9.09691 2.01333,-9.00843 2.05500,-8.91401 2.09667,-8.81344 2.13833,-8.70748 2.18000,-8.59973"
+boundA curve P purple hidden "0.18000,-12.18687 0.22167,-12.12470 0.26333,-12.06240 0.30500,-11.99996 0.34667,-11.93736 0.38833,-11.87459 0.43000,-11.81164 0.47167,-11.74850 0.51333,-11.68516 0.55500,-11.62162 0.59667,-11.55789 0.63833,-11.49399 0.68000,-11.42994 0.72167,-11.36581 0.76333,-11.30168 0.80500,-11.23769 0.84667,-11.17404 0.88833,-11.11104 0.93000,-11.04917 0.97167,-10.98912 1.01333,-10.93198 1.05500,-10.87945 1.09667,-10.83423 1.13833,-10.80084 1.18000,-10.78707"
+boundB curve P purple hidden "1.18000,-10.16027 1.22167,-10.12139 1.26333,-10.08169 1.30500,-10.04110 1.34667,-9.99959 1.38833,-9.95709 1.43000,-9.91353 1.47167,-9.86884 1.51333,-9.82294 1.55500,-9.77575 1.59667,-9.72719 1.63833,-9.67716 1.68000,-9.62556 1.72167,-9.57230 1.76333,-9.51728 1.80500,-9.46043 1.84667,-9.40170 1.88833,-9.34110 1.93000,-9.27878 1.97167,-9.21506 2.01333,-9.15070 2.05500,-9.08724 2.09667,-9.02782 2.13833,-8.97914 2.18000,-8.95651"
+lead curve P purple hidden "0.06,-12.80 0.18,-12.75"
+distance curve P gold hidden "1.25,-10.78707 1.31,-10.78707 1.31,-10.16027 1.25,-10.16027"
+distance2 curve P gold hidden "2.24,-8.95651 2.3,-8.95651 2.3,-8.59973 2.24,-8.59973"
+gapword text P:1.37,-10.5 left hidden "gap 0.63"
+upper dot P:0.18,-12.18687 green hidden
+lower dot P:0.18,-12.75 purple hidden
+
+> Green is the true score. A lower bound always sits at or below it.
+quote Because `KL >= 0`, the ELBO `L` is a lower bound
+trace trueA
+then trace trueB
+then show upper+lower
+then trace lead
+set score "Starting score: -12.19"
+
+> E-step: change the shares so the bound touches the true score at this fit.
+quote After the E-step, `L(q^old, theta^old) = ln p(X | theta^old)`.
+hide lead
+move lower P:0.18,-12.18687
+then set gap "The bound and true score meet"
+
+> M-step: keep the shares fixed and climb the bound to a better fit.
+quote maximize `L` over `theta` with `q` fixed
+set gap ""
+follow lower boundA
+then set gap "The bound rises to -10.79"
+
+> At that fit, the true score sits above the bound. The gap is about 0.63.
+quote remaining +0.626796 is the KL gap that reopened
+set score ""
+follow upper trueA
+then trace distance
+show gapword
+then set score "True score: -10.16"
+
+> E-step again: update the shares. The bound catches up at the new fit.
+quote exactly what the *next* E-step closes for free
+hide distance+gapword
+set gap ""
+move lower P:1.18,-10.16027
+then dim boundA
+set gap "The bound and true score meet again"
+
+> Climb the new bound. The true score can rise or stay flat at each round.
+quote The likelihood is monotone non-decreasing
+set gap ""
+follow lower boundB
+then set score ""
+follow upper trueB
+then trace distance2
+set score "True score: -8.60"
+set history "Never lower: -12.19, then -10.16, then -8.60."

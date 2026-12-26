@@ -64,7 +64,7 @@ Key insight: **NAS meta-optimizes the validation set.** The search loop selects 
 | Method | Idea | Net-new here? |
 |--------|------|---------------|
 | Successive Halving (SHA) | run n configs at budget r, keep top 1/eta, ×eta budget, repeat | yes (foundation) |
-| **ASHA** | asynchronous SHA — promote as soon as a rung fills, never idle a worker | **yes (net-new)** |
+| **ASHA** | asynchronous SHA: promote as soon as a finished config is in the top 1/eta, never idle a worker | **yes (net-new)** |
 | Hyperband | run SHA over several brackets to hedge the n-vs-r tradeoff | cross-link `../experiment_tracking_and_versioning/` |
 | BOHB | Hyperband's budget scheduling + TPE choosing *which* config to run | cross-link `../experiment_tracking_and_versioning/` |
 | TPE / Optuna | Bayesian choice of *which* config, no budget scheduling | cross-link parent `../model_evaluation_and_selection/` |
@@ -333,6 +333,8 @@ def search() -> "tune.ResultGrid":
 ```
 
 ASHA differs from synchronous SHA in one decisive way: it never blocks. Synchronous SHA must wait for *all* configs in rung k to finish before promoting the top 1/eta, so a single straggler idles the whole cluster. ASHA promotes a config to rung k+1 the moment rung k has at least eta finished trials with that config in the top 1/eta seen so far — keeping every worker busy and scaling near-linearly to hundreds of workers.
+
+<!-- clip worker-promotes-without-waiting-for-the-rung -->
 
 ### 6.4 Optuna with a Hyperband pruner (cross-link, not repeat)
 
@@ -725,7 +727,7 @@ The `max(0, ...)` is what makes this a *budget* rather than a tradeoff. Below 30
 | `max(0, latency - 30)` | Milliseconds *over* budget. Zero for any model already fast enough |
 | `lambda` | Price per millisecond of overrun, in accuracy-fraction units. Sets how hard the wall is |
 
-**Walk one example.** The three models from the results table, priced at `lambda = 0.002` per millisecond (0.2 accuracy points per 10 ms over):
+**Walk one example.** The three models from the results table, priced at `lambda = 0.002` per millisecond (2 accuracy points per 10 ms over):
 
 ```
   model                    val_acc   latency   overrun   penalty        score

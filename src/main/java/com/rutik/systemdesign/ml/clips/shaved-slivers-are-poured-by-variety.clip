@@ -1,0 +1,114 @@
+# A word that was never seen here still needs a chance. How big should it be?
+writer ml-15
+page ml/natural_language_processing/language_modeling.md
+stage 36 26.2 10
+example 1 2 3 4 6 20 24 a text of 26 words made for this clip, with 24 different pairs of words, counted in Python
+example 0 6.3 2.1 the chances after "my" from the code of the page for that text: 0.0625 and 0.0208
+B cells 15.3,9.3 grey hidden "_" side=158 tall=36
+r1 text 1.1,2.5 left "my dog"
+D cells 14.1,2.5 blue hidden "_ _ _ _ _" side=20 tall=20
+S1 cells 23.7,2.5 blue hidden "_ _ _" side=20 tall=20
+n1 text 29.3,2.5 left ""
+r2 text 1.1,5.3 left "my cat"
+C cells 9.3,5.3 blue hidden "_" side=20 tall=20
+S2 cells 14.1,5.3 blue hidden "_ _ _" side=20 tall=20
+n2 text 29.3,5.3 left ""
+rp text 1.1,9.3 left hidden "pool"
+G cells 14.1,9.3 orange hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=8 tall=8
+a1 cells 20.7,8.7 orange hidden "_" side=8 tall=8
+a2 cells 20.7,9.9 orange hidden "_" side=8 tall=8
+a3 cells 21.9,8.7 orange hidden "_" side=8 tall=8
+a4 cells 21.9,9.9 orange hidden "_" side=8 tall=8
+r3 text 1.1,14.1 left "city"
+r4 text 1.1,17.1 left "francisco"
+z3 text 8.1,14.1 left "never seen after 'my', so 0"
+z4 text 8.1,17.1 left "never seen after 'my', so 0"
+v0 cells 10.5,14.1 grey hidden "a" side=46 tall=22
+v1 cells 15.5,14.1 grey hidden "every" side=46 tall=22
+v2 cells 20.5,14.1 grey hidden "the" side=46 tall=22
+w0 cells 10.5,17.1 grey hidden "san" side=46 tall=22
+w1 cells 15.5,17.1 grey hidden "san" side=46 tall=22
+w2 cells 20.5,17.1 grey hidden "san" side=46 tall=22
+r5 text 24.3,9.3 left hidden "for other words"
+p3 text 28.9,14.1 left ""
+p4 text 28.9,17.1 left ""
+h1 text 1.1,21.2 left "4 squares: seen one time after 'my'"
+h2 text 1.1,23.3 left ""
+h3 text 1.1,25.4 left ""
+
+> Which word comes after "my"? Our text has "my dog" 2 times and "my cat" once.
+quote Move probability mass from seen events to unseen ones so nothing is exactly zero
+show D+S1
+set n1 "2 times"
+then show C+S2
+set n2 "1 time"
+expect 8 D+S1
+expect 4 C+S2
+
+> Kneser-Ney cuts the same small piece, 0.75, off each count, big or small.
+quote subtract a fixed `d` (≈0.75) from each nonzero count
+quote Shave a fixed sliver off every count you did observe
+paint S1[0]+S1[1]+S1[2] orange
+paint S2[0]+S2[1]+S2[2] orange
+set h2 "orange: cut off, 3 of the 4 squares are 0.75"
+then move S1 24.5,2.5
+move S2 14.9,5.3
+expect 6 S1+S2 orange
+
+> The pieces go to one pool for all words, also for those never seen after "my".
+math 2 - 0.75 = 1.25
+math 1 - 0.75 = 0.25
+quote add up all the slivers, and hand that pooled mass to the lower-order model
+show rp+B
+then move S1 11.7,9.3
+then move S2 18.9,9.3
+set n1 "1.25 left"
+set n2 "0.25 left"
+expect 6 S1+S2 orange
+
+> Who gets how much? The text has both words 3 times, here after these words.
+quote appear the *same* number of times, so raw frequency cannot tell them apart
+set z3 ""
+set z4 ""
+then show v0
+show w0
+then show v1
+show w1
+then show v2
+show w2
+expect 3 v0+v1+v2
+expect 3 w0+w1+w2
+
+> "francisco" always comes after "san". That is 1 kind of neighbour, "city" has 3.
+quote `francisco` was glued to `san`
+quote Continuation count answers "how *versatile* is this word
+move w1 w0
+move w2 w0
+then hide w1+w2
+paint w0[0] gold
+paint v0[0] gold
+paint v1[0] gold
+paint v2[0] gold
+set h3 "gold: a different word before it"
+expect 3 v0+v1+v2 gold
+expect 1 w0 gold
+
+> So the pool is cut into 24 drops, one for each different pair in the text.
+quote number of distinct bigram types
+math 6 * 4 = 24
+hide S1+S2
+show G+a1+a2+a3+a4
+set h2 "orange drop: one for each different word pair"
+expect 24 G+a1+a2+a3+a4 orange
+
+> "city" gets 3 drops and "francisco" 1. Now both have a chance above 0.
+quote city is 3x more likely
+move a1 24.5,14.1
+then move a2 25.7,14.1
+then move a3 26.9,14.1
+then move a4 24.5,17.1
+then set p3 "6.3%"
+set p4 "2.1%"
+then show r5
+set h1 "4 squares: seen one time, %: the chance after 'my'"
+expect 24 G+a1+a2+a3+a4 orange

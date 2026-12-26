@@ -1,0 +1,247 @@
+# Nine settings, four machines, one slow run. Do the others have to wait?
+writer ml-14
+page ml/model_evaluation_and_selection/automl_and_nas.md
+example 4 9 55 58 60 64 66 70 75 78 80 82 84 88 91 workers, settings and made-up scores
+example 1 2 3 5 6 8 10 12 18 minutes: 1 epoch takes 1 minute, the slow run takes 10, a chosen one goes on from where it stopped, both schedules simulated in Python
+stage 36 39.6 10
+g2 cells 18.5,5.0 grey "_" side=346 tall=2
+g1 cells 18.5,9.0 grey "_" side=346 tall=2
+g0 cells 18.5,14.2 grey "_" side=346 tall=2
+r2 text 1.1,3.4 left "9 epochs"
+r1 text 1.1,7.4 left "3 epochs"
+r0 text 1.1,10.2 left "1 epoch"
+W cells 18.5,18.7 blue "_ _ _ _" side=78 tall=32 "4 workers"
+wt text 1.1,27.3 left "settings to test"
+N cells 18.4,25.0 grey hidden "_ _ _ _ _ _ _ _ _" side=28 tall=22
+T0 cells 4.0,25.0 grey "_" side=28 tall=22
+T1 cells 7.6,25.0 grey "_" side=28 tall=22
+T2 cells 11.2,25.0 grey "_" side=28 tall=22
+T3 cells 14.8,25.0 grey "_" side=28 tall=22
+T4 cells 18.4,25.0 grey "_" side=28 tall=22
+T5 cells 22.0,25.0 grey "_" side=28 tall=22
+T6 cells 25.6,25.0 grey "_" side=28 tall=22
+T7 cells 29.2,25.0 grey "_" side=28 tall=22
+T8 cells 32.8,25.0 grey "_" side=28 tall=22
+b1 bar 19.5,29.6 purple w=170 0 "wait for all" ""
+b2 bar 19.5,31.6 green hidden w=170 0 "ASHA" ""
+l1 text 1.1,34 left "number in a box: its score, higher is better"
+l2 text 1.1,36.1 left ""
+l3 text 1.1,38.2 left ""
+
+> 9 settings, 4 workers. Each trains for 1 epoch, then only the best third go on.
+quote Keep the top 1/eta, multiply the budget by eta
+quote eta = 3 means the top third advances
+paint T0[0]+T1[0]+T2[0]+T3[0] blue
+move T0 6.2,18.7
+move T1 14.4,18.7
+move T2 22.6,18.7
+move T3 30.8,18.7
+expect 9 T0+T1+T2+T3+T4+T5+T6+T7+T8
+
+> The first rule: wait until all 9 have a score, and only then choose.
+quote Synchronous SHA must wait for all configs in rung k to finish before promoting the top 1/eta
+fill b1 1/18
+set b1 "1 min"
+then set T0[0] "60"
+set T1[0] "66"
+set T2[0] "75"
+then paint T3[0] orange
+set l3 "orange: the slow run"
+move T0 4.0,12.6
+move T1 7.6,12.6
+move T2 11.2,12.6
+then paint T4[0]+T5[0]+T6[0] blue
+move T4 6.2,18.7
+move T5 14.4,18.7
+move T6 22.6,18.7
+then fill b1 2/18
+set b1 "2 min"
+then set T4[0] "70"
+set T5[0] "82"
+set T6[0] "55"
+then move T4 18.4,12.6
+move T5 22.0,12.6
+move T6 25.6,12.6
+then paint T7[0]+T8[0] blue
+move T7 6.2,18.7
+move T8 14.4,18.7
+then paint W[2] grey
+set W[2] "waits"
+then fill b1 3/18
+set b1 "3 min"
+then set T7[0] "78"
+set T8[0] "64"
+then move T7 29.2,12.6
+move T8 32.8,12.6
+then paint W[0] grey
+set W[0] "waits"
+paint W[1] grey
+set W[1] "waits"
+expect 3 W grey "waits"
+
+> One run is slow. Three workers have nothing to do until it ends, at minute 10.
+quote so a single straggler idles the whole cluster
+then fill b1 8/18
+set b1 "8 min"
+then fill b1 10/18
+set b1 "10 min"
+then set T3[0] "58"
+then move T3 14.8,12.6
+then paint W[3] grey
+set W[3] "waits"
+expect 9 T0+T1+T2+T3+T4+T5+T6+T7+T8
+
+> Now the best 3 go on, then the best of these. It ends at minute 18.
+quote Rung 0 is the cheapest and widest; the last rung is one config at full budget
+paint T2[0]+T5[0]+T7[0] gold
+set l2 "gold: chosen to go on"
+set W[0] ""
+paint W[0] blue
+set W[1] ""
+paint W[1] blue
+set W[2] ""
+paint W[2] blue
+then move T2 6.2,18.7
+move T5 14.4,18.7
+move T7 22.6,18.7
+then fill b1 12/18
+set b1 "12 min"
+then set T2[0] "80"
+set T5[0] "88"
+set T7[0] "84"
+then move T2 11.2,7.4
+move T5 22.0,7.4
+move T7 29.2,7.4
+paint T2[0]+T5[0]+T7[0] blue
+then paint T5[0] gold
+paint W[0]+W[2] grey
+set W[0]+W[2] "waits"
+then move T5 14.4,18.7
+then fill b1 18/18
+set b1 "18 min"
+then set T5[0] "91"
+then move T5 22.0,3.4
+paint T5[0] green
+set l2 "green: the best one"
+then paint W[1] grey
+set W[0]+W[1]+W[2]+W[3] "done"
+expect 4 W grey "done"
+expect 1 T0+T1+T2+T3+T4+T5+T6+T7+T8 green "91"
+expect 0 T0+T1+T2+T3+T4+T5+T6+T7+T8 gold
+
+> Start again with ASHA. Its rule: choose the best third of those that are done.
+quote ASHA promotes a config to rung k+1 the moment rung k has at least eta finished trials
+set T0[0] ""
+set T1[0] ""
+set T2[0] ""
+set T3[0] ""
+set T4[0] ""
+set T5[0] ""
+set T6[0] ""
+set T7[0] ""
+set T8[0] ""
+paint T0[0]+T1[0]+T2[0]+T3[0]+T4[0]+T5[0]+T6[0]+T7[0]+T8[0] grey
+move T0 4.0,25.0
+move T1 7.6,25.0
+move T2 11.2,25.0
+move T3 14.8,25.0
+move T4 18.4,25.0
+move T5 22.0,25.0
+move T6 25.6,25.0
+move T7 29.2,25.0
+move T8 32.8,25.0
+set W[0] ""
+paint W[0] blue
+set W[1] ""
+paint W[1] blue
+set W[2] ""
+paint W[2] blue
+set W[3] ""
+paint W[3] blue
+set l2 ""
+show b2
+then paint T0[0]+T1[0]+T2[0]+T3[0] blue
+move T0 6.2,18.7
+move T1 14.4,18.7
+move T2 22.6,18.7
+move T3 30.8,18.7
+then fill b2 1/18
+set b2 "1 min"
+then set T0[0] "60"
+set T1[0] "66"
+set T2[0] "75"
+then paint T3[0] orange
+move T0 4.0,12.6
+move T1 7.6,12.6
+move T2 11.2,12.6
+then paint T2[0] gold
+set l2 "gold: chosen to go on"
+then move T2 22.6,18.7
+then paint T4[0]+T5[0] blue
+move T4 6.2,18.7
+move T5 14.4,18.7
+expect 1 T0+T1+T2 gold
+
+> So the 75 went on at once. Each free worker takes a chosen or a new setting.
+quote keeping every worker busy
+fill b2 2/18
+set b2 "2 min"
+then set T4[0] "70"
+set T5[0] "82"
+then move T4 18.4,12.6
+move T5 22.0,12.6
+then paint T5[0] gold
+paint T6[0] blue
+move T5 14.4,18.7
+move T6 6.2,18.7
+then fill b2 3/18
+set b2 "3 min"
+then set T6[0] "55"
+set T2[0] "80"
+then move T6 25.6,12.6
+move T2 11.2,7.4
+paint T2[0] blue
+then paint T7[0]+T8[0] blue
+move T7 6.2,18.7
+move T8 22.6,18.7
+then fill b2 4/18
+set b2 "4 min"
+then set T7[0] "78"
+set T8[0] "64"
+set T5[0] "88"
+then move T7 29.2,12.6
+move T8 32.8,12.6
+move T5 22.0,7.4
+paint T5[0] blue
+then paint T7[0] gold
+show N
+set wt "more settings to test"
+then move T7 6.2,18.7
+send N[3] W[1] blue
+send N[5] W[2] blue
+then set W[1]+W[2] "new"
+expect 0 W grey
+
+> 3 have run 3 epochs, so the best one goes on again. The slow run stops nobody.
+quote ASHA promotes a config to rung k+1 the moment rung k has at least eta finished trials
+fill b2 6/18
+set b2 "6 min"
+then set T7[0] "84"
+then move T7 29.2,7.4
+paint T7[0] blue
+then paint T5[0] gold
+then move T5 6.2,18.7
+then fill b2 10/18
+set b2 "10 min"
+then set T3[0] "58"
+then move T3 14.8,12.6
+then send N[7] W[3] blue
+then set W[3] "new"
+then fill b2 12/18
+set b2 "12 min"
+then set T5[0] "91"
+then move T5 22.0,3.4
+paint T5[0] green
+set l2 "green: the best one, ready at minute 12, not 18"
+then set W[0] "new"
+expect 0 W grey

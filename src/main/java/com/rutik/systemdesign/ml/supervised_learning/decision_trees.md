@@ -167,36 +167,38 @@ sklearn implements Minimal Cost-Complexity Pruning (also known as weakest link p
 R_alpha(T) = R(T) + alpha * |T|
 ```
 
-where R(T) = misclassification rate of T, |T| = number of leaves in T, alpha = ccp_alpha parameter.
+In scikit-learn, R(T) is the sum of the leaf impurities weighted by their shares of the training data. |T| is the number of leaves, and alpha is the ccp_alpha parameter.
 
-**Put simply.** "Charge the tree rent for every leaf it owns, then keep whichever pruned version has the lowest total bill of errors-plus-rent." Alpha is the rent rate, and it is the only knob — sweep it from 0 upward and the tree shrinks in a fixed, nested sequence.
+**Put simply.** "Charge the tree rent for every leaf it owns, then keep whichever pruned version has the lowest total bill of impurity plus rent." Alpha is the rent rate. As alpha increases, the tree shrinks through a fixed sequence of nested subtrees.
 
 | Symbol | What it is |
 |--------|------------|
 | `T` | A candidate tree — the full tree or any pruned version of it |
-| `R(T)` | Error rate of `T` on the training data. Always lowest for the biggest tree |
+| `R(T)` | Total weighted leaf impurity on the training data. Pruning cannot lower it |
 | `\|T\|` | Leaf count — the complexity measure. Not depth: a lopsided deep tree can have few leaves |
-| `alpha` | Price per leaf, in units of error rate. `ccp_alpha` in sklearn |
+| `alpha` | Price per leaf, in units of weighted impurity. `ccp_alpha` in sklearn |
 | `alpha * \|T\|` | The complexity rent. Grows linearly as the tree adds leaves |
 | `R_alpha(T)` | Total bill. The quantity actually minimized over the pruning path |
 
-**Walk one example.** Four nested trees from the same pruning path, scored at three rent rates:
+**Walk one example.** Four nested candidate trees, scored at three rent rates:
 
 ```
   tree              leaves   R(T)      R_alpha at alpha = 0.00 / 0.01 / 0.10
   full (depth 10)      50    0.000        0.000     0.500     5.000
   pruned (depth 6)     18    0.030        0.030     0.210     1.830
   pruned (depth 4)     10    0.120        0.120     0.220     1.120
-  pruned (depth 2)      4    0.270        0.270     0.310     0.670
+  pruned (depth 2)      4    0.200        0.200     0.240     0.600
 
   winner per column:               full tree   18 leaves   4 leaves
 ```
 
-At `alpha = 0` rent is free, so the memorizing 50-leaf tree wins on training error alone — this is exactly why `ccp_alpha=0` is not pruning. At `alpha = 0.01` the 50-leaf tree pays `0.500` in rent to save `0.030` in error and loses to the 18-leaf tree, the same optimum cross-validation finds in Section 5.4. Crank rent to `0.10` and even useful splits stop paying for themselves, collapsing the tree to 4 leaves and underfitting.
+At `alpha = 0` rent is free, so the 50-leaf tree wins on training impurity alone. At `alpha = 0.01` it pays `0.500` in rent to save `0.030` in impurity and loses to the 18-leaf tree. At `alpha = 0.10` the 4-leaf tree has the lowest bill among these candidates.
 
-**Where the alpha values in the path come from.** sklearn never guesses alphas; it computes, for each internal node `t`, the exact rent at which collapsing that node's subtree becomes break-even: `alpha_eff = (R(t) - R(T_t)) / (|T_t| - 1)`, where `R(t)` is the error if the subtree were replaced by one leaf. A 4-leaf subtree whose collapse raises error from `0.020` to `0.050` has `alpha_eff = 0.030/3 = 0.010`; an 8-leaf subtree going from `0.030` to `0.036` has `alpha_eff = 0.006/7 = 0.000857`. The second is the weakest link and gets pruned first, despite having more leaves — cost per leaf is what ranks, not size.
+**Where the alpha values in the path come from.** sklearn never guesses alphas; it computes, for each internal node `t`, the exact rent at which collapsing that node's subtree becomes break-even: `alpha_eff = (R(t) - R(T_t)) / (|T_t| - 1)`, where `R(t)` is the weighted impurity if the subtree were replaced by one leaf. A 4-leaf subtree whose collapse raises impurity from `0.020` to `0.050` has `alpha_eff = 0.030/3 = 0.010`; an 8-leaf subtree going from `0.030` to `0.036` has `alpha_eff = 0.006/7 = 0.000857`. The second has the lowest extra impurity per leaf removed, so it gets pruned first.
 
-At alpha=0: no pruning (full tree). As alpha increases, subtrees with the weakest benefit-to-size ratio are collapsed first. sklearn's cost_complexity_pruning_path returns all alpha values and their corresponding tree sizes, enabling selection of alpha via cross-validation.
+<!-- clip leaf-rent-rises-and-weak-branches-fall -->
+
+At alpha=0: no pruning (full tree). As alpha increases, subtrees with the weakest benefit-to-size ratio are collapsed first. sklearn's cost_complexity_pruning_path returns the effective alphas and the total weighted leaf impurity at each pruning step, enabling selection of alpha via cross-validation.
 
 ### 4.4 Feature Importance
 
@@ -283,8 +285,8 @@ Pure node (all class A)     Mixed node (50/50)         Impure but not 50/50
 
  A A A A A                   A A A B B                  A A A A B B B
  A A A A A                   A B B A B                  A A A B B B
- Gini = 1 - (1^2) = 0.0     Gini = 1 - (0.5^2+0.5^2)  Gini = 1-(0.57^2+0.43^2)
-                                   = 0.50               = 0.49
+ Gini = 1 - (1^2) = 0.0     Gini = 1 - (0.5^2+0.5^2)  Gini = 1-((7/13)^2+(6/13)^2)
+                                   = 0.50               = 0.497
 ```
 
 **Gini vs entropy as a node's class balance shifts** — both are zero at a pure node and peak at 50/50:
@@ -325,7 +327,7 @@ xychart-beta
     line "test" [0.73, 0.91, 0.85]
 ```
 
-The line falling monotonically from 1.00 is training accuracy; the line that rises to 0.91 then dips to 0.85 is test accuracy. The full tree (alpha=0, depth 10, 50 leaves) memorizes the training set; heavy pruning (alpha=0.10, depth 2, 4 leaves) underfits. The optimal alpha=0.01 (depth 6, 18 leaves), chosen by cross-validation, closes the train/test gap and maximizes test accuracy.
+The line falling monotonically from 1.00 is training accuracy; the line that rises to 0.91 then dips to 0.85 is test accuracy. The full tree (alpha=0, depth 10, 50 leaves) memorizes the training set; heavy pruning (alpha=0.10, depth 2, 4 leaves) underfits. In this illustration, alpha=0.01 (depth 6, 18 leaves) has the highest plotted test accuracy. Use cross-validation on training data to choose alpha.
 
 ### 5.5 Train vs Test Accuracy Across max_depth
 
@@ -690,7 +692,7 @@ A fraud detection decision tree trained on 99% non-fraud / 1% fraud data always 
 A team tuned max_depth=6 on their credit dataset and reused the same parameter for a new text classification dataset without re-tuning. Text features have very different depth requirements than structured tabular data. Always re-tune tree hyperparameters per dataset via cross-validation.
 
 **Pitfall 6 — Not pruning after achieving high training accuracy**
-Post-pruning (ccp_alpha) is more principled than pre-pruning with max_depth but is rarely used in practice because it is less intuitive. A team that spent hours tuning max_depth would have achieved better results in less time by growing a full tree and then calling cost_complexity_pruning_path + cross-validation to find the optimal alpha. Use pruning when interpretability of the final tree is important — the pruned tree is guaranteed to be smaller than a max_depth-limited tree at the same accuracy.
+Post-pruning (ccp_alpha) is more principled than pre-pruning with max_depth but is rarely used in practice because it is less intuitive. A team that spent hours tuning max_depth would have achieved better results in less time by growing a full tree and then calling cost_complexity_pruning_path + cross-validation to find the optimal alpha. Use pruning when interpretability of the final tree is important — the pruned tree can be smaller than a max_depth-limited tree at the same accuracy.
 
 **Pitfall 1 as code: a tree grown until every leaf is pure.**
 
@@ -756,7 +758,7 @@ For a balanced tree of depth log(n): at each level, we scan through d features a
 **Q: What is the difference between pre-pruning and post-pruning?**
 **Short:** Pre-pruning stops growth early via hyperparameters, while post-pruning grows a full tree and then trims it back.
 
-Pre-pruning (early stopping) stops tree growth based on hyperparameters set before training: max_depth, min_samples_split, min_samples_leaf, min_impurity_decrease. It is fast and simple but may stop splitting prematurely (a split that looks bad locally might lead to much better splits in child nodes). Post-pruning grows a full tree and then removes nodes bottom-up when removal does not significantly hurt validation accuracy. Cost-complexity pruning (sklearn's ccp_alpha) is the standard post-pruning method — it is more principled but requires computing the full pruning path.
+Pre-pruning (early stopping) stops tree growth based on hyperparameters set before training: max_depth, min_samples_split, min_samples_leaf, min_impurity_decrease. It is fast and simple but may stop splitting prematurely (a split that looks bad locally might lead to much better splits in child nodes). Cost-complexity pruning grows a full tree, then collapses subtrees in order of the increase in weighted impurity per leaf removed. Validation selects among the resulting trees. In scikit-learn, `ccp_alpha` sets the leaf penalty.
 
 **Q: How is feature importance computed in a decision tree and what are its limitations?**
 **Short:** Mean Decrease in Impurity is biased toward high-cardinality features and reflects training fit, not generalization.
@@ -791,7 +793,7 @@ Decision trees partition feature space into rectangular regions and predict the 
 **Q: What is cost-complexity pruning and how do you select the alpha parameter?**
 **Short:** Cost-complexity pruning penalizes leaf count by alpha, chosen via cross-validated accuracy along the pruning path.
 
-Cost-complexity pruning evaluates trees T by minimizing R_alpha(T) = misclassification_rate(T) + alpha * n_leaves(T). At alpha=0, the full tree minimizes this. As alpha increases, the penalty for complexity forces subtree collapses. sklearn's cost_complexity_pruning_path(X_train, y_train) returns the sequence of (alpha, n_leaves, impurity) for each pruning step. To select alpha: for each alpha in the path, train a pruned tree and measure 5-fold CV accuracy. Select alpha with the highest CV accuracy, then retrain on the full training set. This is analogous to selecting the regularization parameter in Lasso.
+Cost-complexity pruning evaluates trees T by minimizing R_alpha(T) = weighted_leaf_impurity(T) + alpha * n_leaves(T). At alpha=0, the full tree minimizes this. As alpha increases, the penalty for complexity forces subtree collapses. sklearn's cost_complexity_pruning_path(X_train, y_train) returns the effective alphas and the total weighted leaf impurity at each pruning step. To select alpha: for each alpha in the path, train a pruned tree and measure 5-fold CV accuracy. Select alpha with the highest CV accuracy, then retrain on the full training set. This is analogous to selecting the regularization parameter in Lasso.
 
 **Q: How do you extract rules from a decision tree for a rule engine?**
 **Short:** Walk tree_.feature and tree_.threshold arrays to convert each root-to-leaf path into an explicit rule.

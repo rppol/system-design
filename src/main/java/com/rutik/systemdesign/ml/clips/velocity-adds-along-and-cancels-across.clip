@@ -1,0 +1,136 @@
+# Plain steps bounce between two walls. How does a memory of past steps help?
+writer ml-16
+page ml/optimization_theory/optimization_theory.md
+stage 36 45.6 10
+example 0 1 2 6 12 22 86 1.76 1.88 0.12 0.018 0.020 0.038 a valley made up for this clip, its steps counted in Python: beta 0.9, the push is 1.96 of the distance across and 0.02 of the distance along
+h1 text 1.1,1.4 left "plain steps"
+P plot 18.2,8.2 hidden w=320 h=110 x=0..1.05 y=-1.1..1.1
+Pa curve P grey hidden "0,1 1.05,1"
+Pb curve P grey hidden "0,-1 1.05,-1"
+pg cells P:1,0 green "_" side=12 tall=12
+pt text P:1,-0.42 "goal"
+c1 curve P orange hidden "0.000,1.00 0.020,-0.96"
+c2 curve P orange hidden "0.020,-0.96 0.040,0.92"
+c3 curve P orange hidden "0.040,0.92 0.059,-0.88 0.078,0.85 0.096,-0.82 0.114,0.78 0.132,-0.75"
+c4 curve P orange hidden "0.132,-0.75 0.149,0.72 0.166,-0.69 0.183,0.66 0.199,-0.64 0.215,0.61"
+p dot P:0,1 orange hidden
+h2 text 1.1,15.2 left "with momentum"
+Q plot 18.2,22 hidden w=320 h=110 x=0..1.05 y=-1.1..1.1
+Qa curve Q grey hidden "0,1 1.05,1"
+Qb curve Q grey hidden "0,-1 1.05,-1"
+qg cells Q:1,0 green "_" side=12 tall=12
+qt text Q:1,-0.42 "goal"
+m1 curve Q blue hidden "0.000,1.00 0.020,-0.96"
+m2 curve Q blue hidden "0.020,-0.96 0.058,-0.84"
+m3 curve Q blue hidden "0.058,-0.84 0.110,0.91 0.176,0.70 0.251,-0.87 0.333,-0.58 0.421,0.81"
+m4 curve Q blue hidden "0.421,0.81 0.512,0.47 0.603,-0.76 0.693,-0.38 0.780,0.71 0.863,0.30"
+q dot Q:0,1 blue hidden
+U plot 9.4,35.5 hidden w=150 h=105 x=0..3 y=-2.5..2.5
+Uz curve U grey hidden "0,0 3,0"
+Uk curve U purple hidden "0.5,0 0.5,-1.76"
+Up curve U gold hidden "1.5,-1.76 1.5,0.12"
+Us curve U blue hidden "2.5,0 2.5,0.12"
+dk dot U:0.5,0 purple hidden
+dp dot U:1.5,-1.76 gold hidden
+ds dot U:2.5,0 blue hidden
+uk text U:0.5,0.6 ""
+up text U:1.5,0.95 ""
+us text U:2.5,0.95 ""
+uz text U:3.17,0 ""
+ut text 9.4,41.5 ""
+A plot 26.8,35.5 hidden w=150 h=105 x=0..0.042 y=0..3
+Ak curve A purple hidden "0,2.3 0.018,2.3"
+Ap curve A gold hidden "0.018,1.3 0.0376,1.3"
+As curve A blue hidden "0,0.3 0.0376,0.3"
+ek dot A:0,2.3 purple hidden
+ep dot A:0.018,1.3 gold hidden
+es dot A:0,0.3 blue hidden
+ak text A:0.009,2.77 ""
+ap text A:0.0278,1.77 ""
+as text A:0.0188,0.77 ""
+at text 26.8,41.5 ""
+B1 bar 18.4,33.4 orange hidden w=170 0 "plain" ""
+B2 bar 18.4,35.9 blue hidden w=170 0 "momentum" ""
+bt text 1.1,30.9 left ""
+l1 text 1.1,44.3 left "grey: the two steep walls of the valley"
+
+> A narrow valley from above. The walls are steep, the way to the goal is not.
+quote updates in consistent directions grow while oscillating directions cancel out
+quote gradient descent oscillates across a narrow valley
+trace Pa+Pb+Qa+Qb
+then show p+q
+expect 2 pg+qg green
+
+> A plain step follows only the slope here. That points at the wall: it bounces.
+quote the gradient perpendicular to the valley bottom is large, leading to zig-zag steps
+follow p c1
+then follow p c2
+then follow p c3
+then follow p c4
+then set h1 "plain steps: 12 steps, 22% of the way"
+
+> Momentum keeps 0.9 of the last step (purple). Take step 1, then keep 0.9 of it.
+quote How much velocity survives each step. `0.9` = keep 90%, forget 10%
+follow q m1
+set h2 "with momentum: step 1"
+then set l1 ""
+set ut "across the valley"
+set at "along, drawn larger"
+trace Uz
+set uz "0"
+show dk+ek
+then follow dk Uk
+follow ek Ak
+then set uk "1.76"
+set ak "0.018"
+set l1 "purple: kept, across it is 0.9 x 1.96 = 1.76"
+math 0.9 * 1.96 = 1.76
+
+> Across, the new push points against the kept step. They almost cancel: 0.12.
+quote contributions mostly cancel inside `v`
+math -1.76 + 1.88 = 0.12
+set l1 "purple: kept, gold: new push"
+show dp
+then follow dp Up
+then set up "1.88"
+set l1 "purple: kept, gold: new push, blue: step 2"
+show ds
+then follow ds Us
+then set us "0.12"
+
+> Along the valley both point the same way. They add up: 0.038, not 0.020.
+quote consistent directions compound, alternating directions annihilate
+math 0.018 + 0.020 = 0.038
+show ep
+then follow ep Ap
+then set ap "0.020"
+show es
+then follow es As
+then set as "0.038"
+then follow q m2
+set h2 "with momentum: step 2"
+
+> 10 steps later momentum is far ahead. It crossed the valley 6 times, not 12.
+quote it is why momentum both damps the zig-zag across a narrow valley and accelerates the crawl along it
+math 12 - 2 = 10
+hide Uz+Uk+Up+Us+Ak+Ap+As+dk+dp+ds+ek+ep+es
+set uk ""
+set up ""
+set us ""
+set uz ""
+set ut ""
+set ak ""
+set ap ""
+set as ""
+set at ""
+set h2 "with momentum"
+set l1 "grey: the two steep walls of the valley"
+follow q m3
+then follow q m4
+then set h2 "with momentum: 12 steps, 86% of the way"
+set bt "part of the way to the goal after 12 steps"
+show B1+B2
+then fill B1 0.22
+fill B2 0.86
+then set B1 "22%"
+set B2 "86%"

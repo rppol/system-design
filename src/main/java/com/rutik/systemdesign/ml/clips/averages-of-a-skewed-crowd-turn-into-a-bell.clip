@@ -1,0 +1,229 @@
+# The visits are lopsided. Why do their averages form a neat bell?
+writer ml-16
+page ml/probability_and_statistics/probability_and_statistics.md
+stage 36 43.5 10
+example 5 30 1 visits drawn in Python from an exponential shape with mean 1 and spread 1, 30 means for each size
+Z plot 18.5,19.5 hidden w=330 h=290 x=0..4.198 y=0..290
+tm curve Z grey hidden "1,1 1,290"
+ax curve Z grey hidden "0,248 4.198,248"
+a5 curve Z grey hidden "0,127 4.198,127"
+a30 curve Z grey hidden "0,3 4.198,3"
+C curve Z blue hidden "0.000,323.0 0.083,317.0 0.167,311.5 0.250,306.4 0.333,301.7 0.417,297.4 0.500,293.5 0.583,289.9 0.667,286.5 0.750,283.4 0.833,280.6 0.917,278.0 1.000,275.6 1.083,273.4 1.167,271.4 1.250,269.5 1.333,267.8 1.417,266.2 1.500,264.7 1.583,263.4 1.667,262.2 1.750,261.0 1.833,260.0 1.917,259.0 2.000,258.2 2.083,257.3 2.167,256.6 2.250,255.9 2.333,255.3 2.417,254.7 2.500,254.2 2.583,253.7 2.667,253.2 2.750,252.8 2.833,252.4 2.917,252.1 3.000,251.7 3.083,251.4 3.167,251.2 3.250,250.9 3.333,250.7 3.417,250.5 3.500,250.3 3.583,250.1 3.667,249.9 3.750,249.8 3.833,249.6 3.917,249.5 4.000,249.4 4.083,249.3 4.167,249.2"
+xt text 34.8,5.4 right "length of one visit"
+mt text 1.1,35.1 left "blue line: how often a length comes"
+mu text 1.1,37.2 left "grey upright line: the true mean"
+U cells 11.50,18.80 gold "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=6 tall=6
+V cells 10.00,29.20 gold "_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _" side=6 tall=6
+hide U[0]
+hide U[1]
+hide U[2]
+hide U[3]
+hide U[4]
+hide U[5]
+hide U[7]
+hide U[8]
+hide U[9]
+hide U[10]
+hide U[11]
+hide U[12]
+hide U[13]
+hide U[14]
+hide U[15]
+hide U[16]
+hide U[17]
+hide U[18]
+hide U[19]
+hide U[20]
+hide U[21]
+hide U[22]
+hide U[25]
+hide U[26]
+hide U[27]
+hide U[28]
+hide U[29]
+hide U[30]
+hide U[31]
+hide U[32]
+hide U[33]
+hide U[34]
+hide U[35]
+hide U[36]
+hide U[37]
+hide U[42]
+hide U[43]
+hide U[45]
+hide U[46]
+hide U[47]
+hide U[48]
+hide U[49]
+hide U[50]
+hide U[51]
+hide U[52]
+hide U[62]
+hide U[63]
+hide U[64]
+hide U[65]
+hide U[66]
+hide U[67]
+hide U[80]
+hide U[81]
+hide U[82]
+hide U[83]
+hide V[0]
+hide V[1]
+hide V[3]
+hide V[4]
+hide V[5]
+hide V[6]
+hide V[7]
+hide V[9]
+hide V[10]
+hide V[11]
+hide V[12]
+hide V[13]
+hide V[16]
+hide V[17]
+hide V[18]
+hide V[19]
+hide V[23]
+hide V[24]
+hide V[25]
+hide V[29]
+hide V[30]
+hide V[35]
+hide V[36]
+hide V[41]
+hide U[77]+U[72]+U[79]+U[73]+U[78]+U[76]+U[75]+U[69]+U[71]+U[58]+U[60]+U[74]+U[61]+U[59]+U[56]+U[68]+U[54]+U[39]+U[57]+U[44]+U[41]+U[24]+U[84]+U[70]+U[55]+U[40]+U[23]+U[53]+U[38]+U[6]
+hide V[52]+V[51]+V[45]+V[46]+V[50]+V[39]+V[33]+V[49]+V[27]+V[44]+V[38]+V[32]+V[26]+V[20]+V[21]+V[53]+V[43]+V[40]+V[48]+V[37]+V[15]+V[34]+V[42]+V[14]+V[47]+V[8]+V[31]+V[28]+V[2]+V[22]
+d0 dot Z:1.977,258.4 blue hidden
+d1 dot Z:0.417,297.4 blue hidden
+d2 dot Z:1.728,261.3 blue hidden
+d3 dot Z:0.180,310.7 blue hidden
+d4 dot Z:2.576,253.7 blue hidden
+m dot Z:1.375,236 gold hidden
+S1 cells 15.00,8.70 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=6 tall=6
+hide S1[12]
+hide S1[14]
+hide S1[16]
+hide S1[17]
+hide S1[18]
+hide S1[22]
+hide S1[23]
+S2 cells 14.50,7.20 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=6 tall=6
+hide S2[1]
+hide S2[3]
+hide S2[4]
+hide S2[5]
+hide S2[6]
+hide S2[7]
+hide S2[8]
+hide S2[9]
+hide S2[10]
+hide S2[11]
+hide S2[12]
+hide S2[13]
+hide S2[14]
+hide S2[15]
+hide S2[16]
+hide S2[17]
+hide S2[18]
+hide S2[19]
+hide S2[20]
+hide S2[21]
+hide S2[22]
+hide S2[23]
+hide S2[24]
+hide S2[32]
+hide S2[33]
+hide S2[34]
+hide S2[35]
+hide S2[36]
+hide S2[37]
+hide S2[38]
+hide S2[39]
+hide S2[41]
+hide S2[42]
+hide S2[43]
+hide S2[44]
+hide S2[45]
+hide S2[46]
+hide S2[47]
+hide S2[48]
+q dot Z:1.195,236 gold hidden
+t5 text 34.8,16.2 right ""
+u5 text 34.8,18.2 right ""
+t30 text 34.8,26.6 right ""
+u30 text 34.8,28.6 right ""
+l1 text 1.1,39.3 left ""
+l2 text 1.1,41.4 left ""
+
+> Most visits to a site are short, and a few are very long: a lopsided shape.
+quote Individual user session durations stay brutally right-skewed forever
+trace C+ax
+then trace tm
+
+> Pick 5 visits at random and take their mean. Put it into a pile below.
+quote The sample mean of n observations
+show d0+d1+d2+d3+d4
+set l1 "blue dot: one visit"
+then move d0 Z:1.977,248
+move d1 Z:0.417,248
+move d2 Z:1.728,248
+move d3 Z:0.180,248
+move d4 Z:2.576,248
+then show m
+set l2 "gold: the mean of the visits in one pick"
+trace a5
+then move m 12.50,20.80
+then show U[77]
+hide m
+expect 5 d0+d1+d2+d3+d4 blue
+
+> Do that 30 times. The 30 means pile up around the true mean, most near it.
+quote Sample *means* go normal even when the underlying data is nowhere near normal
+hide d0+d1+d2+d3+d4
+set l1 "one gold box: the mean of one pick"
+set l2 ""
+then show U[72]+U[79]+U[73]+U[78]+U[76]+U[75]
+then show U[69]+U[71]+U[58]+U[60]+U[74]+U[61]
+then show U[59]+U[56]+U[68]+U[54]+U[39]+U[57]
+then show U[44]+U[41]+U[24]+U[84]+U[70]+U[55]
+then show U[40]+U[23]+U[53]+U[38]+U[6]
+then set t5 "30 means of 5 visits"
+set u5 "usual spread: 0.45"
+quote n = 5     ->  se = 1 / sqrt(5)   = 1 / 2.236  = 0.4472
+math 1 / 2.236 = 0.45
+
+> Now pick 30 visits each time. Long and short ones even out better in each pick.
+quote the *average* of 30 of them is close to Gaussian
+set l1 "blue boxes: one pick of 30 visits"
+set l2 "gold: the mean of the visits in one pick"
+show S1
+then show S2
+trace a30
+then show q
+then move q 11.50,33.20
+then show V[52]
+hide q
+expect 30 S1[0]+S1[1]+S1[2]+S1[3]+S1[4]+S1[5]+S1[6]+S1[7]+S1[8]+S1[9]+S1[10]+S1[11]+S1[13]+S1[15]+S1[19]+S1[20]+S1[21]+S1[24]+S1[25]+S2[25]+S2[26]+S2[27]+S2[28]+S2[29]+S2[30]+S2[31]+S2[40]+S2[49]+S2[0]+S2[2] blue
+
+> 30 means again. This pile is a narrow bell.
+quote they tighten around the truth at a rate of one over the square root of the sample size
+hide S1+S2
+set l1 "one gold box: the mean of one pick"
+set l2 ""
+then show V[51]+V[45]+V[46]+V[50]+V[39]+V[33]
+then show V[49]+V[27]+V[44]+V[38]+V[32]+V[26]
+then show V[20]+V[21]+V[53]+V[43]+V[40]+V[48]
+then show V[37]+V[15]+V[34]+V[42]+V[14]+V[47]
+then show V[8]+V[31]+V[28]+V[2]+V[22]
+then set t30 "30 means of 30 visits"
+set u30 "usual spread: 0.18"
+quote n = 30    ->  se = 1 / sqrt(30)  = 1 / 5.477  = 0.1826
+math 1 / 5.477 = 0.18
+
+> The single visits are as lopsided as before. Only their means form a bell.
+quote The subject of the theorem is the mean, not the data
+hide C
+then trace C
+set l2 "more visits in a pick: a narrower bell"

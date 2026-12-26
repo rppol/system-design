@@ -150,6 +150,8 @@ The lopsided model flags almost nothing but is right when it does — 90% precis
 | Hyperopt           | Bayesian (TPE, ATPE)                | Similar to Optuna                  |
 | BOHB               | Bandit + Bayesian                   | Very expensive models (neural)     |
 
+<!-- clip random-draws-try-more-values-than-a-grid -->
+
 ---
 
 ## 5. Architecture Diagrams
@@ -351,6 +353,8 @@ Look at the 0.90-recall row. To catch 9 of the 10 positives the model drags in *
 
 Both readings are mathematically correct — the model really does win 91% of its ranking contests. But 89.7% of what it flags at useful recall is wrong, and only AUC-PR says so. This is exactly the fraud case in Section 7, where Model A and Model B looked 0.02 apart on AUC-ROC (0.96 vs 0.94) and 0.31 apart on AUC-PR (0.72 vs 0.41), and the AUC-PR ranking was the one that held up in production.
 
+<!-- clip false-alarms-crush-precision-barely-move-roc -->
+
 ### Precision / Recall vs Decision Threshold
 
 ```mermaid
@@ -363,6 +367,8 @@ xychart-beta
 ```
 
 The rising line is precision, the falling line is recall: raising the threshold trades recall away for precision. To meet the case study's regulatory 90%-recall constraint you slide left to a low threshold and read off the precision there — exactly how the loan-default operating point is chosen.
+
+<!-- clip alert-bar-moves-precision-recall -->
 
 ### Bias-Variance Tradeoff
 
@@ -410,6 +416,8 @@ The decomposition is `total error = bias^2 + variance + irreducible noise`. It m
 ```
 
 Complexity 1 and complexity 10 score almost identically (0.90 vs 0.91) for opposite reasons — one is too dumb to fit, the other has memorized the training rows. A single error number cannot tell them apart, which is why you compare *training* score against *CV* score: both low means you are at complexity 1, training-high-but-CV-low means complexity 10.
+
+<!-- clip refit-on-new-samples-and-the-curves-wobble -->
 
 **Why the irreducible term exists and why it is the useful one.** It never moves — 0.05 in every row — so it sets a floor no amount of modelling can cross. Going from complexity 5 to complexity 10 bought a bias^2 reduction of 0.12 and paid 0.60 in variance, a terrible trade; and even a perfect model would still score 0.05. Knowing that floor is what stops a team burning a quarter chasing an error target that the data itself forbids. Practically, you estimate it as the residual error of your best-ever model or of a human annotator, and the gap between your current error and that floor is the only headroom actually on the table.
 
@@ -807,9 +815,9 @@ def compare_models_mcnemar(
 |----------|--------------------------|--------------------------|----------|
 | Accuracy | No (90% negative = 90% acc) | No                     | Balanced only |
 | AUC-ROC  | Mostly yes               | Partially               | Moderately imbalanced (> 5% positive) |
-| AUC-PR   | Yes                      | Yes                     | Highly imbalanced (< 5% positive) |
+| AUC-PR   | No (random score = positive rate) | Yes            | Highly imbalanced (< 5% positive) |
 | F1       | No                       | Yes (at threshold)       | Single operating point matters |
-| MCC      | Yes                      | Yes                     | Imbalanced, both FP and FN costly |
+| MCC      | No, but a majority-only guess scores 0 | Yes       | Imbalanced, both FP and FN costly |
 
 ### CV Strategy Comparison
 

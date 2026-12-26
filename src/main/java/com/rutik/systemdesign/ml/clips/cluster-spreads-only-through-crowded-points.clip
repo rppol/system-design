@@ -1,0 +1,92 @@
+# DBSCAN: which points can grow a cluster?
+writer ml-21
+page ml/unsupervised_learning/unsupervised_learning.md
+stage 36 43 10
+P plot 18.7,20.7 hidden w=280 h=280 x=0..10 y=0..10
+radius text 2,1.7 left "Radius: 2.0"
+rule text 2,4 left "Core: 3 points or more, self included"
+R ring P:1,1 r=56 hidden
+TA curve P purple hidden "1.000,3.000 1.347,2.970 1.684,2.879 2.000,2.732 2.286,2.532 2.532,2.286 2.732,2.000 2.879,1.684 2.970,1.347 3.000,1.000 2.970,0.653 2.879,0.316 2.732,0.000 2.532,-0.286 2.286,-0.532 2.000,-0.732 1.684,-0.879 1.347,-0.970 1.000,-1.000 0.653,-0.970 0.316,-0.879 -0.000,-0.732 -0.286,-0.532 -0.532,-0.286 -0.732,-0.000 -0.879,0.316 -0.970,0.653 -1.000,1.000 -0.970,1.347 -0.879,1.684 -0.732,2.000 -0.532,2.286 -0.286,2.532 -0.000,2.732 0.316,2.879 0.653,2.970 1.000,3.000"
+TB curve P purple hidden "1.500,3.500 1.847,3.470 2.184,3.379 2.500,3.232 2.786,3.032 3.032,2.786 3.232,2.500 3.379,2.184 3.470,1.847 3.500,1.500 3.470,1.153 3.379,0.816 3.232,0.500 3.032,0.214 2.786,-0.032 2.500,-0.232 2.184,-0.379 1.847,-0.470 1.500,-0.500 1.153,-0.470 0.816,-0.379 0.500,-0.232 0.214,-0.032 -0.032,0.214 -0.232,0.500 -0.379,0.816 -0.470,1.153 -0.500,1.500 -0.470,1.847 -0.379,2.184 -0.232,2.500 -0.032,2.786 0.214,3.032 0.500,3.232 0.816,3.379 1.153,3.470 1.500,3.500"
+TC curve P purple hidden "2.000,3.000 2.347,2.970 2.684,2.879 3.000,2.732 3.286,2.532 3.532,2.286 3.732,2.000 3.879,1.684 3.970,1.347 4.000,1.000 3.970,0.653 3.879,0.316 3.732,0.000 3.532,-0.286 3.286,-0.532 3.000,-0.732 2.684,-0.879 2.347,-0.970 2.000,-1.000 1.653,-0.970 1.316,-0.879 1.000,-0.732 0.714,-0.532 0.468,-0.286 0.268,-0.000 0.121,0.316 0.030,0.653 0.000,1.000 0.030,1.347 0.121,1.684 0.268,2.000 0.468,2.286 0.714,2.532 1.000,2.732 1.316,2.879 1.653,2.970 2.000,3.000"
+TD curve P purple hidden "3.500,3.000 3.847,2.970 4.184,2.879 4.500,2.732 4.786,2.532 5.032,2.286 5.232,2.000 5.379,1.684 5.470,1.347 5.500,1.000 5.470,0.653 5.379,0.316 5.232,0.000 5.032,-0.286 4.786,-0.532 4.500,-0.732 4.184,-0.879 3.847,-0.970 3.500,-1.000 3.153,-0.970 2.816,-0.879 2.500,-0.732 2.214,-0.532 1.968,-0.286 1.768,-0.000 1.621,0.316 1.530,0.653 1.500,1.000 1.530,1.347 1.621,1.684 1.768,2.000 1.968,2.286 2.214,2.532 2.500,2.732 2.816,2.879 3.153,2.970 3.500,3.000"
+TE curve P purple hidden "9.000,11.000 9.347,10.970 9.684,10.879 10.000,10.732 10.286,10.532 10.532,10.286 10.732,10.000 10.879,9.684 10.970,9.347 11.000,9.000 10.970,8.653 10.879,8.316 10.732,8.000 10.532,7.714 10.286,7.468 10.000,7.268 9.684,7.121 9.347,7.030 9.000,7.000 8.653,7.030 8.316,7.121 8.000,7.268 7.714,7.468 7.468,7.714 7.268,8.000 7.121,8.316 7.030,8.653 7.000,9.000 7.030,9.347 7.121,9.684 7.268,10.000 7.468,10.286 7.714,10.532 8.000,10.732 8.316,10.879 8.653,10.970 9.000,11.000"
+TS curve P purple hidden "2.000,2.200 2.208,2.182 2.410,2.128 2.600,2.039 2.771,1.919 2.919,1.771 3.039,1.600 3.128,1.410 3.182,1.208 3.200,1.000 3.182,0.792 3.128,0.590 3.039,0.400 2.919,0.229 2.771,0.081 2.600,-0.039 2.410,-0.128 2.208,-0.182 2.000,-0.200 1.792,-0.182 1.590,-0.128 1.400,-0.039 1.229,0.081 1.081,0.229 0.961,0.400 0.872,0.590 0.818,0.792 0.800,1.000 0.818,1.208 0.872,1.410 0.961,1.600 1.081,1.771 1.229,1.919 1.400,2.039 1.590,2.128 1.792,2.182 2.000,2.200"
+A cells P:1,1 grey "_" side=7 tall=7
+B cells P:1.5,1.5 grey "_" side=7 tall=7
+C cells P:2,1 grey "_" side=7 tall=7
+D cells P:3.5,1 grey "_" side=7 tall=7
+E cells P:9,9 grey "_" side=7 tall=7
+a text P:0.35,1 "A"
+b text P:1.98,1.72 "B"
+c text P:2,0.44 "C"
+d text P:3.5,0.26 "D"
+e text P:9,9.57 "E"
+state text 2,39 left ""
+colors text 2,41.4 left "Purple: circle. Green: core. Gold: border. Red: noise."
+
+> Centre the circle on A. It holds A, B, and C, so A can start a cluster.
+quote A:  {A, B, C}          |N(A)| = 3  >= 3   -> CORE
+show R
+then trace TA
+then paint A[0] green
+set state "A counts A, B, C. Core."
+expect 1 A+B+C+D+E green
+
+> The cluster spreads to B and C. Each has enough nearby points to carry on.
+quote B:  {B, A, C}          |N(B)| = 3  >= 3   -> CORE
+quote C:  {C, A, B, D}       |N(C)| = 4  >= 3   -> CORE
+hide TA
+set state ""
+move R B
+then trace TB
+then paint B[0] green
+set state "B counts A, B, C. Core."
+then
+hide TB
+set state ""
+move R C
+then trace TC
+then paint C[0] green
+set state "C counts A, B, C, D. Core."
+expect 3 A+B+C+D+E green
+
+> C reaches D. D joins the cluster. Its own circle is too sparse to grow it.
+quote D:  {D, C}             |N(D)| = 2  <  3   -> not core
+quote but D is in N(C) and C is core -> BORDER
+hide TC
+set state ""
+move R D
+then trace TD
+then paint D[0] gold
+set state "D counts C and D. Border."
+expect 1 A+B+C+D+E gold
+
+> E stands alone. No core point reaches it, so E stays outside as noise.
+quote E:  {E}               |N(E)| = 1  <  3   -> not core, outside every core circle -> NOISE
+hide TD
+set state ""
+move R E
+then trace TE
+then paint E[0] red
+set state "E counts only itself. Noise."
+expect 1 A+B+C+D+E red
+
+> Shrink the radius. C still has enough neighbours, and D is out of reach.
+quote Drop `eps` to `1.2` and `D` (nearest neighbor at `1.500`) is cut loose
+hide TE
+set state ""
+move R C
+then trace TC
+then
+dim TC
+set radius "Radius: 1.2"
+trace TS
+then hide R+TC
+set state "C counts A, B, C. Still core."
+then
+then
+paint D[0] red
+set state "D: border at 2.0, noise at 1.2."
+expect 3 A+B+C+D+E green
+expect 2 A+B+C+D+E red

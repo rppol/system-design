@@ -1,0 +1,107 @@
+# The kernel trick: lift a ring to split it with a plane
+writer ml-19
+page ml/supervised_learning/support_vector_machines.md
+stage 36 33.5 10
+P plot 18,14 hidden w=360 h=280 x=0..36 y=0..28
+head text 1.2,1.5 left "View from above"
+hull curve P grey hidden "27.80067,14.98669 21.17981,22.48097 11.37914,20.49428 8.19933,11.01331 14.82019,3.51903 24.62086,5.50572 27.80067,14.98669"
+ground curve P grey hidden "6.70000,13.96000 31.70000,13.96000 29.30000,6.04000 4.30000,6.04000 6.70000,13.96000"
+up0 curve P grey hidden "28.00,10.66 28.00,20.46"
+up1 curve P grey hidden "22.13,13.13 22.13,22.93"
+up2 curve P grey hidden "12.13,12.47 12.13,22.27"
+up3 curve P grey hidden "8.00,9.34 8.00,19.14"
+up4 curve P grey hidden "13.87,6.87 13.87,16.67"
+up5 curve P grey hidden "23.87,7.53 23.87,17.33"
+up6 curve P grey hidden "21.12,10.42 21.12,11.45"
+up7 curve P grey hidden "15.07,9.43 15.07,10.47"
+plane curve P green hidden "6.7,21.46 31.7,21.46 29.3,13.54 4.3,13.54 6.7,21.46"
+cut curve P green hidden "26.750,13.000 26.675,14.142 26.452,15.265 26.084,16.348 25.578,17.375 24.942,18.327 24.187,19.187 23.327,19.942 22.375,20.578 21.348,21.084 20.265,21.452 19.142,21.675 18.000,21.750 16.858,21.675 15.735,21.452 14.652,21.084 13.625,20.578 12.673,19.942 11.813,19.187 11.058,18.327 10.422,17.375 9.916,16.348 9.548,15.265 9.325,14.142 9.250,13.000 9.325,11.858 9.548,10.735 9.916,9.652 10.422,8.625 11.058,7.673 11.813,6.813 12.673,6.058 13.625,5.422 14.652,4.916 15.735,4.548 16.858,4.325 18.000,4.250 19.142,4.325 20.265,4.548 21.348,4.916 22.375,5.422 23.327,6.058 24.187,6.813 24.942,7.673 25.578,8.625 26.084,9.652 26.452,10.735 26.675,11.858 26.750,13.000"
+ringUp curve P green hidden "26.75,17.50 26.56,17.12 26.22,16.75 25.75,16.40 25.14,16.06 24.41,15.74 23.57,15.46 22.63,15.21 21.62,15.00 20.54,14.83 19.42,14.71 18.27,14.64 17.13,14.61 15.99,14.64 14.89,14.71 13.84,14.83 12.87,15.00 11.98,15.21 11.20,15.46 10.53,15.74 9.99,16.06 9.58,16.40 9.32,16.75 9.21,17.12 9.25,17.50 9.44,17.88 9.78,18.25 10.25,18.60 10.86,18.94 11.59,19.26 12.43,19.54 13.37,19.79 14.38,20.00 15.46,20.17 16.58,20.29 17.73,20.36 18.87,20.39 20.01,20.36 21.11,20.29 22.16,20.17 23.13,20.00 24.02,19.79 24.80,19.54 25.47,19.26 26.01,18.94 26.42,18.60 26.68,18.25 26.79,17.88 26.75,17.50"
+ringLow curve P green hidden "26.75,10.00 26.56,9.62 26.22,9.25 25.75,8.90 25.14,8.56 24.41,8.24 23.57,7.96 22.63,7.71 21.62,7.50 20.54,7.33 19.42,7.21 18.27,7.14 17.13,7.11 15.99,7.14 14.89,7.21 13.84,7.33 12.87,7.50 11.98,7.71 11.20,7.96 10.53,8.24 9.99,8.56 9.58,8.90 9.32,9.25 9.21,9.62 9.25,10.00 9.44,10.38 9.78,10.75 10.25,11.10 10.86,11.44 11.59,11.76 12.43,12.04 13.37,12.29 14.38,12.50 15.46,12.67 16.58,12.79 17.73,12.86 18.87,12.89 20.01,12.86 21.11,12.79 22.16,12.67 23.13,12.50 24.02,12.29 24.80,12.04 25.47,11.76 26.01,11.44 26.42,11.10 26.68,10.75 26.79,10.38 26.75,10.00"
+p0 dot 27.80067,13.01331 blue
+ghost0 cells 27.99934,17.34439 grey hidden "_" side=5 tall=5
+p1 dot 21.17981,5.51903 blue
+ghost1 cells 22.12790,14.87128 grey hidden "_" side=5 tall=5
+p2 dot 11.37914,7.50572 blue
+ghost2 cells 12.12857,15.52689 grey hidden "_" side=5 tall=5
+p3 dot 8.19933,16.98669 blue
+ghost3 cells 8.00066,18.65561 grey hidden "_" side=5 tall=5
+p4 dot 14.82019,24.48097 blue
+ghost4 cells 13.87210,21.12872 grey hidden "_" side=5 tall=5
+p5 dot 24.62086,22.49428 blue
+ghost5 cells 23.87143,20.47311 grey hidden "_" side=5 tall=5
+p6 dot 20.99345,13.73439 orange
+ghost6 cells 21.12001,17.58235 grey hidden "_" side=5 tall=5
+p7 dot 15.24367,16.72197 orange
+ghost7 cells 15.07148,18.56825 grey hidden "_" side=5 tall=5
+
+key text 1.2,27.8 left "Blue: outer points. Orange: inner points."
+result text 1.2,29.8 left ""
+recap text 1.2,31.8 left ""
+
+> The outer points surround the inner points. One straight line cannot split them.
+quote For points inside and outside a ring
+trace hull
+
+> Give each point a height based on its squared distance from the centre.
+quote lift each point (x, y) to (x, y, x² + y²)
+set head "Tilt the view"
+hide hull
+trace ground
+move p0 27.99934,17.34439
+move p1 22.12790,14.87128
+move p2 12.12857,15.52689
+move p3 8.00066,18.65561
+move p4 13.87210,21.12872
+move p5 23.87143,20.47311
+move p6 21.12001,17.58235
+move p7 15.07148,18.56825
+then show ghost0+ghost1+ghost2+ghost3+ghost4+ghost5+ghost6+ghost7
+set result "Small squares: places before the lift."
+then set head "Height = squared distance"
+move p0 27.99934,7.54439
+move p1 22.12790,5.07128
+move p2 12.12857,5.72689
+move p3 8.00066,8.85561
+move p4 13.87210,11.32872
+move p5 23.87143,10.67311
+move p6 21.12001,16.54722
+move p7 15.07148,17.53312
+trace up0+up1+up2+up3+up4+up5+up6+up7
+
+> A flat plane fits between the low points and the raised outer points.
+quote a plane at a fixed height separates their lifted points
+set result ""
+trace plane
+then trace ringUp
+then set result "Green ring: one height, so one distance from the centre."
+
+> Take the lift away and look down. The same cut is a circle in the input space.
+quote In the input space, the same cut is a circle.
+set head "Lift taken away"
+set result ""
+hide plane+ringUp+up0+up1+up2+up3+up4+up5+up6+up7
+move p0 27.99934,17.34439
+move p1 22.1279,14.87128
+move p2 12.12857,15.52689
+move p3 8.00066,18.65561
+move p4 13.8721,21.12872
+move p5 23.87143,20.47311
+move p6 21.12001,17.58235
+move p7 15.07148,18.56825
+trace ringLow
+then hide ghost0+ghost1+ghost2+ghost3+ghost4+ghost5+ghost6+ghost7
+then
+then set head "View from above"
+hide ground+ringLow
+move p0 27.80067,13.01331
+move p1 21.17981,5.51903
+move p2 11.37914,7.50572
+move p3 8.19933,16.98669
+move p4 14.82019,24.48097
+move p5 24.62086,22.49428
+move p6 20.99345,13.73439
+move p7 15.24367,16.72197
+then trace cut
+then set result "Green ring: the same cut, seen from above."
+set recap "Flat plane after the lift. Circle before the lift."

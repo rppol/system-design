@@ -1,0 +1,81 @@
+# ARIMA forecasts the change, then adds it to the last level
+writer ml-19
+page ml/time_series_forecasting/time_series_forecasting.md
+stage 36 38 10
+example 0 the origin of the change ruler
+P plot 18,12 hidden w=360 h=240 x=0..36 y=0..24
+history curve P blue "6,14.1 14,18.7"
+future curve P green hidden "14,18.7 29,20.908"
+head text 1.2,1.5 left "Series level"
+t0 cells 6,9.9 blue "200" side=43 tall=22
+t1 cells 14,5.3 blue "210" side=43 tall=22
+pred cells 29,3.092 green hidden "214.8" side=58 tall=22
+x0 cells 6,9.9 blue hidden "200" side=43 tall=22
+x1 cells 14,5.3 blue hidden "210" side=43 tall=22
+diff text 10,16.3 hidden "Subtract: +10"
+ar cells 8.5,19.5 grey hidden "_" side=91 tall=23
+ma cells 25.5,19.5 grey hidden "_" side=91 tall=23
+inA cells 8.5,15.2 blue hidden "+10" side=50 tall=22
+inM cells 25.5,15.2 orange hidden "-4" side=50 tall=22
+hA text 8.5,13 hidden "Last change"
+hM text 25.5,13 hidden "Last error"
+vA cells 8.5,23.2 blue hidden "+6" side=49 tall=22
+vM cells 25.5,23.2 orange hidden "-1.2" side=49 tall=22
+rule curve P grey hidden "4,-4 32,-4"
+start text 5.5,30.2 hidden "0"
+meter dot 5.5,28 gold hidden
+gain curve P blue hidden "5.5,-4 29.5,-4"
+back curve P orange hidden "29.5,-4 24.7,-4"
+net text 24.7,30.2 hidden "+4.8"
+level cells 14,5.3 blue hidden "210" side=43 tall=22
+step cells 24.7,28 green hidden "+4.8" side=50 tall=22
+add text 18.1,34 hidden "+"
+sum text 1.2,36.5 left ""
+
+> The last two levels give the last change. Subtract the earlier level.
+quote y'_(t-1) = 210 - 200 = +10
+show x0+x1
+then move x0 6,14.1
+move x1 14,14.1
+then show diff
+math 210 - 200 = 10
+
+> Use last month's change and last month's error to forecast the next change.
+quote e_(t-1) = -4
+quote y'_hat_t = 0.6 x (+10)  +  0.3 x (-4)
+hide x0+x1+diff
+then show ar+ma+hA+hM+inA+inM
+set ar[0] "Take 60%"
+set ma[0] "Take 30%"
+math 0.6 * 100 = 60
+math 0.3 * 100 = 30
+then move inA 8.5,19.5
+move inM 25.5,19.5
+then hide inA+inM
+show vA from ar
+show vM from ma
+math 0.6 * 10 = 6
+math 0.3 * -4 = -1.2
+
+> The last change pushes up. The error pulls back. The net change is +4.8.
+quote Here the correction lowers the forecast change from 6.0 to 4.8.
+trace rule
+show start+meter
+then follow meter gain
+then follow meter back
+then show net
+math 6 - 1.2 = 4.8
+
+> Add the change to the last observed level. The next forecast is 214.8.
+quote undo the differencing (the "integrated" step)
+quote y_hat_t  = y_(t-1) + y'_hat_t
+hide hA+hM+ar+ma+vA+vM
+show level+step
+then hide rule+start+gain+back+meter+net
+move level 13,34
+move step 23,34
+then show add
+trace future
+then show pred
+set sum "Last level + forecast change = next level."
+math 210 + 4.8 = 214.8

@@ -581,7 +581,7 @@ in both directions:
 
   So ~4 requests in 100 hit SOME tail, not 1 in 100.
   Sum of p50s =  700 ms   <- what a naive "typical" estimate gives
-  Sum of p99s = 3,000 ms  <- an UPPER bound, requires all four to spike together
+  Sum of p99s = 3,000 ms  <- what you get when all four spike together
   Real chain p99 sits between: usually one stage tails while the rest run at p50
                               ~ 600 + 2,200 - 600 = 2,200 ms dominated by LLM decode
 ```

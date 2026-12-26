@@ -1046,7 +1046,7 @@ A modular monolith has clear internal module boundaries (separate packages, clea
 | Version skew during rolling deploys | Intermittent 4xx/5xx errors during every deploy | New version's API/schema is incompatible with the old version still running on other pods | Backward- and forward-compatible contracts (additive fields only); deploy consumers before producers for breaking changes; contract testing |
 | Missing idempotency causing duplicates | Customers double-charged or get duplicate emails after a retry | At-least-once delivery (Kafka, SQS, HTTP retries) means the same message/request can be processed twice | Idempotency keys on all mutating endpoints; deduplicate by key in the database with a unique constraint |
 | Unbounded fan-out / N+1 over the network | A single API call triggers hundreds of downstream calls; p99 latency spikes | A service loops over a list and calls another service once per item instead of batching | Batch APIs (`getUsers(ids: [...])` not `getUser(id)` in a loop); use a read-model/cache populated asynchronously |
-| Chatty synchronous chains | p99 latency = sum of every hop in the chain, even though most hops are fast | A request handler calls service A, then B, then C sequentially when B and C don't depend on each other | Parallelize independent calls (`CompletableFuture.allOf`, `asyncio.gather`); move non-critical calls off the request path via events |
+| Chatty synchronous chains | Latency = sum of every hop in the chain, even though most hops are fast | A request handler calls service A, then B, then C sequentially when B and C don't depend on each other | Parallelize independent calls (`CompletableFuture.allOf`, `asyncio.gather`); move non-critical calls off the request path via events |
 
 ### War Story 1: The Retry Storm That Took Down Checkout
 
@@ -1507,7 +1507,7 @@ naive_sum = hops x per_hop_p99
   P(all hops <= p99) = success_rate ^ hops
 ```
 
-**Put simply.** "Adding up the per-hop p99s gives you 400 ms and it still is not pessimistic enough, because the chain only has to be unlucky once."
+**Put simply.** "Adding up the per-hop p99s gives you 400 ms, and this chain still takes three times as long, because its hops have long tails beyond their p99."
 
 The gap between the naive `400 ms` and the observed `1200 ms` is tail-latency amplification, and it is the reason a latency budget cannot be divided evenly among hops.
 
@@ -1515,7 +1515,7 @@ The gap between the naive `400 ms` and the observed `1200 ms` is tail-latency am
 |--------|------------|
 | hops | Services awaited one after another on the critical path — `8` here |
 | `50 ms` | Each hop's own p99. A promise about that hop alone, not about the chain |
-| `8 x 50 ms` | The naive sum, `400 ms`. An underestimate of the chain's p99, not an upper bound |
+| `8 x 50 ms` | The naive sum, `400 ms`. No bound: with smooth tails the chain's p99 lies below it, with long stalls beyond p99, as here, far above it |
 | `0.99 ^ 8` | Probability that every hop stays inside its own p99 |
 | `sum()` vs `max()` | Sequential calls add their latencies; parallel calls cost only the slowest one |
 | `250 ms` | The end-to-end playback budget this chain has to fit inside |
@@ -1526,7 +1526,7 @@ The gap between the naive `400 ms` and the observed `1200 ms` is tail-latency am
   Naive budget     : 8 hops x 50 ms = 400 ms
   Netflix measured :                 1200 ms   = 3x the naive number
 
-  Why the sum understates it
+  Why the sum understates it here
     p99 is a per-hop promise, and the hops fail independently, so the
     chance ALL eight stay under their own p99 is:
         0.99 ^ 8 = 0.9227

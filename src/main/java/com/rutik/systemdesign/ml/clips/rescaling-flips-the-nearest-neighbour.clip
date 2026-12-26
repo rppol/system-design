@@ -1,0 +1,56 @@
+# How scaling changes the nearest neighbour
+writer ml-19
+page ml/supervised_learning/supervised_learning.md
+stage 36 37 10
+P plot 18,15 hidden w=360 h=300 x=0..36 y=0..30
+v curve P grey "2,1 2,26"
+h curve P grey "2,1 33,1"
+raw curve P green hidden "27.20007,22.50000 27.18125,22.78717 27.12510,23.06942 27.03260,23.34193 26.90532,23.60004 26.74543,23.83932 26.55568,24.05568 26.33932,24.24543 26.10004,24.40532 25.84193,24.53260 25.56942,24.62510 25.28717,24.68125 25.00000,24.70007 24.71283,24.68125 24.43058,24.62510 24.15807,24.53260 23.89996,24.40532 23.66068,24.24543 23.44432,24.05568 23.25457,23.83932 23.09468,23.60004 22.96740,23.34193 22.87490,23.06942 22.81875,22.78717 22.79993,22.50000 22.81875,22.21283 22.87490,21.93058 22.96740,21.65807 23.09468,21.39996 23.25457,21.16068 23.44432,20.94432 23.66068,20.75457 23.89996,20.59468 24.15807,20.46740 24.43058,20.37490 24.71283,20.31875 25.00000,20.29993 25.28717,20.31875 25.56942,20.37490 25.84193,20.46740 26.10004,20.59468 26.33932,20.75457 26.55568,20.94432 26.74543,21.16068 26.90532,21.39996 27.03260,21.65807 27.12510,21.93058 27.18125,22.21283 27.20007,22.50000"
+scaled curve P green hidden "26.25755,22.50000 26.24679,22.66414 26.21470,22.82548 26.16182,22.98124 26.08907,23.12877 25.99768,23.26555 25.88922,23.38922 25.76555,23.49768 25.62877,23.58907 25.48124,23.66182 25.32548,23.71470 25.16414,23.74679 25.00000,23.75755 24.83586,23.74679 24.67452,23.71470 24.51876,23.66182 24.37123,23.58907 24.23445,23.49768 24.11078,23.38922 24.00232,23.26555 23.91093,23.12877 23.83818,22.98124 23.78530,22.82548 23.75321,22.66414 23.74245,22.50000 23.75321,22.33586 23.78530,22.17452 23.83818,22.01876 23.91093,21.87123 24.00232,21.73445 24.11078,21.61078 24.23445,21.50232 24.37123,21.41093 24.51876,21.33818 24.67452,21.28530 24.83586,21.25321 25.00000,21.24245 25.16414,21.25321 25.32548,21.28530 25.48124,21.33818 25.62877,21.41093 25.76555,21.50232 25.88922,21.61078 25.99768,21.73445 26.08907,21.87123 26.16182,22.01876 26.21470,22.17452 26.24679,22.33586 26.25755,22.50000"
+q cells 25.00000,7.50000 gold "_" side=8 tall=8
+a cells 27.20000,7.51760 blue "_" side=8 tall=8
+b cells 3.00000,7.50110 orange "_" side=8 tall=8
+head text 1.2,1.6 left "Raw units"
+xaxis text 33,31.2 right "Amount ($)"
+yaxis text 3.4,4.1 left "Ratio"
+query text 25,4.2 "Query"
+rawA text 28.9,7.5 left "A"
+rawB text 3.1,9.4 "B"
+vq text 6,13 left "Query: $50,000, ratio 0.90"
+va text 6,15 left "A: $50,100, ratio 0.10"
+vb text 6,17 left "B: $49,000, ratio 0.85"
+ring text 6,20 left "Green ring: nearest distance"
+before text 1.2,33 left ""
+after text 1.2,35.3 left ""
+
+> In raw units, even a small dollar gap outweighs a large ratio gap.
+quote Euclidean distance adds up squared per-feature gaps
+quote query                  50,000        0.90
+quote candidate A            50,100        0.10
+quote candidate B            49,000        0.85
+trace raw
+quote A: sqrt( (50,000-50,100)^2 + (0.90-0.10)^2 ) = sqrt(10,000 + 0.64) = 100.003
+quote B: sqrt( (50,000-49,000)^2 + (0.90-0.85)^2 ) = sqrt(1,000,000 + 0.0025) = 1000.000
+math 50100 - 50000 = 100
+then set before "Raw: A is 100 away. B is 1,000 away."
+
+> Scale both features in standard deviations. Watch the same points move.
+quote restating every feature in standard deviations so the gaps are comparable
+hide raw
+set head "After scaling"
+set xaxis "Amount (std devs)"
+set yaxis "Ratio (std devs)"
+then move a 25.03050,27.02000
+move b 24.69500,8.72000
+move rawA 26.5,27.02
+move rawB 23.2,10.5
+expect 1 a blue
+expect 1 b orange
+
+> Now the nearest is B. Its ratio is much closer to the query's.
+quote The nearest neighbour flipped from A to B on identical data with an identical metric.
+quote A: sqrt( 0.005^2 + 3.20^2 ) = sqrt(0.000025 + 10.2400) = 3.2000
+quote B: sqrt( 0.050^2 + 0.20^2 ) = sqrt(0.002500 + 0.0400) = 0.2062
+math 0.2062 + 0 = 0.21
+trace scaled
+then set after "Scaled: A is 3.2 away. B is 0.21 away."

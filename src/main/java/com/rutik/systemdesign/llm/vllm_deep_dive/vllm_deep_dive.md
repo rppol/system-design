@@ -326,6 +326,8 @@ Step 3:  [A: done → E: prefill] [D: decode] [C: decode]
 ```
 New requests join the batch the moment a slot opens. GPU utilization stays near 100%.
 
+<!-- clip finished-sequence-frees-its-slot-at-once -->
+
 ```
 utilization = Sum(L_i) / (B x L_max)
 ```

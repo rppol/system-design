@@ -125,6 +125,8 @@ mini-batch aware L2 regularization (only the embedding rows present in the batch
 then an interest-evolving layer, AUGRU, in which the target-attention score scales the GRU update
 gate so irrelevant behaviours barely move the hidden state.
 
+<!-- clip same-history-new-user-vector-for-each-ad -->
+
 ### 4.10 Lifelong Sequences: SIM and TWIN (Two-Stage Search)
 
 Target attention over every behaviour costs `O(K * L * d)` per request for `K` candidates and
@@ -716,7 +718,7 @@ explains."
 | `Q(i)` | Sampling probability of item `i` — how often it lands in a random batch. Popular items: high |
 | `log Q(i)` | Always negative (Q is a probability), so subtracting it *raises* the logit |
 | `- log Q(i)` | The credit returned to item `i`. Small for popular items, large for rare ones |
-| corrected logit | What actually goes into the softmax. Popular items now start from a higher floor |
+| corrected logit | What actually goes into the softmax. A popular item now weighs less as a negative than a rare one with the same score |
 
 **Walk one example.** A blockbuster that appears in 2% of batches versus a niche item in 0.01%:
 
@@ -735,6 +737,8 @@ thousands of small "push away" gradients per epoch while the niche item accumula
 so the model learns to systematically underrank exactly the items most users would enjoy. That is
 the Pitfall 1 failure, and the correction is cheap: one precomputed frequency table, one
 subtraction per logit.
+
+<!-- clip popular-item-is-pushed-away-in-every-batch -->
 
 ### Decoding Embedding-Table Sizing
 
@@ -1028,7 +1032,7 @@ team can operate the tokenizer as its own versioned artifact. Full lists in
 
 **Pitfall 4 — Not sharing category embeddings between user and item towers**: A team used independent category embedding tables for the user tower and item tower. The user's "favorite category = Electronics" and the item's "category = Electronics" got different representations. The model could not align them in the shared embedding space. Fix: use a shared category embedding table across both towers — the same category ID maps to the same vector.
 
-**Pitfall 5 — Sequence padding causing attention leakage**: SASRec was deployed with right-padding (padding tokens at the end of sequences). The causal mask was applied based on position, but padding tokens at end positions were attended to by real tokens at earlier positions (padding appearing at "future" positions violated the causal assumption). Fix: use left-padding for causal sequence models (padding at the beginning, real items at the end), and apply attention masking to ignore padding tokens.
+**Pitfall 5 - Right-padding makes the model predict from a padding token**: SASRec was deployed with right-padding (padding tokens at the end of sequences). The causal mask kept the real items clean, because no position reads a later one, but the model predicts from the last position (`x[:, -1, :]`), and for each history shorter than N that position is a padding token. The prediction then comes from a padding slot and not from the last real item, so users with short histories got poor recommendations. Fix: use left-padding for causal sequence models (padding at the beginning, real items at the end), and apply attention masking to ignore padding tokens.
 
 **Pitfall 6 - Softmax-normalizing DIN attention weights**: A team re-implemented DIN with a softmax
 over behaviour scores, as in a Transformer. A user with one relevant behaviour among 300 and a user

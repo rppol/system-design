@@ -192,8 +192,7 @@ flowchart LR
     class diff,comb,inv mathOp
 ```
 
-Differencing makes the series stationary so the AR and MA terms can be estimated;
-the fit is then inverted (integrated) back to the original scale — the "I" in ARIMA.
+Differencing can remove a changing level. ARIMA models the differenced series, then reverses the differencing to forecast in the original units.
 
 #### What `p`, `d`, `q` actually mean
 
@@ -203,7 +202,7 @@ The order of operations matters and is not obvious from the notation: `d` happen
 
 | Symbol | What it is |
 |--------|------------|
-| `p` | AR order — how many past observations feed the forecast. "Momentum from the level" |
+| `p` | AR order. The number of past values of the modelled series that feed the forecast. |
 | `d` | Differencing order — how many times you take `y_t - y_(t-1)` to kill the trend |
 | `q` | MA order — how many past forecast *errors* feed the forecast. "Correcting for recent shocks" |
 | `y'_t` | The differenced (stationary) series that AR and MA actually see |
@@ -211,7 +210,7 @@ The order of operations matters and is not obvious from the notation: `d` happen
 | `theta` (`θ`) | The MA coefficients — weight on each past error |
 | `e_t` | The shock at time `t`; what the model could not predict |
 
-**What each letter is for, and what breaks without it.** Drop `d` on a trending series and the AR coefficients drift toward 1 while the model happily forecasts a flat line at the historical mean — the classic non-stationarity failure. Drop `q` and the model has no way to absorb a one-off shock, so a single spike propagates through the AR terms for `p` periods. Drop `p` and you have thrown away the level information entirely.
+**What each letter is for, and what breaks without it.** Drop `d` on a trending series and the AR coefficients drift toward 1 while the model happily forecasts a flat line at the historical mean — the classic non-stationarity failure. Drop `q` and a one-off shock can act only through the AR terms, so its effect must fade at the rate that the AR weights set. Drop `p` and the forecast no longer uses past values of the differenced series.
 
 **Walk one example — `ARIMA(1,1,1)`, one step ahead.** The `d = 1` means the model works on first differences, so the equation it fits is:
 
@@ -240,9 +239,11 @@ With `phi = 0.6`, `theta = 0.3`, and the recent history below:
                = 214.8
 ```
 
-Note the two terms pulling in opposite directions in step 3. The AR term says "you rose 10 last month, expect to keep rising"; the MA term says "you over-shot last month, ease off." The net `+4.8` is smaller than the AR term alone — **that damping is exactly the job of `q`**, and it is why pure AR models overshoot after a shock.
+Note the two terms pulling in opposite directions in step 3. The AR term carries part of the last change forward. The MA term adds a correction based on the last forecast error. Here the correction lowers the forecast change from 6.0 to 4.8.
 
-**Reading `phi` and `theta`.** `phi = 0.6` means 60% of last period's change carries forward, so a shock decays as `0.6, 0.36, 0.216, ...` — roughly gone in 5 periods. `|phi| >= 1` is non-stationary (shocks never die, the series explodes), which is precisely the condition differencing exists to fix.
+<!-- clip forecast-the-change-then-add-the-level-back -->
+
+**Reading `phi` and `theta`.** The AR term carries 60% of the previous change forward. The MA term also carries 30% of the last forecast error forward. After that direct MA contribution, the effect on later changes decays by a factor of 0.6 each step.
 
 #### The seasonal half: `SARIMA(p,d,q)(P,D,Q,s)`
 
@@ -329,6 +330,7 @@ avoiding the error accumulation of recursively feeding each prediction back as i
 
 ### Backtesting — Rolling-Origin (Walk-Forward) Split
 
+<!-- clip forecast-origin-rolls-and-never-sees-ahead instead -->
 ```mermaid
 %%{init: {'flowchart': {'curve': 'basis', 'nodeSpacing': 45, 'rankSpacing': 55}}}%%
 flowchart LR
@@ -350,9 +352,7 @@ flowchart LR
     class v1,v2,v3 base
 ```
 
-The training origin expands each fold and validation always sits strictly after
-the training window, so future data never leaks into the fit — this is what makes
-the estimated error match production behavior.
+The training window expands as the forecast origin moves forward. Validation always sits strictly after the training window. Build features using only the data available at each forecast origin.
 
 ### ACF / PACF — Reading AR and MA Order
 
@@ -361,7 +361,7 @@ xychart-beta
     title "ACF — AR(2): gradual geometric decay, no sharp cutoff"
     x-axis "Lag" [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     y-axis "Autocorrelation" 0 --> 1.0
-    bar [0.85, 0.72, 0.6, 0.5, 0.41, 0.34, 0.28, 0.23, 0.19, 0.15]
+    bar [0.71, 0.66, 0.54, 0.47, 0.4, 0.34, 0.29, 0.25, 0.21, 0.18]
 ```
 
 ```mermaid
@@ -369,7 +369,7 @@ xychart-beta
     title "PACF — AR(2): significant spikes at lags 1-2, then cuts off"
     x-axis "Lag" [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     y-axis "Partial autocorrelation" -0.2 --> 1.0
-    bar [0.85, 0.45, 0.05, -0.03, 0.02, -0.01, 0.02, -0.02, 0.01, 0.0]
+    bar [0.71, 0.3, 0.05, -0.03, 0.02, -0.01, 0.02, -0.02, 0.01, 0.0]
 ```
 
 For an AR(p) process the PACF cuts off sharply after lag p while the ACF decays
@@ -394,19 +394,19 @@ The *partial* version answers a sharper question: how much does today resemble `
 
 ```
   lag        1      2      3      4      5      6      7      8      9     10
-  ACF     0.85   0.72   0.60   0.50   0.41   0.34   0.28   0.23   0.19   0.15
-  PACF    0.85   0.45   0.05  -0.03   0.02  -0.01   0.02  -0.02   0.01   0.00
+  ACF     0.71   0.66   0.54   0.47   0.40   0.34   0.29   0.25   0.21   0.18
+  PACF    0.71   0.30   0.05  -0.03   0.02  -0.01   0.02  -0.02   0.01   0.00
                         ^^^^ cuts off here
 ```
 
 Check the ACF against a geometric decay by taking successive ratios:
 
 ```
-  0.72/0.85 = 0.847     0.41/0.50 = 0.820     0.23/0.28 = 0.821
-  0.60/0.72 = 0.833     0.34/0.41 = 0.829     0.19/0.23 = 0.826
-  0.50/0.60 = 0.833     0.28/0.34 = 0.824     0.15/0.19 = 0.789
+  0.66/0.71 = 0.930     0.40/0.47 = 0.851     0.25/0.29 = 0.862
+  0.54/0.66 = 0.818     0.34/0.40 = 0.850     0.21/0.25 = 0.840
+  0.47/0.54 = 0.870     0.29/0.34 = 0.853     0.18/0.21 = 0.857
 
-  Every ratio sits near 0.83 -> the ACF is shrinking by a constant FACTOR each lag.
+  After the first lags the ratio settles near 0.85 -> the ACF shrinks by a constant FACTOR.
   That is textbook geometric decay: the signature of an AR process, not an MA one.
 ```
 
@@ -414,12 +414,12 @@ Now the diagnosis:
 
 ```
   ACF  decays smoothly, never cuts off        ->  AR component present
-  PACF is 0.85, 0.45, then collapses to 0.05  ->  direct dependence stops after lag 2
+  PACF is 0.71, 0.30, then collapses to 0.05  ->  direct dependence stops after lag 2
 
   Read off:  p = 2,  q = 0   ->  ARIMA(2, d, 0)
 ```
 
-The lag-3 PACF value of `0.05` is the payoff. The ACF still shows `0.60` at lag 3 — a correlation you would swear was real — and the PACF proves it is entirely inherited through lags 1 and 2. **Fitting `p = 3` because "the ACF is still high at lag 3" is the classic over-parameterization error**, and it costs you a coefficient estimated on noise.
+The lag-3 PACF value of `0.05` is the payoff. The ACF still shows `0.54` at lag 3 — a correlation you would swear was real — and the PACF proves it is entirely inherited through lags 1 and 2. **Fitting `p = 3` because "the ACF is still high at lag 3" is the classic over-parameterization error**, and it costs you a coefficient estimated on noise.
 
 **The mirror rule, and why it works that way.** An MA(q) process is a weighted sum of the last `q` shocks. Two observations more than `q` apart share *no* shocks at all, so their correlation is exactly zero — the ACF cuts off hard at `q`. There is no chain to leak down, because MA has no dependence on past *values*. Summarized:
 
@@ -786,12 +786,12 @@ zero-shot-vs-fine-tune decision are in
 | Dimension | ARIMA | Prophet | LSTM | LightGBM + lags | DeepAR | TSFM (zero-shot) |
 |-----------|-------|---------|------|-----------------|--------|------------------|
 | Training time | Seconds | <1 min | Hours | Minutes | Hours | **None** |
-| Data required | 50+ points | 100+ points | 1K+ points | 500+ points | 1K+ per series | **Anything; works at 0 history for a new series** |
+| Data required | Depends on model order and history | 100+ points | 1K+ points | 500+ points | Many related series; each can be short | **Anything; works at 0 history for a new series** |
 | Multivariate | No (VAR) | Yes (regressors) | Yes | Yes | Yes | Yes (group attention, Chronos-2 / Moirai-2) |
-| Probabilistic | Via ARCH | No (CI via Bootstrap) | No (quantile loss) | No | Yes (native) | Yes (native quantiles) |
+| Probabilistic | Model-based prediction intervals | Simulated prediction intervals | With a quantile loss | With a quantile objective | Yes (native) | Yes (native quantiles) |
 | Seasonality handling | SARIMA | Automatic | Manual encoding | Lag features | Learned | Pretrained prior |
 | Interpretability | High | High | None | Medium | None | **None** |
-| OOV series | No | No | No | No | Yes (global model) | Yes (the core strength) |
+| Unseen series | Needs a fit per series | Needs a fit per series | Depends on model design | Yes, if input features are available | Yes (global model) | Yes (the core strength) |
 | Inference cost | Negligible | Negligible | Low | Negligible | Low | **Highest — a 120M-param forward pass per batch** |
 
 ### TSFM vs GBDT-with-lags vs Classical
@@ -948,7 +948,7 @@ train = df.iloc[:split_idx]
 test = df.iloc[split_idx:]
 ```
 
-Production incident: A retail demand forecast showed MAPE of 8% during development. Live MAPE was 31%. Root cause: lag features for t+7 were built from the full series before splitting, so test samples' lag features included their own future values.
+A shuffled split can train on weeks that follow the test weeks. A chronological split can also leak if a forecast for week t+7 gets lag values that were unavailable in week t.
 
 ### Pitfall 2: Using MAPE when actuals are near zero
 
@@ -1040,7 +1040,7 @@ Walk-forward validation simulates how a forecasting model would perform in produ
 **Q: When would you choose DeepAR over a per-series ARIMA model?**
 **Short:** Prefer DeepAR for short, numerous, covariate-rich series needing probabilistic output; ARIMA for long independent series.
 
-DeepAR trains a single global LSTM model across thousands of related time series simultaneously. It is superior to per-series ARIMA when: (1) individual series are short (fewer than 100 observations) but the full dataset contains millions of (series, time) tuples — global information transfers across series; (2) multiple covariates (promotions, prices, weather) must be incorporated; (3) probabilistic outputs are required (DeepAR natively outputs a Gaussian or negative binomial distribution over future values). ARIMA is preferred when series are long (500+ points), completely independent, and interpretability of coefficients is required.
+DeepAR trains one global model across related time series. It can share information across short series, use covariates such as promotions, and forecast a distribution over future values. Consider per-series ARIMA for independent series with enough history to fit the model and test it on a later window.
 
 **Q: How do you handle hierarchical time series (national -> regional -> store)?**
 **Short:** Reconcile hierarchical forecasts bottom-up, top-down, or via MinTrace so every level stays mutually consistent.
@@ -1070,12 +1070,12 @@ Fourier features represent periodic patterns as sums of sine and cosine function
 **Q: Why does shuffling or random train/test splitting produce misleadingly optimistic results on a time series?**
 **Short:** Random splitting lets future data leak into training, making a time series model look better than it truly generalizes.
 
-Random splitting leaks future information into training because future observations land in the training set and are used to predict the past. Temporal autocorrelation means a shuffled test point is nearly identical to a neighboring training point, so the model appears to generalize when it is really memorizing. This is why development MAPE of 8% can jump to 31% live. Always split chronologically and validate with walk-forward folds, never with KFold or a random split.
+Random splitting leaks future information into training because future observations land in the training set and are used to predict the past. Temporal autocorrelation means a shuffled test point is nearly identical to a neighboring training point, so the model appears to generalize when it is really memorizing. For this forecasting setup, split chronologically and use walk-forward validation. Check that every feature uses only data available at the forecast origin.
 
 **Q: Why is MAPE a poor metric for series that contain zeros, and what should you use instead?**
 **Short:** MAPE breaks down on zero actuals and penalizes over- and under-forecasts asymmetrically; use SMAPE or MASE instead.
 
-MAPE divides absolute error by the actual value, so it becomes undefined or infinite whenever an actual is zero. Intermittent-demand series (many zero-sales weeks) therefore produce NaN or infinity under MAPE, and MAPE is also asymmetric — it penalizes over-forecasts more lightly than under-forecasts. Use SMAPE (bounded 0-200%), MAE, or MASE/RMSSE, which scale error by a naive seasonal baseline and stay well-defined even when actuals hit zero.
+MAPE divides absolute error by the actual value, so it becomes undefined or infinite whenever an actual is zero. Intermittent-demand series (many zero-sales weeks) therefore produce NaN or infinity under MAPE, and MAPE is also asymmetric — it penalizes over-forecasts more heavily than under-forecasts. Use SMAPE (bounded 0-200%), MAE, or MASE/RMSSE, which scale error by a naive seasonal baseline and stay well-defined even when actuals hit zero.
 
 **Q: Why must you scale features before training an LSTM but not before fitting ARIMA?**
 **Short:** LSTMs need scaled inputs to avoid saturated gradients, while ARIMA's least-squares fit is scale-invariant.
@@ -1347,7 +1347,7 @@ test_df = df[df["ds"] > cutoff]
 | MAPE (all SKUs) | 34% | 24% | 21% | 16.8% |
 | MAPE (seasonal SKUs) | 38% | 26% | 23% | 18.1% |
 | MAPE (new SKUs < 6mo) | 52% | 41% | 35% | 31% |
-| Forecast gen time (18M SKUs) | 6.5 hr | 11 hr | 1.2 hr | 3.8 hr |
+| Forecast gen time (18M SKUs) | 6.5 hr | Unavailable | 1.2 hr | Unavailable |
 | Overstock reduction | baseline | -18% | -24% | -31% |
 | Lost sales reduction | baseline | -12% | -19% | -28% |
 | Model training time | N/A | per-SKU | 4 hr (8xA100) | 5.2 hr total |
@@ -1356,7 +1356,7 @@ test_df = df[df["ds"] > cutoff]
 
 **Why does the ensemble outperform either individual model significantly?** Prophet captures interpretable trend-changepoints and known holiday effects accurately but struggles with non-linear demand shocks. The LSTM captures complex cross-SKU patterns and exogenous signal interactions but can miss known structural breaks. Ridge blending learns that Prophet is more reliable for slow-moving seasonal SKUs (weight 0.67) while LSTM dominates fast-fashion categories (weight 0.71), automatically routing forecast responsibility by SKU type without explicit rule encoding.
 
-**How do you handle the 18M SKU scale within 4 hours on a weekly batch?** Prophet is parallelised across SKU shards on a Spark cluster (200 executors, 90K SKUs per executor, 3 min per shard). The LSTM is a single global model inferring all 18M SKUs in one batched pass using a DataLoader with batch size 4096 on 8 A100s, completing in 72 minutes. The blender runs in 8 minutes on CPU. Total wall time is 3.8 hours with Spark I/O overhead.
+**How do you test if the weekly batch meets the 4-hour target?** Run Prophet across Spark shards and batch the global LSTM forecasts. Measure elapsed time through the blend and forecast-store writes. Use the same inputs and compute resources for the Prophet-only comparison.
 
 **What is changepoint_prior_scale in Prophet and how did you tune it?** changepoint_prior_scale controls the flexibility of trend changepoints; the default 0.05 caused underfitting on fashion SKUs with rapid trend reversals, while 0.5 caused overfitting on stable grocery SKUs. Tuning used Prophet's built-in cross_validation with horizons of 4, 13, and 26 weeks across a 1-year training window, evaluating MAPE at each horizon. The optimal value of 0.15 balanced flexibility for fashion categories while maintaining stability for FMCG.
 

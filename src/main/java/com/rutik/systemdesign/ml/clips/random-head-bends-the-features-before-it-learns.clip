@@ -1,0 +1,72 @@
+# Fitting the head before fine-tuning the features
+writer ml-20
+page ml/transfer_learning_and_domain_adaptation/transfer_learning_and_domain_adaptation.md
+stage 36 34.9 10
+top text 1.3,1.6 left "Train all weights from a random head"
+bot text 1.3,15.6 left hidden "Fit the head first"
+a plot 18,7.7 w=300 h=80 x=0..30 y=0..8 "" ""
+b plot 18,21.7 hidden w=300 h=80 x=0..30 y=0..8 "" ""
+aH cells 30.0,8.0 gold hidden "_" side=3 tall=70
+aL text 29.3,3.9 right hidden "A side"
+aR text 30.7,3.9 left hidden "B side"
+bH cells 30.0,22.0 gold hidden "_" side=3 tall=70
+bL text 29.3,17.9 right hidden "A side"
+bR text 30.7,17.9 left hidden "B side"
+bad cells a:17,1.7 red hidden "_" side=24 tall=22
+ta text 1.3,13.1 left ""
+tb text 1.3,27.1 left ""
+l0 text 1.3,29.6 left "Blue: class A. Orange: class B."
+l1 text 1.3,31.6 left "Round: trained on. Square: held out."
+l2 text 1.3,33.6 left "Gold line: the head's border between the classes."
+a0 dot a:7,4 blue
+a1 dot a:10,5.5 blue
+a2 dot a:20,4 orange
+a3 dot a:22,5.5 orange
+a4 cells a:9,1.7 blue "_" side=14 tall=14
+a5 cells a:17,1.7 orange "_" side=14 tall=14
+b0 dot b:7,4 blue hidden
+b1 dot b:10,5.5 blue hidden
+b2 dot b:20,4 orange hidden
+b3 dot b:22,5.5 orange hidden
+b4 cells b:9,1.7 blue hidden "_" side=14 tall=14
+b5 cells b:17,1.7 orange hidden "_" side=14 tall=14
+
+> The pretrained features separate the classes. The new head starts at random.
+quote pretrained features that generalize under shift
+quote a fixed or random head distorts the pretrained lower layers
+show aH+aL+aR
+
+> Train all weights. The features used in training move as the head learns.
+quote while the head is still being learned
+move aH 27.2,8.0
+move aL 26.5,3.9
+move aR 27.9,3.9
+move a2 a:22.8,4
+move a3 a:25,5.5
+then move aH 24.4,8.0
+move aL 23.7,3.9
+move aR 25.1,3.9
+move a2 a:25.6,4
+move a3 a:28,5.5
+then show bad
+set ta "Held-out class B is on the A side: wrong."
+
+> Try the same start below. Train only the head while the features stay fixed.
+quote Phase 1: linear probe, backbone frozen AND in eval mode
+show bot+b+b0+b1+b2+b3+b4+b5+bH+bL+bR
+then
+move bH 23.5,22.0
+move bL 22.8,17.9
+move bR 24.2,17.9
+then move bH 17.0,22.0
+move bL 16.3,17.9
+move bR 17.7,17.9
+then set tb "The head fits the features in place."
+
+> Then fine-tune all weights. In this example the classes stay apart.
+quote Phase 2: full fine-tune from the probed head
+move b0 b:5.5,4
+move b1 b:8.5,5.5
+move b2 b:21.5,4
+move b3 b:23.5,5.5
+then set tb "Held-out class B stays on the B side."

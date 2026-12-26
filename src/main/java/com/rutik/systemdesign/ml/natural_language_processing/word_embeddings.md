@@ -201,6 +201,8 @@ Drop the negatives entirely (`k = 0`) and the objective is degenerate: nothing o
 product large, so all vectors collapse toward a single direction. The negatives are the only repulsive force
 in the model.
 
+<!-- clip neighbours-pull-close-random-words-push-off -->
+
 **What the formula is telling you.** `P_n(w) ∝ freq(w)^{0.75}` says: "sample negatives roughly by frequency —
 but compress the gap so common words do not hog every slot and rare words still get seen."
 

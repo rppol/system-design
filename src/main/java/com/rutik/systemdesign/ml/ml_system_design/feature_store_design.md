@@ -220,7 +220,7 @@ flowchart LR
     flink -->|"lag under 60s"| redis@{ icon: "logos:redis", form: "square", label: "Redis Cluster<br/>SET views_1h, TTL 2h", pos: "b", h: 44 }
 ```
 
-Streaming aggregates land in Redis within ~60s. The TTL is set to twice the update interval so a stalled Flink job lets stale values expire instead of serving them silently.
+Streaming aggregates land in Redis within ~60s. The 2 h TTL is twice the 1 h window, so when the Flink job stalls the last count expires within 2 h instead of being served silently for longer.
 
 ### Materialization: Offline to Online Sync
 
@@ -252,7 +252,7 @@ Materialization is the offline-to-online bridge: it reads the newest offline sna
 
 The TTL rule stated above — `TTL >= 2 x update_interval` — is the one piece of feature-store arithmetic that gets set wrong most often, because it looks like a cache tuning knob and is actually a staleness contract.
 
-**Read it like this.** "A served feature is never fresher than the slowest stage that produced it, so add the stages up, then set the TTL to twice that so one missed run expires loudly instead of lying quietly."
+**Read it like this.** "A served feature is never fresher than the slowest stage that produced it, so add the stages up, then set the TTL to about twice that, so one missed run is survived and a second one expires loudly instead of lying quietly."
 
 | Symbol | What it is |
 |--------|------------|
@@ -273,8 +273,8 @@ The TTL rule stated above — `TTL >= 2 x update_interval` — is the one piece 
   hourly            1h cron + job runtime               ~1h+              2 h
     spend_7d        + Redis read 3ms                                      (2x)
 
-  daily             24h cron + 1h materialize run       25 h              25 h
-    card fraud_rate + Redis read 3ms                                      (~1x)
+  daily             24h cron + 1h materialize run       25 h              48 h
+    card fraud_rate + Redis read 3ms                                      (~2x)
 ```
 
 The read itself is 3ms against a 25-hour budget — **the online store's latency is nowhere near the dominant staleness term**, and engineers who tune Redis to shave a millisecond while a batch job sets the age at 25 hours are optimizing the wrong stage by seven orders of magnitude.
@@ -290,6 +290,8 @@ The read itself is 3ms against a 25-hour budget — **the online store's latency
 ```
 
 A 24x factor does not make the system more available — it converts a loud failure into a silent one. The `2x` rule is chosen so that exactly one missed run is survivable and the second one surfaces.
+
+<!-- clip long-expiry-serves-a-dead-job-quietly -->
 
 **How the miss rate becomes an alert threshold.** The 0.1% cache-miss alarm in Section 10 sounds tiny until it is multiplied by the Section 14 traffic:
 
@@ -823,7 +825,7 @@ Lambda pairs a slow, accurate batch layer with a fast, approximate speed layer, 
 
 **Q: How do you design the TTL strategy for Redis in a feature store?**
 **Short:** Set TTL to roughly twice the materialization interval so a missed job never serves indefinitely stale data.
-TTL should be set to ensure stale data never misleads the model, while avoiding unnecessary Redis memory pressure. Rules: (1) set TTL to at least 2x the materialization interval (if materializing hourly, TTL = 2h) — this provides a safety margin for delayed jobs without keeping features indefinitely; (2) for session features (very short-lived), TTL should match the session timeout (e.g., 30 minutes); (3) for daily-updated features, TTL = 48 hours (2 days) — allows one missed materialization without stale reads; (4) monitor P99 feature age in the online store; alert when age > 1.5x the expected materialization interval. Never set TTL to 0 (no expiry) for frequently-updated features — a failed update job will leave stale data indefinitely.
+TTL should be set to ensure stale data never misleads the model, while avoiding unnecessary Redis memory pressure. Rules: (1) set TTL to at least 2x the materialization interval (if materializing hourly, TTL = 2h) — this provides a safety margin for delayed jobs without keeping features indefinitely; (2) for session features (very short-lived), TTL should match the session timeout (e.g., 30 minutes); (3) for daily-updated features, TTL = 48 hours (2 days) — one missed run does not turn into cache misses; (4) monitor P99 feature age in the online store; alert when age > 1.5x the expected materialization interval. Never set TTL to 0 (no expiry) for frequently-updated features — a failed update job will leave stale data indefinitely.
 
 **Q: How do you test a feature store implementation?**
 **Short:** Combine unit tests, integration tests against a local store, and skew tests comparing batch and serving paths on the same entity.
@@ -882,7 +884,7 @@ Run a quarterly feature audit: identify features with zero models consuming them
 **Online store design (Redis)**:
 - User features: key `feat:user_fraud:count_5m:v1:user_id=u1`, TTL = 10 minutes
 - User behavioral: key `feat:user_behav:spend_7d:v1:user_id=u1`, TTL = 2 hours (hourly update)
-- Card features: key `feat:card:fraud_rate:v1:bin=411111`, TTL = 25 hours (daily update)
+- Card features: key `feat:card:fraud_rate:v1:bin=411111`, TTL = 48 hours (daily update)
 - Redis cluster: 6 shards, 3 replicas per shard; target P99 read < 3ms
 
 **Latency budget**: total P99 = 30ms:
@@ -947,4 +949,4 @@ train = pd.merge_asof(
 )
 ```
 
-`tolerance` is the detail that closes the last bit of skew: the online key has a 10-minute TTL, so at serving time a user idle for an hour gets a missing value, not a stale count; without the tolerance the training set would carry that stale count and the model would learn from a value it can never see in production. Use one tolerance per feature group (10 minutes, 2 hours, 25 hours here), matching each group's TTL.
+`tolerance` is the detail that closes the last bit of skew: the online key has a 10-minute TTL, so at serving time a user idle for an hour gets a missing value, not a stale count; without the tolerance the training set would carry that stale count and the model would learn from a value it can never see in production. Use one tolerance per feature group (10 minutes, 2 hours, 48 hours here), matching each group's TTL.

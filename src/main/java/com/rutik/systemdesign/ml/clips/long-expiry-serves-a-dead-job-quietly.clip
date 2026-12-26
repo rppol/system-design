@@ -1,0 +1,170 @@
+# Two update jobs die in the same hour. Why is only one of them repaired?
+writer ml-14
+page ml/ml_system_design/feature_store_design.md
+example 0 6 12 18 24 marks on the time axis
+example 40 45 52 60 200 900 5 made-up spend values, and the hours at which the drawing stops
+stage 36 43 10
+J1 server 3.6,8.0 blue h=34
+J2 server 3.6,17.3 purple h=34
+K1 cells 14.6,6.4 blue "_" side=76 tall=28 "key A, ends after 2 h"
+K2 cells 14.6,15.7 purple "_" side=76 tall=28 "key B, ends after 24 h"
+M1 robot 25.4,8.0 blue h=34
+M2 robot 25.4,17.3 purple h=34
+A1 bell 33.2,8.0 grey h=30
+A2 bell 33.2,17.3 grey h=30
+nJ1 text 3.6,9.2 "job A"
+nJ2 text 3.6,18.5 "job B"
+nM1 text 25.4,9.2 "model A"
+gM1 text 25.4,11.0 ""
+nM2 text 25.4,18.5 "model B"
+gM2 text 25.4,20.3 ""
+gA1 text 32.900000000000006,9.2 ""
+gA2 text 32.900000000000006,18.5 ""
+C text 1.1,1.8 left "hour 0"
+P plot 18.5,26.2 w=322 h=22 x=0..28 y=0..1 "" ""
+t0 text P:0,-0.65 "0"
+t6 text P:6,-0.65 "6"
+t12 text P:12,-0.65 "12"
+t18 text P:18,-0.65 "18"
+t24 text P:24,-0.65 "24"
+R curve P red hidden "3,0.05 3,1.6"
+rt text P:3.5,1.55 left ""
+N dot P:0,0.5 gold
+ut text 1.1,31.1 left "hours until each key ends"
+L plot 18.5,34 w=322 h=38 x=0..28 y=0..2 "" ""
+u0 text L:0,-0.65 "0"
+u6 text L:6,-0.65 "6"
+u12 text L:12,-0.65 "12"
+u18 text L:18,-0.65 "18"
+u24 text L:24,-0.65 "24"
+B1 bar L:1,1.45 blue w=23 0 "" "key A"
+B2 bar L:12,0.55 purple w=276 0 "" "key B"
+l1 text 1.1,39.7 left "gold dot: the time now, in hours"
+l2 text 1.1,41.7 left ""
+link J1 K1
+link J2 K2
+link K1 M1
+link K2 M2
+
+> Two jobs write each hour what a user spent. Redis keeps the value under a key.
+quote materializing hourly
+send J1 K1 blue
+send J2 K2 purple
+then set K1[0]+K2[0] "40"
+fill B1+B2 1
+expect 2 K1+K2 "40"
+
+> A key has an end time (TTL): here 2 hours or 24. Each write starts it anew.
+quote job fails 2 runs -> key alive
+quote 24 h / 1 h = 24x
+then move N P:1,0.5
+fill B1 1/2
+fill B2 23/24
+set C "hour 1"
+then send J1 K1 blue
+send J2 K2 purple
+then set K1[0]+K2[0] "45"
+fill B1+B2 1
+then move N P:2,0.5
+fill B1 1/2
+fill B2 23/24
+set C "hour 2"
+then send J1 K1 blue
+send J2 K2 purple
+then set K1[0]+K2[0] "52"
+fill B1+B2 1
+expect 2 K1+K2 "52"
+
+> Hour 3: both jobs die. Nothing new comes, but both models still get 52.
+quote job fails 2 runs
+then move N P:3,0.5
+fill B1 1/2
+fill B2 23/24
+set C "hour 3"
+then fail J1
+fail J2
+trace R
+set rt "both jobs die"
+then send K1 M1 blue
+send K2 M2 purple
+then set gM1+gM2 "gets 52"
+expect 2 gM1+gM2 "gets 52"
+
+> Hour 4: the short key ends. Model A finds nothing, so its bell rings.
+quote 2 h / 1 h = 2x -> job fails 2 runs -> key expires -> cache MISS -> alert
+then move N P:4,0.5
+fill B1 0
+fill B2 22/24
+set C "hour 4"
+then set K1[0] ""
+paint K1[0] red
+set l2 "red: nothing there"
+then send K1 M1 red
+then set gM1 "gets nothing"
+then send M1 A1 red
+then paint A1 red
+set gA1 "rings"
+expect 1 A1+A2 red
+
+> So somebody repairs job A in the next hour. Fresh values come again.
+quote so a failed job becomes an alert within the freshness budget
+then move N P:5,0.5
+fill B2 21/24
+set C "hour 5"
+then heal J1
+then send J1 K1 blue
+then set K1[0] "60"
+paint K1[0] blue
+fill B1 1
+paint K2[0] orange
+set l2 "orange: too old, compare key A"
+paint A1 grey
+set gA1 ""
+then send K1 M1 blue
+then set gM1 "gets 60"
+expect 1 J1+J2 blue
+
+> The long key still says 52. Model B takes it for hours, and no bell rings.
+quote 24 h / 1 h = 24x -> job fails 2 runs -> key alive -> stale value served
+then move N P:12,0.5
+fill B1 1/2
+fill B2 14/24
+set C "hour 12"
+then send J1 K1 blue
+then set K1[0] "200"
+fill B1 1
+then send K2 M2 orange
+send K1 M1 blue
+then set gM1 "gets 200"
+then move N P:24,0.5
+fill B1 1/2
+fill B2 2/24
+set C "hour 24"
+then send J1 K1 blue
+then set K1[0] "900"
+fill B1 1
+then send K2 M2 orange
+send K1 M1 blue
+then set gM1 "gets 900"
+expect 1 K2 orange "52"
+
+> Hour 26: the long key ends too. This bell rings 23 hours after the job died.
+quote silence lasts up to 23 more hours
+math 26 - 3 = 23
+math 4 - 3 = 1
+then move N P:26,0.5
+fill B1 1/2
+fill B2 0
+set C "hour 26"
+then set K2[0] ""
+paint K2[0] red
+send J1 K1 blue
+then fill B1 1
+send K2 M2 red
+then set gM2 "gets nothing"
+then send M2 A2 red
+then paint A2 red
+set gA2 "rings"
+set l1 "2 h: bell after 1 hour, 24 h: bell after 23 hours"
+set l2 "one fix: end time = 2 x the time between writes"
+expect 1 A1+A2 red

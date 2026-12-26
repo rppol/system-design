@@ -175,6 +175,8 @@ The subject of the theorem is the mean, not the data. Individual user session du
 brutally right-skewed forever; the *average* of 30 of them is close to Gaussian. Confusing these
 two is the most common CLT mistake.
 
+<!-- clip averages-of-a-skewed-crowd-turn-into-a-bell -->
+
 | Symbol | What it is |
 |--------|------------|
 | `X_i` | One raw observation. Its distribution can be any shape at all |
@@ -464,6 +466,8 @@ recipe that, run over and over on fresh samples, brackets the truth 95% of the t
 The 95% is a property of the *procedure*, not of the interval sitting in front of you. Once the
 numbers are computed, the true parameter is either inside it or it is not; there is no
 probability left to talk about in the frequentist framing.
+
+<!-- clip one-interval-in-twenty-misses-the-truth -->
 
 | Symbol | What it is |
 |--------|------------|
@@ -1201,6 +1205,9 @@ def sequential_test_decision(
 **Key pitfalls (3 with BROKEN->FIX):**
 
 **Pitfall 1 - Peeking: stopping the test when p < 0.05 before planned sample size:**
+
+<!-- clip peeking-finds-a-false-win -->
+
 ```python
 # BROKEN: checking p-value daily and stopping when significant
 for day in range(1, 30):

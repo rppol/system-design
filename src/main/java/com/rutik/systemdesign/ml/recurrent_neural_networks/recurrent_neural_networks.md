@@ -34,6 +34,8 @@ Key insight: gating is the critical innovation. By multiplying information by va
 
 **Teacher forcing**: during training, the decoder receives the ground truth token as input at each step (not the model's prediction). At inference, it receives its own previous prediction. This mismatch is called exposure bias and can cause cascading errors at inference time for long sequences.
 
+<!-- clip one-wrong-word-leads-the-rest-astray -->
+
 **CTC loss (Connectionist Temporal Classification)**: enables training sequence-to-sequence models when input-output alignment is unknown. Used for speech recognition and OCR where the network outputs one label per input frame but consecutive frames can have the same label or be blanks.
 
 ---
@@ -45,7 +47,7 @@ Key insight: gating is the critical innovation. By multiplying information by va
 | Vanilla RNN | 0 | ~131K | Poor | Yes | Toy tasks only |
 | LSTM | 4 | ~525K | Good | Yes | NLP, time series |
 | GRU | 2 | ~394K | Good | Yes | Faster LSTM alternative |
-| Bidirectional LSTM | 4x2 | ~1.05M | Excellent | No | Encoding (BERT-like) |
+| Bidirectional LSTM | 4x2 | ~1.05M | Excellent | No | Encoding a full text (ELMo) |
 | Stacked LSTM | 4 per layer | ~1.58M (3-layer) | Best | Yes | Deep sequence models |
 
 Each row is `G * (input + hidden + 1) * hidden` with G gate matrices — G=1 for the vanilla RNN, G=3 for GRU, G=4 for LSTM — so the counts are exactly in the ratio 1 : 3 : 4.
@@ -172,6 +174,8 @@ The cell state c_t is updated by ADDITION (the orange `+` node), not multiplicat
 That additive path is the gradient highway: when the forget gate f_t is near 1, the
 gradient of the loss w.r.t. c_{t-1} passes through unshrunk, letting LSTMs remember
 hundreds of steps.
+
+<!-- clip gate-carries-one-fact-past-the-noise -->
 
 **GRU cell — merged gates, no separate cell state:**
 
@@ -389,6 +393,8 @@ Attention lets the decoder recompute a weighted context over all encoder states 
 every step, removing the fixed-size context-vector bottleneck of plain seq2seq. The
 dotted edge is the recurrence: the decoder's hidden state feeds the next step's
 attention.
+
+<!-- clip each-output-word-reads-its-own-mix -->
 
 ---
 

@@ -1,0 +1,114 @@
+# PPO: why does a good action stop paying, but a bad one keeps costing?
+writer ml-18
+page ml/reinforcement_learning/reinforcement_learning.md
+stage 36 32.8 10
+example 0 0.6 1.6 -2.24 40 48 60 30 32 1.00 1.49 2.24 0.74 -1.20 an old chance of 40% times the ratios of the page, and values of the page with two decimals
+G plot 18.8,11.2 w=310 h=168 x=0.6..1.6 y=-2.6..2.6 "ratio" "score"
+Z curve G grey "0.6,0 1.6,0"
+H curve G gold hidden "1.2,-2.6 1.2,2.6"
+h text 25.2,9.5 hidden "limit 1.2"
+K curve G gold hidden "0.8,-2.6 0.8,2.6"
+k text 6.4,9.5 hidden "limit 0.8"
+P1 curve G green hidden "0.6,0.9 1.2,1.8"
+P2 curve G green hidden "1.2,1.8 1.6,1.8"
+U curve G grey hidden "1.2,1.8 1.6,2.4"
+uu text 26.6,2.7 hidden "not cut"
+N1 curve G red hidden "0.8,-1.2 1.6,-2.4"
+N2 curve G red hidden "0.8,-1.2 0.6,-1.2"
+gp curve G green hidden "0.98,2.2 1.15,2.2 1.12,2.34 1.15,2.2 1.12,2.06"
+gt text 12.9,4.1 hidden "push"
+gn text 28,7.3 hidden "no push"
+rp curve G red hidden "1.47,-1.4 1.3,-1.4 1.33,-1.26 1.3,-1.4 1.33,-1.54"
+rt text 27.7,14.2 hidden "push"
+rn text 6.4,16.8 hidden "no push"
+z text 2,11.2 "0"
+o text 15.7,12.7 "1"
+W dot G:1,0 blue
+D dot G:1,1.5 green hidden
+F dot G:1.4918,-2.2377 red hidden
+E dot G:1.4918,0 red hidden
+b0 bar 16.5,23.2 grey w=160 0.4 "old chance" "40%"
+b1 bar 16.5,25.4 blue w=160 0.4 "new chance" "40%, ratio 1"
+l1 text 1.1,28.4 left "ratio: new chance / old chance of one action"
+l2 text 1.1,30.9 left ""
+
+> PPO learns from runs of the old policy. The new one makes an action likelier.
+quote how much more likely this action is now. `1.0` = unchanged
+math 40 * 1.2 = 48
+set l2 "blue: the ratio, 1 means no change"
+then
+then move W G:1.2,0
+fill b1 0.48
+set b1 "48%, ratio 1.2"
+
+> A good action: start at ratio 1. Likelier means more score, so it is pushed up.
+quote Increase the probability of actions that beat the baseline
+quote +1.5769   +1.5769   +1.5769   no
+hide W
+fill b1 0.4
+set b1 "40%, ratio 1"
+set l2 ""
+trace P1
+then show D
+set l1 "green: a good action, better than expected by 1.5"
+then trace gp
+show gt
+then move D G:1.2,1.8
+fill b1 0.48
+set b1 "48%, ratio 1.2"
+then set l2 "score 1.80"
+
+> Above 1.2 the line is cut flat: no more score, so no push. At 1.49: still 1.80.
+quote the objective flattens and the gradient goes to zero
+quote 1.4918   +1.5    +2.2377   +1.8000   +1.8000   YES, gain capped
+math 40 * 1.4918 = 59.7
+trace H
+show h
+then trace P2
+then show gn
+then trace U
+show uu
+then set l2 "other updates can still take it on, to 1.49"
+then
+then
+then move D G:1.4918,1.8
+fill b1 0.597
+set b1 "60%, ratio 1.49"
+then set l2 "score still 1.80"
+
+> Now a bad action at the same ratio, 1.49. Here nothing is cut: it costs 2.24.
+quote 1.4918   -1.5    -2.2377   -1.8000   -2.2377   no, full penalty
+quote the penalty is *unclipped* at −2.2377
+hide U+uu
+dim D
+set l1 "red: a bad action, worse than expected by 1.5"
+set l2 ""
+then trace N1
+then show E
+then move E G:1.4918,-2.2377
+then set l2 "score -2.24"
+then trace rp
+show rt
+
+> The push brings its chance down. Below 0.8 the line is flat again: no push.
+quote 0.7408   -1.5    -1.1112   -1.2000   -1.2000   YES, escape capped
+math 40 * 0.8 = 32
+math 40 * 0.7408 = 29.6
+set l2 ""
+show F
+then dim F
+move E G:0.8,-1.2
+fill b1 0.32
+set b1 "32%, ratio 0.8"
+then trace K
+show k
+then trace N2
+then show rn
+then set l2 "other updates can still take it on, to 0.74"
+then
+then
+then move E G:0.7408,-1.2
+fill b1 0.296
+set b1 "30%, ratio 0.74"
+then set l1 "at 1.49: green 1.80, no push, red -2.24, push down"
+set l2 "at 0.74: red -1.20, no push"

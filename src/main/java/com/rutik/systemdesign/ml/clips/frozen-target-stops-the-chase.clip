@@ -1,0 +1,174 @@
+# DQN: why does the target come from a frozen copy of the network?
+writer ml-18
+page ml/reinforcement_learning/reinforcement_learning.md
+stage 36 32.8 10
+example 0 10000 4 5.6 6.24 4.26 1 7 12 5.0 the steps and values of this drawing: one weight, a step that goes 1.4 times the way to the target, traced in Python
+G plot 19,9.6 w=305 h=140 x=0..12 y=0..10 "training steps" "value"
+a1 curve G blue hidden "0,4.00 1,6.24"
+c1 curve G gold hidden "0,5.60 1,4.26"
+a2 curve G blue hidden "1,6.24 2,3.46"
+c2 curve G gold hidden "1,4.26 2,5.92"
+a3 curve G blue hidden "2,3.46 3,6.91"
+c3 curve G gold hidden "2,5.92 3,3.86"
+a4 curve G blue hidden "3,6.91 4,2.64"
+c4 curve G gold hidden "3,3.86 4,6.42"
+a5 curve G blue hidden "4,2.64 5,7.93"
+c5 curve G gold hidden "4,6.42 5,3.24"
+a6 curve G blue hidden "5,7.93 6,1.36"
+c6 curve G gold hidden "5,3.24 6,7.18"
+a7 curve G blue hidden "6,1.36 7,9.51"
+c7 curve G gold hidden "6,7.18 7,2.30"
+e1 curve G blue hidden "0,4.00 1,6.24"
+e2 curve G blue hidden "1,6.24 2,5.34"
+e3 curve G blue hidden "2,5.34 3,5.70"
+e4 curve G blue hidden "3,5.70 4,5.56"
+e5 curve G blue hidden "4,5.56 5,4.31"
+e6 curve G blue hidden "5,4.31 6,4.81"
+e7 curve G blue hidden "6,4.81 7,4.61"
+e8 curve G blue hidden "7,4.61 8,4.69"
+e9 curve G blue hidden "8,4.69 9,5.39"
+e10 curve G blue hidden "9,5.39 10,5.11"
+e11 curve G blue hidden "10,5.11 11,5.22"
+e12 curve G blue hidden "11,5.22 12,5.17"
+g1 curve G gold hidden "0,5.60 1,5.60"
+g2 curve G gold hidden "1,5.60 2,5.60"
+g3 curve G gold hidden "2,5.60 3,5.60"
+g4 curve G gold hidden "3,5.60 4,5.60"
+g5 curve G gold hidden "4,4.66 5,4.66"
+g6 curve G gold hidden "5,4.66 6,4.66"
+g7 curve G gold hidden "6,4.66 7,4.66"
+g8 curve G gold hidden "7,4.66 8,4.66"
+g9 curve G gold hidden "8,5.19 9,5.19"
+g10 curve G gold hidden "9,5.19 10,5.19"
+g11 curve G gold hidden "10,5.19 11,5.19"
+g12 curve G gold hidden "11,5.19 12,5.19"
+v1 curve G gold hidden "4,5.60 4,4.66"
+v2 curve G gold hidden "8,4.66 8,5.19"
+D dot G:0,4.00 blue
+F dot G:0,5.60 gold hidden
+N cells 7,23 blue "network" side=82 tall=22
+M cells 28,23 gold hidden "copy" side=60 tall=22
+q value 14.8,23 blue hidden "weights"
+u value 7,20 gold hidden "target"
+l1 text 1.1,27.4 left "blue: what the network guesses for one action"
+l2 text 1.1,30.4 left ""
+
+> A network guesses the value of an action. It learns: step toward a target.
+quote y = r + gamma · max Q(s',a'; theta-)
+then show u
+then move u 5.2,6.4
+then hide u
+show F
+then set l2 "gold: target, the reward plus the value of the next state"
+
+> The next value is a guess of the same network. So a step moves the target too.
+quote depends on the same weights theta that are being updated
+then trace a1
+trace c1
+move D G:1,6.24
+move F G:1,4.26
+then set l2 "gold: target, made by the same network"
+
+> Each step goes for a place that then moves away. In this example swings grow.
+quote causing feedback loops and oscillation
+then trace a2
+trace c2
+move D G:2,3.46
+move F G:2,5.92
+then trace a3
+trace c3
+move D G:3,6.91
+move F G:3,3.86
+then trace a4
+trace c4
+move D G:4,2.64
+move F G:4,6.42
+then trace a5
+trace c5
+move D G:5,7.93
+move F G:5,3.24
+then trace a6
+trace c6
+move D G:6,1.36
+move F G:6,7.18
+then trace a7
+trace c7
+move D G:7,9.51
+move F G:7,2.30
+
+> Start again, with a frozen copy. The copy makes the target, and it stands still.
+quote is a frozen copy of Q
+hide a1+c1+a2+c2+a3+c3+a4+c4+a5+c5+a6+c6+a7+c7+D+F
+then move D G:0,4.00
+move F G:0,5.60
+show M
+then show D+F
+set l2 "gold: target, made by the frozen copy"
+then trace e1
+move D G:1,6.24
+move F G:1,5.60
+trace g1
+then trace e2
+move D G:2,5.34
+move F G:2,5.60
+trace g2
+then trace e3
+move D G:3,5.70
+move F G:3,5.60
+trace g3
+then trace e4
+move D G:4,5.56
+move F G:4,5.60
+trace g4
+
+> DQN: a new copy each 10,000 steps, here after 4. The target moves only once.
+quote providing a stable regression target for the current 10,000 steps
+set l1 "blue: what the network guesses"
+then show q
+then move q 21.3,23
+then hide q
+move F G:4,4.66
+trace v1
+then trace e5
+move D G:5,4.31
+move F G:5,4.66
+trace g5
+then trace e6
+move D G:6,4.81
+move F G:6,4.66
+trace g6
+then trace e7
+move D G:7,4.61
+move F G:7,4.66
+trace g7
+then trace e8
+move D G:8,4.69
+move F G:8,4.66
+trace g8
+
+> Copy again: a smaller jump, and the guess settles again. No swings that grow.
+quote Freezing the target breaks the feedback loop that otherwise makes Q-values oscillate.
+hide q
+move q 14.8,23
+then show q
+then move q 21.3,23
+then hide q
+move F G:8,5.19
+trace v2
+then trace e9
+move D G:9,5.39
+move F G:9,5.19
+trace g9
+then trace e10
+move D G:10,5.11
+move F G:10,5.19
+trace g10
+then trace e11
+move D G:11,5.22
+move F G:11,5.19
+trace g11
+then trace e12
+move D G:12,5.17
+move F G:12,5.19
+trace g12
+then set l1 "blue: the guess. With no copy its swings grew"

@@ -1,0 +1,108 @@
+# Why does the best first word not always give the best sentence?
+writer ml-15
+page ml/natural_language_processing/attention_and_seq2seq.md
+stage 36 33.2 10
+example 0.1 0.05 1 2 the weaker second words are made up here
+S cells 18.5,2.5 grey "start" side=50 tall=24
+A cells 9.7,10.1 blue hidden "Le" side=50 tall=24
+B cells 27.3,10.1 blue hidden "Un" side=50 tall=24
+a1 cells 5.3,18.3 blue hidden "chat" side=54 tall=24
+a2 cells 14.1,18.3 blue hidden "chien" side=54 tall=24
+b1 cells 22.9,18.3 blue hidden "chat" side=54 tall=24
+b2 cells 31.7,18.3 blue hidden "ami" side=54 tall=24
+K1 cells 9.7,22.3 gold hidden "Le" side=66 tall=22
+K2 cells 27.3,22.3 gold hidden "Un" side=66 tall=22
+N1 cells 9.7,22.3 gold hidden "Le" side=66 tall=22
+N2 cells 27.3,22.3 gold hidden "Un" side=66 tall=22
+R1 bar 9.7,24.7 gold hidden w=110 0 "" ""
+R2 bar 27.3,24.7 gold hidden w=110 0 "" ""
+T1 text 9.7,26.7 ""
+T2 text 27.3,26.7 ""
+set N1[0] "Le chat"
+set N2[0] "Un chat"
+h1 text 1.1,29.8 left "blue: a possible word, on its arrow: its chance"
+h2 text 1.1,31.9 left ""
+
+> A model writes a sentence word by word. "Le" looks best as the first word.
+quote step 1 choice     step-1 P     best step-2 P     total log-prob
+quote "Le"                0.60           0.20
+quote "Un"                0.40           0.90
+show A+B from S
+then link S A "0.6"
+link S B "0.4"
+expect 2 A+B blue
+
+> Greedy search has room for one half sentence. It keeps "Le" and drops "Un".
+quote greedy picks "Le" at step 1 (0.60 > 0.40)
+set h2 "gold: kept, bar: the chance of all its words together"
+paint A[0] gold
+show R1
+then show K1 from A
+then fill R1 6/10
+then set T1 "0.6"
+then unlink S B
+dim B
+expect 1 A+B gold
+
+> But after "Le" no word is likely. The best has 0.2, so its bar falls to 0.12.
+quote is then stuck with a 0.20 follow-up
+math 0.6 * 0.2 = 0.12
+show a1+a2 from A
+then link A a1 "0.2"
+link A a2 "0.1"
+then paint a1[0] gold
+then hide K1
+show N1 from a1
+then fill R1 12/100
+set T1 "0.6 x 0.2"
+then set T1 "0.6 x 0.2 = 0.12"
+
+> Start again. Beam search with width 2 has room for two: it keeps "Un" too.
+quote Beam search keeps BOTH alive to step 2
+unlink A a1
+unlink A a2
+hide a1+a2+N1
+paint a1[0] blue
+fill R1 0
+set T1 ""
+show B
+link S B "0.4"
+show R2
+then paint B[0] gold
+show K1 from A
+show K2 from B
+then fill R1 6/10
+fill R2 4/10
+then set T1 "0.6"
+set T2 "0.4"
+expect 2 A+B gold
+
+> Both grow. After "Un" one word is almost sure: 0.9. Its bar hardly falls.
+quote "Un"                0.40           0.90
+math 0.4 * 0.9 = 0.36
+show a1+a2 from A
+show b1+b2 from B
+then link A a1 "0.2"
+link A a2 "0.1"
+link B b1 "0.9"
+link B b2 "0.05"
+then paint a1[0] gold
+paint b1[0] gold
+then hide K1+K2
+show N1 from a1
+show N2 from b1
+then fill R1 12/100
+fill R2 36/100
+set T1 "0.6 x 0.2"
+set T2 "0.4 x 0.9"
+then set T1 "0.6 x 0.2 = 0.12"
+set T2 "0.4 x 0.9 = 0.36"
+
+> "Un chat" wins with 0.36. Greedy could not find it: "Un" was gone too early.
+quote discovers "Un" wins: 0.36 vs 0.12 overall
+paint R2 green
+paint N2[0] green
+paint B[0] green
+paint b1[0] green
+dim a2+b2
+set h2 "green: the best sentence, gold: what greedy found"

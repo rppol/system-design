@@ -1,0 +1,173 @@
+# A big model teaches a small one. Why must it sound less sure first?
+writer ml-14
+page ml/model_compression_and_efficiency/model_compression_and_efficiency.md
+example 0.005 0.01 0.02 0.08 0.13 0.25 0.5 1 10 11 14 2 24 25 26 3 4 5 65 91 shares and scores at T = 2, 4 and 100, computed in Python from the four logits of the page
+example 100 a high T, made up
+example 99.6 0.2 0.1 the shares at T = 1 in percent
+stage 36 32.6 10
+I dog 3.4,5.6 orange h=34
+B robot 13.8,5.6 blue h=34
+M robot 31,5.6 purple h=30
+bn text 13.8,8.4 "big model"
+mn text 31,8.4 "small model"
+h1 text 6.9,10.4 "score"
+h2 text 20.7,10.4 "share"
+S plot 13.4,24.6 w=230 h=2 x=0..2 y=0..1 "" ""
+D dot S:0,0.5 gold
+x1 text S:0,-9 "1"
+x4 text S:0.602,-9 "4"
+x100 text S:2,-9 "100"
+Tn text 26.8,24.6 left "T = 1"
+p0 text 22.6,12.4 ""
+n0 text 1.1,12.4 left "dog"
+z0 text 6.9,12.4 "8"
+t0 bar 13.8,12.4 blue w=88 0 "" ""
+s0 bar 31.0,12.4 purple w=88 0 "" ""
+p1 text 22.6,15 ""
+n1 text 1.1,15 left "cat"
+z1 text 6.9,15 "2"
+t1 bar 13.8,15 blue w=88 0 "" ""
+s1 bar 31.0,15 purple w=88 0 "" ""
+p2 text 22.6,17.6 ""
+n2 text 1.1,17.6 left "horse"
+z2 text 6.9,17.6 "1"
+t2 bar 13.8,17.6 blue w=88 0 "" ""
+s2 bar 31.0,17.6 purple w=88 0 "" ""
+p3 text 22.6,20.2 ""
+n3 text 1.1,20.2 left "truck"
+z3 text 6.9,20.2 "0.5"
+t3 bar 13.8,20.2 blue w=88 0 "" ""
+s3 bar 31.0,20.2 purple w=88 0 "" ""
+l1 text 1.1,29 left "gold: temperature T, score = first score / T"
+l2 text 1.1,31.3 left ""
+link I B
+link p0 s0
+link p1 s1
+link p2 s2
+link p3 s3
+
+> A big model scores a picture for four classes. The shares say: 99.6% dog.
+quote Four-class logits z = [8.0, 2.0, 1.0, 0.5] (dog, cat, horse, truck)
+quote dog 8.0 0.9961 0.6451
+send I B orange
+then fill t0 0.9961
+fill t1 0.0025
+fill t2 0.0009
+fill t3 0.0006
+then set t0 "99.6%"
+set t1 "0.2%"
+set t2 "0.1%"
+set t3 "0.1%"
+
+> A small model learns from these shares. All it can see is: dog.
+quote dog, with a rounding error attached
+quote that information exists but is numerically invisible
+send p0 s0 blue
+send p1 s1 blue
+send p2 s2 blue
+send p3 s3 blue
+then fill s0 0.9961
+fill s1 0.0025
+fill s2 0.0009
+fill s3 0.0006
+set l2 "at T = 1 it learns: dog, and nothing else"
+
+> Divide all scores by T first. The gaps get small, and the other classes rise.
+quote Every gap between logits shrinks by the same factor T
+quote which stops the winning class from swallowing all the probability mass
+set l2 ""
+then move D S:0.301,0.5
+set Tn "T = 2"
+set z0 "4"
+set z1 "1"
+set z2 "0.5"
+set z3 "0.25"
+fill t0 0.9062
+fill t1 0.0451
+fill t2 0.0274
+fill t3 0.0213
+then set t0 "91%"
+set t1 "5%"
+set t2 "3%"
+set t3 "2%"
+then
+then move D S:0.602,0.5
+set Tn "T = 4"
+set z0 "2"
+set z1 "0.5"
+set z2 "0.25"
+set z3 "0.13"
+fill t0 0.6451
+fill t1 0.1439
+fill t2 0.1121
+fill t3 0.0989
+then set t0 "65%"
+set t1 "14%"
+set t2 "11%"
+set t3 "10%"
+
+> At T = 4 the small model learns more: a bit like a cat, least like a truck.
+quote mostly dog, but meaningfully cat-like, slightly less horse-like, least truck-like
+send p0 s0 blue
+send p1 s1 blue
+send p2 s2 blue
+send p3 s3 blue
+then fill s0 0.6451
+fill s1 0.1439
+fill s2 0.1121
+fill s3 0.0989
+set l2 "at T = 4 it learns: dog, then cat, horse, truck"
+
+> Do not go too far. At T = 100 the shares are nearly equal: 26, 25, 25 and 24%.
+quote too high and all probabilities are almost equal
+set l2 ""
+then move D S:2.0,0.5
+set Tn "T = 100"
+set z0 "0.08"
+set z1 "0.02"
+set z2 "0.01"
+set z3 "0.005"
+fill t0 0.2630
+fill t1 0.2477
+fill t2 0.2452
+fill t3 0.2440
+then set t0 "26%"
+set t1 "25%"
+set t2 "25%"
+set t3 "24%"
+then send p0 s0 blue
+send p1 s1 blue
+send p2 s2 blue
+send p3 s3 blue
+then fill s0 0.2630
+fill s1 0.2477
+fill s2 0.2452
+fill s3 0.2440
+set l2 "at T = 100: the order is hard to see"
+
+> Go back to T = 4. The winner is still clear, and the order of the others shows.
+quote T = 3-5 is the empirical sweet spot for classification
+set l2 ""
+then move D S:0.602,0.5
+set Tn "T = 4"
+set z0 "2"
+set z1 "0.5"
+set z2 "0.25"
+set z3 "0.13"
+fill t0 0.6451
+fill t1 0.1439
+fill t2 0.1121
+fill t3 0.0989
+then set t0 "65%"
+set t1 "14%"
+set t2 "11%"
+set t3 "10%"
+then send p0 s0 blue
+send p1 s1 blue
+send p2 s2 blue
+send p3 s3 blue
+then fill s0 0.6451
+fill s1 0.1439
+fill s2 0.1121
+fill s3 0.0989
+set l2 "often used: T from 3 to 5"

@@ -39,7 +39,7 @@ Key insight: adaptation can hurt in two silent ways. Fine-tuning every weight ca
 
 **Shift types are different assumptions, and some cannot be verified without labels.** Covariate shift (`p(x)` moves, `p(y|x)` fixed), label shift (`p(y)` moves, `p(x|y)` fixed) and concept shift (`p(y|x)` moves) each license a different correction. Unlabeled target data can reveal that `p(x)` moved, but it can never prove `p(y|x)` stayed fixed.
 
-**Invariance has a price when label marginals differ.** Learning domain-invariant features (DANN, CORAL) is only a sufficient strategy under conditions that often fail. Zhao et al. built a counterexample with conditional shift where invariant features and low source error still give failed adaptation, and proved an information-theoretic lower bound: when the label marginals differ across domains, no method that learns exactly invariant representations can achieve small error on both domains.
+**Invariance has a price when label marginals differ.** Learning domain-invariant features (DANN, CORAL) is only a sufficient strategy under conditions that often fail. Zhao et al. built a counterexample with conditional shift where invariant features and low source error still give failed adaptation, and proved an information-theoretic lower bound: with exact feature invariance, a gap in class shares puts a lower bound on the sum of the errors across domains.
 
 **Model selection is part of the algorithm.** Gulrajani and Lopez-Paz argue that a domain generalization algorithm without a model selection strategy is incomplete. Their DomainBed testbed (seven multi-domain datasets, nine baseline algorithms, three model selection criteria) found that carefully implemented ERM (plain empirical risk minimization) matches state-of-the-art across all of them. Treat "plain pretrained ERM" as the baseline every adaptation method has to beat on a fairly selected checkpoint.
 
@@ -76,6 +76,8 @@ Adapters and LoRA freeze the base model and train small low-rank or bottleneck m
 |---|---|---|
 | Full fine-tune | +2 points | -7 points |
 | LP-FT | +3 points | +3 points |
+
+<!-- clip random-head-bends-the-features-before-it-learns -->
 
 The LP-FT row is derived from the abstract's statement that LP-FT is 1% better in-distribution and 10% better out-of-distribution than full fine-tuning.
 
@@ -178,6 +180,8 @@ flowchart LR
 ```
 
 The domain head learns to tell domains apart, while the reversed gradient pushes the feature extractor the opposite way, so features become useful for the label head yet uninformative about the domain.
+
+<!-- clip reversed-gradient-stirs-the-two-domains-together -->
 
 ### Slanted triangular learning rate (ULMFiT defaults)
 
@@ -811,6 +815,8 @@ for epoch in range(10):
 
 `requires_grad_` and `train()` are independent switches, and the BatchNorm statistics are buffers, not parameters, so freezing parameters never freezes them. The failure is silent because the loss still decreases. Decide the BN policy on purpose: eval mode (keep source statistics) for small batches or similar domains, or one explicit forward-only recalibration over the whole target set for a different domain.
 
+<!-- clip frozen-weights-keep-new-running-averages -->
+
 **Pitfall 2 - A domain classifier scored on the data it was fit on.** Reading shift off an in-sample classifier reports near-perfect separation even with no shift, because a flexible model memorizes individual rows.
 
 ```python
@@ -838,7 +844,9 @@ A shuffled-labels control is the cheap cross-check: fit the same classifier on r
 
 **Pitfall 5 - TENT on the wrong stream.** Entropy minimization on a stream with batch size 4 and bursts of a single class drove predictions toward that class; once a model assigns the same label to everything, entropy is minimal and the loss rewards the collapse. This is the documented SAR failure mode (small batches, online imbalanced label shift, mixed shifts, with noisy large-gradient samples causing collapsed trivial solutions). Use batches of 64 where possible, shuffle across the stream, keep `Tent.reset()` wired to an entropy or prediction-histogram monitor, and prefer forward-only BN recalibration when you cannot guarantee batch quality.
 
-**Pitfall 6 - DANN under label shift.** A DANN run aligned features between a balanced training set and a target domain where one class was 11% of traffic versus 4% in training. Forcing the two feature marginals to match required moving some target examples of the frequent class onto the rare class's region. Zhao et al.'s bound explains it: with different label marginals, exactly invariant representations cannot have small error on both domains. Estimate and correct the label shift first (BBSE), then align.
+**Pitfall 6 - DANN under label shift.** In the parcel example of Section 14, damaged parcels make up 4% of source traffic and 11% of target traffic. If the source already predicts the correct mix, exact feature alignment makes the classifier predict damage for only 4% of target parcels. At least 7 in 100 target parcels must then be damaged parcels predicted as intact. Zhao et al. give a joint error lower bound for this tradeoff. Check the class mix and per-class recall before aligning features.
+
+<!-- clip forced-overlap-pushes-common-points-into-the-rare-class -->
 
 **Pitfall 7 - Choosing the checkpoint on target labels.** Reporting the best epoch measured on the same target test set "selects" noise and calls it adaptation. Gulrajani and Lopez-Paz make model selection part of the algorithm for this reason. Use a held-out labeled target slice that is never trained on, importance-weighted source validation, or a fixed budget schedule; report which one you used.
 
@@ -914,8 +922,8 @@ Under label shift, a classifier's predictions on the target are a mixture of its
 In DANN a shared feature extractor feeds a label head (source labels) and, through the reversal layer, a domain head (source vs target). The domain head minimizes domain loss normally; gradients flowing back into the features are negated, so the features maximize domain loss, making them uninformative about the domain yet useful for classification. One SGD pass therefore finds the saddle point of the adversarial objective. The paper ramps lambda from 0 to 1 with `2/(1+exp(-10p)) - 1` so the domain signal does not dominate noisy early features, and uses half-source, half-target batches of 128.
 
 **Q: When does DANN or other feature alignment fail?**
-**Short:** When label marginals differ or class-conditionals shift, because matching feature distributions exactly can then force a wrong alignment and an irreducible error on one domain.
-Zhao et al. constructed a counterexample where domain-invariant features with small source error still adapt badly under conditional shift, and proved a lower bound: when the label marginals differ between domains, any method that learns exactly invariant representations has large joint error on at least one domain. Practically, estimate and correct label shift first, align class-conditionally or via pseudo-labels, watch per-class recall on the target, and monitor Proxy A-distance together with target accuracy; low PAD with falling accuracy means over-alignment. Adversarial training also needs careful tuning: it is a minimax problem.
+**Short:** When label marginals differ or class-conditionals shift, because matching feature distributions exactly can then force a wrong alignment and an irreducible error on at least one domain.
+Zhao et al. constructed a counterexample where domain-invariant features with small source error still adapt badly under conditional shift, and proved a lower bound: under exact feature invariance, a gap in class shares puts a lower bound on the sum of source and target errors. Practically, estimate and correct label shift first, align class-conditionally or via pseudo-labels, watch per-class recall on the target, and monitor Proxy A-distance together with target accuracy; low PAD with falling accuracy means over-alignment. Adversarial training also needs careful tuning: it is a minimax problem.
 
 **Q: What does CORAL align, and why is the classification loss required?**
 **Short:** CORAL aligns the second-order statistics (covariances) of source and target features, and it needs the classification loss because CORAL alone can collapse features to a single point.
@@ -1063,7 +1071,7 @@ def adapt_site_b(
 | + pseudo-label round (0.9, capped) | 85.1% | 79.4% | 79% |
 | Reference: DANN from the Site A model | 76.0% | 66.3% | 49% |
 
-The reference row is what the label-shift misstep looks like: DANN lifted the average a little but lowered damaged-class recall, because aligning marginals when 4% versus 11% of rows are damaged sacrifices the rare class. BN recalibration contributed 7.5 points for one forward pass over unlabeled data; 400 labels added 4.7 more; prior correction mostly bought recall on the class that matters.
+The reference row is what the label-shift misstep looks like: DANN lifted the average a little and lowered damaged-class recall. The gap in class shares can make feature alignment favor the more common class. BN recalibration contributed 7.5 points for one forward pass over unlabeled data; 400 labels added 4.7 more; prior correction mostly bought recall on the class that matters.
 
 **BROKEN to FIX: an evaluation that rewards leakage.** The team's first evaluation shuffled all labeled Site B images into one pool and split 80/20 randomly. Consecutive conveyor frames of the same parcel landed on both sides, and the reported 94% accuracy collapsed to 83.6% on the belt-held-out set.
 

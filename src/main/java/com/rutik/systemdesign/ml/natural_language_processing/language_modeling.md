@@ -165,6 +165,8 @@ Raw frequency answers "how often does this word appear?" Continuation count answ
 
 Katz backoff with a raw unigram would happily propose "I would like to read the francisco" — the word is common, so its unigram score is high. Kneser-Ney sees that in every single observation `francisco` was glued to `san`, gives it a continuation probability three times smaller than `city`'s, and the nonsense disappears. Delete this term and you keep the discount but lose most of KN's advantage over plain absolute discounting, which is precisely the difference the two rows in §4.2 are measuring.
 
+<!-- clip shaved-slivers-are-poured-by-variety -->
+
 ### 4.3 Backoff vs interpolation
 
 - **Backoff (Katz):** use the highest-order n-gram that has a nonzero count; if unseen, drop to the next lower order, scaled by a backoff weight `alpha` so the distribution still normalizes.

@@ -1,0 +1,158 @@
+# A new film has no clicks. How can a recommender know where it belongs?
+writer ml-17
+page ml/recommender_systems/generative_recommenders.md
+stage 36 28.6 10
+example 0 1 2 4 6 9 256 the zoom of the drawing, the codebook numbers of the page, the codes drawn of 256, and a made-up last code
+P0 plot 6.7,8.9 grey w=108 h=108 x=-1.08..1.08 y=-1.08..1.08 "" "codebook 0"
+P1 plot 18.6,8.9 grey w=108 h=108 x=-0.54..0.54 y=-0.54..0.54 "zoom x 2" "codebook 1"
+P2 plot 30.5,8.9 grey w=108 h=108 x=-0.27..0.27 y=-0.27..0.27 "zoom x 4" "codebook 2"
+n0a cells P0:-0.6,0.5 grey "_" side=8 tall=8
+n0b cells P0:-0.5,-0.55 grey "_" side=8 tall=8
+n0c cells P0:0.1,-0.4 grey "_" side=8 tall=8
+n0d cells P0:0.65,-0.6 grey "_" side=8 tall=8
+n0e cells P0:-0.1,0.75 grey "_" side=8 tall=8
+n1a cells P1:-0.3,0.25 grey "_" side=8 tall=8
+n1b cells P1:-0.2,-0.3 grey "_" side=8 tall=8
+n1c cells P1:0.3,-0.25 grey "_" side=8 tall=8
+n1d cells P1:-0.12,-0.03 grey "_" side=8 tall=8
+n1e cells P1:-0.05,0.4 grey "_" side=8 tall=8
+n2a cells P2:-0.16,0.1 grey "_" side=8 tall=8
+n2b cells P2:-0.1,-0.14 grey "_" side=8 tall=8
+n2c cells P2:0.05,-0.2 grey "_" side=8 tall=8
+n2d cells P2:-0.05,0.2 grey "_" side=8 tall=8
+k0 cells P0:0.25,0.15 grey "_" side=8 tall=8
+k1 cells P1:0.22,0.18 grey "_" side=8 tall=8
+k2 cells P2:0.09,0.07 grey "_" side=8 tall=8
+k3 cells P2:0.17,-0.08 grey "_" side=8 tall=8
+w1 curve P0 grey hidden "0.67,0.53 -0.1,0.75"
+w2 curve P0 grey hidden "0.67,0.53 0.1,-0.4"
+w3 curve P0 grey hidden "0.67,0.53 0.25,0.15"
+v1 curve P1 grey hidden "0.42,0.38 -0.05,0.4"
+v2 curve P1 grey hidden "0.42,0.38 0.3,-0.25"
+v3 curve P1 grey hidden "0.42,0.38 0.22,0.18"
+l0 curve P0 orange hidden "0.25,0.15 0.67,0.53"
+l1 curve P1 orange hidden "0,0 0.42,0.38"
+m1 curve P1 orange hidden "0.22,0.18 0.42,0.38"
+l2 curve P2 orange hidden "0,0 0.2,0.2"
+m2 curve P2 orange hidden "0.09,0.07 0.2,0.2"
+s0 curve P0 orange hidden "0.25,0.15 0.71,0.3"
+s1 curve P1 orange hidden "0.22,0.18 0.46,0.15"
+s2 curve P2 orange hidden "0.17,-0.08 0.24,-0.03"
+z0 cells P0:0.67,0.53 blue hidden "_" side=11 tall=11
+z1 cells P0:0.67,0.53 blue hidden "_" side=11 tall=11
+z2 cells P1:0.42,0.38 blue hidden "_" side=11 tall=11
+y0 cells P0:0.71,0.3 green hidden "_" side=11 tall=11
+y1 cells P0:0.71,0.3 green hidden "_" side=11 tall=11
+y2 cells P1:0.46,0.15 green hidden "_" side=11 tall=11
+c0 text P0:0.36,-0.02 left ""
+c1 text P1:0.22,0.03 left ""
+c2 text P2:0.05,0.03 right ""
+c3 text P2:0.13,-0.09 right ""
+ra text 1.6,18.4 left ""
+A cells 20.5,18.4 blue hidden "_ _ _" side=40 tall=22
+rb text 1.6,21.2 left ""
+B cells 20.5,21.2 green hidden "_ _ _" side=40 tall=22
+q0 text P0:0.6,-0.02 hidden "214"
+q1 text P1:0.3,0.03 hidden "87"
+q2 text P2:0.03,0.03 hidden "3"
+r0 text P0:0.6,-0.02 hidden "214"
+r1 text P1:0.3,0.03 hidden "87"
+r2 text P2:0.11,-0.09 hidden "9"
+g text 1.6,24.4 left "small square: a code, 6 of 256 are drawn"
+h text 1.6,26.6 left ""
+
+> A film is a point. Codebook 0 has 256 codes. Look for the nearest one: 214.
+quote quantize the embedding against codebook 0 to get the first token
+show z0+z1
+set h "blue: the film"
+then trace w1
+then trace w2
+then trace w3
+then paint k0[0] gold
+hide w1+w2+w3
+set c0 "214"
+set h "blue: the film, gold: the nearest code"
+expect 1 k0 gold
+
+> 214 is the first part of its ID. The orange line is what 214 does not explain.
+quote Each level quantizes what the previous level left unexplained
+show A+q0
+set ra "ID of this film"
+then move q0 A[0]
+then hide q0
+set A[0] "214"
+then trace l0
+set h "gold: the nearest code, orange: what is left over"
+
+> The next codebook gets only this leftover, drawn larger. Its nearest code: 87.
+quote quantize the residual against codebook 1 to get the second token
+move z1 P1:0.42,0.38
+trace l1
+then show z2
+then trace v1
+then trace v2
+then trace v3
+then paint k1[0] gold
+hide v1+v2+v3+l1
+trace m1
+set c1 "87"
+show q1
+then move q1 A[1]
+then hide q1
+set A[1] "87"
+
+> A smaller leftover goes on to codebook 2. The nearest code is 3: ID 214, 87, 3.
+quote subtract that codebook entry to get a residual
+quote Semantic ID<br/>(214, 87, 3)
+move z2 P2:0.2,0.2
+trace l2
+then paint k2[0] gold
+hide l2
+trace m2
+set c2 "3"
+show q2
+then move q2 A[2]
+then hide q2
+set A[2] "3"
+expect 3 k0+k1+k2 gold
+
+> A new film, nobody clicked it yet. Its point is near: again 214, again 87.
+quote a brand-new item gets a semantic ID the moment its content embedding exists, no interaction history required
+hide l0+m1+m2+z0+z1+z2
+paint k0[0] grey
+paint k1[0] grey
+paint k2[0] grey
+then show y0+y1
+show B
+set rb "the new film"
+set h "green: the new film, orange: what is left over"
+then paint k0[0] gold
+trace s0
+show r0
+then move r0 B[0]
+then hide r0
+set B[0] "214"
+move y1 P1:0.46,0.15
+then show y2
+paint k1[0] gold
+trace s1
+show r1
+then move r1 B[1]
+then hide r1
+set B[1] "87"
+expect 2 k0+k1 gold
+
+> Only the last code differs: 9. So it shares what the model knows of 214, 87.
+quote it inherits collaborative signal from every other item that shares its prefix
+move y2 P2:0.24,-0.03
+then paint k3[0] gold
+trace s2
+set c3 "9"
+show r2
+then move r2 B[2]
+then hide r2
+set B[2] "9"
+then paint A[0..1]+B[0..1] gold
+set g "3 x 256 codes name 256 x 256 x 256 films"
+set h "gold in the IDs: the same start, so alike"
+expect 4 A+B gold

@@ -1,0 +1,175 @@
+# One calibration threshold for every prediction set
+writer ml-20
+page ml/uncertainty_quantification_and_conformal_prediction/uncertainty_quantification_and_conformal_prediction.md
+stage 36 34.6 10
+sample text 1.3,1.7 left "Held-out scores: lower means a better fit."
+info text 1.3,14.1 left ""
+work text 1.3,16.6 left ""
+gate cells 18,22.0 gold hidden "_" side=338 tall=2
+gateText text 34.4,26.0 right hidden "Limit: 0.78"
+label text 1.3,26.0 left hidden "Passed labels"
+resultsA text 1.3,28.1 left ""
+resultsB text 1.3,30.3 left ""
+resultsC text 19,28.1 left ""
+resultsD text 19,30.3 left ""
+leg text 1.3,32.7 left "Scores at or below 0.78 enter the set."
+c0 cells 33.3,4.2 blue "0.02" side=30 tall=20
+c1 cells 16.3,4.2 blue "0.03" side=30 tall=20
+c2 cells 29.9,6.7 blue "0.05" side=30 tall=20
+c3 cells 9.5,6.7 blue "0.06" side=30 tall=20
+c4 cells 6.1,4.2 blue "0.08" side=30 tall=20
+c5 cells 16.3,6.7 blue "0.10" side=30 tall=20
+c6 cells 26.5,4.2 blue "0.11" side=30 tall=20
+c7 cells 2.7,4.2 blue "0.13" side=30 tall=20
+c8 cells 19.7,4.2 blue "0.15" side=30 tall=20
+c9 cells 29.9,4.2 blue "0.18" side=30 tall=20
+c10 cells 2.7,6.7 blue "0.21" side=30 tall=20
+c11 cells 19.7,6.7 blue "0.25" side=30 tall=20
+c12 cells 9.5,4.2 blue "0.29" side=30 tall=20
+c13 cells 6.1,6.7 blue "0.34" side=30 tall=20
+c14 cells 12.9,4.2 blue "0.40" side=30 tall=20
+c15 cells 23.1,6.7 blue "0.47" side=30 tall=20
+c16 cells 26.5,6.7 blue "0.55" side=30 tall=20
+c17 cells 33.3,6.7 blue "0.66" side=30 tall=20
+mark cells 29.9,12.3 gold hidden "_" side=32 tall=25
+c18 cells 23.1,4.2 blue "0.78" side=30 tall=20
+c19 cells 12.9,6.7 blue "0.94" side=30 tall=20
+p00 cells 4.8,19.1 grey hidden "_" side=56 tall=21
+set p00[0] "A 0.08"
+p01 cells 11.4,19.1 grey hidden "_" side=56 tall=21
+set p01[0] "B 0.96"
+p02 cells 18.0,19.1 grey hidden "_" side=56 tall=21
+set p02[0] "C 0.98"
+p03 cells 24.6,19.1 grey hidden "_" side=56 tall=21
+set p03[0] "D 0.99"
+p04 cells 31.2,19.1 grey hidden "_" side=56 tall=21
+set p04[0] "E 0.99"
+p10 cells 4.8,19.1 grey hidden "_" side=56 tall=21
+set p10[0] "A 0.56"
+p11 cells 11.4,19.1 grey hidden "_" side=56 tall=21
+set p11[0] "B 0.62"
+p12 cells 18.0,19.1 grey hidden "_" side=56 tall=21
+set p12[0] "C 0.88"
+p13 cells 24.6,19.1 grey hidden "_" side=56 tall=21
+set p13[0] "D 0.95"
+p14 cells 31.2,19.1 grey hidden "_" side=56 tall=21
+set p14[0] "E 0.99"
+p20 cells 4.8,19.1 grey hidden "_" side=56 tall=21
+set p20[0] "A 0.71"
+p21 cells 11.4,19.1 grey hidden "_" side=56 tall=21
+set p21[0] "B 0.72"
+p22 cells 18.0,19.1 grey hidden "_" side=56 tall=21
+set p22[0] "C 0.76"
+p23 cells 24.6,19.1 grey hidden "_" side=56 tall=21
+set p23[0] "D 0.82"
+p24 cells 31.2,19.1 grey hidden "_" side=56 tall=21
+set p24[0] "E 0.99"
+p30 cells 4.8,19.1 grey hidden "_" side=56 tall=21
+set p30[0] "A 0.79"
+p31 cells 11.4,19.1 grey hidden "_" side=56 tall=21
+set p31[0] "B 0.80"
+p32 cells 18.0,19.1 grey hidden "_" side=56 tall=21
+set p32[0] "C 0.80"
+p33 cells 24.6,19.1 grey hidden "_" side=56 tall=21
+set p33[0] "D 0.81"
+p34 cells 31.2,19.1 grey hidden "_" side=56 tall=21
+set p34[0] "E 0.80"
+
+> Sort the held-out scores. A score measures how poorly the true label fits.
+quote Score each calibration point with
+quote s_i  : 0.02  0.03  0.05  0.06  0.08  0.10  0.11  0.13  0.15  0.18
+quote s_i  : 0.21  0.25  0.29  0.34  0.40  0.47  0.55  0.66  0.78  0.94
+then move c0 2.7,9.3
+move c1 6.1,9.3
+move c2 9.5,9.3
+move c3 12.9,9.3
+then move c4 16.3,9.3
+move c5 19.7,9.3
+move c6 23.1,9.3
+move c7 26.5,9.3
+then move c8 29.9,9.3
+move c9 33.3,9.3
+move c10 2.7,12.3
+move c11 6.1,12.3
+then move c12 9.5,12.3
+move c13 12.9,12.3
+move c14 16.3,12.3
+move c15 19.7,12.3
+then move c16 23.1,12.3
+move c17 26.5,12.3
+move c18 29.9,12.3
+move c19 33.3,12.3
+
+> Rank 19 gives a score of 0.78. Use this as the same limit on each input.
+quote take the 19th smallest
+quote 19 of the 20 calibration scores are <= 0.78
+quote above the 90% we asked for
+quote q_hat                  =  0.78
+show mark
+then set info "90% target: rank 19 of 20 gives 0.78."
+show gate+label+gateText
+expect 1 c18 blue "0.78"
+
+> Only A fits the limit, so the set holds one label.
+quote confident    0.92  0.04
+quote 0.08  0.96  0.98  0.99  0.99
+quote A label enters the set when
+set work "Confident input: candidate scores"
+show p00+p01+p02+p03+p04
+then move p00 4.8,20.4
+move p01 11.4,20.4
+move p02 18.0,20.4
+move p03 24.6,20.4
+move p04 31.2,20.4
+then move p00 4.8,23.7
+then set resultsA "Confident: A"
+expect 1 p00 grey
+
+> A and B fit the same limit. Both enter the set.
+quote ambiguous    0.44  0.38
+quote 0.56  0.62  0.88  0.95  0.99
+quote A label enters the set when
+hide p00+p01+p02+p03+p04
+then set work "Ambiguous input: candidate scores"
+show p10+p11+p12+p13+p14
+then move p10 4.8,20.4
+move p11 11.4,20.4
+move p12 18.0,20.4
+move p13 24.6,20.4
+move p14 31.2,20.4
+then move p10 4.8,23.7
+move p11 11.4,23.7
+then set resultsB "Ambiguous: A, B"
+expect 2 p10+p11 grey
+
+> Three labels pass the same limit when the model is less sure.
+quote diffuse      0.29  0.28
+quote 0.71  0.72  0.76  0.82  0.99
+quote A label enters the set when
+hide p10+p11+p12+p13+p14
+then set work "Diffuse input: candidate scores"
+show p20+p21+p22+p23+p24
+then move p20 4.8,20.4
+move p21 11.4,20.4
+move p22 18.0,20.4
+move p23 24.6,20.4
+move p24 31.2,20.4
+then move p20 4.8,23.7
+move p21 11.4,23.7
+move p22 18.0,23.7
+then set resultsC "Diffuse: A, B, C"
+expect 3 p20+p21+p22 grey
+
+> Here every score exceeds the limit. The set is empty.
+quote Flat scores  0.21  0.20
+quote 0.79  0.80  0.80  0.81  0.80
+quote A label enters the set when
+hide p20+p21+p22+p23+p24
+then set work "Flat scores input: candidate scores"
+show p30+p31+p32+p33+p34
+then move p30 4.8,20.4
+move p31 11.4,20.4
+move p32 18.0,20.4
+move p33 24.6,20.4
+move p34 31.2,20.4
+then set resultsD "Flat scores: empty"

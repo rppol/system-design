@@ -1,0 +1,122 @@
+# Marginal coverage can hide rare-class misses
+writer ml-20
+page ml/uncertainty_quantification_and_conformal_prediction/uncertainty_quantification_and_conformal_prediction.md
+stage 36 32.6 10
+example 500 100 600 486 55 541 451 91 542 made-up scores of 500 common and 100 rare cases, the cutoff is the score of rank ceil((n + 1) x 0.9): 541 of 600, 451 of 500, 91 of 100
+math 486 + 55 = 541
+math 451 + 91 = 542
+math 500 / 100 = 5
+head text 1.3,1.6 left "True-label scores: further right fits worse"
+ct text 1.3,9.2 left "Common"
+rt text 1.3,16.4 left "Rare"
+cn5 text 1.3,11.0 left "500 cases"
+rn1 text 1.3,18.2 left "100 cases"
+c0 cells 8.385,10.06 blue "_" side=11.7 tall=12.8
+c1 cells 9.755,8.715 blue "_" side=11.7 tall=39.7
+c2 cells 11.125,7.755 blue "_" side=11.7 tall=58.9
+c3 cells 12.495,7.725 blue "_" side=11.7 tall=59.5
+c4 cells 13.865,8.3 blue "_" side=11.7 tall=48.0
+c5 cells 15.235,9.005 blue "_" side=11.7 tall=33.9
+c6 cells 16.605,9.58 blue "_" side=11.7 tall=22.4
+c7 cells 17.975,10.03 blue "_" side=11.7 tall=13.4
+c8 cells 19.345,10.25 blue "_" side=11.7 tall=9.0
+c9 cells 20.715,10.38 blue "_" side=11.7 tall=6.4
+c10 cells 22.085,10.475 blue "_" side=11.7 tall=4.5
+c11 cells 23.455,10.57 blue "_" side=11.7 tall=2.6
+c12 cells 24.825,10.605 blue "_" side=11.7 tall=1.9
+c13 cells 26.195,10.605 blue "_" side=11.7 tall=1.9
+c14 cells 27.565,10.625 blue "_" side=11.7 tall=1.5
+c15 cells 28.935,10.625 blue "_" side=11.7 tall=1.5
+c16 cells 30.305,10.625 blue "_" side=11.7 tall=1.5
+c17 cells 31.675,10.625 blue "_" side=11.7 tall=1.5
+c18 cells 33.045,10.625 blue "_" side=11.7 tall=1.5
+c19 cells 34.415,10.625 blue "_" side=11.7 tall=1.5
+r1 cells 9.755,17.54 orange "_" side=11.7 tall=3.2
+r2 cells 11.125,17.38 orange "_" side=11.7 tall=6.4
+r3 cells 12.495,17.22 orange "_" side=11.7 tall=9.6
+r4 cells 13.865,17.06 orange "_" side=11.7 tall=12.8
+r5 cells 15.235,16.9 orange "_" side=11.7 tall=16.0
+r6 cells 16.605,16.9 orange "_" side=11.7 tall=16.0
+r7 cells 17.975,16.74 orange "_" side=11.7 tall=19.2
+r8 cells 19.345,16.58 orange "_" side=11.7 tall=22.4
+r9 cells 20.715,16.58 orange "_" side=11.7 tall=22.4
+r10 cells 22.085,16.58 orange "_" side=11.7 tall=22.4
+r11 cells 23.455,16.42 orange "_" side=11.7 tall=25.6
+r12 cells 24.825,16.42 orange "_" side=11.7 tall=25.6
+r13 cells 26.195,16.42 orange "_" side=11.7 tall=25.6
+r14 cells 27.565,16.42 orange "_" side=11.7 tall=25.6
+r15 cells 28.935,16.58 orange "_" side=11.7 tall=22.4
+r16 cells 30.305,16.9 orange "_" side=11.7 tall=16.0
+r17 cells 31.675,17.06 orange "_" side=11.7 tall=12.8
+r18 cells 33.045,17.22 orange "_" side=11.7 tall=9.6
+r19 cells 34.415,17.38 orange "_" side=11.7 tall=6.4
+g text 24.14,3.4 hidden "Shared cutoff"
+gc text 18.66,3.4 hidden "Common cutoff"
+gr text 30.99,12.1 hidden "Rare cutoff"
+G cells 7.7,11.3 gold hidden "_" side=3 tall=134
+GC cells 24.14,7.75 gold hidden "_" side=3 tall=63
+GR cells 24.14,16.1 gold hidden "_" side=3 tall=38
+old cells 24.14,16.1 grey hidden "_" side=2 tall=38
+ob text 24.24,12.1 hidden "before"
+setT text 1.3,20.1 left hidden "Set for one input:"
+frame cells 21.5,20.1 grey hidden "_" side=150 tall=25
+lc cells 11.1,7.4 blue hidden "common" side=66 tall=18
+lr cells 27.7,14.0 orange hidden "rare" side=48 tall=18
+target text 21.4,22.5 hidden "Target 90%"
+an text 1.3,24.4 left hidden "All"
+cn text 1.3,26.2 left hidden "Common"
+rn text 1.3,28.0 left hidden "Rare"
+A bar 15.4,24.4 grey hidden w=150 0
+CB bar 15.4,26.2 blue hidden w=150 0
+RB bar 15.4,28.0 orange hidden w=150 0
+T cells 21.4,26.2 gold hidden "_" side=2 tall=52
+av text 23.7,24.4 left ""
+cv text 23.7,26.2 left ""
+rv text 23.7,28.0 left ""
+leg text 1.3,30.2 left "Left of the cutoff: covered. Red: missed."
+sum text 1.3,32.0 left "Rare bars are drawn 5 times taller."
+
+> Fit one cutoff on all cases. A true label on its left counts as covered.
+quote The probability is marginal
+quote the set I hand you will contain
+show G
+then move G 24.14,11.3
+then show g
+paint c12[0]+c13[0]+c14[0]+c15[0]+c16[0]+c17[0]+c18[0]+c19[0]+r12[0]+r13[0]+r14[0]+r15[0]+r16[0]+r17[0]+r18[0]+r19[0] red
+
+> Most cases are common. The pooled coverage is 90%, but rare coverage is 55%.
+quote 90% overall while covering the common class 97% of the time and a rare class 55%
+show an+cn+rn+A+CB+RB+T+target
+then fill A 541/600
+then set av "541 of 600 (90%)"
+fill CB 486/500
+then set cv "486 of 500 (97%)"
+fill RB 55/100
+then set rv "55 of 100 (55%)"
+
+> One cutoff per class: the rare one moves right, the common one moves left.
+quote calibrates separately within each disjoint group
+quote Rare classes may need larger sets.
+hide G+g
+show GC+GR
+then move GR 30.99,16.1
+then show gr+old+ob
+paint r12[0]+r13[0]+r14[0]+r15[0]+r16[0] orange
+fill RB 91/100
+then set rv "91 of 100 (91%)"
+move GC 18.66,7.75
+then show gc
+paint c8[0]+c9[0]+c10[0]+c11[0] red
+fill CB 451/500
+fill A 542/600
+then set cv "451 of 500 (90%)"
+set av "542 of 600 (90%)"
+
+> The rare cutoff now lets a rare label into one input's prediction set.
+quote Rare classes may need larger sets.
+show setT+frame
+show lc+lr
+then
+move lc 17.7,20.1
+then move lr 25.0,20.1
+then set sum "Before, with one cutoff: common 97%, rare 55%."

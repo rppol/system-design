@@ -1,0 +1,90 @@
+# A new user clicks one film. How can the system rate films he never saw?
+writer ml-17
+page ml/recommender_systems/collaborative_filtering.md
+stage 36 41.6 10
+example 10 the user's arrow is drawn ten times as long, or it would be too short to see
+P plot 20.57,13.73 grey w=257.6 h=212.5 x=0..5.6 y=0..4.62 "more sci-fi" "more romance"
+gd curve P grey hidden "-0.7,0.187 4.4,-1.177"
+fa curve P gold hidden "4,1 3.483,-0.932"
+fb curve P blue hidden "3.8,1.2 3.247,-0.868"
+fn curve P purple hidden "1,4.5 -0.190,0.051"
+ua curve P green hidden "0,0 2.623,-0.702"
+A cells P:4,0 blue "_" side=8 tall=8
+B cells P:3.8,0 blue "_" side=8 tall=8
+N cells P:1,0 purple "_" side=8 tall=8
+ta text P:4.2,0.98 left "Alien"
+tb text P:3.6,1.35 right "Blade Runner"
+tn text P:1.25,4.5 left "Notting Hill"
+tz text P:-0.25,-0.3 right "zero"
+u dot P:0,0 green hidden
+k value P:0.7,0.4 gold hidden "click"
+tu text P:0.1,-0.95 left ""
+ba bar 17.1,33.8 gold hidden w=100 0 "Alien" ""
+bb bar 17.1,35.9 blue hidden w=100 0 "Blade Runner" ""
+bn bar 17.1,38 purple hidden w=100 0 "Notting Hill" ""
+hw text 29.3,31.7 ""
+wa text 29.3,33.8 ""
+wb text 29.3,35.9 ""
+wn text 29.3,38 ""
+hs text 12.1,31.7 left ""
+g text 1.6,40.2 left "a square: a film, near ones have the same fans"
+
+> Each film is a point that is fixed already. The two sci-fi films lie close by.
+quote the f1 axis only earns that name because the two sci-fi films both score high on it
+then move A P:4,1
+move B P:3.8,1.2
+move N P:1,4.5
+expect 3 A+B+N
+
+> A new user (green) starts at zero, so each film gets the score 0 from him.
+quote A brand-new user has played Alien once and nothing else
+math 0 * 4 = 0
+show u
+show ba+bb+bn
+then set hs "score"
+set ba "0"
+set bb "0"
+set bn "0"
+
+> He clicks on Alien. Its weight is now 41, the unseen ones keep 1: a weak no.
+quote only the touched item contributes
+quote played once 1 1 41 41x
+quote c_u = [41, 1, 1]
+show k
+then move k P:4.3,0.4
+then hide k
+paint A[0] gold
+set hw "weight"
+set wa "41"
+then set wb "1"
+set wn "1"
+expect 1 A gold
+
+> One small solve finds the place that fits these weights best: the sci-fi side.
+quote it becomes one small linear system you can solve exactly
+quote U[u] = solve(A_u, b_u) = [0.2623, -0.0702]
+set ba+bb+bn ""
+move u P:2.623,-0.702
+then trace ua
+then set tu "his arrow (x 10)"
+
+> The score: how far along his arrow a film lies. Blade Runner, unseen: 0.91.
+quote Alien = 0.2623*4.0 + (-0.0702)*1.0 = 0.979 <- the one click, refit
+quote BladeRun scores `0.913` off zero interactions
+math 0.979 * 1 = 0.98
+math 0.913 * 1 = 0.91
+trace gd
+then trace fa
+then fill ba 0.979
+set ba "0.98"
+then trace fb
+then fill bb 0.913
+set bb "0.91"
+
+> Notting Hill lands at the start of the arrow: about 0. Blade Runner wins.
+quote NottingH points elsewhere and lands negative
+quote NottingH = 0.2623*1.0 + (-0.0702)*4.5 = -0.053
+math 0.053 * -1 = -0.05
+trace fn
+then set bn "-0.05"
+then set g "one click: Blade Runner 0.91, Notting Hill -0.05"

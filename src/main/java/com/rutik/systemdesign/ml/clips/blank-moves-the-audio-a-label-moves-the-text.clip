@@ -1,0 +1,111 @@
+# RNN-T: how can words appear while a person still speaks?
+writer ml-18
+page ml/speech_and_audio_ml/speech_and_audio_ml.md
+stage 36 32.8 10
+example 1 2 3 4 5 the five frames of this drawing, the word and its path are made up
+ht text 1.1,3.2 left "text"
+O cells 20.5,3.2 grey "_ _ _ _" side=46 tall=20
+G cells 20.5,12.8 grey "_ _ _ _ _|_ _ _ _ _|_ _ _ _ _|_ _ _ _ _|_ _ _ _ _" side=46 tall=20
+u4 text 1.1,8 left "4 letters"
+u3 text 1.1,10.4 left "3 letters"
+u2 text 1.1,12.8 left "2 letters"
+u1 text 1.1,15.2 left "1 letter"
+u0 text 1.1,17.6 left "no letter"
+hs text 1.1,21.6 left "sound"
+F cells 20.5,21.6 grey "_ _ _ _ _" side=46 tall=20
+s1 value 33.6,21.6 blue hidden "1"
+D dot 10.5,17.6 gold
+l1 text 1.1,26 left "right: the next piece of sound, up: one more letter"
+l2 text 1.1,28.4 left "gold: where the network is, blue: its way"
+l3 text 1.1,30.8 left ""
+b1 value 10.5,17.6 grey hidden "blank"
+w1 value 15.5,17.6 green hidden "c"
+b2 value 15.5,15.2 grey hidden "blank"
+w2 value 20.5,15.2 green hidden "a"
+w3 value 20.5,12.8 green hidden "t"
+b3 value 20.5,10.4 grey hidden "blank"
+b4 value 25.5,10.4 grey hidden "blank"
+w4 value 30.5,10.4 green hidden "s"
+
+> Sound comes in pieces, the frames. The network starts with frame 1 and no text.
+quote frame-synchronous, streaming
+show s1
+then move s1 10.5,21.6
+then hide s1
+set F[0] "1"
+paint F[0] blue
+then paint G[4,0] blue
+expect 1 F blue
+
+> It hears no letter in frame 1 and says "blank": one step right, to frame 2.
+quote emitting blank advances the audio frame t
+then show b1
+then move b1 15.5,21.6
+then hide b1
+set F[1] "2"
+paint F[1] blue
+move D 15.5,17.6
+then paint G[4,1] blue
+
+> In frame 2 it hears "c": one step up, same frame. Then a blank: next frame.
+quote Emitting a real label advances the label position u without consuming new audio
+then show w1
+then move w1 13,3.2
+then hide w1
+set O[0] "c"
+paint O[0] green
+move D 15.5,15.2
+then paint G[3,1] blue
+then show b2
+then move b2 20.5,21.6
+then hide b2
+set F[2] "3"
+paint F[2] blue
+move D 20.5,15.2
+then paint G[3,2] blue
+expect 1 O green
+
+> Frame 3 has two letters. It goes up twice, and only then right.
+quote This dual-advance rule is what makes RNN-T naturally streaming
+then show w2
+then move w2 18,3.2
+then hide w2
+set O[1] "a"
+paint O[1] green
+move D 20.5,12.8
+then paint G[2,2] blue
+then show w3
+then move w3 23,3.2
+then hide w3
+set O[2] "t"
+paint O[2] green
+move D 20.5,10.4
+then paint G[1,2] blue
+then show b3
+then move b3 25.5,21.6
+then hide b3
+set F[3] "4"
+paint F[3] blue
+move D 25.5,10.4
+then paint G[1,3] blue
+expect 3 O green
+set l3 "after 3 frames of 5 the text is: cat"
+
+> Frame 4 gives nothing. Frame 5 gives "s", and the text is complete: cats.
+quote everything inferable from frames up to t has already been emitted
+then show b4
+then move b4 30.5,21.6
+then hide b4
+set F[4] "5"
+paint F[4] blue
+move D 30.5,10.4
+then paint G[1,4] blue
+then show w4
+then move w4 28,3.2
+then hide w4
+set O[3] "s"
+paint O[3] green
+move D 30.5,8.0
+then paint G[0,4] blue
+expect 4 O green
+then set l3 "the word cat was there after 3 frames of 5"

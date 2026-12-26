@@ -1633,12 +1633,12 @@ FlexAttention is the other half: it takes a Python `score_mod` or `mask_mod` fun
 **Roles:** model-training/deep-learning-framework @1
 
 ### torch.utils.checkpoint
-**Short:** PyTorch activation checkpointing: run a segment under no_grad, keep only its inputs, and re-run it during backward.
+**Short:** PyTorch activation checkpointing: keep only the inputs of a segment, not its activations, and re-run it during backward.
 **Kind:** api
 **Lang:** python
 **Roles:** model-training/deep-learning-framework @1, model-training/distributed-training @2, gpu/gpu-profiling-and-debugging @3
 
-`checkpoint(fn, *args, use_reentrant=False)` trades compute for activation memory. Checkpointing every layer of an N-layer network holds O(1) activations for roughly one extra forward pass — about 33% more compute for a forward-plus-backward step; checkpointing every sqrt(N)-th layer holds O(sqrt(N)) and is usually the right point. **Always pass `use_reentrant=False`**: the reentrant implementation cannot handle a segment with no `requires_grad` inputs, breaks under `torch.autograd.grad` as opposed to `backward`, does not compose with `torch.compile`, and omitting the argument warns.
+`checkpoint(fn, *args, use_reentrant=False)` trades compute for activation memory. Checkpointing every layer of an N-layer network still stores N layer inputs, so memory stays O(N); cutting it into sqrt(N) segments stores O(sqrt(N)) and is usually the right point. Both cost roughly one extra forward pass, about 33% more compute for a forward-plus-backward step. **Always pass `use_reentrant=False`**: the reentrant implementation cannot handle a segment with no `requires_grad` inputs, breaks under `torch.autograd.grad` as opposed to `backward`, does not compose with `torch.compile`, and omitting the argument warns.
 
 Three things it breaks, and the first two are silent. Dropout must produce the same mask on recompute, so PyTorch stashes and restores CPU and CUDA RNG state by default (`preserve_rng_state=True`) — turning that off to save the stash cost gives you a subtly wrong gradient. BatchNorm running statistics are updated **twice** per step because the forward genuinely runs twice, unless the module is in eval mode or you use `SyncBatchNorm`. And reentrant checkpointing under DDP needs `static_graph=True` or `find_unused_parameters=True`, because the recompute confuses the autograd hook bookkeeping.
 

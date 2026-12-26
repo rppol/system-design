@@ -1,0 +1,136 @@
+# Two tasks pull the same weights apart. How can one step help both?
+writer ml-15
+page ml/multi_task_and_multi_objective_learning/multi_task_and_multi_objective_learning.md
+stage 36 39.6 10
+P plot 18,14.4 hidden w=304 h=264 x=-3.3..4.3 y=-2.3..4.3
+L1 curve P grey hidden "-3.3,1.1 3.9,-1.3"
+L2 curve P grey hidden "-2.1,4.2 1.1,-2.2"
+g1 curve P blue hidden "0.00,0.00 3.00,-1.00 2.76,-1.04 3.00,-1.00 2.84,-0.82"
+g2 curve P orange hidden "0.00,0.00 -2.00,4.00 -1.80,3.86 -2.00,4.00 -2.01,3.76"
+c2 curve P orange hidden "3.00,-1.00 1.00,3.00 1.20,2.86 1.00,3.00 0.99,2.76"
+sn curve P purple hidden "0.00,0.00 1.00,3.00 1.04,2.76 1.00,3.00 0.82,2.84"
+r1 curve P red hidden "0.00,0.00 1.00,-2.00 0.80,-1.86 1.00,-2.00 1.01,-1.76"
+r2 curve P red hidden "0.00,0.00 -3.00,1.00 -2.76,1.04 -3.00,1.00 -2.84,0.82"
+p1 curve P blue hidden "0.00,0.00 2.00,1.00 1.86,0.80 2.00,1.00 1.76,1.01"
+p2 curve P orange hidden "0.00,0.00 1.00,3.00 1.04,2.76 1.00,3.00 0.82,2.84"
+d2 curve P orange hidden "2.00,1.00 3.00,4.00 3.04,3.76 3.00,4.00 2.82,3.84"
+sp curve P purple hidden "0.00,0.00 3.00,4.00 2.97,3.76 3.00,4.00 2.78,3.90"
+s2 curve P gold hidden "0,0 -1,2"
+s1 curve P gold hidden "0,0 1.5,-0.5"
+O cells P:0,0 grey "_" side=8 tall=8
+t1 text P:3.75,-0.75 hidden "task 1"
+t2 text P:-2.75,3.9 hidden "task 2"
+k1 dot P:3,-1 blue hidden
+k2 dot P:-2,4 orange hidden
+q1 dot P:1,3 gold hidden
+q2 dot P:1,3 gold hidden
+b1 bar 18,29.6 blue w=150 0 "task 1" ""
+b2 bar 18,31.8 orange w=150 0 "task 2" ""
+h1 text 1.1,34.4 left "bar: how much the loss of the task falls"
+h2 text 1.1,36.5 left ""
+h3 text 1.1,38.6 left ""
+
+> Two tasks train one model. Each asks for its own change of the weights.
+quote g_1 = ( 3, -1)
+quote g_2 = (-2,  4)
+trace g1
+show t1
+then trace g2
+show t2
+set h2 "arrow: the change that a task asks for"
+expect 2 g1+g2
+
+> Add both: arrow 2 goes on where arrow 1 ends. That gives the purple step.
+quote naive sum          (1, 3)
+dim g2
+trace c2
+then trace sn
+set h2 "purple: the step that the model takes"
+expect 1 sn purple
+
+> How far does it go along each line? Task 2: a good way. Task 1: nothing at all.
+quote The naive sum scores **exactly zero** against task 1
+quote task 2 races ahead
+hide c2
+show g2
+trace L1+L2
+then show q2
+set h1 "bar: fall of its loss = gold way x its arrow's length"
+set h3 "gold: how far the step goes along a task's line"
+then move q2 P:-1,2
+then trace s2
+then set b2 "0"
+then fill b2 1/2
+count b2 0..5 "#"
+then fill b2 1
+count b2 5..10 "#"
+then
+then show q1
+then move q1 P:0,0
+then set b1 "0"
+expect 2 q1+q2 gold
+
+> Start again. A part of arrow 1 (red) works against task 2. Cut only that.
+quote PCGrad subtracts exactly that component, keeping only the part of `g_i` that does not hurt `j`
+example 2.5 half way of the bar that runs to 5
+quote = (3, -1) + 0.5 x (-2, 4)
+hide q1+q2+s2+sn+L1
+fill b2 0
+set b1 ""
+set b2 ""
+set h2 "red: the part that works against the other task"
+set h3 ""
+then trace r1
+then
+then show k1
+then move k1 P:2,1 trail
+then trace p1
+dim g1
+then hide k1
+expect 1 r1 red
+
+> A part of arrow 2 works against task 1. Cut that part too.
+quote = (1, 3)        check: (1,3) . (3,-1) = 3 - 3 = 0   ok
+hide L2+r1
+trace L1
+then trace r2
+then
+then show k2
+then move k2 P:1,3 trail
+then trace p2
+dim g2
+then hide k2
+expect 1 r2 red
+
+> Now add what is left of both arrows. The new step is longer and lies between.
+quote PCGrad sum         (3, 4)
+hide r2+L1
+set h2 "purple: the step that the model takes"
+then dim p2
+trace d2
+then trace sp
+expect 1 sp purple
+
+> It goes forward on both lines: task 1 gets 5, and task 2 still gets its 10.
+quote PCGrad's sum gives task 1 a `+5.0` while costing task 2 nothing (`10.0` either way)
+hide d2+p1+p2
+show g1+g2
+move q1 P:3,4
+move q2 P:3,4
+trace L1+L2
+then show q1+q2
+set h3 "gold: how far the step goes along a task's line"
+then move q2 P:-1,2
+move q1 P:1.5,-0.5
+then trace s1+s2
+then set b1 "0, before: 0"
+set b2 "0, before: 10"
+then fill b1 1/4
+fill b2 1/2
+count b2 0..5 "#, before: 10"
+set b1 "2.5, before: 0"
+then fill b1 1/2
+fill b2 1
+count b2 5..10 "#, before: 10"
+set b1 "5, before: 0"
+expect 2 q1+q2 gold

@@ -2,7 +2,7 @@
 
 ## 1. Concept Overview
 
-A Support Vector Machine (SVM) finds the hyperplane that separates two classes while maximizing the margin — the distance between the hyperplane and the nearest training points from each class. Those nearest points are called support vectors. The SVM objective combines geometric margin maximization with an optional tolerance for misclassification (soft margin), controlled by the regularization parameter C.
+A support vector machine (SVM) fits a boundary between classes and seeks a wide margin around it. In a hard-margin SVM, support vectors lie on the margin boundaries. In a soft-margin SVM, support vectors can also fall inside the margin or on the wrong side. The SVM objective combines geometric margin maximization with an optional tolerance for misclassification (soft margin), controlled by the regularization parameter C.
 
 The kernel trick allows SVMs to operate implicitly in a high-dimensional (potentially infinite-dimensional) feature space without computing the mapping explicitly, enabling non-linear decision boundaries in the original input space at the computational cost of working in the original dimensionality.
 
@@ -16,7 +16,7 @@ One-line analogy: SVM is like finding the widest road between two neighborhoods 
 
 Mental model: instead of minimizing training error (ERM), SVM minimizes model complexity (maximizes margin) subject to a constraint on training error. This is structural risk minimization — a tighter theoretical bound on generalization error.
 
-Key insight: only the support vectors matter. After training, you can delete all non-support-vector training points and the model is identical. In practice, 5–20% of training points become support vectors.
+Key insight: only the support vectors matter. The fitted decision function depends on the support vectors. The fraction of training points that become support vectors depends on the data and the model.
 
 Why the kernel trick works: the dual formulation of SVM only requires dot products between pairs of input vectors. Replacing x_i^T x_j with a kernel function K(x_i, x_j) = phi(x_i)^T phi(x_j) implicitly computes the dot product in the mapped space without ever computing phi(x).
 
@@ -44,7 +44,7 @@ The constraint pins the *functional* margin at 1, which fixes the arbitrary scal
 | `\|\|w\|\|` | Euclidean length of `w`, `sqrt(w_1^2 + w_2^2 + ...)`. Inversely proportional to margin width |
 | `(1/2) \|\|w\|\|^2` | The thing minimized. The `1/2` and the square are conveniences — the square makes it differentiable and convex, the `1/2` cancels the 2 when you differentiate |
 
-**Walk one example.** A concrete 2-D separator, `w = (2, 1)` and `b = -5`:
+**Walk one example.** A feasible 2-D separator for the three training points A, B, and C, `w = (2, 1)` and `b = -5`:
 
 ```
   ||w||   = sqrt(2^2 + 1^2) = sqrt(5)   = 2.2361
@@ -56,7 +56,7 @@ The constraint pins the *functional* margin at 1, which fixes the arbitrary scal
   A (2.5, 1)   +1      +1.0           1.0            0.4472   support vector
   B (1.5, 1)   -1      -1.0           1.0            0.4472   support vector
   C (4.0, 2)   +1      +5.0           5.0            2.2361   safely interior
-  D (2.0, 1)   +1       0.0           0.0            0.0000   sits ON the boundary
+  D (2.0, 1)   +1       0.0           0.0            0.0000   boundary probe only (excluded from training)
 
   Halve w to (1, 0.5), b = -2.5: every f above halves too, so the SAME
   boundary now reports functional margin 0.5 for A and B -- the geometry
@@ -64,7 +64,9 @@ The constraint pins the *functional* margin at 1, which fixes the arbitrary scal
   needed: it fixes the units so ||w|| can stand in for margin width.
 ```
 
-Points A and B have functional margin exactly 1 — they *are* the support vectors, and they alone pin the boundary. Point C could be deleted from the training set without moving anything. Halving `||w||` from 2.2361 to 1.1180 would double the road from 0.8944 to 1.7889, which is precisely why the objective pushes `||w||` down.
+A and B touch the gutters of this feasible separator. Optimizing the separator for A, B, and C gives `w = (2, 0)` and `b = -4`. A and B are its support vectors. C is outside its margin, and D is only a probe.
+
+<!-- clip only-the-gutter-points-hold-the-road -->
 
 **Soft margin SVM** (allow some misclassification via slack variables xi_i >= 0):
 ```
@@ -80,7 +82,7 @@ The whole soft-margin idea is a price, not a rule. `C` is the exchange rate betw
 
 | Symbol | What it is |
 |--------|------------|
-| `xi_i` | Slack for point `i`. How far *short* of the required functional margin 1 this point falls. `0` = clean, `0 < xi <= 1` = inside the margin but still correct, `> 1` = misclassified |
+| `xi_i` | Slack for point `i`. How far *short* of the required functional margin 1 this point falls. `0` = clean, `0 < xi < 1` = correct but inside the margin, `xi = 1` = on the decision boundary, `xi > 1` = misclassified |
 | `C` | Price per unit of slack. Small `C` = trespass is cheap, wide road; large `C` = trespass is ruinous, road narrows to avoid it |
 | `C * sum_i xi_i` | Total fine paid across the training set |
 | `>= 1 - xi_i` | The relaxed constraint. Each point can buy itself `xi_i` units of leniency |
@@ -104,7 +106,9 @@ The whole soft-margin idea is a price, not a rule. `C` is the exchange rate betw
   crossover: 2.5 + 1.4C = 10.0  ->  C = 7.5 / 1.4 = 5.357
 ```
 
-Below `C = 5.357` the optimizer prefers the twice-as-wide road and eats 1.4 units of slack; above it, the same optimizer halves the margin to buy those mistakes back. Nothing about the data changed — only the price did. That single crossover number is why `C` must be cross-validated: it is not a property of the algorithm, it is your stated exchange rate between generalization and training fit, and the right rate depends on how noisy the labels are.
+Of these two candidates, the wider margin costs less below `C = 7.5 / 1.4`. Above that price, the narrower margin costs less. Other candidate margins may cost less than either one. Cross-validate `C` to choose the slack penalty for your data.
+
+<!-- clip slack-price-flips-the-road-from-wide-to-narrow -->
 
 **What breaks without the slack term.** Delete `C * sum_i xi_i` and you are back to hard margin. Add one mislabeled point deep inside the opposite class and the constraint set becomes empty — the quadratic program is infeasible and there is no answer, not a bad answer. Slack is what converts "impossible" into "expensive."
 
@@ -128,7 +132,7 @@ The dual is the single most consequential rewrite in SVM, and not because it is 
 | `K(x_i, x_j)` | Similarity between two points. For a linear SVM this is just `x_i^T x_j` |
 | `sum_i alpha_i y_i = 0` | Balance constraint. Total push from the `+1` side must equal total push from the `-1` side, or the boundary would slide |
 | `0 <= alpha_i <= C` | Box constraint. The upper bound `C` is exactly the soft-margin price — no single point may push harder than `C`, which is what stops one outlier from dictating the boundary |
-| `alpha_i (y_i f(x_i) - 1) = 0` | The KKT complementary-slackness condition. A product forced to zero: either the weight is zero, or the point sits exactly on the margin |
+| `alpha_i (y_i f(x_i) - 1) = 0` | The hard-margin KKT complementary-slackness condition. A product forced to zero: either the weight is zero, or the point sits exactly on the margin |
 
 **Walk one example.** Two points, hard margin, worked all the way through both formulations:
 
@@ -159,7 +163,7 @@ The dual is the single most consequential rewrite in SVM, and not because it is 
   Now add x3 = (3, 3), y3 = +1:
     f(x3) = 1(3) + 1(3) - 1 = 5   ->  y3 * f = 5, which is > 1
     KKT: alpha_3 * (5 - 1) = 0, and (5 - 1) != 0, so alpha_3 MUST be 0
-    x3 is not a support vector. Delete it and the model is byte-identical.
+    x3 is not a support vector. Remove it and the hard-margin decision function stays the same.
 ```
 
 That last step is the KKT condition doing real work, and it is the cleanest way to answer "why do only support vectors matter?" in an interview. The condition `alpha_i (y_i f(x_i) - 1) = 0` is a product of two things forced to equal zero, so at least one of them must be zero for every single point. Any point strictly outside the margin has `y_i f(x_i) - 1 > 0`, which leaves `alpha_i = 0` as the only option. Sparsity is not an approximation or a pruning heuristic here — it falls out of the optimality conditions exactly.
@@ -168,9 +172,9 @@ The three KKT regimes are worth memorizing as a table, because interviewers prob
 
 | `alpha_i` value | Where the point sits | Slack |
 |-----------------|---------------------|-------|
-| `alpha_i = 0` | Strictly outside the margin, correctly classified | `xi_i = 0` |
+| `alpha_i = 0` | On or beyond the correct margin boundary, correctly classified | `xi_i = 0` |
 | `0 < alpha_i < C` | Exactly on the margin boundary — a "free" support vector, and the points used to solve for `b` | `xi_i = 0` |
-| `alpha_i = C` | Inside the margin or misclassified — a "bound" support vector that has maxed out its allowed push | `xi_i > 0` |
+| `alpha_i = C` | On or inside the margin, or misclassified | `xi_i >= 0` |
 
 **Hinge loss**: the soft-margin SVM is equivalent to minimizing: (1/2)||w||^2 + C * sum_i max(0, 1 - y_i f(x_i)). This is hinge loss with L2 regularization.
 
@@ -298,10 +302,12 @@ Read `1/sqrt(gamma)` as a radius of influence. Large `gamma` gives each support 
 
   ratio of near-K to far-K:
     gamma = 0.1  ->  0.9753 / 0.6703 =    1.46x
-    gamma = 2.0  ->  0.6065 / 0.0003 = 1807.9x
+    gamma = 2.0  ->  exp(7.5) = 1808.0x  (using unrounded values)
 ```
 
-Under `gamma = 0.1` a point 2.0 units away still contributes 0.6703 — nearly as much as a neighbour at 0.5 units. Every support vector votes on every prediction, so the boundary is smooth and global. Under `gamma = 2.0` that same far point contributes 0.0003, effectively nothing: predictions are decided by whichever support vector you are practically sitting on top of. Push `gamma` high enough and the model memorizes the training set as a lookup table — perfect training accuracy, worthless test accuracy.
+At distance 2.0, the kernel value is 0.6703 with `gamma = 0.1` and about 0.0003 with `gamma = 2.0`. A large gamma can make each support vector influence only a narrow region. The fitted boundary also depends on the support-vector weights and intercept.
+
+<!-- clip large-gamma-shrinks-each-bubble-to-its-point -->
 
 This is also the arithmetic reason unscaled features destroy an RBF SVM (Pitfall 1 in Section 10). `||x - z||^2` sums squared differences across features, so a feature ranging over `$0–$50,000` contributes squared terms near `10^9` while a scaled feature contributes terms near `1`. A single `gamma` multiplies that whole sum, so the dollar feature alone decides every kernel value and the rest of the features are numerically invisible. And because `gamma` and `C` both regulate boundary complexity from different directions — `gamma` through influence radius, `C` through slack price — the right value of one depends on the other, which is exactly why Pitfall 3 insists they be tuned on a joint 2-D grid rather than one after the other.
 
@@ -359,7 +365,6 @@ o o  x   x                        o o  x x|  x x
   o   o x                           o   o |x
 
 Wide margin, some misclassified     Narrow margin, fewer misclassified
-Fewer support vectors               More support vectors
 Better generalization (maybe)       May overfit noise
 ```
 
@@ -390,6 +395,10 @@ The trick is that the dual objective touches the data only through dot products,
 replacing xᵢᵀxⱼ with a kernel K implicitly lifts every point into a high- (even
 infinite-) dimensional space at O(d) cost — φ(x) is never actually computed. A plain
 hyperplane there is a curved boundary back in the original input space.
+
+A finite feature map can lift each point `(x, y)` to `(x, y, x² + y²)`. For points inside and outside a ring, a plane at a fixed height separates their lifted points. In the input space, the same cut is a circle.
+
+<!-- clip lift-the-ring-and-a-flat-cut-separates -->
 
 ### 5.4 SMO Algorithm (Sequential Minimal Optimization)
 
@@ -837,7 +846,7 @@ C controls the trade-off between maximizing the margin and minimizing training e
 **Q: What is the difference between the primal and dual formulation of SVM, and why is the dual used?**
 **Short:** The dual needs only kernel evaluations, making kernel SVM tractable in high or infinite-dimensional feature spaces.
 
-The primal is a d-dimensional QP (d = feature dimension): minimize over w, b. The dual is an n-dimensional QP (n = samples): maximize over alpha. For kernel SVM with high or infinite-dimensional feature space (RBF), the primal formulation requires operating in that space, which may be computationally intractable. The dual formulation requires only kernel evaluations K(x_i, x_j), which cost O(d) regardless of the implicit feature space dimension. For n << d (small datasets, high dimensions), the primal can be preferable; for large n with kernels, the dual is necessary.
+The primal is a d-dimensional QP (d = feature dimension): minimize over w, b. The dual is an n-dimensional QP (n = samples): maximize over alpha. For kernel SVM with high or infinite-dimensional feature space (RBF), the primal formulation requires operating in that space, which may be computationally intractable. The dual formulation requires only kernel evaluations K(x_i, x_j), which cost O(d) regardless of the implicit feature space dimension. For a linear SVM with n >> d, the primal can be preferable; with n << d or a kernel, the dual is the usual choice.
 
 **Q: How does the RBF gamma parameter affect the decision boundary?**
 **Short:** Large gamma narrows the RBF kernel into a wiggly, overfitting boundary; small gamma smooths it toward underfitting.
@@ -882,7 +891,7 @@ Hinge loss for a single example: L = max(0, 1 - y * f(x)), where y in {-1, +1} a
 **Q: How would you debug an SVM that achieves near-random performance on a binary classification task?**
 **Short:** Check feature scaling, support-vector count, a linear-kernel baseline, and labels before retuning C and gamma.
 
-Work through six checks in order, from cheapest to most expensive. They are: (1) check that features are scaled — unscaled features with high variance dominate RBF kernel; (2) print n_support_ — very high number (~50% of training data) indicates the model is underfitting (C too low or data is not separable with current kernel); (3) try LinearSVC first — if linear kernel fails, the boundary is genuinely non-linear; (4) reduce the dataset to 2 features and plot the decision boundary to visually confirm the kernel is learning; (5) check for label issues — if classes are mislabeled or highly imbalanced and class_weight is not set, the model predicts all-majority-class; (6) verify C and gamma range in grid search — if the optimal point is at the boundary of your grid, expand the search.
+Work through six checks in order, from cheapest to most expensive. They are: (1) check that features are scaled — unscaled features with high variance dominate RBF kernel; (2) print n_support_ and compare training accuracy with held-out accuracy - a high support-vector count can come from a small C, an unsuitable kernel or noisy labels, so it does not name the cause alone; (3) try LinearSVC first — if linear kernel fails, the boundary is genuinely non-linear; (4) reduce the dataset to 2 features and plot the decision boundary to visually confirm the kernel is learning; (5) check for label issues — if classes are mislabeled or highly imbalanced and class_weight is not set, the model predicts all-majority-class; (6) verify C and gamma range in grid search — if the optimal point is at the boundary of your grid, expand the search.
 
 **Q: How does SVR differ from linear regression, and when would you prefer it?**
 **Short:** SVR ignores errors inside an epsilon tube and penalizes only points outside it, making it robust to small noise.
@@ -895,9 +904,9 @@ SVR minimizes ||w||^2 subject to all predictions being within epsilon of the tru
 Kernel SVMs are impractical beyond ~100,000 samples due to O(n^2)–O(n^3) training complexity. Options: (1) LinearSVC or SGDClassifier(loss="hinge") — linear SVM via liblinear or online SGD, both O(n); (2) Nystrom approximation — approximate the kernel matrix with a low-rank factorization, reducing to a linear problem in the approximated feature space; (3) Random Fourier Features (sklearn RBFSampler) — approximate RBF kernel with random feature maps, then use linear SVM; (4) Mini-batch training with gradient-based solvers. In practice, for n > 1M, gradient boosted trees or neural networks are the standard choice.
 
 **Q: What are the KKT conditions for SVM and what do they tell us about support vectors?**
-**Short:** KKT conditions split points into non-support, margin-boundary support, and margin-violating support vectors.
+**Short:** KKT conditions tie each point’s multiplier to its margin and slack.
 
-The Karush-Kuhn-Tucker (KKT) conditions for the SVM dual are: (1) alpha_i >= 0; (2) y_i f(x_i) - 1 + xi_i >= 0; (3) alpha_i (y_i f(x_i) - 1 + xi_i) = 0; (4) mu_i xi_i = 0, where mu_i = C - alpha_i. From condition (3): if alpha_i > 0 (a support vector), then y_i f(x_i) = 1 - xi_i. Three regimes: alpha_i = 0 (non-support vector, correctly classified with margin > 1); 0 < alpha_i < C (on the margin boundary, xi_i = 0); alpha_i = C (inside or on the wrong side of the margin, xi_i > 0). The SMO algorithm uses KKT violation as its selection criterion for which alpha pairs to optimize next.
+The Karush-Kuhn-Tucker (KKT) conditions for the SVM dual are: (1) alpha_i >= 0; (2) y_i f(x_i) - 1 + xi_i >= 0; (3) alpha_i (y_i f(x_i) - 1 + xi_i) = 0; (4) mu_i xi_i = 0, where mu_i = C - alpha_i. From condition (3): if alpha_i > 0 (a support vector), then y_i f(x_i) = 1 - xi_i. Three regimes: alpha_i = 0 (on or beyond the correct gutter, xi_i = 0); 0 < alpha_i < C (on the gutter, xi_i = 0); alpha_i = C (on or inside the margin, or misclassified, xi_i >= 0). The SMO algorithm uses KKT violation as its selection criterion for which alpha pairs to optimize next.
 
 **Q: How do you extract feature importance from a kernel SVM?**
 **Short:** Linear SVM exposes weights directly, but kernel SVM needs permutation importance or SHAP since weights stay implicit.
@@ -920,7 +929,7 @@ For linear SVM: the weight vector w = sum_i alpha_i y_i x_i is explicitly availa
 
 6. For SVR, scale both features and target. SVR's epsilon parameter is in target units; an unscaled target makes epsilon meaningless and training unstable.
 
-7. When SVM performance is poor, check n_support_. If support vectors are > 30% of training set, the model is underfitting: try larger C, different kernel, or more features. If support vectors are < 5% and training error is near zero but test error is high, the model is overfitting: reduce C or increase gamma.
+7. When SVM performance is poor, check n_support_. Use held-out performance to assess fit. The support-vector count alone cannot diagnose underfitting or overfitting.
 
 8. Use permutation importance or SHAP for feature importance with kernel SVMs. Never report model.coef_ for RBF or polynomial kernels — it does not exist in the input space.
 
@@ -961,7 +970,7 @@ flowchart LR
 - 88% accuracy on held-out test set (40 samples) across 3 cancer subtypes
 - Baseline (majority class): 45%
 - Top discriminative genes matched known biomarkers from literature for 2 of 3 subtypes, providing biological validation
-- The sparse support vector set (12 support vectors out of 160 training samples) indicated a clean linear boundary in gene expression space
+- The fitted LinearSVC exposes feature weights through `coef_`. It does not expose a support-vector count.
 
 **Alternative considered**: RBF SVM scored 82% (lower — the linear kernel fits better in this very high-dimensional space, which is expected). Gradient boosting scored 79% due to insufficient data for ensemble methods.
 

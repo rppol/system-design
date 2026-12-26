@@ -45,6 +45,8 @@ Key insight: The bottleneck is almost never model accuracy — it is latency, th
 
 **Worked example: sizing replicas with Little's law.** The number of requests in flight is arrival rate times time in system, `L = lambda x W`. At 2,000 requests/s and 40 ms per request, `L = 2,000 x 0.040 = 80` requests are in flight at any moment. If one replica can work on 8 requests at once (its batch size or worker count) and you run replicas at 70% of that to leave headroom for bursts, you need `80 / (8 x 0.7) = 14.3`, so 15 replicas, plus one per zone for N+1. The same formula shows why latency regressions are capacity regressions: if a new model takes 60 ms, `L` becomes 120 and the fleet needs 22 replicas for the same traffic.
 
+<!-- clip littles-law-shop -->
+
 ---
 
 ## 4. Types / Architectures / Strategies
@@ -90,6 +92,8 @@ A note on where the model comes from: MLflow packages and hands off, and the run
 - Static batching: wait for exactly N requests, send together; simple but adds fixed latency
 - Dynamic batching: wait up to max_wait_ms or until max_batch_size reached; adaptive
 - Continuous batching (iteration-level): for LLMs, adds new requests mid-generation; maximizes GPU utilization
+
+<!-- clip finished-sequence-frees-its-slot-at-once -->
 
 ### Batch / Offline Inference
 - Scheduled or triggered scoring job that reads a table of inputs, runs the model over all of them, and writes predictions back — no online request path, no latency SLA
@@ -163,6 +167,8 @@ flowchart LR
 ```
 
 *The batcher holds requests until either the size or the wait-time bound trips, then runs one combined kernel; the response only leaves after postprocessing, so `max_wait_ms` is pure added latency you trade for throughput.*
+
+<!-- clip batch-leaves-when-full-or-late -->
 
 ### Deployment Strategies: Canary vs Shadow vs Blue-Green
 
@@ -511,33 +517,42 @@ The single most common capacity-planning error is summing percentiles across a c
 ```
 WRONG:  p99_end_to_end = p99_a + p99_b + p99_c + ...
 
-RIGHT:  P(all N services fast) = (1 - 0.01)^N        for N services each at p99
+RIGHT:  measure the end-to-end p99, or simulate it from per-hop latency histograms
+
+        P(all N services fast) = (1 - 0.01)^N        for N independent services each at p99
         P(at least one slow)   = 1 - 0.99^N
 ```
 
 **Read it like this.** "A percentile is a probability, and independent probabilities multiply
-rather than add — so chaining services does not stack their tails, it compounds their chances of
-being unlucky."
+rather than add: a longer chain meets a slow hop more often, but it rarely meets five at once."
 
 | Symbol | What it is |
 |--------|------------|
 | `p99 = 10ms` | 99% of calls finish in 10ms or less; 1% do not. It is a probability statement |
 | `N` | Number of services on the critical path of one user request |
 | `0.99^N` | Probability every hop lands in its fast 99%. Shrinks fast as `N` grows |
-| `1 - 0.99^N` | Probability at least one hop is in its slow tail. This is what users feel |
-| `0.99^(1/N)` | The per-service percentile you must actually hit for an end-to-end p99 |
+| `1 - 0.99^N` | Probability at least one hop is in its slow tail |
+| `0.99^(1/N)` | The per-service percentile at which 99% of requests meet no slow hop at all |
 
 **Walk one example.** Five services, each with p99 = 10ms:
 
 ```
   the naive answer:  5 x 10ms = 50ms "end-to-end p99"     <- wrong
 
-  what 50ms actually is:
+  what the five p99s do tell you:
     P(all five fast) = 0.99^5 = 0.95099
-    So 50ms is the end-to-end p95.1, not the p99.
+    P(at least one hop in its tail) = 1 - 0.95099 = 4.90%
+    -> roughly 1 request in 20 meets a slow hop, not 1 in 100.
 
-  P(at least one hop in its tail) = 1 - 0.95099 = 4.90%
-    -> roughly 1 request in 20 exceeds 50ms, not 1 in 100.
+  why that is not "1 in 20 exceeds 50ms":
+    one slow hop of 11ms + four usual hops of 2ms = 19ms
+
+  simulated end-to-end p99 (lognormal hops, p50 = 2ms, p99 = 10ms):
+      independent hops                     27ms
+      hops that are always slow together   50ms   <- p99s add up when all hops move together
+
+  The sum is no upper limit: hops of about 2ms with a 200ms stall in 0.8% of calls
+  have a p99 of 6ms each (sum 31ms) and an end-to-end p99 of 212ms
 
   chain length vs. fraction of requests hitting some tail:
       N = 1    1.000%
@@ -546,17 +561,19 @@ being unlucky."
       N = 5    4.901%
       N = 10   9.562%
 
-  to actually hit an end-to-end p99 across 5 hops, each hop needs:
-      0.99^(1/5) = 0.997992  ->  every service must hold its p99.8, not its p99
+  to let 99% of requests meet no slow hop across 5 hops, each hop needs:
+      0.99^(1/5) = 0.997992  ->  every service must hold its budget at p99.8, not at p99
 ```
 
-The last line is the operationally useful one. Meeting a 99th-percentile end-to-end SLA over five
-hops means each hop must meet its **99.8th** percentile — a far harsher bar than each hop's p99, and
-the reason deep microservice chains are so hostile to tail SLAs. Two fixes follow directly from the
-arithmetic: shorten `N` (fewer hops, parallel fan-out instead of serial chaining), or add hedged
-requests so one slow hop does not have to be waited on. Note also that these tails are only strictly
-independent in theory — a shared GC pause, a saturated NIC, or one hot downstream correlates them,
-which makes the real number worse than `1 - 0.99^N`, never better.
+The last line is the operationally useful one. When every hop gets its own latency budget, five
+independent hops all stay inside it for 99% of requests only if each one meets its **99.8th**
+percentile. Two fixes follow directly from the arithmetic: shorten `N` (fewer serial hops), or add
+hedged requests so one slow hop does not have to be waited on. Real hops are seldom independent: a
+shared GC pause, a saturated NIC, or one hot downstream makes them slow together. Fewer requests then
+meet a slow hop, but those meet several at once. For the lognormal hops above, the end-to-end p99
+climbs from 27ms towards the sum of 50ms. For rare long stalls it can fall instead: with 200ms stalls
+in 0.8% of calls, it is 212ms when the stalls are independent and 18ms when all hops share them. See
+[Tail Latency and Fan-Out](../../backend/tail_latency_and_fan_out/tail_latency_and_fan_out.md).
 
 ### Decoding Cost per Prediction
 

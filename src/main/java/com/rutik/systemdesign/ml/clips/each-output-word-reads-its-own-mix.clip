@@ -1,0 +1,158 @@
+# A translator writes one word at a time. Which source word does it read?
+writer ml-15
+page ml/natural_language_processing/attention_and_seq2seq.md
+stage 36 31.6 10
+example 0.83 0.10 0.05 0.02 1 the four shares of the walk on the page (4 source words), given here to made-up rows of a small sentence
+te text 1.1,1.7 left "English"
+E cells 21,4.3 grey "the black cat sleeps" side=68 tall=24
+tf text 1.1,6.9 left ""
+F cells 3.6,17.6 grey hidden "_|_|_|_" side=46 tall=40
+S cells 21.5,17.6 red hidden "_" side=64 tall=24 below "one strip"
+L0 cells 10.2,6.7 blue hidden "_ _ _" side=14 tall=9
+L1 cells 17.4,6.7 purple hidden "_ _ _" side=14 tall=9
+L2 cells 24.6,6.7 orange hidden "_ _ _" side=14 tall=9
+L3 cells 31.8,6.7 teal hidden "_ _ _" side=14 tall=9
+d0 dot 10.2,6.7 blue hidden
+d1 dot 17.4,6.7 purple hidden
+d2 dot 24.6,6.7 orange hidden
+d3 dot 31.8,6.7 teal hidden
+b00 bar 8.6,11 blue hidden w=28 0.001 "" ""
+b01 bar 15.8,11 purple hidden w=28 0.001 "" ""
+b02 bar 23,11 orange hidden w=28 0.001 "" ""
+b03 bar 30.2,11 teal hidden w=28 0.001 "" ""
+b10 bar 8.6,15.4 blue hidden w=28 0.001 "" ""
+b11 bar 15.8,15.4 purple hidden w=28 0.001 "" ""
+b12 bar 23,15.4 orange hidden w=28 0.001 "" ""
+b13 bar 30.2,15.4 teal hidden w=28 0.001 "" ""
+b20 bar 8.6,19.8 blue hidden w=28 0.001 "" ""
+b21 bar 15.8,19.8 purple hidden w=28 0.001 "" ""
+b22 bar 23,19.8 orange hidden w=28 0.001 "" ""
+b23 bar 30.2,19.8 teal hidden w=28 0.001 "" ""
+b30 bar 8.6,24.2 blue hidden w=28 0.001 "" ""
+b31 bar 15.8,24.2 purple hidden w=28 0.001 "" ""
+b32 bar 23,24.2 orange hidden w=28 0.001 "" ""
+b33 bar 30.2,24.2 teal hidden w=28 0.001 "" ""
+Q cells 8.8,9.1 gold hidden "ask" side=32 tall=17
+h1 text 1.1,28.3 left ""
+h2 text 1.1,30.4 left ""
+
+> A translator first turns each English word into a list of numbers.
+quote The encoder processes the input sequence and produces a sequence of hidden states
+set h1 "a coloured strip: the list of numbers of one word"
+then show L0
+then show L1
+then show L2
+then show L3
+
+> The old way squeezes them into one strip. All French words read the same strip.
+quote compressed an entire input sequence into a single fixed-size context vector
+show S
+show F
+set tf "French"
+set h1 "one strip has a fixed size: long sentences lose detail"
+then show d0+d1+d2+d3
+then move d0 19.25,17.6
+move d1 20.75,17.6
+move d2 22.25,17.6
+move d3 23.75,17.6
+then link S F[0] red
+link S F[1] red
+link S F[2] red
+link S F[3] red
+then paint F[0] red
+paint F[1] red
+paint F[2] red
+paint F[3] red
+set h2 "red: every French word gets the same strip"
+
+> Attention keeps all lists. The decoder, on the French side, asks: who fits?
+quote instead of a fixed context vector, the decoder at each step dynamically queries the encoder
+unlink S F[0]
+unlink S F[1]
+unlink S F[2]
+unlink S F[3]
+hide S+d0+d1+d2+d3
+paint F[0] grey
+paint F[1] grey
+paint F[2] grey
+paint F[3] grey
+set h1 "bars of a row: shares of its mix, together 1"
+set h2 "gold: the question, then the mix that comes back"
+show b00+b01+b02+b03
+then show Q from F[0]
+then move Q 31.5,9.1
+then fill b00 0.83
+fill b01 0.05
+fill b02 0.1
+fill b03 0.02
+then set b00 "0.83"
+then set Q[0] "mix"
+then move Q 8.8,9.1
+then move Q F[0]
+then hide Q
+set F[0] "le"
+paint F[0] gold
+expect 1 F gold
+
+> For the next word it asks again, from where it is now. Now "cat" gets most.
+quote Score every source position against where the decoder currently stands
+show b10+b11+b12+b13
+move Q 8.8,13.5
+set Q[0] "ask"
+then show Q from F[0]
+then move Q 31.5,13.5
+then fill b10 0.05
+fill b11 0.1
+fill b12 0.83
+fill b13 0.02
+then
+set b12 "0.83"
+then set Q[0] "mix"
+then move Q 8.8,13.5
+then move Q F[1]
+then hide Q
+set F[1] "chat"
+paint F[1] gold
+expect 2 F gold
+
+> French says "chat noir", cat black. So the third look jumps back to black.
+quote Off-diagonal heat appears only where the two languages reorder words
+show b20+b21+b22+b23
+move Q 8.8,17.9
+set Q[0] "ask"
+then show Q from F[1]
+then move Q 31.5,17.9
+then fill b20 0.05
+fill b21 0.83
+fill b22 0.1
+fill b23 0.02
+then
+set b21 "0.83"
+then set Q[0] "mix"
+then move Q 8.8,17.9
+then move Q F[2]
+then hide Q
+set F[2] "noir"
+paint F[2] gold
+expect 3 F gold
+
+> The last word reads "sleeps". Each word got its own mix of the same lists.
+quote This gives the decoder a "soft alignment" over the input
+show b30+b31+b32+b33
+move Q 8.8,22.3
+set Q[0] "ask"
+then show Q from F[2]
+then move Q 31.5,22.3
+then fill b30 0.02
+fill b31 0.05
+fill b32 0.1
+fill b33 0.83
+then
+set b33 "0.83"
+then set Q[0] "mix"
+then move Q 8.8,22.3
+then move Q F[3]
+then hide Q
+set F[3] "dort"
+paint F[3] gold
+expect 4 F gold

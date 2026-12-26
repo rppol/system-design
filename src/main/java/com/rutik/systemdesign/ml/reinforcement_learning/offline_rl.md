@@ -147,7 +147,9 @@ xychart-beta
     line "learned Q" [9.5, 4.0, 5.9, 6.3, 3.9, 11.0]
 ```
 
-The flat line is the true value of each action; it peaks near 0.2 and tapers off, exactly what a sane reward surface looks like. The spiking line is an *unconstrained* Q-network trained on logs from a behavior policy that rarely visited the extremes (std ~0.3 around 0) — at the two actions the data barely covers, `-1.0` and `1.0`, the network's own generalization error becomes a confident, wrong peak. Nothing in ordinary TD learning tells the network these two numbers are less trustworthy than the well-supported middle three; greedy policy improvement reads the spike as "this is clearly the best action" and ships a policy that has never once been validated there. CQL's regularizer and IQL's in-sample constraint (§4.2, §6) exist specifically to flatten spikes like these back toward the data-supported line.
+The low line is the true value of each action; it peaks near 0.2 and tapers off, exactly what a sane reward surface looks like. The spiking line is an *unconstrained* Q-network trained on logs from a behavior policy that rarely visited the extremes (std ~0.3 around 0) — at the two actions the data barely covers, `-1.0` and `1.0`, the network's own generalization error becomes a confident, wrong peak. Nothing in ordinary TD learning tells the network these two numbers are less trustworthy than the four better-supported ones between them; greedy policy improvement reads the spike as "this is clearly the best action" and ships a policy that has never once been validated there. CQL's regularizer and IQL's in-sample constraint (§4.2, §6) exist specifically to flatten spikes like these back toward the data-supported line.
+
+<!-- clip unseen-action-spike-is-picked-and-never-corrected -->
 
 ---
 
@@ -249,6 +251,8 @@ backups, exactly enough to carry the goal reward four steps back to `Q(0, forwar
 converged `Q(0, forward)`. So the run is also a warning: a Q-table read before value iteration
 has converged looks like a confident verdict ("stay is worthless") and is only an artifact of
 the training schedule.
+
+<!-- clip goal-reward-walks-back-one-state-per-sync -->
 
 The alpha=0 run is ordinary off-policy Q-learning on the logs and recovers a large, roughly correct value for "forward" — but this is exactly the setting where extrapolation error is a live risk (compare §5's spike: nothing here would have flagged a spurious estimate as spurious). CQL compresses every value, including the well-supported one, toward a smaller number — visible proof of the paper's central claim: the CQL Q-function is a deliberately **conservative lower bound**, not a best-effort point estimate, and that conservatism is the price paid for the safety guarantee.
 
@@ -353,6 +357,8 @@ truth.
 
 Both estimators only use the 20.4% of logged rows where the behavior policy happened to also play "forward" — every other row contributes zero to IPS and only its direct-method term to DR. That's already a 21% variance reduction from the same logs, from a single Q-function used purely as a control variate; the two estimators agree to within 10% of each other, which is the everyday sanity check for "does the direct-method component look consistent with the data."
 
+<!-- clip matching-only-counts-where-the-old-policy-agreed -->
+
 Now the horizon effect referenced in §3 and §5 — per-step importance ratios (mean 1, moderate spread) multiplied across a trajectory of length `H`:
 
 ```python
@@ -380,6 +386,8 @@ H=100  mean(W)=0.282  var(W)=148.697 ESS=   10.7  ESS/N=0.0005
 ```
 
 At `H=1`, 20,000 logged trajectories are worth 16,003 real samples — a mild, tolerable loss. By `H=100`, the same 20,000 trajectories are worth **10.7** — the entire batch's estimate is effectively decided by a handful of trajectories whose cumulative importance weight happened not to collapse toward zero.
+
+<!-- clip long-episodes-leave-one-run-carrying-the-weight -->
 
 **The closed form behind the table.** Each per-step ratio has mean 1 and variance `0.5^2 = 0.25`, so its second moment is `1.25`. The product of `H` independent ratios has second moment `1.25^H`, and the effective sample size fraction is about `E[W]^2 / E[W^2] = 1.25^-H`. That gives 0.80 at `H=1`, 0.33 at `H=5`, 0.11 at `H=10` and 0.012 at `H=20`, the same collapse the simulation shows. From `H=10` on, the sampled ESS sits *above* the formula (0.031 against 0.012 at `H=20`, 0.0018 against 1.4e-5 at `H=50`), and the sampled `mean(W)` falls below 1: 20,000 draws no longer reach the rare huge weights that carry the true mean, so the sample understates the variance. That is the worst property of long-horizon IS: the estimate looks calmer than it is exactly when it is least reliable. To keep ESS above 10% of the batch, solve `1.25^-H >= 0.1`, which gives `H <= 10`.
 
@@ -438,7 +446,7 @@ Read the two columns together. On locomotion the four non-BC methods are within 
 | Self-normalized IPS (SNIPS) | Small bias, vanishes as data grows | Lower than IPS; bounded by the reward range | No | Same collapse, a little later | Default replacement for plain IPS |
 | Per-decision IS | Unbiased | Lower than trajectory IS; each reward uses only the ratios up to its own step | No | Better than trajectory IS, still exponential | Multi-step with short horizons |
 | Direct method / FQE | Biased by model error, invisible offline | Lowest | Yes | Does not collapse | Long horizons, as one input to DR |
-| Doubly robust | Unbiased if either the model or the propensities are right | Between DM and IPS (§6: 21% below IPS) | Yes | Degrades more slowly than IS | The default for a ship gate |
+| Doubly robust | Where the logs have support, unbiased if either the model or the propensities are right | Between DM and IPS (§6: 21% below IPS) | Yes | Degrades more slowly than IS | The default for a ship gate |
 
 ---
 
@@ -476,7 +484,7 @@ weights = pi_e_prob / logged_prop_assumed                   # importance ratio i
 # the logging policy, and neither training nor evaluation has any real basis.
 ```
 
-This is the single most common way real offline RL projects fail, and it fails upstream of any algorithm choice: recall from §6 that even a *moderate* coverage gap (20.4% support for "always forward") already produced an IPS variance of 133 against a DR variance of 105 — both usably finite because the true propensity was nonzero and known. Push that coverage to zero and both estimators stop being finite-variance estimators of anything.
+This is the single most common way real offline RL projects fail, and it fails upstream of any algorithm choice: recall from §6 that even a *moderate* coverage gap (20.4% support for "always forward") already produced an IPS variance of 133 against a DR variance of 105 — both usably finite because the true propensity was nonzero and known. As that coverage falls toward zero, the variance of both estimators grows without bound. At zero the logs hold no row for the action: IPS counts it as 0 and DR uses the model alone, so both can be biased, and the logs cannot show by how much.
 
 **Fix:** inject deliberate randomization into the production policy before logging — epsilon-exploration, or Thompson-sampling-style logging as in [`online_learning_and_bandits.md`](../recommender_systems/online_learning_and_bandits.md) — and log the *actual* probability assigned to the action taken, not a value assumed after the fact. Where per-request randomization is politically or operationally impossible, use a switch-back or staggered geographic/cohort rollout design instead of trying to retrofit propensities onto a deterministic log. If neither is available, do not run offline RL or OPE on that data; reformulate the problem as an online bandit with mandatory exploration budget going forward.
 
@@ -596,9 +604,9 @@ The penalty term is `logsumexp_a Q(s,a) - Q(s, a_logged)`: the first term is a s
 Standard TD control bootstraps off `max_a' Q(s', a')`, which requires evaluating Q at whatever action currently looks best — potentially one never logged at that state. IQL instead trains a separate value network `V(s)` as an **expectile regression** of `Q(s, a_logged)`: at expectile `tau > 0.5`, this asymmetrically weights positive residuals more heavily than negative ones, which pulls `V(s)` toward the *upper* end of the logged actions' values without ever computing `Q` at any action outside the batch. The Q-function then bootstraps off `V(s')` rather than `max_a' Q(s', a')`, so an out-of-distribution query never enters the picture at any stage. §6's run shows this concretely: `V(s)` rises monotonically toward the goal state using only the three logged actions per state, no `max` anywhere in the graph.
 
 **Q: What does a doubly robust estimator combine, and why is it usually lower-variance than plain IPS?**
-**Short:** It sums a direct-method value estimate with an importance-weighted correction, staying unbiased if either half is right.
+**Short:** It sums a direct-method value estimate with an importance-weighted correction, staying unbiased if either half is right where the logs have support.
 
-DR estimates a candidate policy's value as `V_hat(s) + w * (r - Q_hat(s,a))` — a direct-method term (`V_hat`, computed from a trained Q-function, using no importance weight at all) plus an importance-weighted *residual* correction rather than the importance-weighted reward itself. The "doubly robust" property is that the estimate stays unbiased if either the direct-method Q-function or the propensity weights are correct, even if the other is wrong. Variance drops because the residual `(r - Q_hat)` is typically small and centered near zero wherever `Q_hat` is a reasonable model, so the importance weight — the main source of IPS's variance — is multiplying a much smaller quantity. §6 measured this directly: 133 (IPS) down to 105 (DR) on the same logs, roughly a 21% cut, using the same `q_cql` trained earlier in the same file as the direct-method term.
+DR estimates a candidate policy's value as `V_hat(s) + w * (r - Q_hat(s,a))` — a direct-method term (`V_hat`, computed from a trained Q-function, using no importance weight at all) plus an importance-weighted *residual* correction rather than the importance-weighted reward itself. The "doubly robust" property is that the estimate stays unbiased if either the direct-method Q-function or the propensity weights are correct, even if the other is wrong. That holds only where the logs have support: for an action that was never logged, DR has the model alone. Variance drops because the residual `(r - Q_hat)` is typically small and centered near zero wherever `Q_hat` is a reasonable model, so the importance weight — the main source of IPS's variance — is multiplying a much smaller quantity. §6 measured this directly: 133 (IPS) down to 105 (DR) on the same logs, roughly a 21% cut, using the same `q_cql` trained earlier in the same file as the direct-method term.
 
 **Q: What is the philosophical difference between policy-constraint methods (BCQ, TD3+BC) and value-regularization methods (CQL)?**
 **Short:** One constrains which actions the policy can propose; the other regularizes the value function used to judge them.

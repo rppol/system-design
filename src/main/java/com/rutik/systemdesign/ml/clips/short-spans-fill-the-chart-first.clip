@@ -1,0 +1,162 @@
+# How does a parser find the tree of a sentence without trying every tree?
+writer ml-15
+page ml/natural_language_processing/syntactic_parsing.md
+stage 36 31.4 10
+example 0 1 2 3 4 5 6 7 8 9 10 the number of finished boxes, 4 + 3 + 2 + 1
+P plot 18.5,10.5 hidden w=360 h=200 x=0..360 y=0..200
+k1 curve P gold hidden "148,158 62,158 54,157 48,151 46,143 46,34"
+k2 curve P gold hidden "190,144 208,126"
+k3 curve P gold hidden "200,98 194,91 186,89 150,89 142,86 140,79 140,34"
+k4 curve P gold hidden "232,98 248,80"
+k5 curve P gold hidden "248,52 232,34"
+k6 curve P gold hidden "272,52 288,34"
+w0 text 6.5,21.3 "she"
+w1 text 14.5,21.3 "eats"
+w2 text 22.5,21.3 "red"
+w3 text 30.5,21.3 "apples"
+c11 cells 6.5,18.5 grey "_" side=64 tall=28
+c22 cells 14.5,18.5 grey "_" side=64 tall=28
+c33 cells 22.5,18.5 grey "_" side=64 tall=28
+c44 cells 30.5,18.5 grey "_" side=64 tall=28
+c12 cells 10.5,13.9 grey "_" side=64 tall=28
+c23 cells 18.5,13.9 grey "_" side=64 tall=28
+c34 cells 26.5,13.9 grey "_" side=64 tall=28
+c13 cells 14.5,9.3 grey "_" side=64 tall=28
+c24 cells 22.5,9.3 grey "_" side=64 tall=28
+c14 cells 18.5,4.7 grey "_" side=64 tall=28
+d1 dot 6.5,18.5 orange hidden
+d2 dot 14.5,18.5 orange hidden
+n text 35,1.7 right "boxes done: 0"
+h1 text 1.1,24 left "NP: a thing, V: verb, Adj: adjective, N: noun"
+h2 text 1.1,26.1 left "rules: NP = Adj + N, VP = V + NP, S = NP + VP"
+h3 text 1.1,28.2 left ""
+h4 text 1.1,30.3 left ""
+
+> A box stands for all words under it. First each word alone gets its kind.
+quote width 1 : lexical rules fill the diagonal (she->NP, eats->V, ...)
+
+then set c11[0] "NP"
+paint c11[0] blue
+set n "boxes done: 1"
+then set c22[0] "V"
+paint c22[0] blue
+set n "boxes done: 2"
+then set c33[0] "Adj"
+paint c33[0] blue
+set n "boxes done: 3"
+then set c44[0] "N, NP"
+paint c44[0] blue
+set n "boxes done: 4"
+expect 4 c11+c22+c33+c44 blue
+
+> Then each pair. Two boxes below must fit a rule. Only Adj + N does: it makes NP.
+quote width 2 : chart[3][4]=NP  via  NP -> Adj N
+set h3 "orange: two boxes are tried, none: no rule fits"
+move d1 6.5,18.5
+move d2 14.5,18.5
+then show d1+d2
+then move d1 9.3,13.9
+move d2 11.7,13.9
+then hide d1+d2
+set n "boxes done: 5"
+set c12[0] "none"
+then move d1 14.5,18.5
+move d2 22.5,18.5
+then show d1+d2
+then move d1 17.3,13.9
+move d2 19.7,13.9
+then hide d1+d2
+set n "boxes done: 6"
+set c23[0] "none"
+then move d1 22.5,18.5
+move d2 30.5,18.5
+then show d1+d2
+then move d1 25.3,13.9
+move d2 27.7,13.9
+then hide d1+d2
+set n "boxes done: 7"
+set h4 "fits: NP = Adj + N"
+set c34[0] "NP"
+paint c34[0] blue
+expect 1 c12+c23+c34 blue "NP"
+
+> Runs of three can be cut in two places. "eats" + "red apples" is V + NP: a VP.
+quote width 3 : chart[2][4]=VP  via  VP -> V NP   (split at k=2)
+quote 2 cells   2 split points each
+set h4 ""
+move d1 6.5,18.5
+move d2 18.5,13.9
+then show d1+d2
+then move d1 13.3,9.3
+move d2 15.7,9.3
+then hide d1+d2
+then move d1 10.5,13.9
+move d2 22.5,18.5
+then show d1+d2
+then move d1 13.3,9.3
+move d2 15.7,9.3
+then hide d1+d2
+set n "boxes done: 8"
+set c13[0] "none"
+then move d1 18.5,13.9
+move d2 30.5,18.5
+then show d1+d2
+then move d1 21.3,9.3
+move d2 23.7,9.3
+then hide d1+d2
+then move d1 14.5,18.5
+move d2 26.5,13.9
+then show d1+d2
+then move d1 21.3,9.3
+move d2 23.7,9.3
+then hide d1+d2
+set n "boxes done: 9"
+set h4 "fits: VP = V + NP"
+set c24[0] "VP"
+paint c24[0] blue
+expect 1 c13+c24 blue "VP"
+
+> The top box has all four words, with three cuts. "she" + the VP make S: correct.
+quote width 4 : chart[1][4]=S   via  S  -> NP VP  (split at k=1)  = accepted
+quote 1 cell    3 split points
+set h4 ""
+move d1 14.5,9.3
+move d2 30.5,18.5
+then show d1+d2
+then move d1 17.3,4.7
+move d2 19.7,4.7
+then hide d1+d2
+then move d1 10.5,13.9
+move d2 26.5,13.9
+then show d1+d2
+then move d1 17.3,4.7
+move d2 19.7,4.7
+then hide d1+d2
+then move d1 6.5,18.5
+move d2 22.5,9.3
+then show d1+d2
+then move d1 17.3,4.7
+move d2 19.7,4.7
+then hide d1+d2
+set n "boxes done: 10"
+set h4 "fits: S = NP + VP"
+set c14[0] "S"
+paint c14[0] blue
+expect 1 c14 blue "S"
+
+> Now walk back down from S. 10 boxes, each worked out once, hold the tree.
+quote Every cell is written once and read many times
+quote 10 cells = n(n+1)/2 = 4*5/2 = 10
+set h3 "gold: the tree"
+set h4 ""
+paint c14[0] gold
+then trace k1+k2
+then paint c11[0] gold
+paint c24[0] gold
+then trace k3+k4
+then paint c22[0] gold
+paint c34[0] gold
+then trace k5+k6
+then paint c33[0] gold
+paint c44[0] gold
+expect 7 c11+c22+c33+c44+c34+c24+c14 gold

@@ -1,0 +1,201 @@
+# An LLM answers many questions at once. What happens when a short answer is ready?
+writer ml-14
+page ml/model_serving_and_inference/model_serving_and_inference.md
+example 0 1 2 3 4 5 7 8 9 12 made-up answer lengths of 12, 3, 5, 4, 4, 5, 7, 5 and 3 steps on 4 slots, both schedules simulated in Python
+stage 36 35.2 10
+h1 text 1.1,1.7 left "static batch"
+D1 text 35.4,1.7 right "done: 0"
+h2 text 1.1,15.9 left "continuous batching"
+D2 text 35.4,15.9 right "done: 0"
+z3 bar 20.78,24.5 grey w=285.6 0 "" ""
+z2 bar 20.78,22.4 grey w=285.6 0 "" ""
+z1 bar 20.78,20.3 grey w=285.6 0 "" ""
+z0 bar 20.78,18.2 grey w=285.6 0 "" ""
+x0 text 1.1,4.0 left "slot 1"
+y0 text 1.1,18.2 left "slot 1"
+sA bar 20.78,4.0 blue w=285.6 0 "" ""
+x1 text 1.1,6.1 left "slot 2"
+y1 text 1.1,20.3 left "slot 2"
+sB bar 20.78,6.1 blue w=285.6 0 "" ""
+x2 text 1.1,8.2 left "slot 3"
+y2 text 1.1,22.4 left "slot 3"
+sC bar 20.78,8.2 blue w=285.6 0 "" ""
+x3 text 1.1,10.3 left "slot 4"
+y3 text 1.1,24.5 left "slot 4"
+sD bar 20.78,10.3 blue w=285.6 0 "" ""
+cA bar 20.78,18.2 blue w=285.6 0 "" ""
+cB bar 10.07,20.3 blue w=71.4 0 "" ""
+cC bar 12.45,22.4 blue w=119.0 0 "" ""
+cD bar 11.26,24.5 blue w=95.2 0 "" ""
+cE bar 18.4,20.3 blue w=95.2 0 "" ""
+cF bar 21.97,24.5 blue w=119.0 0 "" ""
+cG bar 26.73,22.4 blue w=166.6 0 "" ""
+cH bar 29.11,20.3 blue w=119.0 0 "" ""
+cI bar 31.49,24.5 blue w=71.4 0 "" ""
+pA cells 7.6,12.9 grey "A" side=20 tall=17
+rA cells 7.6,27.1 grey "A" side=20 tall=17
+pB cells 10.2,12.9 grey "B" side=20 tall=17
+rB cells 10.2,27.1 grey "B" side=20 tall=17
+pC cells 12.8,12.9 grey "C" side=20 tall=17
+rC cells 12.8,27.1 grey "C" side=20 tall=17
+pD cells 15.4,12.9 grey "D" side=20 tall=17
+rD cells 15.4,27.1 grey "D" side=20 tall=17
+pE cells 18.0,12.9 grey "E" side=20 tall=17
+rE cells 18.0,27.1 grey "E" side=20 tall=17
+pF cells 20.6,12.9 grey "F" side=20 tall=17
+rF cells 20.6,27.1 grey "F" side=20 tall=17
+pG cells 23.2,12.9 grey "G" side=20 tall=17
+rG cells 23.2,27.1 grey "G" side=20 tall=17
+pH cells 25.8,12.9 grey "H" side=20 tall=17
+rH cells 25.8,27.1 grey "H" side=20 tall=17
+pI cells 28.4,12.9 grey "I" side=20 tall=17
+rI cells 28.4,27.1 grey "I" side=20 tall=17
+w1 text 1.1,12.9 left "queue"
+w2 text 1.1,27.1 left "queue"
+N dot 6.5,29.6 gold
+T text 1.1,29.6 left "step 0"
+l1 text 1.1,32.2 left "blue: being written, one word of each a step"
+l2 text 1.1,34.1 left ""
+
+> Two ways to run the same 9 questions. First static: 4 start, the others wait.
+quote Static batching forms a fixed batch and runs all sequences to completion together
+move pA 7.6,4.0
+paint pA[0] blue
+move pB 7.6,6.1
+paint pB[0] blue
+move pC 7.6,8.2
+paint pC[0] blue
+move pD 7.6,10.3
+paint pD[0] blue
+then move N 11.26,29.6
+set T "step 2"
+fill sA 2/12
+fill sB 2/12
+fill sC 2/12
+fill sD 2/12
+expect 4 pA+pB+pC+pD blue
+
+> B, D and C are ready early. But the batch is fixed, so their slots stand idle.
+quote cannot return any until the longest completes
+then move N 13.64,29.6
+set T "step 3"
+fill sA 3/12
+fill sB 3/12
+fill sC 3/12
+fill sD 3/12
+then paint sB orange
+paint pB[0] orange
+set l2 "orange: ready, but held until the batch ends"
+then move N 16.02,29.6
+set T "step 4"
+fill sA 4/12
+fill sB 3/12
+fill sC 4/12
+fill sD 4/12
+then paint sD orange
+paint pD[0] orange
+then move N 18.4,29.6
+set T "step 5"
+fill sA 5/12
+fill sB 3/12
+fill sC 5/12
+fill sD 4/12
+then paint sC orange
+paint pC[0] orange
+expect 3 pA+pB+pC+pD orange
+
+> The batch ends with its longest answer, A, at step 12. Until then E to I wait.
+quote so short requests wait for the longest and the GPU pads
+then move N 35.06,29.6
+set T "step 12"
+fill sA 12/12
+fill sB 3/12
+fill sC 5/12
+fill sD 4/12
+then paint sA+pA[0]+sB+pB[0]+sC+pC[0]+sD+pD[0] green
+set D1 "done: 4"
+set l2 "green: done and sent"
+expect 4 pA+pB+pC+pD green
+
+> Start again, now the lower way. B is ready, so E takes its slot at once.
+quote as soon as a sequence finishes, its slot is freed and a queued request joins
+move N 6.5,29.6
+set T "step 0"
+then move rA 7.6,18.2
+paint rA[0] blue
+move rB 7.6,20.3
+paint rB[0] blue
+move rC 7.6,22.4
+paint rC[0] blue
+move rD 7.6,24.5
+paint rD[0] blue
+then move N 13.64,29.6
+set T "step 3"
+fill cA 3/12
+fill cB 3/3
+fill cC 3/5
+fill cD 3/4
+then paint cB+rB[0] green
+set D2 "done: 1"
+then move rE 14.74,20.3
+paint rE[0] blue
+expect 1 rB green
+
+> Each free slot takes the next question. The long A runs on beside them.
+quote filling slots freed by completed sequences
+then move N 16.02,29.6
+set T "step 4"
+fill cA 4/12
+fill cC 4/5
+fill cD 4/4
+fill cE 1/4
+then paint cD+rD[0] green
+set D2 "done: 2"
+then move rF 17.12,24.5
+paint rF[0] blue
+then move N 18.4,29.6
+set T "step 5"
+fill cA 5/12
+fill cC 5/5
+fill cE 2/4
+fill cF 1/5
+then paint cC+rC[0] green
+set D2 "done: 3"
+then move rG 19.5,22.4
+paint rG[0] blue
+then move N 23.16,29.6
+set T "step 7"
+fill cA 7/12
+fill cE 4/4
+fill cF 3/5
+fill cG 2/7
+then paint cE+rE[0] green
+set D2 "done: 4"
+then move rH 24.26,20.3
+paint rH[0] blue
+then move N 27.92,29.6
+set T "step 9"
+fill cA 9/12
+fill cF 5/5
+fill cG 4/7
+fill cH 2/5
+then paint cF+rF[0] green
+set D2 "done: 5"
+then move rI 29.02,24.5
+paint rI[0] blue
+expect 5 rA+rB+rC+rD+rE+rF+rG+rH+rI green
+
+> Step 12: 9 answers are done, not 4. The same slots, the same time.
+quote keeping the GPU saturated and cutting tail latency
+then move N 35.06,29.6
+set T "step 12"
+fill cA 12/12
+fill cG 7/7
+fill cH 5/5
+fill cI 3/3
+then paint cA+rA[0] green
+paint cG+rG[0] green
+paint cH+rH[0] green
+paint cI+rI[0] green
+set D2 "done: 9"
+expect 9 rA+rB+rC+rD+rE+rF+rG+rH+rI green

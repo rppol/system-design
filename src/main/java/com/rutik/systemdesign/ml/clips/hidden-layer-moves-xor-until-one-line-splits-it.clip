@@ -1,0 +1,91 @@
+# No straight line splits these four points. How does a hidden layer do it?
+writer ml-16
+page ml/neural_network_fundamentals/neural_network_fundamentals.md
+stage 36 35.6 10
+example 3 4 the points that are right for the lines drawn here, counted in the picture
+P plot 18.5,14.6 w=320 h=220 x=-0.6..2.6 y=-0.6..1.6
+yl text 1.1,1.6 left "up: input 2"
+xl text 34.5,27 right "to the right: input 1"
+A1 curve P grey hidden "0.5,-0.6 0.5,1.6"
+A2 curve P grey hidden "-0.6,1.1 1.1,-0.6"
+A3 curve P grey hidden "-0.1,1.6 2.1,-0.6"
+B1 curve P green hidden "-0.6,-0.55 2.6,1.05"
+C2 curve P green hidden "-0.6,1.1 1.1,-0.6"
+C3 curve P green hidden "-0.1,1.6 2.1,-0.6"
+a dot P:0,0 blue hidden "0,0"
+b dot P:0,1 orange hidden "0,1"
+c dot P:1,0 orange hidden "1,0"
+d dot P:1,1 blue hidden "1,1"
+w1 cells P:0,-0.22 red hidden "wrong" side=48 tall=19
+w2 cells P:1.42,1 red hidden "wrong" side=48 tall=19
+w3 cells P:0,0.78 red hidden "wrong" side=48 tall=19
+tw text P:1,-0.27 ""
+l1 text 1.1,29.3 left "orange: exactly one input is 1, blue: the others"
+l2 text 1.1,31.4 left ""
+l3 text 1.1,33.5 left ""
+
+> Orange if exactly one of the two inputs is 1. The rule has the name XOR.
+quote XOR is 1 for `(0,1)` and `(1,0)` and 0 for `(0,0)` and `(1,1)`
+show a+b+c+d
+expect 2 b+c orange
+expect 2 a+d blue
+
+> Try a straight line. Wherever it goes, a point stands with the wrong colour.
+quote no single line separates those, so a perceptron fails
+trace A1
+then show w2+w3
+then
+then hide A1+w2+w3
+then trace A2
+then show w2
+then
+then hide A2+w2
+then trace A3
+then show w1
+set l2 "one straight line: 3 of 4 points at best"
+expect 1 w1 red
+
+> Hidden unit 1 adds the two inputs. That sum is the new place to the right.
+quote `h1 = ReLU(x1 + x2)`
+quote 1, 1 | 2 | 1 | 0
+hide A3+w1
+set xl "to the right: input 1 + input 2"
+set yl ""
+then move a P:0,0
+move b P:1,0
+move c P:1,0
+move d P:2,0
+then set b ""
+set c ""
+set tw "0,1 and 1,0"
+
+> Hidden unit 2 gives only the part of the sum above 1. So "1,1" goes up by 1.
+quote `h2 = ReLU(x1 + x2 - 1)`
+quote 1, 1 | 2 | 1 | 0
+set yl "up: the part of the sum above 1"
+then move d P:2,1
+expect 2 a+d blue
+
+> Now one straight line is enough. Orange below it, blue above it: 4 of 4.
+quote output `y = h1 - 2 h2`
+quote bends the input space so that the output layer's single line can separate it
+trace B1
+expect 2 b+c orange
+expect 2 a+d blue
+then set l3 "hidden layer, then one line: 4 of 4 points"
+
+> Back at the first places, this one line becomes two, with orange in between.
+quote The hidden layer bends the input space
+math 0.5 + 0 = 0.5
+hide B1
+set tw ""
+set xl "to the right: input 1"
+set yl "up: input 2"
+then move b P:0,1
+move c P:1,0
+move d P:1,1
+then set b "0,1"
+set c "1,0"
+then trace C2+C3
+expect 2 b+c orange
+expect 2 a+d blue

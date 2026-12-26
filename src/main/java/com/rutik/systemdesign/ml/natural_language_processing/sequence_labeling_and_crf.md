@@ -44,8 +44,8 @@ per-token classifier that argmaxes each position independently can produce `O` t
 illegal transition, because `I-PER` (inside a person) must follow a `B-PER` or another `I-PER`.
 
 **Why it matters:** joint decoding turns a set of locally-plausible-but-globally-inconsistent
-guesses into one globally-optimal, *valid* label sequence. On CoNLL-2003 the CRF layer buys
-+1–2 F1 over a softmax head for near-zero cost; on domain corpora with ambiguous boundaries
+guesses into one globally-optimal, *valid* label sequence. On CoNLL-2003 a CRF layer on an
+LSTM encoder buys +1–2 F1 over a softmax head for near-zero cost (about 0 to +0.2 on BERT-type encoders); on domain corpora with ambiguous boundaries
 (medical "type 2 diabetes mellitus") it buys +3–4 F1.
 
 **Key insight:** the difference between a CRF and an MEMM is *where you normalize*. An MEMM
@@ -267,6 +267,8 @@ two. Watch branch A win despite the observation clearly favouring branch B:
   Branch A wins by 0.05 while never having looked at the observation at all.
 ```
 
+<!-- clip fewer-exits-win-without-looking -->
+
 This is the `rib` vs `rob` example from Lafferty et al. in miniature. The low-branching state is
 *rewarded for being uninformative*: because its single arc must carry all 1.00 of the mass, it can
 never be penalized by a mismatching observation, while the informative state has to split its mass and
@@ -363,8 +365,8 @@ orderings are legal". Lample's char+word BiLSTM-CRF reached 90.94 F1 on CoNLL-20
 
 - **BERT + softmax head** — a `Linear(768, K)` head on a pretrained transformer produces emissions;
   self-attention already captures long-range context, so it hits ~92.8 F1 on CoNLL and a CRF adds
-  only ~+0.2 F1 (the transformer learned most transition structure). Still helps on small/domain data.
-- **BERT + CRF** — add the CRF back for guaranteed-valid sequences and +2–4 F1 on domain corpora.
+  only 0 to +0.2 F1 (the transformer learned most transition structure). Still helps on small/domain data.
+- **BERT + CRF** — add the CRF back, with forbidden tag pairs pinned, for guaranteed-valid sequences and +2–4 F1 on domain corpora.
 - **Span-based / pointer NER** — drop per-token tags: enumerate candidate spans `(i, j)`, score each
   for a type, allow overlaps. The only way to represent **nested entities** ("Bank of America" — LOC
   inside ORG). Cost `O(n^2)` spans; cap span length (e.g. 10) to stay tractable.
@@ -478,7 +480,10 @@ Look at column 2 to see joint decoding earn its keep. On emissions alone `I-PER`
 "Musk" while `O` scores `-2.0`, so a per-token argmax would also pick `I-PER` here — but it would have
 picked `O` at column 1 if `O`'s emission had edged out `B-PER`, producing the illegal `O, I-PER`. The
 `-inf` at `O -> I-PER` makes that path score negative infinity, so Viterbi cannot return it at any
-price. This is the mechanical reason a CRF head has a 0% invalid-sequence rate rather than a low one.
+price. Pin the start score of `I-PER` the same way (here it is only `-5.0`), and the
+invalid-sequence rate is 0%; learned scores alone only make the rate low.
+
+<!-- clip keep-one-way-into-each-tag-then-walk-back -->
 
 ### Linear-chain CRF feature-function scoring
 
@@ -537,8 +542,8 @@ flowchart TD
 ```
 
 The BiLSTM produces context-aware emission scores (each token sees the whole sentence); the CRF
-layer contributes only the learned transition matrix and Viterbi decoding, guaranteeing valid tag
-sequences the LSTM alone might violate.
+layer contributes only the learned transition matrix and Viterbi decoding, which make invalid tag
+sequences rare, and impossible once the forbidden pairs are pinned to a very low score.
 
 ---
 
@@ -878,8 +883,8 @@ the CRF's transition constraints buy +2–4 F1 over a plain token-classification
 
 | Metric | Softmax head | CRF head |
 |--------|--------------|----------|
-| Invalid sequences (I-after-O) | possible (~0.5–1% of outputs) | impossible (0%) |
-| CoNLL-2003 F1 delta | baseline | +0.2 to +2 |
+| Invalid sequences (I-after-O) | possible (~0.5–1% of outputs) | rare, 0% with forbidden pairs pinned |
+| CoNLL-2003 F1 delta | baseline | +1 to +2 on an LSTM encoder, 0 to +0.2 on BERT |
 | Domain NER F1 delta | baseline | +2 to +4 |
 | Decode cost | argmax, `O(T·K)` | Viterbi, `O(T·K^2)` |
 | Extra parameters | none | `(K+2)·K` transition matrix (~tens–hundreds) |
@@ -892,7 +897,7 @@ the CRF's transition constraints buy +2–4 F1 over a plain token-classification
 |--------|------|
 | **classic CRF** (sklearn-crfsuite / CRF++) | no GPU; modest data (1K–50K sentences) with craftable features; interpretability matters (weights are inspectable) |
 | **BiLSTM-CRF** | 10K+ labeled sentences, learned features wanted, but transformer cost/latency is unaffordable |
-| **BERT + CRF** | top accuracy on domain text with long/ambiguous spans; downstream needs *guaranteed valid* BIO (no I-after-O) |
+| **BERT + CRF** | top accuracy on domain text with long/ambiguous spans; downstream needs *guaranteed valid* BIO (no I-after-O), with forbidden pairs pinned |
 | **span-based / pointer** | entities can nest or overlap (medical dosage, legal compounds); score types independently of a tag chain |
 
 **Do NOT use CRF-based sequence labeling when:** the task is *sequence* classification (one label
@@ -915,14 +920,24 @@ tags = emissions.argmax(dim=-1).tolist()     # no transition awareness
 
 # FIXED: joint decoding with a CRF (Viterbi over emissions + transitions)
 from torchcrf import CRF
-crf = CRF(num_tags, batch_first=True)
+crf = CRF(num_tags, batch_first=True)        # trained; transitions[i, j] scores tag i -> tag j
+with torch.no_grad():                        # pin each forbidden pair, and I- as the first tag
+    for to_tag, j in tag_id.items():
+        if to_tag.startswith("I-"):
+            crf.start_transitions[j] = -1e4
+            for from_tag, i in tag_id.items():
+                if from_tag[2:] != to_tag[2:]:
+                    crf.transitions[i, j] = -1e4
 tags = crf.decode(emissions.unsqueeze(0), mask=mask)[0]
-#   -> ['B-PER', 'I-PER', 'O']  — the transition matrix makes O->I-PER score -inf.
+#   -> ['B-PER', 'I-PER', 'O']  with O->I-PER and the other forbidden pairs pinned
 ```
 
 Production symptom: a NER service returned `I-ORG` spans with no preceding `B-ORG`; the span
-extractor silently dropped them, so ~0.8% of true entities vanished. Adding the CRF layer removed
-all invalid transitions and recovered +1.7 F1 on CoNLL-2003.
+extractor silently dropped them, so ~0.8% of true entities vanished. Adding a CRF layer with
+the forbidden pairs pinned removed all invalid transitions and, on its LSTM encoder, recovered
++1.7 F1 on CoNLL-2003.
+
+<!-- clip best-path-beats-best-tags -->
 
 ### Pitfall 2: the MEMM label-bias trap (local normalization)
 
@@ -1097,7 +1112,7 @@ for word_id in encoding.word_ids():
 | `CRF++` | C++ CRF trainer/decoder | template-based features; classic production tool |
 | `pytorch-crf` (`torchcrf`) | CRF layer for neural models | forward algorithm + Viterbi + masking; drop-in on any encoder |
 | `TorchCRF` / `allennlp` `ConditionalRandomField` | alternative CRF layers | AllenNLP supports constrained decoding (allowed-transition masks) |
-| `transformers` `AutoModelForTokenClassification` | BERT token classifier | softmax head; add a CRF for guaranteed-valid spans |
+| `transformers` `AutoModelForTokenClassification` | BERT token classifier | softmax head; add a CRF with forbidden pairs pinned for guaranteed-valid spans |
 | `seqeval` | entity-level NER evaluation | span-level P/R/F1 for BIO/BIOES; the correct metric |
 | `spaCy` / `spacy-transformers` | production NER pipelines | transition-based or transformer NER; batch + serialization |
 | `Flair` | contextual embeddings + BiLSTM-CRF | strong multilingual sequence labeling |
@@ -1109,12 +1124,13 @@ for word_id in encoding.word_ids():
 ## 12. Interview Questions with Answers
 
 **Q: Why add a CRF layer on top of a neural encoder instead of a plain softmax head?**
-**Short:** A CRF decodes the whole sequence jointly with a transition matrix, so it never emits an invalid tag transition the way independent softmax can.
-A CRF decodes the whole sequence jointly so it can never emit an invalid tag transition like
-`I-PER` after `O`, whereas an independent softmax argmax can. The softmax head scores each token
+**Short:** A CRF scores tag pairs and decodes the best whole sequence; with forbidden pairs pinned very low it never emits I-PER after O, which softmax can.
+A CRF decodes the whole sequence jointly, so learned transitions make an invalid pair like `I-PER`
+after `O` rare, and pinning that pair to a very low score rules it out; an independent softmax
+argmax can emit it at any time. The softmax head scores each token
 independently; the CRF adds a learned transition matrix and runs Viterbi to find the globally
-best *valid* path. It costs a `(K, K)` matrix and `O(T·K^2)` decoding but buys +1–2 F1 on CoNLL
-and +2–4 F1 on domain corpora with ambiguous boundaries. Use it whenever downstream code assumes
+best path. It costs a `(K, K)` matrix and `O(T·K^2)` decoding but buys +1–2 F1 on CoNLL
+with an LSTM encoder (0 to +0.2 with BERT) and +2–4 F1 on domain corpora with ambiguous boundaries. Use it whenever downstream code assumes
 well-formed BIO spans.
 
 **Q: What is the label-bias problem and which model suffers from it?**
@@ -1188,10 +1204,10 @@ Convexity means there is a single global optimum — no bad local minima. L1 (`c
 regularization control sparsity and overfitting.
 
 **Q: In a BiLSTM-CRF, what does each component contribute?**
-**Short:** The BiLSTM produces context-aware emission scores per token, while the CRF's transition matrix and Viterbi decoding enforce valid tag sequences.
+**Short:** The BiLSTM produces context-aware emission scores per token, while the CRF's transition matrix and Viterbi decoding pick the best-scoring tag order.
 The BiLSTM produces context-aware emission scores — a per-token `(K,)` vector that sees the whole
 sentence from both directions. The CRF contributes a learned transition matrix plus Viterbi
-decoding for valid sequences. The LSTM answers "what does this token look like in context"; the CRF
+decoding over whole sequences. The LSTM answers "what does this token look like in context"; the CRF
 answers "which tag orderings are legal". Neither alone is enough: a BiLSTM with a softmax head can
 emit invalid spans, and a CRF alone has weak, hand-crafted emissions. Together they reached ~90.94
 F1 on CoNLL-2003 without gazetteers (Lample et al., 2016).
@@ -1205,11 +1221,11 @@ cheap (`K` small) but a POS/morphology task with hundreds of tags is noticeably 
 can approximate Viterbi when `K` is very large.
 
 **Q: Do you still need a CRF layer on top of BERT?**
-**Short:** A CRF adds little on top of BERT's already-contextual softmax head, but still helps on small datasets or pipelines requiring guaranteed valid spans.
+**Short:** A CRF adds little on top of BERT's already-contextual softmax head, but still helps on small datasets or, with forbidden pairs pinned, where spans must be valid.
 Often not much — BERT's self-attention already captures long-range dependencies, so a plain
-softmax token-classification head reaches ~92.8 F1 on CoNLL, and adding a CRF may only gain ~+0.2
-F1. The CRF still helps meaningfully on small datasets, domain corpora with long ambiguous spans,
-and any pipeline that requires *guaranteed* valid BIO output. Rule: start with the softmax head,
+softmax token-classification head reaches ~92.8 F1 on CoNLL, and adding a CRF gains only 0 to
++0.2 F1. The CRF still helps meaningfully on small datasets, domain corpora with long ambiguous spans,
+and, with forbidden pairs pinned, any pipeline that requires *guaranteed* valid BIO output. Rule: start with the softmax head,
 add the CRF if you see invalid spans or need the last couple of F1 points on domain data.
 
 **Q: When would you choose a span-based model over BIO tagging?**
@@ -1232,7 +1248,7 @@ finding zero entities. Report a per-type breakdown too, since aggregate F1 hides
 **Short:** Viterbi returns the single globally most probable tag sequence, while marginal decoding independently picks each position's highest-posterior tag.
 Viterbi returns the single highest-probability *sequence* as a whole, while marginal decoding picks,
 independently at each position, the tag with the highest posterior marginal from forward-backward.
-Viterbi guarantees a globally-consistent, valid path but may not maximize per-token accuracy;
+Viterbi returns one globally consistent path (always valid when forbidden pairs are pinned) but may not maximize per-token accuracy;
 marginal decoding maximizes expected per-token correctness but can produce an inconsistent sequence.
 NER uses Viterbi (validity matters); per-token confidence and active-learning uncertainty use the
 marginals.
@@ -1241,8 +1257,8 @@ marginals.
 
 ## 13. Best Practices
 
-1. Default to a CRF head (or constrained Viterbi) whenever downstream code assumes valid BIO — it
-   eliminates the entire class of `I-after-O` bugs at ~3ms extra latency.
+1. Default to a CRF head with forbidden pairs pinned (or constrained Viterbi) whenever downstream
+   code assumes valid BIO; it eliminates the entire class of `I-after-O` bugs at ~3ms extra latency.
 2. Always evaluate with `seqeval` entity-level F1, never token accuracy; add a per-type report to
    surface rare-class collapse.
 3. Do everything in log-space (`logsumexp`) for forward/Viterbi to avoid underflow on long sequences.
@@ -1275,6 +1291,8 @@ on the **modeling decisions** it wraps around. NER is token classification with 
 one token's label constrains its neighbors (`I-PER` must follow `B-PER`), so the modeling question
 is always *how do we enforce and exploit that structure*.
 
+<!-- clip window-edge-cuts-the-name -->
+
 **The model ladder (what to try, in order):**
 
 1. **sklearn-crfsuite baseline (day 1).** Word-shape, affix, and neighbor features + a linear-chain
@@ -1285,12 +1303,13 @@ is always *how do we enforce and exploit that structure*.
    BiLSTM emissions → CRF layer. ~90–91 F1, ~10ms/sentence on CPU, no pretraining dependency.
 
 3. **BERT + CRF (accuracy target).** BERT emissions → CRF layer. The CRF matters most here on
-   *domain* data: on CoNLL it adds ~+0.2 F1 (BERT already learned transitions), but on medical/legal
-   corpora with long ambiguous spans it adds +2–4 F1 and drives invalid-sequence rate to exactly 0%.
+   *domain* data: on CoNLL it adds 0 to +0.2 F1 (BERT already learned transitions), but on medical/legal
+   corpora with long ambiguous spans it adds +2–4 F1 and, with forbidden pairs
+   pinned, drives the invalid-sequence rate to 0%.
 
 **The decision that always comes up: CRF head or softmax head?** A softmax head (`argmax` per token,
 `O(T·K)`) leaves ~0.5–1% of outputs as invalid BIO sequences; a CRF head (Viterbi over emissions +
-learned transitions, +3ms/512 tokens) drives that to 0% and adds +2–4 F1 on domain NER. Verdict: add
+learned transitions, +3ms/512 tokens) makes them rare (0% with forbidden pairs pinned) and adds +2–4 F1 on domain NER. Verdict: add
 the CRF unless you are on vanilla CoNLL where BERT already nails transitions *and* latency is
 saturated — in every domain deployment the CRF paid for itself.
 

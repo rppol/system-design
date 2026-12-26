@@ -49,10 +49,11 @@ Moving gamma from 0.90 to 0.99 lets the agent see a payoff 10 times further ahea
 
 ```
 Reinforcement Learning
-├── Model-Based (learns environment dynamics P(s'|s,a))
+├── Model-Based (uses a model of the dynamics P(s'|s,a), given or learned)
 │   ├── Dyna-Q (plan using learned model)
 │   ├── World Models (Ha & Schmidhuber 2018)
-│   └── AlphaZero (MCTS + learned value/policy network)
+│   ├── AlphaZero (MCTS on the given game rules + learned value/policy network)
+│   └── MuZero (MCTS on a learned model + learned value/policy network)
 │
 └── Model-Free (learns directly from experience)
     ├── Value-Based (learn Q or V function)
@@ -225,6 +226,8 @@ The online Q-network (green, trained) picks actions by argmax; a frozen target
 network (purple, synced every 10K steps) supplies a stable regression target y.
 Freezing the target breaks the feedback loop that otherwise makes Q-values
 oscillate.
+
+<!-- clip frozen-target-stops-the-chase -->
 
 ### PPO Training Loop
 
@@ -605,6 +608,8 @@ def compute_ppo_loss(
 
 Rows 2 and 3 have the *identical* ratio of 1.4918 and behave completely differently. That asymmetry is the whole design: when an action was good (`A > 0`) and you already made it much likelier, the objective flattens and the gradient goes to zero — no reason to push further. When an action was bad (`A < 0`) and you nonetheless made it likelier, the penalty is *unclipped* at −2.2377, so the gradient shoves hard in the correct direction. PPO caps your enthusiasm but never caps your correction.
 
+<!-- clip clip-caps-the-gain-but-not-the-penalty -->
+
 Assembling the total from the same batch (`policy_loss = −1.8`, `value_loss = 0.4`, `entropy = 1.2`):
 
 ```
@@ -843,7 +848,7 @@ A discount factor below 1 keeps the infinite-horizon return finite and expresses
 
 ## 14. Case Study
 
-**Scenario:** A streaming music platform (180M monthly active users) needs to improve playlist recommendation CTR. The current collaborative filtering model has CTR of 6.8% but suffers from the exploration-exploitation tradeoff: it over-exploits popular tracks and under-explores new releases (cold-start problem). The goal: implement a contextual bandit system serving 8,000 recommendation requests per second at p99 < 30ms, comparing LinUCB (linear upper confidence bound) against Thompson Sampling, targeting CTR >= 9.0% with cold-start track coverage >= 25%.
+**Scenario (example numbers):** A streaming music platform (180M monthly active users) needs to improve playlist recommendation CTR. The current collaborative filtering model has CTR of 6.8% but suffers from the exploration-exploitation tradeoff: it over-exploits popular tracks and under-explores new releases (cold-start problem). The goal: implement a contextual bandit system serving 8,000 recommendation requests per second at p99 < 30ms, comparing LinUCB (linear upper confidence bound) against Thompson Sampling, targeting CTR >= 9.0% with cold-start track coverage >= 25%.
 
 **Architecture:**
 
@@ -1107,14 +1112,14 @@ def select_action_with_cold_start(self, candidates, context, epsilon_cold=0.15):
 | Inference p50 | 5ms | 18ms | 8ms |
 | Inference p99 | 11ms | 28ms | 14ms |
 | Memory per arm (128d LinUCB) | N/A | 131 KB | 16 bytes |
-| Total memory (30M tracks) | N/A | 3.9 TB (infeasible) | 480 MB |
+| Memory with an arm for each of the 30M tracks | N/A | 3.9 TB (infeasible, so the A/B test held LinUCB arms for active tracks only) | 480 MB |
 | Regret (simulation, 100K steps) | N/A | 8,240 | 6,110 |
 
 **Interview discussion points:**
 
-**Why does Thompson Sampling outperform LinUCB in CTR while also being faster and using less memory?** LinUCB maintains a d x d covariance matrix per arm (128 x 128 x 8 bytes = 131 KB), which becomes 3.9 TB for 30M tracks - infeasible for in-memory serving. In practice, LinUCB must be limited to active tracks or use approximate methods. Thompson Sampling maintains only two scalars per arm (alpha, beta = 16 bytes), scaling to 30M tracks in 480 MB. Furthermore, Thompson Sampling's probabilistic nature provides better exploration by sampling from the posterior uncertainty distribution, while LinUCB uses a deterministic UCB bound that can be overly conservative for contexts where the arm has high uncertainty in only certain directions.
+**Why does Thompson Sampling outperform LinUCB in CTR while also being faster and using less memory?** LinUCB maintains a d x d covariance matrix per arm (128 x 128 x 8 bytes = 131 KB), which becomes 3.9 TB for 30M tracks - infeasible for in-memory serving. The LinUCB group of the A/B test therefore covered active tracks only; approximate methods are the other way out. Thompson Sampling maintains only two scalars per arm (alpha, beta = 16 bytes), scaling to 30M tracks in 480 MB. Furthermore, Thompson Sampling's probabilistic nature provides better exploration by sampling from the posterior uncertainty distribution, while LinUCB uses a deterministic UCB bound that can be overly conservative for contexts where the arm has high uncertainty in only certain directions.
 
-**What is the regret of a bandit algorithm and how is it measured in practice?** Regret is the cumulative difference between the reward of the optimal arm (in hindsight) and the reward received by the algorithm over T steps. For a track with true CTR 0.15, if the algorithm plays a track with CTR 0.08 due to insufficient exploration, it incurs regret of 0.07 for that step. In production, true CTRs are unknown, so offline evaluation uses the inverse propensity score (IPS) estimator: weight each logged reward by 1/P(action|context) where P is the logging policy's probability of choosing that action, creating an unbiased estimator of the counterfactual policy's expected reward.
+**What is the regret of a bandit algorithm and how is it measured in practice?** Regret is the cumulative difference between the reward of the optimal arm (in hindsight) and the reward received by the algorithm over T steps. For a track with true CTR 0.15, if the algorithm plays a track with CTR 0.08 due to insufficient exploration, it incurs regret of 0.07 for that step. In production, true CTRs are unknown, so offline evaluation uses the inverse propensity score (IPS) estimator: weight each logged reward by 1/P(action|context) where P is the logging policy's probability of choosing that action, creating an unbiased estimator of the counterfactual policy's expected reward, as long as that probability is above 0 for each action the new policy can take.
 
 **How does LinUCB handle the contextual bandit problem differently from a standard multi-armed bandit?** Standard multi-armed bandits treat each arm independently with a fixed reward distribution. LinUCB assumes the expected reward of arm k given context x is theta_k' x (a linear function), allowing the algorithm to generalise across similar contexts. A user with context "late night, high energy tracks, gym playlist" can benefit from all previous arm updates for users with similar context vectors, not just their own history. This is critical for music recommendation where 180M users create 180M distinct contexts but share underlying preferences that linear models can capture.
 
@@ -1122,4 +1127,4 @@ def select_action_with_cold_start(self, candidates, context, epsilon_cold=0.15):
 
 **How would you adapt this system for a non-stationary reward distribution where track popularity changes weekly?** Use sliding-window Thompson Sampling: weight recent rewards more heavily by using exponential forgetting. Replace the standard update (alpha += reward, beta += 1 - reward) with a discounted update (alpha = gamma * alpha + reward, beta = gamma * beta + (1 - reward)) where gamma = 0.998 (half-life of approximately 350 steps). This allows the posterior to track shifting preferences without resetting. Alternatively, use change-point detection (CUSUM on arm reward rate) to reset posteriors for arms showing significant distribution shift, while retaining posteriors for stable arms - a strategy called Discounted-UCB or Sliding-Window-UCB depending on the implementation.
 
-**What is the difference between online and offline bandit evaluation and why is offline evaluation challenging?** Online evaluation deploys the new policy and directly measures CTR in an A/B test, but exposes users to exploration costs during the experiment. Offline evaluation uses historical logs from a different (logging) policy to estimate the new policy's CTR without user exposure. The challenge is that offline evaluation is only valid at actions where the logging policy had non-zero probability of selecting that action (the support condition). For actions the new policy would choose but the logging policy never chose, the IPS estimator has infinite variance. Doubly robust estimators (combining IPS with a direct model) reduce variance at the cost of bias from model misspecification.
+**What is the difference between online and offline bandit evaluation and why is offline evaluation challenging?** Online evaluation deploys the new policy and directly measures CTR in an A/B test, but exposes users to exploration costs during the experiment. Offline evaluation uses historical logs from a different (logging) policy to estimate the new policy's CTR without user exposure. The challenge is that offline evaluation is only valid at actions where the logging policy had non-zero probability of selecting that action (the support condition). For actions the new policy would choose but the logging policy never chose, the logs hold no sample, so the IPS estimate is biased by an amount that the logs cannot show. A doubly robust estimator (IPS plus a direct model) has a lower variance when the model is good. Where the logs have support, it stays unbiased if either the propensities or the model is correct. For an action without support it uses the model alone, so a model error stays in the estimate.

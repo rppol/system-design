@@ -1,0 +1,140 @@
+# Why must each record be cut to size before noise can hide it?
+writer ml-16
+page ml/privacy_preserving_ml/privacy_preserving_ml.md
+stage 36 35 10
+example 1 4.2 6 5 8 1.1 six lines made up for this clip, the loud one has a length of 4.2, the noise is drawn in Python with a spread of 1.1
+P plot 18.4,13 hidden w=327 h=230 x=-1.4..6 y=-2.1..3.1
+CC curve P grey hidden "1.00,0.00 0.98,0.17 0.94,0.34 0.87,0.50 0.77,0.64 0.64,0.77 0.50,0.87 0.34,0.94 0.17,0.98 0.00,1.00 -0.17,0.98 -0.34,0.94 -0.50,0.87 -0.64,0.77 -0.77,0.64 -0.87,0.50 -0.94,0.34 -0.98,0.17 -1.00,0.00 -0.98,-0.17 -0.94,-0.34 -0.87,-0.50 -0.77,-0.64 -0.64,-0.77 -0.50,-0.87 -0.34,-0.94 -0.17,-0.98 -0.00,-1.00 0.17,-0.98 0.34,-0.94 0.50,-0.87 0.64,-0.77 0.77,-0.64 0.87,-0.50 0.94,-0.34 0.98,-0.17 1.00,-0.00"
+k0 curve P blue hidden "0,0 0.30,0.85"
+t0 dot P:0.30,0.85 blue hidden
+k1 curve P blue hidden "0,0 -0.25,0.75"
+t1 dot P:-0.25,0.75 blue hidden
+k2 curve P blue hidden "0,0 0.93,-0.05"
+t2 dot P:0.93,-0.05 blue hidden
+k3 curve P blue hidden "0,0 0.72,-0.55"
+t3 dot P:0.72,-0.55 blue hidden
+k4 curve P blue hidden "0,0 0.20,-0.80"
+t4 dot P:0.20,-0.80 blue hidden
+lr curve P red hidden "0,0 3.40,2.40"
+lc curve P red hidden "0,0 0.82,0.58"
+tr dot P:3.40,2.40 red hidden
+O cells P:0,0 grey "_" side=10 tall=10
+G dot P:5.30,2.60 gold hidden
+H dot P:1.90,0.20 purple hidden
+gap curve P grey hidden "5.30,2.60 1.90,0.20"
+gc curve P grey hidden "2.72,0.78 1.90,0.20"
+a0 cells P:2.02,1.79 gold hidden "_" side=11 tall=11
+a1 cells P:3.94,0.92 gold hidden "_" side=11 tall=11
+a2 cells P:0.37,0.23 gold hidden "_" side=11 tall=11
+a3 cells P:3.37,-0.49 gold hidden "_" side=11 tall=11
+a4 cells P:3.95,-0.85 gold hidden "_" side=11 tall=11
+a5 cells P:3.47,0.71 gold hidden "_" side=11 tall=11
+a6 cells P:2.88,2.01 gold hidden "_" side=11 tall=11
+a7 cells P:1.40,1.18 gold hidden "_" side=11 tall=11
+b0 cells P:3.35,-1.31 purple hidden "_" side=11 tall=11
+b1 cells P:1.31,-1.55 purple hidden "_" side=11 tall=11
+b2 cells P:0.84,1.37 purple hidden "_" side=11 tall=11
+b3 cells P:1.29,-1.06 purple hidden "_" side=11 tall=11
+b4 cells P:1.32,-0.18 purple hidden "_" side=11 tall=11
+b5 cells P:0.76,0.83 purple hidden "_" side=11 tall=11
+b6 cells P:4.43,-0.06 purple hidden "_" side=11 tall=11
+b7 cells P:3.51,1.89 purple hidden "_" side=11 tall=11
+gt text P:4.6,0.9 ""
+gu text P:3.6,0.2 ""
+r1 curve P grey hidden "-1.2,2.98 3,2.98"
+r2 curve P grey hidden "-1.2,2.58 -0.2,2.58"
+r3 curve P orange hidden "-1.2,2.18 -0.1,2.18"
+s1 text 22.4,2.03 left ""
+s2 text 9,3.8 left ""
+s3 text 9,5.57 left ""
+l1 text 1.1,26.6 left "blue: what one record says, 5 usual ones"
+l2 text 1.1,28.7 left ""
+l3 text 1.1,30.8 left ""
+l4 text 1.1,32.9 left ""
+
+> Each record of a batch pulls the model along a line. One record is very loud.
+quote no outlier can dominate
+trace k0+k1+k2+k3+k4
+then show t0+t1+t2+t3+t4
+then trace lr
+then show tr
+set l2 "red: a loud record, its length is 4.2"
+expect 5 t0+t1+t2+t3+t4 blue
+expect 1 tr red
+
+> Add up the pulls. Without the loud record, the sum lands far away.
+quote one outlier example can move it arbitrarily far
+show G from O
+set l3 "gold: the sum of all 6 records"
+then show H from G
+set l4 "purple: the sum without the loud one"
+trace gap
+then set gt "4.2 apart"
+expect 1 G gold
+expect 1 H purple
+
+> So the sum gives the record away. Cut each line that is longer than 1 to 1.
+quote **Clip each per-sample gradient** to a fixed L2 norm C (typically C = 1.0)
+hide G+H+gap
+set gt ""
+set l3 ""
+set l4 ""
+trace CC
+then hide lr
+move tr P:0.82,0.58
+then trace lc
+set l2 "red: the loud record, cut to the circle: 1"
+expect 1 tr red
+
+> Add up again. Now one record can shift the sum by 1 at most.
+quote This caps any single record's contribution
+move G P:2.72,0.78
+move H P:2.72,0.78
+then show G from O
+set l3 "gold: the sum of all 6 records"
+then show H
+set l4 "purple: the sum without the loud one"
+then move H P:1.90,0.20
+trace gc
+then set gu "1 apart"
+
+> Add random noise with a spread of 1.1. Here are 8 tries with all 6 records.
+quote a noise multiplier σ ≈ 1.1 at sampling rate
+set l4 ""
+hide O
+hide k0+k1+k2+k3+k4+t0+t1+t2+t3+t4+lc+tr+CC
+set l1 "gold: the sum of all 6 records"
+set gu ""
+set l2 "purple: the sum without the loud one, 1 apart"
+set l3 "small gold boxes: 8 tries, sum of all 6 + noise"
+then show a0 from G
+show a1 from G
+then show a2 from G
+show a3 from G
+then show a4 from G
+show a5 from G
+then show a6 from G
+show a7 from G
+expect 8 a0+a1+a2+a3+a4+a5+a6+a7 gold
+
+> 8 tries without the loud record land in the same area. One try proves little.
+quote the calibrated Gaussian noise then makes any single record statistically invisible
+set l4 "small purple boxes: 8 tries, sum of the 5 + noise"
+then show b0 from H
+show b1 from H
+then show b2 from H
+show b3 from H
+then show b4 from H
+show b5 from H
+then show b6 from H
+show b7 from H
+expect 8 b0+b1+b2+b3+b4+b5+b6+b7 purple
+
+> Cut: the gap of 1 hides in noise of 1.1. Not cut: a gap of 4.2 stands out.
+quote This caps any single record's contribution
+trace r1
+then set s1 "not cut: 4.2 apart"
+trace r2
+then set s2 "cut: 1 apart"
+trace r3
+then set s3 "noise: 1.1"

@@ -1,0 +1,161 @@
+# One small slip, and the rest of the sentence goes wrong. Why?
+writer ml-15
+page ml/natural_language_processing/attention_and_seq2seq.md
+stage 36 27.4 10
+example 1 3 6 a made-up sentence of six words with one slip, wrong words counted against the right sentence
+t0 text 1.1,2.4 left "right"
+T cells 20.4,2.4 grey "the cat sat on the mat" side=48 tall=24
+t1 text 1.1,8 left "in"
+I cells 20.4,8 grey "start _ _ _ _ _" side=48 tall=24
+M cells 20.4,12.7 purple "model" side=308 tall=24
+t2 text 1.1,17.4 left "out"
+O cells 20.4,17.4 grey "_ _ _ _ _ _" side=48 tall=24
+D dot 7.4,8 gold hidden
+h0 text 1.1,20.2 left ""
+h1 text 1.1,22.2 left ""
+h2 text 1.1,24.4 left "in: the word before, out: the next word"
+h3 text 1.1,26.4 left "gold dot: a word on its way"
+
+> A model learns to write a sentence. At each step it reads the word before.
+quote The decoder generates the output sequence token by token
+show D
+then move D O[0]
+then set O[0] "the"
+paint O[0] green
+then hide D
+expect 1 O green "the"
+
+> Training feeds in the right word each time. At word two the model slips: "car".
+quote During training with teacher forcing, the decoder receives the ground-truth previous token at each step
+
+then move D T[0]
+then show D
+then move D I[1]
+then set I[1] "the"
+paint I[1] blue
+then move D O[1]
+then set O[1] "car"
+paint O[1] red
+set h3 "red: a wrong word, gold dot: a word on its way"
+then hide D
+expect 1 O red "car"
+
+> The slip does no harm. The next input is the right word "cat", not "car".
+quote ground truth y_{t-1}]  <- always correct
+
+then move D T[1]
+then show D
+then move D I[2]
+then set I[2] "cat"
+paint I[2] blue
+then move D O[2]
+then set O[2] "sat"
+paint O[2] green
+then hide D
+then move D T[2]
+then show D
+then move D I[3]
+then set I[3] "sat"
+paint I[3] blue
+then move D O[3]
+then set O[3] "on"
+paint O[3] green
+then hide D
+then move D T[3]
+then show D
+then move D I[4]
+then set I[4] "on"
+paint I[4] blue
+then move D O[4]
+then set O[4] "the"
+paint O[4] green
+then hide D
+then move D T[4]
+then show D
+then move D I[5]
+then set I[5] "the"
+paint I[5] blue
+then move D O[5]
+then set O[5] "mat"
+paint O[5] green
+then set h0 "in training: 1 of 6 words wrong"
+hide D
+expect 1 O red
+expect 5 O green
+
+> Real use: no right sentence is there. The model gets back what it wrote itself.
+quote During inference, it receives its own (potentially wrong) prediction
+dim T+t0
+set O[0] ""
+paint O[0] grey
+set O[1] ""
+paint O[1] grey
+set I[1] ""
+paint I[1] grey
+set O[2] ""
+paint O[2] grey
+set I[2] ""
+paint I[2] grey
+set O[3] ""
+paint O[3] grey
+set I[3] ""
+paint I[3] grey
+set O[4] ""
+paint O[4] grey
+set I[4] ""
+paint I[4] grey
+set O[5] ""
+paint O[5] grey
+set I[5] ""
+paint I[5] grey
+then move D I[0]
+then show D
+then move D O[0]
+then set O[0] "the"
+paint O[0] green
+then move D I[1]
+then set I[1] "the"
+paint I[1] blue
+then move D O[1]
+then set O[1] "car"
+paint O[1] red
+then hide D
+expect 1 O red "car"
+
+> The same slip. Now "car" goes back in, and "drove" fits it better than "sat".
+quote If y_{t-1} prediction is wrong, subsequent tokens are generated from
+show D
+then move D I[2]
+then set I[2] "car"
+paint I[2] red
+then move D O[2]
+then set O[2] "drove"
+paint O[2] red
+then hide D
+expect 2 O red
+
+> One slip leads the rest astray: 3 of 6 words are wrong. In training it was 1.
+quote a distribution the model was never trained on -> error compounds
+show D
+then move D I[3]
+then set I[3] "drove"
+paint I[3] red
+then move D O[3]
+then set O[3] "on"
+paint O[3] green
+then move D I[4]
+then set I[4] "on"
+paint I[4] blue
+then move D O[4]
+then set O[4] "the"
+paint O[4] green
+then move D I[5]
+then set I[5] "the"
+paint I[5] blue
+then move D O[5]
+then set O[5] "road"
+paint O[5] red
+then set h1 "in real use: 3 of 6 words wrong"
+hide D
+expect 3 O red
+expect 3 O green

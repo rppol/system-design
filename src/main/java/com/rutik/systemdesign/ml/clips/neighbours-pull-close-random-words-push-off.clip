@@ -1,0 +1,149 @@
+# How do words with a like meaning end up close together?
+writer ml-16
+page ml/natural_language_processing/word_embeddings.md
+stage 36 45.7 10
+example 2 3 6 10 1000 300 600 0 0.12 0.18 0.57 a small run of this training in Python with 2 numbers a word, and the pushes of the page drawn with a step of 1 in place of 0.025
+T cells 18,2.6 grey "the quick brown fox jumps" side=58 tall=24
+S1 cells 6.4,2.6 grey hidden "dog runs" side=50 tall=24
+S2 cells 18.5,2.6 grey hidden "cat runs" side=50 tall=24
+S3 cells 30.6,2.6 grey hidden "fox runs" side=50 tall=24
+S4 cells 6.4,6.4 grey hidden "hot tea" side=50 tall=24
+S5 cells 18.5,6.4 grey hidden "hot milk" side=50 tall=24
+S6 cells 30.6,6.4 grey hidden "hot juice" side=50 tall=24
+paint S1[0] orange
+paint S2[0] orange
+paint S3[0] orange
+paint S4[1] blue
+paint S5[1] blue
+paint S6[1] blue
+M mark T[3] grey hidden "centre word"
+nl text 1.1,9.2 left ""
+N cells 24,9.2 red hidden "tax spoon piano" side=58 tall=24
+P plot 18.5,23.2 hidden w=326 h=244 x=-1.7..2.7 y=-1.35..1.95
+FL curve P grey hidden "-1.7,-0.82 2.7,1.3"
+SL curve P purple hidden "-0.94,1.95 0.65,-1.35"
+O cells P:0,0 purple hidden "_" side=8 tall=8
+zt text P:0.22,-0.16 ""
+f dot P:1.8,0.87 blue hidden "fox"
+b dot P:1.16,-0.1 grey hidden "brown"
+x dot P:-0.76,-0.15 grey hidden "tax"
+y dot P:-0.39,1.15 grey hidden "spoon"
+z dot P:-0.01,-0.89 grey hidden "piano"
+a1 dot P:0.63,0.75 orange hidden "dog"
+a2 dot P:-0.07,0.48 orange hidden "cat"
+a3 dot P:0.72,-0.99 orange hidden "fox"
+d1 dot P:0.89,0.27 blue hidden "tea"
+d2 dot P:-0.83,-0.36 blue hidden "milk"
+d3 dot P:-0.11,0.01 blue hidden "juice"
+sy text P:0.02,1.15 ""
+tx text P:-1.24,-0.02 ""
+ty text P:-1.15,0.4 ""
+tz text P:-1.19,-1.17 ""
+ta text P:0.85,1.68 ""
+td text P:1.2,-1.04 ""
+l1 text 1.1,37.3 left "one dot: the place of one word"
+l2 text 1.1,39.4 left ""
+l3 text 1.1,41.5 left ""
+l4 text 1.1,43.6 left ""
+
+> A word is a point, here 2 numbers. At first each point has a random place.
+quote Every method here is a different way to compress a word's context distribution
+quote compress a word's context distribution into ~300 numbers
+show f from T[3]
+show b from T[2]
+show x+y+z
+expect 5 f+b+x+y+z
+
+> "brown" stands beside "fox" in the text: a true pair. Also draw 3 random words.
+quote One true pair plus `k = 3` negatives
+show M
+paint T[3] blue
+then paint T[2] green
+paint b green
+then set nl "random words:"
+show N
+then paint x+y+z red
+set l1 "green: a true neighbour, red: a random word"
+expect 3 N red
+expect 1 b green
+
+> The true neighbour is pulled along the line of "fox". It is near: a small pull.
+quote true pair          +2.0         0.8808            -           0.1269         -0.1192
+trace FL
+then move b P:1.37,0 trail
+then set b "brown: 0.12"
+set l2 "number: how hard it is pulled or pushed"
+
+> A line through 0 marks the side of "fox". "spoon" is a random word on that side.
+quote negative 2         +0.3           -            0.4256         0.8544         +0.5744
+show O
+set y ""
+set sy "spoon"
+set zt "0"
+then trace SL
+set l3 "purple line: on its right is the side of 'fox'"
+
+> Random words are pushed back. "spoon" lay on the side of "fox": hardest push.
+quote negative 1         -1.5           -            0.8176         0.2014         +0.1824
+quote negative 2         +0.3           -            0.4256         0.8544         +0.5744
+quote negative 3         -0.8           -            0.6900         0.3711         +0.3100
+quote It takes the largest gradient (+0.5744) and gets pushed away hardest
+then move x P:-1.09,-0.3 trail
+move y P:-1.42,0.65 trail
+move z P:-0.57,-1.16 trail
+then set x ""
+set sy ""
+set tx "tax: 0.18"
+set z ""
+set ty "spoon: 0.57"
+set tz "piano: 0.31"
+set l4 "'fox' moves too, that is not drawn here"
+expect 3 x+y+z red
+
+> Start again: 6 words at random places. Dog, cat and fox stand beside "runs".
+quote Two words that appear in interchangeable contexts
+hide T+M+N+f+b+x+y+z+FL+SL+O
+set zt ""
+set l4 ""
+set nl ""
+set tx ""
+set ty ""
+set tz ""
+set l3 ""
+set l2 ""
+set l1 "orange: animals, blue: things to drink"
+then show S1+S2+S3
+then show S4+S5+S6
+then show a1+a2+a3
+show d1+d2+d3
+expect 6 a1+a2+a3+d1+d2+d3
+
+> After 1,000 pairs, words with the same neighbours stand together.
+quote should get similar vectors
+then set a1+a2+a3+d1+d2+d3 ""
+then count l2 0..3 "true pairs so far, in hundreds: #"
+move a1 P:1.99,0.98
+move a2 P:1.26,0.8
+move a3 P:2.05,-0.49
+move d1 P:1.16,0.25
+move d2 P:0.83,0.01
+move d3 P:1.08,0.21
+then count l2 3..6 "true pairs so far, in hundreds: #"
+move a1 P:2.09,1.16
+move a2 P:1.88,1.09
+move a3 P:2.24,-0.08
+move d1 P:1.58,-0.11
+move d2 P:1.63,-0.29
+move d3 P:1.52,-0.07
+then count l2 6..10 "true pairs so far, in hundreds: #"
+move a1 P:2.0,1.65
+move a2 P:1.9,1.51
+move a3 P:1.69,1.54
+move d1 P:2.06,-1.04
+move d2 P:2.14,-1.19
+move d3 P:1.98,-0.85
+then set l2 "true pairs so far: 1,000"
+set ta "dog, cat, fox"
+set td "tea, milk, juice"
+expect 3 a1+a2+a3 orange
+expect 3 d1+d2+d3 blue

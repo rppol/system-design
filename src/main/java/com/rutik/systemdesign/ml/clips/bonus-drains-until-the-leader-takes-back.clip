@@ -1,0 +1,113 @@
+# A new film with 3% clicks is shown before one with 8%. When does that end?
+writer ml-17
+page ml/recommender_systems/online_learning_and_bandits.md
+stage 36 28.4 10
+example 3 8 5 10 15 20 25 30 33 40 41 0.82 0.65 0.99 0.72 0.56 0.57 0.5648 0.8217 0.5693 0.6489 0.5669 0.5727 0.5673 0.5651 34 1000 653 the page formula from t = 100 on, averages fixed, computed in Python
+t text 1.6,1.7 left "score: average clicks + bonus"
+b1 bar 19.5,4.9 gold w=200 0 "old film" ""
+b4 bar 19.5,12.5 gold w=200 0 "new film" ""
+m1 cells 10.03,4.9 blue "_" side=11 tall=12
+m4 cells 9.7,12.5 blue "_" side=4 tall=12
+R1 cells 18.1,7.1 teal "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=4 tall=11
+R4 cells 4.1,14.7 teal "_ _ _ _ _" side=4 tall=11
+n1 text 2.1,8.9 left "tries: 40"
+n4 text 2.1,16.5 left "tries: 5"
+G0 cells 6.5,21.7 grey "_ _ _ _ _" side=4 tall=11
+G1 cells 10.5,21.7 grey "_ _ _ _ _" side=4 tall=11
+G2 cells 14.5,21.7 grey "_ _ _ _ _" side=4 tall=11
+G3 cells 18.5,21.7 grey "_ _ _ _ _" side=4 tall=11
+G4 cells 22.5,21.7 grey "_ _ _ _ _" side=4 tall=11
+G5 cells 25.7,21.7 grey "_ _ _" side=4 tall=11
+G6 cells 27.3,21.7 grey "_" side=4 tall=11
+G7 cells 28.1,21.7 grey "_" side=4 tall=11
+w text 1.6,19.5 left "next users"
+g text 1.6,23.6 left "blue: average clicks, gold: bonus on top"
+h text 1.6,25.6 left "teal: one try, a user who saw this film"
+r text 1.6,27.6 left ""
+
+> A film's score is its average so far plus a bonus. Few tries give a big bonus.
+quote Judge it by the best it could still plausibly be
+quote arm 1 (action) : mu_hat = 0.08, n_1 = 40 pulls
+quote arm 4 (new) : mu_hat = 0.03, n_4 = 5 pulls
+fill b1 0.5599/1.5
+set b1 "0.5599"
+then fill b4 1.3872/1.5
+set b4 "1.3872"
+
+> The next users get the film with the higher score: the new one, tried 5 times.
+quote 100 5 0.5599 1.3872 4
+quote 105 10 0.5624 0.9948 4
+move G0 8.1,14.7
+then paint G0[0..4] teal
+fill b4 0.9948/1.5
+set b4 "0.9948"
+fill b1 0.5624/1.5
+set b1 "0.5624"
+set n4 "tries: 10"
+
+> Each try shrinks its bonus: the score is 0.99 after 10 tries, 0.72 after 20.
+quote 115 20 0.5671 0.7188 4
+quote Bonus falls as `1 / sqrt(n_i)`
+move G1 12.1,14.7
+then paint G1[0..4] teal
+fill b4 0.8217/1.5
+set b4 "0.8217"
+fill b1 0.5648/1.5
+set b1 "0.5648"
+set n4 "tries: 15"
+then move G2 16.1,14.7
+then paint G2[0..4] teal
+fill b4 0.7188/1.5
+set b4 "0.7188"
+fill b1 0.5671/1.5
+set b1 "0.5671"
+set n4 "tries: 20"
+
+> The old film gets none of these users, yet each lifts its score a bit: 0.5713.
+quote arm 1's *grows* as `sqrt(ln t)`
+quote 125 30 0.5713 0.5974 4
+move G3 20.1,14.7
+then paint G3[0..4] teal
+fill b4 0.6489/1.5
+set b4 "0.6489"
+fill b1 0.5693/1.5
+set b1 "0.5693"
+set n4 "tries: 25"
+then move G4 24.1,14.7
+then paint G4[0..4] teal
+fill b4 0.5974/1.5
+set b4 "0.5974"
+fill b1 0.5713/1.5
+set b1 "0.5713"
+set n4 "tries: 30"
+
+> At 33 tries the new film falls behind: 0.5723 against 0.5725 for the old one.
+quote It took 28 further pulls of arm 4
+quote 128 33 0.5725 0.5723 1
+move G5 27.3,14.7
+then paint G5[0..2] teal
+fill b4 0.5723/1.5
+set b4 "0.5723"
+fill b1 0.5725/1.5
+set b1 "0.5725"
+set n4 "tries: 33"
+
+> The next user gets the old film. That cuts its score, so now they take turns.
+quote exploration is never switched off, only starved
+move G6 34.5,7.1
+then paint G6[0] teal
+set n1 "tries: 41"
+fill b1 0.5669/1.5
+set b1 "0.5669"
+fill b4 0.5727/1.5
+set b4 "0.5727"
+then
+then move G7 28.9,14.7
+then paint G7[0] teal
+set n4 "tries: 34"
+fill b4 0.5651/1.5
+set b4 "0.5651"
+fill b1 0.5673/1.5
+set b1 "0.5673"
+set w ""
+then set r "of 1000 users after the 33 tries, the old film gets 653"

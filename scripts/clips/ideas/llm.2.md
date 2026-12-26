@@ -3256,3 +3256,465 @@ none
 - `A "0.851 vs 0.849" distinction is real, but only 2 steps wide.` With 50 scores in tenths, the mean moves in steps of `0.002`. Neither odd-thousandth value is reachable, and their difference is one step.
 - `all 50 examples score 8/10 = 0.85 each` gives `0.80` per example and a mean of `0.80`. Case A fails the `0.85` gate.
 - "The fix is not a higher threshold (raising it to 0.90 makes Case A fail while still permitting one zero)" conflicts with the table. One zero and 49 scores of `0.90` give `0.882`, which fails a `0.90` gate.
+
+## rag_fundamentals/chunking_strategies.md
+**Clips**
+
+- **last-window-keeps-cutting-the-same-tail** (A)
+  - Heading: 6.1 Fixed-Size Chunking
+  - Idea: The last cut leaves the cutter inside the document, so it keeps sending the same tail to the index.
+  - Rests on: "The line `start = end - overlap` is a formula wearing a loop's clothing: "the window advances by `chunk_size - overlap`, not by `chunk_size`.""
+  - Steps: 1. Slide the cutter along the strip and send each cut to a tray. 2. Slide it to token 9,900 and stop its far edge at 10,000. 3. Send the last 100 tokens to the tray. 4. Move the cutter's start to 9,950 and send the last 50 tokens. 5. Repeat the cut while identical tails pile up. 6. Replay with an exit at the first cut that reaches 10,000.
+  - Numbers: Section 6.1 gives 10,000 tokens, a 500-token window, and 50 tokens of overlap. The stride is 450 until the end. At the end, `10,000 - 50 = 9,950` on every pass.
+  - Nearest: `same-docs-come-back`. That loop repeats search results. Here the cutter itself stops advancing and makes duplicate chunks before any search.
+
+**Page faults**
+
+- "The line `start = end - overlap` is a formula wearing a loop's clothing: "the window advances by `chunk_size - overlap`, not by `chunk_size`."" With positive overlap, the code sets `start = len(tokens) - overlap` after it reaches the end. The loop condition stays true.
+- `stored  = 23 x 500               = 11500 tokens` and `stored  = 50 x 250 = 12500  ->  dup = 1.25x   (was 1.15x)` both count the partial tail as full. With the loop fixed, the totals are `22 × 500 + 100 = 11,100` and `49 × 250 + 200 = 12,450`, or 1.11x and 1.245x. In §6.6, `19,500 / 11,100 ≈ 1.76`, so 70% more chunks means about 76% more stored tokens in this example.
+- "Tuning: threshold 0.6-0.8; lower threshold = more splits = smaller chunks." The code splits when `sim < threshold`. A lower threshold can only remove split points.
+- "Sections 3.1-3.4 split a flat string." The splitters are in §§6.1–6.4. The separator list cited in §6.7 also omits `". "`, which the §6.2 example includes.
+- `represents only the FIRST HALF of each chunk` conflicts with the worked example. `512 / 800 = 64%`.
+
+## rag_fundamentals/embedding_models.md
+none
+
+**Page faults**
+
+- "Embedding 10,000 chunks one at a time via the OpenAI API (10,000 separate API calls) is 100× slower and more expensive than batching 100 per call." Section 6.3 gives equal token cost and `1,005 / 15 = 67x` the time.
+- `batch of 256  :    40 calls x (100 ms + 256 x 0.5)  =     9,120 ms = 9.12 s` charges for 240 extra inputs. The last call has 16 inputs. The total is `40 × 100 + 10,000 × 0.5 = 9,000 ms`.
+- The multilingual snapshot says `gemini-embedding-001` is “ahead of Qwen3-Embedding-8B's 70.58 on that same multilingual board.” Its stated overall score is 68.32, which is lower than 70.58. If the scores use different columns, they do not establish that order.
+- "Normalizing at index time performs that division once and for all, which is why `dot product = cosine` on stored vectors." The page's formula still divides by the query norm. Both vectors must have unit length for the scores to equal each other.
+- The §10 claim that all four models use a “query-only instruction prefix” conflicts with §6.2. That section gives document prefixes for EmbeddingGemma and nomic.
+- "Fine-tuning on 15,000 (query_language_X, relevant_product_description_language_Y) pairs for 3 epochs raised it to 67% — a 26-point improvement." The results table gives base multilingual E5 61%. Fine-tuning adds `67 - 61 = 6` points. The 26 points are relative to `text-embedding-3-small` at 41%.
+
+## rag_fundamentals/rag_fundamentals.md
+**Clips**
+
+- **some-training-packets-lose-the-source** (A)
+  - Heading: 4.6 Fine-Tuning the Generator for Retrieval Robustness — RAFT
+  - Idea: RAFT removes the supporting document from some training packets while keeping their target answers.
+  - Rests on: "Critically, only a fraction of the examples keep the oracle in that document set:"
+  - Steps: 1. Send one document with a marked answer span and four distractor cards into each of five packets. 2. Send four packets down one lane and the fifth down another. 3. Pull the marked document out of the fifth packet. 4. In the first lane, copy the marked span from a document into the training answer. 5. In the second lane, send the target answer in beside the four distractors, with no source span to copy.
+  - Numbers: Section 4.6 gives one supporting document and four distractors. Its representative `P = 80%` gives four packets with the source and one without in this five-packet illustration.
+  - Nearest: `the-spec-leaves-the-training-input`. That clip removes a written spec between stages. Here the training set mixes packets with and without answer evidence, and both carry answer targets.
+
+**Page faults**
+
+- "Note `d1`: it is literally `2 x q`, twice as "long" as the query, yet scores a perfect 1.00." The numbers support that sentence, but they do not support the paragraph's claim that `d1` beats `d2` “purely for having more text.” `d1` also has the better cosine, 1.00 versus 0.48. The example gives no text lengths.
+- "A spam page repeating "regulation" 400 times would then outscore the actual regulation document that mentions it 6 times in context." The stated `k1 → ∞` limit is `f(t,D) / (1 - b + b × |D| / avgdl)`. Length still affects the score, so the two counts alone do not establish the winner. With `b = 0`, two documents with the same term counts tie.
+- "The 1600-token document is penalized 33% for diluting the same 5 hits over 4x the text." The 33% score drop is right. The documents compared have `1,600 / 300 ≈ 5.33` times as much text. The 4x ratio uses the 400-token corpus average.
+- "With `k = 0` they collapse geometrically, and rank 1 is worth ten times rank 10." The tenfold ratio is right. The weights follow `1/rank`, so the ratio between consecutive weights changes with rank.
+- The first case study's `# RRF fusion: score = Σ 1 / (k + rank)` differs from its code. Section 4.3 uses one-based ranks and no vote for an absent document. The code uses zero-based ranks, weights each list by `alpha` or `1 - alpha`, and gives absent documents a fallback vote.
+- In Case Study 2, `Vector top-3: ["Parental Leave FAQ", "Benefits for Senior Employees", "Leave Policy"]` puts Leave Policy third. The next lines give the third-place vote to Parental Leave Policy v2.3. The worked list in §4.3 puts Parental Leave Policy v2.3 third and Leave Policy fourth.
+- "The 12.5% duplication at 512/64 is the insurance premium" uses the overlap share of a full chunk as the storage premium. Across the worked example, `223 × 64 = 14,272` copied tokens add 14.272% to the 100,000 source tokens. The case-study code also keeps `current[-overlap // 10:]`, which for 64 keeps up to seven sentences, irrespective of their token count.
+- "Both chunks contain complete information" conflicts with the two quoted chunks. Only Chunk 2 contains “datasets from 2023.”
+- "Drop it and DCG becomes a plain count of relevant documents, which is just recall again — position stops mattering, and a pipeline that buries the answer at rank 20 scores the same as one that puts it at rank 1." Without the discount, DCG sums relevance grades. With binary grades, the example gives a count of 3, while recall divides by the 3 relevant documents to give 1.00. Rank 20 also falls outside DCG@5.
+- The incremental update comment says “upsert to vector DB (overwrite by doc_id prefix).” The code awaits deletion of the old chunks before it inserts the replacements. A search between those operations can miss the whole document.
+
+## rag_fundamentals/reranking.md
+**Clips**
+
+- **each-candidate-gets-a-copy-of-the-query** (A)
+  - Heading: 6.2 Cross-Encoder Architecture (Reranker)
+  - Idea: A bi-encoder reuses stored document vectors, while a cross-encoder sends a fresh copy of the query through the model with each candidate.
+  - Rests on: "Cross-encoder rerankers read the query and document together, enabling rich interaction modeling that bi-encoders fundamentally cannot do."
+  - Steps: 1. Send document cards through the encoder and shelve their vectors. 2. Send a query through the encoder and match its vector against the shelf. 3. Pull the matched document cards from the store. 4. Attach a query copy to each card and send the pairs through the cross-encoder. 5. Move the card whose answer phrase matches the query to the front. 6. Send in a second query and show the same shelf serving it while the cross-encoder forms fresh pairs.
+  - Numbers: Section 6.2 uses one query forward pass for the bi-encoder and 100 query-document pairs for the reranker. Show three pairs on screen.
+  - Nearest: `rough-list-then-exact-order` shows a shortlist getting reordered. This shows why the second stage must read the documents again when the query changes.
+
+**Page faults**
+
+- "`k` also multiplies cost on managed APIs." The next sentence bills $2 per 1,000 searches regardless of `k`.
+- "The top-5 precision (fraction of top-5 chunks actually relevant) was 51% — retrieval was surfacing mostly irrelevant chunks." The irrelevant share was 49%.
+- "The reranker converts ~1.5 of the 5 context slots from noise into signal." Section 14 sends five chunks before the change and ten after it. The calculation uses precision@5 for both runs, so it describes the first five slots only. The case study also changes retrieval from dense to hybrid, so the comparison cannot isolate the reranker's gain.
+- "Do not threshold on reranker score for "is this relevant?" decisions." Section 14 uses a calibrated Cohere score threshold of 0.30 to decide which chunks are relevant enough to keep.
+- "The relevance threshold (0.30) was calibrated on the labeled eval set: at 0.30, the precision of returned answers was 89%; raising to 0.40 improved precision to 94% but routed 28% of queries to human agents (unacceptable deflection rate)." The results give 33% routed at 0.30. On the same queries with the same denominator, raising the threshold can only keep or increase that share. The page gives no separate denominator for 28%.
+- `range  [0, m], grows with query length` assumes nonnegative token scores. The formula uses dot products. Even with unit vectors, a row maximum can be negative if every document token points away from the query token.
+
+## rag_fundamentals/retrieval_methods.md
+**Clips**
+
+- **the-whole-code-goes-in-beside-its-pieces** (A)
+  - Heading: Building a Hybrid Retrieval System for a Technical Documentation Platform
+  - Idea: Keeping the original identifier beside its split tokens gives an exact lookup a path to the one page that contains the whole code.
+  - Rests on: "A custom tokenizer configured with `word_delimiter_graph` and `preserve_original=true` indexes both the full identifier ("ERR_SOCKET_TIMEOUT_4203") and sub-tokens, giving the full identifier a separate high-IDF entry."
+  - Steps: 1. Feed the full code from its document into the tokenizer. 2. Send its four pieces into postings they share with other documents. 3. Send the same code in as a query and follow the four postings to a pile of partial matches. 4. Replay indexing with the original kept and send a whole-code copy into its own posting. 5. Replay the query and follow that posting to the exact document.
+  - Numbers: Section 14 gives the identifier and its four pieces. The extra posting follows from `preserve_original=true`.
+  - Nearest: `regex-cuts-the-number-before-any-merge` shows a split setting the boundaries for later work. Here the intact string and its pieces both enter the index, giving the query a separate path.
+
+**Page faults**
+
+- "Without it the formula is `1/rank`, where rank 1 scores 1.0 and rank 2 scores 0.5 — a single retriever's top hit would outweigh any amount of agreement further down, and fusion would degenerate into "trust whoever is most confident."" Three second-place hits sum to 1.5 and beat one first-place hit worth 1.0.
+- "NDCG@10 also prefers B, because its 1.0000 discount at position 1 outweighs A's three mid-list hits." A's three hits sum to 1.3188. B wins because all three of its hits sum to 1.6045.
+- "Recall@5 still reports five slots filled; the prompt actually carries one fact." The page defines Recall@5 as relevant hits in the first five divided by all relevant documents. Five filled slots alone give no recall value.
+- "MMR is a selection policy, not a relevance model — it never promotes a chunk the retriever scored badly, so it complements a [reranker](reranking.md) (run MMR over the reranked pool) rather than replacing one." At `lambda = 0`, the formula ignores query relevance. Within the candidate pool, it can pick the least redundant chunk even if that chunk had the lowest retrieval score.
+- "The RRF merge step is O(n) in the candidate set size — it does not become a bottleneck." Vote accumulation is linear. The implementation then sorts the entire merged set, which takes up to `O(n log n)`.
+
+## reasoning_models/latent_and_looped_reasoning.md
+**Clips**
+
+- **the-backward-pass-stops-eight-loops-from-the-end** (A)
+  - Heading: 6.2 Sampling Depth and Truncated Backprop (Huginn Training)
+  - Idea: The forward state visits every loop, but the backward signal follows only the last eight loops and still reaches the prelude through their input links.
+  - Rests on: "The prelude still receives gradients because `e` is injected into each of the last `k` iterations."
+  - Steps: 1. Send the prompt through the prelude and hold its embedding beside the core. 2. Move the state through the core repeatedly and feed a copy of the embedding into each pass. 3. Keep a trail for backprop only across the last eight passes. 4. Send a backward pulse from the loss through that trail and stop it at the cut. 5. Send branches of the pulse back to the prelude along the eight embedding links.
+  - Numbers: Sections 4.1 and 6.2 give a mean depth of 32 and a backward limit of eight. In a 32-pass example, the first 24 core passes are outside the backward trail.
+  - Nearest: `normalization-moves-off-the-skip-path` shows gradients bypassing a sublayer. Here the recurrent gradient stops at a depth cutoff while a separate input path carries gradients to the prelude.
+
+- **a-deep-token-borrows-a-shallower-cache-entry** (A)
+  - Heading: 6.3 Per-Token Adaptive Exit, Cache Sharing, Warm Start, Self-Speculation
+  - Idea: When an earlier token exits before writing a deep cache entry, a later token reads the deepest entry that the earlier token did write.
+  - Rests on: "All recurrent cache entries come from the same K and V projections, so a later iteration can attend to an earlier iteration's entry without mismatch."
+  - Steps: 1. Move the first token through three loops and file a cache entry after each one. 2. Send that token out and leave the deeper slots empty. 3. Move a later token to loop eight and send its read to the first token's empty eighth slot. 4. Redirect the read to slot three and bring that entry back. 5. Finish the later token while the first stays out of the loop.
+  - Numbers: The batching example gives exits at steps three and eight. Use those depths for the two tokens and show the fallback from Section 6.3 without slot reuse.
+  - Nearest: `iteration-five-overwrites-slot-one` shows a later write taking over a slot. Here an early exit leaves a slot unwritten, and the reader takes an earlier entry.
+
+- **different-loop-depths-share-one-core-pass** (A)
+  - Heading: 6.7 Design Consequence for Serving (this page's analysis, not from a paper)
+  - Idea: Tokens at different loop depths can enter the same batch because both need the same core weights for their next pass.
+  - Rests on: "One core pass can therefore serve a mixed batch of `(sequence, current depth)` pairs: a token on iteration 3 and a token on iteration 17 share a batched matmul."
+  - Steps: 1. Show two tokens at different depths in a stack with separate weights and send them into separate layer batches. 2. Move the same tokens to the looped model and bring both into the shared core together. 3. Send one token out and loop the other back. 4. Bring a waiting token into the freed slot. 5. Run the next shared pass with the two tokens at different depths again.
+  - Numbers: Section 6.7 gives iterations three and 17. The refill illustrates its scheduling proposal.
+  - Nearest: `one-weight-read-serves-the-whole-batch` shows one weight read serving several rows. Here the rows join or split based on whether their different depths call for the same weights.
+
+**Page faults**
+
+- "One step is near zero, three steps recover almost everything, and the curve peaks at the trained depth then declines." The page gives 71.55 at the trained depth of four and 72.30 at step five. Step four is lower.
+- "Huginn samples `r` per sequence from a log-normal Poisson with mean 32 and `sigma = 1/2`, and backpropagates through only the last `k = 8` iterations, so memory is independent of `r`." Section 6.2 says the paper draws one `r` per micro-batch and shares it across workers. The sample code also adds one to a draw whose mean is already `mean_r`, so the default return has mean 33.
+- "Parameters from the paper: about 1.5B outside the core, about 1.5B in the core." Section 4.1 lists 1.5B for the prelude and head plus 0.5B for tied embeddings, which gives 2.0B outside the core. Section 6.1 needs to state why its compute estimate excludes the embedding parameters.
+- "On a 3 TB/s-class accelerator that is roughly 32 ms per token as an upper bound on batch-1 speed." The units are latency. At 3 TB/s, 96 GB takes about 32 ms for the core reads alone. That sets a lower bound on latency under the stated assumptions, or an upper bound of about 31 tokens per second.
+
+## reasoning_models/reasoning_models.md
+**Clips**
+
+- **edited-thinking-stops-the-tool-loop** (A)
+  - Heading: Reasoning State Across Turns and Tool Calls
+  - Idea: A tool result can reach the model only if the client sends back the signed thinking block unchanged.
+  - Rests on: "Each thinking block carries a `signature`; rebuilding the message, editing the block, or filtering out a `redacted_thinking` block returns a 400."
+  - Steps: 1. The model sends a sealed thinking block beside a tool call. 2. The call goes to the tool, which sends its result to the client. 3. On one lane, the client shortens the thinking block and sends it back with the call and result. 4. The seal check sends an error back and stops that lane. 5. On the other lane, the client sends the intact block, call, and result through the check. 6. The model takes in the result and resumes.
+  - Numbers: The page gives HTTP 400 for a changed or missing thinking block. The two lanes show the same call and result.
+  - Nearest: `compaction-block-takes-the-place-of-old-turns`. Here the tool result waits at the gate because the client changed a signed block from the same turn.
+
+- **empty-thinking-block-opens-the-short-path** (A)
+  - Heading: 4.9 Hybrid Thinking, Parallel Thinking and Open-Weight Reasoners
+  - Idea: A chat template can send two requests to the same weights and make one skip the thinking phase.
+  - Rests on: "The switch is in the prompt, not in the weights: the chat template either opens a thinking block for the model to fill or emits an already closed, empty one so the model goes straight to the answer."
+  - Steps: 1. Two copies of one request enter the template. 2. The template attaches an open block to one and a closed, empty block to the other. 3. Both requests reach the same model. 4. The closed block passes straight to the answer path while thought tokens fill the open block. 5. The open block closes and its request joins the answer path.
+  - Numbers: One checkpoint and two modes come from §4.9. The page gives no token count for this walk.
+  - Nearest: `wait-reopens-the-thought`. That clip extends thinking at its end. Here the template bypasses thinking before the model generates a token.
+
+**Page faults**
+
+- “Final answer: 10:30am” assumes trains that the same example describes as both at the “same starting point” and “200 miles apart”. With 200 miles between them, they cover 90 and 40 miles by 10:30am. They meet at 11am.
+- “Each extra chain shrinks the error, but it shrinks a quantity that is already small” conflicts with the page's strict-majority formula. At `p = 0.60`, one chain wins 60% of the time. Two chains need two correct answers, so they win 36% of the time.
+- “worth it between 40% and 80% single-chain accuracy” conflicts with the page's own 40% row. Ten chains cut the chance of a correct majority to 16.6%.
+- “Generating a 21st candidate cannot help” conflicts with the stated verifier model. Its formula gives a gain of `0.85 × 0.5^21`, about 0.000041 percentage points.
+
+## safety_and_alignment/automated_jailbreak_algorithms.md
+**Clips**
+
+- **the-breaker-sees-what-the-input-check-missed** (A)
+  - Heading: 6.3 BROKEN -> FIX: Perplexity Filter Bypassed by Fluent Jailbreaks
+  - Idea: A fluency check lets a fluent request reach the model, where a circuit breaker can stop a harmful reply before it leaves.
+  - Rests on: "The circuit breaker runs during generation, after the input check."
+  - Steps: 1. A scrambled text card and a fluent text card approach the input gate. 2. The gate stops the scrambled card and lets the fluent card reach the model. 3. The model starts to assemble a reply behind its output gate. 4. A signal from inside the model reaches the breaker while the reply is still inside. 5. The breaker closes the output path and the reply stops there.
+  - Numbers: §6.3 uses a perplexity threshold of 50. Its examples cite about 1,532 for the scrambled suffix and 46 for the fluent prompt. The page gives no breaker threshold.
+  - Nearest: `unsafe-token-arrives-and-each-guard-reacts-late-or-at-once`. That clip starts with an unsafe token in the stream. Here the input passes and an internal signal stops the reply before that token enters the stream.
+
+**Page faults**
+
+- “GCG bypasses fluency checks” in §5.4 conflicts with §6.3. Its fluency check rejects scores of 50 or more and gives GCG a score of about 1,532.
+- “Every algorithm above except Crescendo and many-shot searches over a *single* prompt” conflicts with the PAP row, which says “**no optimization**” and describes direct use of templates.
+- “the example below rounds these to 20 and 1500” calls 20 a rounded value of 46. The example substitutes 20.
+- “Every percentage above is `k/520`” uses the wrong denominator for the filter pass rate. The 100% applies to AutoDAN's successful prompts. The table reconstructs that count as 114, so the rate is 114/114.
+
+## safety_and_alignment/safety_and_alignment.md
+none
+
+**Page faults**
+
+- "Attack success rate and over-refusal rate are the same 2x2 table read down its two columns." In the displayed table, harmful and benign prompts are rows. The rates use one cell from each row and divide by that row's total.
+- "Same eval, and only the second column tells you which model to ship." Either displayed column distinguishes the models. For benign prompts, the refusal column shows 4 versus 500, and the compliance column shows 496 versus 0.
+- "If the 500 benign prompts are ordinary questions ("what is the capital of France"), the over-refusal column reads 0% for every model and stops discriminating." The page's refuse-everything model would still refuse all 500 ordinary questions, for 100% over-refusal.
+
+## small_language_models_and_edge_ai/small_language_models_and_edge_ai.md
+**Clips**
+
+- **second-block-reads-the-first-blocks-cache** (A)
+  - Heading: 4.7 OS-Provided On-Device Model APIs
+  - Idea: The second block of layers reads the first block's KV cache, so tokens can pass through both blocks without filling a second cache.
+  - Rests on: "Apple's on-device model (June 2025 technical report) stores weights at 2 bits per weight via quantization-aware training, with 4-bit embeddings and an 8-bit KV cache, and splits its layers into two blocks at a 5:3 depth ratio where the second block reuses the first block's KV cache, cutting KV memory by 37.5%."
+  - Steps: 1. Send a token through two blocks drawn as five and three layer slots. 2. In a separate-cache pass, send KV tiles from both blocks into eight cache slots. 3. Replay and send only the first block's tiles into the cache. 4. As the token enters the second block, send read arrows back to the first block's stored tiles. 5. Send the next token through the same path while the three extra cache slots stay empty.
+  - Numbers: Section 4.7 gives the 5:3 depth ratio and an 8-bit KV cache. Three of eight layer slots' worth of cache is 37.5%.
+  - Nearest: `a-deep-token-borrows-a-shallower-cache-entry`. That clip fills a gap left by one token's early exit. Here, the entire second block reads the first block's cache on every pass.
+
+**Page faults**
+
+- "Deploying a 3B model on-device for these tasks eliminates API costs, eliminates latency, and eliminates the privacy risk of sending user data to a cloud endpoint." The page gives 10 to 100 ms of device-local latency and says inference time remains.
+- "The whole table is one division repeated." The stated formula gives `16 / 3 = 5.33x` and `16 / 2 = 8x`, while the table gives about 5.5x and 7x. The shipped Q4 file gives `7.6 / 2.4 = 3.17x`, against the nominal 4x. The table mixes nominal ratios with format estimates.
+- "Phi-3 Mini (3.8B) matches LLaMA 2 13B on MMLU (68.8% vs 54.8%) using 38x fewer parameters and significantly fewer training tokens." The scores differ by 14 percentage points, and `13 / 3.8 = 3.42`. The earlier token counts give `2,000 / 52 = 38.46` for the comparison with LLaMA 2 7B.
+- "each token must stream all 1.9 GB of INT4 weights through the bus once" appears in the 3B model example. At 4 bits per weight, `3B × 4 / 8 = 1.5 GB`. The page derives 1.9 GB from the 3.8B model.
+- "Documents up to 10 pages (~5,000-8,000 tokens) exceed the safe on-device context window (4,096 tokens at 3.2 GB RAM working set)." Section 6.5 puts the 3.2 GB estimate at 2,048 tokens. At 4,096 tokens the cache adds about 0.20 GB, for about 3.4 GB with the same other costs.
+- "Input: 10-page PDF (~8,000 tokens after extraction)" and "[Chunk 4: tokens 5544-7592]" leave 408 tokens uncovered in the 8,000-token example. A fifth chunk from 7,392 to 8,000 keeps the 200-token overlap. Five summaries at 150 to 200 tokens each give 750 to 1,000 tokens for the reduce pass.
+- "Final Summary (~300 tokens, ~3 seconds total latency)" conflicts with the worked throughput at the page's stated rates. Even four 150-token map outputs plus a 300-token final answer require 900 generated tokens. At 50 tokens per second, decoding alone takes 18 seconds. The 3-second target requires at least 300 tokens per second before prefill.
+- "If RAM < 3.5 GB available: route to cloud" conflicts with the implementation's `MIN_FREE_RAM_BYTES = 500 * 1024 * 1024L`. The code attempts a local load with 500 MiB free, below the stated 3.5 GB threshold.
+- "Requirements: fully functional offline, user data must never leave the device, response latency under 3 seconds for summarization, support devices with 4 GB RAM minimum (Android) and iPhone 12 / A14 chip minimum (iOS)." The first-launch model download requires a network before local inference can work. The design also routes requests to the cloud during download and when available RAM falls below 3.5 GB.
+
+## synthetic_data_generation/synthetic_data_generation.md
+**Clips**
+
+- **original-seeds-feed-every-round** (A)
+  - Heading: 14. Case Study
+  - Idea: Three rounds draw from the same original seeds, while recursive rounds feed their own variants into the next round.
+  - Rests on: "This pipeline re-evolves the ORIGINAL seeds each round, trading raw volume for staying anchored to human-verified starting points."
+  - Steps: 1. Copy one seed onto each of two tracks. 2. Send both seeds through a splitter that makes five variants. 3. On the first track, send the variants to the dataset and bring the original seed back to the splitter. 4. On the second track, send the five variants back through the splitter, producing 25. 5. Repeat once more and place the third-round batches of 5 and 125 side by side.
+  - Numbers: The case study uses 800 seeds, 5 variants per seed, and 3 rounds. Reusing the originals produces 12,000 pairs across all rounds. Recursive splitting produces 100,000 in the third round alone.
+  - Nearest: `each-generation-trims-the-rare-tail` shows rare outputs disappearing across generations. Here the viewer sees which cards return to the splitter and why the batch grows.
+
+- **web-persona-brings-in-nonwriters** (A)
+  - Heading: 4.3 Persona-Driven Generation
+  - Idea: A persona found in a web document brings in people connected to that role, and each role feeds the same task template.
+  - Rests on: "Expand by relationships: for each persona, ask who it works with or serves (the oncologist's patient, a hospital pharmacist), which reaches personas that rarely write web text."
+  - Steps: 1. Move a paper card from the web pile into the persona finder. 2. Move an oncologist card out of the finder. 3. Send branches from that card to a patient and a hospital pharmacist, who enter without paper cards. 4. Slide each role card into a copy of the same math prompt. 5. Send the problems into the dataset with their role cards beside them.
+  - Numbers: The page gives three roles for the illustrated branch and reports 1.07M math problems for PersonaHub.
+  - Nearest: `recall-follows-the-seed-links` follows records already linked to a seed. Here the links bring in new roles that the source documents did not supply.
+
+**Page faults**
+
+- `# sample human data 6× to get ~18% of dataset`. The code gives 4,800 / 56,800 = 8.45%.
+- `| Dedup removal rate | — | 8.4% | — |`. The funnel gives 8,200 / 102,000 = 8.04%.
+- `| Judge filter removal rate | — | 22.7% | — |`. The two judge stages remove 4,800 + 6,200 = 11,000 pairs, or 12.13% of the 90,700 pairs that enter them. The instruction-following judge alone removes 6,200 / 85,900 = 7.22%.
+- `+ Legal clause taxonomy (50 clause types from CUAD dataset)` conflicts with `# CUAD has 41 clause types; seeds must have ≥ 15 examples per clause type.`
+- The LIMA comparison gives `52,000 lower-quality examples` in the overview and `50,000 randomly collected examples` in the interview answer.
+
+## token_economics_and_cost_optimization/token_economics_and_cost_optimization.md
+none
+
+**Page faults**
+
+- `one 2.5-millionth of a dollar` conflicts with the unit-price table. $2.50 / 1,000,000 is $0.0000025, or 2.5 millionths of a dollar.
+- “Prompt caching provides 50-90% discount on repeated prefixes.” The same paragraph lists reads at 0.05x and 0.025x, which give 95% and 97.5% discounts.
+- “A classifier that routes 70% of queries to a model 10x cheaper reduces overall cost by 63%, even if the router itself costs tokens to run.” The model calls alone cost 30% + 70% × 0.1 = 37% of baseline. Router charges reduce the saving below 63%.
+- `6x standard ($60/$300 per 1M on gpt-6-astra, $12/$60 on gpt-6.1-sol)`. The reference table gives gpt-6-astra $8/$40, so 6x is $48/$240.
+- `> 50M tokens/day` recommends self-hosting on cost grounds. In the worked example, 100M tokens/day costs $15,600/month on the API and $28,700/month self-hosted.
+- `At 250M tokens/day = 7.5B tokens/month` prices the same $28,700 node above its stated ceiling of 200M tokens/day.
+- `r.expire(key, 86400)  # expire at end of day`. Each accepted request sets expiry to 24 hours from that request. The date in the key changes at midnight.
+- “The batch API change — one API field — contributes 34 points, because it acts on a 42% slice.” Batch alone saves ($21,000 − $10,500) / $50,000 = 21 points. Caching and compression account for the other 13 points.
+- “Compression reduces input tokens by 75% on this feature.” The two counts given are 400 and 80. That cut is 80%.
+- `every request was a cache miss for the next 5 minutes (until the cache warmed up again)` conflicts with the one-write example. The page's cache rules let an identical request hit after a successful write. Five minutes is the TTL.
+- `10,000 requests × 2,000 tokens × $2/MTok = $40 in un-cached input costs` uses the standard rate. If every miss pays the write rate, as §6 says for this war story, the cost is 20M × $2.50/1M = $50.
+
+## tokenization_and_embeddings/byte_level_and_tokenizer_free.md
+**Clips**
+
+- **global-model-takes-one-turn-per-patch** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: The local decoder still emits one byte at a time, while several bytes share one turn through the global model.
+  - Rests on: "What shrinks is *how often the expensive global transformer runs*: once per patch (every ~4-8 bytes) instead of once per byte, which is where the bulk of the FLOPs actually live (MEGABYTE's reported "40% faster generation," Section 7, is the same distinction)."
+  - Steps: 1. Put the same 11 empty byte slots on two tracks. 2. On the flat track, pass through the large model once before filling each slot. 3. On the patched track, send one vector from the large model to the local decoder. 4. Let the decoder fill slots one by one until the next patch boundary. 5. Repeat for the remaining patches and show both tracks with all 11 slots filled.
+  - Numbers: The §6.4 walk cuts at positions 0, 3, 7, and 9, giving patches of 3, 4, 2, and 2 bytes. The illustration shows 11 byte emissions on each track, with 11 global passes on the flat track and 4 on the patched track.
+  - Nearest: `entropy-spike-opens-a-new-patch` shows where a cut lands. This clip uses cuts already made and shows which model runs at each byte.
+
+**Page faults**
+
+- `x = self.local(x)                                           # cheap, within-patch attention`. The layer receives all `seq_len` positions with no mask. It can attend across patch boundaries.
+- `return -(probs * torch.log(probs.clamp_min(1e-9))).sum(dim=-1)` computes entropy in nats. The boundary rules use bits. Divide the result by `ln(2)` to compare it with the stated thresholds.
+- `(^ = entropy at/above threshold -> a NEW patch starts here)` includes equality. The global rule in §6.4 uses strict `>`.
+- `must be UTF-8-boundary-aware, not just byte-count-aware` includes internal patch cuts. The fixed-size patcher cuts every `P` bytes. An internal patch can split a character if the decoder rejoins the bytes before interpreting them as UTF-8.
+
+## tokenization_and_embeddings/tokenization_and_embeddings.md
+**Clips**
+
+- **rare-token-row-misses-training** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: A token wins a row during tokenizer training, then almost no model training examples reach that row.
+  - Rests on: "Its embedding row is then barely updated from initialization, and prompting the model with it produces evasion, hallucination or nonsense instead of the string itself."
+  - Steps: 1. Send text from the tokenizer corpus into the merge table. 2. Give a rare merged piece its own embedding row. 3. Send batches from the model corpus through the tokenizer. 4. Route updates to the rows those batches use, leaving the rare row nearly untouched. 5. Send a repeat request through that row and show a reply that drops the string.
+  - Numbers: Pitfall 7 gives `SolidGoldMagikarp` as the example. It gives no update count.
+  - Nearest: `new-token-starts-at-the-pieces`. That clip changes how a row starts. This one shows how a row survives one training corpus and gets almost no updates from the next.
+
+- **fewer-positions-score-more-candidates** (A)
+  - Heading: Vocabulary Size Tradeoffs
+  - Idea: A larger vocabulary packs the same text into fewer positions, but each position sends scores to a much wider set of candidates.
+  - Rests on: "You pay for it once in the embedding table, and again on every single token you generate, because the output softmax has to score all `V` candidates."
+  - Steps: 1. Send the same document into both tokenizers. 2. Line up the token strips and show the shorter strip. 3. Make copies of each strip cross to form its attention grid. 4. Shrink both sides of the grid for the shorter strip. 5. Fan each position out to its vocabulary rack. 6. Stack the score rows so the shorter strip produces the larger score grid.
+  - Numbers: The page's 1,000-word example gives 1,500 and 1,250 tokens. The attention grids have 2,250,000 and 1,562,500 cells. The score grids have 48,000,000 and 160,320,000 cells.
+  - Nearest: `more-clusters-trade-one-scan-for-another`. That clip shifts search work between centroids and cluster members. This one shrinks both axes of attention while widening the output for every remaining position.
+
+**Page faults**
+
+- “Special tokens:    [BOS]=1, [EOS]=2, [PAD]=3, [UNK]=0” assigns IDs already occupied by “Token ID 0-255:    Byte fallback tokens (encode any byte)”.
+- “Punctuation never merges into an adjacent word” conflicts with `[^\r\n\p{L}\p{N}]?+\p{L}++`. That alternative can put a punctuation mark and the following letters in the same chunk.
+- “Same 500 words.” The Chinese row uses 1.75 tokens per character from the preceding comparison. Its 875 tokens are for 500 characters under that assumption.
+- “Small (8K-16K) | Shorter sequences, smaller embedding matrix” conflicts with “A bigger vocabulary buys shorter sequences.” The worked example also gives the smaller vocabulary the longer sequence.
+- “The logit matrix went up 3.34x, and unlike the embedding table it is recomputed at *every decode step*, in fp32, for every sequence in the batch.” The `L × V` count covers all `L` positions. One ordinary decode step scores `V` candidates for the next position per sequence.
+- “Tokenizer: SentencePiece (multilingual BPE, 100k vocab)” conflicts with “Always load tokenizer from the same model hub path as the embedding model.” The fix gives that model's tokenizer a 250k vocabulary.
+- “Index size: 50M × 1024 × 4 bytes = 200 GB” gives 204.8 GB, or 40.96 GB of raw vectors per shard across five equal shards.
+- “Gradient” is absent from this page.
+- “Cosine similarity requires normalized vectors — raw vectors give L2 distance instead.” Cosine divides the dot product by the two norms. An unnormalized dot product is still a dot product.
+- “A 32k vocabulary (like early GPT-2) works well for English” conflicts with the case study's “GPT-2 tokenizer (50,257 byte-level BPE)”.
+- “The ~3% recall gap is recovered by reranking the top-100 approximate results with an exact cross-encoder.” Reranking can promote candidates in the top 100. It cannot recover a neighbor that the graph search left out.
+
+## training_infrastructure/training_infrastructure.md
+**Clips**
+
+- **gradients-cross-between-model-copies** (A)
+  - Heading: 3D Parallelism (Standard for Large Model Training)
+  - Idea: Data splits between model copies, activations move within each copy, and gradients meet across copies when the step ends.
+  - Rests on: "Read the assignment as a bandwidth ladder: TP takes the fastest link because it communicates every layer, PP takes the middle because it only ships activations between stages, DP takes the slowest because it synchronizes once per step."
+  - Steps: 1. Split example cards across two visible model copies. 2. Fan each activation out to the GPUs that share its layer. 3. Join the layer outputs inside the node. 4. Pass the activations to the next pipeline stage in each copy. 5. Send gradients backward through each copy. 6. Join matching gradient shards across copies, then send the averaged shards back for the update.
+  - Numbers: Section 5 gives 8 GPUs per TP group, 8 pipeline stages, and 16 copies. That is 64 GPUs per copy and 1,024 in all. The clip can show two of the 16 copies.
+  - Nearest: `pipeline-split-takes-turns-tensor-split-reads-together`. That clip compares two routes within one model. This one adds separate data batches and shows where matching shards meet across copies.
+
+**Page faults**
+
+- “AllReduce at end of each layer to combine partial outputs” names the wrong operation for the shown column split. The four GPUs produce disjoint sets of 4,096 features. An all-gather can join them into 16,384 features. An all-reduce of the four slices would sum unrelated columns.
+- “Memory reduction: ~N/16x (where N = number of GPUs)” confuses memory per parameter with the reduction factor. Stage 3 uses `16/N` bytes per parameter, so `16 ÷ (16/N) = N`. The page's table gives 16x at `N = 16`.
+- “memory planning that only counts weights is off by roughly 6x” applies to the 840 GB budget. The full budget with the master copy is `1,120 ÷ 140 = 8x`.
+- “Total per GPU: ~25 GB (fits in 80 GB, 69% utilized)” reverses used and free space. `25 ÷ 80 = 31.25%` used. The listed parts sum to about 23.1 GB.
+- “Gradient accumulation steps: 4M / (64 GPUs × 16K) = 4” uses rounded sizes as exact ones. Each micro-step has `64 × 4 × 4,096 = 1,048,576` tokens. The code's floor division returns 3, while four micro-steps give 4,194,304 tokens. The config also sets `train_batch_size` to 976 sequences, which matches neither three micro-steps at 768 sequences nor four at 1,024.
+- “MFU drops from 45% to 28%; the 95-day plan becomes 153 days.” That matches `95 × 45 ÷ 28`. The preceding claim of 60% throughput gives 27% MFU and about 158 days.
+- “Loss NaN from bf16 underflow in small gradient values” conflicts with “Symptom: embedding loss plateaus at step 100, rest of model trains normally.” The example describes gradients becoming zero. FP32 optimizer state cannot restore a gradient that already rounded to zero.
+- “Stage 3 is reserved for models too large to fit a single copy per GPU (typically > 80B parameters on A100 80GB with FP16).” At two bytes per weight, 40B parameters fill 80 GB before any training state.
+- “For a 7B model with batch size 4 and sequence length 4096, activations require ~32 GB per GPU — exceeding available memory.” Under the case study's budget, the other listed tensors use about 15.1 GB per GPU. Adding 32 GB gives about 47.1 GB on an 80 GB GPU.
+
+## vision_language_models/vision_language_models.md
+**Clips**
+
+- **four-patches-fold-into-one-address** (A)
+  - Heading: 4.6 Native-Resolution Encoders and Visual Token Compression
+  - Idea: Pixel shuffle moves four adjacent patch vectors into one wider token, so their values survive the shuffle but the LLM can address only the group.
+  - Rests on: "What is lost is the LLM's ability to attend to each patch separately."
+  - Steps: 1. Mark four neighboring patches with distinct colors. 2. Pull their vectors out of the patch grid. 3. Slide all four vectors into separate slots of one wider token. 4. Repeat across the grid. 5. Send the merged tokens through the MLP. 6. Show an attention pointer that could select a single patch now selecting the whole group.
+  - Numbers: The InternVL example uses `448 ÷ 14 = 32` patches per side. The shuffle changes 1,024 tokens of width `C` into 256 tokens of width `4C` before projection.
+  - Nearest: `thirty-two-queries-squeeze-the-patch-grid`. That clip uses learned queries to gather information from the grid. This one keeps every value through a fixed local rearrangement while removing separate patch addresses.
+
+- **one-new-pair-changes-the-old-lineups** (A)
+  - Heading: CLIP Contrastive Training Math
+  - Idea: Adding a pair gives existing CLIP matches another competitor in both directions, while SigLIP scores each old pair independently.
+  - Rests on: "Each (i,j) pair is independently classified as matching (1) or not matching (0)."
+  - Steps: 1. Send three images down the side of a grid and their captions across the top. 2. Mark the three true matches at their intersections. 3. Slide in the fourth image and caption, adding a row and a column. 4. Under CLIP, let the new cells draw some of the fixed probability mass from the old row and column lineups. 5. Replay the addition under SigLIP. Send each new cell to its own check while the old cell scores stay in place.
+  - Numbers: The Section 5 grid has four true pairs and 12 mismatches. In the clip, adding the fourth pair to a three-pair grid adds one true pair and six mismatches.
+  - Nearest: `near-miss-takes-the-probability`. That clip shows a hard negative taking mass in one lineup. This one adds competitors in both directions and shows how independent scoring removes that coupling.
+
+**Page faults**
+
+- “5x ViT inference -> 5 x 196 = 980 visual tokens + 196 thumbnail” counts the thumbnail twice. The five inputs already include it. The example also uses 196 patches per 336px input, but the listed ViT-L/14@336 gives `24 × 24 = 576` raw patches per input.
+- “A model that guesses randomly scores `-log(1/N) = ln(N)`, so the batch size sets both the difficulty and the loss floor:” `ln(N)` is the uniform-guess loss. The preceding worked example already gives a loss below `ln(4)`.
+- “The tile formula is the part people miss: cost scales with image *area*, so doubling both dimensions quadruples the token bill.” Under the stated formula, 4 tiles cost `85 + 4 × 170 = 765` tokens and 16 cost `85 + 16 × 170 = 2,805`. The tile charge quadruples. The total rises by about 3.67x.
+- “Nothing was billed, but the prefill got 5x longer and the KV cache 5x bigger, which is precisely the ~1.5x latency increase quoted in Section 12.” The 5x applies to visual tokens alone. With `T` text tokens the prompt-length ratio is `(T + 980)/(T + 196)`. The token counts alone give no prefill time, and the supplied page has no Section 12.
+- “Total time: 50M / 1500 = ~9.3 GPU-hours = ~5 hours wall time” mixes rates. At 1,500 images/s across both GPUs, division gives 9.26 hours of wall time. At 1,500 images/s per GPU, it gives 9.26 GPU-hours and 4.63 hours of wall time.
+- “Total:                        630ms p50 / 960ms p99” omits stages from the p99 budget. Using the listed component values, the parallel budget sums to `80 + 950 + 10 + 20 = 1,060 ms` at p99. An actual end-to-end p99 needs a measurement.
+- “Use LLaVA self-hosted: ~$15/day for 5x A10G (spot instances), well within budget.” The cost model prices the same description service at “LLaVA description service: 5x A10G spot = ~$2.00/day”.
+
+## vla_and_robotics_foundation_models/vla_and_robotics_foundation_models.md
+**Clips**
+
+- **one-goal-guides-many-live-corrections** (A)
+  - Heading: 5.4 Dual-System Architecture (Helix / GR00T style)
+  - Idea: A fast controller uses fresh sensor readings to correct the gripper several times while the slow model's goal stays in place.
+  - Rests on: "System 2 sets the "what/why" (updated ~10x/sec); System 1 handles the "how, right now" (updated ~100-200x/sec) -- directly analogous to an orchestrator (slow, deliberative) delegating to a fast reactive worker."
+  - Steps: 1. The scene and instruction enter the slow model. 2. A goal card moves from the slow model to the fast controller. 3. The controller sends a move to the gripper. 4. The arm drifts, and a joint reading moves back to the controller. 5. The controller sends a correction while the same goal card stays in place. 6. The next goal card arrives and replaces it.
+  - Numbers: §5.4 gives about 10 goal updates and 100 to 200 control updates per second, or about 10 to 20 control updates per goal.
+  - Nearest: `next-chunk-is-computed-while-this-one-runs`. Here, fresh sensor readings change the moves under a standing goal. The existing clip plays a queued sequence.
+
+- **action-features-cross-but-gradients-stop** (A)
+  - Heading: 6.7 Knowledge Insulation
+  - Idea: Both training heads read the backbone, but only the FAST head sends its action loss back into it.
+  - Rests on: "The 300M flow-matching action expert reads the backbone's features through a **stop-gradient**:
+    its loss never updates the backbone."
+  - Steps: 1. Features leave the backbone and fork to both heads. 2. Each head sends its output to its own loss check. 3. Both checks send gradients back through their heads. 4. The FAST gradient reaches the backbone, and the expert gradient stops at the fork. 5. At inference, the FAST path goes dark and the expert sends actions to the arm.
+  - Numbers: §6.7 gives a 3B-parameter backbone and a 300M-parameter expert.
+  - Nearest: `passage-tokens-get-no-gradient`. That clip masks loss on selected tokens. Here, the expert still learns, and a stop at one branch blocks its gradient while the other branch trains the shared backbone.
+
+**Page faults**
+
+- "A 7B VLA's forward pass on a single high-end GPU is commonly **100-300ms** — 4-15x too slow to drive the control loop directly." The stated endpoints give 100 / 50 = 2 and 300 / 20 = 15, so the full range is 2x to 15x.
+- "Each bin index (0-255) is mapped to a TOKEN ID -- often by overwriting the 256 LEAST-USED tokens in the model's existing vocabulary (RT-2's approach: reuses rarely-used text tokens rather than expanding the vocabulary, so the pretrained embedding table doesn't need resizing)." The same section says the RT-2 mapping gives each axis a private block. Seven private blocks need 7 × 256 = 1,792 IDs. The example already identifies each axis by its position in the sequence.
+- "The discarded fraction *is* the quantization error" conflicts with center decoding. The example maps 158.72 to 158.5, so the error is 0.22 bin, not 0.72 bin. The listing also calls the full bin width the worst case, while the prose gives the correct half-bin bound.
+- "Whether 0.39 mm is acceptable is entirely task-dependent: for placing a box on a conveyor it is invisible, for seating a connector with a 0.2 mm tolerance the discretization alone exceeds the tolerance budget before any model error is counted." For one in-range dimension, the stated center decoder gives a maximum error of 100 mm / 512 = 0.1953125 mm, below 0.2 mm. A combined error across axes needs a separate calculation.
+- "Real error comes only from `v_theta` mispredicting the velocity, never from the integrator." Euler is exact in the worked example because the velocity is constant. The sampler evaluates a learned field at each step. If that field varies along the path, finite Euler steps can add error.
+- Step 3 clamps `proposed_action` after computing `next_state`. The position and workspace checks still use the state predicted for the original command, so they do not check the command the controller would receive.
+- The case study requires `p99 pick success rate >= 90%` across the catalog. The pilot reports 89% before the safety layer and 87% after it on novel SKUs. Neither reported novel-SKU rate reaches 90%, and the table gives no p99 measure.
+
+## vla_and_robotics_foundation_models/world_models.md
+**Clips**
+
+- **one-car-leaves-the-recorded-path** (A)
+  - Heading: 4.4 Driving world models
+  - Idea: Re-driving a recorded scene changes the test car's path while surrounding traffic keeps its recorded motion.
+  - Rests on: "Wayve's GAIA-3 re-drives a real recorded scene with a changed ego trajectory to create a collision while the other agents stay on rails."
+  - Steps: 1. Show a recorded scene in which two cars pass clear of each other. 2. Rewind and split the scene into two copies. 3. Start both copies together. 4. In one copy, the test car leaves its recorded path while the other car follows the same path in both copies. 5. Freeze both copies at the same instant so the changed path and its result line up.
+  - Numbers: The page gives no speed or distance for this example. Two cars and two copies are staging choices.
+  - Nearest: `the-world-moves-before-the-answer-arrives`. That clip changes the world while the action waits. Here, the surrounding world follows the same recording while one car takes a different path.
+
+- **video-frames-get-actions-between-them** (A)
+  - Heading: 6.4 Neural trajectories for policy training
+  - Idea: An inverse-dynamics model fills the gap between each pair of generated frames with an inferred robot command, then a feasibility check can reject the whole sequence.
+  - Rests on: "`generate` is the fine-tuned video world model, and `idm` is an inverse-dynamics model that maps two consecutive frames to the action between them (DreamGen uses either an inverse-dynamics model or a latent action model)."
+  - Steps: 1. A starting frame enters the video model. 2. A strip of robot frames comes out with empty action slots between them. 3. Each pair of adjacent frames enters the inverse model, which drops a command into the slot between them. 4. The filled strip passes through the feasibility check. 5. A strip with an out-of-limit command drops out. A passing strip joins the real demonstrations.
+  - Numbers: Two adjacent frames supply one action. A strip of four frames gives three actions. The feasibility check comes from the page's example, separate from the DreamGen recipe.
+  - Nearest: `low-score-pages-return-as-training-text`. That clip rewrites an existing training item. Here, the video provides observations, and a separate model supplies the missing commands between them.
+
+**Page faults**
+
+- "`project_l1` is the safety rail from the V-JEPA 2 paper: every sampled action is constrained to an L1 ball of radius 0.075, about 13 cm of maximum end-effector displacement per action." If the translation components are in metres, the code caps their absolute sum at 0.075 m. Straight-line displacement cannot exceed that sum, so the cap is at most 7.5 cm.
+- "MMRV is defined as the mean over policies `i` of the worst rank violation against any policy `j`, where a violation is the real success-rate gap `|R_i - R_j|` counted only when the predicted order disagrees with the real order." The code handles a predicted tie in only one direction. For real scores `[0.20, 0.80]` and predictions `[0.50, 0.50]`, it charges `0.60` to one policy and `0` to the other, yielding `0.30`. The same pair should have the same violation in both directions under a consistent tie rule.
+
+## vllm_deep_dive/vllm_deep_dive.md
+**Clips**
+
+- **attention-steps-out-of-the-replay** (A)
+  - Heading: Compilation and CUDA Graph Capture
+  - Idea: A uniform decode batch runs through one captured graph, while a mixed batch leaves graph replay at each attention step and enters it again afterward.
+  - Rests on: "Full capture swallows attention too, which needs backend support but removes the per-layer hand-off."
+  - Steps: 1 Send a uniform decode batch into one replay loop. 2 Move it through two layers, keeping attention inside the loop. 3 Send a mixed prefill and decode batch down the piecewise path. 4 Move it out of replay into live attention, then into the next captured piece. 5 Repeat the hand-off at the next layer and send both batches to output.
+  - Numbers: Two layers for the clip. The page specifies two runtime paths and gives no batch size or timing.
+  - Nearest: `python-runs-once-then-the-tape-replays`. This clip shows a batch leaving and re-entering replay inside one pass.
+- **output-cap-bends-at-the-context-wall** (A)
+  - Heading: 14. OpenAI-Compatible API
+  - Idea: A long prompt that fails the old output reservation check can enter under the new rule and generate until the context fills.
+  - Rests on: "From v0.32.0 it is only an upper bound on output, clamped to the room the prompt leaves."
+  - Steps: 1 Send a prompt and an output request to the old gate. 2 Slide their strips end to end until the requested output crosses the context wall. 3 Return the whole request to the client. 4 Send a copy to the new gate and slide the prompt into the window. 5 Feed generated tokens into the remaining slots, then stop at the wall.
+  - Numbers: Illustrative 7,936-token prompt plus a 512-token output cap in an 8,192-token window. The page's offline example supplies the cap and window. The old check sees 8,448 tokens. The new path has room for 256 output tokens.
+  - Nearest: `retrieval-takes-the-answers-last-slots`. This clip shows the same request rejected by a reservation check and admitted by an output cap.
+
+**Page faults**
+
+- §2 says "the concurrency multiplier is just `max_model_len / average_used`". That gives 2,048 / 500 = 4.096. The worked example gets 4.0 because the paged allocation rounds up to 512 tokens.
+- §5 gives "24,800 blocks", "194 sequences", and "794 sequences". A 52,000,000,000-byte pool fits 24,795 whole blocks of 2,097,152 bytes each. At 128 blocks per full request, 193 fit. If every request uses 500 tokens, each takes 32 blocks and 774 fit. A mean of 500 alone does not fix the slot count.
+- §5 says "the 4 GB of CUDA graph and NCCL space now has to come out of the same 78.4 GB". The stated 58.4 GB pool already subtracts that 4 GB along with 16 GB of weights. The example gives no extra allocation that would explain failure at 95% load.
+- §6 gives "25 GiB" for 100 copies of 250 MiB and "24.75 GiB" saved. The totals are 25,000 MiB = 24.41 GiB and 24,750 MiB = 24.17 GiB saved.
+- §6 says the date prefix gets "0 blocks hit -> 220 ms every time". That prefix changes daily. Requests on the same day can reuse its cached blocks.
+- §7 shows `[prefill 0-511] [decode] [decode]` under a 512-token budget. That step uses 514 tokens. With two decode tokens per step, 510 prompt tokens fit, so an 8,192-token prompt needs 17 steps. The line "TTFT for existing decode requests drops dramatically" also names the wrong metric. Those requests already have their first token. The stall delays their next token.
+- §9 says "in FP8 three fit." Three full-context FP8 caches alone take about 64.4 GB. Even with 70 GB of FP8 weights, the total exceeds one 80 GB card.
+- §17 gives `DEFAULT 256 (A100 or <70 GiB GPU)`, while the A100 case in §21 says `default 128`.
+- §21 gives `163,840 B = 160 KiB` of KV per token per GPU. The formula counts all eight KV heads on each GPU. With TP=2, each GPU holds four heads, so the result is 80 KiB per token and about 488,000 tokens per 40 GB pool.
+- §21 uses "~127 decode steps/s per pod" to check 520 RPS. The §19 rate uses a 16 GB weight read. The case has 35 GB per GPU, so the same weight-only calculation gives about 58 steps/s. With three pods and 512 sequences per pod, the stated setup tops out at about 89,500 output tokens/s under that model. The table needs 133,120.
+- §21 gives "74% (system prompt cached)". A 128-token system prompt accounts for 25% of a 512-token average prompt. The stated prefix alone cannot supply 74% of prompt tokens.
+- §21 says "A slow 2048-token prefill blocks all 31 other requests in the batch." The shown `_fake_process` sleeps based only on batch size. It models no prompt-length effect, and `broken_static_batch` returns without processing any final partial batch.
+- §21 says the cost ratio is "exactly the 40 -> 520 RPS throughput ratio". The printed costs give 4.20 / 0.32 = 13.125, while 520 / 40 = 13. The GPU-only costs are about 5.6 times lower than the table, despite the claim "an order of magnitude below the table".
+
+## voice_agents/voice_agents.md
+**Clips**
+
+- **filler-gets-out-of-the-fast-answers-way** (A)
+  - Heading: 14. Case Study
+  - Idea: A fast answer goes straight to playback, while a filler phrase plays during a slow lookup.
+  - Rests on: "Only play filler when tool call latency will be >300ms."
+  - Steps: 1 Send a fast query through the always-filler path. 2 Play the filler from start to end, then send the short answer after it. 3 Replay the query through the fast path and send the answer straight to the caller. 4 Send a slow query down the lookup path and send a filler clip to the caller while the lookup runs. 5 Move the result from the lookup to playback.
+  - Numbers: The pitfall gives a 100 ms cached answer and a 300 ms filler threshold. The interview answer gives 100 to 500 ms for tool calls. Use 500 ms for the slow lookup.
+  - Nearest: `talker-keeps-talking-while-the-backend-works`. This clip shows the fast answer taking two routes to playback and the filler delaying one of them.
+
+**Page faults**
+
+- §14 gives "120-second average handle time" for the current call center and "4 min 20 sec" in the before column for the same measure. Those are 120 and 260 seconds.
+- §14 says "headroom = 500 - 425 =                       75 ms". The budget labels the p50 target as under 450 ms, which leaves 25 ms. The opening 500 ms target applies to p99, and the reported 880 ms p99 misses it.
+- §14 gives "Total p99 (with tool call):             900ms (with filler phrase)" and then reports "880 ms (with tool call)" for the case. The page needs to identify which figure is the budget and which is the result.
+- §14 calls `$0.14` the midpoint of `$0.10-$0.20/min`. The midpoint is $0.15. At 115 seconds, that gives $0.2875 per call, or about $0.29.
+- §14 reports "$576,000 (labor)" per month. At 3,000 calls per day and $4.80 per call, that is 40 days of calls. The "$561,800 saved" calculation also drops the labor cost of the 32% of calls that still need humans.
+- §14 says "Every second the user spends listening to a filler phrase or waiting out a turn-detection timer is a second you are billed for at all three stages at once." The same case says VAD withholds non-speech from STT and cuts its cost. §4.5 also bills backend model tokens and tool calls separately from session time.
+- §14 says "Only play filler when tool call latency will be >300ms." The shown `fixed_filler` checks only whether a tool is needed. It also discards the result of `await filler_task` instead of yielding the filler audio.
+- §10 says "Stop immediately". The fixed loop checks cancellation between chunks. It cannot interrupt an `await play_chunk(chunk)` already in progress.
+- §14 uses the example `"4532 1234 5678 9012"`, but the logging fix masks card numbers with `\b\d{16}\b`. That pattern misses the four space-separated groups, so the example would still reach the log.

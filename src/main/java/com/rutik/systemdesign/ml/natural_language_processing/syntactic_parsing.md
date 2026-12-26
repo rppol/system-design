@@ -271,6 +271,8 @@ The CKY table `chart[i][j]` holds every category spanning words `i..j`; it is fi
 
 Each cell is computed once and reused, turning an exponential search into O(n³·|G|). The upper-right cell containing the start symbol `S` means the sentence is grammatical.
 
+<!-- clip short-spans-fill-the-chart-first -->
+
 **Read it like this.** `chart[i][j]` answers exactly one question — "which categories can cover words `i` through `j`?" — and a longer span is only ever built by gluing two shorter spans whose answers are already in the table.
 
 | Symbol | What it is |
@@ -363,7 +365,7 @@ binary = [
     ("NP", "Adj", "N", math.log(0.4)),
 ]
 lexical = [
-    ("NP", "she", math.log(1.0)), ("V", "eats", math.log(1.0)),
+    ("NP", "she", math.log(0.4)), ("V", "eats", math.log(1.0)),
     ("Adj", "red", math.log(1.0)), ("N", "apples", math.log(1.0)),
     ("NP", "apples", math.log(0.2)),
 ]
@@ -385,19 +387,19 @@ result = cky_parse(["she", "eats", "red", "apples"], binary, lexical)
 
 ```
   span              category  built from                  P        log P
-  [she]             NP        lexical rule               1.0       0.0000
+  [she]             NP        lexical rule               0.4      -0.9163
   [eats]            V         lexical rule               1.0       0.0000
   [red]             Adj       lexical rule               1.0       0.0000
   [apples]          N         lexical rule               1.0       0.0000
   [apples]          NP        lexical rule (unused)      0.2      -1.6094
   [red apples]      NP        NP -> Adj N  0.4*1.0*1.0   0.4      -0.9163
   [eats..apples]    VP        VP -> V  NP  1.0*1.0*0.4   0.4      -0.9163
-  [she..apples]     S         S  -> NP VP  1.0*1.0*0.4   0.4      -0.9163
+  [she..apples]     S         S  -> NP VP  1.0*0.4*0.4   0.16     -1.8326
   -----------------------------------------------------------------------
-  P(tree) = 0.4                  log P(tree) = -0.9163    exp(-0.9163) = 0.4
+  P(tree) = 0.16                 log P(tree) = -1.8326    exp(-1.8326) = 0.16
 ```
 
-Exactly one rule in the derivation is below `1.0`, so the tree probability collapses to that one number. Cell `[apples]` also holds `NP` at `0.2`, but nothing above it can consume a bare `NP` in that position — the chart stores it anyway, because a different sentence would need it.
+Two rules in the derivation are below `1.0`, `NP -> she` and `NP -> Adj N`, so the tree probability is their product, `0.4 x 0.4 = 0.16`. The three `NP` rules sum to `0.4 + 0.4 + 0.2 = 1`, as a PCFG requires. Cell `[apples]` also holds `NP` at `0.2`, but nothing above it can consume a bare `NP` in that position — the chart stores it anyway, because a different sentence would need it.
 
 **Why logs instead of raw probabilities.** A 40-token sentence uses about `2n - 1 = 79` rules. At a realistic average treebank rule probability of `1e-4`, the raw product is `1e-316` — below float64's smallest normal value `2.2e-308`, so it lands in the subnormal range where precision degrades and long parses start tying at zero. In log space the same derivation is a sum near `-728`, comfortably inside range. Drop the logs and CKY silently stops being able to rank long sentences.
 
@@ -512,6 +514,8 @@ seq, arcs = static_oracle(gold_heads, gold_rels, n=4)
   arcs produced:  eats -> she (nsubj)     apples -> red  (amod)
                   eats -> apples (obj)    ROOT   -> eats (root)
 ```
+
+<!-- clip stack-shifts-and-arcs-until-only-root -->
 
 Cost is `O(n)` because the step count is `2n` and each step looks at a constant number of stack and buffer slots. Nothing in the loop scales with sentence length — that is the whole reason spaCy parses thousands of sentences per second on a CPU, against `O(n^2)`-`O(n^3)` for graph-based decoding.
 

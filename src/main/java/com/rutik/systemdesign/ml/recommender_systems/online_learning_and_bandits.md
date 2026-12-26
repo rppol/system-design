@@ -79,7 +79,7 @@ Simplest algorithm; works well when arm rewards are stationary. Poorly adapts to
     T = 1,000,000 steps -> 3,000 clicks of regret
 ```
 
-**Why this is the algorithm's fatal flaw.** That per-step cost never decreases. Multiply the horizon by 10 and the regret multiplies by 10 — regret is `O(T)`, linear, forever. Even after a million steps have made arm 1's superiority statistically overwhelming, epsilon-greedy still spends 10% of traffic re-testing arm 4 at its known `0.02` CTR. Lowering epsilon to `0.05` merely halves the toll to 15 clicks per 10,000 steps; it does not change the shape. The `epsilon_0 / sqrt(t)` decay is the minimum fix, and UCB and Thompson Sampling are the principled ones: they shrink exploration *per arm* in proportion to how much is already known about that specific arm.
+**Why this is the algorithm's fatal flaw.** That per-step cost never decreases. Multiply the horizon by 10 and the regret multiplies by 10 — regret is `O(T)`, linear, forever. Even after a million steps have made arm 1's superiority statistically overwhelming, epsilon-greedy still spends 10% of traffic re-testing arm 4 at its known `0.02` CTR. Lowering epsilon to `0.05` merely halves the toll to 15 clicks per 10,000 steps; it does not change the shape. The `epsilon_0 / sqrt(t)` decay is the minimum fix, and it needs a much larger `epsilon_0`: from `0.1` it explores only about 20 times in 10,000 steps and loses 235 clicks in the Section 6 simulation, from `5` (epsilon capped at 1) it loses 63, against 77 for the fixed `0.1`. UCB and Thompson Sampling are the principled ones: they shrink exploration *per arm* in proportion to how much is already known about that specific arm.
 
 ### 4.2 UCB1 (Upper Confidence Bound)
 
@@ -121,6 +121,8 @@ Achieves O(K * log(T)) regret — provably optimal for stationary arms.
 
 **What the flip is worth.** It took 28 further pulls of arm 4 to settle the question, and those pulls were not waste — they were the price of confirming that a `0.03` estimate from 5 samples was real rather than unlucky. Note the two forces: arm 4's bonus shrinks as `1 / sqrt(n_4)` while arm 1's *grows* as `sqrt(ln t)`, so exploration is never switched off, only starved. That asymmetry — fast shrink per pull, slow universal growth — is exactly what buys `O(K log T)` regret instead of epsilon-greedy's `O(T)`: an arm that has been convincingly beaten gets revisited at a rate that thins out logarithmically rather than at a fixed 10%.
 
+<!-- clip bonus-drains-until-the-leader-takes-back -->
+
 ### 4.3 UCB-tuned
 
 Tighter confidence interval using variance estimate: mu_hat_i + sqrt((ln(t) / n_i) * min(1/4, V_i(n_i))), where V_i is the empirical variance of rewards for arm i. Better empirical performance than UCB1 in practice.
@@ -132,7 +134,7 @@ After a click on arm i: alpha_i += 1.
 After no click on arm i: beta_i += 1.
 At each step: sample p_i ~ Beta(alpha_i, beta_i) for each arm; select arm with highest p_i.
 
-In the Section 6 simulation Thompson Sampling takes about 20% less regret than a fixed 10% exploration rate over the first 10K trials — note that this is a regret reduction, not a 20% jump in clicks; the raw reward gap there is only about 1.5%.
+In the Section 6 simulation Thompson Sampling takes about a third less regret than a fixed 10% exploration rate over the first 10K trials. This is a regret reduction, not a third more clicks; the raw reward gap there is only about 4%.
 
 **The idea behind it.** "Do not hold one number per arm; hold a *belief* per arm. Then let each round be decided by one random draw from every belief, so an arm gets its turn in proportion to the chance it is genuinely best."
 
@@ -204,6 +206,8 @@ The step from UCB1 to LinUCB is the step from "how many times have I pulled this
 
 **Why `A_i` must be a matrix and not a counter.** Three pulls happened, but the arm learned nothing about `x2`-shaped users — and the maths knows it. Replace `A_i` with a scalar pull count and the bonus would have dropped for *every* context after those three pulls, so the arm would look confidently characterized for a population it has never served. Keeping the full `d x d` matrix is what lets one arm be simultaneously well-understood for mobile evening traffic and wide open for desktop morning traffic. The cost is the `O(d^3)` inverse and the numerical fragility described in Pitfall 3 — with `d = 500` and few pulls, `A_i` is barely distinguishable from the identity it started as, which is precisely when the inverse misbehaves.
 
+<!-- clip only-the-seen-direction-loses-its-doubt -->
+
 ### 4.6 Neural Bandits (NeuralUCB, NeuralTS)
 
 Replace linear reward model with a neural network. Uncertainty estimated via the last-layer covariance (NTK approximation) or dropout sampling (MC Dropout). Captures non-linear context-reward relationships. Higher accuracy at cost of inference time.
@@ -241,11 +245,11 @@ Time t=0 (prior):
   All arms: Beta(1, 1) = Uniform[0, 1]
   Any arm is equally likely to be best
 
-Time t=1000:
+Time t=3,012 (about 1,000 shows for each of arms 1 to 3, 13 for arm 4):
   Arm 1 (action): Beta(82, 920)   <- ~8.2% CTR, narrow distribution
   Arm 2 (doc):    Beta(41, 960)   <- ~4.1% CTR, narrow distribution
   Arm 3 (comedy): Beta(52, 950)   <- ~5.2% CTR, narrow distribution
-  Arm 4 (new):    Beta(4, 11)     <- ~27% empirical (lucky, only 15 trials), wide
+  Arm 4 (new):    Beta(4, 11)     <- mean ~27% (lucky, only 13 trials), wide
 
   Sample from each:
     sample_1 = 0.079  (from Beta(82, 920), concentrated near 0.08)
@@ -255,6 +259,8 @@ Time t=1000:
 
   Select arm 4 -- exploration driven by wide posterior
 ```
+
+<!-- clip each-draw-picks-a-winner-and-curves-sharpen -->
 
 ### 5.3 LinUCB Architecture
 
@@ -484,7 +490,7 @@ class ThompsonSampling:
     Prior: Beta(1, 1) = Uniform (no prior knowledge).
     Update: click -> alpha += 1; no click -> beta += 1.
 
-    Takes ~20% less regret than fixed-epsilon greedy in the simulation below.
+    Takes about a third less regret than fixed-epsilon greedy in the simulation below.
     """
 
     def __init__(self, n_arms: int, alpha_prior: float = 1.0, beta_prior: float = 1.0) -> None:
@@ -650,15 +656,17 @@ def simulate_bandits(
     """Simulate and compare epsilon-greedy, UCB1, and Thompson Sampling.
 
     Returns cumulative reward per algorithm after n_steps.
-    Thompson Sampling beats a fixed 10% exploration rate on regret; a decayed
-    epsilon can beat both when the arms are few and well separated.
+    Thompson Sampling beats a fixed 10% exploration rate on regret; an epsilon
+    that decays as 0.99^t stops exploring too soon and often locks onto a wrong arm.
     """
     np.random.seed(seed)
+    # argmax breaks ties towards arm 0, so the best arm must not always come first
+    true_ctrs = np.random.permutation(true_ctrs).tolist()
     n_arms = len(true_ctrs)
     algorithms = {
         # decay=False: the comparison below is against a FIXED 10% exploration
-        # rate. With the default decay this becomes near-greedy within ~500
-        # steps and wins outright on five well-separated arms.
+        # rate. The default decay explores only about 10 times in total, so it
+        # keeps whichever arm got the first clicks.
         "epsilon_greedy": EpsilonGreedy(n_arms, epsilon=0.1, decay=False),
         "ucb1": UCB1(n_arms),
         "thompson": ThompsonSampling(n_arms),
@@ -686,8 +694,8 @@ if __name__ == "__main__":
     # Example: 5 content items with different true CTRs
     true_ctrs = [0.08, 0.04, 0.05, 0.02, 0.06]
     results = simulate_bandits(true_ctrs, n_steps=10_000)
-    # Expected: Thompson Sampling takes ~20% less regret than fixed-epsilon
-    # greedy; UCB1 does worst here because its bonus is scaled for [0, 1]
+    # Expected over many seeds: Thompson Sampling takes about a third less regret than
+    # fixed-epsilon greedy; UCB1 does worst here because its bonus is scaled for [0, 1]
     # rewards and these CTRs are all under 0.08.
 ```
 
@@ -715,16 +723,16 @@ if __name__ == "__main__":
 | NeuralUCB | Unknown (heuristic) | alpha, LR | Medium | Yes | O(K * NN) |
 | Sliding Window UCB | - | W (window) | Good | No | O(K) |
 
-Measured on the Section 6 simulation itself (5 Bernoulli arms with CTRs 0.08/0.04/0.05/0.02/0.06, T = 10,000, mean of 20 seeds; a uniformly random policy earns 500 clicks and the optimal policy 800):
+Measured on the Section 6 simulation itself (5 Bernoulli arms with CTRs 0.08/0.04/0.05/0.02/0.06, T = 10,000, arms in random order, mean of 40,000 seeds; a uniformly random policy earns 500 clicks and the optimal policy 800):
 
 | Algorithm | Cumulative regret | Clicks vs random policy |
 |-----------|------------------|-------------------------|
-| Epsilon-greedy (fixed eps=0.1) | 52 | +50% |
-| Epsilon-greedy (eps decayed 0.99^t) | ~0 | +60% |
-| UCB1 | 222 | +16% |
-| Thompson Sampling | 41 | +52% |
+| Epsilon-greedy (fixed eps=0.1) | 77 | +45% |
+| Epsilon-greedy (eps decayed 0.99^t) | 249 | +10% |
+| UCB1 | 219 | +16% |
+| Thompson Sampling | 51 | +50% |
 
-Thompson Sampling takes about 22% less regret than **fixed** epsilon-greedy here; a decayed epsilon beats both on a problem this easy, because five well-separated arms need very little exploration. UCB1 comes last for a specific and instructive reason: its `sqrt(2 ln t / n_i)` bonus is scaled for rewards spread over [0, 1], and with CTRs around 0.05 the bonus dwarfs the means (see the Section 4.2 walkthrough, where a bonus of 1.36 sits on top of a mean of 0.03), so it over-explores for a long time. Rescale the bonus to the reward range before drawing conclusions from a CTR benchmark. UCB1's distribution-free bound is O(sqrt(K*T*log(T))) — within a log factor of the theoretical optimum.
+Thompson Sampling takes about a third less regret than **fixed** epsilon-greedy here. The epsilon that decays as `0.99^t` comes last: it explores only about 10 times in total, so in about 70% of the runs it stays on a wrong arm for good. Put the best arm first in the list and its regret falls to about 21, the lowest of the four, because `argmax` breaks ties towards arm 0, so shuffle the arms before you benchmark a bandit. UCB1 does almost as badly for another reason: its `sqrt(2 ln t / n_i)` bonus is scaled for rewards spread over [0, 1], and with CTRs around 0.05 the bonus dwarfs the means (see the Section 4.2 walkthrough, where a bonus of 1.36 sits on top of a mean of 0.03), so it over-explores for a long time. Rescale the bonus to the reward range before drawing conclusions from a CTR benchmark. UCB1's distribution-free bound is O(sqrt(K*T*log(T))) — within a log factor of the theoretical optimum.
 
 ---
 
@@ -806,6 +814,8 @@ Thompson Sampling takes about 22% less regret than **fixed** epsilon-greedy here
   Same computation for always-D: (20 x 10.00) / 10,000 = 0.020.
 ```
 
+<!-- clip matching-only-counts-where-the-old-policy-agreed -->
+
 **Why the estimator is fragile.** The `1 / p_t` weight is unbounded, so an impression logged at `p_t = 0.001` gets weight 1,000 and a single lucky click on it can swing the whole estimate. Variance grows as the target policy diverges from the logging policy — evaluate a policy that would pick arms the bandit almost never showed and the estimate becomes noise wearing a decimal point. The standard mitigations are weight clipping (cap `1 / p_t` at, say, 10), self-normalized IPS (divide by the sum of weights rather than by `N`), and doubly-robust estimators that add a reward model to absorb the variance. All of them depend on one operational discipline: **log `p_t` at serve time on every impression**, because no amount of later analysis can reconstruct the probability the model had at the moment it chose.
 
 **Pitfall 2 — Thompson Sampling with non-Bernoulli rewards**: A team applied Beta(alpha, beta) Thompson Sampling to continuous rewards (session time in minutes, range 0-120). Adding raw session time to alpha as if it were binary click counts caused alpha to grow to millions within days, making the Beta distribution extremely narrow and eliminating all exploration. Fix: for continuous rewards, use Gaussian Thompson Sampling (maintain mean and variance estimates) or truncate/discretize rewards to binary (session > 60 seconds = success).
@@ -873,7 +883,7 @@ UCB1 selects the arm maximizing: empirical_mean(i) + sqrt(2 * ln(t) / n_i). The 
 **Q: How does Thompson Sampling work for binary reward recommendation?**
 **Short:** Thompson Sampling samples from each arm's Beta posterior, naturally balancing exploration and exploitation.
 
-For each arm (item), Thompson Sampling maintains a Beta(alpha, beta) distribution where alpha = 1 + total clicks and beta = 1 + total non-clicks (initialized to Beta(1,1) = uniform prior). At each step: sample a value p_i from each arm's Beta distribution; recommend the arm with the highest sample. If a Beta distribution is wide (arm has few observations), it sometimes samples very high values — leading to exploration. If narrow (many observations), it samples near the true mean — leading to exploitation. The sampling is stochastic, so the model naturally balances exploration and exploitation without explicit epsilon or confidence bound computation. Against a fixed 10% exploration rate Thompson Sampling takes roughly 20% less regret over the first 10K trials, and it is asymptotically optimal in expected regret.
+For each arm (item), Thompson Sampling maintains a Beta(alpha, beta) distribution where alpha = 1 + total clicks and beta = 1 + total non-clicks (initialized to Beta(1,1) = uniform prior). At each step: sample a value p_i from each arm's Beta distribution; recommend the arm with the highest sample. If a Beta distribution is wide (arm has few observations), it sometimes samples very high values — leading to exploration. If narrow (many observations), it samples near the true mean — leading to exploitation. The sampling is stochastic, so the model naturally balances exploration and exploitation without explicit epsilon or confidence bound computation. Against a fixed 10% exploration rate Thompson Sampling takes about a third less regret over the first 10K trials, and it is asymptotically optimal in expected regret.
 
 **Q: What is a contextual bandit and how does LinUCB work?**
 **Short:** LinUCB selects arms using a linear reward model plus a context-dependent exploration bonus term.
@@ -959,7 +969,7 @@ Disjoint LinUCB learns a separate parameter vector per arm, while hybrid LinUCB 
 
 ## 13. Best Practices
 
-1. Use Thompson Sampling as the default bandit algorithm for binary rewards — it takes roughly 20% less regret than a fixed exploration rate and requires no epsilon hyperparameter.
+1. Use Thompson Sampling as the default bandit algorithm for binary rewards — it takes about a third less regret than a fixed exploration rate in the Section 6 simulation and requires no epsilon hyperparameter.
 2. Apply bandits to high-level decisions (model selection, layout, exploration rate) rather than full-catalog item selection — bandits work for tens to hundreds of arms, not millions.
 3. Tag exploration impressions separately in logs — never use exploration traffic for offline batch model training without IPW correction.
 4. Implement delayed reward attribution — pair impressions with rewards within a configurable attribution window (1 hour for click, 24 hours for purchase).
@@ -1016,7 +1026,7 @@ RESULTS after 6 weeks:
   New video exploration bandit:
     New video CTR discovery time: 48h -> 6h (bandit focuses pulls on promising videos)
     Catalog long-tail exposure: +28% (new videos surfaces 28% more to users)
-    Thompson vs. epsilon-greedy (simulated): 23% less regret in first 10K trials per arm
+    Thompson vs. fixed epsilon-greedy (Section 6 simulation): about a third less regret in the first 10K trials
 ```
 
 **BROKEN → FIX: ranking the exploration slots by posterior mean.** Keeping the Beta posteriors but

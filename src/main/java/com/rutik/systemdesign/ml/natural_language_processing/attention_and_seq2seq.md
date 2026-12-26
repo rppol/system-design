@@ -79,6 +79,8 @@ Note how violently softmax amplifies: positions 1 and 2 differ by only `2.1` in 
 
 **Exposure bias:** During training with teacher forcing, the decoder receives the ground-truth previous token at each step. During inference, it receives its own (potentially wrong) prediction. This mismatch — exposure bias — is a systematic error source. Scheduled sampling (gradually mixing predicted and ground-truth tokens during training) partially mitigates it.
 
+<!-- clip one-wrong-word-leads-the-rest-astray -->
+
 **Label smoothing:** Replaces the hard 0/1 target distribution with a soft distribution (ε/(V-1) for non-target tokens, 1-ε for the target token, typically ε=0.1). Prevents the model from being overconfident on training targets and improves calibration and generalization.
 
 **Read it like this.** "Stop telling the model the right answer has probability exactly 1.0 — tell it 0.9, and spread the leftover 0.1 evenly over every other token in the vocabulary."
@@ -269,6 +271,8 @@ flowchart LR
 
 The decoder never consumes a single fixed vector: at each step it scores every encoder state against s_t-1, softmaxes into weights, and reads a fresh context vector c_t = Σ a·h. This soft alignment is what removes the fixed-length bottleneck that plagued plain seq2seq.
 
+<!-- clip each-output-word-reads-its-own-mix -->
+
 ### Encoder-Decoder Transformer (seq2seq)
 
 ```mermaid
@@ -372,6 +376,8 @@ Now the case beam search exists to catch — where greedy commits to a locally-b
   greedy picks "Le" at step 1 (0.60 > 0.40) and is then stuck with a 0.20 follow-up.
   Beam search keeps BOTH alive to step 2 and discovers "Un" wins: 0.36 vs 0.12 overall.
 ```
+
+<!-- clip second-best-first-word-wins-the-sentence -->
 
 That is the entire value proposition of beam search in one table: it defers commitment. It is also why `K` has diminishing returns — the extra hypotheses past `K = 4-8` are branches the model already scored low for good reason, so they almost never overtake.
 

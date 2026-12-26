@@ -1,0 +1,85 @@
+# Ana's best film is Ben's worst. Why does a recommender call them alike?
+writer ml-17
+page ml/recommender_systems/collaborative_filtering.md
+stage 36 36.6 10
+example 1 2 3 0 the three films, and the zero that stays when 4 is taken from 4
+h1 text 15.5,2.1 "film 1"
+h2 text 19.5,2.1 "film 2"
+h3 text 23.5,2.1 "film 3"
+na text 11.7,4.7 right "Ana"
+nb text 11.7,7.9 right "Ben"
+A cells 19.5,4.7 blue hidden "5 4 3" side=36 tall=26
+B cells 19.5,7.9 orange hidden "3 4 5" side=36 tall=26
+va text 26.3,4.7 left ""
+vb text 26.3,7.9 left ""
+P plot 19.2,21.5 grey hidden w=266 h=168 x=-0.6..7 y=-2.4..2.4 "right: a higher average" "up: likes film 1 more, down: film 3"
+la curve P blue hidden "0,0 6.93,1.414"
+lb curve P orange hidden "0,0 6.93,-1.414"
+ar curve P green hidden "3.43,-0.70 3.47,-0.45 3.49,-0.2 3.5,0 3.49,0.2 3.47,0.45 3.43,0.70"
+av curve P purple hidden "0,0 6.93,0"
+ma curve P blue hidden "0,0 0,1.414"
+mb curve P orange hidden "0,0 0,-1.414"
+a dot 15.5,4.7 blue hidden "Ana"
+b dot 15.5,7.9 orange hidden
+bt text 15.5,9.7 hidden "Ben"
+tc text P:4.35,0 ""
+td text P:5,0.42 ""
+r1 text 1.6,33.4 left ""
+r2 text 1.6,35.5 left ""
+
+> Two people rate the same 3 films. Ana likes film 1 most, Ben likes film 3 most.
+quote Two users, three co-rated items, scored both ways
+show A from na
+then show B from nb
+then paint A[0] gold
+paint B[2] gold
+set va "gold: the best"
+expect 2 A+B gold
+
+> Each row becomes an arrow. Both point nearly the same way: the cosine is 0.92.
+quote cos = 46 / (7.0711 * 7.0711) = 46 / 50 = 0.92
+paint A[0] blue
+paint B[2] orange
+set va ""
+show P
+show a+b+bt
+then move a P:6.93,1.414
+move b P:6.93,-1.414
+move bt P:6.93,-1.93
+then trace la+lb
+then trace ar
+then set tc "0.92"
+then set r1 "cosine of the ratings: 0.92, almost the same taste"
+
+> Why? Both give high numbers. Most of each arrow is the average rating, 4.
+quote Cosine is dominated by the shared *level*
+math (5 + 4 + 3) / 3 = 4
+hide ar
+set tc ""
+set va "average 4"
+set vb "average 4"
+then trace av
+then set td "average part"
+
+> Take each person's own average off. Only the plus or minus around it stays.
+quote Pearson throws that shared level away and keeps only the deviations
+set A[0] "+1"
+set A[1] "0"
+set A[2] "-1"
+set B[0] "-1"
+set B[1] "0"
+set B[2] "+1"
+set va "average 0"
+set vb "average 0"
+set td ""
+then hide av
+set tc "before"
+dim la+lb
+move a P:0,1.414
+move b P:0,-1.414
+move bt P:0.45,-1.75
+
+> Now the arrows point opposite ways: the score is -1. That is the Pearson score.
+quote Pearson = -2 / (1.4142 * 1.4142) = -2 / 2 = -1.00
+then trace ma+mb
+then set r2 "without the averages: -1, the opposite taste"

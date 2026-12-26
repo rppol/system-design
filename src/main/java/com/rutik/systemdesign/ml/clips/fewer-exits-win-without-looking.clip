@@ -1,0 +1,87 @@
+# One way out beats a better match. How can a tagger ignore the word?
+writer ml-15
+page ml/natural_language_processing/sequence_labeling_and_crf.md
+stage 36 32.9 10
+example 1 2 9 10 20 11 82 one dot is 0.05 here; the points of the last two steps are made up, 9 of 11 is 82%
+S cells 4.9,2.9 grey "start" side=56 tall=24
+A cells 14.5,2.9 blue "A" side=56 tall=24
+B cells 14.5,12.9 purple "B" side=56 tall=24
+a1 cells 30.5,2.9 grey "a1" side=56 tall=24
+b1 cells 30.5,12.9 grey "b1" side=56 tall=24
+b2 cells 30.5,19.5 grey "b2" side=56 tall=24
+G cells 4.9,6.3 blue "_ _ _ _ _|_ _ _ _ _" side=10 tall=10
+H cells 4.9,10.1 purple "_ _ _ _ _|_ _ _ _" side=10 tall=10
+K cells 7.7,10.8 purple "_" side=10 tall=10
+W value 22.5,9.1 gold hidden "word 2"
+TA cells 30.5,5.5 teal hidden "_" side=8 tall=8
+TB cells 30.5,15.7 teal hidden "_ _ _ _ _ _ _ _ _" side=8 tall=8
+TC cells 30.5,21.9 teal hidden "_" side=8 tall=8
+z0 text 9.5,20.1 ""
+z1 text 3.2,23.5 ""
+z2 text 9.5,23.5 ""
+z3 text 15.9,23.5 ""
+h1 text 1.1,25.8 left "1 dot: a chance of 0.05"
+h2 text 1.1,27.8 left ""
+h3 text 1.1,29.8 left ""
+h4 text 1.1,31.8 left ""
+link A a1
+link B b1
+link B b2
+
+> A tagger goes word by word. After word 1, tag A and tag B get 10 dots each.
+quote P(A) = 0.50            P(B) = 0.50
+math 10 * 0.05 = 0.5
+move G 14.5,6.3
+then move H 14.5,16.2
+move K 17.3,16.9
+
+> Word 2 comes. It fits b1 very well and a1 badly.
+quote Watch branch A win despite the observation clearly favouring branch B
+show W
+then move W 30.5,15.9
+then paint b1[0] green
+then move W 30.5,5.9
+then paint a1[0] red
+then hide W
+set h2 "green: fits word 2 well, red: fits it badly"
+
+> B has two ways out. It looks at the word and shares: 9 dots to b1, 1 to b2.
+quote P(b1 | B, obs)   = 0.90      P(b2 | B, obs) = 0.10
+move H 30.5,16.2
+then move K 30.5,21.9
+
+> A has one way out, and it must pass on all it has. So 10 dots go to a1.
+quote P(next | A, obs) = 1.00      <- forced; the observation cannot change it
+move G 30.5,6.3
+
+> The tagger picks the row with most dots: A, a1. The bad fit did not count.
+quote Branch A wins by 0.05 while never having looked at the observation at all.
+set h1 "1 dot: a chance of 0.05, gold: the pick"
+set h3 "sharing at each step: a1 wins, 10 dots to 9"
+paint G[0..9] gold
+expect 10 G gold
+expect 9 H purple
+
+> Again with a CRF: a whole row gets points for its fit, with no limit per step.
+quote A CRF removes the per-step sum-to-1 constraint entirely
+hide G+H+K
+set h1 "teal: points for a whole row, a better fit gets more"
+then show TA from A
+then show TB from B
+then show TC from B
+expect 11 TA+TB+TC teal
+
+> Only at the end are the points shared: 9 of 11 are for b1. Now the word decides.
+quote normalization happens once at the end over whole sequences
+math 1 + 9 + 1 = 11
+move TA 3.5,22
+then move TB 9.5,22
+then move TC 15.5,22
+then set z0 "all 11 points"
+set z1 "a1 9%"
+set z2 "b1 82%"
+set z3 "b2 9%"
+then paint TB[0..8] gold
+set h1 "teal: points for a whole row, gold: the pick"
+set h4 "sharing at the end: b1 wins, 82% to 9%"
+expect 9 TB gold

@@ -275,7 +275,9 @@ Vanilla SGD is amnesiac: every step forgets the previous one. The velocity `v` i
 
 The per-step velocity is still climbing at step 8 and converges toward `lr / (1 - beta) = 0.01 / 0.1 = 0.10`, the `10 * lr` figure quoted in Section 6. That is the ceiling: on a perfectly consistent slope momentum eventually moves ten times faster per step than SGD, which is exactly what lets it coast across the shallow plateaus that would otherwise take thousands of steps.
 
-**Why the same term also kills oscillation.** Flip the sign of `g` every step instead of holding it constant, and the accumulation runs backwards: `+lr` and `-lr` contributions cancel inside `v` and the velocity stays near zero. So one term does both jobs — consistent directions compound, alternating directions annihilate. That is the ravine behaviour in the Section 12 answer, and it is why momentum both damps the zig-zag across a narrow valley and accelerates the crawl along it.
+**Why the same term also kills oscillation.** Flip the sign of `g` every step instead of holding it constant, and the accumulation runs backwards: `+lr` and `-lr` contributions mostly cancel inside `v`, so the velocity settles at `lr / (1 + beta) = 0.53 * lr` per step, against `10 * lr` on the consistent slope. So one term does both jobs — consistent directions compound, alternating directions annihilate. That is the ravine behaviour in the Section 12 answer, and it is why momentum both damps the zig-zag across a narrow valley and accelerates the crawl along it.
+
+<!-- clip velocity-adds-along-and-cancels-across -->
 
 ### Adam Update Flow
 
@@ -832,6 +834,8 @@ The model in the paragraph above has `10^8` parameters. Requiring a hundred mill
 
 **Pitfall 1 — Adam weight decay bug (L2 vs AdamW)**: A team added L2 regularization to their transformer by adding `lambda * theta` to the gradient before passing to Adam. This is incorrect: the adaptive scaling divides the L2 term by sqrt(v_hat), which reduces the effective regularization strength non-uniformly across parameters. AdamW was invented specifically to fix this. The team observed their model overfitting despite L2 regularization being "on"; switching to AdamW and decoupled weight decay resolved it.
 
+<!-- clip l2-penalty-is-shrunk-for-the-noisy-weight -->
+
 ```python
 # Broken: L2 added to gradient, then adaptively scaled (wrong)
 grad = compute_gradient(loss) + weight_decay * params
@@ -909,7 +913,7 @@ Adam's adaptive learning rates tend to find sharp minima — narrow valleys in t
 **Q: What is AdamW and why is it preferred over Adam with weight decay?**
 **Short:** AdamW decouples weight decay from the adaptive gradient update, making regularization strength consistent across parameters.
 
-Standard Adam with L2 regularization adds lambda * theta to the gradient before the adaptive update. This means weight decay is divided by sqrt(v_hat), making its effective strength different for each parameter and time step — parameters with small squared gradients get less effective regularization. AdamW (decoupled weight decay) applies weight decay directly to the parameters: theta = theta * (1 - lr * lambda) - adam_update. This makes the effective regularization strength consistent and independent of the adaptive scaling. AdamW is the standard for all transformer training (GPT, BERT, LLaMA use AdamW).
+Standard Adam with L2 regularization adds lambda * theta to the gradient before the adaptive update. This means weight decay is divided by sqrt(v_hat), making its effective strength different for each parameter and time step: parameters with large historic gradients get less regularization. AdamW (decoupled weight decay) applies weight decay directly to the parameters: theta = theta * (1 - lr * lambda) - adam_update. This makes the effective regularization strength consistent and independent of the adaptive scaling. AdamW is the standard for all transformer training (GPT, BERT, LLaMA use AdamW).
 
 **Q: What is gradient clipping and when should you use it?**
 **Short:** Gradient clipping rescales the gradient when its norm exceeds a threshold, preventing exploding-gradient instability.
@@ -1015,18 +1019,19 @@ Under standard parametrization the size of each layer's update drifts as width g
 
 ## 14. Case Study
 
-**Scenario:** A research lab fine-tunes an 8B-parameter Llama 3 variant on a 120B-token instruction dataset using 8 A100-80GB GPUs. The baseline run with Adam at lr=1e-4 diverges at step 2,400 due to gradient norm explosion, while conservative lr=1e-5 converges but reaches perplexity 3.41 after 72 hours, still above the target of 2.85. The goal: implement AdamW with gradient clipping, warmup + cosine LR schedule, and loss scaling for bf16 mixed precision, achieving perplexity <= 2.90 within 48 hours on the same 8-GPU setup.
+**Scenario (illustrative composite: the lab and every metric below are constructed to exercise the design, not drawn from a published run).** A research lab fine-tunes an 8B-parameter Llama 3 variant on a 3B-token instruction dataset using 8 A100-80GB GPUs. The baseline run with Adam at lr=1e-4 diverges at step 2,400 due to gradient norm explosion, while conservative lr=1e-5 converges but reaches perplexity 3.41 after 72 hours, still above the target of 2.90. The goal: implement AdamW with gradient clipping, warmup + cosine LR schedule, and bf16 mixed precision (no loss scaling), achieving perplexity <= 2.90 within 48 hours on the same 8-GPU setup.
 
 **Architecture:**
 ```
 Data Pipeline
-  120B tokens, shuffled once, streamed from S3 in 4096-token sequences
+  3B tokens, shuffled once, streamed from S3 in 4096-token sequences
   Micro-batch: 4 sequences per GPU, gradient accumulation over 8 steps
   Effective batch size: 4 * 8 (GPUs) * 8 (accum) = 256 sequences = 1M tokens/step
          |
          v
 Model: Llama 3 8B
-  bf16 parameters (16 GB), fp32 master weights (32 GB)
+  bf16 parameters (16 GB)
+  fp32 master weights (32 GB) and Adam states (64 GB), sharded over the 8 GPUs
   Flash Attention 2 for O(n) memory attention
          |
          v
@@ -1039,9 +1044,9 @@ Optimizer: AdamW
          v
 Training Loop
   Loss: cross-entropy (language modeling)
-  Checkpointing: every 500 steps to S3
+  Checkpointing: every 50 steps to S3
   Perplexity tracking: rolling 100-step average
-  Automatic LR adjustment if val_loss stops decreasing for 1000 steps
+  Automatic LR adjustment if val_loss stops decreasing for 100 steps
 ```
 
 **Step-by-step implementation:**
@@ -1233,7 +1238,7 @@ def select_peak_lr_via_lr_finder(
 **Pitfall 1 - Applying weight decay to LayerNorm and bias parameters:**
 ```python
 # BROKEN: weight decay on all parameters causes LayerNorm scale parameters to shrink
-# toward 0, destabilising normalisation and causing loss spikes at step ~3000
+# toward 0, destabilising normalisation and causing loss spikes at step ~1000
 optimizer = AdamW(model.parameters(), lr=3e-4, weight_decay=0.1)
 # LayerNorm gamma and beta parameters are shrunk, activation scale collapses
 
@@ -1266,11 +1271,11 @@ scaler.update()
 **Pitfall 3 - Using Adam instead of AdamW causes L2 regularisation to interact with adaptive LR:**
 ```python
 # BROKEN: Adam with weight_decay applies L2 penalty scaled by adaptive learning rate
-# For parameters with small gradient history (large Adam denominator), regularisation
+# For parameters with large gradient history (large Adam denominator), regularisation
 # is weaker, creating inconsistent regularisation across layers
 optimizer = torch.optim.Adam(model.parameters(), lr=3e-4, weight_decay=0.1)
 # Equivalent to: w -= lr / sqrt(v) * (g + weight_decay * w)
-# weight_decay effect varies by parameter; LayerNorm barely regularised, large matrices over-regularised
+# weight_decay effect varies by parameter with the size of its past gradients
 
 # FIX: AdamW decouples weight decay from gradient scaling
 optimizer = AdamW(model.parameters(), lr=3e-4, weight_decay=0.1)
@@ -1289,19 +1294,19 @@ optimizer = AdamW(model.parameters(), lr=3e-4, weight_decay=0.1)
 | Peak gradient norm | 142 | 3.2 | 0.94 (clipped) |
 | GPU memory (bf16) | 76 GB | 76 GB | 74 GB |
 | GPU utilisation | 72% | 72% | 89% |
-| Effective throughput (tokens/s) | 2.1M | 2.1M | 2.8M |
+| Effective throughput (tokens/s) | 15,000 | 15,000 | 20,000 |
 | Checkpoint resume success rate | N/A | 100% | 100% |
 
 **Interview discussion points:**
 
-**Why does AdamW outperform Adam with L2 regularisation for LLM fine-tuning?** Adam with weight_decay effectively applies L2 regularisation scaled by the inverse of the adaptive learning rate: parameters with noisy gradients (large Adam denominator) receive weaker regularisation than parameters with consistent gradients. For transformer weights where different heads have very different gradient patterns, this creates inconsistent and unpredictable regularisation. AdamW applies the weight decay step independently of the gradient scaling, giving uniform regularisation per unit of parameter magnitude across all layers, which is the intended semantic of L2 regularisation.
+**Why does AdamW outperform Adam with L2 regularisation for LLM fine-tuning?** Adam with weight_decay effectively applies L2 regularisation scaled by the adaptive learning rate: parameters with large or noisy gradients (large Adam denominator) receive weaker regularisation than parameters with small gradients. For transformer weights where different heads have very different gradient patterns, this creates inconsistent and unpredictable regularisation. AdamW applies the weight decay step independently of the gradient scaling, giving uniform regularisation per unit of parameter magnitude across all layers, which is the intended semantic of L2 regularisation.
 
-**What is the cosine learning rate schedule's advantage over step decay for LLM training?** Step decay maintains a constant LR between drops, causing the model to oscillate in a region of the loss landscape before abruptly jumping to a lower LR. This oscillation wastes compute. Cosine decay smoothly reduces the LR following a cosine curve from peak to minimum, maintaining the largest useful learning rate early when gradients are informative and gradually reducing as the model approaches convergence. For the 120B-token run, cosine decay achieves perplexity 2.87 versus step decay's 3.04 at the same compute budget, because the smooth transition allows better exploration of the loss landscape near convergence.
+**What is the cosine learning rate schedule's advantage over step decay for LLM training?** Step decay maintains a constant LR between drops, causing the model to oscillate in a region of the loss landscape before abruptly jumping to a lower LR. This oscillation wastes compute. Cosine decay smoothly reduces the LR following a cosine curve from peak to minimum, maintaining the largest useful learning rate early when gradients are informative and gradually reducing as the model approaches convergence. For the 3B-token run, cosine decay achieves perplexity 2.87 versus step decay's 3.04 at the same compute budget, because the smooth transition allows better exploration of the loss landscape near convergence.
 
-**Why is bf16 preferred over fp16 for LLM training and does it require GradScaler?** fp16 has a maximum representable value of 65,504; gradient norms exceeding this overflow to infinity, causing NaN loss. GradScaler addresses this by scaling the loss up before backprop and unscaling gradients before the optimizer step, adding complexity and a runtime overhead of ~3%. bf16 has the same dynamic range as fp32 (8 exponent bits versus 5 for fp16), eliminating overflow risk entirely. No GradScaler is needed with bf16; the master weights are kept in fp32 for numerical precision in the optimizer state, while forward/backward passes use bf16, reducing memory from ~80 GB to ~74 GB per GPU for this 8B model.
+**Why is bf16 preferred over fp16 for LLM training and does it require GradScaler?** fp16 has only 5 exponent bits, so small gradients round to zero. GradScaler addresses this by scaling the loss up before backprop and unscaling gradients before the optimizer step, and it lowers the scale and skips the step when a scaled gradient passes 65,504, the largest fp16 value. That adds complexity and a runtime overhead of ~3%. bf16 has the same dynamic range as fp32 (8 exponent bits), so gradients of a normal size neither round to zero nor overflow. No GradScaler is needed with bf16; the master weights are kept in fp32 for numerical precision in the optimizer state, while forward/backward passes use bf16, reducing memory from ~80 GB to ~74 GB per GPU for this 8B model.
 
 **What is gradient accumulation and how does it affect the effective batch size and training stability?** Gradient accumulation runs multiple forward-backward passes without clearing gradients, then performs a single optimizer step with the accumulated gradient (average over accumulation steps). With 4 sequences per GPU, 8 GPUs, and 8 accumulation steps, the effective batch size is 256 sequences of 4096 tokens = 1.05M tokens per optimizer step. Larger effective batch sizes reduce gradient noise (lower variance per step), allowing a higher peak learning rate (linear scaling rule: peak_lr scales linearly with batch_size_ratio, with square-root scaling used once batches get large enough that linear diverges) and fewer total optimizer steps for the same number of tokens, improving training stability and hardware utilisation.
 
-**How do you detect and respond to gradient norm explosion during training?** Monitor the gradient norm before clipping at every step. A sudden spike (e.g., norm jumps from 0.9 to 142) typically indicates a corrupt batch (NaN activations from division-by-zero in attention or feed-forward), an extreme outlier in training data (e.g., a document with 10K repeated tokens), or an LR that is too high for the current loss landscape region. The fix is: (1) implement nan-safe attention (add eps to softmax denominator); (2) filter training data for repetitive or degenerate sequences during preprocessing; (3) set gradient clipping at max_norm=1.0 as a safety net; (4) checkpoint every 500 steps so recovery from divergence loses at most 500 steps of compute.
+**How do you detect and respond to gradient norm explosion during training?** Monitor the gradient norm before clipping at every step. A sudden spike (e.g., norm jumps from 0.9 to 142) typically indicates a corrupt batch (NaN activations from division-by-zero in attention or feed-forward), an extreme outlier in training data (e.g., a document with 10K repeated tokens), or an LR that is too high for the current loss landscape region. The fix is: (1) implement nan-safe attention (add eps to softmax denominator); (2) filter training data for repetitive or degenerate sequences during preprocessing; (3) set gradient clipping at max_norm=1.0 as a safety net; (4) checkpoint every 50 steps so recovery from divergence loses at most 50 steps of compute.
 
 **What is the linear scaling rule for batch size and learning rate and when does it break down?** The linear scaling rule (Goyal et al. 2017) states that when batch size is multiplied by k, the learning rate should be multiplied by k to maintain training dynamics. This holds because SGD with batch size B and LR eta has the same expected gradient direction as SGD with batch size kB and LR k*eta (the noise in the gradient estimate scales as 1/sqrt(B)). The rule breaks down when the batch size becomes so large that the gradient estimate is near-deterministic (noise approaches zero) and the large LR causes the model to step past narrow minima. For LLMs, the rule holds well up to batch sizes of 4M tokens; beyond that, linear scaling leads to divergence, and square-root scaling or warmup adjustments are required.

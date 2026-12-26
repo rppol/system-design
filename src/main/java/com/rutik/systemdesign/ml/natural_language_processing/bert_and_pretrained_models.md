@@ -106,7 +106,7 @@ That last line is the whole critique. Because negatives come from *random* docum
 
 **Bidirectionality:** Unlike GPT's causal mask (triangle), BERT uses a full attention matrix — every token attends to every other token. This is why BERT cannot be used for autoregressive generation (no causal constraint), but excels at understanding.
 
-**WordPiece tokenization:** Splits unknown words into subword pieces from a learned vocabulary of ~30K tokens. "unaffordable" → ["un", "##afford", "##able"]. The `##` prefix indicates a continuation subword. WordPiece picks the merge that most increases the likelihood of the training data under a unigram language model (unlike BPE, which simply merges the most frequent adjacent pair).
+**WordPiece tokenization:** Splits unknown words into subword pieces from a learned vocabulary of ~30K tokens. "unaffordable" → ["una", "##ff", "##ord", "##able"] in `bert-base-uncased`. The `##` prefix indicates a continuation subword. WordPiece picks the merge that most increases the likelihood of the training data under a unigram language model (unlike BPE, which simply merges the most frequent adjacent pair).
 
 **Special tokens:**
 - `[CLS]`: Prepended to every sequence. Its final hidden state is used as the aggregate sequence representation for classification tasks.
@@ -265,9 +265,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     raw(["Raw text: unhappiness"]) --> tok["WordPiece tokenizer"]
-    tok --> pieces(["Subwords\nun · ##happ · ##iness"])
+    tok --> pieces(["Subwords\nun · ##ha · ##pp · ##iness"])
     pieces --> lookup["Vocab lookup\n~30K WordPiece vocab"]
-    lookup --> ids(["Token IDs\n2379 · 12199 · 7985"])
+    lookup --> ids(["Token IDs\n4895 · 3270 · 9397 · 9961"])
     ids --> embl["Embedding table\n(30522 × 768)"]
     embl --> emb(["Token embeddings"])
 
@@ -276,7 +276,7 @@ flowchart LR
     class embl base
 ```
 
-The `##` prefix marks a continuation subword; every piece indexes one row of the 30522×768 embedding table, so an out-of-vocabulary word never becomes UNK — it decomposes into known pieces the model has already learned.
+The `##` prefix marks a continuation subword; every piece indexes one row of the 30522×768 embedding table, so an out-of-vocabulary word is split into known pieces, and only a word with a character outside the vocabulary becomes `[UNK]`.
 
 ### BERT Encoder Stack
 
@@ -968,9 +968,9 @@ Standard BERT attention computes dot products of token embeddings that implicitl
 **Short:** DistilBERT distills a 6-layer student from BERT's soft output distribution, hidden-state similarity, and hard labels, keeping most of the quality.
 DistilBERT uses knowledge distillation: a 6-layer student is trained to match the output distribution of the 12-layer BERT teacher. The distillation loss has three terms: (1) soft-label KL divergence from teacher's temperature-scaled logits (captures relative class similarities), (2) cosine embedding similarity loss between student and teacher hidden states (forces internal representations to match), (3) standard cross-entropy on hard labels. The student initializes weights from every other layer of the teacher, keeping even-numbered layers — a practical trick that provides a strong warm start. Training takes 90 hours on 8 V100s. The key insight: teacher's soft outputs encode richer information than one-hot labels, allowing the student to learn more from fewer parameters.
 
-**Q: BERT's tokenizer splits "unaffable" into un, ##aff and ##able. What does ## mean, and what happens if you swap BERT's WordPiece vocabulary for a BPE one?**
+**Q: BERT's tokenizer splits "unaffordable" into una, ##ff, ##ord and ##able. What does ## mean, and what happens if you swap BERT's WordPiece vocabulary for a BPE one?**
 **Short:** ## marks a piece that continues a word; the vocabulary is tied to BERT's embedding table, so swapping in a BPE vocabulary means re-pretraining, not just retokenizing the fine-tuning data.
-WordPiece writes a word as a first piece plus continuation pieces marked with ##, so "unaffable" becomes un + ##aff + ##able and the model can still tell word-initial pieces from inner ones. BERT's English vocabulary has about 30K entries, and every row of the input embedding matrix and the masked-LM output layer is indexed by those IDs. A different tokenizer, whether WordPiece with another vocabulary or a byte-level BPE such as GPT-2's 50K vocabulary, invalidates that table: the IDs no longer mean the same pieces, so you must pretrain again (or at least continue pretraining with a resized embedding matrix) before fine-tuning. The merge rule itself matters less in practice (WordPiece picks merges by likelihood gain, BPE by pair frequency) than vocabulary size and whether the tokenizer is byte-level, which decides whether every character can be encoded without falling back to [UNK]. The algorithms are compared in [Tokenization Deep Dive](tokenization_deep_dive.md).
+WordPiece writes a word as a first piece plus continuation pieces marked with ##, so "unaffordable" becomes una + ##ff + ##ord + ##able and the model can still tell word-initial pieces from inner ones. BERT's English vocabulary has about 30K entries, and every row of the input embedding matrix and the masked-LM output layer is indexed by those IDs. A different tokenizer, whether WordPiece with another vocabulary or a byte-level BPE such as GPT-2's 50K vocabulary, invalidates that table: the IDs no longer mean the same pieces, so you must pretrain again (or at least continue pretraining with a resized embedding matrix) before fine-tuning. The merge rule itself matters less in practice (WordPiece picks merges by likelihood gain, BPE by pair frequency) than vocabulary size and whether the tokenizer is byte-level, which decides whether every character can be encoded without falling back to [UNK]. The algorithms are compared in [Tokenization Deep Dive](tokenization_deep_dive.md).
 
 **Q: Why is [CLS] a poor sentence representation without fine-tuning?**
 **Short:** Pretrained [CLS] was only trained for NSP's coarse topic signal, so its untuned embeddings cluster together instead of reflecting true similarity.

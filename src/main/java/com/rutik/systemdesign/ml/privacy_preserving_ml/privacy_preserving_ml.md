@@ -179,9 +179,9 @@ Notice Gaussian noise is *larger* than Laplace at the same single-query ε (4.84
 |-------------|-----------------------------------|-------------|
 | **Basic (sequential)** | total ε = k·ε, total δ = k·δ | Small k; loosest bound |
 | **Advanced** | total ε ≈ √(2k ln(1/δ′))·ε + k·ε(e^ε−1) | Many compositions; tighter |
-| **RDP (Rényi DP)** | Track Rényi divergence at multiple orders α, convert to (ε, δ) once at the end | DP-SGD; the tightest practical accountant |
+| **RDP (Rényi DP)** | Track Rényi divergence at multiple orders α, convert to (ε, δ) once at the end | DP-SGD; much tighter than advanced, numerical accountants (PRV, PLD) are tighter still |
 
-DP-SGD runs thousands of noisy gradient steps; basic composition would blow the budget instantly. **Rényi DP / the moments accountant** (Abadi et al. 2016) tracks the loss in a form that composes tightly, then converts to a final (ε, δ) — often 10× smaller ε than advanced composition for the same noise.
+DP-SGD runs thousands of noisy gradient steps; basic composition would blow the budget instantly. **Rényi DP / the moments accountant** (Abadi et al. 2016) tracks the loss in a form that composes tightly, then converts to a final (ε, δ): Abadi et al. report ε = 1.26 where strong composition gives 9.34 for the same noise (q = 0.01, σ = 4, 10,000 steps).
 
 **In plain terms.** "Every time you touch the data you spend privacy, and the accountant's only job is to argue that the spending adds up more slowly than it looks." Basic composition adds ε linearly; advanced composition notices the per-step losses partly cancel like a random walk, so they grow like `√k` instead of `k`.
 
@@ -209,7 +209,8 @@ DP-SGD runs thousands of noisy gradient steps; basic composition would blow the 
              total = 0.4799 + 0.0100   = 0.4899
 
   same noise, same 10,000 steps:  10.0  ->  0.49    (20.4x tighter)
-  RDP / moments accountant tightens it roughly 10x again, to ~0.05.
+  RDP on these steps gives about 0.38 with the conversion that Opacus uses.
+  Its large gain comes with batch sampling.
 ```
 
 Nothing about the training run changed between those two lines — only the *proof*. That is the point worth internalizing: a better accountant buys you accuracy for free, because for a fixed target ε you can now run with less noise. This is why "which accountant did you use?" is a fair first question about any published ε.
@@ -388,7 +389,9 @@ flowchart LR
 
 Clipping bounds each record's influence to C; the calibrated Gaussian noise then makes any single record statistically invisible, and the accountant reports the total ε spent.
 
-**Reading the accountant with real numbers.** The spent ε is a function of four quantities: the noise multiplier σ, the sampling rate q = batch_size / N, the number of steps T, and δ. As a concrete anchor, a noise multiplier σ ≈ 1.1 at sampling rate q ≈ 0.001 over T ≈ 10,000 steps lands around ε ≈ 2–3 at δ = 1e-5 under RDP accounting. Two levers move ε the most: raising σ (more noise, lower ε, worse utility) and lowering q or T (fewer "looks" at the data, lower ε). This is why DP-SGD often uses *large* batches — a large batch amortizes the fixed noise across more examples, improving the utility you get per unit of ε. Opacus inverts this relationship: you give it target_epsilon and it solves for the σ that lands there after your chosen number of epochs.
+<!-- clip one-loud-record-is-cut-before-the-noise -->
+
+**Reading the accountant with real numbers.** The spent ε is a function of four quantities: the noise multiplier σ, the sampling rate q = batch_size / N, the number of steps T, and δ. As a concrete anchor, a noise multiplier σ ≈ 1.1 at sampling rate q ≈ 0.001 over T ≈ 10,000 steps lands around ε ≈ 0.6 to 0.9 at δ = 1e-5 under RDP accounting (the value depends on the conversion from RDP to ε); at q ≈ 0.004 it is 2 to 2.4. Two levers move ε the most: raising σ (more noise, lower ε, worse utility) and lowering q or T (fewer "looks" at the data, lower ε). This is why DP-SGD often uses *large* batches — a large batch amortizes the fixed noise across more examples, improving the utility you get per unit of ε. Opacus inverts this relationship: you give it target_epsilon and it solves for the σ that lands there after your chosen number of epochs.
 
 ### 6.3 DP-SGD — broken, then fixed
 
@@ -413,8 +416,8 @@ def dp_sgd_broken(model, batch_x, batch_y, optimizer, sigma: float = 1.1) -> Non
 ```
 
 ```python
-# FIX: Opacus attaches per-sample gradient computation, clipping, noise, and an
-# RDP accountant to a standard PyTorch training loop.
+# FIX: Opacus attaches per-sample gradient computation, clipping, noise, and a
+# privacy accountant (PRV by default) to a standard PyTorch training loop.
 import torch
 from opacus import PrivacyEngine
 from torch.utils.data import DataLoader
@@ -573,7 +576,9 @@ Read the μ = 0.001 column and you have effectively plain FedAvg — a straggler
 
 FedAvg hides raw data but not the *updates*, and a single client's gradient can be inverted to reconstruct its training examples (gradient-inversion attacks recover images pixel-accurately from one update). **Secure aggregation** (Bonawitz et al. 2017) lets the server learn only the *sum* of client updates, never any individual one.
 
-The intuition is pairwise-cancelling masks. Every pair of clients (i, j) agrees on a shared random mask m_ij (via Diffie-Hellman key exchange + a PRG). Client i adds m_ij and subtracts m_ji; the masks are equal and opposite, so when the server sums all clients the masks cancel exactly, leaving the true sum — but each individual masked update looks like uniform noise.
+The intuition is pairwise-cancelling masks. Every pair of clients (i, j) agrees on a shared random mask m_ij (via Diffie-Hellman key exchange + a PRG). In each pair the client with the lower number adds m_ij and the other one subtracts it, so when the server sums all clients the masks cancel exactly, leaving the true sum — but each individual masked update looks like uniform noise.
+
+<!-- clip pairwise-masks-cancel-only-in-the-sum -->
 
 ```mermaid
 flowchart LR
@@ -777,7 +782,7 @@ The broken loop trains and the noise even acts as a mild regulariser, so it look
 
 | Tool | Role | Notes |
 |------|------|-------|
-| Opacus (Meta) | DP-SGD for PyTorch | `PrivacyEngine.make_private_with_epsilon`; RDP accountant built in; 1.6.0 (May 2026) adds FSDP training and a non-wrapping mode (`wrap_model=False`) that works with Hugging Face Transformers and Accelerate |
+| Opacus (Meta) | DP-SGD for PyTorch | `PrivacyEngine.make_private_with_epsilon`; PRV accountant by default, RDP on request; 1.6.0 (May 2026) adds FSDP training and a non-wrapping mode (`wrap_model=False`) that works with Hugging Face Transformers and Accelerate |
 | TensorFlow Privacy | DP-SGD / DP optimizers for TF | Moments accountant; `DPKerasSGDOptimizer` |
 | dp-accounting (Google) | Standalone RDP/PLD accountant | Compose budgets outside a training loop |
 | Flower (flwr) | Framework-agnostic federated learning | FedAvg/FedProx/FedAdam strategies; PyTorch/TF/JAX clients |
@@ -863,7 +868,7 @@ k-anonymity ensures every record shares its quasi-identifiers with at least k−
 **Q: What is the privacy budget and why does composition matter?**
 **Short:** The privacy budget is the total epsilon spendable across all data uses, and composition theorems govern how fast it depletes.
 
-The privacy budget is the total ε you are willing to spend across everything that touches the private data; composition theorems say how fast repeated mechanisms drain it. Basic composition adds ε linearly (k queries at ε each cost kε), advanced composition grows roughly with √k, and Rényi DP / the moments accountant composes tightest by tracking Rényi divergence and converting to (ε, δ) once at the end — often giving 10× smaller ε than advanced composition for DP-SGD's thousands of steps. It matters because teams routinely underestimate spend: every training run, hyperparameter sweep, and release on the same data consumes budget, and once spent you cannot answer more questions privately without adding more noise.
+The privacy budget is the total ε you are willing to spend across everything that touches the private data; composition theorems say how fast repeated mechanisms drain it. Basic composition adds ε linearly (k queries at ε each cost kε), advanced composition grows roughly with √k, and Rényi DP / the moments accountant composes much tighter by tracking Rényi divergence and converting to (ε, δ) once at the end: for 10,000 DP-SGD steps with q = 0.01 and σ = 4, Abadi et al. report ε = 1.26 where strong composition gives 9.34. It matters because teams routinely underestimate spend: every training run, hyperparameter sweep, and release on the same data consumes budget, and once spent you cannot answer more questions privately without adding more noise.
 
 **Q: What is the central vs local DP distinction?**
 **Short:** Central DP adds noise once at a trusted aggregator needing far less noise, while local DP noises each value on-device.
@@ -968,7 +973,7 @@ def aggregate_fixed(masked_updates: list[dict]) -> dict:
 
 Adding secure aggregation plus DP noise closed the hole: the server now sees only a noisy sum of thousands of masked updates.
 
-**Communication-cost budget.** Federated learning's dominant cost is not compute but bandwidth: every round ships the model to thousands of devices and collects an update from each. With a ~10 MB model, ~5,000 participating devices per round, and ~1,000 rounds, naive FedAvg would move on the order of 100 TB of update traffic over training — before counting the broadcast. The team cut this with three standard levers: **update compression** (top-k sparsification + 8-bit quantization of the delta, roughly a 10–20× reduction), **client sampling** (only ~0.1% of eligible devices per round rather than the whole fleet), and **fewer, heavier local epochs** (E = 5 so each round extracts more learning per byte transmitted). Secure aggregation adds a modest constant overhead (mask setup and key exchange), acceptable against the reconstruction risk it removes.
+**Communication-cost budget.** Federated learning's dominant cost is not compute but bandwidth: every round ships the model to thousands of devices and collects an update from each. With a ~10 MB model, ~5,000 participating devices per round, and ~1,000 rounds, naive FedAvg would move on the order of 50 TB of update traffic over training — before counting the broadcast. The team cut this with three standard levers: **update compression** (top-k sparsification + 8-bit quantization of the delta, roughly a 10–20× reduction), **client sampling** (only ~0.1% of eligible devices per round rather than the whole fleet), and **fewer, heavier local epochs** (E = 5 so each round extracts more learning per byte transmitted). Secure aggregation adds a modest constant overhead (mask setup and key exchange), acceptable against the reconstruction risk it removes.
 
 **Quantified outcome.** Next-word-prediction top-1 accuracy reached within ~2 points of a hypothetical centralized model, at a formal ε ≈ 8 (δ = 1e-6). Communication cost was contained by sampling ~0.1% of eligible devices per round and compressing updates. Critically, the GDPR erasure story became tractable: raw text never centralized, and DP bounds any single user's influence on the weights, so "delete my data" resolves by deleting on-device state and logs rather than by impossible surgery on a trained model. The one-line lesson the team internalized: **federated learning relocates the data, but it takes secure aggregation to hide the update and differential privacy to bound the model — all three, or none of the guarantee.**
 

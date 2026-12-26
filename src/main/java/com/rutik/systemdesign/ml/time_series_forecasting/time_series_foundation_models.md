@@ -215,23 +215,18 @@ flowchart LR
 Most real catalogues land on the third branch: a distribution of series where some have five years of
 history and some launched last week, which is exactly the shape §8 and §14 work through in detail.
 
-### 5.3 Illustrative Error Shape — Head vs. Tail
+### 5.3 Illustrative Error by Segment
 
-```mermaid
-xychart-beta
-    title "Illustrative error shape only - not a published benchmark"
-    x-axis [Seasonal-naive, Tuned-LightGBM, Zero-shot-TSFM, Fine-tuned-TSFM]
-    y-axis "Volume-weighted error (illustrative, lower is better)" 0 --> 100
-    bar "head SKUs" [58, 22, 55, 38]
-    bar "sparse tail" [62, 68, 24, 26]
-```
+| Model | Head SKUs | Sparse tail SKUs |
+|---|---:|---:|
+| Seasonal naive | 58 | 62 |
+| Tuned LightGBM | 22 | 68 |
+| Zero-shot TSFM | 55 | 24 |
+| Fine-tuned TSFM | 38 | 26 |
 
-The two bars are the shape described in the Pitfall 1 war story (§10) — the first series is the 200
-head SKUs that carry most of revenue, the second is the 30,000-SKU sparse tail. **These numbers are
-illustrative, invented to draw the shape of the tradeoff, not a result from GIFT-Eval, fev-bench, or any
-published paper** — read them as "the GBDT wins on the head and the TSFM wins on the tail," not as a
-number to cite. The crossover is exactly why §14's production system ships both models rather than
-picking a single winner.
+These mean absolute errors are illustrative. Lower is better. The head has the most revenue, and the sparse tail has the most SKUs. LightGBM does best on the head. The zero-shot TSFM does best on the tail.
+
+<!-- clip revenue-weights-flip-the-winner -->
 
 ---
 
@@ -404,8 +399,8 @@ origin   tsfm_weighted_mae   base_weighted_mae   winner
 ```
 
 Three origins favour the TSFM by a wide margin and one is roughly a tie — that pattern, not a single
-average across all four, is what you report. A single averaged number would say "TSFM wins by ~22%,"
-which is true in aggregate but hides that one quarter showed no real edge; if that tied quarter
+average across all four, is what you report. The average weighted MAE is 41.4 for TSFM and 49.6
+for the baseline, about 17% lower for TSFM. That average hides that one quarter showed no clear edge. If that tied quarter
 correlates with a specific event (a promotional spike, a stockout the actuals reflect but the covariates
 did not capture) it is worth understanding before trusting the aggregate. This is the same discipline as
 the head/tail segmentation in Pitfall 1, applied along the time axis instead of the catalogue axis.
@@ -416,6 +411,8 @@ Point accuracy says nothing about whether a `p90` is really a 90th percentile, a
 built on the `p90` depends on exactly that. Two numbers check it: **pinball loss** (the loss the quantile
 head was trained on, so lower is better) and **empirical coverage** (the share of actuals at or below the
 quantile, which should be close to the level).
+
+<!-- clip nine-to-one-pull-finds-p90 -->
 
 ```python
 import numpy as np

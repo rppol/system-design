@@ -1,0 +1,106 @@
+# The server must learn the total, but no single number. How can that work?
+writer ml-16
+page ml/privacy_preserving_ml/privacy_preserving_ml.md
+stage 36 44.4 10
+example 1 2 3 4 5 7 16 31 -31 58 -58 46 -46 93 22 -99 small numbers made up for this clip: u1 = 4, u2 = 7, u3 = 5, m12 = 31, m13 = 58, m23 = 46
+c1 device-mobile 6.5,4.6 grey h=38
+t1 text 6.5,5.9 "phone 1"
+c2 device-mobile 18.5,4.6 grey h=38
+t2 text 18.5,5.9 "phone 2"
+c3 device-mobile 30.5,4.6 grey h=38
+t3 text 30.5,5.9 "phone 3"
+S cells 18.5,30.6 grey "_" side=336 tall=132
+u1 value 6.5,9.4 blue hidden "4"
+u2 value 18.5,9.4 blue hidden "7"
+u3 value 30.5,9.4 blue hidden "5"
+a1 value 10.4,13.2 gold hidden "+31"
+a2 value 14.6,13.2 gold hidden "-31"
+b2 value 22.9,13.2 gold hidden "+46"
+b3 value 27.1,13.2 gold hidden "-46"
+d1 value 16.2,20.9 gold hidden "+58"
+d3 value 20.8,20.9 gold hidden "-58"
+v1 value 6.5,20.8 purple hidden "93"
+v2 value 18.5,20.8 purple hidden "22"
+v3 value 30.5,20.8 purple hidden "-99"
+sn text 18.5,25.6 "server"
+st text 18.5,35.6 ""
+g value 18.5,32.6 green hidden "16"
+w1 value 10.5,29 blue hidden "4"
+w2 value 18.5,29 blue hidden "7"
+w3 value 26.5,29 blue hidden "5"
+m1 value 4.3,33 gold hidden "+31"
+m2 value 10,33 gold hidden "-31"
+m3 value 15.7,33 gold hidden "+58"
+m4 value 21.3,33 gold hidden "-58"
+m5 value 27,33 gold hidden "+46"
+m6 value 32.7,33 gold hidden "-46"
+l1 text 1.1,38.8 left "blue: the secret number of a phone"
+l2 text 1.1,40.8 left ""
+l3 text 1.1,42.8 left ""
+
+> Each phone has a number that can give away its user. The server needs the sum.
+quote lets the server learn only the *sum* of client updates, never any individual one
+show u1+u2+u3
+expect 3 u1+u2+u3 blue
+
+> Each pair of phones agrees on a random number. One adds it, one subtracts it.
+quote Every pair of clients (i, j) agrees on a shared random mask m_ij
+quote the client with the lower number adds m_ij and the other one subtracts it
+show a1+a2
+set l2 "gold: a random number that two phones share"
+then move a1 6.5,13.2
+move a2 18.5,13.2
+then show d1+d3
+then move d1 6.5,17
+move d3 30.5,17
+then show b2+b3
+then move b2 18.5,17
+move b3 30.5,13.2
+expect 6 a1+a2+b2+b3+d1+d3 gold
+
+> Each phone adds up its column and sends only the result. It looks random.
+quote each individual masked update looks like uniform noise
+math 4 + 31 + 58 = 93
+math 7 - 31 + 46 = 22
+math 5 - 46 - 58 = -99
+show v1+v2+v3
+set l3 "purple: what the phone sends"
+then move v1 6.5,29
+move v2 18.5,29
+move v3 30.5,29
+expect 3 v1+v2+v3 purple
+
+> The server cannot read a number of one phone. But it can add up all three.
+quote so the server recovers Σuᵢ without seeing any uᵢ
+math 93 + 22 - 99 = 16
+set st "93 + 22 - 99 = 16"
+then show g
+expect 1 g green
+
+> Why is 16 right? Look into the sum: each gold number is there with + and -.
+quote Masks m_ij and −m_ij cancel in the sum
+hide g+v1+v2+v3
+set st ""
+set sn "inside the sum (the server does not see this)"
+then show w1+w2+w3
+show m1+m2+m3+m4+m5+m6
+expect 6 m1+m2+m3+m4+m5+m6 gold
+
+> The pairs cancel. Only the secret numbers are left: 4 + 7 + 5 = 16.
+quote leaving only the true sum
+math 4 + 7 + 5 = 16
+then move m1 7.2,33
+move m2 7.2,33
+then hide m1+m2
+then move m3 18.5,33
+move m4 18.5,33
+then hide m3+m4
+then move m5 29.8,33
+move m6 29.8,33
+then hide m5+m6
+then set st "4 + 7 + 5 = 16"
+set l3 "the server saw only 93, 22 and -99"
+then show g
+set sn "inside the sum (the server learns only the 16)"
+expect 3 w1+w2+w3 blue
+expect 1 g green

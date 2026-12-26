@@ -1,0 +1,119 @@
+# A GPU step in 13 microseconds? What did this timer really measure?
+writer ml-16
+page ml/pytorch_deep_dive/pytorch_deep_dive.md
+stage 36 36.6 10
+example 0 1 2 3 0.013 1,000 the clock at its start, the two operations, and 13 us written in ms
+py laptop 4.6,8.6 grey h=44
+pt text 4.6,10.2 "Python"
+Q cells 17,6.8 grey "_ _" side=66 tall=44 "queue"
+gp cpu 31.4,8.6 grey h=44
+gt text 31.4,10.2 "GPU"
+a value 4.6,2.6 blue hidden "conv"
+b value 10.2,2.6 blue hidden "relu"
+pa text 4.6,12.8 "  "
+ga text 31.4,12.8 "  "
+ck clock 4.6,18.4 grey h=34
+ct text 8,16.2 left "clock of Python"
+cv text 8,18.2 left "0 us"
+bt text 1.1,21.6 left ""
+B1 bar 19,23.8 blue hidden w=150 0 "GPU work" ""
+B2 bar 19,26 red hidden w=150 0 "no wait" ""
+B3 bar 19,28.2 green hidden w=150 0 "with wait" ""
+l1 text 1.1,31.2 left "us: microsecond, 1,000 us are 1 ms"
+l2 text 1.1,33.3 left ""
+l3 text 1.1,35.4 left ""
+
+> Python wants to time two GPU operations: conv and relu. The clock is at 0.
+quote t0 = time.perf_counter()
+show a
+show b
+expect 2 a+b blue
+
+> Python only puts them into a queue. Each call returns at once, in a few us.
+quote enqueue conv2d
+quote returns in ~8 us
+quote returns in ~5 us
+math 8 + 5 = 13
+move a 20.5,6.8
+then set cv "8 us"
+then move b 13.5,6.8
+then set cv "13 us"
+expect 2 a+b blue
+
+> The clock stops: 13 us. But both operations still have to run.
+quote measured 13 us
+then set cv "stopped at 13 us"
+paint ck red
+set bt "time, all bars on one scale"
+show B2
+then fill B2 0.0031
+set B2 "0.013 ms"
+set l2 "red: the clock stopped too early"
+
+> Now the GPU does the work: conv takes 4 ms, relu 0.2 ms. Nobody measures it.
+quote conv2d runs, 4 ms
+quote relu runs, 0.2 ms
+quote now t1 would read 4.2 ms
+math 4 + 0.2 = 4.2
+show B1
+set B1 "0 ms"
+move a 31.4,2.6
+move b 20.5,6.8
+then fill B1 0.238
+set B1 "1 ms"
+then fill B1 0.476
+set B1 "2 ms"
+then fill B1 0.714
+set B1 "3 ms"
+then fill B1 0.952
+set B1 "4 ms"
+then hide a
+then move b 31.4,2.6
+then fill B1 1
+set B1 "4.2 ms"
+then hide b
+expect 1 B1 blue
+
+> Start again. Now Python waits with synchronize until the GPU has done it all.
+quote blocks until the queue drains
+paint ck grey
+set cv "0 us"
+set l3 "synchronize: ask the GPU and wait for its answer"
+move a 4.6,2.6
+move b 10.2,2.6
+then show a+b
+then move a 20.5,6.8
+then set cv "8 us"
+then move b 13.5,6.8
+then set cv "13 us"
+then send pa ga "all done?" gold wait
+expect 2 a+b blue
+
+> The answer comes after the last operation. The clock shows the real time.
+quote now t1 would read 4.2 ms
+show B3
+set B3 "0.013 ms"
+move a 31.4,2.6
+move b 20.5,6.8
+then fill B3 0.238
+set B3 "1 ms"
+set cv "1 ms"
+then fill B3 0.476
+set B3 "2 ms"
+set cv "2 ms"
+then fill B3 0.714
+set B3 "3 ms"
+set cv "3 ms"
+then fill B3 0.952
+set B3 "4 ms"
+set cv "4 ms"
+then hide a
+then move b 31.4,2.6
+then fill B3 1
+set B3 "4.2 ms"
+set cv "4.2 ms"
+then hide b
+then send ga pa "yes" green
+then set cv "stopped at 4.2 ms"
+paint ck green
+set l1 "green: the clock waited for the GPU"

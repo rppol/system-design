@@ -1,0 +1,313 @@
+# torch.compile made the model fast. Why are some calls slow again?
+writer ml-17
+page ml/pytorch_deep_dive/pytorch_deep_dive.md
+stage 36 28.6 10
+example 0 1 2 3 4 5 6 7 8 9 the modes, the calls and the copies that this drawing counts, checked by a run of torch 2.16
+t text 1.6,1.8 left "one function, its mode is a string"
+lc text 23.5,4.3 "compiled copies, one guard for each"
+T cells 23.5,6.9 grey "_ _ _ _ _ _ _ _" side=26 tall=26
+U cells 23.5,6.9 purple hidden "any" side=60 tall=26
+lp text 3.9,4.3 "call"
+N cells 11.8,17.1 purple "compiler" side=80 tall=28
+Z cells 27.6,17.1 orange "eager" side=80 tall=28
+c1 text 11.8,19.6 "copies built: 0"
+c2 text 27.6,19.6 "eager runs: 0"
+q text 23.5,13.1 ""
+K cells 11.8,17.1 purple hidden "a" side=26 tall=26
+P cells 3.9,6.9 blue "a" side=26 tall=26
+V cells 3.9,6.9 blue hidden "1" side=26 tall=26
+m text 1.6,22.1 left ""
+g1 text 1.6,24.4 left "blue: a call, purple: compiled, fast"
+g2 text 1.6,26.6 left "gold: this copy runs, orange: eager, plain Python, slow"
+
+> The first call has mode "a". No copy exists, so the compiler builds one for "a".
+quote When a guard fails, Dynamo compiles a new specialization.
+set q "no copy yet"
+move P 13,10.7
+then set q ""
+move P 11.8,14.1
+then show K from N
+then move K 13,6.9
+then hide K
+paint T[0] purple
+set T[0] "a"
+set c1 "copies built: 1"
+move P 13,10.7
+then set q "the copy for a runs"
+paint T[0] gold
+
+> "a" again: the guard of the copy asks "is it a?". Yes, so the copy runs at once.
+quote rewrites the bytecode to call the compiled artifact when the guards pass
+set q ""
+paint T[0] purple
+hide P
+move K 11.8,17.1
+then move P 3.9,6.9
+then show P
+then move P 13,10.7
+then set q "is it a? yes"
+paint T[0] gold
+
+> "b" is new: the guard for "a" says no, so the compiler builds a second copy.
+quote A `str` argument recompiles per distinct value
+set q ""
+paint T[0] purple
+hide P
+set K[0] "b"
+then move P 3.9,6.9
+set P[0] "b"
+then show P
+then move P 13,10.7
+then set q "is it a? no"
+then
+then set q ""
+move P 11.8,14.1
+then show K from N
+then move K 16,6.9
+then hide K
+paint T[1] purple
+set T[1] "b"
+set c1 "copies built: 2"
+move P 16,10.7
+then set q "the copy for b runs"
+paint T[1] gold
+expect 1 T gold "b"
+
+> The same happens for each new mode, "c" to "h". Now 8 copies exist: the limit.
+quote verified `= 8` in 2.14
+set q ""
+paint T[1] purple
+hide P
+move K 11.8,17.1
+then move P 3.9,6.9
+set P[0] "c"
+set K[0] "c"
+then show P
+then move P 16,10.7
+then move P 11.8,14.1
+then show K from N
+hide P
+then move K 19,6.9
+move P 3.9,6.9
+then hide K
+paint T[2] purple
+set T[2] "c"
+set c1 "copies built: 3"
+set P[0] "d"
+show P
+then move K 11.8,17.1
+set K[0] "d"
+then move P 19,10.7
+then move P 11.8,14.1
+then show K from N
+hide P
+then move K 22,6.9
+move P 3.9,6.9
+then hide K
+paint T[3] purple
+set T[3] "d"
+set c1 "copies built: 4"
+set P[0] "e"
+show P
+then move K 11.8,17.1
+set K[0] "e"
+then move P 22,10.7
+then move P 11.8,14.1
+then show K from N
+hide P
+then move K 25,6.9
+move P 3.9,6.9
+then hide K
+paint T[4] purple
+set T[4] "e"
+set c1 "copies built: 5"
+set P[0] "f"
+show P
+then move K 11.8,17.1
+set K[0] "f"
+then move P 25,10.7
+then move P 11.8,14.1
+then show K from N
+hide P
+then move K 28,6.9
+move P 3.9,6.9
+then hide K
+paint T[5] purple
+set T[5] "f"
+set c1 "copies built: 6"
+set P[0] "g"
+show P
+then move K 11.8,17.1
+set K[0] "g"
+then move P 28,10.7
+then move P 11.8,14.1
+then show K from N
+hide P
+then move K 31,6.9
+move P 3.9,6.9
+then hide K
+paint T[6] purple
+set T[6] "g"
+set c1 "copies built: 7"
+set P[0] "h"
+show P
+then move K 11.8,17.1
+set K[0] "h"
+then move P 31,10.7
+then move P 11.8,14.1
+then show K from N
+hide P
+then move K 34,6.9
+move P 3.9,6.9
+then hide K
+paint T[7] purple
+set T[7] "h"
+set c1 "copies built: 8"
+then set c1 "8 built: closed"
+paint N[0] red
+expect 8 T purple
+
+> "i" is the ninth mode: 8 guards say no, and the compiler builds nothing more.
+quote it compiles nothing more for that frame
+set P[0] "i"
+then show P
+then move P 13,10.7
+then set q "a? no"
+then move P 34,10.7
+set q "a? b? c? d? e? f? g? h? no"
+then
+then set q ""
+move P 11.8,14.1
+then set m "limit 8 is reached, so no copy for i"
+then move P 27.6,14.1
+then set c2 "eager runs: 1"
+expect 1 N red
+
+> So each new mode runs eager, every time: first all the guards, then slow Python.
+quote Every other call runs eager, after all the guards have said no
+set m ""
+hide P
+then move P 3.9,6.9
+set P[0] "j"
+then show P
+then move P 13,10.7
+then move P 34,10.7
+then set q "8 times no"
+then
+then set q ""
+move P 27.6,14.1
+then set c2 "eager runs: 2"
+then hide P
+then move P 3.9,6.9
+set P[0] "i"
+then show P
+then move P 13,10.7
+then move P 34,10.7
+then set q "8 times no"
+then
+then set q ""
+move P 27.6,14.1
+then set c2 "eager runs: 3"
+
+> The old modes still find their copy and run fast. Here "a" and "h" come again.
+quote A call that matches one of the 8 still runs compiled.
+hide P
+then move P 3.9,6.9
+set P[0] "a"
+then show P
+then move P 13,10.7
+then paint T[0] gold
+then hide P
+then move P 3.9,6.9
+set P[0] "h"
+paint T[0] purple
+then show P
+then move P 13,10.7
+then move P 34,10.7
+then paint T[7] gold
+expect 1 T gold "h"
+
+> One fix: the mode as a number in a tensor, if no Python "if" reads it. One copy.
+quote pass a tensor instead of a Python scalar
+quote verified: 1 compilation instead of 2
+quote data-dependent Python branch on a tensor value
+hide T+P
+set t "the mode is a tensor, used as table[mode], no 'if'"
+set lc ""
+set c1 "copies built: 0"
+set c2 "eager runs: 0"
+paint N[0] purple
+then move P 3.9,6.9
+set P[0] "0"
+then show P
+then move P 11.8,14.1
+then show U from N
+then set c1 "copies built: 1"
+set lc "one copy, it takes any number"
+move P 23.5,10.7
+then paint U[0] gold
+set q "runs of this copy: 1"
+then hide P
+paint U[0] purple
+show V
+then move V 23.5,10.7
+move P 3.9,6.9
+set P[0] "2"
+then paint U[0] gold
+set q "runs of this copy: 2"
+then hide V
+paint U[0] purple
+show P
+then move P 23.5,10.7
+move V 3.9,6.9
+set V[0] "3"
+then paint U[0] gold
+set q "runs of this copy: 3"
+then hide P
+paint U[0] purple
+show V
+then move V 23.5,10.7
+move P 3.9,6.9
+set P[0] "4"
+then paint U[0] gold
+set q "runs of this copy: 4"
+then hide V
+paint U[0] purple
+show P
+then move P 23.5,10.7
+move V 3.9,6.9
+set V[0] "5"
+then paint U[0] gold
+set q "runs of this copy: 5"
+then hide P
+paint U[0] purple
+show V
+then move V 23.5,10.7
+move P 3.9,6.9
+set P[0] "6"
+then paint U[0] gold
+set q "runs of this copy: 6"
+then hide V
+paint U[0] purple
+show P
+then move P 23.5,10.7
+move V 3.9,6.9
+set V[0] "7"
+then paint U[0] gold
+set q "runs of this copy: 7"
+then hide P
+paint U[0] purple
+show V
+then move V 23.5,10.7
+move P 3.9,6.9
+set P[0] "8"
+then paint U[0] gold
+set q "runs of this copy: 8"
+then hide V
+paint U[0] purple
+show P
+then move P 23.5,10.7
+then paint U[0] gold
+set q "runs of this copy: 9"
+then set m "strings: 8 copies, then eager. A tensor: 1 copy"
+expect 1 U

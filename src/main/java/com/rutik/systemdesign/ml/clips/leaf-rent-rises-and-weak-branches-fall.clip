@@ -1,0 +1,70 @@
+# Leaf rent: which branch folds first?
+writer ml-19
+page ml/supervised_learning/decision_trees.md
+stage 36 28 10
+example 0.001 0.02 sample rent rates above the first and then the second cutoff
+P plot 18,14 hidden w=360 h=280 x=0..36 y=0..28
+root dot 13,4 grey
+aLine curve P grey "13,24 7,20"
+bLine curve P grey "13,24 19,20"
+aFan curve P teal hidden "2.5,17 7,19.2 11.5,17"
+bFan curve P teal hidden "14.5,17 19,19.2 23.5,17"
+aNode dot 7,8 grey
+bNode dot 19,8 grey
+aLeaves cells 7,12 teal hidden "_ _ _ _|_ _ _ _" side=18 tall=12
+bLeaves cells 19,11.2 teal hidden "_ _ _ _" side=18 tall=12
+aLeaf cells 7,8 teal hidden "_" side=18 tall=12
+bLeaf cells 19,8 teal hidden "_" side=18 tall=12
+rent cells 29.5,4 gold "_" side=99 tall=23
+rentHead text 29.5,1.7 "Rent per leaf"
+aCut text 7,16.1 "Drop at"
+aPrice text 7,18.2 "0.000857"
+bCut text 19,16.1 "Drop at"
+bPrice text 19,18.2 "0.01"
+selector cells 29.5,11.2 blue "_" side=96 tall=25
+rule text 1.2,21 left "Cutoff = extra impurity / leaves saved"
+legend text 1.2,23.4 left "Teal squares: leaves"
+recap text 1.2,26 left ""
+
+> The tree pays rent on each leaf. At zero rent, both branches stay.
+quote Charge the tree rent for every leaf it owns
+quote At alpha=0: no pruning (full tree).
+quote an 8-leaf subtree going from
+quote A 4-leaf subtree whose collapse raises impurity
+set rent[0] "0"
+set selector[0] "Pruner"
+trace aFan+bFan
+then show aLeaves from aNode
+show bLeaves from bNode
+expect 8 aLeaves teal
+expect 4 bLeaves teal
+
+> The pruner cuts the branch that saves the least impurity per extra leaf first.
+quote The second has the lowest extra impurity per leaf removed, so it gets pruned first.
+math 0.006 / 7 = 0.000857
+math 0.030 / 3 = 0.01
+set rent[0] "0.001"
+send rent selector "rent" gold
+then set selector[0] "Cut left"
+paint aFan gold
+then hide aFan
+move aLeaves 7,8
+then hide aLeaves+aNode
+show aLeaf
+set recap "Rent 0.001: only the left branch folded."
+expect 1 aLeaf teal
+expect 4 bLeaves teal
+
+> Higher rent can make even the stronger branch too costly to keep.
+quote As alpha increases, subtrees with the weakest benefit-to-size ratio are collapsed first.
+set rent[0] "0.02"
+set recap ""
+send rent selector "rent" gold
+then set selector[0] "Cut right"
+paint bFan gold
+then hide bFan
+move bLeaves 19,8
+then hide bLeaves+bNode
+show bLeaf
+set recap "Rent 0.001: left folded. Rent 0.02: both folded."
+expect 2 aLeaf+bLeaf teal

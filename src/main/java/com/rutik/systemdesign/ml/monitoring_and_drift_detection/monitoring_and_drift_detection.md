@@ -137,6 +137,8 @@ flowchart TD
 
 This 2×2 decision reads the two axes independently: input-distribution shift (detectable without labels) and performance drop (needs labels/proxy). Only the two red states — concept drift and combined drift — force retraining on fresh labels; pure covariate shift is reweighted or merely watched because a generalizing model still predicts well.
 
+<!-- clip rule-moves-while-inputs-stay-put -->
+
 ### PSI Computation Flow
 
 ```mermaid
@@ -213,16 +215,16 @@ xychart-beta
 
 The two thresholds carve three zones: below 0.1 is stable (age, session), 0.1–0.2 is a watch band (income at 0.12), and ≥ 0.2 fires an alert (device 0.31, geo 0.22). On small windows where PSI binning is noisy, a KS-test p-value complements these bars as the drift signal.
 
-**What the formula is telling you.** "0.1 and 0.25 are not statistical constants — they are credit-scoring folklore from the 1990s that survived because they happen to map cleanly onto three different *operational responses*."
+**What the formula is telling you.** "0.1 and 0.2 are not statistical constants: they are rules of thumb that come from the credit scoring of the 1990s (there 0.1 and 0.25), and they survived because they happen to map cleanly onto three different *operational responses*."
 
-Nothing in the mathematics privileges those numbers; there is no null distribution behind them and no p-value. The constants trace to Lewis, *An Introduction to Credit Scoring* (1994), and were carried forward by the standard scorecard texts; the credit-risk literature that has since studied PSI's sampling distribution is explicit that the two cut-points have no inherent statistical interpretation. They are calibrated to a specific setup — roughly 10 buckets on 1,000+ samples — and the reason they are worth memorising is that each band corresponds to a different thing you actually do on Monday morning.
+Nothing in the mathematics privileges those numbers; there is no null distribution behind them and no p-value. The bands trace to Lewis, *An Introduction to Credit Scoring* (1994), who put the red line at `0.25`; this page puts it at `0.2`. The standard scorecard texts carried the bands forward. The credit-risk literature that has since studied PSI's sampling distribution is explicit that the two cut-points have no inherent statistical interpretation. They are calibrated to a specific setup — roughly 10 buckets on 1,000+ samples — and the reason they are worth memorising is that each band corresponds to a different thing you actually do on Monday morning.
 
 | Symbol | What it is |
 |--------|------------|
 | `PSI < 0.1` | Green. Movement is indistinguishable from window-to-window sampling noise |
-| `0.1 <= PSI < 0.25` | Amber. A real shift exists, but not yet large enough to justify a retrain |
-| `PSI >= 0.25` | Red. The current population no longer resembles the one the model learned |
-| `0.2 vs 0.25` | Two conventions for the same red line. This file's code uses `0.2`; credit-risk practice often uses `0.25`. Pick one and write it down |
+| `0.1 <= PSI < 0.2` | Amber. A real shift exists, but not yet large enough to justify a retrain |
+| `PSI >= 0.2` | Red. The current population no longer resembles the one the model learned |
+| `0.2 vs 0.25` | Two conventions for the same red line. This page uses `0.2` everywhere; credit-risk practice often uses `0.25`. Pick one and write it down |
 | 10 buckets | The binning the thresholds assume. Change `k` and the numbers shift — 20 buckets inflates PSI, 5 deflates it |
 
 **Walk one example.** The same feature tracked over four weeks, drifting steadily. Each row is a full 10-bucket PSI against a frozen reference:
@@ -246,7 +248,7 @@ Nothing in the mathematics privileges those numbers; there is no null distributi
 
 The week-3 row is the one interviewers care about. A monotone climb `0.020 -> 0.152 -> 0.198` is far more alarming than a single isolated `0.26`, because gradual drift is precisely what threshold alerting is worst at: the feature sits at `0.19` for a month, never pages anyone, and the model quietly loses several points of AUC. Alert on the trend and use the absolute threshold only as a backstop.
 
-Note also what red does *not* authorise. PSI measures `P(X)`, so a red feature proves the input population changed — it says nothing about whether the model still predicts well on it. A model that learned the true causal relationship absorbs a `0.4` PSI with no accuracy loss at all. Crossing `0.25` opens the retraining gate; a measured performance drop is what walks through it.
+Note also what red does *not* authorise. PSI measures `P(X)`, so a red feature proves the input population changed — it says nothing about whether the model still predicts well on it. A model that learned the true causal relationship absorbs a `0.4` PSI with no accuracy loss at all. Crossing `0.2` opens the retraining gate; a measured performance drop is what walks through it.
 
 ---
 
@@ -512,6 +514,8 @@ At `n = 1,000` the test misses a shift; at `n = 1,000,000` it flags one that wou
 
 That is the practical rule. **PSI and `D` are sample-size invariant; p-values are not.** Alert on the effect size and use the p-value only as a secondary confirmation that the effect is real rather than noise — `p < 0.05 AND (PSI >= 0.2 OR D >= 0.1)`. The other standard mitigation is to cap the comparison window by subsampling to roughly 10,000 rows, which pins `D_crit` near `0.019` and stops significance from inflating as traffic grows. Both fixes attack the same root cause: statistical significance answers "is there any difference at all," and at production scale the answer is always yes.
 
+<!-- clip more-rows-turn-a-tiny-shift-into-an-alarm -->
+
 ### Feature-Level Drift Monitor
 
 ```python
@@ -712,6 +716,8 @@ The four scenarios below are **illustrative composites** of common industry patt
 ## 10. Common Pitfalls
 
 **War story 1: PSI computed on too small a window gives noisy alerts.** A team set up hourly PSI monitoring with 100-sample windows. PSI values fluctuated between 0.05 and 0.35 for a stable feature, firing alerts multiple times per day. Root cause: PSI with 10 bins requires at least 1,000 samples for reliable estimates (each bin needs ~100 samples minimum). Fix: increased window to 24 hours (accumulating ~5,000 samples); alert noise dropped 90%.
+
+<!-- clip pure-noise-looks-like-drift -->
 
 **War story 2: Reference distribution from training set included data leakage.** A team used the full training dataset as the reference distribution for PSI. The training set contained rows from a historical data correction that was never applied in production. Every PSI computation showed artificial drift because the reference included corrected data that production never saw. Fix: use a "recent healthy production window" (last 7–14 days before a known good model deployment) as the reference, not the raw training set.
 
@@ -1018,11 +1024,11 @@ if drift_alert(reference, live, min_features=3)["alert"]:
     alert()
 ```
 
-**Pitfall 3 — Not monitoring the prediction distribution.** A model can start emitting extreme scores (e.g. clustering near 0 or 1) without any input-feature PSI moving, if a feature pipeline breaks and feeds a constant.
+**Pitfall 3 — Not monitoring the prediction distribution.** A model can start emitting extreme scores (e.g. clustering near 0 or 1) while the PSI of every watched input stays low, if the broken feature is not one of the watched ones or several inputs shift together.
 
 ```python
-# BROKEN: only input PSI watched -> a broken feature pipe yields constant
-# inputs, prediction distribution skews, but per-feature PSI looks normal.
+# BROKEN: only the top-20 inputs watched -> an unwatched feature breaks,
+# the prediction distribution skews, but every monitored PSI looks normal.
 
 # FIX: also track the score distribution (mean, KS vs last week, % extreme).
 score_psi = psi(reference_scores, live_scores)

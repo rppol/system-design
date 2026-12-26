@@ -138,6 +138,8 @@ flowchart TD
 
 Both models' items compete at every position inside one merged list, so position bias cancels out. A single interleaved query yields far more signal than an A/B test of the same query — Netflix reports needing roughly 100x fewer subscribers than a population-split A/B test to reach 95% power, and the retrieval literature generally puts the gain at one to two orders of magnitude.
 
+<!-- clip two-rankers-one-list -->
+
 ### Sample Size Determination
 
 ```
@@ -265,6 +267,8 @@ flowchart LR
 ```
 
 CUPED subtracts the part of each user's metric that a pre-experiment covariate already explains, shrinking variance without shifting the expected value. A 0.7 correlation between X and Y cuts variance ~49%, roughly halving the required sample size.
+
+<!-- clip subtract-what-you-knew-before-the-test -->
 
 ---
 
@@ -824,11 +828,15 @@ FWER = 1 - (1 - alpha)^k
 
 **Peeking at results and stopping early**: a team runs an A/B test and checks results daily. On day 5 (of a planned 30-day test), they see p = 0.04 and declare the test successful. The alpha they are actually spending is the alpha of the whole stop-at-the-first-significant-look plan, not 5%: simulating a 30-day daily-peeking plan under a true null gives a false positive rate around 28% (already about 14% by day 5, and about 19% by day 10). The model is deployed and later shown to have no real effect. Fix: pre-specify the sample size and duration before the experiment; use sequential testing (SPRT) if early stopping is required; never make decisions on interim results unless using a sequentially valid test.
 
+<!-- clip peeking-finds-a-false-win -->
+
 **SRM (Sample Ratio Mismatch)**: the experiment is set up as a 50/50 split, but the actual observed ratio is 52% control / 48% treatment. This indicates a bug in the randomization or logging pipeline, not a real treatment effect. Metrics computed on imbalanced groups are biased. Fix: always check SRM before analyzing any metric — a chi-square test on the observed group sizes should produce p > 0.01; if not, debug the randomization before looking at any metric.
 
 **Multiple comparison inflation**: a team tests 20 metrics and finds p < 0.05 for 3 of them. They declare success. With 20 independent tests at alpha = 0.05, the expected number of false positives is 1.0 (not 0). At least one of the 3 significant results is likely a false positive. Fix: pre-specify one primary metric; apply Bonferroni or BH correction for secondary metrics; never decide based on the best-performing metric from a set of 20.
 
 **SUTVA violation in social networks**: a recommendation model is tested on 50% of users. Treatment users receive recommendations that increase their engagement. They share recommended content with control users (who do not receive the new recommendations). Control users' engagement also increases due to social spillover. The experiment underestimates the true treatment effect (because control is contaminated) or overestimates it (network amplification). Fix: use cluster-based randomization (assign all users in a social cluster to the same variant); measure network effects explicitly; use isolated markets or regions for clean experiments.
+
+<!-- clip treated-invites-lift-the-control-arm -->
 
 **Testing on insufficient traffic segments**: a model for enterprise users is A/B tested on the 5% of users who are enterprise accounts. Enterprise users have highly variable revenue (std = 5x mean). To detect a 2% relative revenue change at alpha = 0.05 and 80% power, `n = 2 * (5m)^2 * 2.80^2 / (0.02m)^2` — the mean `m` cancels — which is about 981,000 per variant. With only 5% of 100K users (5,000 enterprise users), the experiment can never reach power. Fix: compute sample size before designing the experiment; if insufficient traffic exists, use a proxy metric with lower variance or consider a qualitative evaluation.
 

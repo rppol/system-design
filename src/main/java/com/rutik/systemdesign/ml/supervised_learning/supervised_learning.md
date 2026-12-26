@@ -237,6 +237,8 @@ models memorize noise), and Total error = Bias² + Variance + irreducible noise 
 Generalization is best at the sweet spot near complexity 4 where the sum is minimized, not at
 either extreme.
 
+<!-- clip refit-on-new-samples-and-the-curves-wobble -->
+
 **What the formula is telling you.** "The third curve is not measured independently — it is literally the other two added together plus a constant, which is why it has to bend."
 
 Reading the chart as three unrelated trends misses the mechanism. The U is not an empirical observation about model behaviour; it is arithmetic. Any time one term falls faster than another rises, the sum drops, and the minimum sits exactly where the two rates of change cancel.
@@ -631,7 +633,7 @@ This is the pitfall that most deserves numbers, because the failure is invisible
     A: sqrt( (50,000-50,100)^2 + (0.90-0.10)^2 ) = sqrt(10,000 + 0.64) = 100.003
     B: sqrt( (50,000-49,000)^2 + (0.90-0.85)^2 ) = sqrt(1,000,000 + 0.0025) = 1000.000
     -> nearest neighbour is A. The ratio contributed 0.64 out of 10,000.64,
-       which is 0.006% of A's distance. It may as well not be a feature.
+       which is 0.006% of the squared distance to A. It may as well not be a feature.
 
   SCALED (z-scores, same three points)
     query        -> ( (50,000-50,000)/20,000 , (0.90-0.50)/0.25 ) = ( 0.000,  1.60)
@@ -643,7 +645,9 @@ This is the pitfall that most deserves numbers, because the failure is invisible
     -> nearest neighbour is now B, and by a factor of 15.5x.
 ```
 
-The nearest neighbour flipped from A to B on identical data with an identical metric. Nothing about the algorithm changed; only the units did. With `k = 5` as in the Section 6.1 pipeline, that flip propagates to the whole neighbourhood and therefore to the predicted label — which is why the pipeline puts `StandardScaler` ahead of `KNeighborsClassifier` and `SVC` but not ahead of `DecisionTreeClassifier`. Trees split one feature at a time and compare thresholds within a single column, so they never sum across units and never need the correction.
+The nearest neighbour flipped from A to B on identical data with an identical metric. With `k = 5`, scaling can change which points vote and can change the predicted label. The Section 6.1 pipeline scales inputs for `KNeighborsClassifier` and `SVC`. A decision tree compares values within one feature at a time, so it can use the original feature scales.
+
+<!-- clip rescaling-flips-the-nearest-neighbour -->
 
 **Pitfall 5 — Class imbalance hidden by accuracy**
 A model predicting rare adverse drug events (1% positive rate) achieved 99% accuracy by predicting "no event" for every sample. Recall on the positive class was 0%. Fix: use stratified splits, monitor F1 / AUC-ROC / recall, apply class_weight="balanced" or oversample with SMOTE.
@@ -990,7 +994,7 @@ score = accuracy_score(y_val, pipeline.predict(X_val))  # misleading
 # FIX: use AUC-PR (area under precision-recall curve)
 from sklearn.metrics import average_precision_score
 score = average_precision_score(y_val, pipeline.predict_proba(X_val)[:, 1])
-# AUC-PR 0.891 is meaningfully informative for 0.08% fraud rate
+# Average precision uses the fraud rate as the no-skill baseline.
 ```
 
 **Pitfall 3 - Threshold chosen on validation set then applied to test set:**
@@ -1012,7 +1016,6 @@ final_auc = roc_auc_score(y_test, pipeline.predict_proba(X_test)[:, 1])
 | Metric | Before (LR baseline) | After (BalancedRF + calibration) |
 |---|---|---|
 | AUC-ROC | 0.941 | 0.987 |
-| AUC-PR | 0.712 | 0.891 |
 | FPR @ recall=0.85 | 1.8% | 0.27% |
 | Inference p50 | 3ms | 8ms |
 | Inference p99 | 9ms | 14ms |
@@ -1029,7 +1032,7 @@ Pinning recall first is what makes the comparison honest. Any model can drive fa
 | recall `0.85` | Share of actual fraud the model flags. The bar both models are held to |
 | FPR | False positives divided by legitimate transactions — the customer-annoyance rate |
 | `@` | "measured at". Ties the FPR to one specific operating threshold, not the whole curve |
-| AUC-PR | Area under precision-recall, averaged over every threshold. Threshold-free summary |
+| AUC-PR | Area under the precision-recall curve. It summarizes ranking performance across thresholds. |
 | precision | Of everything flagged, the fraction that is genuinely fraud — what the review queue feels |
 
 **Walk one example.** One million scored transactions at the scenario's 0.08% fraud rate:
@@ -1047,6 +1050,8 @@ Pinning recall first is what makes the comparison honest. Any model can drive fa
   false positives removed: 17,986 - 2,698 = 15,288  (a 6.7x reduction)
   precision moves 3.6% -> 20.1%: 1 real fraud per 28 alerts becomes 1 per 5.
 ```
+
+<!-- clip false-alarms-crush-precision-barely-move-roc -->
 
 **Why accuracy is absent from the table.** Approving all 1,000,000 transactions scores `999,200 / 1,000,000 = 99.92%` accuracy while catching zero fraud — the exact number the broken code in Pitfall 2 prints. Accuracy is not merely a weak metric at this class ratio; it actively rewards the do-nothing model over both real ones, which is why every row of this table is a recall-anchored or threshold-free measure instead.
 

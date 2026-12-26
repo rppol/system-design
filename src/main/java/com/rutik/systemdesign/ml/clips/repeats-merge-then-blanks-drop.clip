@@ -1,0 +1,103 @@
+# Speech to text: how does "SS_EE_EE_" become SEE, and why the blank?
+writer ml-18
+page ml/speech_and_audio_ml/speech_and_audio_ml.md
+stage 36 32.8 10
+example 1 2 4 5 6 7 8 9 the numbers of the frames and of the two rules
+W cells 18,3.6 grey "1 2 3 4 5 6 7 8 9" side=32 tall=18
+h text 1.1,1.4 left "sound, cut into 9 frames"
+r1 text 1.1,18.6 left hidden "with the blank"
+r2 text 1.1,23 left hidden "no middle blank"
+w1 text 24.5,18.6 left hidden "SEE, right"
+w2 text 24.5,23 left hidden "SE, wrong"
+a0 value 3.6,3.6 blue hidden "S"
+a1 value 7.2,3.6 blue hidden "S"
+a2 value 10.8,3.6 grey hidden "_"
+a3 value 14.4,3.6 gold hidden "E"
+a4 value 18.0,3.6 gold hidden "E"
+a5 value 21.6,3.6 grey hidden "_"
+a6 value 25.2,3.6 gold hidden "E"
+a7 value 28.8,3.6 gold hidden "E"
+a8 value 32.4,3.6 grey hidden "_"
+b0 value 3.6,9.4 blue hidden "S"
+b1 value 7.2,9.4 blue hidden "S"
+b2 value 10.8,9.4 grey hidden "_"
+b3 value 14.4,9.4 gold hidden "E"
+b4 value 18.0,9.4 gold hidden "E"
+b5 value 21.6,9.4 grey hidden "_"
+b6 value 25.2,9.4 gold hidden "E"
+b7 value 28.8,9.4 gold hidden "E"
+b8 value 32.4,9.4 grey hidden "_"
+l1 text 1.1,27.6 left "_ : blank, no letter in this frame"
+l2 text 1.1,30.6 left ""
+
+> A network hears 9 short frames. For each one it writes a letter or a blank.
+quote Raw CTC output:           S    S    _    E    E    _    E    E    _
+quote (9 frames collapse to 3 letters)
+then show a0+a1+a2
+then move a0 3.6,9.4
+move a1 7.2,9.4
+move a2 10.8,9.4
+then show a3+a4+a5
+then move a3 14.4,9.4
+move a4 18.0,9.4
+move a5 21.6,9.4
+then show a6+a7+a8
+then move a6 25.2,9.4
+move a7 28.8,9.4
+move a8 32.4,9.4
+expect 9 a0+a1+a2+a3+a4+a5+a6+a7+a8
+
+> A letter lasts for more than one frame. So first merge equal neighbours.
+quote merge adjacent repeats (S S -> S; each E-run -> one E)
+then move a1 3.6,9.4
+then hide a1
+then move a4 14.4,9.4
+then hide a4
+then move a7 25.2,9.4
+then hide a7
+set l2 "1. merge equal neighbours"
+expect 6 a0+a1+a2+a3+a4+a5+a6+a7+a8
+
+> Then drop the blanks. Three letters are left: S, E, E.
+quote drop every blank ("_")
+move a2 10.8,14
+move a5 21.6,14
+move a8 32.4,14
+then hide a2+a5+a8
+set l2 "1. merge equal neighbours  2. drop the blanks"
+then show r1
+move a0 14,18.6
+move a3 17.6,18.6
+move a6 21.2,18.6
+then show w1
+expect 3 a0+a1+a2+a3+a4+a5+a6+a7+a8
+
+> Start again, and take out the blank between the two E's. Now 4 E's touch.
+quote without it, all four E frames would be adjacent identical symbols
+show b0+b1+b2+b3+b4+b5+b6+b7+b8
+then move b5 21.6,14
+then hide b5
+hide W[8]
+set h "now 8 frames, no blank between the E's"
+then move b6 21.6,9.4
+move b7 25.2,9.4
+move b8 28.8,9.4
+expect 4 b3+b4+b6+b7
+
+> The same rule merges all four into one E. The word is wrong: SE.
+quote would collapse to a single E, producing "SE" instead of "SEE"
+move b1 3.6,9.4
+then hide b1
+then move b4 14.4,9.4
+move b6 14.4,9.4
+move b7 14.4,9.4
+then hide b4+b6+b7
+then move b2 10.8,14
+move b8 28.8,14
+then hide b2+b8
+then show r2
+move b0 14,23
+move b3 17.6,23
+then show w2
+set l2 "a blank between them keeps both E's"
+expect 2 b0+b1+b2+b3+b4+b6+b7+b8

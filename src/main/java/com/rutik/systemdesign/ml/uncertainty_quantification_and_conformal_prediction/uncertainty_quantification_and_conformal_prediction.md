@@ -154,7 +154,9 @@ flowchart LR
 A single deterministic pass cannot express ignorance, so both methods generate *several*
 predictions — N separately-trained models (ensemble) or N dropout sub-networks (MC dropout).
 Their mean is the prediction; their variance is the epistemic signal, spiking exactly where
-the sampled models disagree (novel or out-of-distribution inputs).
+the sampled models disagree. Wider spread can flag unfamiliar inputs.
+
+<!-- clip members-agree-on-seen-ground-and-fan-out-beyond -->
 
 ### Split conformal prediction (the whole method)
 
@@ -196,9 +198,9 @@ flowchart TD
 ```
 
 The whole method is three phases: fit once, calibrate a single threshold q_hat on a
-held-out split, then at test time keep every label scoring below q_hat. The red node is the
-only learned quantity — the finite-sample quantile that turns raw scores into a set with a
-guaranteed 1-alpha coverage, on any model.
+held-out split, then at test time keep every label that scores at or below q_hat. Take the k-th smallest
+calibration score, where k = ceil((n + 1) × (1 - alpha)). If k exceeds n, include every label.
+Under exchangeability, the set has marginal coverage of at least 1 - alpha.
 
 ### Temperature scaling and the reliability diagram
 
@@ -407,15 +409,15 @@ def conformal_calibrate(
     """
     n = len(cal_labels)
     scores = 1.0 - cal_softmax[np.arange(n), cal_labels]   # higher = more "wrong"
-    # finite-sample correction: the ceil((n+1)(1-alpha))/n quantile
-    q_level = np.ceil((n + 1) * (1 - alpha)) / n
-    q_hat = np.quantile(scores, min(q_level, 1.0), method="higher")
-    return float(q_hat)
+    k = int(np.ceil((n + 1) * (1 - alpha)))
+    if k > n:
+        return float("inf")
+    return float(np.partition(scores, k - 1)[k - 1])
 
 
 def conformal_predict_set(test_softmax: np.ndarray, q_hat: float) -> list[np.ndarray]:
     """
-    Return, per test input, the SET of labels whose score is below q_hat.
+    Return the set of labels whose scores are at or below q_hat.
     Guarantees: P(true label in set) >= 1 - alpha (marginal coverage).
     """
     keep = (1.0 - test_softmax) <= q_hat          # label included if 1-p <= q_hat
@@ -424,8 +426,8 @@ def conformal_predict_set(test_softmax: np.ndarray, q_hat: float) -> list[np.nda
 
 if __name__ == "__main__":
     # toy: a 90% set covers the truth ~90% of the time; ambiguous inputs get
-    # bigger sets ({3,8}), confident inputs get singletons ({3}), and OOD inputs
-    # can get empty sets (an honest "this matches nothing").
+    # bigger sets ({3,8}), confident inputs get singletons ({3}), and some inputs
+    # can give an empty set when no candidate passes the threshold.
     pass
 ```
 
@@ -437,17 +439,18 @@ The contract conformal prediction signs is one line:
 P( y_true is in C(x_new) )  >=  1 - alpha
 ```
 
-**What the formula is telling you.** "Across many new inputs, the set I hand you will contain
-the right answer at least `1 - alpha` of the time — and I will not tell you which ones."
+**What the formula is telling you.** "Over many draws of a calibration set and a new input,
+the set I hand you will contain the right answer at least `1 - alpha` of the time. I will not
+tell you which ones miss."
 
 Three words in that sentence carry all the weight, and each is a standard interview trap:
 
 | Symbol | What it is |
 |--------|------------|
 | `alpha` | The miss rate you are willing to buy. `alpha = 0.1` means "wrong at most 10% of the time" |
-| `1 - alpha` | Target coverage. `0.9` = the set contains the truth 90% of the time |
+| `1 - alpha` | Target coverage. `0.9` means at least 90% marginal coverage |
 | `C(x_new)` | The prediction *set* (or interval) for a new input — not a single label |
-| `>=` | Not `=`. The guarantee is a floor; real coverage lands slightly above it |
+| `>=` | The guarantee is a lower bound on marginal coverage |
 | `P(...)` | Probability over the *random draw of calibration set and test point together* |
 
 **Read it like this.** The probability is **marginal**, not conditional. It is averaged over
@@ -457,11 +460,11 @@ of the time. That is not a bug and not a failed guarantee — it is what "margin
 it is why class-conditional (Mondrian) conformal exists in the variants table above. If a
 regulator asks "is it 90% for *this* patient population?", split conformal cannot answer yes.
 
+<!-- clip shared-bar-covers-the-common-class-and-starves-the-rare -->
+
 **Why coverage is a floor and not a target.** The `>=` comes from the finite-sample
-correction. Real coverage is bounded on both sides by `1 - alpha <= coverage < 1 - alpha +
-1/(n+1)`, so with `n = 1000` calibration points, a 90% request delivers between 90.0% and
-90.1%. Slight over-coverage is the price of the guarantee holding without any distributional
-assumption.
+correction. With no tied scores, marginal coverage is `k / (n + 1)`. With `n = 1000`
+calibration points and a 90% target, it is about 90.01%. Ties can make coverage higher.
 
 #### Walking the quantile on a real calibration set
 
@@ -472,9 +475,8 @@ worth doing by hand:
 q_hat = the ceil( (n + 1) x (1 - alpha) )-th smallest calibration score
 ```
 
-**Stated plainly.** "Line up the calibration scores worst-to-best, walk up to the point where
-90% of them sit below you, and nudge one extra step for the fact that your calibration set is
-finite. That height is the bar every candidate label must clear."
+**Stated plainly.** Sort the scores from lowest to highest. Find the score at rank `k`.
+Include a candidate label if its score is at or below that threshold.
 
 | Symbol | What it is |
 |--------|------------|
@@ -485,7 +487,7 @@ finite. That height is the bar every candidate label must clear."
 | `ceil(...)` | Round the rank *up*; you cannot take the 18.9-th smallest of anything |
 | `q_hat` | The resulting score threshold. Every label scoring `<= q_hat` goes in the set |
 
-**Walk one example.** A 4-class model, `n = 20` calibration points, `alpha = 0.1`. Score each
+**Walk one example.** A 5-class model, `n = 20` calibration points, `alpha = 0.1`. Score each
 calibration point with `s_i = 1 - p(true label)` and sort ascending:
 
 ```
@@ -494,8 +496,8 @@ calibration point with `s_i = 1 - p(true label)` and sort ascending:
 
   rank :  11    12    13    14    15    16    17    18    19    20
   s_i  : 0.21  0.25  0.29  0.34  0.40  0.47  0.55  0.66  0.78  0.94
-                                                      ^^^^
-                                                      q_hat
+                                                         ^^^^
+                                                         q_hat
 ```
 
 Now pick the rank:
@@ -516,13 +518,11 @@ the correction:
   with    (n+1):  ceil(21 x 0.9) = 19  ->  q_hat = 0.78
   without (n+1):  ceil(20 x 0.9) = 18  ->  q_hat = 0.66     <- lower bar
 
-  A lower bar admits fewer labels into every set -> smaller sets, but coverage
-  now falls BELOW 90%. You bought efficiency by silently breaking the contract.
+  A lower threshold can give smaller sets. With no tied scores, rank 18 gives
+  marginal coverage of 18/21, below 90%.
 ```
 
-The `+1` is the entire reason the guarantee is *finite-sample* rather than asymptotic. It
-encodes "the test point is exchangeable with these `n` points, so treat it as the `(n+1)`-th
-member of the pile." As `n` grows the correction vanishes — at `n = 1000` the rank is
+The `+1` is the entire reason the guarantee is *finite-sample* rather than asymptotic. It accounts for the rank of the test point among all `n + 1` exchangeable points. As `n` grows the correction vanishes — at `n = 1000` the rank is
 `ceil(1001 x 0.9) = 901`, essentially the plain 90th percentile — which is why it looks like
 a rounding detail until someone calibrates on 20 points.
 
@@ -530,41 +530,34 @@ a rounding detail until someone calibrates on 20 points.
 `1 - p(label) <= 0.78`, i.e. when `p(label) >= 0.22`:
 
 ```
-  input        p(A)  p(B)  p(C)  p(D)  | scores 1-p                | set        size
-  confident    0.93  0.04  0.02  0.01  | 0.07  0.96  0.98  0.99    | {A}          1
-  ambiguous    0.45  0.38  0.12  0.05  | 0.55  0.62  0.88  0.95    | {A, B}       2
-  diffuse      0.30  0.28  0.24  0.18  | 0.70  0.72  0.76  0.82    | {A, B, C}    3
-  OOD          0.21  0.20  0.20  0.19  | 0.79  0.80  0.80  0.81    | { }          0
+  input        p(A)  p(B)  p(C)  p(D)  p(E)  | scores 1-p                     | set
+  confident    0.92  0.04  0.02  0.01  0.01  | 0.08  0.96  0.98  0.99  0.99   | {A}
+  ambiguous    0.44  0.38  0.12  0.05  0.01  | 0.56  0.62  0.88  0.95  0.99   | {A, B}
+  diffuse      0.29  0.28  0.24  0.18  0.01  | 0.71  0.72  0.76  0.82  0.99   | {A, B, C}
+  Flat scores  0.21  0.20  0.20  0.19  0.20  | 0.79  0.80  0.80  0.81  0.80   | {}
 ```
 
-This single table is the whole payoff. The threshold never changed — only the model's scores
-did — and set size fell out automatically as a measure of difficulty. The confident row gets a
-singleton you can auto-approve. The ambiguous row gets two labels, so route it to a human. The
-OOD row gets an **empty set**, which is not a failure but the most useful output in the table:
-"no label is plausible enough to clear the bar I calibrated." That is a machine-readable "I
-don't know", and it is the thing softmax can never produce — softmax would have reported class
-A at 21% and an argmax pipeline would have shipped it as a prediction.
+The threshold stays fixed as the model scores different inputs. The last row has an empty set
+because each candidate score exceeds the threshold. A policy can send empty or large sets for review.
 
-**Minimum calibration size.** The rank must exist, so you need
+<!-- clip one-bar-from-held-out-scores-decides-every-set -->
+
+**Minimum calibration size for a finite threshold.** A finite threshold needs
 `ceil((n + 1)(1 - alpha)) <= n`, which is roughly `n >= 1/alpha - 1`:
 
 ```
-  alpha = 0.10  ->  n >= 9     (below that, q_level > 1: every set is all labels)
+  alpha = 0.10  ->  n >= 9     (below that, k > n: include every label)
   alpha = 0.05  ->  n >= 19
   alpha = 0.01  ->  n >= 99
 ```
 
-Those are hard floors for the method to be defined at all, not recommendations. In practice
-use `n >= 1000` so the coverage band `1/(n+1)` is tight and `q_hat` is not hostage to one
-unlucky calibration point — note that at `n = 20` above, `q_hat` was the 19th of 20 scores, so
-a single mislabeled calibration example would have moved the threshold directly.
+Below these sizes, an infinite threshold gives the full label set. A larger calibration
+set gives finer rank steps. With 20 scores, changing one calibration label can move the threshold.
+About 1,000 points is a common guideline. At 90% target coverage, the coverage for one
+calibration set is then typically between 88% and 92%.
 
-**One implementation note on the code above.** `np.quantile(..., method="higher")` with
-`q_level = ceil((n+1)(1-alpha))/n` lands one rank higher than the textbook
-`ceil((n+1)(1-alpha))`-th smallest — at `n = 20` it returns `0.94` (rank 20) rather than
-`0.78` (rank 19), because numpy spreads quantiles over `n - 1` intervals. It is conservative,
-so the guarantee still holds (you over-cover), and the gap is one rank out of `n` — invisible
-at `n = 1000`. Worth knowing when your hand-computed threshold disagrees with the library's.
+**NumPy rank selection.** The code uses `np.partition` at index `k - 1`. That is the
+k-th smallest score because array indexes start at zero.
 
 ### Conformalized quantile regression (intervals with adaptive width)
 
@@ -578,13 +571,15 @@ def cqr_calibrate(
     """
     Given a quantile-regression model's lower/upper predictions on a calibration
     set, compute the conformal correction so the FINAL interval has 1-alpha
-    coverage. Intervals widen where the model's quantiles miss the truth.
+    marginal coverage under exchangeability. A positive correction widens intervals.
     """
     # conformity score: how far outside [lo, hi] the truth fell (signed max)
     scores = np.maximum(cal_lo - cal_y, cal_y - cal_hi)
     n = len(cal_y)
-    q_level = np.ceil((n + 1) * (1 - alpha)) / n
-    return float(np.quantile(scores, min(q_level, 1.0), method="higher"))
+    k = int(np.ceil((n + 1) * (1 - alpha)))
+    if k > n:
+        return float("inf")
+    return float(np.partition(scores, k - 1)[k - 1])
     # final interval at test time: [lo(x) - q, hi(x) + q]
 ```
 
@@ -599,8 +594,7 @@ below, whichever side it broke out of — and if it stayed inside, record how mu
 spare as a negative number."
 
 That signed trick is what makes CQR work. A negative score means the interval was already
-roomy enough; a positive score means it missed by that much. Taking the `1 - alpha` quantile
-of those numbers finds the single pad `q` that would have fixed almost all of them.
+roomy enough; a positive score means it missed by that much. Take the score at rank `ceil((n + 1) * (1 - alpha))` to get the shared correction `q`. If that rank exceeds the number of scores, use infinity for `q`. A negative correction can shrink the intervals.
 
 | Symbol | What it is |
 |--------|------------|
@@ -649,12 +643,13 @@ Apply `[lo - q, hi + q]` to every interval:
   coverage after correction: 10 / 10 = 100%
 ```
 
+<!-- clip one-pad-widens-every-interval-until-coverage-holds -->
+
 **Watch what `n = 10` did to you.** The rank came out to exactly `10`, meaning `q` is the
 single largest score in the set — the whole threshold is one calibration point, the worst
-outlier. That is why coverage overshot to 100% rather than settling near 90%, and why the
-intervals widened by 63% (6.0 to 9.8). This is the small-`n` floor from the classification
-section biting in the regression setting: `alpha = 0.1` needs `n >= 9` merely to be defined,
-and near that floor the guarantee is technically valid but wastefully conservative. At
+outlier. That covers all 10 points in this calibration example. The intervals widened by 63% (6.0 to 9.8). This is the small-`n` floor from the classification
+section biting in the regression setting: `alpha = 0.1` needs `n >= 9` for a finite correction,
+and near that floor the correction can be conservative. At
 `n = 1000` the rank would be `901`, a genuine percentile, and `q` would reflect the bulk of
 the distribution instead of its worst member.
 
@@ -845,7 +840,7 @@ or it keeps stale features from earlier epochs.
 
 ## 7. Real-World Examples
 
-**Medical triage and screening:** instead of a single diagnosis, a conformal classifier returns a label *set* guaranteed to contain the true condition 95% of the time; a singleton set auto-confirms, a multi-label set routes to a clinician. This turns model uncertainty into an explicit, auditable abstention policy.
+**Medical triage and screening:** a conformal classifier can target 95% marginal coverage. A triage policy can route singleton and multi-label sets separately. Measure coverage in each route before relying on it.
 
 **Autonomous perception:** epistemic uncertainty from ensembles spikes on objects unlike anything in training (a novel obstacle), letting the planner slow down or hand off rather than act confidently on an unfamiliar input.
 
@@ -1015,7 +1010,7 @@ Monte Carlo dropout keeps dropout layers *active at inference* and runs many for
 **Q: Why are deep ensembles considered the strongest practical uncertainty method?**
 **Short:** Deep ensembles average disagreement across independently trained models, beating MC dropout on calibration and OOD detection.
 
-Training several networks from different random initializations (and data shuffles) yields models that agree on well-supported inputs and disagree on novel or ambiguous ones; the variance across their predictions is a robust epistemic signal that reliably spikes out-of-distribution. Empirically, deep ensembles beat MC dropout and many Bayesian approximations on calibration and OOD detection. The cost is N times the training and inference compute, which is the main reason people seek cheaper alternatives.
+Training several networks from different random initializations (and data shuffles) yields models that agree on well-supported inputs and disagree on novel or ambiguous ones; the variance across their predictions is a robust epistemic signal that often rises out-of-distribution. Empirically, deep ensembles beat MC dropout and many Bayesian approximations on calibration and OOD detection. The cost is N times the training and inference compute, which is the main reason people seek cheaper alternatives.
 
 **Q: How do you decompose total predictive uncertainty into aleatoric and epistemic parts?**
 **Short:** The law of total variance splits total uncertainty into average entropy (aleatoric) plus prediction variance (epistemic).
@@ -1038,9 +1033,9 @@ Prefer separate splits; reusing one set makes the conformal scores depend on a t
 ECE measures miscalibration by bucketing predictions into confidence bins, computing each bin's average confidence and its actual accuracy, and averaging the absolute gap weighted by bin size. An ECE near 0 means confidences are trustworthy; well-calibrated classifiers are below ~0.03. Its weakness is bin sensitivity, so pair it with reliability diagrams and a proper scoring rule (Brier or NLL).
 
 **Q: Explain conformal prediction in one paragraph.**
-**Short:** Conformal prediction wraps any model to build sets or intervals that provably contain the truth at a chosen rate.
+**Short:** Under exchangeability, conformal sets and intervals cover the truth at or above the target rate across calibration and test draws.
 
-Conformal prediction wraps any trained model to produce prediction *sets* (classification) or *intervals* (regression) that contain the true answer with a user-chosen probability 1-alpha, using only a held-out calibration set and one mild assumption (exchangeability). You define a nonconformity score (e.g. 1 minus the true-label softmax), compute those scores on the calibration set, take the appropriate quantile as a threshold q_hat, and at test time include every label whose score is below q_hat. The guarantee is finite-sample and distribution-free — no assumptions about the model or the data distribution.
+Conformal prediction wraps any trained model to produce prediction *sets* (classification) or *intervals* (regression) that contain the true answer with marginal probability at least 1-alpha, using held-out calibration data that are exchangeable with the test point. You define a nonconformity score (e.g. 1 minus the true-label softmax), compute those scores on the calibration set, take the appropriate quantile as a threshold q_hat, and at test time include every label whose score is at or below q_hat. The guarantee is finite-sample and distribution-free — no assumptions about the model or the data distribution.
 
 **Q: What is a nonconformity score, and what makes a good one?**
 **Short:** A nonconformity score ranks how poorly an example fits the model, and a good one keeps prediction sets small.
@@ -1050,7 +1045,7 @@ A nonconformity score measures how unusual a labeled example looks to the model 
 **Q: What exactly does conformal prediction guarantee, and what does it not?**
 **Short:** Conformal prediction guarantees only marginal coverage on average, not accuracy, small sets, or per-group coverage.
 
-It guarantees *marginal coverage*: averaged over the data distribution, the true label/value falls inside the predicted set/interval at least 1-alpha of the time, for any model and any distribution (given exchangeability). It does *not* guarantee accuracy, small sets, or per-group (conditional) coverage. A bad model still achieves coverage — by emitting large sets or wide intervals — so set size, not validity, reflects model quality.
+It guarantees *marginal coverage*: averaged over the draws of the calibration set and the test point, the true label/value falls inside the predicted set/interval at least 1-alpha of the time, for any model and any distribution (given exchangeability). It does *not* guarantee accuracy, small sets, or per-group (conditional) coverage. A bad model still achieves coverage — by emitting large sets or wide intervals — so set size, not validity, reflects model quality.
 
 **Q: If conformal prediction always achieves coverage, why does model quality matter?**
 **Short:** Model quality shows up in prediction set size, since weak models achieve coverage only with bloated sets.
@@ -1068,9 +1063,9 @@ No — conformal prediction works on any score from any model, calibrated or not
 APS builds sets by accumulating sorted class probabilities until they exceed the threshold, giving adaptive sizes, and RAPS adds a regularizer that penalizes long tails for smaller sets. The naive 1-softmax score tends to sweep in many low-probability classes on hard inputs, producing bloated sets; APS (Adaptive Prediction Sets) instead accumulates the softmax mass of ranked labels so ambiguous inputs get larger-but-honest sets and confident ones stay small. RAPS (Regularized APS) discourages including many unlikely tail classes, cutting the average set size further while preserving the exact coverage guarantee — so on hard classification tasks you almost always prefer APS/RAPS over the raw score.
 
 **Q: Can a conformal prediction set be empty or contain every label, and what does each mean?**
-**Short:** An empty conformal set flags an out-of-distribution input, and a full set signals the model cannot discriminate.
+**Short:** An empty set means every label exceeds the cutoff. A full set means every label passes.
 
-Yes — an empty set means no label scored below the threshold (an out-of-distribution or "nothing fits" signal), and a full set means the model cannot discriminate at all. With the 1-softmax score an empty set occurs when every label's score exceeds q_hat, which is an honest OOD flag you can route to human review; a near-full set means the input is genuinely ambiguous or the model is weak on it. Neither breaks the guarantee — marginal coverage still holds averaged over the distribution — and if empty sets are undesirable, APS avoids them by always including at least the top-ranked label.
+An empty set occurs when every label scores above the threshold. A full set occurs when every label passes. A policy can send either case for review. An empty set alone does not identify distribution shift. Some APS implementations include the top-ranked label by design.
 
 **Q: What assumption does conformal prediction rely on, and what breaks it?**
 **Short:** Conformal prediction assumes exchangeable calibration and test data, which distribution shift breaks.
@@ -1093,9 +1088,9 @@ Conformal risk control picks the smallest `lambda` with `(n/(n+1)) R_hat(lambda)
 Split conformal bounds one loss, `1[y not in C(x)]`. Conformal risk control (Angelopoulos, Bates, Fisch, Lei, Schuster) takes any loss `L(C_lambda(x), y)` in `[0, B]` that is non-increasing in `lambda`, such as the fraction of true tags missed or of tumour pixels missed, and chooses `lambda_hat = inf{lambda : (n/(n+1)) R_hat(lambda) + B/(n+1) <= alpha}`. Plugging in the miscoverage indicator with `B = 1` gives exactly the split-conformal quantile rule, and the bound is tight up to `O(1/n)`. At `n = 1000`, `alpha = 0.1`, the empirical risk must be at most 0.0991. It cannot control precision, because precision is not monotone in the threshold; that needs Learn then Test.
 
 **Q: How would you turn uncertainty into a production decision policy?**
-**Short:** Map uncertainty to thresholds that automate confident cases, defer ambiguous ones, and reject out-of-distribution inputs.
+**Short:** Choose which sets to route automatically or defer. Measure coverage separately on each route.
 
-Define thresholds that map uncertainty to actions: confident/singleton conformal set -> automate; uncertain/large set or high epistemic variance -> defer to a human, abstain, or request more information; out-of-distribution (very high epistemic) -> reject and alert. Calibrate the model first so confidences are meaningful, choose alpha from the business risk tolerance, and monitor automation rate, deferral rate, and realized coverage/accuracy so the policy can be tuned as data drifts.
+Choose which sets to route automatically and which to defer. A singleton gives one candidate. Its accuracy needs a separate check because marginal coverage averages over every route. Monitor coverage, accuracy, and volume by route as the data changes.
 
 **Q: When would you choose conformal prediction over a Bayesian neural network?**
 **Short:** Choose conformal for a cheap post-hoc coverage guarantee, and a Bayesian network for full uncertainty decomposition.
@@ -1108,9 +1103,9 @@ Choose conformal when you need a rigorous, distribution-free coverage guarantee 
 A plain network can map an out-of-distribution input onto the same features as training data (feature collapse), so no head on top can know it is far away. SNGP (Liu et al., 2020) puts spectral normalization on residual hidden layers, bounding each layer's Lipschitz constant so distances in input space survive into feature space. The output layer is a Gaussian process approximated with about 1,024 random Fourier features, with a Laplace posterior precision accumulated over the last epoch; predictive variance `phi^T Sigma phi` grows with distance from training features, and the mean-field step divides logits by `sqrt(1 + pi/8 * var)`. The paper reports it competitive with deep ensembles on Wide-ResNet and BERT at one model's cost. DUQ reaches a similar effect with per-class RBF centroids and a gradient penalty. Neither gives a coverage guarantee, so wrap it in conformal prediction when one is needed.
 
 **Q: How do you produce a calibrated prediction interval for a regression model?**
-**Short:** Conformalized quantile regression widens predicted quantile intervals by a calibrated correction to guarantee coverage.
+**Short:** Conformalized quantile regression adjusts both ends of each interval for marginal coverage under exchangeability.
 
-Use conformalized quantile regression (CQR): train a model to predict lower and upper quantiles (e.g. 5th and 95th), then on a calibration set compute how far the truth falls outside `[lo, hi]`, take the appropriate quantile of those conformity scores as a correction q, and widen the test interval to `[lo(x)-q, hi(x)+q]`. This yields the target coverage with intervals that adapt their width to local noise — wide where data is volatile, narrow where it is stable.
+Use conformalized quantile regression (CQR): train a model to predict lower and upper quantiles (e.g. 5th and 95th), then on a calibration set compute how far the truth falls outside `[lo, hi]`, take the appropriate quantile of those conformity scores as a correction q, and adjust the test interval to `[lo(x)-q, hi(x)+q]`. A positive `q` widens it, and a negative `q` shrinks it. Under exchangeability this gives at least the target marginal coverage with intervals that adapt their width to local noise — wide where data is volatile, narrow where it is stable.
 
 **Q: How does uncertainty quantification connect to active learning?**
 **Short:** Active learning queries where epistemic uncertainty is highest, since that is where labeling teaches the model the most.
@@ -1134,7 +1129,7 @@ Epistemic uncertainty is the signal active learning queries on: the model is mos
 
 ## 14. Case Study
 
-**Scenario: prediction sets for a clinical decision-support classifier.** A model classifies dermatology images into 20 condition classes to assist (not replace) clinicians. The first version returns a top-1 label with a softmax confidence, and a triage rule auto-confirms cases above 0.90. In review, several auto-confirmed cases were wrong with 0.95+ confidence — the model was overconfident, especially on rare conditions and images unlike its training set. The requirement becomes: a guaranteed 95% chance the true condition is surfaced, with an explicit, auditable deferral path.
+**Scenario: prediction sets for a clinical decision-support classifier.** A model classifies dermatology images into 20 condition classes to assist (not replace) clinicians. The first version returns a top-1 label with a softmax confidence, and a triage rule auto-confirms cases above 0.90. In review, several auto-confirmed cases were wrong with 0.95+ confidence — the model was overconfident, especially on rare conditions and images unlike its training set. The team targets 95% marginal coverage and records which cases it defers.
 
 **Step 1 — Calibrate.** Temperature scaling on a held-out validation split:
 
@@ -1148,7 +1143,7 @@ T = fit_temperature(val_logits, val_labels)   # e.g. T = 1.8
 ```python
 q_hat = conformal_calibrate(cal_softmax, cal_labels, alpha=0.05)
 sets = conformal_predict_set(test_softmax, q_hat)
-# Realized coverage on the test set: ~0.95, exactly as contracted.
+# Observed test coverage in this example: about 95%.
 ```
 
 **Step 3 — Turn set size into a triage policy.**
@@ -1156,15 +1151,15 @@ sets = conformal_predict_set(test_softmax, q_hat)
 ```
 prediction set for a case
    |
-size == 1  -> high-confidence: surface single condition, auto-route
+size == 1  -> surface one candidate, auto-route
 size 2-3   -> ambiguous: surface the set, clinician chooses
 size >= 4  -> low-confidence: full clinician review
-size == 0  -> out-of-distribution: flag "no confident match", escalate
+size == 0  -> no label meets the threshold, escalate
 ```
 
-Singletons (~62% of cases) automate safely; multi-label sets (~33%) give the clinician a guaranteed-to-contain shortlist; empty/large sets (~5%) are the honest "I don't know" that the old softmax never produced.
+Singletons account for about 62% of cases. Multi-label shortlists account for about 33%, and empty or large sets account for about 5%. These shares describe how cases are routed. Coverage within a route needs a separate check.
 
-**Step 4 — Per-group validity.** Marginal 95% coverage hid that a rare condition was covered only 84% of the time. They switch to class-conditional (Mondrian) conformal so each condition gets its own threshold and its own 95% guarantee — at the cost of slightly larger sets for rare classes.
+**Step 4 — Per-group validity.** Marginal 95% coverage hid that a rare condition was covered only 84% of the time. They switch to class-conditional (Mondrian) conformal. Each true condition has at least 95% coverage under exchangeability within that class. Rare classes may need larger sets.
 
 **Broken -> fix during the build:** the team first computed q_hat on the *training* set because it was convenient.
 
@@ -1180,7 +1175,7 @@ q_hat = conformal_calibrate(cal_softmax, cal_labels, alpha=0.05)
 
 **Step 5 — Monitor.** They track realized coverage, average set size, automation rate, and per-class coverage weekly. When a new imaging device shifts the input distribution, realized coverage dips to 0.91; that triggers re-calibration on fresh data and a review for adaptive conformal.
 
-**Outcome.** Overconfident auto-confirmations are eliminated: every automated decision now carries a finite-sample 95% guarantee, uncertain cases route to clinicians with a guaranteed shortlist, and OOD inputs are flagged instead of silently misclassified. The change required no model retraining — only calibration and conformal wrapping on the existing network.
+**Outcome.** The frozen model now gives prediction sets with class-conditional coverage. The triage policy sends uncertain cases to clinicians. The team must measure singleton accuracy separately before relying on automated routing.
 
 **Interview discussion points.** Why softmax 0.95 was untrustworthy and temperature scaling fixed the magnitude without changing predictions; what the conformal guarantee does and does not promise; why set size became the triage signal; why training-set calibration broke the guarantee; and why marginal coverage needed to become class-conditional for rare conditions.
 

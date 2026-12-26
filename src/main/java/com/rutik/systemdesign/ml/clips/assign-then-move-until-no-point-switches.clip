@@ -1,0 +1,88 @@
+# K-means: how do group centres find their places?
+writer ml-21
+page ml/unsupervised_learning/unsupervised_learning.md
+stage 36 36 10
+lead text 2,1.7 left "Point position runs from left to right"
+cut cells 7.675,14.2 purple hidden "_" side=2 tall=146
+A cells 6.350,5.4 blue "A" side=32 tall=23
+B cells 9.000,23.5 orange "B" side=32 tall=23
+status text 2,27.2 left ""
+before text 2,29.7 left ""
+legend text 2,32.3 left "A and B: centres. Purple: halfway between."
+legend2 text 2,34.5 left "Blue points join A. Orange points join B."
+p0 cells 6.350,14.2 grey "1" side=23 tall=20
+p1 cells 9.000,14.2 grey "2" side=23 tall=20
+p2 cells 14.300,14.2 grey "4" side=23 tall=20
+p3 cells 24.900,14.2 grey "8" side=23 tall=20
+p4 cells 27.550,14.2 grey "9" side=23 tall=20
+p5 cells 32.850,14.2 grey "11" side=23 tall=20
+
+> Start both centres on the left. Split the line halfway between them.
+quote start:  mu_1 = 1.00     mu_2 = 2.00
+quote data:  x = 1    2    4    8    9   11
+show cut
+
+> Send each point to its nearer centre. Most points go to B.
+quote Assign each point to
+quote distance to each centroid; the smaller one wins
+quote J at this assignment  = 0.0^2
+move p0 6.350,9.4
+move p1 9.000,19
+move p2 14.300,19
+move p3 24.900,19
+move p4 27.550,19
+move p5 32.850,19
+then paint p0[0] blue
+paint p1[0] orange
+paint p2[0] orange
+paint p3[0] orange
+paint p4[0] orange
+paint p5[0] orange
+set status "Squared error: 170.00"
+expect 1 p0+p1+p2+p3+p4+p5 blue
+expect 5 p0+p1+p2+p3+p4+p5 orange
+
+> Move each centre to the mean of its points. B slides to the right.
+quote each centroid becomes the mean of what it was handed
+quote J with the moved centroids, same labels        = 54.80
+set status ""
+move A 6.350,5.4
+move B 21.720,23.5
+move cut 14.035,14.2
+then set status "Squared error: 54.80"
+
+> Point 2 is nearer A now. It switches groups before the centres move again.
+quote J at this assignment  = 0.0^2 + 1.0^2
+set status ""
+move p1 9.000,9.4
+then paint p1[0] blue
+set status "Squared error: 32.76"
+
+> Update both centres. The halfway line shifts to the right of point 4.
+quote J with the moved centroids                     = 26.50
+set status ""
+move A 7.675,5.4
+move B 24.900,23.5
+move cut 16.288,14.2
+then set status "Squared error: 26.50"
+
+> Point 4 switches. Both centres move to their means, then the fit settles.
+quote Iteration 3: x = 4 switches to C1
+quote centroids move to mu_1 = 2.333, mu_2 = 9.333
+set status ""
+move p2 14.300,9.4
+then paint p2[0] blue
+set status "Squared error: 16.75"
+then
+set status ""
+move A 9.883,5.4
+move B 28.433,23.5
+move cut 19.158,14.2
+then set status "Squared error: 9.33"
+quote every point keeps its label, centroids do not move
+quote objective trail:  170.00 -> 54.80 -> 32.76 -> 26.50 -> 16.75 -> 9.33 -> 9.33
+then
+set before "Start: 170.00 squared error. End: 9.33."
+set status "No points switch. Stop."
+expect 3 p0+p1+p2 blue
+expect 3 p3+p4+p5 orange

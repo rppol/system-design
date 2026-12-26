@@ -100,6 +100,8 @@ Advantage: similarities pre-computed offline; request-time lookup is O(|history|
 
 Same pair, same numbers, and the two metrics disagree as violently as they possibly can: `+0.92` against `-1.00`. Cosine is dominated by the shared *level* — both users handed out ratings in the 3-to-5 band, so their raw vectors nearly line up. Pearson throws that shared level away and keeps only the deviations, where Ana ranked i1 highest and Ben ranked it lowest. When the rating scale carries a strong per-user bias (some users never give below a 4), Pearson is the honest metric; for implicit 0/1 click vectors there is no personal mean to remove and cosine is the standard choice. The identical arithmetic run on matrix *columns* instead of rows gives item-item similarity.
 
+<!-- clip remove-the-mean-and-twins-become-opposites -->
+
 ### 4.3 Matrix Factorization — SVD (Explicit)
 
 Minimizes: sum over observed (u, i): (R[u, i] - U[u] · V[i])^2 + lambda * (||U[u]||^2 + ||V[i]||^2)
@@ -283,6 +285,8 @@ Two things fall out of that table. Unobserved cells carry weight `1`, not `0`, s
 ```
 
 BladeRun scores `0.913` off zero interactions — that is collaborative filtering visible in a single number. Its factor vector runs nearly parallel to Alien's, so any user pulled toward Alien is dragged toward it as well, while NottingH points elsewhere and lands negative. Note the shapes too: `A_u` is 2x2 here and 100x100 in production regardless of whether the catalogue holds 6,000 items or 10 million, which is why each per-user solve is cheap and why the loop parallelizes cleanly. Pre-computing `V^T V` once per half-step is what leaves only the small `(C_u - I)` correction per user, and that correction touches solely the items the user actually interacted with.
+
+<!-- clip one-click-places-the-new-listener -->
 
 ### 4.5 BPR
 
@@ -736,7 +740,7 @@ def popularity_fallback(
 
 ## 10. Common Pitfalls
 
-**Pitfall 1 — Wrong loss function for implicit feedback**: A team used SVD minimizing MSE on click counts (treating 0 as a known negative rating). The model learned to recommend only non-clicked items because the vast majority of zeros dominated the gradient. The fix: use ALS with binary preference P[u,i] = 1 if r[u,i] > 0 and confidence weighting, so unobserved interactions are treated as weakly negative, not strongly negative.
+**Pitfall 1 — Wrong loss function for implicit feedback**: A team used SVD minimizing MSE on click counts (treating 0 as a known negative rating). The vast majority of zeros dominated the loss, so the predicted scores fell towards zero for almost every item, clicked ones included, and the ranking carried little signal. The fix: use ALS with binary preference P[u,i] = 1 if r[u,i] > 0 and confidence weighting, so unobserved interactions are treated as weakly negative, not strongly negative.
 
 **Pitfall 2 — Not filtering already-interacted items at serving time**: In production, ALS scores all items including those the user has already purchased. Users received recommendations for items they bought last week. The fix: maintain a per-user interacted set in Redis; filter at serving time before returning recommendations. This is a filter_interacted=True flag — always enable it.
 
@@ -919,7 +923,7 @@ ALS TRAINING:
   Runtime:  ~45 minutes on 50 Spark executors (8M users x 300K shows)
 
 SERVING:
-  User factors (8M x 128) → Redis (TTL 24h), ~400MB with float16
+  User factors (8M x 128) → Redis (TTL 24h), ~2 GB with float16
   Item factors (300K x 128) → FAISS IVF256 index, ~150MB
   Request time:
     1. Fetch user_factor from Redis (1ms)

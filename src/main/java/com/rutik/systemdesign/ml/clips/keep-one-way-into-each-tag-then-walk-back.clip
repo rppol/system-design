@@ -1,0 +1,203 @@
+# 3 words with 3 tags give 27 paths. Why does a tagger keep only 3?
+writer ml-15
+page ml/natural_language_processing/sequence_labeling_and_crf.md
+stage 36 28.4 10
+example -2.3 -1.2 -9.0 -4.1 -5.0 -2.1 -3.0 -6.1 -7.2 the scores of the worked table on the page, checked in Python
+example 27 9 the tag paths of three words, and the arrows between two words
+w0 text 10.9,2.1 "Elon"
+w1 text 21.3,2.1 "Musk"
+w2 text 31.7,2.1 "spoke"
+lI text 1.1,5.3 left "I: inside"
+lB text 1.1,10.9 left "B: begins"
+lO text 1.1,16.5 left "O: outside"
+c0I cells 10.9,5.3 grey "_" side=44 tall=28
+c0B cells 10.9,10.9 grey "_" side=44 tall=28
+c0O cells 10.9,16.5 grey "_" side=44 tall=28
+c1I cells 21.3,5.3 grey "_" side=44 tall=28
+c1B cells 21.3,10.9 grey "_" side=44 tall=28
+c1O cells 21.3,16.5 grey "_" side=44 tall=28
+c2I cells 31.7,5.3 grey "_" side=44 tall=28
+c2B cells 31.7,10.9 grey "_" side=44 tall=28
+c2O cells 31.7,16.5 grey "_" side=44 tall=28
+g1 dot 29.2,13.9 gold hidden
+g2 dot 18.3,6.1 gold hidden
+t1 text 1.1,20 left ""
+t2 text 1.1,22.1 left ""
+t3 text 1.1,24.2 left ""
+t4 text 1.1,27 left "a line: one way from tag to tag"
+
+> Which words are a name? Each word gets one tag: 27 paths through the boxes.
+quote We never enumerate them
+quote Number of distinct tags
+math 3 * 3 * 3 = 27
+link c0I c1I plain grey
+link c0I c1B plain grey
+link c0I c1O plain grey
+link c0B c1I plain grey
+link c0B c1B plain grey
+link c0B c1O plain grey
+link c0O c1I plain grey
+link c0O c1B plain grey
+link c0O c1O plain grey
+then link c1I c2I plain grey
+link c1I c2B plain grey
+link c1I c2O plain grey
+link c1B c2I plain grey
+link c1B c2B plain grey
+link c1B c2O plain grey
+link c1O c2I plain grey
+link c1O c2B plain grey
+link c1O c2O plain grey
+then set t1 "3 x 3 x 3 = 27 paths"
+then unlink c0B c1I
+link c0B c1I plain purple
+then unlink c1I c2O
+link c1I c2O plain purple
+set t2 "purple: one of them, B then I then O"
+set c0B[0] "B"
+set c1I[0] "I"
+set c2O[0] "O"
+paint c0B[0]+c1I[0]+c2O[0] purple
+
+> "Elon" first. Each tag gets a score, and the one nearest to 0 fits best.
+quote B-PER  =  0.0 + (-1.2) = -1.2   *winner of the column
+unlink c0B c1I
+unlink c1I c2O
+link c0B c1I plain grey
+link c1I c2O plain grey
+paint c0B[0]+c1I[0]+c2O[0] grey
+set c0B[0] ""
+set c1I[0] ""
+set c2O[0] ""
+set t1 ""
+set t2 ""
+set t4 "blue: the best score up to this box, 0 would be perfect"
+then set c0B[0] "-1.2"
+paint c0B[0] blue
+then set c0O[0] "-2.3"
+paint c0O[0] blue
+then set c0I[0] "-9.0"
+paint c0I[0] blue
+expect 3 c0I+c0B+c0O blue
+
+> Three ways lead into "I" at "Musk". Compare them: the best comes from B, -1.5.
+quote from B-PER -1.2 + (-0.3) = -1.5  <- best      -1.5 + (-0.6) = -2.1  psi=B-PER
+quote from I-PER -9.0 + (-0.4) = -9.4
+quote (O -> I-PER is illegal in BIO)
+unlink c0I c1I
+unlink c0B c1I
+unlink c0O c1I
+link c0I c1I orange
+link c0B c1I orange
+link c0O c1I orange
+set t4 "orange: compared now, blue: best score up to this box"
+then set t1 "from I: -9.0 and the step -0.4 make -9.4"
+then set t2 "from B: -1.2 and the step -0.3 make -1.5"
+then set t3 "from O: not allowed, I needs a B or I before it"
+expect 0 c1I blue
+
+> Only that one way is kept. Later words see the box, never how you got there.
+quote the future only ever sees `s`, never how you got there
+then unlink c0O c1I
+then unlink c0I c1I
+unlink c0B c1I
+link c0B c1I green
+set t1 ""
+set t2 "-1.5, and -0.6 for how I fits Musk, make -2.1"
+then set c1I[0] "-2.1"
+paint c1I[0] blue
+set t3 "green: the one way that is kept into a box"
+set t4 "blue: the best score up to this box, 0 would be perfect"
+
+> Do the same for each box, word by word. Of 27 paths only 3 are still alive.
+quote keep only the winner
+set t2 ""
+set t3 "orange: compared now, green: the one way that is kept"
+then unlink c0I c1B
+unlink c0B c1B
+unlink c0O c1B
+link c0I c1B orange
+link c0B c1B orange
+link c0O c1B orange
+then unlink c0I c1B
+unlink c0B c1B
+unlink c0O c1B
+link c0O c1B green
+then set c1B[0] "-5.0"
+paint c1B[0] blue
+then unlink c0I c1O
+unlink c0B c1O
+unlink c0O c1O
+link c0I c1O orange
+link c0B c1O orange
+link c0O c1O orange
+then unlink c0I c1O
+unlink c0B c1O
+unlink c0O c1O
+link c0B c1O green
+then set c1O[0] "-4.1"
+paint c1O[0] blue
+then unlink c1I c2I
+unlink c1B c2I
+unlink c1O c2I
+link c1I c2I orange
+link c1B c2I orange
+link c1O c2I orange
+then unlink c1I c2I
+unlink c1B c2I
+unlink c1O c2I
+link c1I c2I green
+then set c2I[0] "-7.2"
+paint c2I[0] blue
+then unlink c1I c2B
+unlink c1B c2B
+unlink c1O c2B
+link c1I c2B orange
+link c1B c2B orange
+link c1O c2B orange
+then unlink c1I c2B
+unlink c1B c2B
+unlink c1O c2B
+link c1I c2B green
+then set c2B[0] "-6.1"
+paint c2B[0] blue
+then unlink c1I c2O
+unlink c1B c2O
+unlink c1O c2O
+link c1I c2O orange
+link c1B c2O orange
+link c1O c2O orange
+then unlink c1I c2O
+unlink c1B c2O
+unlink c1O c2O
+link c1I c2O green
+then set c2O[0] "-3.0"
+paint c2O[0] blue
+then unlink c0O c1B
+unlink c0B c1O
+link c0O c1B plain grey
+link c0B c1O plain grey
+set t1 "alive now: B I I, B I B and B I O"
+set t2 "grey: kept for its box, but no later box uses it"
+set t3 "green: the one way that is kept"
+expect 9 c0I+c0B+c0O+c1I+c1B+c1O+c2I+c2B+c2O blue
+
+> The best end is -3.0. Walk its green ways back: O, I, B. Elon Musk is one name.
+quote backtrack via psi        : O <- I-PER <- B-PER
+paint c2O[0] gold
+then show g1
+then move g1 22.9,7.4
+unlink c1I c2O
+link c1I c2O gold
+then hide g1
+paint c1I[0] gold
+then show g2
+then move g2 13.8,8.7
+unlink c0B c1I
+link c0B c1I gold
+then hide g2
+paint c0B[0] gold
+then set t1 "gold: the best path, B I O"
+set t2 "at most 3 paths were kept at a time, not 27"
+set t3 "grey: kept for its box, but no later box uses it"
+expect 3 c0B+c1I+c2O gold

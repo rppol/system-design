@@ -117,6 +117,8 @@ is a *lossy, fixed-size* summary that gets overwritten every step — which is e
 never runs out of memory, and exactly why it cannot promise to reproduce something from
 32,000 steps ago on demand. This one tradeoff is the throughline of Sections 8 and 10.
 
+<!-- clip fixed-state-cannot-give-back-the-exact-clause -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics
@@ -313,6 +315,8 @@ drops 102x while the total work rises to about `10 x 1024 = 10,240` combines. A 
 during a dependent chain and busy during independent work, so trading 10x more arithmetic for
 102x less depth is a win. Production kernels use the work-efficient Blelloch form or, in
 Mamba-2, a chunked matrix form, which keeps the total work at `O(L)`.
+
+<!-- clip pairs-merge-until-every-prefix-is-known -->
 
 ### Mamba-3: complex state and MIMO decoding
 

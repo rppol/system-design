@@ -1,0 +1,51 @@
+# Which training points hold the widest margin?
+writer ml-19
+page ml/supervised_learning/support_vector_machines.md
+stage 36 33 10
+P plot 18,15.5 hidden w=360 h=310 x=0..36 y=0..31
+mid curve P grey "18,8 18,26"
+left cells 16.9,14 purple "_" side=3 tall=180
+right cells 19.1,14 purple "_" side=3 tall=180
+turn curve P grey hidden "16.5,26 25.5,8"
+low curve P purple hidden "11.5,26 20.5,8"
+high curve P purple hidden "21.5,26 30.5,8"
+na curve P gold hidden "15.1600,21.0000 15.1377,21.2263 15.0717,21.4439 14.9645,21.6445 14.8202,21.8202 14.6445,21.9645 14.4439,22.0717 14.2263,22.1377 14.0000,22.1600 13.7737,22.1377 13.5561,22.0717 13.3555,21.9645 13.1798,21.8202 13.0355,21.6445 12.9283,21.4439 12.8623,21.2263 12.8400,21.0000 12.8623,20.7737 12.9283,20.5561 13.0355,20.3555 13.1798,20.1798 13.3555,20.0355 13.5561,19.9283 13.7737,19.8623 14.0000,19.8400 14.2263,19.8623 14.4439,19.9283 14.6445,20.0355 14.8202,20.1798 14.9645,20.3555 15.0717,20.5561 15.1377,20.7737 15.1600,21.0000"
+nb curve P gold hidden "15.1600,13.0000 15.1377,13.2263 15.0717,13.4439 14.9645,13.6445 14.8202,13.8202 14.6445,13.9645 14.4439,14.0717 14.2263,14.1377 14.0000,14.1600 13.7737,14.1377 13.5561,14.0717 13.3555,13.9645 13.1798,13.8202 13.0355,13.6445 12.9283,13.4439 12.8623,13.2263 12.8400,13.0000 12.8623,12.7737 12.9283,12.5561 13.0355,12.3555 13.1798,12.1798 13.3555,12.0355 13.5561,11.9283 13.7737,11.8623 14.0000,11.8400 14.2263,11.8623 14.4439,11.9283 14.6445,12.0355 14.8202,12.1798 14.9645,12.3555 15.0717,12.5561 15.1377,12.7737 15.1600,13.0000"
+pa curve P gold hidden "23.1600,17.0000 23.1377,17.2263 23.0717,17.4439 22.9645,17.6445 22.8202,17.8202 22.6445,17.9645 22.4439,18.0717 22.2263,18.1377 22.0000,18.1600 21.7737,18.1377 21.5561,18.0717 21.3555,17.9645 21.1798,17.8202 21.0355,17.6445 20.9283,17.4439 20.8623,17.2263 20.8400,17.0000 20.8623,16.7737 20.9283,16.5561 21.0355,16.3555 21.1798,16.1798 21.3555,16.0355 21.5561,15.9283 21.7737,15.8623 22.0000,15.8400 22.2263,15.8623 22.4439,15.9283 22.6445,16.0355 22.8202,16.1798 22.9645,16.3555 23.0717,16.5561 23.1377,16.7737 23.1600,17.0000"
+pt curve P gold hidden "23.1600,25.0000 23.1377,25.2263 23.0717,25.4439 22.9645,25.6445 22.8202,25.8202 22.6445,25.9645 22.4439,26.0717 22.2263,26.1377 22.0000,26.1600 21.7737,26.1377 21.5561,26.0717 21.3555,25.9645 21.1798,25.8202 21.0355,25.6445 20.9283,25.4439 20.8623,25.2263 20.8400,25.0000 20.8623,24.7737 20.9283,24.5561 21.0355,24.3555 21.1798,24.1798 21.3555,24.0355 21.5561,23.9283 21.7737,23.8623 22.0000,23.8400 22.2263,23.8623 22.4439,23.9283 22.6445,24.0355 22.8202,24.1798 22.9645,24.3555 23.0717,24.5561 23.1377,24.7737 23.1600,25.0000"
+bin cells 6.8,27.4 grey hidden "_" side=68 tall=24
+a dot 14,10 orange
+b dot 14,18 orange
+c dot 22,14 blue
+d dot 6.8,21.2 orange
+e dot 30,18 blue
+binLabel text 6.8,24.9 hidden "Removed"
+legend text 1.2,1.5 left "Orange, blue: the two classes. Purple: gutters."
+key text 1.2,3.4 left "Road: gap between gutters. Rings: support vectors."
+note text 1.2,31.4 left ""
+
+> The middle line splits the classes. The gutters can move out to the points.
+quote Hard margin SVM
+quote In a hard-margin SVM, support vectors lie on the margin boundaries.
+move left 14,14
+move right 22,14
+then trace na+nb+pa
+then set note "The closest points stop the gutters."
+
+> Remove a point far from the gutter. The same points still hold the road.
+quote Remove it and the hard-margin decision function stays the same.
+set note ""
+show bin+binLabel
+then move d 6.8,27.4
+then set note "The removed point had no effect. Same road."
+quote all non-support points have alpha_i = 0
+
+> Move a point that holds a gutter. The widest road now tilts.
+quote Only the houses right on the edge of each neighborhood (support vectors) determine where the road goes.
+set note ""
+hide pa
+move c 22,6
+then dim left+right+mid
+hide nb
+trace turn+low+high+pt
+then set note "The road tilted. Two ringed points hold it now."

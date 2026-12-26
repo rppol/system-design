@@ -1,0 +1,100 @@
+# BatchNorm running statistics with frozen weights
+writer ml-20
+page ml/transfer_learning_and_domain_adaptation/transfer_learning_and_domain_adaptation.md
+stage 36 24.6 10
+example 0 1 4 8 10 initial saved mean and variance, and the batch variance, size and mean in this drawing
+math 0.1 * 100 = 10
+mode text 1.3,1.6 left "Mode: train"
+bnHead text 19.5,1.6 "BatchNorm, weights frozen"
+BN cells 19.5,5.2 blue "_" side=200 tall=44
+B cells 3.5,5.2 orange "8" side=35 tall=23
+mrail cells 17.5,10.6 grey "_" side=224 tall=2
+vrail cells 17.5,15.9 grey "_" side=224 tall=2
+m0 text 6.3,12.8 "start: 0"
+m1 text 28.7,12.8 "batch: 10"
+v0 text 6.3,18.1 "start: 1"
+v1 text 28.7,18.1 "batch: 4"
+M dot 6.3,10.6 purple
+V dot 6.3,15.9 purple
+om dot 28.7,10.6 orange hidden
+ov dot 34.0,9.1 orange hidden
+cm dot 12.37,10.6 purple hidden
+cv dot 12.37,15.9 purple hidden
+currentM text 17.5,12.8 "Saved mean: 0"
+currentV text 17.5,18.1 "Saved variance: 1"
+leg text 1.3,21.2 left "Purple: saved values. Orange: a batch of 8."
+summary text 1.3,23.3 left ""
+
+math 0 * 0.9 + 10 * 0.1 = 1.0
+math 1 * 0.9 + 4 * 0.1 = 1.3
+> In train mode, a batch moves the saved values even with frozen weights.
+quote default `momentum=0.1`
+quote updating its running statistics
+move B 19.5,5.2
+then show om from B
+show ov from B
+then move ov 34.0,15.9
+then move ov 28.7,15.9
+then move M 8.54,10.6 trail
+move V 8.54,15.9 trail
+then set currentM "Saved mean: 1.0"
+set currentV "Saved variance: 1.3"
+move B 33.0,5.2
+then hide B+om+ov
+then move B 3.5,5.2
+move ov 34.0,9.1
+
+math 1.0 * 0.9 + 10 * 0.1 = 1.9
+math 1.3 * 0.9 + 4 * 0.1 = 1.57
+> A second batch arrives. The saved mean and variance move again.
+quote default `momentum=0.1`
+quote updating its running statistics
+show B
+then move B 19.5,5.2
+then show om from B
+show ov from B
+then move ov 34.0,15.9
+then move ov 28.7,15.9
+then move M 10.556,10.6 trail
+move V 10.556,15.9 trail
+then set currentM "Saved mean: 1.9"
+set currentV "Saved variance: 1.57"
+move B 33.0,5.2
+then hide B+om+ov
+then move B 3.5,5.2
+move ov 34.0,9.1
+
+math 1.9 * 0.9 + 10 * 0.1 = 2.71
+math 1.57 * 0.9 + 4 * 0.1 = 1.813
+> Each batch moves a saved value 10% of the way to the value of the batch.
+quote default `momentum=0.1`
+quote updating its running statistics
+show B
+then move B 19.5,5.2
+then show om from B
+show ov from B
+then move ov 34.0,15.9
+then move ov 28.7,15.9
+then move M 12.37,10.6 trail
+move V 12.37,15.9 trail
+then set currentM "Saved mean: 2.71"
+set currentV "Saved variance: 1.813"
+move B 33.0,5.2
+then hide B+om+ov
+then move B 3.5,5.2
+move ov 34.0,9.1
+
+> In eval mode, BatchNorm uses the saved values. A fresh batch leaves them fixed.
+quote switches the module to eval mode as well
+quote which are then used in evaluation
+set mode "Mode: eval"
+show B
+then move B 19.5,5.2
+then show cm from M
+show cv from V
+then move cm 16.3,5.2
+move cv 10.3,9.2
+then move cv 14.3,5.2
+then move B 33.0,5.2
+then hide cm+cv
+set summary "Eval: the saved values stay where they are."

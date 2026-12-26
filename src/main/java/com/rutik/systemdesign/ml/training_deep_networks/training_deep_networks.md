@@ -152,11 +152,11 @@ The two stages have opposite natures and that is the whole design: the normalize
 
 Without `gamma` and `beta`, every BN layer would force its output to mean 0 and variance 1 forever, which strips the network of the ability to represent an identity mapping or to sit in a saturating region of an activation on purpose. Setting `gamma = sqrt(var_B)` and `beta = mu_B` recovers the original activations exactly, so the layer can always undo the normalization if that is what minimizes the loss. Note the `_B` subscripts: these are *batch* statistics, which is why `model.eval()` swaps in the running averages instead, and why `drop_last=True` matters — a final batch of size 1 has `var_B = 0` and produces a meaningless normalization.
 
-**Put simply.** Inverted dropout multiplies each surviving activation by `1 / (1 - p)` during training: "delete a random `p` fraction of the units, then inflate the survivors by exactly enough that the layer's total output is unchanged on average — so inference, which drops nothing, sees the scale it was trained on."
+**Put simply.** Inverted dropout multiplies each surviving activation by `1 / (1 - p)` during training: "drop each unit independently with probability `p`, then scale the units that remain by exactly enough that the layer's total output is unchanged on average — so inference, which drops nothing, sees the scale it was trained on."
 
 | Symbol | What it is |
 |--------|------------|
-| `p` | Drop probability — the fraction of units zeroed, 0.1-0.5 in the table above |
+| `p` | Drop probability for each unit, 0.1-0.5 in the table above |
 | `1 - p` | Keep probability — the chance any given unit survives the mask |
 | `mask` | Fresh Bernoulli(`1 - p`) draw per unit per forward pass, resampled every batch |
 | `1 / (1 - p)` | The compensation factor applied to survivors, so `E[output]` matches the clean output |
@@ -185,6 +185,8 @@ Without `gamma` and `beta`, every BN layer would force its output to mean 0 and 
       inference then feeds it 2.0  -- every activation doubles, and the doubling
       compounds layer over layer, so accuracy collapses the instant you eval()
 ```
+
+<!-- clip new-mask-every-step-same-average -->
 
 The factor exists purely to keep train and inference statistics aligned. The alternative, "classic" dropout multiplies by `1 - p` at *inference* instead — mathematically equivalent, but it makes the deployed model pay a cost and makes the trained weights meaningless if you forget the step. PyTorch, TensorFlow, and JAX all use the inverted form so that inference is a plain forward pass.
 
@@ -281,7 +283,7 @@ flowchart TD
 Fast fp16 matmuls run the forward/backward pass while a precise fp32 master copy
 takes the optimizer step. `GradScaler` multiplies the loss by 2^16 so small
 gradients do not underflow fp16, then unscales before clipping; if any gradient is
-inf/nan the step is skipped and the scale factor is halved. bfloat16 has the fp32
+inf/nan the step is skipped and the scale factor is halved by default. bfloat16 has the fp32
 exponent range, so it skips the scaling dance entirely.
 
 <!-- clip loss-scale-slides-small-gradients-into-the-fp16-window -->
@@ -669,7 +671,7 @@ class EarlyStopping:
 |--------------|--------|-------|---------|---------|
 | fp32 training | Baseline | Baseline | Best | Baseline |
 | fp16 + GradScaler | ~50% less | 1.5-2x faster | Good (can have NaN) | Same |
-| bf16 (Ampere+) | ~50% less | 1.5-2x faster | Best (no overflow) | Same |
+| bf16 (Ampere+) | ~50% less | 1.5-2x faster | Best (wide range) | Same |
 | Gradient accumulation (8 steps) | Same | ~Same (I/O bound) | Same | Better (larger effective batch) |
 
 | LR Schedule | Convergence Speed | Final Accuracy | Robustness to LR Choice |
@@ -687,7 +689,7 @@ class EarlyStopping:
 **Use mixed precision when:**
 - Training on Volta (V100), Turing (T4/RTX 20xx), Ampere (A100/RTX 30xx), Hopper (H100/H200), or Blackwell (B200) GPUs
 - Memory is the primary bottleneck (enables larger batches or models)
-- Prefer bfloat16 on Ampere and newer GPUs (wider dynamic range, no overflow risk); Hopper and Blackwell additionally support FP8 via the Transformer Engine for further throughput
+- Prefer bfloat16 on Ampere and newer GPUs (wider dynamic range, lower overflow risk); Hopper and Blackwell additionally support FP8 via the Transformer Engine for further throughput
 
 **Use gradient accumulation when:**
 - GPU memory limits batch size but theory or empirical results suggest larger batches help
@@ -823,7 +825,7 @@ Warmup linearly increases the LR from near-zero to the target LR over the first 
 **Q: How does mixed precision training work and what are its benefits?**
 **Short:** Mixed precision computes in 16-bit floats with an fp32 master copy, cutting memory and boosting GPU throughput.
 
-Mixed precision runs the forward and backward passes in 16-bit floats while keeping a float32 master copy of the parameters for the optimizer update. The 16-bit half covers matrix multiplications, activations and gradients, in either float16 or bfloat16. Benefits: ~50% memory reduction (fp16 tensors are half the size of fp32), 1.5-2x throughput speedup on Tensor Core GPUs (which have 2-8x higher throughput for fp16 matmul vs fp32), and larger effective batch sizes. Risk: fp16 has a smaller dynamic range (max ~65504) than fp32, so gradients can overflow to inf or underflow to 0. GradScaler addresses this by multiplying the loss by a large scale factor (typically 2^16 = 65536) before backward, then unscaling gradients before the optimizer step. bfloat16 (Ampere+ GPUs) has the same range as fp32 with lower precision, avoiding overflow entirely.
+Mixed precision runs the forward and backward passes in 16-bit floats while keeping a float32 master copy of the parameters for the optimizer update. The 16-bit half covers matrix multiplications, activations and gradients, in either float16 or bfloat16. Benefits: ~50% memory reduction (fp16 tensors are half the size of fp32), 1.5-2x throughput speedup on Tensor Core GPUs (which have 2-8x higher throughput for fp16 matmul vs fp32), and larger effective batch sizes. Risk: fp16 has a smaller dynamic range (max ~65504) than fp32, so gradients can overflow to inf or underflow to 0. GradScaler multiplies the loss by a large scale factor (typically 2^16 = 65536) before backward to prevent underflow, then unscales the gradients. If a gradient is inf or NaN, it skips the optimizer step and lowers the scale. bfloat16 has the same exponent width as fp32 and less precision. Its wider range reduces the risk of overflow.
 
 **Q: What is gradient accumulation and when would you use it?**
 **Short:** Gradient accumulation sums gradients across micro-batches to simulate a larger batch size without more memory.
@@ -873,7 +875,7 @@ Gradient clipping caps the gradient norm before the optimizer step to prevent ex
 **Q: How do you debug a training run that suddenly produces NaN loss?**
 **Short:** Check for fp16 gradient overflow, log-of-zero operations, and too high a learning rate when loss turns to NaN.
 
-Check for fp16 gradient overflow, division by zero (e.g., in normalization), log or sqrt of non-positive numbers, and an overly high learning rate. Systematic steps: (1) enable `torch.autograd.set_detect_anomaly(True)` to locate the offending op; (2) log the gradient norm each step — a spike to inf just before the NaN points to overflow, fixed by GradScaler (fp16) or switching to bfloat16; (3) reduce the LR or add warmup if the loss explodes early; (4) inspect the data for NaN/inf inputs or labels; (5) verify loss functions guard against log(0) with an eps. fp16 without a GradScaler is the single most common cause — gradients overflow the fp16 max of 65504 and become inf, then NaN propagates to every parameter.
+Check for fp16 gradient overflow, division by zero (e.g., in normalization), log or sqrt of non-positive numbers, and an overly high learning rate. Systematic steps: (1) enable `torch.autograd.set_detect_anomaly(True)` to locate the offending op; (2) log the gradient norm each step — a spike to inf just before the NaN points to overflow, so use GradScaler (fp16), which skips such steps, or switch to bfloat16; (3) reduce the LR or add warmup if the loss explodes early; (4) inspect the data for NaN/inf inputs or labels; (5) verify loss functions guard against log(0) with an eps. fp16 without a GradScaler is the single most common cause — gradients overflow the fp16 max of 65504 and become inf, then NaN propagates to every parameter.
 
 **Q: Why should you exclude bias and normalization parameters from weight decay?**
 **Short:** Exclude bias and normalization parameters from weight decay since they need freedom to represent any value.
@@ -896,9 +898,9 @@ No — early stopping and explicit regularization are complementary; early stopp
 Augmentation synthesizes new label-preserving training examples (crops, flips, color jitter, mixup), enlarging the effective dataset and teaching invariances. A model that sees each image at many crops, flips, and lighting conditions cannot memorize pixel-exact patterns, so it learns features that transfer to unseen data — directly reducing the train-val gap. Augmentations must be label-preserving: a horizontal flip is fine for natural images but wrong for a digit 6/9 or text. Apply it only to the training set, never to validation or test; mixup/CutMix additionally soften labels, which regularizes like label smoothing.
 
 **Q: When should you use bfloat16 instead of float16 for training?**
-**Short:** Prefer bfloat16 on modern GPUs since its wide exponent range avoids the overflow float16 needs GradScaler for.
+**Short:** On supported GPUs, bfloat16 reduces the risk of gradient overflow and underflow because its range is wider than float16.
 
-Prefer bfloat16 on Ampere or newer GPUs because it shares fp32's 8-bit exponent range, avoiding the gradient overflow/underflow that forces fp16 to use a GradScaler. float16 has only 5 exponent bits (max ~65504, min normal ~6e-5), so small gradients underflow to zero and large ones overflow to inf — the reason GradScaler multiplies the loss by 2^16. bfloat16 trades mantissa precision (7 bits vs fp16's 10) for that wider range; the lower precision is harmless because SGD tolerates gradient noise. Use fp16 + GradScaler only on older hardware (V100/T4) that lacks bf16 support; on A100/H100 bf16 is the default for LLM and large-model training.
+Prefer bfloat16 on supported GPUs because it shares fp32's 8-bit exponent width. This reduces the risk of gradient overflow and underflow. float16 has only 5 exponent bits (max ~65504, min normal ~6e-5), so small gradients underflow to zero and large ones overflow to inf. GradScaler multiplies the loss by 2^16 against underflow. It skips the step and halves the scale after an overflow. bfloat16 trades mantissa precision (7 bits vs fp16's 10) for that wider range; the lower precision is harmless because SGD tolerates gradient noise. Use fp16 + GradScaler only on older hardware (V100/T4) that lacks bf16 support; on A100/H100 bf16 is the default for LLM and large-model training.
 
 **Q: How do you make training reproducible and resume correctly from a checkpoint?**
 **Short:** Seed every RNG and save optimizer, scheduler, and scaler state, not just model weights, to resume cleanly.
@@ -1127,20 +1129,22 @@ class TrainingDiagnostics:
 
 **Key pitfalls (3 with BROKEN->FIX):**
 
-**Pitfall 1 - fp16 training without GradScaler causes NaN loss from gradient underflow:**
+**Pitfall 1 - Gradient overflow in fp16 training:**
+
+Large gradients can overflow to infinity and lead to NaN loss. Very small gradients can round to zero and lose the learning signal.
 ```python
-# BROKEN: bf16/fp16 without loss scaling; gradients for small learning signal underflow to 0
+# BROKEN: fp16 without GradScaler
 with torch.amp.autocast("cuda", dtype=torch.float16):
     loss = model(input_ids, labels).loss
-loss.backward()   # gradients for embeddings are O(1e-7), below fp16 min_normal 6e-5 -> zero
-optimizer.step()  # parameters don't update; model stagnates, then diverges at step 1800
+loss.backward()
+optimizer.step()
 
-# FIX option A: use bfloat16 (same exponent range as fp32; no underflow at same magnitude)
+# FIX option A: use bfloat16 with its wider range.
 with torch.amp.autocast("cuda", dtype=torch.bfloat16):
     loss = model(input_ids, labels).loss
-loss.backward()   # bf16 min_normal = 1.175e-38; gradients never underflow
+loss.backward()
 
-# FIX option B: if fp16 required (e.g., older hardware), use GradScaler
+# FIX option B: use GradScaler with fp16.
 scaler = torch.amp.GradScaler("cuda")
 with torch.amp.autocast("cuda", dtype=torch.float16):
     loss = model(input_ids, labels).loss
@@ -1198,13 +1202,13 @@ for name, module in model.named_modules():
 | NaN loss incidents | 0 | 1 (fatal) | 0 |
 | Tokens/second throughput | 3.9K | 24K (no checkpointing) | 19K |
 | FSDP communication overhead | N/A | N/A | 12% |
-| Checkpoint size | 56 GB | N/A | 14 GB (bf16) |
+| Checkpoint size (raw tensor data) | 84 GB (fp32 weights and Adam moments) | N/A | 14 GB (bf16 weights only) |
 
 Cross-check the throughput row against the times: `3e9 / 19,000 tok/s = 157,900 s = 43.9 hr`, and `3e9 / 3,900 = 8.9 days`. At 19K tok/s the bf16 run sustains about 133 TFLOPS per A100 with activation recompute (8 FLOPs per parameter per token), roughly 43% MFU — the top of the realistic band for a 7B model on this hardware. Any case-study number claiming multiples of that is arithmetically impossible, not merely optimistic.
 
 **Interview discussion points:**
 
-**Why is bfloat16 preferred over float16 for LLM training despite having lower precision?** Float16 has 5 exponent bits (range 6e-5 to 65,504) and 10 mantissa bits (relative precision ~0.1%). Bfloat16 has 8 exponent bits (range 1.2e-38 to 3.4e38, same as fp32) and 7 mantissa bits (~0.8% precision). The critical failure mode for LLM training is gradient underflow: embedding gradients can be O(1e-6) to O(1e-8), which rounds to zero in fp16 (minimum normal = 6e-5) but is representable in bf16 (minimum normal = 1.2e-38). The lower mantissa precision of bf16 versus fp16 has negligible impact because SGD-based training is robust to gradient noise at this level.
+**Why is bfloat16 preferred over float16 for LLM training despite having lower precision?** Float16 has 5 exponent bits and 10 fraction bits. Its largest finite value is 65,504, and its smallest positive subnormal is about 5.96e-8. Bfloat16 has 8 exponent bits and 7 fraction bits. Its wider range reduces the risk of overflow and keeps small gradients such as 1e-8 from rounding to zero.
 
 **What is gradient checkpointing and what is its exact memory-time tradeoff?** Gradient checkpointing (activation checkpointing) discards intermediate activations during the forward pass and recomputes them during the backward pass by running the forward pass again for each checkpointed segment. For a transformer with L layers, standard training stores O(L * seq_len * hidden_dim) activations; gradient checkpointing stores O(sqrt(L) * seq_len * hidden_dim) by checkpointing at every sqrt(L) layers. This reduces activation memory from 21 GB to 2.1 GB for the 7B Llama-style model at seq_len=4096, at the cost of ~33% more compute (one extra forward pass worth of computation per backward pass).
 

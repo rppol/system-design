@@ -1,0 +1,181 @@
+# The same user, two ads. Why does the model see two different people?
+writer ml-17
+page ml/recommender_systems/deep_learning_recommenders.md
+stage 36 38.7 10
+example 0 0.9 0.85 0.15 0.1 0.4 1 3 the weights that this drawing gives to the things he bought
+t text 1.6,1.6 left "he bought, and what each thing counts"
+b1 bar 16.5,3.9 blue hidden w=100 0 "phone" ""
+b2 bar 16.5,6 purple hidden w=100 0 "running shoes" ""
+b3 bar 16.5,8.1 orange hidden w=100 0 "tent" ""
+b4 bar 16.5,10.2 blue hidden w=100 0 "charger" ""
+b5 bar 16.5,12.3 blue hidden w=100 0 "headset" ""
+P plot 18.5,23.9 grey w=298 h=149 x=0..4.8 y=0..2.4 "tech" "outdoor"
+q1 cells P:1.6,0.2 blue hidden "_" side=9 tall=9
+q2 cells P:0.5,1.5 purple hidden "_" side=9 tall=9
+q3 cells P:0.2,1.8 orange hidden "_" side=9 tall=9
+q4 cells P:1.5,0.35 blue hidden "_" side=9 tall=9
+q5 cells P:1.4,0.15 blue hidden "_" side=9 tall=9
+u0 curve P grey hidden "0,0 0.77,1.17"
+v1 curve P green hidden "0,0 1.54,0.59"
+v3 curve P green hidden "0,0 4.08,1.03"
+c1 curve P blue hidden "0,0 1.44,0.18"
+c2 curve P purple hidden "1.44,0.18 1.515,0.405"
+c3 curve P orange hidden "1.515,0.405 1.535,0.585"
+e1 curve P blue hidden "0,0 0.16,0.02"
+e2 curve P purple hidden "0.16,0.02 0.61,1.37"
+e3 curve P orange hidden "0.61,1.37 0.69,2.09"
+f1 curve P blue hidden "0,0 1.44,0.18"
+f2 curve P blue hidden "1.44,0.18 2.79,0.495"
+f3 curve P blue hidden "2.79,0.495 3.98,0.623"
+f4 curve P purple hidden "3.98,0.623 4.055,0.848"
+f5 curve P orange hidden "4.055,0.848 4.075,1.03"
+k1 dot P:1.6,0.2 blue hidden
+k2 dot P:0.5,1.5 purple hidden
+k3 dot P:0.2,1.8 orange hidden
+g1 dot P:1.54,0.59 grey hidden
+u dot P:0.77,1.17 green hidden
+ax cells P:2.3,0.13 gold hidden "_" side=9 tall=9
+ay cells P:0.85,1.75 gold hidden "_" side=9 tall=9
+tx text P:2.45,0.15 left ""
+ty text P:1,1.73 left ""
+tu text P:0.95,1.17 left ""
+A value 30.1,3.9 gold hidden "phone case"
+B value 30.1,3.9 gold hidden "hiking boots"
+g text 1.6,34.9 left "square: a thing he bought, near: alike"
+l text 1.6,37 left ""
+
+> A shop knows 3 things that a user bought. Things that are alike lie close.
+quote pooling the last N behaviours into one fixed user vector
+show b1
+show q1 from b1
+then show b2
+show q2 from b2
+then show b3
+show q3 from b3
+expect 3 q1+q2+q3
+
+> The old way takes the average: one point for him, the same for every ad.
+quote throws away which part of the history matters for *this* ad
+fill b1 1/3
+fill b2 1/3
+fill b3 1/3
+set b1 "1/3"
+set b2 "1/3"
+set b3 "1/3"
+show k1+k2+k3
+then move k1 P:0.77,1.17
+move k2 P:0.77,1.17
+move k3 P:0.77,1.17
+then hide k1+k2+k3
+show u
+set l "green: the user"
+then trace u0
+set tu "the user, for any ad"
+
+> DIN asks the ad first. A phone case is held against each thing: the phone fits.
+quote DIN scores each behaviour against the candidate
+set tu ""
+hide u0
+fill b1 0
+fill b2 0
+fill b3 0
+set b1 ""
+set b2 ""
+set b3 ""
+show A
+then show ax from A
+then set tx "the ad"
+then fill b1 0.9
+set b1 "0.9"
+then move A 30.1,6
+then fill b2 0.15
+set b2 "0.15"
+then move A 30.1,8.1
+then fill b3 0.1
+set b3 "0.1"
+expect 1 ax gold
+
+> A high weight adds a long arrow, a low one a short one. He turns to the ad.
+quote sums the behaviours with those weights, so the user vector changes per candidate
+math 0.9 * 1.6 + 0.15 * 0.5 + 0.1 * 0.2 = 1.54
+math 0.9 * 0.2 + 0.15 * 1.5 + 0.1 * 1.8 = 0.59
+trace c1
+then trace c2
+then trace c3
+then move u P:1.54,0.59
+then trace v1
+set l "green: the user, for the phone case"
+set g "direction: what fits this ad, length: how much fits"
+
+> Now an ad for hiking boots. The same things get new weights, and he moves.
+quote so the user vector changes per candidate
+math 0.9 * 0.5 + 0.4 * 0.2 + 0.1 * 1.6 = 0.69
+math 0.9 * 1.5 + 0.4 * 1.8 + 0.1 * 0.2 = 2.09
+hide A+ax+c1+c2+c3+v1
+set tx ""
+fill b1 0
+fill b2 0
+fill b3 0
+set b1 ""
+set b2 ""
+set b3 ""
+then show B
+then show ay from B
+then set ty "the ad"
+then fill b1 0.1
+set b1 "0.1"
+then move B 30.1,6
+then fill b2 0.9
+set b2 "0.9"
+then move B 30.1,8.1
+then fill b3 0.4
+set b3 "0.4"
+show g1
+then trace e1
+then trace e2
+then trace e3
+then move u P:0.69,2.09
+set l "green: the user for the boots, grey: for the case"
+
+> He buys two more things for phones. The case fits 3 things: his arrow grows.
+quote so the magnitude keeps the intensity of the interest
+math 0.9 * 1.6 + 0.9 * 1.5 + 0.85 * 1.4 + 0.15 * 0.5 + 0.1 * 0.2 = 4.08
+math 0.9 * 0.2 + 0.9 * 0.35 + 0.85 * 0.15 + 0.15 * 1.5 + 0.1 * 1.8 = 1.03
+hide B+ay+e1+e2+e3
+set ty ""
+fill b1 0
+fill b2 0
+fill b3 0
+set b1 ""
+set b2 ""
+set b3 ""
+then show b4+b5
+show q4 from b4
+show q5 from b5
+move A 30.1,3.9
+then show A
+show ax
+then set tx "the ad"
+then fill b1 0.9
+set b1 "0.9"
+then move A 30.1,6
+then fill b2 0.15
+set b2 "0.15"
+then move A 30.1,8.1
+then fill b3 0.1
+set b3 "0.1"
+then move A 30.1,10.2
+then fill b4 0.9
+set b4 "0.9"
+then move A 30.1,12.3
+then fill b5 0.85
+set b5 "0.85"
+then trace f1
+then trace f2
+then trace f3
+then trace f4
+then trace f5
+then move u P:4.08,1.03
+then trace v3
+set l "green: with 3 things for phones, grey: with 1"
+expect 5 q1+q2+q3+q4+q5

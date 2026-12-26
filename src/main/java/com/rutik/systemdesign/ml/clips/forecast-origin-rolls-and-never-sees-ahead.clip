@@ -1,0 +1,102 @@
+# Rolling-origin backtests keep later weeks out of the fit
+writer ml-19
+page ml/time_series_forecasting/time_series_forecasting.md
+stage 36 29.6 10
+fold text 1.2,1.6 left "Fold 1: train weeks 1-52, score 53-56."
+start text 1.2,4.1 left "Week 1"
+end text 34.8,4.1 right "Week 64"
+T cells 18,7.1 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=15.6 tall=19
+gate cells 27.8,7.1 gold "_" side=3 tall=34
+fit cells 8,15.6 grey "_" side=120 tall=27
+score cells 27,15.6 grey "_" side=96 tall=27
+fitLabel text 8,17.9 "Fit the model"
+scoreLabel text 27,17.9 "Compare with real weeks"
+a1 cells 8,11 blue hidden "1-52" side=78 tall=19
+b1 cells 28.8,11 orange hidden "53-56" side=42 tall=19
+a2 cells 8,11 blue hidden "1-56" side=84 tall=19
+b2 cells 30.7,11 orange hidden "57-60" side=42 tall=19
+a3 cells 8,11 blue hidden "1-60" side=90 tall=19
+b3 cells 32.7,11 orange hidden "61-64" side=42 tall=19
+a4 cells 5.75,11 blue hidden "1-56" side=64 tall=19
+a5 cells 11.35,11 blue hidden "61-64" side=42 tall=19
+b4 cells 30.7,11 orange hidden "57-60" side=42 tall=19
+seen text 1.2,20.2 left ""
+head text 1.2,22.4 left "Blue: train. Orange: score. Grey: later."
+weeks text 1.2,24.3 left "Each square is 4 weeks. Gold: the cutoff."
+before text 1.2,26.4 left ""
+after text 1.2,28.3 left ""
+paint T[0..12] blue
+paint T[13] orange
+
+> Train through the cutoff. Score forecasts against the weeks just after it.
+quote Fold 1 train\nweeks 1-52
+quote val\nweeks 53-56
+quote Validation always sits strictly after the training window.
+math 52 / 13 = 4
+show a1 from T[6]
+then move a1 8,15.6
+then send fit score "model" blue
+then show b1 from T[13]
+then move b1 27,15.6
+then set seen "Scored on 53-56. The fit ends at 52."
+expect 13 T blue
+expect 1 T orange
+
+> Move the cutoff forward. Weeks that were scored can now join the next fit.
+quote Fold 2 train\nweeks 1-56
+quote val\nweeks 57-60
+hide a1+b1
+set seen ""
+set fold ""
+move gate 29.76,7.1
+paint T[13] blue
+then paint T[14] orange
+set fold "Fold 2: train weeks 1-56, score 57-60."
+show a2 from T[6]
+then move a2 8,15.6
+then send fit score "model" blue
+then show b2 from T[14]
+then move b2 27,15.6
+then set seen "Scored on 57-60. The fit ends at 56."
+expect 14 T blue
+expect 1 T orange
+
+> Move the cutoff again. The score still comes from weeks after the fit.
+quote Fold 3 train\nweeks 1-60
+quote val\nweeks 61-64
+hide a2+b2
+set seen ""
+set fold ""
+move gate 31.72,7.1
+paint T[14] blue
+then paint T[15] orange
+set fold "Fold 3: train weeks 1-60, score 61-64."
+show a3 from T[6]
+then move a3 8,15.6
+then send fit score "model" blue
+then show b3 from T[15]
+then move b3 27,15.6
+then set seen "Scored on 61-64. The fit ends at 60."
+expect 15 T blue
+expect 1 T orange
+
+> A shuffled split can train on later weeks than the ones it scores.
+quote A shuffled split can train on weeks that follow the test weeks.
+hide gate+a3+b3
+set seen ""
+set before "Rolling cutoff: fit on 1-60, score 61-64."
+set fold "One possible shuffled split"
+set weeks "Each square is 4 weeks."
+paint T[14] orange
+paint T[15] blue
+then show a4 from T[6]
+show a5 from T[15]
+then move a4 5.75,15.6
+move a5 11.35,15.6
+then set seen "Future weeks entered the fit."
+then send fit score "model" blue
+then show b4 from T[14]
+then move b4 27,15.6
+then set after "Shuffled: fit sees 61-64 before scoring 57-60."
+expect 15 T blue
+expect 1 T orange

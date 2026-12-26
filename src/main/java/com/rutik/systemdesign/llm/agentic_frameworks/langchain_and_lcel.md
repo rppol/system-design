@@ -454,6 +454,8 @@ for partial_dict in chain.stream("Extract review info: ..."):
 | Version stability | Low (frequent breaking changes) | N/A | Medium |
 | Lock-in risk | High (framework-specific APIs) | None | Medium |
 | Streaming support | Native in LCEL | Manual | Native |
+| Test coverage | Medium (framework is complex) | High (your code) | Medium |
+| Community/docs | Excellent | N/A | Good |
 
 ### Decoding the "50-150ms per chain step" row
 
@@ -491,8 +493,8 @@ most of another model call spent entirely inside Python. This is the concrete re
 amortize, it accumulates linearly with composition depth.
 
 **Why chain P99 is not the sum of the steps' P99s.** The tempting move is to add the four
-steps' P99 latencies and call that the chain's P99. That badly overestimates. A chain hits
-the summed figure only if all four steps are simultaneously at their tail, and if the steps
+steps' P99 latencies and call that the chain's P99. That usually overestimates. With smooth latencies a chain hits
+the summed figure only if all four steps are at their tail together, and if the steps
 are roughly independent the chance that *any* one of them exceeds its own P99 is:
 
 ```
@@ -502,11 +504,9 @@ are roughly independent the chance that *any* one of them exceeds its own P99 is
 ```
 
 So about 4% of requests have a straggler somewhere, while the probability of all four
-stalling at once is ~1e-8. The chain's true P99 therefore sits **above any single step's
-P99 but far below their sum** — which is why you must measure end-to-end latency rather
+stalling at once is ~1e-8. The chain's true P99 therefore usually sits **above any single step's
+P99 but far below their sum**. Rare long stalls that no single P99 shows can push it above the sum. So you must measure end-to-end latency rather
 than compose it from per-step percentiles.
-| Test coverage | Medium (framework is complex) | High (your code) | Medium |
-| Community/docs | Excellent | N/A | Good |
 
 **LCEL vs Legacy Chains:**
 

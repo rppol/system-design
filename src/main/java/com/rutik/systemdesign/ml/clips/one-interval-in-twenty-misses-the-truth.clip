@@ -1,0 +1,101 @@
+# What does "95% sure" say about the one interval that you have?
+writer ml-16
+page ml/probability_and_statistics/probability_and_statistics.md
+stage 36 40.6 10
+example 0.20 19 20 1 a true effect chosen for this clip and 20 samples drawn in Python with the standard error of the page
+tt text 19.2,1.4 "the true effect: 0.20"
+P plot 18.4,17.4 w=330 h=290 x=-0.1..0.5 y=0..20 tick=0.1 "size of the effect"
+TL curve P gold hidden "0.2,20 0.2,0"
+T dot P:0.2,20 gold hidden
+i0 curve P blue hidden "0.090,19.25 0.090,19.75 0.090,19.50 0.220,19.50 0.220,19.75 0.220,19.25 0.220,19.50 0.350,19.50 0.350,19.75 0.350,19.25"
+i1 curve P blue hidden "0.046,18.25 0.046,18.75 0.046,18.50 0.176,18.50 0.176,18.75 0.176,18.25 0.176,18.50 0.306,18.50 0.306,18.75 0.306,18.25"
+i2 curve P blue hidden "0.087,17.25 0.087,17.75 0.087,17.50 0.217,17.50 0.217,17.75 0.217,17.25 0.217,17.50 0.347,17.50 0.347,17.75 0.347,17.25"
+i3 curve P blue hidden "-0.047,16.25 -0.047,16.75 -0.047,16.50 0.083,16.50 0.083,16.75 0.083,16.25 0.083,16.50 0.213,16.50 0.213,16.75 0.213,16.25"
+i4 curve P blue hidden "0.049,15.25 0.049,15.75 0.049,15.50 0.179,15.50 0.179,15.75 0.179,15.25 0.179,15.50 0.309,15.50 0.309,15.75 0.309,15.25"
+i5 curve P blue hidden "0.109,14.25 0.109,14.75 0.109,14.50 0.239,14.50 0.239,14.75 0.239,14.25 0.239,14.50 0.369,14.50 0.369,14.75 0.369,14.25"
+i6 curve P blue hidden "0.106,13.25 0.106,13.75 0.106,13.50 0.236,13.50 0.236,13.75 0.236,13.25 0.236,13.50 0.366,13.50 0.366,13.75 0.366,13.25"
+i7 curve P blue hidden "0.030,12.25 0.030,12.75 0.030,12.50 0.160,12.50 0.160,12.75 0.160,12.25 0.160,12.50 0.290,12.50 0.290,12.75 0.290,12.25"
+i8 curve P blue hidden "0.165,11.25 0.165,11.75 0.165,11.50 0.295,11.50 0.295,11.75 0.295,11.25 0.295,11.50 0.425,11.50 0.425,11.75 0.425,11.25"
+i9 curve P blue hidden "0.120,10.25 0.120,10.75 0.120,10.50 0.250,10.50 0.250,10.75 0.250,10.25 0.250,10.50 0.380,10.50 0.380,10.75 0.380,10.25"
+i10 curve P blue hidden "0.063,9.25 0.063,9.75 0.063,9.50 0.193,9.50 0.193,9.75 0.193,9.25 0.193,9.50 0.323,9.50 0.323,9.75 0.323,9.25"
+i11 curve P blue hidden "0.169,8.25 0.169,8.75 0.169,8.50 0.299,8.50 0.299,8.75 0.299,8.25 0.299,8.50 0.429,8.50 0.429,8.75 0.429,8.25"
+i12 curve P blue hidden "0.216,7.25 0.216,7.75 0.216,7.50 0.346,7.50 0.346,7.75 0.346,7.25 0.346,7.50 0.476,7.50 0.476,7.75 0.476,7.25"
+i13 curve P blue hidden "0.089,6.25 0.089,6.75 0.089,6.50 0.219,6.50 0.219,6.75 0.219,6.25 0.219,6.50 0.349,6.50 0.349,6.75 0.349,6.25"
+i14 curve P blue hidden "0.020,5.25 0.020,5.75 0.020,5.50 0.150,5.50 0.150,5.75 0.150,5.25 0.150,5.50 0.280,5.50 0.280,5.75 0.280,5.25"
+i15 curve P blue hidden "0.053,4.25 0.053,4.75 0.053,4.50 0.183,4.50 0.183,4.75 0.183,4.25 0.183,4.50 0.313,4.50 0.313,4.75 0.313,4.25"
+i16 curve P blue hidden "0.064,3.25 0.064,3.75 0.064,3.50 0.194,3.50 0.194,3.75 0.194,3.25 0.194,3.50 0.324,3.50 0.324,3.75 0.324,3.25"
+i17 curve P blue hidden "0.144,2.25 0.144,2.75 0.144,2.50 0.274,2.50 0.274,2.75 0.274,2.25 0.274,2.50 0.404,2.50 0.404,2.75 0.404,2.25"
+i18 curve P blue hidden "0.091,1.25 0.091,1.75 0.091,1.50 0.221,1.50 0.221,1.75 0.221,1.25 0.221,1.50 0.351,1.50 0.351,1.75 0.351,1.25"
+i19 curve P blue hidden "0.104,0.25 0.104,0.75 0.104,0.50 0.234,0.50 0.234,0.75 0.234,0.25 0.234,0.50 0.364,0.50 0.364,0.75 0.364,0.25"
+d dot P:0.22,19.5 blue hidden
+lo text P:-0.03,19.4 ""
+hi text P:0.43,19.4 ""
+l1 text 1.1,35.4 left "gold: the true effect, in real life nobody sees it"
+l2 text 1.1,37.4 left ""
+l3 text 1.1,39.4 left ""
+
+> There is one true effect: 0.20. It stays in its place. You can only measure it.
+quote the true parameter is either inside it or it is not
+follow T TL
+
+> One experiment measures 0.22. Add and subtract 0.13: this is the 95% interval.
+quote = 0.22 -/+ 0.130
+quote = [0.090, 0.350]
+hide T
+show d
+then trace i0
+hide d
+then set lo "0.09"
+set hi "0.35"
+set l2 "blue: the interval of one experiment"
+expect 1 i0 blue
+
+> Run the experiment 19 more times. The truth stays, the intervals jump around.
+quote produced by a recipe that, run over and over on fresh samples, brackets the truth 95% of the time
+math 20 - 1 = 19
+set lo ""
+set hi ""
+trace i1+i2+i3+i4+i5
+then trace i6+i7+i8+i9+i10
+then trace i11+i12+i13+i14+i15
+then trace i16+i17+i18+i19
+expect 20 i0+i1+i2+i3+i4+i5+i6+i7+i8+i9+i10+i11+i12+i13+i14+i15+i16+i17+i18+i19 blue
+
+> Go down the gold line: 19 intervals cross it, and 1 does not.
+quote about 95% of those intervals would contain the true difference
+math 19 / 20 * 100 = 95
+move T P:0.2,20
+then show T
+then move T P:0.2,15
+then paint i0+i1+i2+i3+i4 green
+move T P:0.2,10
+then paint i5+i6+i7+i8+i9 green
+move T P:0.2,5
+then paint i10+i11+i13+i14 green
+paint i12 red
+move T P:0.2,0
+then paint i15+i16+i17+i18+i19 green
+set l2 "green: crosses the true effect, red: misses it"
+expect 19 i0+i1+i2+i3+i4+i5+i6+i7+i8+i9+i10+i11+i12+i13+i14+i15+i16+i17+i18+i19 green
+expect 1 i0+i1+i2+i3+i4+i5+i6+i7+i8+i9+i10+i11+i12+i13+i14+i15+i16+i17+i18+i19 red
+
+> But you run it one time, and the truth is hidden. Is yours green or red?
+quote Once the numbers are computed, the true parameter is either inside it or it is not
+hide i0+i1+i2+i3+i4+i5+i6+i7+i8+i9+i10+i11+i13+i14+i15+i16+i17+i18+i19+TL+T
+set tt ""
+set l1 ""
+paint i12 blue
+set l2 "your interval: you cannot tell its colour"
+expect 1 i0+i1+i2+i3+i4+i5+i6+i7+i8+i9+i10+i11+i12+i13+i14+i15+i16+i17+i18+i19 blue
+
+> So 95% belongs to the recipe: it hits in about 19 of 20 runs, not to one result.
+quote The 95% is a property of the *procedure*, not of the interval sitting in front of you
+set tt "the true effect: 0.20"
+trace TL
+show i0+i1+i2+i3+i4+i5+i6+i7+i8+i9+i10+i11+i13+i14+i15+i16+i17+i18+i19
+then paint i12 red
+set l1 "gold: the true effect, in real life nobody sees it"
+set l2 "green: crosses the true effect, red: misses it"
+set l3 "the recipe hits in 19 of these 20 runs: 95%"
+expect 19 i0+i1+i2+i3+i4+i5+i6+i7+i8+i9+i10+i11+i12+i13+i14+i15+i16+i17+i18+i19 green
+expect 1 i0+i1+i2+i3+i4+i5+i6+i7+i8+i9+i10+i11+i12+i13+i14+i15+i16+i17+i18+i19 red
