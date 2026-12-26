@@ -1,0 +1,134 @@
+# Long video: why does a jump to the fourth hour land in the wrong place?
+writer hld2-01
+page hld/case_studies/design_youtube_upload_pipeline.md
+stage 36 35.8 10
+V television 3.50,2.90 blue h=32 beside
+vj text 6.10,1.90 left "player"
+lt text 35.70,8.50 right "list: 6 s a part"
+ft text 35.70,15.70 right "film: 6.006 s a part"
+L0 cells 18.50,10.90 blue hidden "0 1 2 3" side=56 tall=26
+F0 cells 18.50,18.10 teal hidden "0 1 2 3" side=56 tall=26
+LP cells 9.50,10.90 blue hidden "600" side=56 tall=26
+FP cells 9.50,18.10 teal hidden "600" side=56 tall=26
+LN cells 21.50,10.90 blue hidden "2401 2402 2403" side=56 tall=26
+FL cells 11.90,18.10 teal hidden "2397 2398 2399" side=56 tall=26
+FR cells 29.90,18.10 teal hidden "2401" side=56 tall=26
+LL cells 11.90,10.90 blue hidden "2397 2398 2399" side=56 tall=26
+LR cells 29.90,10.90 blue hidden "2401" side=56 tall=26
+M mark 21.50,18.10 grey hidden "15 s"
+qa text 21.50,9.40 ""
+qb text 9.50,12.70 ""
+qc text 23.90,16.30 ""
+qd text 9.50,9.40 ""
+qe text 5.90,9.40 ""
+lr text 35.70,4.60 right "to the right: later in the film"
+k bar 13.70,24.90 orange w=144 0 "gap" "0 s"
+l1 text 1.10,27.90 left "list: 180 frames at 30 a second = 6 s"
+l2 text 1.10,29.80 left "film: 180 frames at 30000/1001 a second = 6.006 s"
+l3 text 1.10,31.70 left "gold: named by the list, green: right, red: wrong part"
+r text 1.10,34.50 left ""
+example 0 1 2 3 4 15 the first parts, the hours and an early jump in this drawing
+
+> A film is cut into parts. A list tells the player when each part starts.
+quote version of the segmenter computed segment boundaries
+show F0
+then show L0 from F0
+expect 4 F0 teal
+expect 4 L0 blue
+
+> Jump to 15 s: the list names part 2, and the player takes part 2. That is right.
+quote until a seek to a late timestamp landed on the wrong segment entirely
+math floor(15 / 6) = 2
+math floor(15 / 6.006) = 2
+set vj "player: jump to 15 s"
+show M
+then send V qa
+then paint L0[2] gold
+then send L0[2] F0[2]
+then paint F0[2] green
+expect 1 F0 green "2"
+
+> But the list takes 6 s for a part of 6.006 s. In 4 hours the gap is 14.4 s.
+quote from a rounded frame rate (`30`) rather than the exact rational frame rate (`30000/1001`)
+quote drift by 6 ms per 6-second segment
+math 30000 / 1001 = 29.97
+math 180 / 30 = 6
+math 180 * 1001 / 30000 = 6.006
+math 3600 / 6 = 600
+math 600 * 0.006 = 3.6
+hide L0+F0+M
+set vj "player"
+then show LP+FP
+math 1 * 600 = 600
+math 600 * 0.006 = 3.6
+then move FP 13.10,18.10
+fill k 1/4
+then set k "after 1 h: 3.6 s"
+then
+math 2 * 600 = 1200
+math 1200 * 0.006 = 7.2
+then move FP 16.70,18.10
+fill k 2/4
+then set LP[0] "1200"
+set FP[0] "1200"
+set k "after 2 h: 7.2 s"
+then
+math 3 * 600 = 1800
+math 1800 * 0.006 = 10.8
+then move FP 20.30,18.10
+fill k 3/4
+then set LP[0] "1800"
+set FP[0] "1800"
+set k "after 3 h: 10.8 s"
+then
+math 4 * 600 = 2400
+math 2400 * 0.006 = 14.4
+then move FP 23.90,18.10
+fill k 4/4
+then set LP[0] "2400"
+set FP[0] "2400"
+set k "after 4 h: 14.4 s"
+then
+expect 1 LP blue "2400"
+expect 1 FP teal "2400"
+
+> Jump to 4:00:00. The list names part 2400. But that part starts 14.4 s too late.
+quote accumulating to 14 seconds after 4 hours, until a seek to a late timestamp landed on the wrong segment entirely
+example 4 00 the time of the jump, 4 hours
+math 4 * 3600 / 6 = 2400
+math floor(14400 / 6.006) = 2397
+math 2397 + 1 = 2398
+math 2397 + 2 = 2399
+math 2400 + 1 = 2401
+math 2400 + 2 = 2402
+math 2400 + 3 = 2403
+move M 6.50,18.10
+show LN+FL+FR
+then set vj "player: jump to 4:00:00"
+set M "4:00:00 is here"
+show M
+then send V qd
+then paint LP[0] gold
+then send qb qc
+then paint FP[0] red
+expect 1 FP red "2400"
+
+> With the exact time for a part, the list keeps step. It names part 2397: right.
+quote segment/keyframe timing math was moved to exact rational arithmetic
+math 14400 - 2397 * 6.006 = 3.6
+hide LN
+paint LP[0] blue
+paint FP[0] teal
+set lt "list: 6.006 s a part"
+set l1 "list: 180 frames at 30000/1001 a second = 6.006 s"
+then move LP 23.90,10.90
+fill k 0
+set k "0 s"
+then show LL+LR
+then send V qe
+then paint LL[0] gold
+then send LL[0] FL[0]
+then paint FL[0] green
+then set r "rounded: 3 parts too far, exact: the right part"
+math 2400 - 2397 = 3
+expect 1 FL green "2397"

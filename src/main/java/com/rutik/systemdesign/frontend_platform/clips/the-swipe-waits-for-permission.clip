@@ -1,0 +1,101 @@
+# Two photo strips get the same swipe. Why does one of them lag behind the finger?
+writer frontend-02
+page frontend_platform/the_dom_and_web_apis/the_dom_and_web_apis.md
+stage 36 38.6 10
+example 0 30 60 90 the 90 ms task of the page, in three equal parts
+tl text 9.3,1.6 "passive: false"
+tr text 27.7,1.6 "passive: true"
+WL cells 9.3,6.2 grey "_" side=156 tall=60
+WR cells 27.7,6.2 grey "_" side=156 tall=60
+PL cells 14,6.2 blue "_" side=56 tall=40
+PR cells 32.4,6.2 blue "_" side=56 tall=40
+FL dot 14,6.2 gold hidden
+FR dot 32.4,6.2 gold hidden
+el text 9.3,9.6 ""
+er text 27.7,9.6 ""
+CL cells 9.3,16 grey "compositor" side=130 tall=24
+CR cells 27.7,16 grey "compositor" side=130 tall=24
+ML cells 9.3,27 grey "_" side=130 tall=24
+MR cells 27.7,27 grey "_" side=130 tall=24
+QL value 9.3,19.2 blue hidden "may it scroll?"
+QR value 27.7,19.2 blue hidden "a swipe came"
+YL value 9.3,23.7 green hidden "yes"
+ml text 9.3,29.2 "main thread"
+mr text 27.7,29.2 "main thread"
+k bar 18,31.4 purple w=130 0 "clock" "0 of 90 ms"
+o1 text 9.3,33.4 ""
+o2 text 27.7,33.4 ""
+lg text 1.1,35.7 left "blue box: a photo. Gold dot: the finger. Orange: waits"
+lg2 text 1.1,37.6 left "the compositor is the part that moves the picture"
+
+> The same swipe starts on two photo strips. Both main threads are busy.
+quote busy with a 90 ms task, the handler waits
+paint ML[0]+MR[0] purple
+set ML[0] "busy"
+set MR[0] "busy"
+show FL+FR
+then send el CL "swipe"
+send er CR "swipe"
+expect 2 ML+MR purple
+
+> Left, the listener may stop a scroll. So the compositor asks, and must wait.
+quote a non-passive listener *might* cancel, so the compositor cannot move a pixel until the
+show QL from CL
+then move QL 9.3,23.7
+then paint CL[0] orange
+paint QL orange
+expect 1 CL orange
+
+> Right, the listener promised not to stop it. The compositor only sends a note.
+quote Passive promises the listener will not cancel the gesture
+show QR from CR
+then move QR 27.7,23.7
+then paint QR orange
+paint CR[0] blue
+expect 1 CR blue
+
+> The fingers move for 90 ms. The right photo follows, the left one stands still.
+quote with passive true the compositor never asks. It scrolls on frame 1.
+move FL 10.9,6.2
+move FR 29.3,6.2
+move PR 29.3,6.2
+fill k 1/3
+set k "30 of 90 ms"
+then move FL 7.8,6.2
+move FR 26.2,6.2
+move PR 26.2,6.2
+fill k 2/3
+set k "60 of 90 ms"
+then move FL 4.7,6.2
+move FR 23.1,6.2
+move PR 23.1,6.2
+fill k 1
+set k "90 of 90 ms"
+expect 1 CL orange
+
+> The long tasks end and the listeners run. The left one does not stop the scroll.
+quote it did not cancel, scroll is allowed
+set ML[0] ""
+set MR[0] ""
+paint ML[0]+MR[0] grey
+then move QL 9.3,27
+move QR 27.7,27
+then hide QL+QR
+set ML[0] "listener"
+set MR[0] "listener"
+paint ML[0]+MR[0] blue
+then show YL from ML
+then move YL 9.3,19.2
+then hide YL
+paint CL[0] blue
+expect 2 CL+CR blue
+
+> Only now may the left photo move. It jumps after the finger, 90 ms late or more.
+quote pixels move, 90-140 ms late
+paint ML[0]+MR[0] grey
+set ML[0] "free"
+set MR[0] "free"
+move PL 4.7,6.2
+then set o1 "asks: 90 ms late"
+set o2 "promised: moves at once"
+expect 2 PL+PR blue

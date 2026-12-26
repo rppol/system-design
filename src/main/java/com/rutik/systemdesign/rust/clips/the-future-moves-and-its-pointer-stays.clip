@@ -1,0 +1,108 @@
+# A paused async function is moved in memory. Why does its data get lost?
+writer rust-01
+page rust/async_futures_and_pinning/async_futures_and_pinning.md
+stage 36 41 10
+m1 text 8.9,1.7 "memory at 0x1000"
+m2 text 27.1,1.7 "memory at 0x8000"
+ML cells 8.9,10.8 grey "_" side=152 tall=158
+MR cells 27.1,10.8 grey "_" side=152 tall=158
+W cells 8.9,10.8 gold hidden "_" side=145 tall=150
+O cells 8.9,7.2 grey hidden "_ _" side=60 tall=26
+set O[0] "in use"
+F cells 8.9,10.8 blue "_" side=136 tall=140
+a1 text 5.7,4.9 "0x1008"
+a2 text 23.9,4.9 "0x8008"
+b cells 8.9,7.2 blue "buffer _" side=60 tall=26
+p cells 8.9,13.8 blue "pointer" side=124 tall=26
+f text 8.9,16.5 "the future"
+C cells 18,20.8 purple hidden "compiler" side=76 tall=24
+E gear 6,29 grey h=28
+et text 6,31.2 "executor"
+U gear 18,29 grey h=28
+ut text 18,31.2 "your code"
+N gear 30,29 grey h=28
+nt text 30,31.2 "socket"
+D value 30,27 green hidden "data"
+o1 text 1.1,33.6 left ""
+o2 text 1.1,35.5 left ""
+l1 text 1.1,38 left "blue: the future, green: its data"
+l2 text 1.1,39.9 left "red: wrong place, gold: pinned, cannot move"
+
+> The executor polls. The future saves a pointer to its own buffer: 0x1008.
+quote buf AND slice saved across this await
+quote slice ptr = 0x1008
+send E F "poll"
+then set p[0] "to 0x1008"
+link p b blue
+
+> No data is there yet, so the future says Pending. It keeps both parts for later.
+quote possible `return Pending` that saves the local variables into a struct
+send N F "no data" grey
+then send F E "Pending"
+expect 3 b+p blue
+
+> Now unsafe code moves it to 0x8000. The bytes are copied just as they are.
+quote memcpy the future to 0x8000 (a move)
+quote Getting `&mut T` needs `unsafe { Pin::get_unchecked_mut }`
+unlink p b
+send U MR "move"
+then move F 27.1,10.8
+move b 27.1,7.2
+move p 27.1,13.8
+move f 27.1,16.5
+expect 3 b+p blue
+
+> The buffer is at 0x8008 now. The pointer still says 0x1008: the old place.
+quote | slice ptr = 0x1008        | ----> old address: dangling
+show O
+then paint p[0] red
+link p O red
+expect 1 p red
+
+> The next poll follows the pointer. The data lands in memory that is not ours.
+quote old address: dangling
+send E F "poll"
+then show D
+then move D 27.1,13.8
+then move D 12.1,7.2
+then paint D+O[0..1] red
+set o1 "moved: the data goes to the old place"
+expect 1 D red
+
+> Start again, now with Pin. The executor holds a pinned pointer to the future.
+quote the executor only holds a `Pin<&mut F>` or a `Pin<Box<F>>`
+unlink p O
+hide D+O+F+b+p+f
+move D 30,27
+move F 8.9,10.8
+move b 8.9,7.2
+move p 8.9,13.8
+move f 8.9,16.5
+then paint p[0] blue
+paint D green
+paint O[0..1] grey
+then show F+b+p+f
+then link p b blue
+show W
+then link E F "Pin" gold
+expect 1 W gold
+
+> Safe code wants to move it. It is behind a Pin, so the compiler says no.
+quote safe code cannot get the `&mut F` that a move needs
+show C
+then send U C "move?"
+then send C U "no" red
+expect 1 W gold
+
+> So the future is still at 0x1000. The next poll puts the data into the buffer.
+quote Its address must stay fixed once polling starts
+hide C
+unlink E F
+then send E F "poll"
+then show D
+then move D 18,19.4
+then move D 18,13.8
+then move D 8.9,13.8
+then move D 12.1,7.2
+set o2 "pinned: the data goes into the buffer"
+expect 1 D green

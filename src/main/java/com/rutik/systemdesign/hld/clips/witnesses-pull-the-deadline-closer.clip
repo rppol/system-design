@@ -1,0 +1,97 @@
+# SWIM with Lifeguard, 1,000 servers: more witnesses, less time to prove you live
+writer hld2-01
+page hld/failure_detection_and_membership/failure_detection_and_membership.md
+stage 36 43.4 10
+A1 server 4.50,6.70 blue h=30 beside
+B1 server 18.50,4.10 blue h=30 beside
+C1 server 18.50,9.50 blue h=30 beside
+T1 server 31.70,6.70 grey h=30 beside
+na1 text 1.90,6.70 "A"
+nb1 text 18.50,1.70 "B"
+nc1 text 18.50,11.80 "C"
+nt1 text 34.50,6.70 "T"
+s1 text 31.70,9.10 "silent"
+k1 bar 16.70,13.70 orange w=264 0 "" ""
+M1 mark 29.90,12.30 red hidden "dead at 72 s"
+A2 server 4.50,24.50 blue h=30 beside
+B2 server 18.50,21.90 blue h=30 beside
+C2 server 18.50,27.30 blue h=30 beside
+T2 server 31.70,24.50 blue h=30 beside
+na2 text 1.90,24.50 "A"
+nb2 text 18.50,19.50 "B"
+nc2 text 18.50,29.60 "C"
+nt2 text 34.50,24.50 "T"
+s2 text 31.70,26.90 ""
+k2 bar 16.70,31.50 orange w=264 0 "" ""
+M2 mark 29.90,30.10 red hidden "dead at 72 s"
+v2 text 4.50,26.90 ""
+l1 text 1.10,36.20 left "orange: A hears nothing from T, red: A calls T dead"
+l2 text 1.10,38.10 left "1,000 servers, 4 of them drawn. 4, 8, 20 s: examples"
+r1 text 1.10,40.50 left ""
+r2 text 1.10,42.40 left ""
+quote Worked numbers for a 1,000-node cluster
+hide A2+B2+C2+T2+na2+nb2+nc2+nt2+k2
+example 0 4 8 20 the seconds at which the messages come in this drawing
+math 4 * 3 = 12
+math 6 * 12 = 72
+
+> T gives A no answer. A starts a clock: T counts as dead after 72 s of silence.
+quote Lifeguard may stretch it towards `6 x 12 = 72 s` when no other member confirms
+send A1 T1 "ping"
+then show M1
+set k1 "0 s"
+
+> B gets no answer from T either and tells A. One witness: 34 s in place of 72 s.
+quote One confirmation brings it to about 34 s
+math 72 - 60 * 0.6309 = 34
+fill k1 0.0556
+then set k1 "4 s"
+then send B1 T1 "ping"
+then send B1 A1 "T: silent"
+then move M1 15.97,12.30
+set M1 "dead at 34 s"
+
+> C says the same. With two witnesses the deadline is only 12 s.
+quote and two (`SuspicionMult - 2`) bring it to 12 s
+fill k1 0.1111
+then set k1 "8 s"
+then send C1 T1 "ping"
+then send C1 A1 "T: silent"
+then move M1 7.90,12.30
+set M1 "dead at 12 s"
+
+> The clock gets there with no word from T. A calls it dead after 12 s.
+quote If no refutation arrives within the suspicion timeout, it is declared dead.
+fill k1 0.1667
+then set k1 "12 s"
+then fail T1
+set s1 "dead"
+then set r1 "two witnesses: T counts as dead at 12 s"
+
+> Another case: T lives, but A is slow and reads the answer too late. Again 72 s.
+quote address SWIM's false positives under slow message processing
+show A2+B2+C2+T2+na2+nb2+nc2+nt2+k2
+then paint A2 grey
+set v2 "slow"
+set s2 "alive"
+then send A2 T2 "ping"
+then send T2 A2 "yes"
+then set v2 "reads late"
+then show M2
+set k2 "0 s"
+
+> B and C do get an answer. So no witness comes, and the deadline stays at 72 s.
+quote when no other member confirms the suspicion
+fill k2 0.1111
+then set k2 "8 s"
+send B2+C2 T2 "ping"
+then send T2 B2+C2 "yes" green
+
+> T has the time to say that it lives. At 20 s A hears it, and T stays a member.
+quote A suspect that is alive **refutes** by gossiping its own state
+fill k2 0.2778
+then set k2 "20 s"
+then send T2 A2 "I live" green
+then dim M2
+paint T2 green
+then set r2 "no witness: 72 s, and the word of T came at 20 s"

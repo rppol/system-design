@@ -1,0 +1,190 @@
+# Map of drivers: the intake breaks. Why is the map not empty 30 s later?
+writer hld2-01
+page hld/case_studies/design_uber.md
+stage 36 37.3 10
+ct text 7.30,2.50 "city, 4 cars"
+it text 29.70,2.50 "index: last places"
+CB cells 7.30,9.90 grey "_" side=120 tall=120
+IB cells 29.70,9.90 grey "_" side=120 tall=120
+G gateway 18.50,9.90 blue h=36 beside
+gt text 18.50,12.90 "intake"
+a1 car 3.30,6.10 teal h=20 beside
+a2 car 11.30,8.30 teal h=20 beside
+a3 car 3.10,13.90 teal h=20 beside
+a4 car 7.70,10.10 teal h=20 beside
+b1 map-pin 25.70,6.10 blue h=22 beside
+b2 map-pin 33.70,8.30 blue h=22 beside
+b3 map-pin 25.50,13.90 blue h=22 beside
+b4 map-pin 30.10,10.10 blue h=22 beside
+q1 dot 4.80,6.10 blue hidden
+q2 dot 11.30,9.10 blue hidden
+q3 dot 4.10,13.90 blue hidden
+q4 dot 6.70,10.10 blue hidden
+U person 5.50,21.90 purple h=32 beside
+ut text 5.50,24.50 "rider"
+ua text 5.50,26.10 ""
+W broom 24.30,22.70 gold h=26 beside
+wt text 26.30,22.00 left "sweeper"
+ws text 26.30,23.70 left "works"
+k bar 15.50,28.70 orange w=120 0 "silent for" "0 s"
+l1 text 1.10,30.90 left "blue pin: fresh, orange: silent for 30 s"
+l2 text 1.10,32.70 left "blue dot: message with a place, red: lost"
+r1 text 1.10,34.70 left ""
+r2 text 1.10,36.50 left ""
+example 0 10 20 30 seconds since the last message in this drawing
+example 4 the cars of this drawing
+
+> Each car sends its place every 4 s. The index keeps the last place of each car.
+quote each driver sends a new position every 4 seconds
+move a1 4.80,6.10
+move a2 11.30,9.10
+move a3 4.10,13.90
+move a4 6.70,10.10
+then show q1+q2+q3+q4
+then move q1 18.50,9.90
+move q2 18.50,9.90
+move q3 18.50,9.90
+move q4 18.50,9.90
+then move q1 27.20,6.10
+move q2 33.70,9.10
+move q3 26.50,13.90
+move q4 29.10,10.10
+then move b1 27.20,6.10
+move b2 33.70,9.10
+move b3 26.50,13.90
+move b4 29.10,10.10
+hide q1+q2+q3+q4
+then move q1 6.30,6.10
+move q2 11.30,9.90
+move q3 5.10,13.90
+move q4 5.70,10.10
+then move a1 6.30,6.10
+move a2 11.30,9.90
+move a3 5.10,13.90
+move a4 5.70,10.10
+then show q1+q2+q3+q4
+then move q1 18.50,9.90
+move q2 18.50,9.90
+move q3 18.50,9.90
+move q4 18.50,9.90
+then move q1 28.70,6.10
+move q2 33.70,9.90
+move q3 27.50,13.90
+move q4 28.10,10.10
+then move b1 28.70,6.10
+move b2 33.70,9.90
+move b3 27.50,13.90
+move b4 28.10,10.10
+hide q1+q2+q3+q4
+then move q1 7.50,6.10
+move q2 11.30,10.80
+move q3 5.90,13.90
+move q4 4.90,10.10
+expect 4 b1+b2+b3+b4 blue
+
+> The intake breaks. The cars drive on, but their messages end there.
+quote The location-ingestion service
+quote failed in a region during a high-demand window
+fail G
+then move a1 7.50,6.10
+move a2 11.30,10.80
+move a3 5.90,13.90
+move a4 4.90,10.10
+then show q1+q2+q3+q4
+then move q1 15.30,6.90
+move q4 15.30,8.90
+move q2 15.30,10.90
+move q3 15.30,12.90
+then paint q1+q2+q3+q4 red
+expect 4 q1+q2+q3+q4 red
+
+> The sweeper takes out each car that is silent for 30 s. Now that is all of them.
+quote Expire a silent driver after 30 sec of no update
+quote Without that pause it would have emptied the index after 30 seconds.
+hide q1+q2+q3+q4
+move a1 8.70,6.10
+move a2 11.30,11.70
+move a3 6.70,13.90
+move a4 4.10,10.10
+fill k 1/3
+then set k "10 s"
+then move a1 9.90,6.10
+move a2 11.30,12.70
+move a3 7.50,13.90
+move a4 3.30,10.10
+fill k 2/3
+then set k "20 s"
+then move a1 11.10,6.10
+move a2 11.30,13.70
+move a3 8.30,13.90
+move a4 3.30,11.30
+fill k 3/3
+then set k "30 s"
+then paint b1+b2+b3+b4 orange
+then move W 27.50,13.90
+then hide b3
+then move W 28.10,10.10
+then hide b4
+then move W 28.70,6.10
+then hide b1
+then move W 33.70,9.90
+then hide b2
+then move W 24.30,22.70
+expect 0 b1+b2+b3+b4
+
+> The city is full of cars, but the rider finds none.
+quote it would have emptied the index after 30 seconds
+send U IB "car?"
+then send IB U "none" red
+then set ua "no car"
+then set r1 "sweep all: 4 cars drive, and no rider finds one"
+
+> Go back. All 4 fell silent at once: the intake is down. So the sweeper waits.
+quote The sweeper pauses when the updates of all drivers stop at once, because then the ingestion is down and not the drivers
+set ua ""
+show b1+b2+b3+b4
+then send IB W "4 of 4 silent"
+then set ws "pause"
+paint W grey
+expect 4 b1+b2+b3+b4 orange
+
+> A rider still gets a car, from its last known place. That place is a bit old.
+quote drivers whose last update was more than 30 seconds old were deprioritized but still matchable
+send U IB "car?"
+then paint b1 purple
+then send IB U "this one" purple
+then set ua "gets a car"
+then set r2 "wait: riders still get a car, from an old place"
+
+> The intake runs again. The next messages move each pin to its car.
+quote The index was fresh again after one or two rounds of pings (4-8 seconds)
+heal G blue
+then move q1 11.10,6.10
+move q2 11.30,13.70
+move q3 8.30,13.90
+move q4 3.30,11.30
+then paint q1+q2+q3+q4 blue
+then show q1+q2+q3+q4
+then move q1 18.50,9.90
+move q2 18.50,9.90
+move q3 18.50,9.90
+move q4 18.50,9.90
+then move q1 33.50,6.10
+move q2 33.70,13.70
+move q3 30.70,13.90
+move q4 25.70,11.30
+then move b1 33.50,6.10
+move b2 33.70,13.70
+move b3 30.70,13.90
+move b4 25.70,11.30
+hide q1+q2+q3+q4
+then move q1 11.10,6.10
+move q2 11.30,13.70
+move q3 8.30,13.90
+move q4 3.30,11.30
+then paint b1+b2+b3+b4 blue
+fill k 0
+set k "0 s"
+then set ws "works"
+paint W gold
+expect 4 b1+b2+b3+b4 blue

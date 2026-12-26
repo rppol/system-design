@@ -1,0 +1,120 @@
+# Debezium is healthy, but the log of PostgreSQL grows and grows. Why?
+writer technologies-01
+page technologies/debezium_change_data_capture/debezium_change_data_capture.md
+stage 36 38.4 10
+B database 5.2,5.6 blue h=32
+bt text 5.6,6.8 "busy database"
+Q database 30.8,5.6 purple h=32
+qt text 30.6,6.8 "quiet database"
+wt text 1.6,9.6 left "one log for all databases of the server"
+W cells 14.9,12.2 grey "_ _ _ _ _ _ _ _ _" side=26 tall=28
+b1 cells 2.9,12.2 blue hidden "1" side=22 tall=22
+b2 cells 5.9,12.2 blue hidden "2" side=22 tall=22
+b3 cells 8.9,12.2 blue hidden "3" side=22 tall=22
+b4 cells 11.9,12.2 blue hidden "4" side=22 tall=22
+b5 cells 14.9,12.2 blue hidden "5" side=22 tall=22
+b6 cells 17.9,12.2 blue hidden "6" side=22 tall=22
+p7 cells 20.9,12.2 purple hidden "7" side=22 tall=22
+b8 cells 23.9,12.2 blue hidden "8" side=22 tall=22
+p9 cells 26.9,12.2 purple hidden "9" side=22 tall=22
+S cells 2.9,15.2 gold "slot" side=34 tall=22
+F cells 12.9,20.4 grey "_" side=226 tall=30
+ft text 11.4,20.4 "filter: only the quiet database"
+d1 dot 2.9,12.2 blue hidden
+d2 dot 5.9,12.2 blue hidden
+d3 dot 8.9,12.2 blue hidden
+Z server 31,21.8 grey h=32
+zt text 31,23 "Debezium"
+zs text 31,24.8 "seen: nothing"
+K logos:kafka-icon 6,28.4 h=26
+kt text 9.8,26.8 "Kafka"
+hb value 31,20.2 teal hidden "heartbeat"
+wr value 31,20.2 purple hidden "write"
+e7 cells 20.9,12.2 purple hidden "7" side=22 tall=22
+e9 cells 26.9,12.2 purple hidden "9" side=22 tall=22
+ok value 31,20.2 green hidden "got 7"
+ok9 value 31,20.2 green hidden "got 9"
+o1 text 1.1,31.2 left ""
+o2 text 1.1,33 left ""
+l1 text 1.1,35.4 left "blue: a busy database wrote it, purple: the quiet one"
+l2 text 1.1,37.2 left "the slot keeps all pieces from its place on"
+example 1 2 3 4 5 6 7 8 9 pieces of the log in this drawing
+example 10 seconds, the normal value that the page names
+
+> All databases of a server write into one log. A slot keeps what Debezium needs.
+quote All databases of a server share one WAL
+show b1 from B
+then show b2 from B
+then show b3 from B
+expect 3 b1+b2+b3 blue
+
+> Debezium reads the quiet database. Changes of the busy one stop at the filter.
+quote a slot decodes only its own database
+show d1+d2+d3
+then move d1 2.9,18
+move d2 5.9,18
+move d3 8.9,18
+then paint d1+d2+d3 grey
+then hide d1+d2+d3
+
+> A heartbeat goes to Kafka. But Debezium still has no new place to confirm.
+quote The heartbeat message alone is not enough when the busy tables are in another database of the same server.
+show hb
+then move hb 6,26.8
+show b4 from B
+then hide hb
+show b5 from B
+then show b6 from B
+move hb 31,20.2
+then set o1 "heartbeat only: the slot stays at 1, the log grows"
+expect 6 b1+b2+b3+b4+b5+b6 blue
+
+> Now each heartbeat also writes one row into the quiet database: piece 7.
+quote having the connector periodically execute a write **against a captured table** in the source database
+show hb
+then move hb 6,26.8
+then hide hb
+show wr
+then move wr 30.8,4
+then hide wr
+show p7 from Q
+expect 1 p7 purple
+
+> This change passes the filter. Debezium gets it, and with it the place 7.
+quote the connector decodes it, and it now has a fresh LSN to confirm
+show e7
+then move e7 22.6,20.4
+then move e7 31,20.2
+then hide e7
+set zs "seen: 7"
+
+> Debezium confirms 7, so the slot moves there. Pieces 1 to 6 can go.
+quote PostgreSQL can then recycle the WAL before that position, the part that other databases wrote included.
+show ok
+then move ok 27,16.9
+then move ok 7.4,16.9
+then hide ok
+then move S 20.9,15.2
+then hide b1+b2+b3+b4+b5+b6
+expect 0 b1+b2+b3+b4+b5+b6 blue
+
+> The next write comes 10 seconds later. So the log stays short.
+quote Ten seconds is a normal value.
+show b8 from B
+move wr 31,20.2
+then show wr
+then move wr 30.8,4
+then hide wr
+show p9 from Q
+then show e9
+then move e9 22.6,20.4
+then move e9 31,20.2
+then hide e9
+set zs "seen: 9"
+then show ok9
+then move ok9 25.3,16.9
+then hide ok9
+then move S 26.9,15.2
+then hide p7+b8
+set o2 "heartbeat with a write: the slot follows"
+expect 1 p9 purple

@@ -1,0 +1,156 @@
+# From pull to push: why old posts vanish when the pull path closes too soon
+writer hld2-01
+page hld/fan_out_and_feeds/fan_out_and_feeds.md
+stage 36 37.3 10
+gt text 28.90,2.40 right "always pull from Bob:"
+G cells 32.20,2.40 green "on" side=46 tall=20
+nb text 1.10,5.80 left "Bob"
+no text 1.10,9.40 left "others"
+ni text 1.10,14.20 left "inbox"
+np text 1.10,18.80 left "page"
+S mark 18.30,18.80 purple hidden ""
+st text 19.40,21.30 left ""
+F mark 7.50,20.80 orange hidden ""
+ft text 8.60,23.30 left ""
+b2 cells 9.90,5.80 gold "2" side=21 tall=22
+b4 cells 14.70,5.80 gold "4" side=21 tall=22
+b6 cells 19.50,5.80 gold hidden "6" side=21 tall=22
+b9 cells 26.70,5.80 gold hidden "9" side=21 tall=22
+o1 cells 7.50,9.40 blue "1" side=21 tall=22
+o3 cells 12.30,9.40 blue "3" side=21 tall=22
+o5 cells 17.10,9.40 blue "5" side=21 tall=22
+o7 cells 21.90,9.40 blue hidden "7" side=21 tall=22
+o8 cells 24.30,9.40 blue hidden "8" side=21 tall=22
+o10 cells 29.10,9.40 blue hidden "10" side=21 tall=22
+o11 cells 31.50,9.40 blue hidden "11" side=21 tall=22
+o12 cells 33.90,9.40 blue hidden "12" side=21 tall=22
+i1 cells 7.50,14.20 blue "1" side=21 tall=22
+i3 cells 12.30,14.20 blue "3" side=21 tall=22
+i5 cells 17.10,14.20 blue "5" side=21 tall=22
+i6 cells 19.50,14.20 gold hidden "6" side=21 tall=22
+i7 cells 21.90,14.20 blue hidden "7" side=21 tall=22
+i8 cells 24.30,14.20 blue hidden "8" side=21 tall=22
+i9 cells 26.70,14.20 gold hidden "9" side=21 tall=22
+i10 cells 29.10,14.20 blue hidden "10" side=21 tall=22
+i11 cells 31.50,14.20 blue hidden "11" side=21 tall=22
+i12 cells 33.90,14.20 blue hidden "12" side=21 tall=22
+p1 cells 7.50,18.80 blue hidden "1" side=21 tall=22
+p2 cells 9.90,18.80 gold hidden "2" side=21 tall=22
+p3 cells 12.30,18.80 blue hidden "3" side=21 tall=22
+p4 cells 14.70,18.80 gold hidden "4" side=21 tall=22
+p5 cells 17.10,18.80 blue hidden "5" side=21 tall=22
+p6 cells 19.50,18.80 gold hidden "6" side=21 tall=22
+p7 cells 21.90,18.80 blue hidden "7" side=21 tall=22
+p8 cells 24.30,18.80 blue hidden "8" side=21 tall=22
+p9 cells 26.70,18.80 gold hidden "9" side=21 tall=22
+p10 cells 29.10,18.80 blue hidden "10" side=21 tall=22
+p11 cells 31.50,18.80 blue hidden "11" side=21 tall=22
+p12 cells 33.90,18.80 blue hidden "12" side=21 tall=22
+m cells 9.90,18.80 red hidden "?" side=21 tall=22
+n cells 14.70,18.80 red hidden "?" side=21 tall=22
+l1 text 1.10,26.10 left "rows: lists of Bob and the others, Ann's inbox and page"
+l1b text 1.10,27.90 left "numbers: posts in time order, red: missing"
+l2 text 1.10,29.70 left "example: the inbox has 6 places"
+r1 text 1.10,32.60 left ""
+r2 text 1.10,34.40 left ""
+r3 text 1.10,36.20 left ""
+example 1..12 the posts of this drawing, and 6 places in place of the 800 of the page
+
+> Bob has very many followers: nobody copies his posts. Ann's page pulls them.
+quote authors that are never pushed
+show p1 from i1
+show p3 from i3
+show p5 from i5
+then show p2 from b2
+show p4 from b4
+expect 5 p1+p2+p3+p4+p5
+
+> Bob changes from pull to push: from post 6 on, his posts go into Ann's inbox.
+quote In the other direction, from pull to push, old posts are in no inbox.
+show S
+set st "switch"
+then show b6
+then show i6 from b6
+then show o7
+then show i7 from o7
+expect 1 i6 gold
+
+> Too soon: pull from Bob goes off at once. Posts 2 and 4 are missing on the page.
+quote old posts are in no inbox
+paint G[0] red
+set G[0] "off"
+hide p1+p2+p3+p4+p5
+then show p1 from i1
+show p3 from i3
+show p5 from i5
+show p6 from i6
+show p7 from i7
+then show m+n
+then set r1 "pull off too soon: posts 2 and 4 are missing"
+expect 2 m+n red "?"
+
+> Go back and leave it on. The page gets 2 and 4 from the list of Bob.
+quote Keep pulling the author until the inbox floors pass the time of the switch.
+hide m+n+p1+p3+p5+p6+p7
+paint G[0] green
+set G[0] "on"
+then show p1 from i1
+show p3 from i3
+show p5 from i5
+show p6 from i6
+show p7 from i7
+then show p2 from b2
+show p4 from b4
+expect 7 p1+p2+p3+p4+p5+p6+p7
+
+> New posts push old ones out. The floor is the newest post that left the inbox.
+quote Trim an entry          -> floor moves up to the highest id that was removed
+dim p1+p2+p3+p4+p5+p6+p7
+show o8
+then show i8 from o8
+then show b9
+then show i9 from b9
+then hide i1
+show F
+set ft "floor"
+then show o10
+then show i10 from o10
+then hide i3
+move F 12.30,20.80
+move ft 13.40,23.30
+then show o11
+then show i11 from o11
+then hide i5
+move F 17.10,20.80
+move ft 18.20,23.30
+then show o12
+then show i12 from o12
+then hide i6
+move F 19.50,20.80
+move ft 20.60,23.30
+expect 6 i7+i8+i9+i10+i11+i12
+
+> The floor is past the switch. Pull goes off: the inbox has all posts from 7 on.
+quote Keep pulling the author until the inbox floors pass the time of the switch.
+hide p1+p2+p3+p4+p5+p6+p7
+paint G[0] grey
+set G[0] "off"
+then show p7 from i7
+show p8 from i8
+show p9 from i9
+show p10 from i10
+show p11 from i11
+show p12 from i12
+expect 6 p7+p8+p9+p10+p11+p12
+
+> Ann reads on, below the floor. There the page pulls from all lists: 2 and 4 too.
+quote below the floor: pull authors
+show p6 from b6
+show p5 from o5
+then show p4 from b4
+show p3 from o3
+then show p2 from b2
+show p1 from o1
+then set r2 "pull off after the floor passed the switch: no gap"
+set r3 "below the floor, the page pulls 2 and 4 from Bob's list"
+expect 12 p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12

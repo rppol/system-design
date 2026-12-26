@@ -1,0 +1,110 @@
+# The commit is done. Why must its change wait before Debezium may see it?
+writer technologies-01
+page technologies/debezium_change_data_capture/cdc_across_failover_and_into_the_lakehouse.md
+stage 36 38.4 10
+AP user 2.8,7.4 grey h=30
+apt text 2.8,8.4 "app"
+pt text 6.2,2 left "primary"
+P cells 14.6,6.9 grey "_" side=172 tall=78
+pl text 6.5,5.2 left "log"
+p1 cells 11,5.2 blue "100" side=40 tall=24
+p2 cells 2.8,5.6 blue hidden "110" side=40 tall=24
+gt text 6.8,8.9 left "sender"
+gw text 18.8,8.9 left ""
+G cells 15.6,8.9 grey "_" side=52 tall=28
+Z server 31.4,8.4 blue h=34
+zt text 31.2,9.6 "Debezium"
+zl text 31.2,11.5 "last seen"
+ZC cells 31.2,13.7 purple "100" side=44 tall=24
+st text 6.2,16.4 left "standby"
+S cells 14.6,20.4 grey "_" side=172 tall=62
+sl text 6.5,18.9 left "log"
+s1 cells 11,18.9 blue "100" side=40 tall=24
+sp text 6.8,22 left "Debezium slot: 100"
+c2 cells 15.6,5.2 blue hidden "110" side=40 tall=24
+e2 cells 15.6,5.2 purple hidden "110" side=40 tall=20
+n3 cells 2.8,5.6 blue hidden "120" side=40 tall=24
+e3 cells 20.2,18.9 purple hidden "120" side=40 tall=20
+ok value 13,6.9 green hidden "ok"
+rc value 14.6,18.9 green hidden "got 110"
+r1 text 1.1,26.6 left ""
+r2 text 1.1,28.5 left ""
+l1 text 1.1,31.6 left "blue: a change in a log. Purple: its copy for Debezium"
+l2 text 1.1,33.5 left "gold: must wait. Red: not in the log of the new primary"
+l3 text 1.1,35.4 left "100, 110, 120: positions in the log"
+example 100 110 120 positions in the log of this drawing
+
+> An app saves a change. The primary writes it to its log at 110 and says ok.
+quote A position that lives on only one server is a position that dies with that server.
+show p2
+then move p2 15.6,5.2
+then show ok
+then move ok 2.8,6
+then hide ok
+expect 2 p1+p2 blue
+
+> With no wait, Debezium gets 110 at once. The copy for the standby is on its way.
+quote never waited for the standby to confirm before it sent a change to Debezium
+show e2
+then move e2 15.6,8.9
+then move e2 31.4,6.8
+then hide e2
+set ZC[0] "110"
+show c2
+then move c2 15.6,13.7
+
+> The primary dies. The standby takes over, but 110 is not in its log.
+quote Kafka then held rows that the new primary did not have
+dim P+p1+p2+G+pl+gt
+hide c2
+set pt "primary: dead"
+then set st "standby: the new primary"
+then paint ZC[0] red
+set r1 "no wait: Debezium has 110, the new primary has not"
+expect 1 ZC red "110"
+
+> Start again with the wait. The sender holds 110 back until the standby has it.
+quote makes the primary's logical WAL sender block until the named physical slot confirms receipt
+show P+p1+p2+G+pl+gt
+set pt "primary"
+set st "standby"
+paint ZC[0] purple
+set ZC[0] "100"
+move e2 15.6,5.2
+move c2 15.6,5.2
+then show e2
+then move e2 15.6,8.9
+then paint G[0] gold
+set gw "waits"
+show c2
+then move c2 15.6,18.9
+expect 1 G gold
+
+> The standby has saved 110 and sends a receipt. Only now does the event go out.
+quote this is what guarantees the standby is never behind what a subscriber has already consumed
+show rc
+then move rc 15.6,11.4
+then hide rc
+paint G[0] grey
+set gw ""
+move e2 31.4,6.8
+then hide e2
+set ZC[0] "110"
+then set sp "Debezium slot: 110"
+expect 1 ZC purple "110"
+
+> The primary dies again. The new primary has 110 and a slot, so Debezium goes on.
+quote Slot already exists
+quote Reconnect, resume streaming
+dim P+p1+p2+G+pl+gt
+set pt "primary: dead"
+then set st "standby: the new primary"
+then show n3
+then move n3 20.2,18.9
+then show e3
+then move e3 31.4,13.7
+then hide e3
+set ZC[0] "120"
+set sp "Debezium slot: 120"
+then set r2 "with the wait: both have 110, the next event is 120"
+expect 1 ZC purple "120"

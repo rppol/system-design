@@ -1,0 +1,98 @@
+# A venue stays silent. May the broker send that part of the order again?
+writer fintech-01
+page fintech/case_studies/design_a_broker_order_management_system.md
+stage 36 34.4 10
+example 3 300 400 700 sizes of the three parts in this drawing, with 400 + 300 = 700 filled first
+R gear 4.5,8 blue h=30 beside "" ""
+rt text 4.5,5.2 "router"
+A storefront 28,3 purple h=26 beside "" ""
+at text 30.3,3 left "venue A"
+B storefront 28,8 purple h=26 beside "" ""
+bt text 30.3,8 left "venue B"
+C storefront 28,13 purple h=26 beside "" ""
+ct text 30.3,13 left "venue C"
+link R A plain
+link R B plain
+link R C plain
+J text 18.4,10.96 ""
+K text 20.45,11.39 ""
+ft text 1.1,18.5 left "free to send"
+ot text 1.1,22.3 left "sent, open"
+bo text 1.1,26.1 left "bought"
+F cells 24.5,18.5 grey "_" side=224 tall=28
+O cells 24.5,22.3 grey "_" side=224 tall=28
+D cells 24.5,26.1 grey "_" side=224 tall=28
+a cells 17.9,18.5 blue "400" side=84 tall=20
+b cells 25.6,18.5 blue "300" side=62 tall=20
+c cells 32.2,18.5 blue "300" side=62 tall=20
+s text 1.1,29.2 left ""
+l1 text 1.1,31.6 left "the router's list, a full row is 1,000 shares"
+l2 text 1.1,33.6 left "blue: still to buy"
+
+> A customer buys 1,000 shares in 3 parts. The router sends A and B theirs first.
+quote A parent of 1,000 shares can have three children at three venues
+math 400 + 300 + 300 = 1000
+send R A "buy 400"
+move a 17.9,22.3
+send R B "buy 300"
+move b 25.6,22.3
+expect 3 a+b+c blue
+
+> The line to C breaks. The order is lost, but the router cannot see that.
+quote the OMS does not know if the venue has the order
+unlink R C
+link R J plain
+link K C plain
+then send R C "buy 300" red lost
+move c 32.2,22.3
+then send A R "got it"
+send B R "got it"
+then paint c[0] orange
+set l2 "blue: still to buy, orange: no answer yet"
+set s "C: no answer. Did it get the order or not?"
+expect 1 a+b+c orange
+
+> A and B buy their parts. The part of C stays in the row "sent, open".
+quote If a child is in Unknown state, its quantity counts as open.
+send A R "400 bought" green
+send B R "300 bought" green
+then move a 17.9,26.1
+move b 25.6,26.1
+paint a[0]+b[0] green
+set l2 "green: bought, orange: no answer yet"
+expect 2 a+b+c green
+expect 1 a+b+c orange
+
+> 300 shares are missing. The router may send only what is free, and none is.
+quote The router never sends a second child for a quantity that is still open at another venue.
+math 1000 + 300 = 1300
+set s ""
+send R F "300 free?"
+then send F R "none"
+then set s "if C has them too, 300 more would make 1,300"
+
+> The line comes back. Now the router asks C, and C says: I have no such order.
+quote asks for order status when the session comes back
+quote each child that the wholesaler does not know
+set s ""
+unlink R J
+unlink K C
+link R C plain
+then send R C "my order?"
+then send C R "not here"
+
+> The answer sets the 300 free. They go to A, and A buys them.
+quote the router can route the quantity again
+paint c[0] blue
+move c 32.2,18.5
+set l2 "green: bought, blue: still to buy"
+then
+then send R A "buy 300"
+move c 32.2,22.3
+then send A R "300 bought" green
+then move c 32.2,26.1
+paint c[0] green
+set s "400 + 300 + 300 = 1,000 bought, none twice"
+set l1 "the part of C went out again only after its answer"
+set l2 "green: bought"
+expect 3 a+b+c green

@@ -1,0 +1,167 @@
+# Flink checkpoint: must it wait until a full input is empty?
+writer technologies-01
+page technologies/apache_flink/apache_flink.md
+stage 36 37.4 10
+t1 text 1.1,2 left "input 1"
+L1 cells 10.6,5 grey "_" side=190 tall=34
+t2 text 1.1,8.9 left "input 2"
+L2 cells 10.6,11.9 grey "_" side=190 tall=34
+T gear 25.4,10 blue h=34
+tn text 25.4,11.2 "task"
+T2 text 25.4,13 "count: 4"
+nb text 27.6,2 ""
+N gear 32.8,10 grey h=34
+nn text 32.4,11.2 "next task"
+kt text 1.1,15.6 left ""
+k bar 27,15.6 gold hidden w=150 0
+C cells 18,21.8 grey "_" side=330 tall=44 below "checkpoint, saved in storage"
+b1 cells 17.6,11.9 blue "1" side=22 tall=22
+b2 cells 14.6,11.9 blue "2" side=22 tall=22
+b3 cells 11.6,11.9 blue "3" side=22 tall=22
+B2 value 5.2,11.9 purple hidden "barrier 2"
+B1 value 5.2,5 purple hidden "barrier 1"
+a1 cells 2.6,5 blue hidden "a" side=22 tall=22
+a2 cells 2.6,5 blue hidden "b" side=22 tall=22
+O value 25.4,5 purple hidden "barrier"
+s7 value 25.4,8.4 green hidden "count: 7"
+s4 value 25.4,8.4 green hidden "count: 4"
+c1 cells 17.6,11.9 green hidden "1" side=22 tall=22
+c2 cells 14.6,11.9 green hidden "2" side=22 tall=22
+d4 value 7,21.8 green hidden "count: 4"
+d1 cells 21,21.8 green hidden "1" side=22 tall=22
+d2 cells 18,21.8 green hidden "2" side=22 tall=22
+d3 cells 15,21.8 green hidden "3" side=22 tall=22
+c3 cells 11.6,11.9 green hidden "3" side=22 tall=22
+r1 text 1.1,28.2 left ""
+r2 text 1.1,30.2 left ""
+l1 text 1.1,33.4 left "blue: a record. Purple: a barrier, it starts a save"
+l2 text 1.1,35.4 left "gold: must wait. Green: saved"
+example 0 1 2 3 4 5 6 7 the numbers of the records and a count of them in this drawing
+
+> Flink sends a barrier into each input. It tells the task to save its count.
+quote injects a **checkpoint barrier** — a control record, not a data record — into every source
+show B1+B2
+then move B1 11,5
+move B2 6.5,11.9
+show a1
+then move a1 5.9,5
+expect 2 B1+B2 purple
+
+> Barrier 1 is at the task. The task shuts input 1: the records behind it wait.
+quote holding back records that keep arriving on channels whose barrier already passed
+move B1 16.3,5
+move a1 11.4,5
+then set nb "1 of 2 barriers"
+paint L1[0] gold
+paint a1[0] gold
+show a2
+then move a2 8.6,5
+paint a2[0] gold
+expect 2 a1+a2 gold
+
+> It counts the 3 records of input 2 first. Only then can barrier 2 get to it.
+quote must wait for the barrier to arrive on *every* channel before snapshotting
+show k
+set kt "the checkpoint waits"
+then move b1 25.4,8.4
+move b2 17.6,11.9
+move b3 14.6,11.9
+move B2 9.5,11.9
+then hide b1
+set T2 "count: 5"
+fill k 1/3
+set kt "it waits: 1 of 3 done"
+then move b2 25.4,8.4
+move b3 17.6,11.9
+move B2 12.5,11.9
+then hide b2
+set T2 "count: 6"
+fill k 2/3
+set kt "it waits: 2 of 3 done"
+then move b3 25.4,8.4
+move B2 16.3,11.9
+then hide b3
+set T2 "count: 7"
+fill k 1
+set kt "it waits: 3 of 3 done"
+set nb "2 of 2 barriers"
+
+> Now it saves its count, 7, sends the barrier on and opens input 1 again.
+quote it asynchronously snapshots its own local state to the configured checkpoint storage and forwards the barrier downstream
+show s7
+then move s7 7,21.8
+then hide B1+B2
+set nb ""
+set kt "it waited for 3 records"
+show O
+then move O 32,5
+paint L1[0] grey
+paint a1[0]+a2[0] blue
+then set r1 "aligned: waits for 3 records, saves count 7"
+expect 1 s7 green
+
+> Start again, unaligned: barrier 1 arrives, and the task sends it on at once.
+quote The task sends that barrier downstream at once
+hide O+s7+k+a1+a2
+set T2 "count: 4"
+set nb ""
+move B1 5.2,5
+move O 25.4,5
+move b1 17.6,11.9
+move b2 14.6,11.9
+move b3 11.6,11.9
+move B2 6.5,11.9
+move a1 2.6,5
+move a2 2.6,5
+fill k 0
+set kt ""
+then show B1+B2+b1+b2+b3
+then move B1 16.3,5
+show a1
+then move a1 11.4,5
+then set nb "1 of 2 barriers"
+hide B1
+show O
+then move O 32,5
+expect 3 b1+b2+b3 blue
+
+> It saves its count, 4, and a copy of the 3 records in front of barrier 2.
+quote records still in front of the barriers on the other channels
+show s4
+then move s4 7,21.8
+then show c1+c2+c3
+then move c1 21,21.8
+move c2 18,21.8
+move c3 15,21.8
+then set r2 "unaligned: waits for none, saves count 4 and 3 records"
+expect 3 c1+c2+c3 green
+
+> The task crashes. All that was in its memory and its inputs is gone.
+quote restarts from the last completed checkpoint
+fail T
+set T2 "count: lost"
+set nb ""
+then hide a1+b1+b2+b3+B2+O
+expect 4 s4+c1+c2+c3 green
+
+> It takes the saved count, 4, and then does the 3 saved records: 7 again.
+quote After a restore the task processes those saved records first.
+heal T blue
+show d4
+then move d4 25.4,8.4
+then hide d4
+set T2 "count: 4"
+show d1
+then move d1 25.4,8.4
+then hide d1
+set T2 "count: 5"
+show d2
+then move d2 25.4,8.4
+then hide d2
+set T2 "count: 6"
+show d3
+then move d3 25.4,8.4
+then hide d3
+set T2 "count: 7"
+set nb "saved 4 + 3 = 7"
+expect 4 s4+c1+c2+c3 green

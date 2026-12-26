@@ -1,0 +1,174 @@
+# A slow phone gets new prices all the time. Why does it see only one coin?
+writer fintech-02
+page fintech/market_data_feeds_and_multicast/market_data_feeds_and_multicast.md
+stage 36 28.6 10
+example 1 2 3 three coins, three batches of prices, and the phone takes 1 price a batch
+F server 4.1,4.4 blue h=28 beside "" ""
+ft text 4.1,7.3 "exchange"
+L cells 17,9 grey "_ _ _" side=50 tall=34
+lt text 22.4,12.2 "next"
+bt text 11.6,12.2 "back"
+S cells 31,9 grey "_|_|_" side=40 tall=34
+pt text 31,1.7 "phone"
+sa text 34.3,5.2 "A"
+sb text 34.3,9 "B"
+sc text 34.3,12.8 "C"
+rt text 1.1,16.4 left "the gateway: if a coin is in the line, its new price"
+R cells 13,19 purple "_" side=236 tall=24
+r text 13,19 "goes to the back"
+s text 1.1,22.5 left ""
+l1 text 1.1,24.8 left "A, B, C: three coins in this example"
+l2 text 1.1,27.1 left "blue: in the line, green: on the phone"
+A1 cells 8.2,4.4 blue hidden "A1" side=34 tall=24
+A2 cells 8.2,4.4 blue hidden "A2" side=34 tall=24
+A3 cells 8.2,4.4 blue hidden "A3" side=34 tall=24
+B1 cells 8.2,4.4 blue hidden "B1" side=34 tall=24
+B2 cells 8.2,4.4 blue hidden "B2" side=34 tall=24
+B3 cells 8.2,4.4 blue hidden "B3" side=34 tall=24
+C1 cells 8.2,4.4 blue hidden "C1" side=34 tall=24
+C2 cells 8.2,4.4 blue hidden "C2" side=34 tall=24
+C3 cells 8.2,4.4 blue hidden "C3" side=34 tall=24
+
+> The prices of 3 coins go into a line. The phone is slow: it takes 1 of 3.
+quote drained about 10 messages for every 100
+show A1
+then move A1 22.4,4.4
+then move A1 22.4,9
+then show B1
+then move B1 17,4.4
+then move B1 17,9
+then show C1
+then move C1 11.6,4.4
+then move C1 11.6,9
+then move A1 31,5.2
+then paint A1[0] green
+then move B1 22.4,9
+move C1 17,9
+expect 1 A1 green
+expect 2 B1+C1 blue
+
+> The line keeps 1 price a coin. A new one goes to the back, its old one goes.
+quote The queue can never hold more than one entry per instrument.
+show A2
+then move A2 11.6,4.4
+then move A2 11.6,9
+then show B2
+then move B2 11.6,4.4
+then hide B1
+then move C1 22.4,9
+move A2 17,9
+then move B2 11.6,9
+then show C2
+then move C2 11.6,4.4
+then hide C1
+then move A2 22.4,9
+move B2 17,9
+then move C2 11.6,9
+expect 3 A2+B2+C2 blue
+
+> B and C went to the back again, so A is next. The phone gets A once more.
+quote Do not remove the old entry and add the new one at the back
+move A2 31,5.2
+then paint A2[0] green
+hide A1
+then move B2 22.4,9
+move C2 17,9
+expect 1 A2 green
+expect 2 B2+C2 blue
+
+> The next 3 prices do the same. B and C never get to the phone.
+quote the other 40 would never reach the client
+show A3
+then move A3 11.6,4.4
+then move A3 11.6,9
+then show B3
+then move B3 11.6,4.4
+then hide B2
+then move C2 22.4,9
+move A3 17,9
+then move B3 11.6,9
+then show C3
+then move C3 11.6,4.4
+then hide C2
+then move A3 22.4,9
+move B3 17,9
+then move C3 11.6,9
+then move A3 31,5.2
+then paint A3[0] green
+hide A2
+then move B3 22.4,9
+move C3 17,9
+then set s "3 turns: the phone got A, A, A"
+expect 1 A3 green
+
+> Start again. Now a new price takes the place of the old one.
+quote Updating a queued instrument preserves its place in send order
+set s ""
+hide A3+B3+C3
+then move A1 8.2,4.4
+move A2 8.2,4.4
+move A3 8.2,4.4
+move B1 8.2,4.4
+move B2 8.2,4.4
+move B3 8.2,4.4
+move C1 8.2,4.4
+move C2 8.2,4.4
+move C3 8.2,4.4
+paint A1[0] blue
+paint A2[0] blue
+paint A3[0] blue
+then set r "takes the place of the old one"
+then show A1
+then move A1 22.4,4.4
+then move A1 22.4,9
+then show B1
+then move B1 17,4.4
+then move B1 17,9
+then show C1
+then move C1 11.6,4.4
+then move C1 11.6,9
+then move A1 31,5.2
+then paint A1[0] green
+then move B1 22.4,9
+move C1 17,9
+then show A2
+then move A2 11.6,4.4
+then move A2 11.6,9
+then show B2
+then move B2 22.4,4.4
+then hide B1
+then move B2 22.4,9
+then show C2
+then move C2 17,4.4
+then hide C1
+then move C2 17,9
+expect 3 B2+C2+A2 blue
+expect 1 A1 green
+
+> B kept its place in front. So this time the phone gets B.
+quote Updating a queued instrument preserves its place in send order
+move B2 31,9
+then paint B2[0] green
+then move C2 22.4,9
+move A2 17,9
+expect 2 A1+B2 green
+
+> The next 3 prices come, and C is in front. Now the phone has every coin.
+quote sees all 50 instruments within five send cycles
+show A3
+then move A3 17,4.4
+then hide A2
+then move A3 17,9
+then show B3
+then move B3 11.6,4.4
+then move B3 11.6,9
+then show C3
+then move C3 22.4,4.4
+then hide C2
+then move C3 22.4,9
+then move C3 31,12.8
+then paint C3[0] green
+then move A3 22.4,9
+move B3 17,9
+then set s "3 turns: A, B, C. Before: A, A, A"
+expect 3 A1+B2+C3 green

@@ -1,0 +1,304 @@
+# The program asks for each lost packet at once. Why is one never repaired?
+writer fintech-02
+page fintech/market_data_feeds_and_multicast/market_data_feeds_and_multicast.md
+stage 36 36 10
+example 1 2 3 4 5 6 7 8 9 the packets of this drawing
+example 0 1 2 3 the number of answers a second that the server of this drawing gives
+X server 3,7.1 blue h=26 beside "" ""
+xt text 3.9,10 "exchange"
+at text 8.2,4.6 "A"
+bt text 8.2,9.6 "B"
+LA cells 16,4.6 grey "_" side=138 tall=24
+LB cells 16,9.6 grey "_" side=138 tall=24
+kt text 28.9,1.8 "the program"
+K cells 28.9,13 grey "_|_|_|_|_|_|_|_|_" side=22 tall=18
+R server 9.6,15 purple h=26 beside "" ""
+rt text 7.4,15 right "repair"
+T0 cells 9.6,18.8 grey "_ _ _" side=18 tall=18
+T cells 9.6,18.8 purple "_ _ _" side=18 tall=18
+tt text 13.3,18.8 left "answers left: 3"
+ex text 1.1,21.6 left "in this example: 3 answers a second"
+b bar 21.5,24.8 orange w=180 hidden 0 "wait" ""
+m mark 21.5,24.1 hidden grey "delay of B"
+s text 1.1,30.2 left ""
+l1 text 1.1,32.5 left "green: read, orange: waits for the one before"
+l2 text 1.1,34.7 left "red: lost, purple: from the repair server"
+A1 cells 10.4,4.6 blue hidden "1" side=22 tall=18
+B1 cells 10.4,9.6 blue hidden "1" side=22 tall=18
+A2 cells 10.4,4.6 blue hidden "2" side=22 tall=18
+B2 cells 10.4,9.6 blue hidden "2" side=22 tall=18
+A3 cells 10.4,4.6 blue hidden "3" side=22 tall=18
+B3 cells 10.4,9.6 blue hidden "3" side=22 tall=18
+A4 cells 10.4,4.6 blue hidden "4" side=22 tall=18
+B4 cells 10.4,9.6 blue hidden "4" side=22 tall=18
+A5 cells 10.4,4.6 blue hidden "5" side=22 tall=18
+A6 cells 10.4,4.6 blue hidden "6" side=22 tall=18
+B6 cells 10.4,9.6 blue hidden "6" side=22 tall=18
+A7 cells 10.4,4.6 blue hidden "7" side=22 tall=18
+A8 cells 10.4,4.6 blue hidden "8" side=22 tall=18
+B8 cells 10.4,9.6 blue hidden "8" side=22 tall=18
+A9 cells 10.4,4.6 blue hidden "9" side=22 tall=18
+q value 26.2,15 orange hidden "2?"
+r2 cells 12.4,15 purple hidden "2" side=22 tall=18
+r4 cells 12.4,15 purple hidden "4" side=22 tall=18
+r6 cells 12.4,15 purple hidden "6" side=22 tall=18
+r8 cells 12.4,15 purple hidden "8" side=22 tall=18
+n value 12.4,15 red hidden "no"
+
+> The exchange sends each packet on two lines. The copy on B comes a bit later.
+quote The re-request server
+show A1
+then move A1 16,4.6
+show B1
+then move A1 21.6,4.6
+then move A1 28.9,4.20
+move B1 16,9.6
+then paint A1[0] green
+move B1 21.6,9.6
+then move B1 28.9,4.20
+then hide B1
+expect 1 A1 green
+
+> Line A loses packet 2. So packet 3 has to wait, and the program sees a gap.
+quote the moment it saw any gap
+show A2
+then move A2 12,4.6
+then move A2 12,7.1
+paint A2[0] red
+show A3
+then move A3 16,4.6
+then move A3 21.6,4.6
+show B2
+then move A3 28.9,8.60
+then paint A3[0] orange
+expect 1 A3 orange
+expect 1 A2 red
+
+> The program asks for 2 at once. But line B is bringing 2 already.
+quote for messages it was about to receive
+show q
+then move q 12.4,15
+move B2 16,9.6
+show B3
+then hide T[2]
+set tt "answers left: 2"
+expect 2 T purple
+expect 1 B2 blue
+
+> Line B brings 2, so 3 goes on. The repair comes too, but nobody needs it.
+quote Line B usually filled line A's gaps
+hide q
+then show r2
+move B2 21.6,9.6
+then move B2 28.9,6.40
+move B3 21.6,9.6
+then paint B2[0] green
+paint A3[0] green
+move r2 25.6,15
+then move B3 28.9,8.60
+paint r2[0] grey
+then hide B3
+dim r2
+expect 3 A1+B2+A3 green
+
+> Packets 4 and 6 do the same. Now all 3 answers of this second are used up.
+quote sent thousands of requests
+hide r2
+set s "the copies of 5 and 7 on line B are not drawn"
+move q 26.2,15
+set q "4?"
+then show A4
+then move A4 15,4.6
+then move A4 15,7.1
+paint A4[0] red
+show A5
+then move A5 21.6,4.6
+show B4
+then move A5 28.9,13.00
+show A6
+then move A6 18,4.6
+then paint A5[0] orange
+show q
+move A6 18,7.1
+paint A6[0] red
+show A7
+then move q 12.4,15
+move B4 16,9.6
+move A7 21.6,4.6
+show B6
+then hide T[1]
+set tt "answers left: 1"
+move A7 28.9,17.40
+move B4 28.9,10.80
+then hide q
+paint B4[0] green
+paint A5[0] green
+paint A7[0] orange
+show r4
+then move q 26.2,15
+set q "6?"
+move r4 25.6,15
+then show q
+hide r4
+then move q 12.4,15
+move B6 16,9.6
+then hide T[0]
+set tt "answers left: 0"
+move B6 28.9,15.20
+then hide q
+paint B6[0] green
+paint A7[0] green
+show r6
+then move r6 25.6,15
+then dim r6
+paint r6[0] grey
+expect 7 A1+B2+A3+B4+A5+B6+A7 green
+
+> Both lines lose 8. This repair is really needed, but the server says no.
+quote real gaps then went unfilled
+hide r6
+set s "the copy of 9 on line B is not drawn"
+move q 26.2,15
+set q "8?"
+then show A8
+then move A8 21,4.6
+then move A8 21,7.1
+paint A8[0] red
+show A9
+then move A9 21.6,4.6
+show B8
+then move A9 28.9,21.80
+move B8 21,9.6
+then paint A9[0] orange
+move B8 21,12.2
+paint B8[0] red
+then show q
+then move q 12.4,15
+then hide q
+then show n
+then move n 25.8,15
+then set s "8 is missing, so 9 and all later packets wait"
+expect 1 A9 orange
+expect 2 A8+B8 red
+
+> Start again. Now the program waits a little longer than line B needs.
+quote Set the gap timeout from the measured A/B skew
+hide n+A2+A3+A4+A5+A6+A7+A8+A9+B2+B4+B6+B8
+set s ""
+then move A2 10.4,4.6
+move A3 10.4,4.6
+move A4 10.4,4.6
+move A5 10.4,4.6
+move A6 10.4,4.6
+move A7 10.4,4.6
+move A8 10.4,4.6
+move A9 10.4,4.6
+move B2 10.4,9.6
+move B3 10.4,9.6
+move B4 10.4,9.6
+move B6 10.4,9.6
+move B8 10.4,9.6
+paint A2[0] blue
+paint A3[0] blue
+paint A4[0] blue
+paint A5[0] blue
+paint A6[0] blue
+paint A7[0] blue
+paint A8[0] blue
+paint A9[0] blue
+paint B2[0] blue
+paint B4[0] blue
+paint B6[0] blue
+paint B8[0] blue
+move n 12.4,15
+move q 26.2,15
+show T[0]+T[1]+T[2]+b+m
+set tt "answers left: 3"
+then show A2
+then move A2 12,4.6
+then move A2 12,7.1
+paint A2[0] red
+show A3
+then move A3 21.6,4.6
+show B2
+then move A3 28.9,8.60
+then paint A3[0] orange
+fill b 1/4
+move B2 16,9.6
+then fill b 2/4
+move B2 28.9,6.40
+then paint B2[0] green
+paint A3[0] green
+expect 3 A1+B2+A3 green
+expect 3 T purple
+
+> Line B brings 4 and 6 in time too. No question goes out, all 3 answers stay.
+quote Line B usually filled line A's gaps
+show A4
+fill b 0
+set s "the copies of 5 and 7 on line B are not drawn"
+then move A4 15,4.6
+then move A4 15,7.1
+paint A4[0] red
+show A5
+then move A5 21.6,4.6
+show B4
+then move A5 28.9,13.00
+then paint A5[0] orange
+fill b 1/4
+move B4 16,9.6
+then fill b 2/4
+move B4 28.9,10.80
+then paint B4[0] green
+paint A5[0] green
+fill b 0
+then show A6
+then move A6 18,4.6
+then move A6 18,7.1
+paint A6[0] red
+show A7
+then move A7 21.6,4.6
+show B6
+then move A7 28.9,17.40
+then paint A7[0] orange
+fill b 1/4
+move B6 16,9.6
+then fill b 2/4
+move B6 28.9,15.20
+then paint B6[0] green
+paint A7[0] green
+expect 7 A1+B2+A3+B4+A5+B6+A7 green
+expect 3 T purple
+
+> Both lines lose 8. The wait runs out, the program asks, and the repair comes.
+quote Set the gap timeout from the measured A/B skew
+show A8
+fill b 0
+set s ""
+then move A8 21,4.6
+then move A8 21,7.1
+paint A8[0] red
+show A9
+then move A9 21.6,4.6
+show B8
+then move A9 28.9,21.80
+then paint A9[0] orange
+fill b 1/4
+move B8 21,9.6
+then fill b 2/4
+move B8 21,12.2
+paint B8[0] red
+then fill b 3/4
+then fill b 1
+then show q
+then move q 12.4,15
+then hide T[2]
+set tt "answers left: 2"
+then hide q
+show r8
+then move r8 25.6,15
+then move r8 28.9,19.60
+then paint r8[0] green
+paint A9[0] green
+then set s "wait for line B first, then ask: all 9 are read"
+expect 9 A1+B2+A3+B4+A5+B6+A7+r8+A9 green

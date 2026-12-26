@@ -1,0 +1,87 @@
+# The same Rust code panics in edition 2021 and works in 2024. What moved?
+writer rust-02
+page rust/modules_crates_and_cargo/editions_toolchains_and_msrv.md
+stage 36 36.4 10
+example 0 1 the number of read guards that are out in this drawing
+T cells 8.2,5.8 grey "_" side=136 tall=42 "test: is a value in the slot?"
+E cells 8.2,17.2 grey "_" side=136 tall=42 below "else block: write 7"
+S cells 28.6,9.7 grey "_" side=92 tall=74 "slot (RefCell)"
+R cells 28.6,17.2 grey "0" side=34 tall=28 below "read guards out"
+d dot 3.2,5.8 blue
+g cells 28.6,11.4 gold "_" side=76 tall=26
+w cells 10.2,17.2 teal hidden "7" side=28 tall=26
+v text 28.6,7.9 "None"
+v7 cells 28.6,7.9 teal hidden "_" side=70 tall=26
+e text 28.6,2.6 "edition 2021"
+o1 text 1.1,24.2 left ""
+o2 text 1.1,26.1 left ""
+l1 text 1.1,29 left "test: if let Some(v) = *slot.borrow()"
+l2 text 1.1,30.9 left "else: *slot.borrow_mut() = Some(7)"
+l3 text 1.1,32.8 left "blue dot: the program, red: it panics"
+l4 text 1.1,34.7 left "gold: read guard, no write while it is out"
+set g[0] "read guard"
+set v7[0] "Some(7)"
+
+> The test looks into the slot. For that the slot hands out a read guard.
+quote if let Some(v) = *slot.borrow()
+quote On edition 2021 the same code compiles
+quote *slot.borrow_mut() = Some(7);
+link T S "borrow"
+then send T S
+then unlink T S
+then move g 10.2,5.8
+set R[0] "1"
+expect 1 g gold
+
+> The slot holds None, so the program goes to the else block. The guard stays out.
+quote the temporary lives until the end of the whole
+send S T "None"
+then move d 3.2,17.2
+expect 1 g gold
+
+> The else block wants to write 7. One read guard is out, so the slot says no.
+quote then panics with "RefCell already borrowed" at runtime
+show w
+then send E S "write?"
+then paint R[0] red
+then send S E "no" red
+then paint d red
+set o1 "2021: guard out during else, the program panics"
+expect 1 d red
+
+> Start again with edition 2024. The test gets its guard and finds None.
+quote On edition 2024
+hide w
+paint d blue
+move g 28.6,11.4
+paint R[0] grey
+then set R[0] "0"
+set e "edition 2024"
+move d 3.2,5.8
+then link T S "borrow"
+then send T S
+then unlink T S
+then move g 10.2,5.8
+set R[0] "1"
+then send S T "None"
+expect 1 g gold
+
+> Now the guard goes back first. Only then does the else block start.
+quote drops before the `else` block runs
+then move g 28.6,11.4
+then set R[0] "0"
+then move d 3.2,17.2
+expect 1 R "0"
+
+> The else block writes 7. No guard is out, so the slot lets it in.
+quote so `borrow_mut` succeeds
+show w
+then send E S "write?"
+then paint R[0] green
+then send S E "yes" green
+then hide v
+move w 28.6,7.9
+then hide w
+show v7
+set o2 "2024: guard back before else, the write works"
+expect 1 v7 teal

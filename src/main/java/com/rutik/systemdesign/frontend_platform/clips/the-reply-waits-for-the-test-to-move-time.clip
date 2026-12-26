@@ -1,0 +1,104 @@
+# A test with a fake clock hangs until its time is up. Who should move the clock?
+writer frontend-02
+page frontend_platform/frontend_testing_and_ci/frontend_testing_and_ci.md
+stage 36 33.4 10
+example 0 1 2 3 4 5 seconds: Vitest stops a test after 5 s when nothing else is set
+example 100 200 300 the wait of 300 ms of the page, in three equal parts
+tt text 1.1,1.6 left "the test, line by line"
+L cells 7.4,6.9 grey "_|_|_" side=126 tall=26
+a1 text 7.4,3.9 "ask for shoes"
+a2 text 7.4,6.9 "wait for the reply"
+a3 text 7.4,9.9 "clock +300 ms"
+b2 text 7.4,6.9 hidden "clock +300 ms"
+b3 text 7.4,9.9 hidden "wait for the reply"
+E text 15.2,6.9 ""
+H server 31.4,6.1 grey h=34
+hn text 31.4,8.7 "handler"
+hd text 31.4,10.5 "a fake server"
+HB text 31.4,11 ""
+Q value 16.9,3.9 blue hidden "shoes?"
+R value 25.4,6.1 purple hidden "reply"
+C clock 22.6,18.2 gold h=34
+cn text 22.6,20.8 "fake clock"
+kf bar 18.6,24 gold w=150 0 "fake time" "0 of 300 ms"
+kr bar 18.6,26.2 grey w=150 0 "real time" "0 of 5 s"
+o1 text 1.1,28.7 left ""
+o2 text 1.1,30.6 left ""
+lg text 1.1,32.8 left "blue: this line runs. Orange: waits. Green: done. Red: fails"
+
+> A test asks for shoes, and its next line waits. Its clock is a fake one.
+quote await search("shoes");
+quote vi.useFakeTimers();
+paint L[0] blue
+show Q
+then move Q 27.3,3.9
+then hide Q
+paint L[0] green
+paint L[1] orange
+expect 1 L orange
+
+> The handler plays a slow server. It holds the reply for 300 ms of fake time.
+quote schedules an ordinary `setTimeout`
+quote await delay(300);
+show R from H
+then link HB C "ring at 300 ms"
+expect 1 R purple
+
+> A fake clock moves only when the test moves it. But that line is never reached.
+quote resolves only when the test advances the clock
+quote BROKEN: hangs until the test timeout
+fill kr 1/5
+set kr "1 of 5 s"
+then fill kr 2/5
+set kr "2 of 5 s"
+then fill kr 3/5
+set kr "3 of 5 s"
+then fill kr 4/5
+set kr "4 of 5 s"
+then fill kr 1
+set kr "5 of 5 s"
+then paint L[1] red
+set o1 "wait first: 5 s gone, the test fails"
+expect 1 L red
+
+> Start again, with the lines in another order. The test asks and does not wait.
+quote FIX: start the request, then advance the fake clock past the delay
+unlink HB C
+hide R
+hide a2+a3
+paint L[0..2] grey
+fill kr 0
+set kr "0 of 5 s"
+move Q 16.9,3.9
+then show b2+b3
+then paint L[0] blue
+show Q
+then move Q 27.3,3.9
+then hide Q
+paint L[0] green
+then show R from H
+then link HB C "ring at 300 ms"
+expect 1 L green
+
+> So its next line can move the fake clock by 300 ms. The timer rings.
+quote await vi.advanceTimersByTimeAsync(300);
+paint L[1] blue
+then send E C "+300 ms" blue
+then fill kf 1/3
+set kf "100 of 300 ms"
+then fill kf 2/3
+set kf "200 of 300 ms"
+then fill kf 1
+set kf "300 of 300 ms"
+then unlink HB C
+then send C HB "ring" gold
+expect 1 L blue
+
+> The handler lets the reply go. The test gets it after almost no real time.
+quote await pending;
+paint L[1] green
+paint L[2] orange
+then move R 17.2,9.9
+then paint L[2] green
+set o2 "clock first: the reply comes at once, the test goes on"
+expect 3 L green

@@ -1,0 +1,99 @@
+# A deposit is in the ledger, then its block leaves the chain. What now?
+writer fintech-01
+page fintech/crypto_custody_and_onchain_operations/crypto_custody_and_onchain_operations.md
+stage 36 34.6 10
+example -0.5 99 100 101 102 103 104 105 106 0.5 heights of the page, with 0.5 BTC = 50,000,000 of its smallest unit
+example 1 2 3 4 5 6 7 blocks counted from 100: 6 on branch A, 7 on branch B
+wt text 1.1,2.3 left "waiting room"
+M cells 15,2.3 grey "_" side=60 tall=24
+n0 text 4.1,5.6 "99"
+n1 text 7.7,5.6 "100"
+n2 text 11.3,5.6 "101"
+n3 text 14.9,5.6 "102"
+n4 text 18.5,5.6 "103"
+n5 text 22.1,5.6 "104"
+n6 text 25.7,5.6 "105"
+n7 text 29.3,5.6 "106"
+A cells 14.9,8.2 blue "A _ A A A A A" side=32 tall=30
+hide A[1..6]
+B cells 18.5,12.4 purple "B B B B B B B" side=32 tall=30
+hide B[0..6]
+d cells 15,2.3 gold hidden "0.5" side=30 tall=18
+X gear 7.7,19.6 blue h=28 beside "" ""
+xt text 9.7,19.6 left "exchange"
+ds text 17.5,19.6 left ""
+lt text 1.1,24 left "ledger"
+L cells 19.3,24 grey "_ _" side=112 tall=30
+e1 cells 13.5,24 green hidden "+0.5" side=46 tall=21
+e2 cells 25.1,24 red hidden "-0.5" side=46 tall=21
+u text 1.1,27.2 left "Alice can spend: 0 BTC"
+l1 text 1.1,30.2 left "blue: blocks of the chain, the numbers count them"
+l2 text 1.1,32.2 left "gold: the deposit of Alice, in BTC"
+
+> Alice pays 0.5 BTC to her exchange. The payment waits, then block 100 takes it.
+quote A transaction seen in the mempool
+quote new Deposit("btc", "ab12", 0, "alice", 50_000_000L, 100, "h100")
+show d
+then show A[1]
+then move d A[1]
+then set ds "1 of 6 blocks"
+
+> A young block can still be replaced. So the exchange waits for 6 blocks.
+quote a custodian credits a deposit only at a depth its policy accepts
+quote Each extra block makes a reorg less likely
+show A[2]
+set ds "2 of 6 blocks"
+then show A[3]
+set ds "3 of 6 blocks"
+then show A[4]
+set ds "4 of 6 blocks"
+then show A[5]
+set ds "5 of 6 blocks"
+then show A[6]
+set ds "6 of 6 blocks"
+expect 7 A blue
+
+> 6 blocks are there. The exchange writes +0.5 in its ledger: Alice can spend it.
+quote depth 6: credit
+send A[1] X "6 deep"
+then show e1 from X
+then set u "Alice can spend: 0.5 BTC"
+
+> Now a longer branch B comes out, with 7 blocks. It replaces the blocks of A.
+quote A block can be replaced by a competing block at the same height.
+show B[0]
+show B[1]
+show B[2]
+show B[3]
+show B[4]
+show B[5]
+show B[6]
+set ds ""
+set l1 "blue: the chain, grey: blocks that no longer count"
+then paint B[0..6] blue
+paint A[1..6] grey
+dim A[1..6]
+expect 7 B blue
+
+> The payment is out of the chain and waits again. No block of B has it.
+quote go back to the mempool if they are still valid
+move d M
+set A[1] "A"
+expect 1 d gold
+
+> The exchange noted block A at 100. It looks there again and finds block B.
+quote compares the stored block hash at each height with the canonical one
+set ds "noted: A at 100"
+then send X B[0] "100?"
+then send B[0] X "B"
+then set ds "noted A, now B"
+
+> So it adds -0.5 to the ledger. The old +0.5 stays, and the sum is 0 again.
+quote for any credited deposit whose block left the chain it writes a reversing entry
+quote credit plus reversal, nothing deleted
+math 0.5 - 0.5 = 0
+show e2 from X
+then set u "Alice can spend: +0.5 - 0.5 = 0 BTC"
+set l2 "if a new block takes the deposit, it can count again"
+expect 1 e1 green
+expect 1 e2 red

@@ -1,0 +1,129 @@
+# The venue closes one risky account. Why do two more fall after it?
+writer fintech-01
+page fintech/case_studies/design_a_perpetual_futures_risk_engine.md
+stage 36 36.2 10
+example 2 5 10 8 each box is 2 contracts, so A holds 5 boxes or 10 contracts
+example 100 99 98 97 96 95 94 93 the prices in dollars at which buyers wait
+example 49 50 an account that must keep 5% of 10 contracts at $100, so $50, and has $49
+math 49 - 8 * 1 = 41
+math 8 * 99 * 0.05 = 39.6
+example 6 3 14 at once A, B and C sell 10 + 2 + 2 = 14 contracts, in 3 accounts
+at text 1.1,1.9 left "A owns"
+hv text 1.1,23.4 left "A has $49"
+nd text 1.1,25.2 left "A needs $50"
+E gear 2.8,20 blue h=28 beside "" ""
+et text 4.9,20 left "engine"
+K cells 15,12.65 green "2|2|2|2|2|2|2|2" side=44 tall=19
+kt text 15,2.1 "buyers"
+p0 text 19.6,4.6 "$100"
+p1 text 19.6,6.9 "$99"
+p2 text 19.6,9.2 "$98"
+p3 text 19.6,11.5 "$97"
+p4 text 19.6,13.8 "$96"
+p5 text 19.6,16.1 "$95"
+p6 text 19.6,18.4 "$94"
+p7 text 19.6,20.7 "$93"
+m cells 24,4.6 gold "mark" side=40 tall=18
+bt text 31.5,2.1 "limits"
+a1 cells 2.8,4.5 blue "2" side=30 tall=18
+a2 cells 2.8,6.8 blue "2" side=30 tall=18
+a3 cells 2.8,9.1 blue "2" side=30 tall=18
+a4 cells 2.8,11.4 blue "2" side=30 tall=18
+a5 cells 2.8,13.7 blue "2" side=30 tall=18
+b cells 31.5,13.8 blue "B:2" side=38 tall=18
+c cells 31.5,18.4 blue "C:2" side=38 tall=18
+k bar 23,24.4 gold hidden w=130 0 "pause" ""
+s text 1.1,28.4 left ""
+l1 text 1.1,31 left "a box: 2 contracts. Green: a buyer. Red: has to sell"
+l2 text 1.1,33.1 left "mark: the price that decides who has to sell"
+l3 text 1.1,35.2 left "in this drawing it is the best buyer's price"
+
+> A has $49 and needs $50 to keep 10 contracts. So the engine must sell for A.
+quote the buffer is still below zero
+send E a5 "safe?"
+then send a5 E "no" red
+then paint a1[0]+a2[0]+a3[0]+a4[0]+a5[0] red
+expect 5 a1+a2+a3+a4+a5 red
+
+> The engine sells all 10 at once: 5 rows of buyers go, the mark falls to $95.
+quote A large position sent to the book at once can sweep many price levels
+move a1 K[0]
+move a2 K[1]
+move a3 K[2]
+move a4 K[3]
+move a5 K[4]
+then
+set hv ""
+set nd ""
+then hide a1+a2+a3+a4+a5
+hide K[0]
+hide K[1]
+hide K[2]
+hide K[3]
+hide K[4]
+then move m 24,16.1
+
+> The mark is below the limit of B now. So B is sold too: the mark falls again.
+quote push the mark down, which liquidates the next account
+paint b[0] red
+then move b 15,13.8
+then move b K[5]
+then
+then hide b
+hide K[5]
+then move m 24,18.4
+
+> $94 is the limit of C, so C is sold as well. One sale has closed 3 accounts.
+quote push the mark down, which liquidates the next account
+paint c[0] red
+then move c 31.5,16.1
+then move c 15,16.1
+then move c K[6]
+then
+then hide c
+hide K[6]
+then move m 24,20.7
+set s "3 accounts sold 10 + 2 + 2 = 14 contracts"
+
+> Start again. Now the engine sells only 2 of the 10. The mark falls to $99.
+quote this design closes a large position in parts, 20% first
+math 10 * 20 / 100 = 2
+move a1 2.8,4.5
+move a2 2.8,6.8
+move a3 2.8,9.1
+move a4 2.8,11.4
+move a5 2.8,13.7
+move b 31.5,13.8
+move c 31.5,18.4
+paint b[0]+c[0] blue
+show K[0]
+show K[1]
+show K[2]
+show K[3]
+show K[4]
+show K[5]
+show K[6]
+move m 24,4.6
+set s ""
+then show a1+a2+a3+a4+a5+b+c
+set hv "A has $49"
+set nd "A needs $50"
+then move a1 K[0]
+then
+then hide a1
+hide K[0]
+then move m 24,6.9
+set hv "A has $41"
+set nd "A needs $39.60"
+expect 4 a1+a2+a3+a4+a5 red
+
+> After a pause it looks again. $41 is enough for the 8 left, so it stops here.
+quote checks the buffer again before the next one
+show k
+then fill k 1
+then send E a5 "safe?"
+then send a5 E "yes" green
+then paint a2[0]+a3[0]+a4[0]+a5[0] blue
+set s "in parts: 2 sold, 1 account. At once: 14 sold, 3 accounts"
+set l3 "with a no, the engine would sell the next part"
+expect 6 a2+a3+a4+a5+b+c blue

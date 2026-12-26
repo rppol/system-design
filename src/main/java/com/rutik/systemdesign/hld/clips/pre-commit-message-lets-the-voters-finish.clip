@@ -1,0 +1,87 @@
+# 3PC: one more message, and the databases can finish without their coordinator
+writer hld2-01
+page hld/distributed_transactions/distributed_transactions.md
+stage 36 39.2 10
+t1 text 9.50,1.90 "2PC: two-phase commit"
+t2 text 27.50,1.90 "3PC: three-phase commit"
+X server 9.50,5.70 purple h=34 beside
+Y server 27.50,5.70 purple h=34 beside
+nA text 2.30,15.70 "A"
+nB text 16.70,15.70 "B"
+nC text 20.30,15.70 "C"
+nD text 34.70,15.70 "D"
+A database 5.10,15.70 blue h=32 beside
+sA cells 5.10,19.30 grey "_" side=78 tall=22
+kA lock 5.10,22.10 gold hidden h=20 beside
+B database 13.90,15.70 blue h=32 beside
+sB cells 13.90,19.30 grey "_" side=78 tall=22
+kB lock 13.90,22.10 gold hidden h=20 beside
+C database 23.10,15.70 blue h=32 beside
+sC cells 23.10,19.30 grey "_" side=78 tall=22
+kC lock 23.10,22.10 gold hidden h=20 beside
+D database 31.90,15.70 blue h=32 beside
+sD cells 31.90,19.30 grey "_" side=78 tall=22
+kD lock 31.90,22.10 gold hidden h=20 beside
+b1 bar 9.50,25.10 orange w=150 0
+b2 bar 27.50,25.10 orange w=150 0
+M mark 29.00,23.50 grey "time limit"
+bt text 18.00,29.40 "both bars: time since the crash"
+l1 text 1.10,32.00 left "purple: coordinator, blue: databases, orange: waits"
+l2 text 1.10,33.90 left "green: knows from the coordinator that all said yes"
+r1 text 1.10,36.20 left ""
+r2 text 1.10,38.10 left ""
+
+> The coordinator asks each database for a vote. All lock their rows and say yes.
+quote pre-commit means "everyone has already voted yes"
+quote ### 4.1 Two-Phase Commit (2PC)
+quote ### 4.2 Three-Phase Commit (3PC)
+example 2 3 the names 2PC and 3PC of the page
+send X A+B "ask"
+send Y C+D "ask"
+then show kA+kB+kC+kD
+then send A+B X "yes" green
+send C+D Y "yes" green
+then set sA[0]+sB[0]+sC[0]+sD[0] "own yes"
+expect 4 kA+kB+kC+kD gold
+
+> 2PC would now say commit: make it final. 3PC first tells each that all said yes.
+quote Adds a **pre-commit** phase between prepare and commit
+send Y C+D "all yes"
+then set sC[0]+sD[0] "all yes"
+paint sC[0]+sD[0] green
+expect 2 sC+sD green "all yes"
+
+> Both coordinators crash. No database hears the word commit.
+quote if the coordinator disappears *after* pre-commit
+fail X+Y
+then send A+B X "?" lost
+send C+D Y "?" lost
+
+> A and B compare: two yes. But the coordinator may have decided no, so they wait.
+quote Only if *all* participants vote yes does the coordinator tell everyone to **commit** in phase 2; if any vote no (or time out), it tells everyone to **abort**.
+quote potentially forever if the coordinator crashes mid-protocol
+fill b1 0.4
+fill b2 0.4
+then send A B "own yes"
+then send B A "own yes"
+then paint sA[0]+sB[0] orange
+then set r1 "2PC: a vote that comes too late also counts as no"
+expect 2 sA+sB orange "own yes"
+
+> C and D were told that all said yes. So a no is ruled out, and both know it.
+quote so that participants can independently decide to commit if the coordinator disappears *after* pre-commit
+fill b1 0.6
+fill b2 0.6
+then send C D "all yes" green
+expect 2 sC+sD green "all yes"
+
+> After the time limit they commit on their own. In 2PC the rows stay locked.
+quote plus per-step timeouts
+quote **Guarantee**: non-blocking under coordinator crash (no network partition).
+set sC[0]+sD[0] "committed"
+hide kC+kD
+fill b1 1
+then set r1 "3PC: done after its time limit, 2PC: still waits"
+then set r2 "this holds for a crash, not for a cut in the network"
+expect 2 kA+kB+kC+kD gold
+expect 2 sC+sD green "committed"

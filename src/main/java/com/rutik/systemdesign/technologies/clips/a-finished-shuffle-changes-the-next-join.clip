@@ -1,0 +1,121 @@
+# Spark planned a big join. Can it still change its mind half way?
+writer technologies-01
+page technologies/apache_spark/apache_spark.md
+stage 36 38.4 10
+pt text 1.6,2 left "plan of the join"
+PL cells 6.6,4.8 purple "sort-merge" side=100 tall=26
+DR server 18,6.6 blue h=34
+dt text 18,7.8 "driver"
+g1t text 23,2 left "small table"
+g2t text 23,3.9 left "50 MB, a guess"
+g3t text 23,6 left "broadcast limit"
+g4t text 23,8.8 left "10 MB"
+e1t text 1.6,12 left "executor 1"
+E1 cells 9.2,20.7 grey "_" side=164 tall=154
+e2t text 34.4,12 right "executor 2"
+E2 cells 27,20.7 grey "_" side=164 tall=154
+s1 text 2,17.6 left "its disk"
+s2 text 19.8,17.6 left "its disk"
+J1 cells 9.2,23.8 grey "_" side=152 tall=40 below "join task"
+J2 cells 27,23.8 grey "_" side=152 tall=40 below "join task"
+b11 cells 3.9,20 blue hidden "k1" side=34 tall=22
+g11 cells 11.4,20 gold hidden "k1" side=26 tall=22
+b12 cells 7.7,20 blue hidden "k2" side=34 tall=22
+g12 cells 14.4,20 gold hidden "k2" side=26 tall=22
+b21 cells 21.7,20 blue hidden "k1" side=34 tall=22
+g21 cells 29.2,20 gold hidden "k1" side=26 tall=22
+b22 cells 25.5,20 blue hidden "k2" side=34 tall=22
+g22 cells 32.2,20 gold hidden "k2" side=26 tall=22
+m1 value 9.2,15.2 grey hidden "gold: 4 MB"
+m2 value 27,15.2 grey hidden "gold: 4 MB"
+v value 25.2,3.9 grey hidden "8 MB"
+h1 cells 11.4,15.2 gold hidden "k1" side=26 tall=22
+h2 cells 14.4,15.2 gold hidden "k2" side=26 tall=22
+h3 cells 29.2,15.2 gold hidden "k1" side=26 tall=22
+h4 cells 32.2,15.2 gold hidden "k2" side=26 tall=22
+c1 cells 18,5 gold hidden "k1+k2" side=54 tall=24
+c2 cells 18,5 gold hidden "k1+k2" side=54 tall=24
+o1 text 1.1,30.4 left ""
+o2 text 1.1,32.2 left ""
+l1 text 1.1,34.8 left "blue: big table. Gold: small table"
+l2 text 1.1,36.7 left "k1, k2: two groups of join keys"
+example 0 1 2 4 8 10 50 MB of a small table and parts in this drawing
+
+> Both tables are cut by join key. Each executor writes its parts to its own disk.
+quote each map task writes one data file sorted by target partition
+show b11+g11+b12+g12+b21+g21+b22+g22
+then move b11 3.9,15.2
+move g11 11.4,15.2
+move b12 7.7,15.2
+move g12 14.4,15.2
+move b21 21.7,15.2
+move g21 29.2,15.2
+move b22 25.5,15.2
+move g22 32.2,15.2
+expect 4 b11+b12+b21+b22 blue
+expect 4 g11+g12+g21+g22 gold
+
+> By the first plan, executor 1 joins all k1 and 2 joins all k2: half must travel.
+quote A reducer fetches its byte range from every map output
+quote Both sides shuffled and sorted
+move b11 3.9,23.8
+move g11 11.4,23.8
+move b22 25.5,23.8
+move g22 32.2,23.8
+then move b21 7.7,23.8
+move g21 14.4,23.8
+then move b12 21.7,23.8
+move g12 29.2,23.8
+then set o1 "sort-merge: 2 of 4 blue parts cross the network"
+expect 4 b11+b12+b21+b22 blue
+
+> Again, with AQE: the parts are on disk, and each executor reports their size.
+quote When a stage's shuffle finishes, Spark knows the real bytes per partition.
+math 4 + 4 = 8
+move b11 3.9,15.2
+move g11 11.4,15.2
+move b12 7.7,15.2
+move g12 14.4,15.2
+move b21 21.7,15.2
+move g21 29.2,15.2
+move b22 25.5,15.2
+move g22 32.2,15.2
+then show m1+m2
+then move m1 18,5
+move m2 18,5
+then hide m1+m2
+set g2t "8 MB, measured"
+
+> 8 MB is below the limit, so the driver changes the plan of the waiting join.
+quote using measured sizes to coalesce partitions, split skew and change join strategy for the stages that have not run yet
+show v
+then move v 31.6,8.8
+then set g4t "10 MB  >"
+paint v green
+paint PL[0] green
+set PL[0] "broadcast"
+expect 1 PL green "broadcast"
+
+> The driver collects the small table and sends a full copy to each executor.
+quote Small side collected to the driver and sent to every executor
+show h1+h2+h3+h4
+then move h1 18,5
+move h2 18,5
+move h3 18,5
+move h4 18,5
+then hide h1+h2+h3+h4
+show c1+c2
+then move c1 12.6,23.8
+move c2 30.4,23.8
+dim g11+g12+g21+g22
+expect 2 c1+c2 gold
+
+> Now each join task has every gold key at home. No blue part has to travel.
+quote on the executor that holds them where possible
+move b11 3.9,23.8
+move b12 7.7,23.8
+move b21 21.7,23.8
+move b22 25.5,23.8
+then set o2 "broadcast: 0 of 4 blue parts cross the network"
+expect 4 b11+b12+b21+b22 blue
+

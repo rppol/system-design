@@ -1,0 +1,143 @@
+# A new route table goes live. Why do other tasks stand still for 45 ms?
+writer rust-01
+page rust/case_studies/design_a_high_performance_l7_proxy.md
+stage 36 40.4 10
+example 0 1 2 3 15 45 three parts of 40 MiB and three tasks in this drawing, 45 ms from the 30 to 45 ms of the page
+math 3 * 40 = 120
+C cells 18,2.8 purple "config" side=62 tall=30
+O cells 7.6,10.4 blue "_ _ _" side=28 tall=30
+on text 5.3,7.6 "old, 120 MiB"
+N cells 28.4,10.4 teal hidden "_ _ _" side=28 tall=30
+nn text 32,7.6 ""
+c text 8.6,14.6 left "owners: 2"
+W cells 7.6,20.2 grey "_" side=72 tall=36
+wn text 4.5,17.3 "worker"
+Q cells 7.6,20.2 blue "request" side=58 tall=26
+Z cells 7.6,20.2 red hidden "free" side=58 tall=26
+b bar 7.6,23.6 red hidden w=72 0 "" ""
+bt text 13.4,23.6 ""
+P cells 26,20.2 grey hidden "reaper" side=60 tall=36
+U text 26,18 ""
+V text 22.8,20 ""
+G value 18,6.6 blue hidden "old"
+d bar 26,23.6 green hidden w=60 0 "" ""
+dt text 31.4,23.6 ""
+D cells 27,27.4 grey "_ _ _" side=30 tall=30
+A cells 4.2,27.4 grey hidden "A" side=26 tall=26
+B cells 7.6,27.4 grey hidden "B" side=26 tall=26
+T cells 11,27.4 grey hidden "C" side=26 tall=26
+dn text 27,30.1 "tasks done"
+o1 text 1.1,33 left ""
+o2 text 1.1,34.9 left ""
+l1 text 1.1,37.4 left "a line to a table: an owner that holds it"
+l2 text 1.1,39.3 left "orange: waits, red and green: frees the table"
+link C O purple
+link W O blue
+
+> A swap moves config to a new table. A request still holds the old one.
+quote let old = self.current.swap(Arc::new(next));
+show N
+set nn "new table"
+then unlink C O
+link C N purple
+then set c "owners: 1"
+expect 3 O blue
+
+> The request ends. It was the last owner, so its worker must free the table.
+quote on whichever thread drops the last `Arc`
+unlink W O
+hide Q
+then set c "owners: 0"
+show Z
+
+> That takes 45 ms here. All other tasks of this worker have to wait.
+quote That is 30 to 45 ms of `free` calls inside one request
+quote and every other task queued on that worker waits too
+show A+B+T
+show b
+then paint A[0]+B[0]+T[0] orange
+then hide O[0]
+fill b 1/3
+then set bt "15 ms"
+hide O[1]
+fill b 2/3
+then set bt "30 ms"
+hide O[2]
+fill b 1
+then set bt "45 ms"
+set on "old: freed"
+set c ""
+set o1 "last owner is a request: tasks wait 45 ms"
+expect 3 A+B+T orange
+
+> Start again. The swap gives the old reference to a reaper, a thread of its own.
+quote The reaper thread takes the reference that `swap` returns.
+hide Z+b+A+B+T+N
+set bt ""
+fill b 0
+unlink C N
+paint A[0]+B[0]+T[0] grey
+then show O[0..2]
+show Q
+link C O purple
+link W O blue
+set c "owners: 2"
+set on "old, 120 MiB"
+then show N
+show P
+then unlink C O
+link C N purple
+show G
+then move G 18,12.6
+then move G 26,16.6
+then hide G
+link U O[2] green
+expect 3 O blue
+
+> The reaper asks: am I the only owner? No, the request still holds the table.
+quote gives the `Arc` back if somebody else still holds one
+send V c "only me?"
+then send c V "no" orange
+then paint P[0] orange
+expect 1 P orange
+
+> The request ends. The reaper still holds the table, so the worker frees nothing.
+quote It is then always the last owner
+show A+B+T
+unlink W O
+hide Q
+then set c "owners: 1"
+then move A 7.6,20.2
+then move A D[2]
+move B 7.6,20.2
+then move B D[1]
+move T 7.6,20.2
+expect 3 O blue
+
+> The reaper asks again. This time it is the only owner left.
+quote which succeeds only for the sole owner
+send V c "only me?"
+then send c V "yes" green
+expect 3 O blue
+
+> It frees the table on its own thread. The worker finishes task C meanwhile.
+quote the table is freed on its thread
+unlink U O[2]
+paint P[0] green
+set c "owners: 0"
+show d
+then hide O[0]
+fill d 1/3
+then set dt "15 ms"
+move T 11,24.4
+hide O[1]
+fill d 2/3
+then set dt "30 ms"
+move T D[0]
+hide O[2]
+fill d 1
+then set dt "45 ms"
+set on "old: freed"
+set c ""
+set o2 "last owner is the reaper: no task waits"
+expect 3 N teal

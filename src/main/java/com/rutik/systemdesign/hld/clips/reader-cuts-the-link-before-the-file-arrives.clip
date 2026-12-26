@@ -1,0 +1,99 @@
+# Notes app: how a tidy laptop loses a photo that was only late
+writer hld2-01
+page hld/case_studies/design_offline_first_notes_sync.md
+stage 36 33.4 10
+A device-mobile 5,4.4 blue h=36
+at text 5,6.8 "phone"
+S server 18.5,4.4 blue h=36
+st text 18.5,6.8 "server"
+B laptop 31.6,4.4 blue h=36
+bt text 31.6,6.8 "laptop"
+p1 cells 5,9.7 blue "text" side=52 tall=22
+p2 cells 5,12.3 purple "link" side=52 tall=22
+s1 cells 18.5,9.7 blue hidden "text" side=52 tall=22
+s2 cells 18.5,12.3 purple hidden "link" side=52 tall=22
+b1 cells 31.6,9.7 blue hidden "text" side=52 tall=22
+b2 cells 31.6,12.3 purple hidden "link" side=52 tall=22
+PF cells 5,20.2 gold "photo" side=52 tall=30
+pw text 5,22.9 ""
+SF cells 18.5,20.2 grey "_" side=58 tall=36
+sl text 18.5,23 "photo store"
+BF cells 31.6,20.2 grey "_" side=74 tall=36
+bl text 31.6,23 "on the screen"
+F cells 18.5,20.2 gold hidden "photo" side=52 tall=30
+G cells 31.6,20.2 gold hidden "photo" side=52 tall=30
+X cells 31.6,12.3 red hidden "cut-link" side=66 tall=22
+r1 text 1.1,26.2 left ""
+r2 text 1.1,28.2 left ""
+l1 text 1.1,30.6 left "blue and purple: the note, with a link to its photo"
+l2 text 1.1,32.6 left "gold: the photo itself"
+
+> The phone sends the note at once. The photo is large and waits for Wi-Fi.
+quote The note syncs at once. It does not wait for the file.
+quote on Wi-Fi only if the user chose that
+show s1 from p1
+show s2 from p2
+then link s2 SF
+then set pw "waits for Wi-Fi"
+expect 2 p2+s2 purple "link"
+expect 1 PF+F gold "photo"
+
+> The laptop opens the note and asks for the photo of the link. It is not there.
+quote Attachments were uploaded after the note
+show b1 from s1
+show b2 from s2
+then send b2 SF "photo?"
+then send SF BF "none" red
+then set BF[0] "no photo"
+paint BF[0] red
+expect 1 BF red "no photo"
+
+> Wrong: it takes the link for a dead one, cuts it out and syncs this change.
+quote the reading device treated a missing object as deleted. It removed the reference and synced the "cleaned" note.
+hide b2
+show X
+then set BF[0] ""
+paint BF[0] grey
+then move X s2
+then unlink s2 SF
+hide s2
+then move X p2
+then hide p2
+hide X
+expect 3 p1+s1+b1 blue "text"
+expect 0 p2+s2+b2 purple
+
+> Now the photo arrives. But no note has a link to it, so nobody sees it.
+quote 0.3% of notes with pictures lost a reference in one week
+set pw ""
+show F from PF
+then set r1 "link cut: the photo is there, no note shows it"
+expect 0 p2+s2+b2 purple
+expect 2 PF+F gold "photo"
+
+> Start again. No photo yet: the laptop keeps the link and only says "waits".
+quote A missing object is now a display state (§4.6)
+quote Another device that opens the note before the upload ends shows "waiting for the original device".
+hide F+b1+s1
+then show p2
+set pw "waits for Wi-Fi"
+then show s1 from p1
+show s2 from p2
+then link s2 SF
+show b1 from s1
+show b2 from s2
+then send b2 SF "photo?"
+then send SF BF "none" red
+then set BF[0] "waits"
+expect 3 p2+s2+b2 purple "link"
+
+> The photo arrives. The link still leads to it, so the laptop can show it.
+quote A reader must never repair data that it did not create.
+set pw ""
+show F from PF
+then send b2 SF "photo?"
+then set BF[0] ""
+then show G from F
+then set r2 "link kept: the photo shows as soon as it is there"
+expect 3 PF+F+G gold "photo"
+expect 3 p2+s2+b2 purple "link"

@@ -1,0 +1,142 @@
+# Streaming: the server dies in the middle of a film. Why does the film go on?
+writer hld2-01
+page hld/case_studies/design_netflix.md
+stage 36 39.1 10
+P cells 23.8,15.3 grey "_" side=240 tall=196
+ea text 11.4,8 ""
+eb text 11.4,22.9 ""
+pt text 12.8,6.9 left "player"
+A server 4.2,9.6 blue h=38
+at text 4.2,11 "server 1"
+an text 4.2,12.8 "near"
+B server 4.2,24.5 purple h=38
+bt text 4.2,25.9 "server 2"
+bn text 4.2,27.7 "farther"
+Q cells 21,14.3 grey "_ _ _ _ _ _" side=25 tall=26
+st text 21,11.3 "in store: 0 s"
+S cells 32.9,14.3 grey "_" side=34 tall=32 "screen"
+V television 32.4,21 teal h=34
+vt text 32.2,22.3 "film runs"
+L cells 21,21.3 grey "1|2" side=76 tall=19 "servers to try"
+f1 cells 32.90,14.3 blue hidden "1" side=25 tall=26
+f2 cells 28.25,14.3 blue hidden "2" side=25 tall=26
+f3 cells 25.35,14.3 blue hidden "3" side=25 tall=26
+f4 cells 22.45,14.3 blue hidden "4" side=25 tall=26
+f5 cells 19.55,14.3 blue hidden "5" side=25 tall=26
+f6 cells 16.65,14.3 blue hidden "6" side=25 tall=26
+f7 cells 13.75,14.3 blue hidden "7" side=25 tall=26
+f8 cells 19.55,14.3 purple hidden "8" side=25 tall=26
+f9 cells 19.55,14.3 purple hidden "9" side=25 tall=26
+f10 cells 16.65,14.3 purple hidden "10" side=25 tall=26
+f11 cells 16.65,14.3 purple hidden "11" side=25 tall=26
+f12 cells 13.75,14.3 purple hidden "12" side=25 tall=26
+k1 bar 19.5,29.8 orange w=150 0 "no new box" "0 s"
+k2 bar 19.5,31.9 red w=150 0 "film stood still" "0 s"
+l1 text 1.1,34.1 left "1 box: 5 s of film, red: no answer, green: answers"
+l2 text 1.1,36.1 left "blue: from server 1, purple: from server 2"
+r text 1.1,38.1 left ""
+set L[0] "server 1"
+set L[1] "server 2"
+example 1..12 the boxes of film in this drawing
+example 0 5 10 15 20 25 30 seconds in this drawing, with boxes of 5 s and 15 s until server 2 answers
+
+> The film comes in boxes of 5 s. The player keeps 6 of them in store: 30 s.
+quote divide video into small chunks (2-10 second segments)
+quote existing streams continue from chunk buffer (~30s ahead)
+math 6 * 5 = 30
+show f1 from A
+then show f2 from A
+then set st "in store: 5 s"
+then show f3 from A
+then set st "in store: 10 s"
+then show f4 from A
+then set st "in store: 15 s"
+then show f5 from A
+then set st "in store: 20 s"
+then show f6 from A
+then set st "in store: 25 s"
+then show f7 from A
+then set st "in store: 30 s"
+expect 7 f1+f2+f3+f4+f5+f6+f7 blue
+
+> Server 1 dies. The player asks it for box 8 and gets no answer.
+quote A Comcast head-end's OCA fails during peak hours
+fail A
+then send ea A "8?" lost
+
+> In this example it waits 10 s for server 1. The screen goes on from the store.
+quote existing streams continue from chunk buffer (~30s ahead)
+math 2 * 5 = 10
+math 30 - 10 = 20
+hide f1
+move f2 S
+move f3 Q[5]
+move f4 Q[4]
+move f5 Q[3]
+move f6 Q[2]
+move f7 Q[1]
+set st "in store: 25 s"
+fill k1 1/3
+then set k1 "5 s"
+then
+then hide f2
+move f3 S
+move f4 Q[5]
+move f5 Q[4]
+move f6 Q[3]
+move f7 Q[2]
+set st "in store: 20 s"
+fill k1 2/3
+then set k1 "10 s"
+then paint L[0] red
+expect 4 f4+f5+f6+f7 blue
+
+> It asks the next server on its list. Box 8 lands in time: 15 s + 5 s = 20 s.
+quote Client tries OCAs in order; falls back to next if connection fails
+math 20 - 5 = 15
+math 15 + 5 = 20
+send eb B "8?"
+then hide f3
+move f4 S
+move f5 Q[5]
+move f6 Q[4]
+move f7 Q[3]
+set st "in store: 15 s"
+fill k1 1
+then set k1 "15 s"
+then
+then show f8 from B
+then set st "in store: 20 s"
+paint L[1] green
+expect 3 f5+f6+f7 blue
+expect 1 f8 purple
+
+> Server 2 sends faster than the film plays, so the store fills up again.
+quote seamlessly re-bind to the new OCA
+math 20 - 5 + 10 = 25
+math 25 - 5 + 10 = 30
+hide f4
+move f5 S
+move f6 Q[5]
+move f7 Q[4]
+move f8 Q[3]
+set st "in store: 15 s"
+then show f9 from B
+then set st "in store: 20 s"
+then show f10 from B
+then set st "in store: 25 s"
+then
+then hide f5
+move f6 S
+move f7 Q[5]
+move f8 Q[4]
+move f9 Q[3]
+move f10 Q[2]
+set st "in store: 20 s"
+then show f11 from B
+then set st "in store: 25 s"
+then show f12 from B
+then set st "in store: 30 s"
+then set r "example: 15 s with no new box, and the film ran on"
+expect 5 f8+f9+f10+f11+f12 purple
+expect 2 f6+f7 blue

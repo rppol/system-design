@@ -1,0 +1,148 @@
+# Flink: one quiet input stops all results. What lets them go on?
+writer technologies-01
+page technologies/apache_flink/apache_flink.md
+stage 36 37.4 10
+t1 text 1.6,2 left "input 1"
+L1 cells 11.6,4.8 grey "_" side=200 tall=30
+t2 text 1.6,8.6 left "input 2"
+L2 cells 11.6,11.4 grey "_" side=200 tall=30
+v1 cells 26.6,4.8 grey "_" side=34 tall=26
+v2 cells 26.6,11.4 grey "_" side=34 tall=26
+vt text 26.6,2 "watermark"
+T gear 32.8,9.7 blue h=34
+tn text 32.8,10.7 "task"
+lo text 26.6,17.2 "lowest"
+v3 cells 26.6,19.6 grey "_" side=34 tall=26
+W cells 8,19.6 blue "_" side=118 tall=52
+Y cells 18,19.6 grey "_" side=76 tall=52
+wt text 8,15.9 "window 0 to 10"
+yt text 18,15.9 "10 to 20"
+n text 1.6,23.4 left "0 events in window 0 to 10"
+R file-text 32.6,23.6 grey h=34
+rn text 32.4,24.7 "result"
+rv text 32.2,26.5 "nothing yet"
+m1 cells 2,4.8 purple hidden "_" side=3 tall=30
+m2 cells 2,11.4 purple hidden "_" side=3 tall=30
+M cells 2,19.6 purple hidden "_" side=4 tall=54
+a7 cells 2.6,4.8 gold hidden "7" side=20 tall=20
+a9 cells 2.6,4.8 gold hidden "9" side=20 tall=20
+a15 cells 2.6,4.8 gold hidden "15" side=20 tall=20
+b7 cells 2.6,11.4 gold hidden "7" side=20 tall=20
+u1 cells 4.4,4.8 purple hidden "2" side=26 tall=20
+u2 cells 4.4,11.4 purple hidden "2" side=26 tall=20
+u3 cells 14,4.8 purple hidden "10" side=26 tall=20
+w1 cells 26.6,4.8 purple hidden "2" side=26 tall=20
+w2 cells 26.6,11.4 purple hidden "2" side=26 tall=20
+w3 cells 26.6,4.8 purple hidden "10" side=26 tall=20
+z2 cells 32.8,8.1 purple hidden "2" side=26 tall=20
+z10 cells 32.8,8.1 purple hidden "10" side=26 tall=20
+o value 8,19.6 green hidden "3 events"
+kt text 1.6,26.6 left ""
+k bar 22,26.6 orange hidden w=120 0
+r1 text 1.1,29.8 left ""
+r2 text 1.1,31.7 left ""
+l1 text 1.1,34.2 left "gold: an event with its time in seconds"
+l2 text 1.1,36.1 left "purple line: the watermark, 5 s behind the newest event"
+example 0 1 2 3 4 5 7 9 10 12 15 20 30 45 60 seconds and events of this drawing
+
+> Two inputs. A watermark says how far each one is, 5 s behind its newest event.
+quote max(event-time seen so far) - allowed_lag
+quote e2  ts=07   watermark -> 02
+math 7 - 5 = 2
+show a7+b7
+then move a7 10.4,4.8
+move b7 10.4,11.4
+show m1+m2
+then move m1 4.4,4.8
+move m2 4.4,11.4
+then move a7 10.4,18.4
+move b7 10.4,20.8
+then set n "2 events in window 0 to 10"
+show u1+u2
+then move u1 26.6,4.8
+move u2 26.6,11.4
+expect 2 a7+b7 gold
+
+> The task goes by the lowest of its inputs, 2. So the window to 10 stays open.
+quote because the watermark for a keyed operator with multiple input partitions is the **minimum** across all of them
+show w1+w2
+then move w1 32.8,8.1
+move w2 32.8,8.1
+then hide w1+w2
+show z2
+then move z2 26.6,19.6
+then show M
+then move M 4.4,19.6
+
+> Input 2 goes quiet. Input 1 goes on, and its own watermark gets to 10.
+quote e4  ts=15   watermark -> 10
+quote that one silent partition held the global watermark at its last-seen value
+math 9 - 5 = 4
+math 15 - 5 = 10
+set t2 "input 2: no more events"
+show a9
+then move a9 12.6,4.8
+then move m1 6.8,4.8
+move a9 12.6,18.4
+then set n "3 events in window 0 to 10"
+show a15
+then move a15 20,4.8
+then move m1 14,4.8
+move a15 20,18.4
+then
+show u3
+then move u3 26.6,4.8
+then hide u1
+expect 4 a7+a9+a15+b7 gold
+
+> The lowest is still 2. The window cannot close, and no result comes out.
+quote every window kept waiting for a watermark advance that the idle partition would never contribute
+move w1 26.6,4.8
+move w2 26.6,11.4
+then hide z2
+then show w3+w2
+then move w3 32.8,8.1
+move w2 32.8,8.1
+then hide w3+w2
+move z2 32.8,8.1
+then show z2
+then move z2 26.6,19.6
+then set rv "none"
+then set r1 "no idle limit: the task waits for input 2 for ever"
+
+> Now with an idle limit: after 1 minute with no event, input 2 counts as idle.
+quote marks a source partition idle if it produces no records for a minute
+set kt "input 2 quiet: 0 s"
+show k
+then fill k 1/4
+set kt "input 2 quiet: 15 s"
+then fill k 2/4
+set kt "input 2 quiet: 30 s"
+then fill k 3/4
+set kt "input 2 quiet: 45 s"
+then fill k 1
+set kt "input 2 quiet: 60 s"
+then dim L2+m2
+hide u2
+set v2[0] "idle"
+expect 1 v2 grey "idle"
+
+> The task leaves input 2 out: the lowest is 10. The window closes with 3 events.
+quote letting the remaining active partitions continue advancing the global watermark
+quote WATERMARK CROSSES 10: window [00,10) fires
+move w3 26.6,4.8
+then hide z2
+then show w3
+then move w3 32.8,8.1
+then hide w3
+show z10
+then move z10 26.6,19.6
+then move M 14,19.6
+then paint W[0] grey
+set wt "0 to 10: closed"
+show o
+then move o 32.6,22
+then hide o
+paint R green
+set rv "3 events"
+then set r2 "idle limit of 1 minute: the result comes after 60 s"

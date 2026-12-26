@@ -1,0 +1,96 @@
+# A thread adds one item but counts two. How does it keep others out?
+writer rust-02
+page rust/threads_send_sync_and_locks/threads_send_sync_and_locks.md
+stage 36 33.8 10
+example 0 1 2 two threads that add one item each to an empty list in this drawing
+A cells 5.3,6.4 blue "_" side=84 tall=42 "thread A"
+B cells 30.7,6.4 blue "_" side=84 tall=42 "thread B"
+L cells 18,6.4 grey "_" side=72 tall=42 "lock"
+s text 18,9.9 "free"
+V cells 18,16.8 grey "_ _" side=44 tall=42 below "list"
+g cells 18,6.4 gold "write" side=54 tall=26
+a cells 5.3,12 teal hidden "a" side=28 tall=26
+b cells 30.7,12 purple hidden "b" side=28 tall=26
+o1 text 1.1,22.6 left ""
+o2 text 1.1,24.5 left ""
+l1 text 1.1,28 left "gold: write guard, green: read guard"
+l2 text 1.1,29.9 left "a write needs the lock alone, orange: waits"
+l3 text 1.1,31.8 left "teal: item of A, purple: item of B"
+
+> Thread A gets the write guard and puts item a into the empty list.
+quote let mut w = cache.write()
+quote append_and_read(cache: &RwLock<Vec<u32>>, v: u32)
+send A L "ask"
+then move g 5.3,6.4
+set s "A has it"
+then show a
+then move a V[0]
+expect 1 a teal
+
+> Thread B wants to write too. A still has the guard, so B must wait.
+quote exclusive to shared
+send B L "ask"
+then send L B "wait" red
+then paint B[0] orange
+expect 1 B orange
+
+> A gives the guard back and asks for a read guard. In this gap B can get in.
+quote a waiting writer can take the lock in the gap
+move g 18,6.4
+then set s "free"
+then
+then move g 30.7,6.4
+set s "B has it"
+paint B[0] blue
+then send A L "ask"
+then send L A "wait" red
+then paint A[0] orange
+expect 1 A orange
+
+> B adds item b and leaves. Then A reads the list: 2 items, but A added only 1.
+quote the function returns a length that counts its item too
+show b
+then move b V[1]
+then move g 18,6.4
+then set s "free"
+set g[0] "read"
+paint g[0] green
+then move g 5.3,6.4
+set s "A has it"
+paint A[0] blue
+then send V A "2 items" red
+then set o1 "give back, ask again: A counts 2, b came between"
+expect 1 b purple
+
+> Start again: a is in the list and B waits. Now A calls downgrade.
+quote let r = RwLockWriteGuard::downgrade(w);
+hide b
+set g[0] "write"
+paint g[0] gold
+paint B[0] orange
+then
+then set g[0] "read"
+paint g[0] green
+expect 1 g green "read"
+
+> The guard never left A, so the lock was never free. B waits, and A counts 1.
+quote so no other writer can get in between the write and the read that follows it
+send B L "ask"
+then send L B "wait" red
+then send V A "1 item" green
+then set o2 "downgrade: A counts 1, the lock was never free"
+expect 1 B orange
+
+> A gives the guard back after its read. Only now B gets in and adds item b.
+quote no other writer can get in between
+move b 30.7,12
+move g 18,6.4
+then set s "free"
+set g[0] "write"
+paint g[0] gold
+then move g 30.7,6.4
+set s "B has it"
+paint B[0] blue
+then show b
+then move b V[1]
+expect 1 b purple

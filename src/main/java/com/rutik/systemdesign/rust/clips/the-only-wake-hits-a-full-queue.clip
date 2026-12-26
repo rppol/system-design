@@ -1,0 +1,107 @@
+# The timer is done, but its task never runs again. What went wrong?
+writer rust-01
+page rust/async_runtimes_and_executors/async_runtimes_and_executors.md
+stage 36 38.6 10
+example 2 two places in the queue, one worker and the tasks T, A, B and C of this drawing
+W cells 5.4,10.4 grey "_" side=62 tall=50 "worker"
+Q cells 18,10.4 grey "_ _" side=42 tall=42 "queue, 2 places"
+S cells 18,18.6 purple hidden "_ _ _" side=36 tall=36 "shared queue, no limit"
+N gear 31,4.3 grey h=28
+nt text 31,5.1 "other code"
+t text 31,22.4 "timer"
+b bar 31,20.6 gold w=70 0 "" ""
+G cells 5.4,22.8 grey "_ _|_ _" side=32 tall=32 "finished"
+T cells 15.7,10.4 blue "T" side=26 tall=26
+C cells 20.3,10.4 teal "C" side=26 tall=26
+A cells 31,2.3 teal hidden "A" side=26 tall=26
+B cells 31,2.3 teal hidden "B" side=26 tall=26
+d text 24.4,26.2 ""
+o1 text 1.1,30.6 left ""
+o2 text 1.1,32.5 left ""
+l1 text 1.1,35.2 left "blue: our task T, teal: other tasks"
+l2 text 1.1,37.1 left "red: no place, dropped"
+
+> The worker polls task T. T must wait for a timer, so it leaves its waker there.
+quote The task registers its waker with the reactor and returns `Pending`
+move T 5.4,10.4
+then move T 31,17.2
+expect 1 T blue
+
+> The worker takes C, a long job. Now A and B come in, and the queue is full.
+quote A worker pops a task, calls `poll`
+move C 5.4,10.4
+then show A
+then move A 26.6,2.3
+then move A 26.6,10.4
+then move A 15.7,10.4
+then show B
+then move B 26.6,2.3
+then move B 26.6,10.4
+then move B 20.3,10.4
+expect 2 A+B teal
+
+> The timer ends and wakes T. T needs a place in the queue, but the queue is full.
+quote a wake that finds the queue full drops that `Arc`
+fill b 1/2
+then fill b 1
+then move T 31,10.4
+then move T 27.8,10.4
+then send Q T "full" red
+expect 1 T blue
+
+> try_send does not wait. It drops the waker, and here the waker is T itself.
+quote `try_send` does not wait for a free place
+quote The waker is an `Arc<Task>`
+paint T[0] red
+then move T 24.4,23.6
+then set d "dropped"
+expect 1 T red
+
+> The worker finishes C, A and B. The queue is empty, but T never comes back.
+quote the task is then never polled
+move C 3.6,21
+then move A 5.4,10.4
+then move A 7.2,21
+then move B 5.4,10.4
+then move B 3.6,24.6
+then set o1 "full queue, wake dropped: T never runs again"
+expect 3 A+B+C teal
+
+> Go back to the full queue. Tokio also has a shared queue, and it has no limit.
+quote goes to the shared queue, which is a linked list with no limit
+hide T+A+B+C
+set d ""
+fill b 0
+move T 31,17.2
+move C 5.4,10.4
+move A 15.7,10.4
+move B 20.3,10.4
+then paint T[0] blue
+show A+B+C
+then show T
+then show S
+expect 1 T blue
+
+> The timer ends and wakes T. The queue has no place for T, as before.
+quote A task that finds no place in a full local queue goes to the shared queue
+fill b 1/2
+then fill b 1
+then move T 31,10.4
+then move T 27.8,10.4
+then send Q T "full" red
+expect 1 T blue
+
+> T goes into the shared queue. After C, A and B, the worker takes T from there.
+quote Tokio does not lose a wake this way.
+move T 26.4,14.4
+then move T 26.4,18.6
+then move T 14,18.6
+then move C 3.6,21
+then move A 5.4,10.4
+then move A 7.2,21
+then move B 5.4,10.4
+then move B 3.6,24.6
+then move T 5.4,10.4
+then move T 7.2,24.6
+then set o2 "with a shared queue without limit: T finishes"
+expect 1 T blue

@@ -1,0 +1,194 @@
+# The connection opens and dies at once. When may a tab forget its failures?
+writer frontend-02
+page frontend_platform/realtime_in_the_browser/realtime_in_the_browser.md
+stage 36 36.4 10
+example 0 0.1 1 2 3 4 5 6 7 8 10 seconds, failures and tries, worked out from the ceiling 500 ms * 2 ** attempt of the page: 1 + 2 + 4 = 7
+lt text 18,1.6 "load balancer"
+LB server 18,6.2 blue h=34
+A browser 5,13.6 blue h=34
+B browser 31,13.6 blue h=34
+DA dot 7.6,10.5 blue hidden
+DB dot 28.4,10.5 blue hidden
+na text 1.1,15.4 left "tab A: 0 at each open"
+nb text 35.5,15.4 right "tab B: 0 after 10 s open"
+fa text 1.1,17.5 left "failures: 0"
+fb text 35.5,17.5 right "failures: 0"
+k bar 20,20.3 green w=140 0 "tab B open for" "0 of 10 s"
+ra text 1.1,22.9 left "tries of tab A"
+TA cells 18,24.9 grey "_ _ _ _ _ _ _ _" side=38 tall=14
+rb text 1.1,27.3 left "tries of tab B"
+TB cells 18,29.3 grey "_ _ _ _ _ _ _ _" side=38 tall=14
+x0 text 3.3,31.3 "0 s"
+x1 text 32.7,31.3 "7 s"
+lg text 1.1,33.6 left "1 box is 1 s. Blue: a try. Green line: open. Red: cut"
+lg2 text 1.1,35.5 left "drawn with the longest wait, the real one is random"
+
+> Two tabs connect. The load balancer opens both, but it cuts them after 100 ms.
+quote accepts a connection then closes it 100 ms later
+paint TA[0]+TB[0] blue
+show DA+DB
+then move DA 15,6.3
+move DB 21,6.3
+then hide DA+DB
+link A LB green
+link B LB green
+then
+then unlink A LB
+unlink B LB
+set lt "load balancer: cuts after 100 ms"
+paint LB orange
+paint DA+DB red
+then show DA+DB
+then move DA 7.6,10.5
+move DB 28.4,10.5
+then hide DA+DB
+set fa "failures: 1, so wait 1 s"
+set fb "failures: 1, so wait 1 s"
+expect 2 A+B blue
+
+> After 1 s tab A gets in again and forgets its failure. The cut makes it 1 again.
+quote so resetting the counter there
+paint TA[1] blue
+paint DA+DB blue
+then show DA
+then move DA 15,6.3
+then hide DA
+link A LB green
+set fa "failures: 0"
+then
+then unlink A LB
+paint DA red
+then show DA
+then move DA 7.6,10.5
+then hide DA
+set fa "failures: 1, so wait 1 s"
+expect 2 TA blue
+
+> At 1 s tab B gets in too. It forgets only after 10 s, so the cut makes it 2.
+quote stableTimer = setTimeout(() => { attempt = 0; }, STABLE_MS);
+quote STABLE_MS = 10_000
+paint TB[1] blue
+paint DA blue
+then show DB
+then move DB 21,6.3
+then hide DB
+link B LB green
+set fb "failures: 1"
+fill k 1/100
+set k "0.1 of 10 s"
+then
+then unlink B LB
+paint DB red
+fill k 0
+set k "0 of 10 s"
+then show DB
+then move DB 28.4,10.5
+then hide DB
+set fb "failures: 2, so wait 2 s"
+expect 2 TB blue
+
+> So tab A tries again each second. Tab B waits longer each time: 2 s, then 4 s.
+quote 500 * 2 ** attempt
+paint DB blue
+show DA
+then paint TA[2] blue
+move DA 15,6.3
+then hide DA
+link A LB green
+set fa "failures: 0"
+then
+then unlink A LB
+paint DA red
+then show DA
+then move DA 7.6,10.5
+then paint DA blue
+set fa "failures: 1, so wait 1 s"
+show DB
+then paint TA[3]+TB[3] blue
+move DA 15,6.3
+move DB 21,6.3
+then hide DA+DB
+link A LB green
+link B LB green
+set fa "failures: 0"
+set fb "failures: 2"
+then unlink A LB
+unlink B LB
+paint DA+DB red
+then show DA+DB
+then move DA 7.6,10.5
+move DB 28.4,10.5
+then hide DB
+paint DA blue
+set fa "failures: 1, so wait 1 s"
+set fb "failures: 3, so wait 4 s"
+then paint TA[4] blue
+move DA 15,6.3
+then hide DA
+link A LB green
+set fa "failures: 0"
+then unlink A LB
+paint DA red
+then show DA
+then move DA 7.6,10.5
+then paint DA blue
+set fa "failures: 1, so wait 1 s"
+then paint TA[5] blue
+move DA 15,6.3
+then hide DA
+link A LB green
+set fa "failures: 0"
+then unlink A LB
+paint DA red
+then show DA
+then move DA 7.6,10.5
+then paint DA blue
+set fa "failures: 1, so wait 1 s"
+then paint TA[6] blue
+move DA 15,6.3
+then hide DA
+link A LB green
+set fa "failures: 0"
+then unlink A LB
+paint DA red
+then show DA
+then move DA 7.6,10.5
+then paint DA blue
+set fa "failures: 1, so wait 1 s"
+hide DA
+set ra "tries of tab A: 7"
+set rb "tries of tab B: 3"
+expect 7 TA blue
+expect 3 TB blue
+
+> At 7 s the load balancer works again. Tab B stays open for 10 s: 0 failures.
+quote reset only after 10 s of stability
+set lt "load balancer: works again"
+paint LB blue
+paint DB blue
+then paint TA[7]+TB[7] blue
+set ra "tries of tab A: 8"
+set rb "tries of tab B: 4"
+show DA+DB
+then move DA 15,6.3
+move DB 21,6.3
+then hide DA+DB
+link A LB green
+link B LB green
+set fa "failures: 0"
+set fb "failures: 3"
+then fill k 1/5
+then set k "2 of 10 s"
+fill k 2/5
+then set k "4 of 10 s"
+fill k 3/5
+then set k "6 of 10 s"
+fill k 4/5
+then set k "8 of 10 s"
+fill k 1
+then set k "10 of 10 s"
+set fb "failures: 0"
+set ra "tries of tab A: 8, always 1 s apart"
+set rb "tries of tab B: 4, each wait longer than before"
+expect 8 TA blue
+expect 4 TB blue

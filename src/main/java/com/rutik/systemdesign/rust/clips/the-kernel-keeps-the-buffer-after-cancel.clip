@@ -1,0 +1,118 @@
+# A read is cancelled. Why can its bytes still land in the data of someone else?
+writer rust-02
+page rust/case_studies/design_a_zero_copy_storage_engine.md
+stage 36 38 10
+example 1 2 7 two tasks, two buffer slots and page 7 in this drawing
+T cells 6.2,5.6 blue "_" side=104 tall=38 "task 1"
+b bar 6.2,8.9 gold w=100 0 "" "time limit"
+F cells 6.2,14.4 grey "_ _" side=50 tall=38 "free slots"
+U cells 6.2,22.6 teal "_" side=104 tall=38 below "task 2"
+O cells 18.6,5.6 purple hidden "_" side=64 tall=38 "operation"
+M cells 18.6,14.4 grey "_" side=80 tall=38 "slot 1"
+N cells 18.6,22.6 grey "_" side=80 tall=38 below "slot 2"
+K cells 30.4,5.6 grey "_" side=84 tall=38 "kernel"
+D database 30.4,23.6 grey h=34
+dt text 30.4,25.4 "disk"
+H cells 30.4,14.4 grey "_" side=80 tall=38 below "from the disk"
+wt text 7.2,5.6 hidden "waits"
+k1 cells 2.9,5.6 gold "1" side=24 tall=24
+k2 cells 8.9,14.4 gold "2" side=24 tall=24
+d1 cells 18.6,14.4 teal hidden "_" side=64 tall=26
+d2 cells 18.6,22.6 teal hidden "_" side=64 tall=26
+p cells 30.4,14.4 orange hidden "_" side=64 tall=26
+ad value 30.4,9.2 grey hidden "to slot 1"
+q value 6.2,20.2 teal hidden "slot?"
+o1 text 1.1,29.4 left ""
+o2 text 1.1,31.3 left ""
+l1 text 1.1,34 left "gold tag 1 or 2: its holder may use that slot"
+l2 text 1.1,35.9 left "orange: page 7, read for task 1. Red: data lost"
+set d1[0] "data of 2"
+set d2[0] "data of 2"
+set p[0] "page 7"
+
+> Task 1 lends slot 1 to a read. The kernel gets only the address of the slot.
+quote The submission queue entry holds the buffer's address.
+send T K "page 7 to slot 1"
+then set K[0] "to slot 1"
+then show wt
+expect 1 T blue
+
+> The time limit ends, and task 1 is dropped. So slot 1 is free again.
+quote If the caller drops the future after submission, the borrow ends
+fill b 1/2
+then fill b 1
+then hide wt
+paint T[0] grey
+move k1 F[0]
+expect 1 K "to slot 1"
+
+> Task 2 needs a buffer. It gets slot 1 and writes its data there.
+quote the caller can free or reuse the buffer
+show q
+then move q 6.2,18
+then hide q
+move k1 2.9,22.6
+then show d1 from U
+expect 1 d1 teal
+
+> The kernel still has the old address. Page 7 lands on the data of task 2.
+quote the kernel then writes into memory that someone else owns
+show p from D
+then show ad
+then move ad 30.4,10.8
+then hide ad
+move p M[0]
+then hide d1
+paint M[0] red
+set o1 "lent slot: page 7 destroys the data of task 2"
+expect 1 M red
+
+> Start again. Now task 1 gives slot 1 away: the tag moves into the operation.
+quote so the buffer must move into the operation
+hide p
+paint M[0] grey
+set K[0] ""
+fill b 0
+then move p 30.4,14.4
+move ad 30.4,9.2
+move q 6.2,20.2
+move k1 2.9,5.6
+paint T[0] blue
+show O
+then move k1 18.6,5.6
+then send O K "read"
+then set K[0] "to slot 1"
+then show wt
+expect 1 O purple
+
+> Task 1 is dropped again. The operation stays, and it still holds tag 1.
+quote the runtime keeps the buffer until the completion arrives
+fill b 1/2
+then fill b 1
+then hide wt
+paint T[0] grey
+expect 1 O purple
+
+> Task 2 needs a buffer. Only slot 2 is free, so its data goes there.
+quote If this future is dropped, the runtime keeps the buffer alive until the
+show q
+then move q 6.2,18
+then hide q
+move k2 2.9,22.6
+then show d2 from U
+expect 1 d2 teal
+
+> Page 7 lands in slot 1 and hurts nobody. "Done" sets slot 1 free.
+quote If the future is dropped, the runtime keeps the buffer until the completion arrives.
+show p from D
+then show ad
+then move ad 30.4,10.8
+then hide ad
+move p M[0]
+then set K[0] ""
+send K O "done" green
+then move k1 F[0]
+then dim O
+dim p
+set o2 "slot given away: it stays taken until the kernel is done"
+expect 1 d2 teal

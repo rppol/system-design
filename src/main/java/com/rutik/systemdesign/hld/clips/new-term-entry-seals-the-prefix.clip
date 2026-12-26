@@ -1,0 +1,133 @@
+# Raft: three of five servers have the entry. Why can it still be lost?
+writer hld2-01
+page hld/consensus_algorithms/consensus_algorithms.md
+stage 3 40.4 10
+A server 2.0000,5.70 gold h=36 "A" "leads term 2"
+B server 1.1500,15.30 blue h=36 "B" ""
+C server 2.8500,15.30 blue h=36 "C" ""
+D server 1.4000,28.30 blue h=36 "D" ""
+E server 2.6000,28.30 blue h=36 "E" ""
+la cells 2.5500,4.10 grey "_|_" side=48 tall=22
+lb cells 0.7583,13.70 grey "_|_" side=48 tall=22
+lc cells 3.2417,13.70 grey "_|_" side=48 tall=22
+ld cells 0.9667,26.70 grey "_|_" side=48 tall=22
+le cells 3.0333,26.70 grey "_|_" side=48 tall=22
+a2 cells 2.5500,2.80 blue hidden "term-2" side=48 tall=22
+b2 cells 0.7583,12.40 blue hidden "term-2" side=48 tall=22
+c2 cells 3.2417,12.40 blue hidden "term-2" side=48 tall=22
+e3 cells 3.0333,25.40 orange hidden "term-3" side=48 tall=22
+b3 cells 0.7583,12.40 orange hidden "term-3" side=48 tall=22
+c3 cells 3.2417,12.40 orange hidden "term-3" side=48 tall=22
+d3 cells 0.9667,25.40 orange hidden "term-3" side=48 tall=22
+a4 cells 2.5500,5.40 purple hidden "term-4" side=48 tall=22
+b4 cells 0.7583,15.00 purple hidden "term-4" side=48 tall=22
+c4 cells 3.2417,15.00 purple hidden "term-4" side=48 tall=22
+q1 dot 2.6000,26.70 gold hidden
+q2 dot 2.6000,26.70 gold hidden
+q3 dot 2.6000,26.70 gold hidden
+n text 2.0000,33.30 ""
+r1 text 0.5500,37.90 left ""
+r2 text 0.5500,39.70 left ""
+l1 text 0.5500,35.50 left "at each server: its log. Gold dot: asks for a vote"
+example 2 3 4 5 the terms of Figure 8 of the Raft paper
+
+> A leads in term 2. Its new entry reaches only B before A crashes.
+quote doing so could be reverted by a future leader
+show a2 from A
+then show b2 from A
+then fail A
+set A ""
+expect 2 a2+b2 blue
+
+> C and D vote for E. E leads in term 3, writes its own entry and crashes too.
+quote doing so could be reverted by a future leader
+move q1 2.6000,26.70
+move q2 2.6000,26.70
+then show q1+q2
+then move q1 2.8013,16.23
+move q2 1.6167,26.70
+then hide q1+q2
+then send C+D E "yes" green
+then set E "leads term 3"
+paint E gold
+then show e3 from E
+then fail E
+set E ""
+expect 1 e3 orange
+
+> A is back and leads in term 4. It sends the old entry to C: now 3 of 5 have it.
+quote just because it is now on a quorum
+heal A blue
+then move q1 2.0000,4.10
+move q2 2.0000,4.10
+then show q1+q2
+then move q1 1.3078,11.92
+move q2 2.6922,11.92
+then hide q1+q2
+then send B+C A "yes" green
+then set A "leads term 4"
+paint A gold
+then show c2 from A
+then set n "3 of 5 logs have the entry of term 2"
+expect 3 a2+b2+c2 blue "term-2"
+
+> A crashes, E is back. Its last entry is of term 3, later than 2: all vote yes.
+quote It may not directly commit an entry from a *prior* term
+fail A
+set A ""
+then heal E blue
+then move q1 2.6000,26.70
+move q2 2.6000,26.70
+move q3 2.6000,26.70
+then show q1+q2+q3
+then move q1 1.3236,15.26
+move q2 2.8013,16.23
+move q3 1.6167,26.70
+then hide q1+q2+q3
+then send B+C+D E "yes" green
+then set E "leads term 5"
+paint E gold
+
+> E sends its own entry, and it takes the place of the old one in B and C.
+quote doing so could be reverted by a future leader
+show b3+c3+d3 from E
+then hide b2+c2
+set n ""
+set r1 "old entry alone: on 3 of 5, and still lost"
+expect 4 b3+c3+d3+e3 orange
+expect 0 b2+c2
+
+> Go back to 3 of 5. This time A adds an entry of its own term 4 and sends it too.
+quote once a current-term entry above them is committed
+hide b3+c3+d3
+show b2+c2
+fail E
+set E ""
+heal A gold
+set A "leads term 4"
+then show a4 from A
+then show b4+c4 from A
+then paint a2[0]+b2[0]+c2[0]+a4[0]+b4[0]+c4[0] green
+set n "green: safe for good"
+expect 3 a4+b4+c4 green
+expect 3 a2+b2+c2 green
+
+> A crashes, E asks again. B and C hold term 4, later than 3: they say no.
+quote Entries from prior terms are committed indirectly
+fail A
+set A ""
+then heal E blue
+then move q1 2.6000,26.70
+move q2 2.6000,26.70
+move q3 2.6000,26.70
+then show q1+q2+q3
+then move q1 1.3236,15.26
+move q2 2.8013,16.23
+move q3 1.6167,26.70
+then hide q1+q2+q3
+then send B+C E "no" red
+send D E "yes" green
+then set E "2 votes of 5"
+set r2 "with an entry of term 4 after it: both stay"
+math 1 + 1 = 2
+expect 6 a2+b2+c2+a4+b4+c4 green

@@ -1,0 +1,118 @@
+# The app sends one cash-out twice. Which insert loses the second $120?
+writer fintech-02
+page fintech/wallets_stored_value_and_payouts/wallets_stored_value_and_payouts.md
+stage 36 33.4 10
+example 1 42 one payout, and the number of the request in this drawing
+example 60 180 300 each block is $60, so $300 is 5 blocks and $120 is 2 blocks
+A device-mobile 3.6,9 blue h=30 beside "" ""
+at text 3.6,12 "app"
+D cells 21.6,12.2 grey "_" side=268 tall=184
+dt text 21.6,1.7 "database"
+bt text 9.3,6 left "balance"
+st text 9.3,11.6 left "statement"
+pt text 9.3,17.2 left "payouts"
+KB cells 22.4,6 grey "_ _ _ _ _" side=22 tall=26
+KS cells 18.5,11.6 grey "_ _" side=22 tall=26
+KP cells 19.8,17.2 grey "_ _ _" side=22 tall=26
+ba text 34.4,6 right "$300"
+rt text 21.6,20 "number there already: error"
+m0 cells 17.2,6 blue "_" side=16 tall=18
+m1 cells 19.8,6 blue "_" side=16 tall=18
+m2 cells 22.4,6 blue "_" side=16 tall=18
+m3 cells 25,6 blue "_" side=16 tall=18
+m4 cells 27.6,6 blue "_" side=16 tall=18
+r1 cells 3.6,6 orange hidden "42" side=22 tall=18
+r2 cells 3.6,6 orange hidden "42" side=22 tall=18
+er value 29.4,17.2 red hidden "error"
+ok value 10.4,14.4 green hidden "ok"
+gt text 29,23.2 hidden right "no row for it"
+s text 1.1,25.4 left ""
+s2 text 1.1,27.4 left ""
+l1 text 1.1,29.9 left "in this example a block is $60, 42 is the request"
+l2 text 1.1,32 left "blue: free, orange: in the statement, green: paid"
+
+> A courier has $300 and taps "cash out $120". The app gives the tap a number.
+quote with the request_id the app made for that tap
+math 300 / 60 = 5
+math 120 / 60 = 2
+show r1
+then move r1 27.6,11.6
+expect 5 m0+m1+m2+m3+m4 blue
+
+> One statement does two things: it takes $120 out and writes a payout row.
+quote INSERT INTO courier_payout
+math 300 - 120 = 180
+move m4 19.8,11.6
+move m3 17.2,11.6
+then paint m3[0]+m4[0] orange
+set ba "$180"
+then move r1 17.2,17.2
+then paint r1[0] green
+move m3 19.8,17.2
+move m4 22.4,17.2
+then paint m3[0]+m4[0] green
+expect 3 m0+m1+m2 blue
+expect 3 r1+m3+m4 green
+
+> The answer gets lost. So the app sends the same request once more.
+quote A retry can resend the same `request_id`.
+show ok
+then move ok 5.6,14.8
+then paint ok red
+set s "the answer got lost"
+then show r2
+then move r2 27.6,11.6
+
+> The statement takes $120 again. Then it tries to write 42, but 42 is there.
+quote Its insert fails on the primary key
+math 180 - 120 = 60
+hide ok
+set s ""
+move m2 19.8,11.6
+move m1 17.2,11.6
+then paint m1[0]+m2[0] orange
+set ba "$60"
+then move r2 27.6,17.2
+then paint r2[0] red
+expect 1 m0 blue
+expect 2 m1+m2 orange
+
+> That is an error, and an error undoes the whole statement. The $120 goes back.
+quote the error rolls back the debit in the same statement
+show er
+hide r2
+then move er 25.4,11.6
+then move m1 19.8,6
+move m2 22.4,6
+then paint m1[0]+m2[0] blue
+set ba "$180"
+set s "with the error: $180 left, 1 payout of $120"
+expect 3 m0+m1+m2 blue
+
+> Go back to the second try. Now the insert skips a number that is there already.
+quote Do not add `ON CONFLICT (request_id) DO NOTHING` to this statement
+hide er
+paint r2[0] orange
+move r2 3.6,6
+set rt "number there already: skip"
+then show r2
+then move r2 27.6,11.6
+then move m2 19.8,11.6
+move m1 17.2,11.6
+then paint m1[0]+m2[0] orange
+set ba "$60"
+then move r2 27.6,17.2
+then paint r2[0] grey
+then dim r2
+expect 2 m1+m2 orange
+
+> A skip is no error, so nothing goes back. $120 is gone, and no row shows it.
+quote the balance drops and no payout row records it
+move m1 30.5,23.2
+move m2 33,23.2
+then paint m1[0]+m2[0] red
+show gt
+set l2 "blue: free, red: gone without a payout, green: paid"
+then set s2 "with the skip: $60 left, 1 payout of $120"
+expect 1 m0 blue
+expect 2 m1+m2 red

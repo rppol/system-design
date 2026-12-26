@@ -1,0 +1,126 @@
+# One log line, and the motor code starts 200 µs late. Who holds it up?
+writer rust-02
+page rust/embedded_rust_and_bare_metal/embedded_rust_and_bare_metal.md
+stage 36 39.4 10
+example 0 1 2 3 4 four log lines in this drawing, three places in the buffer
+X cells 13,5.8 grey "_" side=96 tall=40 "CPU"
+cm cells 13,5.8 blue "_" side=82 tall=26
+cr cells 13,5.8 green hidden "_" side=82 tall=26
+G cells 22.4,5.8 grey "_" side=14 tall=60
+gt text 22.4,10.2 "gate open"
+C clock 32,5.4 grey h=30
+ct text 32,7.9 "motor timer"
+k cells 25.9,5.8 green hidden "tick" side=40 tall=26
+B cells 13,18.6 grey "_ _ _" side=40 tall=34 below "log buffer"
+a1 cells 8.6,18.6 purple "1" side=28 tall=22
+a2 cells 13,18.6 purple "2" side=28 tall=22
+a3 cells 17.4,18.6 purple "3" side=28 tall=22
+n cells 13,11.4 purple hidden "4" side=28 tall=22
+P laptop 31.6,18.6 grey h=30
+pt text 31.6,20.6 "host"
+w bar 19.2,25 orange w=200 0 "tick waits" "0 µs"
+m mark 14.2,23.6 grey "limit 50 µs"
+o1 text 1.1,31 left ""
+o2 text 1.1,32.9 left ""
+l1 text 1.1,35.4 left "purple: log line, green: motor, orange: waits"
+l2 text 1.1,37.3 left "gate: open or shut for all interrupts"
+set cm[0] "main code"
+set cr[0] "motor code"
+
+> A timer tick comes. The CPU stops main, runs the motor code and goes back.
+quote An interrupt stops `main` at any instruction, runs a handler, and returns.
+show k from C
+hide cm
+then move k 13,5.8
+then hide k
+show cr
+then
+then
+then hide cr
+then show cm
+expect 1 cm blue
+
+> Main shuts the gate and writes log line 4. The buffer is full, so main waits.
+quote someone added `defmt::info!` inside a `critical_section::with` block
+paint G[0] red
+set gt "gate shut"
+then show n from X
+then send B n "full" red
+then paint cm[0] orange
+expect 1 G red
+
+> The host is slow to read. Now a tick comes, and it waits at the shut gate.
+quote With RTT in blocking mode the call waited for the host to drain the buffer
+quote The loop has 50 µs per round
+math 2 * 50 = 100
+math 3 * 50 = 150
+move k 25.9,5.8
+then show k from C
+then paint k[0] orange
+fill w 1/4
+set w "50 µs"
+then fill w 1/2
+set w "100 µs"
+then fill w 3/4
+set w "150 µs"
+expect 2 k+cm orange
+
+> At last the host takes line 1. Now line 4 fits, and main goes on.
+quote so a wait of 200 µs costs four rounds
+fill w 1
+set w "200 µs"
+move a1 P
+then hide a1
+move a2 8.6,18.6
+move a3 13,18.6
+then move n 17.4,18.6
+then paint cm[0] blue
+expect 3 a2+a3+n purple
+
+> Main opens the gate, and the tick gets in. The motor code starts 200 µs late.
+quote interrupts stayed masked the whole time
+paint G[0] grey
+set gt "gate open"
+paint k[0] green
+hide cm
+then move k 13,5.8
+then hide k
+show cr
+then set o1 "log waits for the host: motor code 200 µs late"
+expect 1 cr green
+
+> Start again with a log that never waits: line 4 overwrites, old lines are lost.
+quote a full buffer then overwrites lines that the host has not read, and no call waits
+hide cr+n
+fill w 0
+set w "0 µs"
+then show cm
+move n 13,11.4
+move a2 13,18.6
+move a3 17.4,18.6
+move a1 8.6,18.6
+move k 25.9,5.8
+then show a1
+paint G[0] red
+set gt "gate shut"
+then show n from X
+then show k from C
+then paint k[0] orange
+hide a1
+dim a2+a3
+move n 8.6,18.6
+fill w 1/40
+set w "a few µs"
+expect 1 n purple
+
+> Main opens the gate at once, and the tick gets in. The motor code is in time.
+quote Keep critical sections to a few instructions
+paint G[0] grey
+set gt "gate open"
+paint k[0] green
+hide cm
+then move k 13,5.8
+then hide k
+show cr
+then set o2 "log never waits: old lines lost, motor code in time"
+expect 1 cr green

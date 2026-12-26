@@ -1,0 +1,136 @@
+# Tokio holds a sleep of 10 s. How does it hit the right millisecond?
+writer rust-01
+page rust/async_runtimes_and_executors/tokio_deep_dive.md
+stage 36 40.6 10
+n text 1.1,1.8 left "now: 0 ms"
+r text 34.9,1.8 right ""
+a2 text 1.1,4.8 left "level 2: a slot is 4,096 ms"
+a1 text 1.1,13.8 left "level 1: a slot is 64 ms"
+a0 text 1.1,22.8 left "level 0: a slot is 1 ms"
+v2 text 34.9,4.8 right ""
+v1 text 34.9,13.8 right ""
+v0 text 34.9,22.8 right ""
+X cells 18,7.4 grey "0 1 2 3 4 … 61 62 63" side=33 tall=28
+Y cells 18,16.4 grey "0 1 … 27 28 29 … 62 63" side=33 tall=28
+Z cells 18,25.4 grey "0 1 … 15 16 17 … 62 63" side=33 tall=28
+K mark X[0] teal "now"
+L mark Y[0] teal "now"
+M mark Z[0] teal hidden "now"
+E gear 31,34 grey h=28
+et text 31,34.8 "task"
+T cells 31,29.8 gold hidden "T" side=30 tall=24
+o1 text 1.1,32.4 left ""
+o2 text 1.1,34.3 left ""
+l1 text 1.1,37.2 left "gold: the timer T of a task that sleeps 10 s"
+l2 text 1.1,39.1 left "teal: where the clock is in this level"
+example 0 1 2 3 4 15 16 17 27 28 29 61 62 63 the clock starts at 0 ms, and these are slot numbers
+math 2 * 4096 + 28 * 64 + 16 = 10000
+
+> 10 s are too long for level 0 and level 1. T goes into level 2, slot 2.
+quote insert sleep(10 s): lands on level 2
+math 64 * 1 = 64
+math 64 * 64 = 4096
+math 10000 - 2 * 4096 = 1808
+show T
+set r "left for T: 10,000 ms"
+then move T 19.3,29.8
+then move T 19.3,25.4
+then set v0 "all: 64 ms, too short"
+then move T 19.3,16.4
+then set v1 "all: 4,096 ms, too short"
+then move T 19.3,7.4
+then set o1 "level 2: 10,000 / 4,096 = slot 2, rest 1,808"
+then move T X[2]
+then set X[2] ""
+expect 1 T gold
+
+> Each level is a wheel. Each time level 1 has gone round, level 2 moves one slot.
+quote A hierarchical timer wheel
+quote Each level is 64 times coarser than the one below
+math 28 * 64 = 1792
+math 63 * 64 = 4032
+set v0 "now is too fast to draw"
+set v1 "after 63 comes 0"
+then move L Y[4]
+then set n "now: 1,792 ms"
+set r "left for T: 8,208 ms"
+math 10000 - 1792 = 8208
+then move L Y[8]
+then set n "now: 4,032 ms"
+set r "left for T: 5,968 ms"
+math 10000 - 4032 = 5968
+then hide L
+then move L Y[0]
+then show L
+then move K X[1]
+then set n "now: 4,096 ms"
+set r "left for T: 5,904 ms"
+math 10000 - 4096 = 5904
+
+> After the second round, level 2 is at slot 2. That is the slot of T.
+quote level-2 slot expires
+math 4096 + 1792 = 5888
+math 4096 + 4032 = 8128
+math 2 * 4096 = 8192
+move L Y[4]
+then set n "now: 5,888 ms"
+set r "left for T: 4,112 ms"
+math 10000 - 5888 = 4112
+then move L Y[8]
+then set n "now: 8,128 ms"
+set r "left for T: 1,872 ms"
+math 10000 - 8128 = 1872
+then hide L
+then move L Y[0]
+then show L
+then move K X[2]
+then set n "now: 8,192 ms"
+set r "left for T: 1,808 ms"
+math 10000 - 8192 = 1808
+
+> T has 1,808 ms left. That fits into level 1 now, so T drops there, to slot 28.
+quote entries cascade to level 1, then level 0
+math 1808 - 28 * 64 = 16
+set v1 "all: 4,096 ms, fits"
+then set o2 "level 1: 1,808 / 64 = slot 28, rest 16"
+then set X[2] "2"
+move T Y[4]
+then set Y[4] ""
+expect 1 T gold
+
+> Level 1 comes to slot 28. T has 16 ms left and drops to level 0, slot 16.
+quote entries cascade to level 1, then level 0
+math 8192 + 1792 = 9984
+math 10000 - 9984 = 16
+set v1 ""
+set v0 ""
+move L Y[4]
+then set n "now: 9,984 ms"
+set r "left for T: 16 ms"
+then set v0 "all: 64 ms, fits"
+then set Y[4] "28"
+move T 22,20.5
+then move T Z[4]
+then set Z[4] ""
+show M
+
+> Level 0 moves 1 ms at a time. At slot 16 it is 10,000 ms, and T wakes the task.
+quote level-0 slot reached -> waker.wake()
+set v0 ""
+math 9984 + 1 = 9985
+math 9984 + 15 = 9999
+move M Z[1]
+then set n "now: 9,985 ms"
+set r "left for T: 15 ms"
+then move M Z[3]
+then set n "now: 9,999 ms"
+set r "left for T: 1 ms"
+then move M Z[4]
+then set n "now: 10,000 ms"
+set r "left for T: 0 ms"
+then move T 31,29.8
+then paint E gold
+set Z[4] "16"
+set et "awake"
+set o1 "2 x 4,096 + 28 x 64 + 16 = 10,000 ms"
+set o2 "T changed its level only 2 times in 10 s"

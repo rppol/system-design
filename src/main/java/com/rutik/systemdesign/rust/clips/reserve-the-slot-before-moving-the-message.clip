@@ -1,0 +1,121 @@
+# A timer interrupts a send that waits. Where does the message go?
+writer rust-01
+page rust/async_cancellation_and_pitfalls/async_cancellation_and_pitfalls.md
+stage 36 37 10
+example 1 one slot, one receiver and the messages A and B of this drawing
+K cells 4.9,14.6 grey "_" side=70 tall=50 "task"
+S cells 18,11 purple "_" side=132 tall=146 "select!"
+ct text 18,5.7 "timer"
+c bar 18,7.5 teal w=112 0 "" ""
+w text 18,10 ""
+Q cells 32.2,14.6 grey "_" side=40 tall=40 "slot"
+R gear 32.2,22.6 grey h=28
+rt text 32.2,25 "receiver"
+A value 32.2,14.6 blue "A"
+F cells 18,14.6 grey hidden "send _" side=58 tall=34
+G cells 18,14.6 grey hidden "reserve _" side=58 tall=34
+H cells 18,14.6 grey hidden "reserve _" side=58 tall=34
+B value 4.9,14.6 blue "B"
+P value 32.2,14.6 gold hidden "permit"
+d text 18,25.8 ""
+o1 text 1.1,29.2 left ""
+o2 text 1.1,31.1 left ""
+l1 text 1.1,33.8 left "blue: a message, orange: waits"
+l2 text 1.1,35.7 left "red: no, or dropped, gold: the slot is held for us"
+
+> A task sends B. B moves into the send, but the slot is full: the send waits.
+quote `mpsc::Sender::send`
+show F
+then move B 21,14.6
+then send F Q "free?"
+then send Q F "no" red
+then paint F[0] orange
+expect 1 F orange
+
+> select! waits for two things at once: this send and a timer. The timer is first.
+quote `tokio::select!` drops every branch that did not finish.
+fill c 1/2
+then fill c 1
+then set w "timer was first"
+
+> select! drops the branch that did not finish. B was in the send: B is lost too.
+quote `tx.send(msg)` in a branch loses `msg` if another branch wins.
+move F 18,22.8
+move B 21,22.8
+then paint F[0]+B red
+set d "dropped"
+expect 1 B red
+
+> Now the receiver takes A, and the slot is free. But nobody has B any more.
+quote The message is dropped and lost.
+move A 32.2,20.6
+then hide A
+then set o1 "with send: the timer was first, B is lost"
+
+> Start again with reserve. It asks only for the slot, and B stays in the task.
+quote Reserve capacity first, then send synchronously
+hide F+B
+set d+w ""
+fill c 0
+move A 32.2,14.6
+move B 4.9,14.6
+then paint B blue
+show A
+then show B
+then show G
+then send G Q "free?"
+then send Q G "no" red
+then paint G[0] orange
+expect 1 G orange
+expect 1 B blue
+
+> The timer is first again. select! drops the reserve. B is still in the task.
+quote msg moved only once a slot is held
+fill c 1/2
+then fill c 1
+then set w "timer was first"
+then move G 18,22.8
+then paint G[0] red
+set d "dropped, no message in it"
+expect 1 B blue
+
+> The loop goes round, and the task asks for the slot once more. It waits again.
+quote so a select loop can restart it each iteration safely
+hide G
+set d+w ""
+fill c 0
+then show H
+then send H Q "free?"
+then send Q H "no" red
+then paint H[0] orange
+fill c 1/4
+expect 1 H orange
+
+> The receiver takes A. The slot is held for us now: the permit tells us so.
+quote returns a `Permit` once there is capacity
+move A 32.2,20.6
+fill c 1/2
+then hide A
+then paint Q[0] gold
+show P
+then move P 21,14.6
+then paint H[0] gold
+set w "reserve was first"
+expect 1 B blue
+
+> Only now B leaves the task. The permit sends B into the held slot, with no wait.
+quote `permit.send(msg)` is synchronous
+set w ""
+fill c 0
+hide H
+move P 21,24
+move B 4.9,20.4
+then move B 21,20.4
+then move B 27.4,20.4
+move P 26,24
+then move B 27.4,14.6
+then move B 32.2,14.6
+hide P
+paint Q[0] grey
+then set o2 "with reserve: timer first, then the slot, B arrives"
+expect 1 B blue

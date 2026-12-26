@@ -1,0 +1,87 @@
+# An editor saves a file while two servers scan it. Why does only one of them die?
+writer rust-01
+page rust/case_studies/design_a_fast_developer_tool.md
+stage 36 39.4 10
+example 0 1 2 3 4 one file of four pages in this drawing, a page is 4,096 bytes on most machines, cut to 0 bytes
+S gear 3.8,9 grey h=28
+st text 3.8,4.2 "server 1"
+U gear 3.8,27 grey h=28
+ut text 3.8,27.8 "server 2"
+E gear 33.2,17.6 grey h=28
+et text 33.2,18.4 "editor"
+K cells 3.8,15.6 purple "kernel" side=50 tall=28
+R cells 13.6,7 gold hidden "_" side=43 tall=42
+V cells 13.6,25 gold hidden "_" side=43 tall=42
+M cells 19.3,7 grey "1 2 3 4" side=34 tall=32
+mt text 19.3,3.8 "map: only a view of the file"
+X cells 19.3,15.6 grey "_" side=160 tall=42
+F cells 19.3,15.6 blue "1 2 3 4" side=34 tall=32
+B cells 19.3,25 grey "_ _ _ _" side=34 tall=32
+bt text 19.3,28.3 "own buffer"
+c1 cells 13.6,15.6 blue hidden "1" side=34 tall=32
+c2 cells 17.4,15.6 blue hidden "2" side=34 tall=32
+c3 cells 21.2,15.6 blue hidden "3" side=34 tall=32
+c4 cells 25,15.6 blue hidden "4" side=34 tall=32
+ft text 26.3,12.4 left "the file"
+zb text 19.3,15.6 hidden "0 bytes"
+o1 text 1.1,31.6 left ""
+o2 text 1.1,33.5 left ""
+l1 text 1.1,36 left "blue: pages of the file, gold: the scan is here"
+l2 text 1.1,37.9 left "red: gone or dead, green: scan done"
+
+> Server 1 maps the file. The map holds no bytes: each page leads to the file.
+quote or map the file with `mmap` and let page faults bring them in
+link M[0] F[0]
+then link M[1] F[1]
+then link M[2] F[2]
+then link M[3] F[3]
+expect 4 F blue
+
+> Server 2 reads the file. That copies each page into a buffer of its own.
+quote copy them into a buffer with `read`
+quote the buffer is a private copy
+show c1+c2+c3+c4
+then move c1 B[0]
+then move c2 B[1]
+then move c3 B[2]
+then move c4 B[3]
+expect 4 c1+c2+c3+c4 blue
+
+> Both servers scan page 1, then page 2.
+quote while `sift` was scanning the map
+show R+V
+then move R M[1]
+move V B[1]
+
+> The editor saves. First it cuts the file to 0 bytes: all four pages are gone.
+quote rewrote a file by truncating it and writing the new content
+send E X "cut" red
+then paint F[0..3] red
+unlink M[0] F[0]
+unlink M[1] F[1]
+unlink M[2] F[2]
+unlink M[3] F[3]
+then hide F
+then show zb
+expect 4 c1+c2+c3+c4 blue
+
+> Server 1 goes on to page 3. The kernel looks for that page and finds none.
+quote access to a page past the new end raises `SIGBUS` on Linux
+move R M[2]
+then send K X "3?"
+then send X K "none" red
+
+> The kernel sends the signal SIGBUS. It ends server 1 in the middle of the scan.
+quote raised `SIGBUS`, and the language server died
+send K S "SIGBUS" red
+then fail S
+paint R[0] red
+set o1 "map: server dead, about 2 s to index again"
+
+> Server 2 scans its own copy to the end. The cut file does not touch it.
+quote The copy costs about 1 microsecond per 4.5 KB file.
+move V B[2]
+then move V B[3]
+then paint V[0] green
+set o2 "own copy: about 1 microsecond for 4.5 KB, safe"
+expect 4 c1+c2+c3+c4 blue

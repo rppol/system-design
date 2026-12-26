@@ -1,0 +1,106 @@
+# The page hangs, and yet its price chart goes on. What still has to wait?
+writer frontend-02
+page frontend_platform/web_workers_and_client_threading/web_workers_and_client_threading.md
+stage 36 36.4 10
+example 0 100 200 300 the 300 ms task of the page, in three equal parts
+CH cells 18.5,6.7 grey "_" side=342 tall=104
+c0 cells 3.6,6.4 teal "_" side=14 tall=40
+c1 cells 6.8,7.2 teal "_" side=14 tall=36
+c2 cells 10.0,6.2 teal "_" side=14 tall=46
+c3 cells 13.2,7.6 teal "_" side=14 tall=40
+c4 cells 16.4,6.6 teal "_" side=14 tall=50
+c5 cells 19.6,5.6 teal hidden "_" side=14 tall=40
+c6 cells 22.8,6.8 teal hidden "_" side=14 tall=44
+c7 cells 26.0,5.4 teal hidden "_" side=14 tall=40
+c8 cells 29.2,6.2 teal hidden "_" side=14 tall=52
+c9 cells 32.4,5.0 teal hidden "_" side=14 tall=36
+X cells 5.2,6.7 gold "_" side=3 tall=90
+P dot 5.2,9.6 gold
+G text 21,12.3 ""
+M cells 7.6,21 grey "_" side=124 tall=36
+K cells 21,21 grey "_" side=96 tall=36
+mt text 7.6,23.9 "main thread"
+kt text 21,23.9 "worker"
+S server 33,22.6 blue h=30
+st text 33,23.9 "prices"
+V value 7.6,21 blue hidden "canvas"
+E value 5.2,9.6 blue hidden "moved"
+Q value 7.6,21 blue hidden "position"
+k bar 18,26.4 purple hidden w=130 0 "long task" "0 of 300 ms"
+o1 text 1.1,28.9 left ""
+o2 text 1.1,30.8 left ""
+lg text 1.1,33.5 left "gold dot: the pointer. Gold line: the crosshair"
+lg2 text 1.1,35.4 left "teal: a price candle. Orange: waits"
+
+> The page hands its canvas to a worker. From now on the worker draws the chart.
+quote hand the canvas to a worker
+show V
+then move V 21,21
+then hide V
+paint K[0] blue
+set K[0] "draws"
+expect 1 K blue
+
+> The worker has its own line for prices. It draws a new candle for each price.
+quote `WebSocket`, and draw to an `OffscreenCanvas`
+send S K "price"
+then send K G "frame" green
+then show c5
+then send S K "price"
+then send K G "frame" green
+then show c6
+expect 7 c0+c1+c2+c3+c4+c5+c6 teal
+
+> A long task holds the main thread. The pointer moves, and this news must wait.
+quote What stays on the main thread: pointer and wheel events
+paint M[0] purple
+set M[0] "busy"
+show k
+then move P 24.4,9.6
+move E 24.4,9.6
+then show E
+then move E 7.6,17
+then paint E orange
+expect 1 E orange
+
+> The task takes 300 ms. The candles go on, but the crosshair stands still.
+quote The worker draws and the frame presents even while the main thread is stuck in a 300 ms task.
+fill k 1/3
+set k "100 of 300 ms"
+send S K "price"
+then send K G "frame" green
+then show c7
+then fill k 2/3
+set k "200 of 300 ms"
+send S K "price"
+then send K G "frame" green
+then show c8
+then fill k 1
+set k "300 of 300 ms"
+send S K "price"
+then send K G "frame" green
+then show c9
+expect 10 c0+c1+c2+c3+c4+c5+c6+c7+c8+c9 teal
+expect 1 E orange
+
+> The task ends. The main thread takes the news and tells the worker the position.
+quote Forward resize and pointer positions to the worker as messages.
+paint M[0] blue
+set M[0] ""
+then move E 7.6,21
+paint E blue
+then hide E
+show Q
+then move Q 21,21
+then hide Q
+paint M[0] grey
+set M[0] "free"
+expect 1 K blue
+
+> The worker draws the crosshair at the pointer, but only after the 300 ms task.
+quote Forward resize and pointer positions to the worker as messages.
+send K G "frame" green
+then move X 24.4,6.7
+then set o1 "candles: drawn all the time by the worker"
+set o2 "crosshair: late, its news goes through the main thread"
+expect 1 X gold

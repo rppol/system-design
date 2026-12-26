@@ -1,0 +1,126 @@
+# A bad update is installed. How does the old version come back?
+writer rust-02
+page rust/case_studies/design_a_sensor_node_firmware.md
+stage 36 37.6 10
+example 1 2 3 4 5 6 7 8 two pages of each version and their copies in this drawing
+X cells 6.6,5.6 grey "_" side=104 tall=38 "the chip runs"
+G server 31,4.6 grey h=28
+gt text 31,6 "gateway"
+A cells 8,14.4 grey "_ _" side=52 tall=36 "start area"
+D cells 10.8,22 grey "_ _ _" side=52 tall=36 below "storage (DFU), one page more"
+K cells 28.9,22 grey "_ _ _ _|_ _ _ _" side=24 tall=24 "copies done"
+M cells 28.9,14.4 grey "_" side=74 tall=30 "new version is good?"
+ro cells 6.6,5.6 blue "_" side=90 tall=26
+rb cells 6.6,5.6 purple hidden "_" side=90 tall=26
+rn cells 6.6,5.6 teal hidden "_" side=90 tall=26
+o1 cells 5.2,14.4 blue "_" side=44 tall=26
+o2 cells 10.8,14.4 blue "_" side=44 tall=26
+n1 cells 5.2,22 teal hidden "_" side=44 tall=26
+n2 cells 10.8,22 teal hidden "_" side=44 tall=26
+c1 cells 16.4,22 blue hidden "_" side=44 tall=26
+c2 cells 10.8,14.4 teal hidden "_" side=44 tall=26
+c3 cells 10.8,22 blue hidden "_" side=44 tall=26
+c4 cells 5.2,14.4 teal hidden "_" side=44 tall=26
+r1 cells 5.2,22 teal hidden "_" side=44 tall=26
+r2 cells 5.2,14.4 blue hidden "_" side=44 tall=26
+r3 cells 10.8,22 teal hidden "_" side=44 tall=26
+r4 cells 10.8,14.4 blue hidden "_" side=44 tall=26
+rs text 6.6,8.8 ""
+s text 1.1,28.8 left ""
+l0 text 1.1,32 left "start area: ACTIVE, 2 of its 96 pages are drawn"
+l1 text 1.1,33.9 left "blue: old version, teal: new version"
+l2 text 1.1,35.8 left "purple: boot loader, runs first after a restart"
+set ro[0] "old version"
+set rb[0] "boot loader"
+set rn[0] "new version"
+set o1[0] "old 1"
+set o2[0] "old 2"
+set n1[0] "new 1"
+set n2[0] "new 2"
+set c1[0] "old 2"
+set c2[0] "new 2"
+set c3[0] "old 1"
+set c4[0] "new 1"
+set r1[0] "new 1"
+set r2[0] "old 1"
+set r3[0] "new 2"
+set r4[0] "old 2"
+
+> The old version runs. The pages of a new version arrive in the storage.
+quote The application writes the next image into DFU.
+quote ACTIVE is 384 KB (96 pages)
+show n1 from G
+then show n2 from G
+expect 2 o1+o2 blue
+expect 2 n1+n2 teal
+
+> Restart. The boot loader first copies an old page to the free place.
+quote it copies one page into spare space before it overwrites the other
+quote records each step in the state partition
+hide ro
+then show rb
+then show c1 from o2
+then set K[0,0] "1"
+expect 1 c1 blue
+
+> Then a new page takes its place. The same again for page 1.
+quote On reset the bootloader swaps the two partitions page by page, in both directions
+hide o2
+then show c2 from n2
+then set K[0,1] "2"
+hide n2
+then show c3 from o1
+then set K[0,2] "3"
+hide o1
+then show c4 from n1
+then set K[0,3] "4"
+expect 2 c2+c4 teal
+expect 2 c1+c3 blue
+
+> The new version runs as a trial. It must reach the gateway, but its radio fails.
+quote An image whose sensor loop works but whose BLE stack cannot connect
+hide rb
+then show rn
+then send rn G "hello" red lost
+then set rs "test failed"
+expect 1 rn teal
+
+> The test fails, so the chip restarts. The boot loader finds no mark "good".
+quote If the test fails, reset at once: the bootloader then reverts.
+quote records progress in the state partition
+quote Unless it calls mark_booted, the next reset makes the bootloader swap the old image back
+hide rn
+set rs "restart"
+then show rb
+then set rs ""
+then send rb K "copies?"
+then send K rb "4"
+then send rb M "good?"
+then set M[0] "no"
+then send M rb "no" red
+expect 1 rb purple
+
+> So it copies the old pages back. They were safe in the storage.
+quote the bootloader swaps the old image back
+hide n1
+then show r1 from c4
+then set K[1,0] "5"
+hide c4
+then show r2 from c3
+then set K[1,1] "6"
+hide c3
+then show r3 from c2
+then set K[1,2] "7"
+hide c2
+then show r4 from c1
+then set K[1,3] "8"
+expect 2 r2+r4 blue
+
+> The old version runs again, and it reaches the gateway.
+quote the node returns to the previous image without help
+hide rb
+then show ro
+then send ro G "hello"
+then send G ro "ok" green
+then set s "old version kept in the storage: a bad update is undone"
+expect 2 r2+r4 blue

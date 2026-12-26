@@ -1,0 +1,107 @@
+# Two buy and sell orders in two books. How do they make a bid in a third one?
+writer fintech-02
+page fintech/order_books_and_matching_engines/order_books_and_matching_engines.md
+stage 36 37 10
+example 1 2 100 102 dollars a barrel, the prices of this drawing, one contract for each order
+t1 text 6.3,1.8 "March book"
+t2 text 18,1.8 "book for both"
+t3 text 29.7,1.8 "June book"
+K1 cells 6.3,8.4 grey "_" side=104 tall=110
+K2 cells 18,8.4 grey "_" side=104 tall=110
+K3 cells 29.7,8.4 grey "_" side=104 tall=110
+E gear 24.6,16.6 purple h=28 beside "" ""
+et text 24.6,19.4 "engine"
+es text 20.6,16.6 right ""
+A user 3.6,23.1 blue h=28 beside "" ""
+B user 18,23.1 blue hidden h=28 beside "" ""
+C user 32.4,23.1 blue hidden h=28 beside "" ""
+at text 3.6,26.5 "Ann"
+bt text 18,26.5 hidden "Ben"
+ct text 32.4,26.5 hidden "Cara"
+bg cells 13.7,23.1 orange hidden "March" side=46 tall=20
+cg cells 28,23.1 orange hidden "June" side=46 tall=20
+oa value 4.6,19.4 blue hidden "buy 100"
+ob1 value 18,19.4 blue hidden "sell March"
+ob2 value 18,19.4 blue hidden "buy June"
+bp text 18,12 hidden "for 2 more"
+oc value 31.5,19.4 blue hidden "sell 102"
+oi value 24.6,16.6 purple hidden "buy 102"
+v1 value 6.3,16.6 blue hidden "100"
+v2 value 18,16.6 blue hidden "+2"
+s text 1.1,29.2 left ""
+d1 dot 24.6,16.6 purple hidden
+d2 dot 24.6,16.6 purple hidden
+d3 dot 24.6,16.6 purple hidden
+l1 text 1.1,31.4 left "in this example: oil at $100 and $102 a barrel"
+l2 text 1.1,33.6 left "blue: from a person, purple: from the engine"
+l3 text 1.1,35.8 left ""
+
+> Ann wants to buy oil for March at $100. Her order waits in the book.
+quote A resting order in the March outright
+show oa
+then move oa 6.3,8.4
+expect 1 oa blue "buy 100"
+
+> Ben wants to sell March and buy June, both or none, and adds $2 for June.
+quote one in the March-June spread
+show B+bt+bg
+set l3 "orange: a contract"
+then show ob1
+then move ob1 18,5
+then show ob2
+then move ob2 18,8.8
+then show bp
+expect 2 ob1+ob2 blue
+
+> Ann can buy the March part of Ben. But nobody sells him June yet.
+quote together imply an order in the June outright
+link oa ob1 "" green
+then set l3 "orange: a contract, green arrow: these two orders fit"
+
+> Ben can sell March at $100 and adds $2. The engine puts a bid: buy June at $102.
+quote The engine publishes the implied price
+math 100 + 2 = 102
+show v1
+show v2
+then move v1 14.2,16.6
+then hide v1+v2
+set es "100 + 2 = 102"
+then show oi
+then move oi 29.7,5.6
+expect 1 oi purple "buy 102"
+
+> Cara wants to sell June oil for $102. She meets the bid of the engine.
+quote when an order hits it
+show C+ct+cg
+then show oc
+then move oc 29.7,9.6
+then set s "sell 102 meets buy 102"
+expect 1 oc blue
+expect 1 oi purple
+
+> The engine trades all in one moment. June goes to Ben, and March goes to Ann.
+quote executes the legs as one atomic match across several books
+math 100 + 2 = 102
+set s ""
+show d1+d2+d3
+then move d1 22.4,14.9
+move d2 23.6,14.9
+move d3 26,14.9
+then move d1 6.3,14.9
+move d2 13.8,14.9
+move d3 29.7,14.9
+then move d1 6.3,12.4
+move d2 13.8,12.4
+move d3 29.7,12.4
+then paint oa green
+paint ob1 green
+paint ob2 green
+paint oi green
+paint oc green
+hide d1+d2+d3
+unlink oa ob1
+set l3 "orange: a contract, green: traded at the same moment"
+move cg 22.2,23.1
+move bg 8,23.1
+then set s "June bid 102 = March bid 100 of Ann + 2 of Ben"
+expect 5 oa+ob1+ob2+oc+oi green

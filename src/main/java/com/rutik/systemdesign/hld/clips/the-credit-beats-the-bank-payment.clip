@@ -1,0 +1,101 @@
+# Repair job: how a refund comes too early and the money is there twice
+writer hld2-01
+page hld/distributed_transactions/distributed_transactions.md
+stage 3 35.6 10
+W wallet 0.8667,17.10 blue h=38 "wallet" "$100"
+N cells 2.0000,16.30 grey "_" side=172 tall=42 below "bank network"
+B bank 3.1333,17.10 green h=38 "bank" "$0"
+R cells 1.7500,4.50 grey "_" side=104 tall=26 "record of the payment"
+J wrench 3.0167,6.10 purple h=30 "repair job" ""
+p value 0.8667,15.50 orange hidden "$50"
+c value 2.6833,5.10 red hidden "$50"
+t bar 2.0000,24.70 teal w=240 0 "time" "0 min"
+M mark 1.6667,23.10 purple "limit: 10 min"
+l1 text 0.5500,29.70 left "orange: the payment, red: a refund"
+r1 text 0.5500,32.10 left ""
+r2 text 0.5500,34.10 left ""
+example 0 50 100 5 11 a payment of $50 from a wallet with $100, and minutes on the clock in this drawing
+
+> The wallet takes off $50 at once, and the payment leaves for the bank.
+quote **Wallet debit happens first, locally, with the outbox**
+quote a `PENDING` ledger entry *is* the audit record that a debit occurred
+math 100 - 50 = 50
+show p
+set W "$50"
+then set R[0] "pending"
+paint R[0] orange
+then move p 1.4833,16.30
+expect 1 p orange "$50"
+
+> The bank network is slow today. After 10 min the payment is still on its way.
+quote a transfer still legitimately in flight looked abandoned
+move p 1.9139,16.30
+fill t 5/30
+then set t "5 min"
+then move p 2.3444,16.30
+fill t 10/30
+then set t "10 min"
+
+> At 11 min the repair job looks. The record is over its limit, so it seems lost.
+quote The reconciliation job's 10-minute "stuck" threshold
+quote **A reconciliation job runs every 15 minutes**
+move p 2.4306,16.30
+fill t 11/30
+then set t "11 min"
+then send J R "age?"
+then send R J "11 min" red
+then set J "11 is over 10"
+
+> So the job sends the $50 back to the wallet, while the payment is still moving.
+quote so the job occasionally fired compensations for transfers that were about to succeed
+math 50 + 50 = 100
+show c
+then move c 0.8667,15.50
+then set W "$100"
+hide c
+set R[0] "refunded"
+paint R[0] red
+
+> At 12 min the payment arrives. The bank has the $50, and the wallet has it too.
+quote documented (but rarely hit) 12-minute worst-case timeout
+move p 2.5167,16.30
+fill t 12/30
+then set t "12 min"
+then move p 3.1333,15.50
+then set B "$50"
+hide p
+then set r1 "limit 10 min: wallet $100 and bank $50, $50 too much"
+math 100 + 50 - 100 = 50
+
+> Start again with a limit of 20 min. At 11 min the job leaves the record alone.
+quote Widened the threshold to 20 minutes (worst-case timeout + buffer)
+set W "$50"
+set B "$0"
+set J ""
+set R[0] "pending"
+paint R[0] orange
+fill t 0
+set t "0 min"
+move p 1.4833,16.30
+move M 2.3333,23.10
+set M "limit: 20 min"
+then show p
+then move p 2.4306,16.30
+fill t 11/30
+then set t "11 min"
+then send J R "age?"
+then send R J "11 min" green
+then set J "11 is under 20"
+
+> At 12 min the payment arrives. The record is done, and nobody pays it back.
+quote eliminating false-positive compensations entirely
+move p 2.5167,16.30
+fill t 12/30
+then set t "12 min"
+then move p 3.1333,15.50
+then set B "$50"
+hide p
+then set R[0] "done"
+paint R[0] green
+then set r2 "limit 20 min: wallet $50 and bank $50, right"
+expect 1 R green "done"

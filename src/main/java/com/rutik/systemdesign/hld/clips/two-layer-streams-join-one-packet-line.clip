@@ -1,0 +1,127 @@
+# Video call: how two rows of packet numbers become one
+writer hld2-01
+page hld/case_studies/design_video_conferencing.md
+stage 36 38 10
+t1 text 1.30,2.70 left "camera: large picture"
+t2 text 1.30,8.50 left "camera: small picture"
+SB cells 27.10,7.70 grey "_" side=174 tall=84
+st text 27.10,2.50 "server, passes on: large"
+o1 text 29.70,5.30 "last sent"
+o2 text 29.70,6.90 "none yet"
+o3 text 29.70,9.10 "adds"
+o4 text 29.70,10.70 "0"
+OL cells 4.50,19.50 grey hidden "_" side=56 tall=28
+on text 4.50,22.00 hidden "9,850"
+ob text 5.20,23.60 ""
+SL cells 23.50,19.50 grey "_ _ _ _" side=56 tall=28
+rt text 23.50,26.90 "the viewer plays packets in this order"
+n1 text 14.50,22.00 "41,199"
+n2 text 20.50,22.00 "41,200"
+n3 text 26.50,22.00 "41,201"
+n4 text 32.50,22.00 "41,202"
+M mark 14.50,20.90 teal "plays next"
+a1 cells 13.50,5.30 blue hidden "41,199" side=52 tall=24
+a2 cells 7.50,5.30 blue hidden "41,200" side=52 tall=24
+b1 cells 13.50,11.10 purple hidden "9,848" side=52 tall=24
+b2 cells 7.50,11.10 purple hidden "9,849" side=52 tall=24
+b3 cells 13.50,11.10 purple hidden "9,850" side=52 tall=24
+b4 cells 13.50,11.10 purple hidden "9,851" side=52 tall=24
+c3 cells 22.10,7.70 purple hidden "41,201" side=52 tall=24
+c4 cells 22.10,7.70 purple hidden "41,202" side=52 tall=24
+V television 4.10,29.50 grey h=32 beside
+vt text 6.50,29.50 left "no picture yet"
+l1 text 1.10,32.50 left "blue: packets of the large picture, purple: small"
+l2 text 1.10,34.50 left "teal: the viewer plays, red: it cannot play this"
+r text 1.10,36.70 left ""
+np text 27.10,13.40 ""
+math 9850 - 1 = 9849
+math 9850 - 2 = 9848
+math 9850 + 1 = 9851
+math 41200 - 1 = 41199
+math 41200 + 1 = 41201
+math 41201 + 1 = 41202
+example 0 the server adds nothing at first in this drawing
+
+> A camera sends its picture in two sizes. Each counts its packets on its own.
+quote Each simulcast layer is its own RTP stream with its own SSRC and sequence numbers.
+show a1+a2
+then show b1+b2
+expect 2 a1+a2 blue
+expect 2 b1+b2 purple
+
+> The server passes only the large ones on. The viewer plays them in order.
+quote check whether this packet belongs to the layer chosen for that receiver
+move a1 22.10,7.70
+then set o2 "41,199"
+move a1 SL[0]
+then paint V teal
+set vt "the picture runs"
+move M 20.50,20.90
+then move b1 22.10,7.70
+then set np "9,848: not passed on"
+then
+then hide b1
+then set np ""
+then move a2 22.10,7.70
+then set o2 "41,200"
+move a2 SL[1]
+then move M 26.50,20.90
+then move b2 22.10,7.70
+then set np "9,849: not passed on"
+then
+then hide b2
+then set np ""
+
+> The server changes to the small size. Its next packet has the number 9,850.
+quote If the SFU switches a receiver from the 720p layer (sequence 41,200) to the 360p layer (sequence 9,850)
+set st "server, passes on: small"
+show b3
+then move b3 22.10,7.70
+expect 1 b3 purple "9,850"
+
+> Sent as it is, 9,850 is 31,350 places back: too old. The picture stands still.
+quote the receiver's decoder sees a sequence jump of minus 31,350
+math 41200 - 9850 = 31350
+show OL+on
+then set o2 "9,850"
+move b3 OL
+then paint b3[0] red
+set ob "31,350 back"
+then paint M red
+set M "still waits"
+paint V red
+set vt "the picture stands still"
+
+> Go back. The last number was 41,200. So the server adds 31,351 to 9,850.
+quote rewrites every outgoing packet so the sequence continues from where the last one ended
+math 41200 + 1 - 9850 = 31351
+math 9850 + 31351 = 41201
+hide OL+on
+set ob ""
+paint b3[0] purple
+paint M teal
+set M "plays next"
+paint V teal
+set vt "the picture runs"
+set o2 "41,200"
+move b3 22.10,7.70
+then set o4 "31,351"
+then hide b3
+show c3
+then set o2 "41,201"
+move c3 SL[2]
+then move M 32.50,20.90
+
+> The next small packet gets the same 31,351. The viewer sees one row, no gap.
+quote so that the receiver sees one continuous stream even when the SFU switches layers
+math 9851 + 31351 = 41202
+show b4
+then move b4 22.10,7.70
+then hide b4
+show c4
+then set o2 "41,202"
+move c4 SL[3]
+then set M "played"
+then set r "with 31,351 added: no gap. Without: a still picture"
+expect 2 a1+a2 blue
+expect 2 c3+c4 purple

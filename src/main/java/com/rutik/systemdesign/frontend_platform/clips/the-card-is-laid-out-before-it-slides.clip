@@ -1,0 +1,91 @@
+# A card slides to its new place, but no frame works out the layout again. How?
+writer frontend-02
+page frontend_platform/css_animation_and_motion/css_animation_and_motion.md
+stage 36 38.1 10
+example 0 1 2 30 60 75 90 120 150 225 240 places of three cards that stand 120 px apart, and an even slide in four parts
+example 18 frames of 16.7 ms in the 300 ms of the page
+lt text 1.1,1.6 left "layout in the browser: place of each card"
+n text 35.5,1.6 right "new layouts: 0"
+r1 text 6.5,3.7 "0 px"
+r2 text 18.5,3.7 "120 px"
+r3 text 30.5,3.7 "240 px"
+LA cells 6.5,6.9 grey "A" side=84 tall=30
+LB cells 18.5,6.9 grey "B" side=84 tall=30
+LC cells 30.5,6.9 gold "C" side=84 tall=30
+S file-code 24.5,17 blue beside h=32 "script"
+f1 text 1.1,14.2 left ""
+f2 text 1.1,16.2 left ""
+f3 text 1.1,18.2 left ""
+st text 1.1,24.4 left "screen: what the user sees"
+P text 16.9,27.4 hidden "its place"
+PA cells 6.5,27.4 grey "A" side=84 tall=30
+PB cells 18.5,27.4 grey "B" side=84 tall=30
+PC cells 30.5,27.4 blue "C" side=84 tall=30
+b bar 19.5,30.8 blue hidden w=120 0 "slide, drawn even" "0 of 300 ms"
+o1 text 1.1,33.2 left ""
+lg text 1.1,35.4 left "gold: the place of card C in the layout"
+lg2 text 1.1,37.3 left "blue: the picture of card C on the screen"
+
+> A filter will drop card B. First the script asks where card C stands: at 240 px.
+quote const first = el.getBoundingClientRect();
+send S LC "where?"
+then send LC S "240 px" gold
+then set f1 "first: 240 px"
+expect 1 LC gold
+
+> It drops card B. No card moves yet: the browser puts off the new layout.
+quote mutate();                                          // the real class or DOM change
+quote The second forces synchronous layout if the mutation invalidates it.
+send S LB "drop B"
+then dim LB
+set o1 "pale: dropped, but the new layout is not made yet"
+expect 1 LC gold
+
+> The script asks for C again. This forces the new layout: 120 px.
+quote const last = el.getBoundingClientRect();
+link S LC "where?"
+then send S LC
+then unlink S LC
+set o1 ""
+hide LB
+move LC 18.5,6.9
+set n "new layouts: 1"
+then send LC S "120 px" gold
+then set f2 "now: 120 px"
+expect 1 LC gold
+
+> Before the next frame it shifts C by +120 px. So C seems not to have moved.
+quote element is at its FINAL layout position, looking unmoved
+send S PC "shift: +120 px"
+then set f3 "shift: +120 px"
+then hide PB
+set o1 "next frame: B is gone, C stands where it was"
+then show P
+then link P PC "+120 px"
+expect 1 PC blue
+
+> Then the shift goes to 0. The picture slides, and the place of C does not move.
+quote The element never moves in layout terms during playback
+quote duration = 300
+unlink P PC
+hide P
+set o1 ""
+show b
+then move PC 27.5,27.4
+fill b 1/4
+then set b "75 of 300 ms"
+set f3 "shift: +90 px"
+move PC 24.5,27.4
+fill b 2/4
+then set b "150 of 300 ms"
+set f3 "shift: +60 px"
+move PC 21.5,27.4
+fill b 3/4
+then set b "225 of 300 ms"
+set f3 "shift: +30 px"
+move PC 18.5,27.4
+fill b 1
+then set b "300 of 300 ms"
+set f3 "shift: 0 px"
+then set o1 "this trick is FLIP: 1 new layout, about 18 frames of shift"
+expect 1 PC blue

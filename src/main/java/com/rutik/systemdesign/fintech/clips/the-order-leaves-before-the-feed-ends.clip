@@ -1,0 +1,219 @@
+# How can an answer leave before the question is all there?
+writer fintech-02
+page fintech/low_latency_trading_systems/low_latency_trading_systems.md
+stage 36 35.2 10
+example 1 2 3 4 5 6 7 8 the packet of this drawing has 8 parts, and part 2 has the price
+example 9 10 50 the price, the size and the limit of this drawing
+H laptop 28.5,2.6 purple h=26 beside "" ""
+ht text 24.9,2.6 right "computer"
+X cells 4.3,15.5 grey "_" side=64 tall=136
+xt text 4.3,7.6 "exchange"
+W cells 14.75,10.5 grey "_" side=122 tall=24
+wt text 14.75,7.6 "wire to the card"
+V cells 14.75,20.5 grey "_" side=122 tall=24
+vt text 14.75,23.4 "wire back"
+K cells 28.5,15.5 grey "_" side=134 tall=136
+kt text 28.5,23.4 "network card"
+R cells 28.5,2.6 purple hidden "9?" side=26 tall=20
+M cells 28.5,2.6 purple hidden "50" side=26 tall=20
+p1 cells 6.2,10.5 blue hidden "_" side=15 tall=18
+p2 cells 6.2,10.5 orange hidden "9" side=15 tall=18
+p3 cells 6.2,10.5 blue hidden "_" side=15 tall=18
+p4 cells 6.2,10.5 blue hidden "_" side=15 tall=18
+p5 cells 6.2,10.5 blue hidden "_" side=15 tall=18
+p6 cells 6.2,10.5 blue hidden "_" side=15 tall=18
+p7 cells 6.2,10.5 blue hidden "_" side=15 tall=18
+p8 cells 6.2,10.5 blue hidden "_" side=15 tall=18
+c cells 32.25,10.5 orange hidden "9" side=15 tall=18
+z cells 33.5,20.5 gold hidden "10" side=24 tall=18
+rt text 23.8,14.3 hidden "price"
+mt text 30.35,14.3 hidden "max"
+o1 cells 26.25,2.6 gold hidden "_" side=15 tall=18
+o2 cells 27.75,2.6 gold hidden "_" side=15 tall=18
+o3 cells 29.25,2.6 gold hidden "_" side=15 tall=18
+o4 cells 30.75,2.6 gold hidden "_" side=15 tall=18
+ot text 30.4,20.5 hidden "buy"
+oe text 4.3,17.8 hidden "buy 10"
+s text 1.1,26.4 left ""
+l1 text 1.1,29.6 left "blue: price packet, orange: its price"
+l2 text 1.1,31.8 left "purple: rules, green: passed, gold: the order"
+l3 text 1.1,34 left "in this example: 8 parts, price 9, order 10, limit 50"
+
+> A trader's computer puts two rules and a ready order into the network card.
+quote Software running on the host computes, before the event, a small table
+show R
+then move R 27.2,14.3
+show M
+then show rt
+move M 33.5,14.3
+then show mt
+show o1+o2+o3+o4
+then move o1 23.25,20.5
+move o2 24.75,20.5
+move o3 26.25,20.5
+move o4 27.75,20.5
+then show ot+z
+expect 4 o1+o2+o3+o4 gold
+expect 2 R+M purple
+
+> The exchange sends a packet with prices. It runs along the wire part by part.
+quote The FPGA parses the feed as bytes arrive
+show p1
+then move p1 9.5,10.5
+show p2
+then move p1 11.0,10.5
+move p2 9.5,10.5
+show p3
+then move p1 12.5,10.5
+move p2 11.0,10.5
+move p3 9.5,10.5
+show p4
+then move p1 14.0,10.5
+move p2 12.5,10.5
+move p3 11.0,10.5
+move p4 9.5,10.5
+show p5
+then move p1 15.5,10.5
+move p2 14.0,10.5
+move p3 12.5,10.5
+move p4 11.0,10.5
+move p5 9.5,10.5
+show p6
+then move p1 17.0,10.5
+move p2 15.5,10.5
+move p3 14.0,10.5
+move p4 12.5,10.5
+move p5 11.0,10.5
+move p6 9.5,10.5
+show p7
+then move p1 18.5,10.5
+move p2 17.0,10.5
+move p3 15.5,10.5
+move p4 14.0,10.5
+move p5 12.5,10.5
+move p6 11.0,10.5
+move p7 9.5,10.5
+show p8
+then move p1 20.0,10.5
+move p2 18.5,10.5
+move p3 17.0,10.5
+move p4 15.5,10.5
+move p5 14.0,10.5
+move p6 12.5,10.5
+move p7 11.0,10.5
+move p8 9.5,10.5
+expect 7 p1+p3+p4+p5+p6+p7+p8 blue
+
+> Part 2 has the price: 9. The card checks it at once and does not wait.
+quote compares fields against the table
+move p1 33.75,10.5
+move p2 20.0,10.5
+move p3 18.5,10.5
+move p4 17.0,10.5
+move p5 15.5,10.5
+move p6 14.0,10.5
+move p7 12.5,10.5
+move p8 11.0,10.5
+then move p2 32.25,10.5
+move p3 20.0,10.5
+move p4 18.5,10.5
+move p5 17.0,10.5
+move p6 15.5,10.5
+move p7 14.0,10.5
+move p8 12.5,10.5
+then show c
+then move p3 30.75,10.5
+move p4 20.0,10.5
+move p5 18.5,10.5
+move p6 17.0,10.5
+move p7 15.5,10.5
+move p8 14.0,10.5
+move c 27.2,17.2
+expect 1 c orange "9"
+
+> Price 9 fits the rule, and an order of 10 is below the limit of 50. So: send.
+quote Risk checks run in the same logic.
+move p4 29.25,10.5
+move p5 20.0,10.5
+move p6 18.5,10.5
+move p7 17.0,10.5
+move p8 15.5,10.5
+paint R[0] green
+hide c
+then move z 33.5,17.2
+then move p5 27.75,10.5
+move p6 20.0,10.5
+move p7 18.5,10.5
+move p8 17.0,10.5
+paint M[0] green
+then move z 33.5,20.5
+expect 2 R+M green
+
+> The first part of the order goes out. Parts 7 and 8 are not at the card yet.
+quote sometimes before
+move p6 26.25,10.5
+move p7 20.0,10.5
+move p8 18.5,10.5
+move o1 20.0,20.5
+move o2 23.25,20.5
+move o3 24.75,20.5
+move o4 26.25,20.5
+then set s "6 of 8 parts are in, and the order is on its way out"
+expect 2 p7+p8 blue
+expect 4 o1+o2+o3+o4 gold
+
+> The last parts come in while the order runs back to the exchange.
+quote sometimes before
+move p7 24.75,10.5
+move p8 20.0,10.5
+move o1 18.5,20.5
+move o2 20.0,20.5
+move o3 23.25,20.5
+move o4 24.75,20.5
+set s ""
+then move p8 23.25,10.5
+move o1 17.0,20.5
+move o2 18.5,20.5
+move o3 20.0,20.5
+move o4 23.25,20.5
+then move o1 15.5,20.5
+move o2 17.0,20.5
+move o3 18.5,20.5
+move o4 20.0,20.5
+then hide ot+z
+move o1 14.0,20.5
+move o2 15.5,20.5
+move o3 17.0,20.5
+move o4 18.5,20.5
+then move o1 12.5,20.5
+move o2 14.0,20.5
+move o3 15.5,20.5
+move o4 17.0,20.5
+then move o1 11.0,20.5
+move o2 12.5,20.5
+move o3 14.0,20.5
+move o4 15.5,20.5
+then move o1 9.5,20.5
+move o2 11.0,20.5
+move o3 12.5,20.5
+move o4 14.0,20.5
+then move o1 6.55,20.5
+move o2 9.5,20.5
+move o3 11.0,20.5
+move o4 12.5,20.5
+then move o1 5.05,20.5
+move o2 6.55,20.5
+move o3 9.5,20.5
+move o4 11.0,20.5
+then move o1 3.55,20.5
+move o2 5.05,20.5
+move o3 6.55,20.5
+move o4 9.5,20.5
+then move o1 2.05,20.5
+move o2 3.55,20.5
+move o3 5.05,20.5
+move o4 6.55,20.5
+then show oe
+set s "the order left when 2 of 8 parts were still on the wire"
+expect 4 o1+o2+o3+o4 gold
+expect 7 p1+p3+p4+p5+p6+p7+p8 blue

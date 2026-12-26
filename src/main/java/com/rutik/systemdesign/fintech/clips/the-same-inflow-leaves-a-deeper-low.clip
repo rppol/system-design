@@ -1,0 +1,231 @@
+# Same money in, same money out. Why does one account need more on Friday?
+writer fintech-02
+page fintech/treasury_liquidity_and_fx_operations/treasury_liquidity_and_fx_operations.md
+stage 36 34 10
+example 100 200 300 500 700 the dollars of this drawing, each block is $100
+example 0 1 2 3 4 5 6 7 8 the payouts of this drawing
+ta text 1.1,1.8 left "A: $300 comes on Saturday"
+ca text 27.5,1.8 "paid out: 0 of 8"
+Ka cells 9,4.6 grey "_ _ _ _ _ _ _" side=18 tall=26
+Pa cells 27.5,4.6 grey "_ _ _ _ _ _ _ _" side=16 tall=26
+tb text 1.1,11.6 left "B: $300 comes on Monday"
+cb text 27.5,11.6 "paid out: 0 of 8"
+Kb cells 9,14.4 grey "_ _ _ _ _ _ _" side=18 tall=26
+Pb cells 27.5,14.4 grey "_ _ _ _ _ _ _ _" side=16 tall=26
+ar0 cells 2.4,7.9 gold hidden "_" side=14 tall=16
+ar1 cells 4.6,7.9 gold hidden "_" side=14 tall=16
+ar2 cells 6.8,7.9 gold hidden "_" side=14 tall=16
+ia text 8.9,7.9 hidden left "on its way"
+a0 cells 2.4,4.6 blue hidden "_" side=14 tall=16
+a1 cells 4.6,4.6 blue hidden "_" side=14 tall=16
+a2 cells 6.8,4.6 blue hidden "_" side=14 tall=16
+a3 cells 9.0,4.6 blue hidden "_" side=14 tall=16
+a4 cells 11.2,4.6 blue hidden "_" side=14 tall=16
+br0 cells 2.4,17.7 gold hidden "_" side=14 tall=16
+br1 cells 4.6,17.7 gold hidden "_" side=14 tall=16
+br2 cells 6.8,17.7 gold hidden "_" side=14 tall=16
+ib text 8.9,17.7 hidden left "on its way"
+b0 cells 2.4,14.4 blue hidden "_" side=14 tall=16
+b1 cells 4.6,14.4 blue hidden "_" side=14 tall=16
+b2 cells 6.8,14.4 blue hidden "_" side=14 tall=16
+b3 cells 9.0,14.4 blue hidden "_" side=14 tall=16
+b4 cells 11.2,14.4 blue hidden "_" side=14 tall=16
+b5 cells 13.4,14.4 blue hidden "_" side=14 tall=16
+b6 cells 15.6,14.4 blue hidden "_" side=14 tall=16
+x6 cells 30.5,14.4 red hidden "x" side=17 tall=18
+x7 cells 32.5,14.4 red hidden "x" side=17 tall=18
+b bar 18,22.2 purple w=200 0 "Fri" "Mon"
+ma mark 15.5,21.5 grey "A: $300"
+mb mark 25.5,21.5 grey "B: $300"
+s text 1.1,28.3 left ""
+l1 text 1.1,30.7 left "in this example each block is $100"
+l2 text 1.1,32.9 left "gold: on its way, blue: free, green: paid"
+
+> Until Monday, 8 payouts of $100 go out of each account, and $300 comes in.
+quote The prefund for a 24x7 account
+math 800 - 300 = 500
+math 8 * 100 = 800
+show ar0+ar1+ar2
+then show ia
+then show br0+br1+br2
+then show ib
+then set s "$800 out - $300 in = $500"
+expect 3 ar0+ar1+ar2 gold
+expect 3 br0+br1+br2 gold
+
+> So both get $500 on Friday. Payouts 1 to 3 go out. Then A gets its $300.
+quote Using the total net outflow
+show a0
+show a1
+show a2
+show a3
+show a4
+then show b0
+show b1
+show b2
+show b3
+show b4
+then set s ""
+then fill b 1/8
+move a4 20.5,4.6
+move b4 20.5,14.4
+then paint a4[0] green
+set ca "paid out: 1 of 8"
+paint b4[0] green
+set cb "paid out: 1 of 8"
+then fill b 2/8
+move a3 22.5,4.6
+move b3 22.5,14.4
+then paint a3[0] green
+set ca "paid out: 2 of 8"
+paint b3[0] green
+set cb "paid out: 2 of 8"
+then fill b 3/8
+move a2 24.5,4.6
+move b2 24.5,14.4
+then paint a2[0] green
+set ca "paid out: 3 of 8"
+paint b2[0] green
+set cb "paid out: 3 of 8"
+then hide ia
+move ar0 6.8,4.6
+move ar1 9.0,4.6
+move ar2 11.2,4.6
+then paint ar0[0] blue
+paint ar1[0] blue
+paint ar2[0] blue
+expect 5 a0+a1+ar0+ar1+ar2 blue
+expect 2 b0+b1 blue
+
+> Payouts 4 and 5 go out too. Now B is empty, and its $300 is still on its way.
+quote underfunds an account whose inflows arrive late
+fill b 4/8
+move ar2 26.5,4.6
+move b1 26.5,14.4
+then paint ar2[0] green
+set ca "paid out: 4 of 8"
+paint b1[0] green
+set cb "paid out: 4 of 8"
+then fill b 5/8
+move ar1 28.5,4.6
+move b0 28.5,14.4
+then paint ar1[0] green
+set ca "paid out: 5 of 8"
+paint b0[0] green
+set cb "paid out: 5 of 8"
+expect 3 br0+br1+br2 gold
+
+> A can pay 6 and 7. B cannot: its $300 comes only after payout 7.
+quote underfunds an account whose inflows arrive late
+fill b 6/8
+move ar0 30.5,4.6
+then paint ar0[0] green
+set ca "paid out: 6 of 8"
+show x6
+then set l1 "in this example each block is $100, red: not paid"
+then fill b 7/8
+move a1 32.5,4.6
+then paint a1[0] green
+set ca "paid out: 7 of 8"
+show x7
+then hide ib
+move br0 2.4,14.4
+move br1 4.6,14.4
+move br2 6.8,14.4
+then paint br0[0] blue
+paint br1[0] blue
+paint br2[0] blue
+then set s "B has $300 now, but 6 and 7 were not paid"
+expect 2 x6+x7 red
+
+> Payout 8 goes out of both. A has paid all 8, but B has paid only 6.
+quote underfunds an account whose inflows arrive late
+math 8 - 2 = 6
+set s ""
+then fill b 8/8
+move a0 34.5,4.6
+move br2 34.5,14.4
+then paint a0[0] green
+set ca "paid out: 8 of 8"
+paint br2[0] green
+set cb "paid out: 6 of 8"
+expect 8 a0+a1+a2+a3+a4+ar0+ar1+ar2 green
+
+> B again. Before its $300 comes, 7 payouts go out. So B needs $700 on Friday.
+quote equals the largest cumulative outflow
+math 7 * 100 = 700
+hide b0+b1+b2+b3+b4+br0+br1+br2+x6+x7
+set l1 "in this example each block is $100"
+set cb "paid out: 0 of 8"
+fill b 0
+then move b0 2.4,14.4
+move b1 4.6,14.4
+move b2 6.8,14.4
+move b3 9.0,14.4
+move b4 11.2,14.4
+move br0 2.4,17.7
+move br1 4.6,17.7
+move br2 6.8,17.7
+paint b0[0] blue
+paint b1[0] blue
+paint b2[0] blue
+paint b3[0] blue
+paint b4[0] blue
+paint br0[0] gold
+paint br1[0] gold
+paint br2[0] gold
+then show br0+br1+br2+ib
+then show b0
+show b1
+show b2
+show b3
+show b4
+then show b5+b6
+then set s "7 payouts x $100 = $700"
+expect 7 b0+b1+b2+b3+b4+b5+b6 blue
+
+> Now B pays all 8. The same sums as in A, but B had to have more on Friday.
+quote equals the largest cumulative outflow
+set s ""
+then fill b 1/8
+move b6 20.5,14.4
+then paint b6[0] green
+set cb "paid out: 1 of 8"
+then fill b 2/8
+move b5 22.5,14.4
+then paint b5[0] green
+set cb "paid out: 2 of 8"
+then fill b 3/8
+move b4 24.5,14.4
+then paint b4[0] green
+set cb "paid out: 3 of 8"
+then fill b 4/8
+move b3 26.5,14.4
+then paint b3[0] green
+set cb "paid out: 4 of 8"
+then fill b 5/8
+move b2 28.5,14.4
+then paint b2[0] green
+set cb "paid out: 5 of 8"
+then fill b 6/8
+move b1 30.5,14.4
+then paint b1[0] green
+set cb "paid out: 6 of 8"
+then fill b 7/8
+move b0 32.5,14.4
+then paint b0[0] green
+set cb "paid out: 7 of 8"
+then hide ib
+move br0 2.4,14.4
+move br1 4.6,14.4
+move br2 6.8,14.4
+then paint br0[0] blue
+paint br1[0] blue
+paint br2[0] blue
+then fill b 8/8
+move br2 34.5,14.4
+then paint br2[0] green
+set cb "paid out: 8 of 8"
+then set s "needed on Friday: A $500, B $700, plus a buffer"
+expect 2 br0+br1 blue
+expect 8 b0+b1+b2+b3+b4+b5+b6+br2 green

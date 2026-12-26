@@ -1,0 +1,128 @@
+# One GPU reads the prompt, another one writes. What does the copy cost?
+writer technologies-01
+page technologies/nvidia_triton_inference_server/dynamo_and_the_nvidia_serving_stack.md
+stage 36 42.6 10
+FR server 3.6,12.8 grey h=34
+ft text 3.8,14 "frontend"
+pt text 9.4,2 left "prefill GPU"
+P cells 21.9,6.4 grey "_" side=254 tall=70
+nt text 9.4,11.8 left "network"
+dt text 9.4,14.2 left "decode GPU"
+Q cells 21.9,18.6 grey "_" side=254 tall=70
+nw cells 26.6,11.8 grey "_" side=160 tall=17
+ds text 9.8,17 left "prompt 1: 0 of 4"
+d2 text 9.8,20.2 left ""
+p1 value 4.6,11.2 blue hidden "prompt 1"
+p2 value 4.6,11.2 purple hidden "prompt 2"
+a1 cells 21.6,4.8 blue hidden "1" side=28 tall=22
+a2 cells 25.2,4.8 blue hidden "2" side=28 tall=22
+a3 cells 28.8,4.8 blue hidden "3" side=28 tall=22
+a4 cells 32.4,4.8 blue hidden "4" side=28 tall=22
+b1 cells 21.6,8 purple hidden "1" side=28 tall=22
+b2 cells 25.2,8 purple hidden "2" side=28 tall=22
+b3 cells 28.8,8 purple hidden "3" side=28 tall=22
+b4 cells 32.4,8 purple hidden "4" side=28 tall=22
+p3 value 4.6,11.2 orange hidden "prompt 3"
+c1 cells 21.6,4.8 orange hidden "1" side=28 tall=22
+c2 cells 25.2,4.8 orange hidden "2" side=28 tall=22
+c3 cells 28.8,4.8 orange hidden "3" side=28 tall=22
+c4 cells 32.4,4.8 orange hidden "4" side=28 tall=22
+w1 value 5.9,18.6 teal hidden "word 1"
+w2 value 5.9,18.6 teal hidden "word 2"
+w3 value 5.9,18.6 teal hidden "word 3"
+w4 value 5.9,18.6 teal hidden "word 4"
+g1 text 1.1,24.4 left "prefill GPU"
+g2 text 1.1,27 left "network"
+g3 text 1.1,29.6 left "decode GPU"
+u1 cells 14,24.4 blue hidden "1" side=76 tall=20
+u2 cells 22,24.4 purple hidden "2" side=76 tall=20
+u3 cells 30,24.4 orange hidden "3" side=76 tall=20
+n1 cells 22,27 blue hidden "1" side=76 tall=20
+n2 cells 30,27 purple hidden "2" side=76 tall=20
+h1 cells 22,29.6 gold hidden "waits" side=76 tall=20
+h2 cells 30,29.6 blue hidden "1" side=76 tall=20
+tm text 34,31.6 right "time goes to the right"
+o1 text 1.1,34 left ""
+o2 text 1.1,35.9 left ""
+l1 text 1.1,38.3 left "blue: prompt 1 and its blocks. Purple: 2, orange: 3"
+l2 text 1.1,40.2 left "gold: waits. Teal: the words of answer 1"
+example 0 1 2 3 4 blocks and prompts of this drawing
+
+> The prefill GPU reads prompt 1 and keeps the result as cache blocks, here 4.
+quote runs the full prompt through one wide forward pass
+show p1
+then move p1 13.6,4.8
+show u1
+then show a1
+then show a2
+then show a3
+then show a4
+expect 4 a1+a2+a3+a4 blue
+
+> Another GPU will write the answer. It needs these blocks first, so it waits.
+quote The decode worker needs the blocks before it can write the first token.
+paint Q[0] gold
+show n1+h1
+then move a1 21.6,17
+then set ds "prompt 1: 1 of 4"
+expect 1 h1 gold "waits"
+
+> The copy needs no computing. So the prefill GPU reads prompt 2 at the same time.
+quote non-blocking, so the prefill GPU is free to start the next request's prefill immediately
+hide p1
+show p2
+then move p2 13.6,8
+show u2
+then show b1
+move a2 25.2,17
+then show b2
+set ds "prompt 1: 2 of 4"
+move a3 28.8,17
+then show b3
+set ds "prompt 1: 3 of 4"
+move a4 32.4,17
+then show b4
+set ds "prompt 1: 4 of 4"
+paint Q[0] grey
+expect 4 a1+a2+a3+a4 blue
+expect 4 b1+b2+b3+b4 purple
+
+> All 4 blocks are there. The decode GPU writes answer 1, word by word.
+quote The decode worker begins generating tokens from the transferred cache, streaming them back to the client.
+show h2
+show w1
+then move w1 3.6,11.2
+then hide w1
+show w2
+then move w2 3.6,11.2
+then hide w2
+
+> The blocks of prompt 2 cross while answer 1 goes on. This time no GPU waits.
+quote while the source GPU keeps serving other requests
+hide p2
+show n2+u3
+show p3
+show w3
+set d2 "prompt 2: 0 of 4"
+then move p3 13.6,4.8
+move b1 21.6,20.2
+move w3 3.6,11.2
+then set d2 "prompt 2: 1 of 4"
+hide w3
+show c1
+move b2 25.2,20.2
+then set d2 "prompt 2: 2 of 4"
+show c2
+show w4
+move b3 28.8,20.2
+then set d2 "prompt 2: 3 of 4"
+show c3
+move b4 32.4,20.2
+move w4 3.6,11.2
+then set d2 "prompt 2: 4 of 4"
+show c4
+hide w4
+then set o1 "cost: answer 1 starts later by one copy"
+set o2 "the prefill GPU loses no time"
+expect 4 b1+b2+b3+b4 purple
+expect 4 c1+c2+c3+c4 orange

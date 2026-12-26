@@ -1,0 +1,122 @@
+# A hotel sets money aside on a card. How can the account still end below zero?
+writer fintech-01
+page fintech/case_studies/design_a_card_issuing_platform.md
+stage 36 34.6 10
+example 100 200 300 400 the dollars of this drawing: each block is $100
+example 0 1 2 3 4 5 6 7 8 9 10 the days that the bar counts, with checkout on day 10
+H bed 4.5,4.6 purple h=26 beside "" ""
+I bank 18,4.6 blue h=26 beside "" ""
+S storefront 31.5,4.6 purple h=26 beside "" ""
+ht text 4.5,1.8 "hotel"
+it text 18,1.8 "card issuer"
+st text 31.5,1.8 "other shop"
+ft text 1.1,12 left "free to spend"
+gt text 1.1,15.7 left "held for hotel"
+pt text 1.1,19.4 left "paid out"
+F cells 22.3,12 grey "_" side=178 tall=28
+G cells 22.3,15.7 grey "_" side=178 tall=28
+P cells 24.5,19.4 grey "_" side=222 tall=28
+b1 cells 15.7,12 blue "$100" side=40 tall=20
+b2 cells 20.1,12 blue "$100" side=40 tall=20
+b3 cells 24.5,12 blue "$100" side=40 tall=20
+b4 cells 28.9,12 blue "$100" side=40 tall=20
+e cells 18,4.6 red hidden "$100" side=40 tall=20
+k bar 20,23.6 gold w=180 0 "day" "0"
+m mark 15.2,23.6 gold "hold: 7 days"
+s text 1.1,29.8 left ""
+l1 text 1.1,32 left "blue: free, orange: held"
+l2 text 1.1,34 left ""
+
+> An account has $400. A hotel asks the issuer of the card to hold $300 of it.
+quote Available balance is the ledger balance minus the money that open holds reserve.
+send H I "hold $300"
+then link I F "hold $300"
+then send I F
+then unlink I F
+move b2 20.1,15.7
+move b3 24.5,15.7
+move b4 28.9,15.7
+paint b2[0]+b3[0]+b4[0] orange
+expect 3 b1+b2+b3+b4 orange
+
+> This issuer ends each hold after 7 days. But the guest stays for 10 days.
+quote The platform expired every hold after 7 days.
+fill k 7/30
+count k 0..7 "#"
+then move b2 20.1,12
+move b3 24.5,12
+move b4 28.9,12
+paint b2[0]+b3[0]+b4[0] blue
+expect 4 b1+b2+b3+b4 blue
+
+> All $400 look free. So the guest can spend $200 in another shop.
+quote the cardholder had spent the freed money
+send S I "$200?"
+then send I F "$200 free?"
+then send F I "yes" green
+then send I S "yes" green
+then move b1 15.7,19.4
+move b2 20.1,19.4
+paint b1[0]+b2[0] purple
+set l2 "purple: paid to the other shop"
+expect 2 b1+b2+b3+b4 blue
+
+> On day 10 the hotel sends its bill of $300. The issuer has to pay it in full.
+quote the issuer must post it
+quote pushed the balance negative
+math 400 - 200 - 300 = -100
+fill k 10/30
+count k 7..10 "#"
+then send H I "bill $300"
+then move b3 24.5,19.4
+move b4 28.9,19.4
+paint b3[0]+b4[0] green
+then show e
+then move e 33.3,19.4
+set s "$400 - $200 - $300 = -$100, the guest owes it"
+set l1 "green: paid to the hotel, red: money of the issuer"
+expect 1 e red
+
+> Start again. Visa gives a hotel 30 days, so the hold may last 30. Day 7 passes.
+quote Estimated lodging authorizations, which Visa allows 30 days
+hide e
+set s ""
+set l1 "blue: free, orange: held"
+set l2 ""
+fill k 0
+set k "0"
+paint b1[0]+b2[0]+b3[0]+b4[0] blue
+move b1 15.7,12
+move b2 20.1,12
+move b3 24.5,12
+move b4 28.9,12
+set m "hold: 30 days"
+move m 29,23.6
+then move b2 20.1,15.7
+move b3 24.5,15.7
+move b4 28.9,15.7
+paint b2[0]+b3[0]+b4[0] orange
+then fill k 7/30
+count k 0..7 "#"
+expect 3 b1+b2+b3+b4 orange
+
+> The guest wants to spend $200 in the other shop. Only $100 is free, so: no.
+quote Expire too early and the freed money gets spent before the merchant clears
+send S I "$200?"
+then send I F "$200 free?"
+then send F I "only $100"
+then send I S "no" red
+expect 3 b1+b2+b3+b4 orange
+
+> On day 10 the bill comes. The hold is still there and pays all of it.
+quote Expire too early and the freed money gets spent before the merchant clears
+fill k 10/30
+count k 7..10 "#"
+then send H I "bill $300"
+then move b2 20.1,19.4
+move b3 24.5,19.4
+move b4 28.9,19.4
+paint b2[0]+b3[0]+b4[0] green
+set l1 "blue: free, green: paid to the hotel"
+set s "30 days: nothing owed. Before, 7 days: $100 owed"
+expect 3 b1+b2+b3+b4 green

@@ -1,0 +1,139 @@
+# 500 tiny steps freeze a page for half a second. Why does no click get in between?
+writer frontend-02
+page frontend_platform/the_event_loop_and_scheduling/the_event_loop_and_scheduling.md
+stage 36 33.4 10
+example 1 2 3 125 250 375 500 steps of 1 ms, the 500 ms of the page in four equal parts
+ql text 1.1,1.6 left "microtasks: all go first"
+QM cells 7.6,4.9 grey "_" side=130 tall=40
+ml text 29,1.6 "main thread"
+M cells 29,4.9 grey "_" side=108 tall=40
+D cells 29,9.3 red hidden "_" side=108 tall=8
+dl text 22.6,9.3 right ""
+tl text 1.1,13.2 left "tasks: the browser picks one"
+T cells 13.3,16.5 grey "_ _ _" side=80 tall=40
+C value 21.7,16.5 gold hidden "click"
+F value 13.3,16.5 purple hidden "frame"
+S value 29,4.9 blue hidden "next step"
+k bar 17,20.8 blue w=150 0 "work" "0 of 500 ms"
+r1 text 1.1,23.6 left ""
+r2 text 1.1,25.5 left ""
+r3 text 1.1,27.4 left ""
+lg text 1.1,30.6 left "blue: 1 of 500 steps, each takes 1 ms"
+lg2 text 1.1,32.5 left "purple frame: the task that draws the page"
+
+> The work is cut into 500 steps. Each one puts the next into the microtask queue.
+quote if (++a < 500) queueMicrotask(viaMicrotask);
+quote Each step burns exactly 1 ms
+paint M[0] blue
+set M[0] "step 1"
+then show S
+then move S 7.6,4.9
+expect 1 M+S blue "step 1"
+
+> A task gets in only when no microtask waits. One waits, so the door is shut.
+quote the microtask queue must be *empty* before the loop moves on
+show D
+set dl "door for tasks: shut"
+then show C
+then show F
+expect 1 D red
+
+> Step 2 starts and puts step 3 into the queue. So there is always one that waits.
+quote appended to the queue being drained
+move S 29,4.9
+then hide S
+set M[0] "step 2"
+fill k 1/500
+set k "1 of 500 ms"
+then show S
+then move S 7.6,4.9
+then move S 29,4.9
+then hide S
+set M[0] "step 3"
+fill k 2/500
+set k "2 of 500 ms"
+then show S
+then move S 7.6,4.9
+expect 1 D red
+
+> It goes on like this up to step 500. The click and the frame wait for 500 ms.
+quote One turn, ~500 ms long. Frames painted: 0. Clicks handled: 0.
+move S 29,4.9
+then hide S
+set M[0] "step 125"
+fill k 1/4
+set k "125 of 500 ms"
+then show S
+then move S 7.6,4.9
+then move S 29,4.9
+then hide S
+set M[0] "step 250"
+fill k 2/4
+set k "250 of 500 ms"
+then show S
+then move S 7.6,4.9
+then move S 29,4.9
+then hide S
+set M[0] "step 375"
+fill k 3/4
+set k "375 of 500 ms"
+then show S
+then move S 7.6,4.9
+then move S 29,4.9
+then hide S
+set M[0] "step 500"
+fill k 1
+set k "500 of 500 ms"
+expect 2 C+F
+
+> Step 500 adds nothing. The queue is empty, the door opens, the page works again.
+quote The microtask queue drains to empty
+set M[0] ""
+paint M[0] grey
+then paint D[0] green
+set dl "door for tasks: open"
+then move C 29,16.5
+then move C 29,4.9
+then hide C
+then move F 29,16.5
+then move F 29,4.9
+then hide F
+set r1 "as microtasks: the frame comes after 500 ms"
+expect 1 D green
+
+> Start again with setTimeout. Now each step puts the next one among the tasks.
+quote setTimeout(viaTask, 0);       // a NEW task -> the loop turns
+fill k 0
+set k "0 of 500 ms"
+move C 21.7,16.5
+move F 13.3,16.5
+then paint M[0] blue
+set M[0] "step 1"
+then show S
+then move S 29,16.5
+then move S 4.9,16.5
+then show F
+then show C
+expect 1 D green
+
+> No microtask waits, so the door stays open. The browser can let both in.
+quote Each task gives the browser a chance to paint or handle input.
+set M[0] ""
+paint M[0] grey
+fill k 1/500
+set k "1 of 500 ms"
+then move C 29,16.5
+then move C 29,4.9
+then hide C
+then move F 29,16.5
+then move F 29,4.9
+then hide F
+set r2 "as timers: a frame can come between two steps"
+then move S 29,16.5
+then move S 29,4.9
+then hide S
+paint M[0] blue
+set M[0] "step 2"
+then set r3 "but most timers wait 4 ms: about 2,500 ms in all"
+quote Allow about 2,500 ms for the task version if most timers wait around 4 ms.
+expect 1 D green

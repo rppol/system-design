@@ -1,0 +1,126 @@
+# A table is copied while its rows change. Can an old copy win?
+writer technologies-01
+page technologies/debezium_change_data_capture/debezium_change_data_capture.md
+stage 36 36.4 10
+lt text 7.2,2 left "Debezium reads the log"
+L cells 17,5 grey "_" side=196 tall=38
+D database 3.2,6.6 blue h=32
+dt text 3.6,7.8 "table"
+K logos:kafka-icon 32.6,6.6 h=30
+kt text 32.4,7.8 "Kafka"
+k1t text 32,9.6 "changes: 0"
+k2t text 32,11.4 "rows: 0"
+wt text 1.6,10.6 left "window"
+WN cells 10.6,10.6 grey "closed" side=70 tall=26
+T cells 18,17 grey "_" side=330 tall=44
+tt text 1.6,20.6 left "held by Debezium: 0 rows"
+o1 text 1.1,24.6 left ""
+o2 text 1.1,26.5 left ""
+l1 text 1.1,29.6 left "blue: a change. Teal: a row read from the table"
+l2 text 1.1,31.5 left "red: there is a change for this row, so it is dropped"
+l3 text 1.1,33.4 left "6 of the 50 rows are drawn"
+c1 cells 3.8,5 teal hidden "k1" side=28 tall=24
+c3 cells 3.8,5 teal hidden "k3" side=48 tall=24
+c7 cells 3.8,5 teal hidden "k7" side=52 tall=24
+c9 cells 3.8,5 teal hidden "k9" side=48 tall=24
+c42 cells 3.8,5 teal hidden "k42" side=54 tall=24
+c50 cells 3.8,5 teal hidden "k50" side=34 tall=24
+e7 value 5.8,5 blue hidden "k7 new"
+e3 value 5.8,5 blue hidden "k3 new"
+e42 value 5.8,5 blue hidden "k42 new"
+e9 value 5.8,5 blue hidden "k9 deleted"
+lo value 5.8,5 gold hidden "low mark"
+hi value 5.8,5 gold hidden "high mark"
+q3 cells 24,5 blue hidden "k3" side=34 tall=24
+q42 cells 24,5 blue hidden "k42" side=34 tall=24
+q9 cells 24,5 blue hidden "k9" side=34 tall=24
+example 0 1 2 3 4 6 7 48 49 50 changes and rows of this drawing
+set c3[0] "k3 old"
+set c7[0] "k7 new"
+set c9[0] "k9 old"
+set c42[0] "k42 old"
+
+> Row k7 changes. Debezium reads the change from the log and sends it to Kafka.
+quote log stream: ... u(k7)
+show e7
+then move e7 21,5
+then move e7 30.8,5
+then hide e7
+set k1t "changes: 1"
+
+> To copy the table, it writes a low mark into the log and then reads 50 rows.
+quote Write a **low watermark** to the signal table.
+quote SELECT rows k1..k50
+show lo
+then move lo 10.6,5
+then move lo 10.6,8.4
+then hide lo
+paint WN[0] gold
+set WN[0] "open"
+show c1+c3+c7+c9+c42+c50
+then move c1 3.8,17
+move c3 8.5,17
+move c7 14.4,17
+move c9 20.3,17
+move c42 26.3,17
+move c50 31.6,17
+then set tt "held by Debezium: 50 rows"
+expect 6 c1+c3+c7+c9+c42+c50 teal
+
+> Now k3 changes. Sent later, the held old copy would win. So it is dropped.
+quote **Remove from the chunk every key seen in that window**
+show e3
+then move e3 21,5
+then show q3
+then move q3 8.5,13.3
+then paint c3[0] red
+hide q3
+then move e3 30.8,5
+then hide e3
+set k1t "changes: 2"
+then hide c3
+set tt "held by Debezium: 49 rows"
+
+> The same for k42, which changes, and k9, which is deleted: 47 rows are left.
+quote seen in window  :       k3      k9      k42
+math 50 - 3 = 47
+show e42
+then move e42 21,5
+then show q42
+then move q42 26.3,13.3
+then paint c42[0] red
+hide q42
+then move e42 30.8,5
+then hide e42
+set k1t "changes: 3"
+then hide c42
+set tt "held by Debezium: 48 rows"
+show e9
+then move e9 21,5
+then show q9
+then move q9 20.3,13.3
+then paint c9[0] red
+hide q9
+then move e9 30.8,5
+then hide e9
+set k1t "changes: 4"
+then hide c9
+set tt "held by Debezium: 47 rows"
+expect 3 c1+c3+c7+c9+c42+c50 teal
+
+> The high mark closes the window. Now the 47 rows can go: no change is newer.
+quote then emit the survivors as `r` events
+show hi
+then move hi 10.6,5
+then move hi 10.6,8.4
+then hide hi
+paint WN[0] grey
+set WN[0] "closed"
+then move c1 32.6,5
+move c7 32.2,5
+move c50 32.6,5
+then hide c1+c7+c50
+set k2t "rows: 47"
+set tt "held by Debezium: 0 rows, 3 were dropped"
+set o1 "k3, k42, k9: the old copy is dropped, it cannot win"
+then set o2 "k7 changed before it: the read got its new value"

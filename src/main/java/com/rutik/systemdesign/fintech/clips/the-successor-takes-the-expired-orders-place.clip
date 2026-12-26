@@ -1,0 +1,84 @@
+# The right order is removed. Why does the log name another one?
+writer fintech-01
+page fintech/exchange_architecture_and_determinism/exchange_architecture_and_determinism.md
+stage 36 31.8 10
+example 10 20 30 the order numbers of this drawing, checked with java.util.TreeMap
+P cells 18.5,3.4 grey "_" side=56 tall=32
+Q cells 11,10 grey "_" side=56 tall=32
+R cells 26,10 grey "_" side=56 tall=32
+link P Q plain
+link P R plain
+c1 cells 11,10 blue "10" side=46 tall=20
+c2 cells 18.5,3.4 blue "20" side=46 tall=20
+c3 cells 26,10 blue "30" side=46 tall=20
+T trash 32,3.4 grey h=24 beside "" ""
+e cells 2.6,10 gold "e" side=26 tall=22
+N cells 18.5,14.2 grey hidden "_" side=50 tall=26
+nt text 21.4,14.2 left ""
+n cells 18.5,14.2 orange hidden "20" side=40 tall=19
+lt text 1.1,19.4 left "log"
+L cells 18.5,19.4 grey "_" side=140 tall=42
+w value 18.5,19.4 red hidden "30 expired"
+g value 18.5,19.4 green hidden "20 expired"
+u text 1.1,23.4 left "open orders: 10, 20, 30"
+s text 1.1,25.6 left ""
+l1 text 1.1,28.4 left "each grey box: a node of the tree, with one order"
+l2 text 1.1,30.4 left "e: the node that the loop looks at"
+
+> A loop looks for old orders in a tree. e shows its node. The time of 20 is up.
+quote An expiry loop removed an entry through the iterator
+link e Q
+then
+then unlink e Q
+then move e 8.4,3.4
+then link e P
+then paint c2[0] orange
+set l2 "e: the node of the loop, orange: its time is up"
+expect 1 c1+c2+c3 orange
+
+> The loop removes 20. The node has two nodes below it, so the tree keeps it.
+quote When the removed node had two children
+move c2 T
+then hide c2
+set u "open orders: 10, 30"
+expect 2 c1+c3 blue
+
+> The tree puts the next order, 30, into this node and drops the node of 30.
+quote copied the successor's key and value into that node
+move c3 P
+then unlink P R
+hide R
+set l2 "e: the node that the loop looks at"
+
+> Now the loop reads the number of the old order from e. It gets 30, not 20.
+quote the log named the wrong order
+show w from P
+then set s "30 expired? It is still in the tree"
+expect 1 w red
+
+> Start again. This time the loop copies the number 20 before it removes 20.
+quote Read the key and value into locals before calling
+hide w
+set s ""
+show R
+move c3 26,10
+set l2 "e: the node of the loop, orange: its time is up"
+move c2 P
+then link P R plain
+show c2
+set u "open orders: 10, 20, 30"
+show N
+set nt "copy"
+then show n from P
+
+> The tree moves 30 up as before. But the copy still says 20, and so does the log.
+quote Read the key and value into locals before calling
+move c2 T
+then hide c2
+set u "open orders: 10, 30"
+then move c3 P
+then unlink P R
+hide R
+then show g from N
+then set s "from the copy: 20 expired. Before, from e: 30 expired"
+expect 1 g green

@@ -1,0 +1,121 @@
+# The shop said no to the card. Why are $64 gone from the account for 10 days?
+writer fintech-01
+page fintech/case_studies/design_a_card_issuing_platform.md
+stage 36 33.6 10
+example 0 0.5 0.95 1 1.5 1.9 2 the clock of this drawing in seconds; 1,000 ms less the margin of 50 ms is 0.95 s
+example 3 4 5 6 7 8 9 the days that the bar counts on its way to 10
+example 64 200 136 an account with $200: 200 - 64 = 136
+S storefront 5.2,4.6 purple h=26 beside "" ""
+N globe 14,4.6 blue h=26 beside "" ""
+I bank 23,4.6 blue h=26 beside "" ""
+P gear 31.5,4.6 blue h=26 beside "" ""
+st text 5.2,1.8 "shop"
+nt text 14,1.8 "card network"
+it text 23,1.8 "card issuer"
+pt text 31.5,1.8 "its partner"
+k bar 12,9.8 gold w=90 0 "seconds" "0 s"
+m mark 12,9.8 gold ""
+mt text 1.1,13.8 left "in this example the network waits 1 s"
+ft text 1.1,17.5 left "free to spend"
+ht text 1.1,21.1 left "held"
+bt text 1.1,24.7 left "bill of the shop"
+F cells 24.5,17.5 grey "_" side=204 tall=27
+H cells 24.5,21.1 grey "_" side=204 tall=27
+B cells 24.5,24.7 grey "_" side=204 tall=27
+a cells 21.3,17.5 blue "$136" side=132 tall=20
+c cells 31.3,17.5 blue "$64" side=60 tall=20
+s text 1.1,28 left ""
+l1 text 1.1,30.4 left "the account of the customer has $200"
+l2 text 1.1,32.4 left "blue: free to spend"
+
+> A card pays $64. The question goes from the shop to a partner of the issuer.
+quote the hold reserves money for a sale
+quote Each authorization asks the program's gateway to approve and fund it.
+send S N "$64?"
+then send N I "$64?"
+then send I P "$64?" wait
+
+> The partner is slow. After 1 s, its limit here, the network itself says no.
+quote 1,900 ms, and the network declined in stand-in at 1,000 ms
+fill k 0.25
+then set k "0.5 s"
+fill k 0.5
+then set k "1 s"
+then send N S "no" red
+then paint S red
+set st "shop: no sale"
+
+> At 1.9 s the partner says yes. The issuer ignores the clock and holds $64.
+quote written before anyone checks the clock
+fill k 0.75
+then set k "1.5 s"
+fill k 0.95
+then set k "1.9 s"
+then send P I "yes" green
+then link I c "hold $64"
+then send I c
+then unlink I c
+move c 31.3,21.1
+paint c[0] orange
+set l2 "blue: free to spend, orange: held for the shop"
+
+> The bill of the shop would end the hold. But without a sale no bill comes.
+quote No clearing will ever arrive to close the hold, so it lives until it expires.
+hide m
+set mt "in this example the hold ends after 10 days"
+name k "days"
+fill k 0
+set k "0"
+then set B[0] "no bill"
+then fill k 0.2
+then set k "2"
+fill k 0.4
+then set k "4"
+fill k 0.5
+then set k "5"
+
+> So the $64 stay locked, until the hold ends by itself after 10 days.
+quote for up to 10 days each
+fill k 0.7
+then set k "7"
+fill k 0.9
+then set k "9"
+fill k 1
+then set k "10"
+then
+then move c 31.3,17.5
+paint c[0] blue
+set l2 "blue: free to spend"
+
+> Start again. Now the issuer stops waiting in time, says no and holds nothing.
+quote A decision that would commit late returns a decline and writes nothing.
+quote stop waiting and decide without the gateway
+set B[0] ""
+name k "seconds"
+fill k 0
+set k "0 s"
+show m
+set mt "in this example the network waits 1 s"
+paint S purple
+set st "shop"
+then send S N "$64?"
+then send N I "$64?"
+then send I P "$64?" wait
+then fill k 0.25
+then set k "0.5 s"
+fill k 0.475
+then set k "0.95 s"
+then send I N "no" red
+then send N S "no" red
+then paint S red
+set st "shop: no sale"
+
+> The partner says yes at 1.9 s again. It is too late, so the $64 stay free.
+quote The gateway's late answer is logged
+fill k 0.75
+then set k "1.5 s"
+fill k 0.95
+then set k "1.9 s"
+then send P I "yes"
+then set s "a late yes changes nothing, before: $64 held for 10 days"
+expect 2 a+c blue
