@@ -424,6 +424,8 @@ channel that also has parked senders, it must copy `buf[recvx]` out *and* move t
 into the slot it just vacated, preserving FIFO order. That is why `recv` looks more complicated than
 `send` in the runtime source.
 
+<!-- clip one-receive-refills-its-slot -->
+
 ### 6.4 Close: a broadcast that wakes everyone
 
 ```go

@@ -1252,7 +1252,7 @@ values are unencrypted at rest unless you add it, so real secrets belong in Vaul
 key everything depends on turns Consul into a hard runtime dependency of every service.
 
 ### ContentCachingRequestWrapper
-**Short:** Spring wrapper that buffers a request body so a filter can log or read it and the controller can still parse it.
+**Short:** Spring wrapper that keeps a copy of the body bytes that the controller reads, so a filter can log them after the chain.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/aop-middleware-and-scheduling @2, caching/in-process-cache @3

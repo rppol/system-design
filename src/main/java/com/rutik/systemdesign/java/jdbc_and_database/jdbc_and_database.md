@@ -503,6 +503,8 @@ requests means 20,000 threads all calling `dataSource.getConnection()`. The conn
 becomes the only thing standing between your service and the database, and every sizing
 error it was hiding surfaces at once.
 
+<!-- clip queue-moves-to-the-connection-pool -->
+
 **What does not change.** The formula. A connection is still one server-side backend on the
 database, still ~5–10 MB of its RAM, and the database still executes only as many queries in
 parallel as it has cores and disks. The right pool size after the migration is the same
@@ -511,20 +513,24 @@ virtual-thread mistake in a data-access layer — is reason "virtual threads are
 can afford more connections."
 
 ```java
-// The shape that works on virtual threads: unbounded threads, bounded connections.
+// The shape that works on virtual threads: unbounded threads, a limit, bounded connections.
 HikariConfig cfg = new HikariConfig();
 cfg.setJdbcUrl(url);
 cfg.setMaximumPoolSize(10);          // sized to the DB, unchanged by Loom
 cfg.setConnectionTimeout(3_000);     // fail fast rather than queue forever
 HikariDataSource ds = new HikariDataSource(cfg);
+Semaphore permits = new Semaphore(10);   // the size of the pool
 
 try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
     for (Order order : orders) {                 // may be 100,000 tasks
         exec.submit(() -> {
+            permits.acquire();                               // the burst waits here, with no clock
             try (Connection c = ds.getConnection();          // 10 at a time, by design
                  PreparedStatement ps = c.prepareStatement(SQL)) {
                 ps.setLong(1, order.id());
                 ps.executeUpdate();
+            } finally {
+                permits.release();
             }
             return null;
         });
@@ -532,13 +538,14 @@ try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
 }   // close() blocks until every task finishes
 ```
 
-The pool IS the bounded resource. Do not put a `Semaphore` in front of it as well — that is
-two queues doing one job, and the second one hides the first one's metrics.
+The pool bounds the connections, and each wait for one ends after `connectionTimeout`. When a
+burst holds more work than the pool can do in that time, put a limit before the pool as well,
+such as a `Semaphore` taken before `getConnection()`: that wait has no clock. For a request that a user waits for, use `tryAcquire(timeout)`.
 
 **The two operational consequences.**
 
 *Queueing moves, and so does the failure signature.* With 20,000 virtual threads against a
-10-connection pool, 19,990 of them are parked in HikariCP's handoff queue.
+10-connection pool and no limit in front of it, 19,990 of them are parked in HikariCP's handoff queue.
 `getThreadsAwaitingConnection()` — which read 0 to single digits on platform threads —
 now reads in the thousands, and that is normal, not an incident. What you alert on changes
 accordingly: not the queue depth, but `connectionTimeout` exceptions, because a borrower
@@ -683,9 +690,9 @@ READ_UNCOMMITTED: allows dirty reads (seeing uncommitted data), non-repeatable r
 `connections = (core_count * 2) + effective_spindle_count`, where `core_count` and the spindle count describe the **database** server, not the application server. For a 4-core database host on SSD storage (1 spindle equivalent): 4×2 + 1 = 9 connections. This is much smaller than most teams assume, and the fact that no term references application threads is the point. The reasoning: more connections than the database has cores creates contention on the DB server — each connection competes for DB CPU time, and the overhead of managing many connections outweighs the parallelism benefit. Start with this formula and tune based on `pg_stat_activity` or equivalent monitoring. Two consequences teams miss: the answer is a budget for every client of that database put together, so with N application instances each pool gets roughly `formula / N`; and it must also stay under `max_connections` minus the reserved superuser slots, which is a separate and harder ceiling.
 
 **Q6: Your service migrates to virtual threads. Should the connection pool get bigger?**
-**Short:** No — the pool is sized to the database's parallelism, which virtual threads do not change; only the number of waiters grows.
+**Short:** No, the pool is sized to the database's parallelism, which virtual threads do not change. Only the waiters grow, so a large burst needs a limit before the pool.
 
-No, and this is the most common virtual-thread mistake in a data-access layer. The formula in Q5 contains no term for application threads because it never described them: a connection is a server-side backend costing the database ~5–10 MB of RAM, and the database still executes only as many queries in parallel as it has cores and disks. Virtual threads change the *client* side of that relationship, not the server side. What actually changes is that the accidental coupling disappears. On platform threads a 200-thread Tomcat pool capped concurrent borrowers at 200, so an oversized connection pool was masked by the thread pool and the mistake stayed invisible; with `Executors.newVirtualThreadPerTaskExecutor()` there is no cap, 20,000 in-flight requests means 20,000 threads calling `getConnection()`, and every sizing error the thread pool was hiding surfaces at once. The connection pool becomes the only bounded resource in the path — which is exactly what you want, so do not also put a `Semaphore` in front of it. Keep `maximumPoolSize` where the database's parallelism puts it and let the pool queue.
+No, and this is the most common virtual-thread mistake in a data-access layer. The formula in Q5 contains no term for application threads because it never described them: a connection is a server-side backend costing the database ~5–10 MB of RAM, and the database still executes only as many queries in parallel as it has cores and disks. Virtual threads change the *client* side of that relationship, not the server side. What actually changes is that the accidental coupling disappears. On platform threads a 200-thread Tomcat pool capped concurrent borrowers at 200, so an oversized connection pool was masked by the thread pool and the mistake stayed invisible; with `Executors.newVirtualThreadPerTaskExecutor()` there is no cap, 20,000 in-flight requests means 20,000 threads calling `getConnection()`, and every sizing error the thread pool was hiding surfaces at once. The connection pool becomes the only bounded resource in the path — and a wait there ends after `connectionTimeout`, so a large burst needs a limit in front of it, such as a `Semaphore`. Keep `maximumPoolSize` where the database's parallelism puts it.
 
 **Q7: On virtual threads, `getThreadsAwaitingConnection()` jumps from 2 to 8,000. Is that an incident?**
 **Short:** No — thousands of parked virtual threads are the expected shape; alert on connectionTimeout exceptions instead of queue depth.

@@ -1,0 +1,117 @@
+# Three tabs refresh at the same time. Why is the user logged out?
+writer spring-01
+page spring/spring_security_jwt_oauth/spring_security_jwt_oauth.md
+stage 36 36.6 10
+T1 browser 3,3.6 blue beside h=30 "tab 1"
+T2 browser 3,9.7 blue beside h=30 "tab 2"
+T3 browser 3,15.8 blue beside h=30 "tab 3"
+a1 value 12.6,3.6 gold "RT1"
+a2 value 12.6,9.7 gold "RT1"
+a3 value 12.6,15.8 gold "RT1"
+K user 3,21.3 red hidden beside h=28 "thief"
+k1 value 12.6,21.3 gold hidden "RT1"
+S server 31,10 blue h=40
+st text 31,12.8 "login server"
+R cells 31,17.6 grey "_|_" side=100 tall=24
+c bar 20.5,25.2 blue w=140 1 "access token" "15 min left"
+o1 text 1.1,28 left ""
+o2 text 1.1,29.7 left ""
+lg text 1.1,32.4 left "RT: refresh token, it gets a new access token"
+lg2 text 1.1,34.1 left "orange: needs a new access token. Green: valid"
+lg3 text 1.1,35.8 left "red: ended, reused or stolen. Gold: a copy of RT1"
+example 25 seconds left when tabs 2 and 3 ask in this drawing
+example 0 an empty clock
+example 1 2 3 the numbers of the tabs and of the two tokens in this drawing
+set R[0] "RT1: valid"
+paint R[0] green
+
+> 3 tabs share one login. Their access token ends, so each one wants a new one.
+quote BROKEN: user opens 3 tabs, all detect token expiry simultaneously
+quote Access tokens expire in minutes (typically 5–15 minutes in production).
+then
+then
+then fill c 0
+set c "0 min left"
+then paint T1+T2+T3 orange
+expect 3 T1+T2+T3 orange
+
+> Tab 1 is first. It sends RT1 and gets RT2. From now on RT1 counts as used.
+quote Tab 1 refreshes → server rotates refresh token → old token invalidated
+hide c
+send a1 S "RT1"
+then set R[0] "RT1: used"
+paint R[0] grey
+set R[1] "RT2: valid"
+paint R[1] green
+then send S a1 "RT2" green
+then set a1 "RT2"
+paint T1+a1 green
+expect 1 R green
+expect 1 a1 green "RT2"
+
+> Tabs 2 and 3 know nothing of this. They send RT1 too, but it is used.
+quote Tabs 2 and 3 present the now-invalid old refresh token
+send a2 S "RT1"
+then set R[0] "RT1: reused"
+paint R[0] red
+then send a3 S "RT1"
+expect 1 R red
+
+> A thief with a stolen copy sends the same RT1. The server sees no difference.
+quote if an attacker replays RT1, the server detects reuse
+show K+k1
+then send k1 S "RT1"
+
+> So it ends the whole login, RT2 too. All 3 tabs lose it, also without a thief.
+quote User loses all sessions unexpectedly
+quote revokes the entire token family
+hide K+k1
+set R[1] "RT2: ended"
+paint R[1] red
+send S a2+a3 "log in" red
+then paint T2+T3+a2+a3 red
+then send a1 S "RT2"
+then send S a1 "log in" red
+then paint T1+a1 red
+then set o1 "no grace time: all 3 tabs must log in again"
+expect 3 T1+T2+T3 red
+
+> Start again with a grace time: RT1 still works for 30 s after its first use.
+quote FIX: refresh token grace window (accept old token for 30s after rotation)
+paint T1+T2+T3 orange
+paint a1+a2+a3 gold
+set a1 "RT1"
+set R[0] "RT1: valid"
+paint R[0] green
+set R[1] ""
+paint R[1] grey
+name c "grace time"
+set c ""
+then send a1 S "RT1"
+then set R[0] "RT1: in grace"
+set R[1] "RT2: valid"
+paint R[1] green
+fill c 1
+set c "30 s left"
+show c
+then send S a1 "RT2" green
+then set a1 "RT2"
+paint T1+a1 green
+expect 2 R green
+expect 1 a1 green "RT2"
+
+> Tabs 2 and 3 ask within the 30 s. They get the same RT2, and all stay logged in.
+quote During grace window, old token is accepted and returns the new token
+fill c 25/30
+set c "25 s left"
+send a2 S "RT1"
+then send S a2 "RT2" green
+then set a2 "RT2"
+paint T2+a2 green
+then send a3 S "RT1"
+then send S a3 "RT2" green
+then set a3 "RT2"
+paint T3+a3 green
+then set o2 "30 s grace time: all 3 tabs stay logged in"
+expect 3 T1+T2+T3 green
+expect 3 a1+a2+a3 green "RT2"

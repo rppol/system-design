@@ -30,7 +30,7 @@ The work loop, the fiber pair and the lane bitmask that implement all of this be
 
 - **Interruptible means abandonable.** A render that yields may never resume — a newer update discards the partial tree and restarts from the root. Partial work is scratch memory, not progress.
 - **Priority is per update, not per component.** The same `setState` in the same component is urgent when called directly and a transition when called inside `startTransition`.
-- **Nothing is observable until commit.** The DOM mutation, the effects, the refs and the browser paint all happen in one uninterruptible commit phase. An abandoned render produces none of them.
+- **Nothing is observable until commit.** The DOM mutation, the refs and the layout effects all happen in one uninterruptible commit phase, and the browser paint comes after it. An abandoned render produces none of them.
 - **Purity is a runtime requirement, not a style rule.** A component body that mutates anything outside itself corrupts state when its render is discarded and replayed.
 - **Yielding costs time.** Slicing a render into 5 ms chunks adds scheduler overhead and restarts, so a transition is a *net loss* on work that was already fast.
 - **`isPending` is a render-phase signal only.** It says a transition render has not committed. It says nothing about a network request, a promise, or data freshness.
@@ -128,7 +128,7 @@ flowchart LR
     classDef okC fill:#2c313a,stroke:#98c379,color:#abb2bf
 
     A(["transition render<br/>620 of 4,000 fibers"]):::startC --> Q{"higher-priority<br/>update queued?"}:::qC
-    Q -->|"no"| C(["commit once<br/>DOM, refs, effects"]):::okC
+    Q -->|"no"| C(["commit once<br/>DOM, refs,<br/>layout effects"]):::okC
     Q -->|"yes"| D(["discard the whole<br/>workInProgress tree"]):::reC
     D --> E(["render the urgent<br/>update from the root"]):::reC
     E --> F(["restart the transition<br/>at fiber 0"]):::reC
@@ -249,6 +249,8 @@ A message event is a macrotask, so the browser finishes the current task, drains
 Caption: a transition render split into 5 ms slices. Fiber counts are illustrative. The gaps are where input handlers run, and the browser paints when its rendering opportunity comes, so a 300 ms render spreads across about 18 frames without blocking any of them.
 
 If the keydown handler schedules an update on a higher-priority lane, the next `performWorkUntilDeadline` sees it, and the reconciler discards the half-built transition tree and renders the urgent update first. The fiber cursor, the double-buffered tree and the lane bitmask that record where the loop stopped belong to [Fiber and Reconciliation](../fiber_and_reconciliation/fiber_and_reconciliation.md). How macrotasks, microtasks and rendering opportunities interleave in general, and why a 50 ms task is the long-task line, is the subject of [The Event Loop and Scheduling](../../frontend_platform/the_event_loop_and_scheduling/the_event_loop_and_scheduling.md).
+
+<!-- clip the-caret-passes-the-unfinished-tree -->
 
 ### 6.2 `useTransition` — marking an update you trigger
 
@@ -382,7 +384,7 @@ function Row({ item }: { item: Item }) {
 
 The tell for this class of bug is that it appears only on slow machines and only under fast input, because those are the conditions under which renders actually get interrupted. StrictMode's double render in development is the cheap simulation of it, and [Effects and Synchronization](../effects_and_synchronization/effects_and_synchronization.md) covers why the same double-invoke logic governs effects.
 
-The commit phase is the boundary. It is synchronous and uninterruptible, and it is where DOM mutation, ref attachment, layout effects and passive effects happen. So **an effect never runs for an abandoned render** — you cannot use an effect to observe a discarded pass, and you cannot leak a subscription from one, because the setup never executed.
+The commit phase is the boundary. It is synchronous and uninterruptible, and it is where DOM mutation, ref attachment and layout effects happen. Passive effects run after it, and only for a tree that was committed. So **an effect never runs for an abandoned render** — you cannot use an effect to observe a discarded pass, and you cannot leak a subscription from one, because the setup never executed.
 
 ### 6.6 Tearing, and why `useSyncExternalStore` exists
 
@@ -393,7 +395,9 @@ Because a render can pause between two components, an external store can change 
 const value = useSyncExternalStore(store.subscribe, store.getSnapshot);
 ```
 
-`useSyncExternalStore` forces the read to a synchronous, consistent path and re-renders the whole tree if the snapshot changed mid-render. Zustand v5 and Redux Toolkit route through it for exactly this reason. The full contract — snapshot identity, the server snapshot argument, and why `getSnapshot` must not allocate — belongs to [Context and Component Communication](../context_and_component_communication/context_and_component_communication.md).
+`useSyncExternalStore` forces the read to a synchronous, consistent path and re-renders the whole tree if the snapshot changed mid-render. A seqlock reader in an operating system kernel uses the same idea: read, look at the version again, and start over when it changed. Zustand v5 and Redux Toolkit route through `useSyncExternalStore` for exactly this reason. The full contract — snapshot identity, the server snapshot argument, and why `getSnapshot` must not allocate — belongs to [Context and Component Communication](../context_and_component_communication/context_and_component_communication.md).
+
+<!-- clip odd-number-means-look-again -->
 
 Component state, props and context are never at risk. React state is versioned per lane, so a transition render reads a consistent snapshot of it by construction. Tearing is strictly a problem of values living outside React.
 
@@ -679,7 +683,7 @@ The API works by rendering once with the old deferred value and once with the ne
 Without it you pay the 240 ms cost twice per change and end up slower than before. The other failure is deferring the value a controlled input reads, which lags the caret behind the keystrokes and makes the input itself feel broken.
 
 **Q: Why does an effect never run for an interrupted render?**
-**Short:** Commit is the only observable phase, and effects, ref writes and DOM mutation all live inside it, so a render abandoned before commit produces none of them.
+**Short:** Commit is the only observable phase. DOM mutation, ref writes and layout effects run inside it, and passive effects run only after it, so a render abandoned before commit produces none of them.
 
 The render phase builds an in-memory tree and nothing else. Commit is synchronous and uninterruptible, which is what makes it safe to fire side effects there.
 

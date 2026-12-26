@@ -1027,7 +1027,7 @@ first returned error.
 **Short:** Run it inside a `testing/synctest` bubble `[1.25]`, where the clock is fake and only advances once every goroutine in the bubble is blocked.
 
 `synctest.Test(t, fn)` runs `fn` in a bubble with a synthetic clock starting at a fixed
-instant. When every goroutine inside is durably blocked — on a channel, a mutex, or a timer —
+instant. When every goroutine inside is durably blocked (on a channel of the bubble, a `time.Sleep` or a `WaitGroup`, not on a mutex or a network read),
 the fake clock jumps forward to the next timer, so a test of a 30-second deadline finishes in
 microseconds and is deterministic rather than flaky under CI load. `synctest.Wait` blocks
 until the rest of the bubble is idle, which is how you assert on an intermediate state, and

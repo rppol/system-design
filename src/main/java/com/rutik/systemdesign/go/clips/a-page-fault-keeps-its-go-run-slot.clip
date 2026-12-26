@@ -1,0 +1,146 @@
+# 8 slow disk reads in a Go program. Why do tasks that need no disk stand still too?
+writer go-01
+page go/case_studies/design_an_embedded_kv_store.md
+stage 3 13 30
+example 0 1 2 3 4 5 6 7 20 200 400 500 580 600 us of one read from network storage, 600 us is on the page, and slots, reads and 2 other tasks in this drawing
+h1 text 0.55,0.9 left "ready"
+h2 text 0.55,5.3667 left hidden "done"
+T1 cells 1.875,2.3 blue "_" side=120 tall=40 "thread 1"
+T2 cells 1.875,5.2333 grey "_" side=120 tall=40 below "thread 2"
+P cells 2.1333,2.3 gold "1" side=36 tall=22
+R cells 0.75,1.75 blue "read" side=40 tall=22
+A cells 0.75,2.7 teal "A" side=36 tall=20
+B cells 0.75,3.6 teal "B" side=36 tall=20
+D database 3.15,2.4333 grey h=32 "disk" ""
+W eye 3.15,5.3667 grey h=28 "Go runtime" "sees no call"
+k bar 1.8833,7.0333 orange w=80 0 "disk" "0 of 600 µs"
+S cells 2.0833,8.7 gold "2 3 4 5 6 7 8" side=36 tall=22
+V cells 2.0833,8.0333 blue hidden "read read read read read read read" side=36 tall=18
+s text 2.0833,10.0667 "slots 2 to 8, each on a thread of its own"
+r1 text 0.55,10.7667 left ""
+r2 text 0.55,11.3667 left ""
+l1 text 0.55,12.1667 left "blue: runs. Teal: needs no disk. Gold: run slot"
+l2 text 0.55,12.8 left "orange: waits for the disk. Red: slot is stuck"
+
+> A Go task runs only on a thread that holds a run slot. Thread 1 has slot 1.
+quote With GOMAXPROCS=8
+move R 1.6083,2.3
+expect 1 P gold
+
+> The task reads a file mapped into memory. The page is on disk: the thread stops.
+quote When a goroutine touches an unmapped page, the thread traps into the kernel
+send T1 D "page?"
+then paint T1[0] orange
+paint R[0] orange
+then fill k 1/3
+set k "200 of 600 µs"
+
+> Go does not see this stop, so slot 1 stays there. Other slots take over A and B.
+quote A major page fault is invisible to the Go runtime.
+quote no other goroutine can run on that P for the duration of the fault
+quote an idle one steals the goroutines that wait in the queue of the parked P
+paint P[0] red
+then link A T1 "slot?"
+send A T1 teal
+then unlink A T1
+then link T1 A "no"
+send T1 A red
+then unlink T1 A
+then move A 1.0667,2.7
+then move A 1.0667,8.0333
+then move A 1.4167,8.0333
+then move B 1.0667,3.6
+then move B 1.0833,8.0333
+then fill k 2/3
+set k "400 of 600 µs"
+expect 1 P red
+
+> Start again with 8 such reads at once. All 8 slots are stuck, and nothing runs.
+quote eight concurrent major faults park the ENTIRE scheduler
+math 1 + 7 = 8
+fill k 0
+set k "0 of 600 µs"
+paint P[0] gold
+paint T1[0] blue
+paint R[0] blue
+move B 1.0667,3.6
+then move B 0.75,3.6
+move A 1.0667,8.0333
+then move A 1.0667,2.7
+then move A 0.75,2.7
+then show V
+then send T1 D "page?"
+paint V[0..6] orange
+then paint T1[0] orange
+paint R[0] orange
+then paint P[0] red
+paint S[0..6] red
+then send B V[0] "slot?"
+then send V[0] B "no" red
+then fill k 5/6
+set k "500 of 600 µs"
+then set r1 "mapped file: A and B wait until the data is there"
+expect 1 P red
+expect 7 S red
+
+> Start again with pread, a system call. Before it waits, each thread tells Go.
+quote The runtime *sees* the syscall
+fill k 0
+set k "0 of 600 µs"
+paint S[0..6] gold
+paint P[0] gold
+paint T1[0] blue
+paint R[0] blue
+paint V[0..6] blue
+then send T1 W "call"
+send V[6] W "calls"
+then set W "sees 8 calls"
+then send T1 D "pread"
+then paint T1[0] orange
+paint R[0] orange
+paint V[0..6] orange
+expect 1 P gold
+
+> After 20 µs or more Go takes the slots back. Slot 1 goes to thread 2.
+quote after about 20 microseconds
+fill k 1/30
+set k "20 of 600 µs"
+then send W T1 "take back"
+send W V[6] "back"
+then move P 2.1333,5.2333
+move S 2.0833,9.1667
+set s "slots 2 to 8 are free. The reads wait without a slot"
+then paint T2[0] blue
+expect 1 P gold
+
+> Thread 2 runs A and then B, while thread 1 still waits for the disk.
+quote all eight Ps keep working
+show h2
+move A 1.0667,2.7
+then move A 1.6083,5.2333
+then fill k 1/3
+set k "200 of 600 µs"
+then move A 1.0667,6.2333
+then move A 0.75,6.2333
+then move B 1.6083,5.2333
+then fill k 2/3
+set k "400 of 600 µs"
+then move B 1.0667,6.2333
+then move B 1.0667,7.1
+then move B 0.75,7.1
+expect 2 A+B teal
+
+> The data comes. The read task needs a slot again and goes on with thread 2.
+quote The runtime *sees* the syscall
+fill k 1
+set k "600 of 600 µs"
+then send D T1 "the data"
+set W "sees no call"
+then paint T1[0] grey
+paint R[0] blue
+paint V[0..6] blue
+then move R 1.6083,5.2333
+move S 2.0833,8.7
+set s "slots 2 to 8, each on a thread of its own"
+then set r2 "pread: A and B ran while the disk was still busy"
+expect 1 R blue

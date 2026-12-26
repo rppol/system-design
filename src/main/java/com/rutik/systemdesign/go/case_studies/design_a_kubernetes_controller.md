@@ -369,7 +369,9 @@ Three pieces, and people conflate them constantly.
 |----------|--------------|---------------------|
 | **Deduplication** | Adding key `K` while `K` is already queued is a no-op | 1,300 pod events during a node drain collapse to ~180 reconciles |
 | **In-flight exclusion** | `K` cannot be handed to a second worker while a worker holds it; a re-add during processing is remembered and re-queued once after `Done(K)` | Your reconciler needs no per-object lock, at any `MaxConcurrentReconciles` |
-| **Per-item rate limiting** | `AddRateLimited(K)` delays by `5ms * 2^failures`, capped at 1000s | One broken CR backs off to a 16-minute retry instead of spinning a core |
+| **Per-item rate limiting** | `AddRateLimited(K)` delays by `5ms * 2^(failures - 1)`, capped at 1000s | One broken CR backs off to a 16-minute retry instead of spinning a core |
+
+<!-- clip a-busy-key-gets-one-place-in-line -->
 
 That exponential curve, concretely:
 

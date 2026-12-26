@@ -381,6 +381,12 @@ the old one, so a consumed token presented again means a copy leaked and the iss
 the entire family. That is why the stampede is dangerous: it manufactures reuse from your own
 client.
 
+The shared promise lives in one tab. Two tabs can still refresh at the same time, so take a Web
+Lock around the refresh (`navigator.locks.request`), or have the issuer accept the old token for
+a short grace time.
+
+<!-- clip three-tabs-one-refresh-token -->
+
 ### 6.8 Registering a passkey
 
 ```ts

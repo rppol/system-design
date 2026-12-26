@@ -323,7 +323,7 @@ function useCount() {
 }
 ```
 
-React calls `getSnapshot` again immediately before commit; if the value moved, it discards the work and re-renders synchronously with the new one. Correctness is bought with a possible restart, which is why the snapshot must be cheap and must return the *same reference* when nothing changed — a `getSnapshot` that builds a fresh object throws `The result of getSnapshot should be cached to avoid an infinite loop`.
+React calls `getSnapshot` again immediately before commit; if the value moved, it discards the work and re-renders synchronously with the new one. Correctness is bought with a possible restart, which is why the snapshot must be cheap and must return the *same reference* when nothing changed — a `getSnapshot` that builds a fresh object loops until React throws `Maximum update depth exceeded`.
 
 `getServerSnapshot` is the third argument and is not optional under SSR. Omitting it throws during server rendering; returning a different value than the client's first read produces a client hydration mismatch, which is the standard failure of a `localStorage`-persisted theme (§10). The tearing mechanism, and the `useSyncExternalStore` contract in full, belong to [Context and Component Communication](../context_and_component_communication/context_and_component_communication.md).
 
@@ -615,7 +615,7 @@ Users expect a refresh to keep their filters, a pasted link to reproduce what th
 **Q: Why does an external store need useSyncExternalStore instead of a plain module variable?**
 **Short:** Concurrent rendering can pause mid-tree and resume after the external value changed, so two components in one commit read different values and the screen shows contradictory numbers.
 
-That is tearing, and it is invisible in tests because it needs an interrupted render to reproduce. `useSyncExternalStore` takes `subscribe`, `getSnapshot` and `getServerSnapshot`, and React re-reads the snapshot immediately before commit, discarding and re-rendering synchronously if it moved. The snapshot must return the same reference when nothing changed, or React throws about caching `getSnapshot` to avoid an infinite loop. Zustand v5 uses React's native implementation rather than the v4 shim, which is where much of its size reduction came from.
+That is tearing, and it is invisible in tests because it needs an interrupted render to reproduce. `useSyncExternalStore` takes `subscribe`, `getSnapshot` and `getServerSnapshot`, and React re-reads the snapshot immediately before commit, discarding and re-rendering synchronously if it moved. The snapshot must return the same reference when nothing changed, or React renders again and again until it throws `Maximum update depth exceeded`. Zustand v5 uses React's native implementation rather than the v4 shim, which is where much of its size reduction came from.
 
 **Q: Why is a module-level store dangerous under server rendering?**
 **Short:** On the server one module instance serves every request, so a store created at module scope is shared between users and leaks one request's data into another's HTML.

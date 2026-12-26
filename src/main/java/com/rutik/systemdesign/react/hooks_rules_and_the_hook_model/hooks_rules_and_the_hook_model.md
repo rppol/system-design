@@ -154,6 +154,8 @@ flowchart LR
 
 The red path is the subtle half. A skipped low-priority update forces every *later* update to be replayed as well, because dropping one link would apply the later ones against a state that never existed.
 
+<!-- clip the-skipped-update-takes-the-tail-with-it -->
+
 ### A stale closure, one interval, forever
 
 ```mermaid

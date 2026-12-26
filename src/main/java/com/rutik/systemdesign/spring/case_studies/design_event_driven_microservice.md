@@ -901,6 +901,8 @@ List<OutboxEvent> findAndLockUnpublished(@Param("limit") int limit);
 ```
 The lock is held for the duration of the `@Transactional` block (read → Kafka send → mark published), preventing any other instance from picking up the same row. The gotcha: two pollers can each hold one event for the same order and publish them out of order. If per-order ordering matters, run one active poller, or claim rows per `aggregate_id` rather than per row.
 
+<!-- clip second-relay-overtakes-the-first -->
+
 **Q: How do you size the number of Kafka partitions?**
 
 A: Partitions bound consumer parallelism — a consumer group can have at most one active consumer thread per partition. Provision `partitions = peak_expected_consumers × 2` for headroom, since partitions can only be increased later (never decreased without breaking key-based ordering). Also verify per-partition throughput limits and distribute partitions across brokers for balance. For 8 concurrent consumers we provision 16 partitions.

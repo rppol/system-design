@@ -1,0 +1,81 @@
+# The drawer is closed. Why does the Tab key still stop inside it?
+writer frontend-01
+page frontend_platform/accessibility_and_wcag/accessibility_and_wcag.md
+stage 36 36.6 10
+W cells 22.05,5.7 grey "_" side=136 tall=40
+wl text 22.05,2.5 "drawer, open"
+A cells 12,5.7 blue "Menu" side=56 tall=24
+B cells 18.7,5.7 blue "input" side=56 tall=24
+C cells 25.4,5.7 blue "Search" side=56 tall=24
+D cells 32.1,5.7 blue "Buy" side=56 tall=24
+al text 4,5.7 "page"
+K keyboard 4,20.2 grey h=26
+kl text 4,22.9 "Tab key"
+P cells 12,21.2 grey "_" side=62 tall=38
+Q cells 18.7,21.2 grey "_" side=62 tall=38
+R cells 25.4,21.2 grey "_" side=62 tall=38
+S cells 32.1,21.2 grey "_" side=62 tall=38
+F value 12,21.2 gold "focus"
+V speaker-high 4,12.4 grey h=26
+vl text 4,15.1 "reader"
+a cells 12,13.4 blue hidden "Menu" side=56 tall=24
+b cells 18.7,13.4 blue hidden "input" side=56 tall=24
+c cells 25.4,13.4 blue hidden "Search" side=56 tall=24
+d cells 32.1,13.4 blue hidden "Buy" side=56 tall=24
+o1 text 1.1,27 left ""
+o2 text 1.1,29 left ""
+lg text 1.1,32 left "middle row: the parts the screen reader is told"
+lg2 text 1.1,33.8 left "last row: the stops of the Tab key"
+lg3 text 1.1,35.6 left ""
+example 0 2 the stops in the closed drawer of this drawing, without and with a way in
+
+> A screen reader is told which parts the page has. The Tab key stops at each.
+quote The browser builds the accessibility tree from the DOM after style resolution.
+show a from A
+show b from B
+show c from C
+show d from D
+then move F 18.7,21.2
+then move F 25.4,21.2
+then move F 32.1,21.2
+expect 4 a+b+c+d blue
+expect 4 P+Q+R+S grey
+
+> Back at Menu, the drawer closes with aria-hidden. The middle row loses 2 parts.
+quote `aria-hidden` removes the entire subtree
+quote which the page took out of the accessibility tree
+move F 12,21.2
+then set lg3 "pale: closed, not on the screen"
+dim W+B+C
+set wl "drawer: aria-hidden"
+then hide b+c
+expect 2 a+d blue
+expect 4 P+Q+R+S grey
+
+> The next 2 Tabs stop in the closed drawer. The screen does not show the focus.
+quote Tab still lands on the input
+then move F 18.7,21.2
+then
+then move F 25.4,21.2
+then set o1 "aria-hidden: 2 stops in the closed drawer"
+expect 1 F gold
+
+> Start again. Close it with inert, and its 2 parts leave both rows.
+quote inert removes the subtree from BOTH the tab order and the accessibility tree
+move F 12,21.2
+set wl "drawer, open"
+show W+B+C
+show b+c
+then
+then set wl "drawer: inert"
+dim W+B+C
+then hide b+c
+hide Q+R
+expect 2 a+d blue
+expect 2 P+S grey
+
+> The next Tab goes from Menu to Buy. No stop in the closed drawer.
+quote `inert` is supported across all current browsers and is the correct primitive.
+then move F 32.1,21.2
+then set o2 "inert: 0 stops in the closed drawer"
+expect 2 P+S grey

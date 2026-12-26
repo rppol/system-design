@@ -1,0 +1,125 @@
+# A batch job failed at 7.5 of 10 million rows. Why does it start at zero again?
+writer spring-01
+page spring/case_studies/design_batch_pipeline.md
+stage 36 29.4 10
+U user 16.8,12.2 blue beside h=28 "you"
+A1 value 4.4,12.2 blue "id 1"
+A2 value 4.4,12.2 blue hidden "id 2"
+D1 value 4.4,4.2 blue hidden "May 24"
+D2 value 4.4,12.2 blue hidden "May 24"
+hk text 35.7,12.2 right "key of a start: run.id"
+hd text 8.9,1.9 left "JobRepository: what each part has saved"
+R1 cells 22.3,4.2 grey hidden "_ _" side=132 tall=22
+R2 cells 22.3,8 grey hidden "_ _" side=132 tall=22
+cmp text 8.9,8 left ""
+J gear 2.6,17.6 blue beside h=28 "job"
+hb text 35.7,15.7 right "the table: 8 parts, 10 million rows"
+b0 bar 10.4,17.6 blue w=30 0
+b1 bar 13.8,17.6 blue w=30 0
+b2 bar 17.2,17.6 blue w=30 0
+b3 bar 20.6,17.6 blue w=30 0
+b4 bar 24,17.6 blue w=30 0
+b5 bar 27.4,17.6 blue w=30 0
+b6 bar 30.8,17.6 blue w=30 0
+b7 bar 34.2,17.6 blue w=30 0
+r0 bar 10.4,19.1 red hidden w=30 0
+r1 bar 13.8,19.1 red hidden w=30 0
+r2 bar 17.2,19.1 red hidden w=30 0
+r3 bar 20.6,19.1 red hidden w=30 0
+r4 bar 24,19.1 red hidden w=30 0
+r5 bar 27.4,19.1 red hidden w=30 0
+r6 bar 30.8,19.1 red hidden w=30 0
+r7 bar 34.2,19.1 red hidden w=30 0
+n text 8.9,20.9 left ""
+o1 text 1.1,23 left ""
+o2 text 1.1,24.7 left ""
+lg text 1.1,27 left "blue bar: rows written. Red bar: written a second time"
+lg2 text 1.1,28.7 left "green: both starts have the same key"
+example 1 2 the ids of the two starts in this drawing
+example 4 parts done and 4 half done at the failure, so that the sum is the 7.5 million of the page
+example 0.625 half of the 1.25 million rows of a part
+
+> Each start of the job has a key. For a new key the JobRepository opens a record.
+quote Spring Batch identifies a `JobInstance` by its identifying parameters.
+quote Read 10 million CSV records
+quote 8 partitions = 8 concurrent threads
+move A1 4.4,4.2
+then show R1
+
+> It loads 8 parts at once and saves how far each is. At 7.5 million it fails.
+quote When a job failed at 7.5 million records
+math 10 / 8 = 1.25
+math 4 * 1.25 + 4 * 0.625 = 7.5
+fill b0+b1+b2+b3+b4+b5+b6+b7 1/2
+set n "5 million rows"
+then set R1[0..1] "4 parts: half"
+math 8 * 0.625 = 5
+then fill b0+b1+b2+b3 1
+set n "7.5 million rows"
+then set R1[0] "4 parts: all"
+then fail J
+expect 1 R1 "4 parts: all"
+expect 1 R1 "4 parts: half"
+
+> You start it again. Here each start makes a new run.id: no record has this key.
+quote A unique `run.id` (e.g., `System.currentTimeMillis()`) on every launch creates a brand-new instance each time
+show A2 from U
+heal J blue
+then move A2 4.4,8
+then set cmp "id 2 is not id 1: a new record"
+then
+then
+then set cmp ""
+then show R2
+
+> The new record is empty. So all 8 parts begin at zero and write rows again.
+quote it starts fresh and double-writes already-committed rows
+link R2[0] J "nothing saved"
+then send R2[0] J
+then unlink R2[0] J
+show r0+r1+r2+r3+r4+r5+r6+r7
+fill r0+r1+r2+r3+r4+r5+r6+r7 1/2
+set n "5 million rows written again"
+then set R2[0..1] "4 parts: half"
+then fill r0+r1+r2+r3 1
+fill b4+b5+b6+b7 1
+set n "10 million rows, 7.5 million of them twice"
+then set R2[0..1] "4 parts: all"
+set o1 "new key: 7.5 million rows written twice"
+expect 8 r0+r1+r2+r3+r4+r5+r6+r7 red
+
+> Go back to the failure. This time the key of a start is the date of the data.
+quote Use a stable identifying parameter (`run.date=2026-05-24`) for the business identity of a run.
+hide A1+A2+R2+r0+r1+r2+r3+r4+r5+r6+r7
+set hk "key of a start: run.date"
+set n "7.5 million rows"
+fill b4+b5+b6+b7 1/2
+fail J
+then show D1
+set cmp "the first start had the key May 24"
+
+> The second start has the same date. So the JobRepository finds the old record.
+quote Spring Batch finds the existing `JobInstance`
+set cmp ""
+show D2 from U
+heal J blue
+then move D2 4.4,8
+then set cmp "the same date: go on with its record"
+paint D1+D2 green
+then
+then
+then move D2 4.4,4.2
+set cmp ""
+then hide D2
+
+> It skips the 4 parts that are done. The others go on from their saved place.
+quote skips those in `COMPLETED` status
+quote skips that many records to resume exactly at the failure point
+math 10 - 7.5 = 2.5
+send R1[0] J "what is saved"
+then fill b4+b5+b6+b7 1
+set n "10 million rows"
+then set R1[1] "4 parts: all"
+set o2 "same key: only the last 2.5 million, none twice"
+expect 8 b0+b1+b2+b3+b4+b5+b6+b7 blue
+expect 2 R1 "4 parts: all"

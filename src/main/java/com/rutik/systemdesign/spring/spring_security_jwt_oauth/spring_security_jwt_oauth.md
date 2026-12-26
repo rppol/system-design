@@ -174,7 +174,7 @@ sequenceDiagram
     Note over Client,AS: RT1 is now dead — if an attacker replays RT1,<br/>the server detects reuse and revokes the entire token family
 ```
 
-Rotation turns a stolen refresh token into a detectable event rather than a silent, standing compromise: the very first reuse of an already-rotated token proves theft and triggers a family-wide revocation.
+Rotation turns a stolen refresh token into a detectable event rather than a silent, standing compromise: the first reuse of an already-rotated token counts as theft and triggers a family-wide revocation. The server cannot tell a thief from a second browser tab that sends the same token, so section 14 adds a grace window.
 
 ---
 
@@ -452,7 +452,7 @@ http.oauth2Login(login -> login
 
 ```java
 @Service
-@Transactional
+@Transactional(noRollbackFor = SecurityException.class)   // else the throw below undoes the family revoke
 public class RefreshTokenService {
 
     private final RefreshTokenRepository repo;
@@ -900,7 +900,7 @@ NimbusJwtDecoder fetches the JWKS from the configured URI and caches the keys. W
 
 **Q: What is the difference between an access token and a refresh token, and why does rotating the refresh token matter more?**
 **Short:** Access tokens are short-lived and authorize calls directly; refresh tokens are long-lived and far more valuable if stolen.
-An access token authorizes API calls directly and is deliberately short-lived (5–15 minutes), while a refresh token only exchanges for a new access token and is long-lived (hours to days). Because the access token rides on every request, its blast radius is bounded purely by its short expiry; the refresh token is used far less often but grants renewable access, so a leaked refresh token is much more valuable to an attacker. This asymmetry is exactly why refresh token rotation — invalidating the old refresh token on every use and issuing a new one — is the primary defense: a single reuse of an already-rotated refresh token is a reliable compromise signal, whereas a stolen access token simply expires on its own within minutes.
+An access token authorizes API calls directly and is deliberately short-lived (5–15 minutes), while a refresh token only exchanges for a new access token and is long-lived (hours to days). Because the access token rides on every request, its blast radius is bounded purely by its short expiry; the refresh token is used far less often but grants renewable access, so a leaked refresh token is much more valuable to an attacker. This asymmetry is exactly why refresh token rotation — invalidating the old refresh token on every use and issuing a new one — is the primary defense: a single reuse of an already-rotated refresh token is a warning on which the server can end the whole family (a second tab can cause it too, see section 14), whereas a stolen access token simply expires on its own within minutes.
 
 **Q: What is the architectural difference between an OAuth2 Authorization Server and a Resource Server?**
 **Short:** The Authorization Server issues tokens and authenticates users; the Resource Server only validates them.
@@ -1173,7 +1173,7 @@ public JwtDecoder jwtDecoder(@Value("${app.issuer}") String issuer) {
 // User loses all sessions unexpectedly
 
 // FIX: refresh token grace window (accept old token for 30s after rotation)
-// Server stores: {old_token_hash, new_token_hash, rotated_at}
+// Server stores: {old_token_hash, new token pair (encrypted), rotated_at}
 // During grace window, old token is accepted and returns the new token
 // After grace window, old token is rejected (compromised signal)
 
@@ -1187,6 +1187,7 @@ public TokenPair refresh(String refreshToken) {
         return record.getNewTokenPair();
     } else if (record.isRotated()) {
         // Outside grace window with old token = potential replay attack
+        // If this method is @Transactional, it needs noRollbackFor = SecurityException.class
         revokeAllUserTokens(record.getUserId());
         throw new SecurityException("Potential token replay detected — all sessions revoked");
     }
@@ -1194,6 +1195,8 @@ public TokenPair refresh(String refreshToken) {
     return rotateToken(record);
 }
 ```
+
+<!-- clip three-tabs-one-refresh-token -->
 
 **Token revocation via Redis:**
 

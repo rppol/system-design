@@ -1,0 +1,79 @@
+# 10, then +1, then ×2. Why does the screen show 20 first and 22 later?
+writer react-01
+page react/hooks_rules_and_the_hook_model/hooks_rules_and_the_hook_model.md
+stage 36 31.6 10
+A cells 5,5 grey "10" side=54 tall=32
+At text 5,7.6 "state"
+S cells 32,5 grey "10" side=54 tall=32
+St text 32,7.6 "screen"
+U1 value 14,8.8 orange hidden "+1"
+U2 value 22.5,8.8 blue hidden "×2"
+B cells 5,16 grey "_" side=54 tall=32
+Bt text 5,18.6 "saved state"
+q1 text 18.2,11.6 "the line of updates"
+q2 text 18.2,22.6 "kept updates"
+V value 5,5 purple hidden "10"
+X value 22.5,8.8 blue hidden "×2"
+Z value 32,5 red hidden "20"
+Y value 5,16 purple hidden "10"
+n1 text 14,16 ""
+n2 text 22.5,16 ""
+r1 text 1.1,25 left ""
+r2 text 1.1,26.8 left ""
+lg text 1.1,29.2 left "orange: can wait, blue: urgent, green: done"
+lg2 text 1.1,31 left "purple: the number that React works with, red: wrong"
+math 10 * 2 = 20
+math 20 + 1 = 21
+math 10 + 1 = 11
+math 11 * 2 = 22
+
+> Two updates stand in line for the state 10. +1 can wait, ×2 is urgent.
+quote a `startTransition` update being rendered at a higher urgency
+show U1
+then show U2
+
+> React does the urgent work first. It skips +1, but keeps it, with the state 10.
+quote sets `baseState` to the state as of just before the skip
+show V
+then move V 14,5
+then move U1 14,19.8
+then set B[0] "10"
+
+> Then ×2 turns 10 into 20 for the screen. React keeps ×2 for later as well.
+quote clones **every subsequent update too**
+move V 22.5,5
+then set V "20"
+show X
+then move X 22.5,19.8
+move V 32,5
+then hide V+U2
+set S[0] "20"
+set A[0] "20"
+expect 1 U1 orange "+1"
+expect 1 X blue "×2"
+
+> Why keep ×2 too? With +1 on top of 20 it would be 21, and the order is wrong.
+quote would apply the later ones against a state that never existed
+show Z
+then move Z 14,16
+then set Z "21"
+then set r1 "+1 after ×2: 21, not the order of the line"
+
+> So React goes back to the saved 10 and runs both in order: 11, then 22.
+quote starts from `baseState` and replays the whole tail in order
+hide Z
+show Y
+then move Y 14,16
+then set Y "11"
+then move Y 22.5,16
+set n1 "11"
+paint U1 green
+then set Y "22"
+then move Y 32,5
+set n2 "22"
+paint X green
+then hide Y
+set S[0] "22"
+set A[0] "22"
+dim B
+then set r2 "+1, then ×2: 22, the order of the line"

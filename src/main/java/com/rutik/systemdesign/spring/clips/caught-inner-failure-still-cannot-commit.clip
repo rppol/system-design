@@ -1,0 +1,108 @@
+# The error was caught. Why does the transaction still lose all its rows?
+writer spring-01
+page spring/spring_transactions/spring_transactions.md
+stage 36 36.8 10
+O cells 5.5,3.6 blue "outer" side=70 tall=32
+P cells 18.5,3.6 purple "Spring" side=64 tall=32
+I cells 31.5,3.6 blue "inner" side=70 tall=32
+T cells 18.5,15.4 grey "_" side=330 tall=84 below "one transaction for both methods"
+U cells 18.5,15.4 grey hidden "_ _" side=163 tall=84
+ut text 9.8,20.9 ""
+vt text 27.2,20.9 ""
+D cells 18.5,24.6 grey "_" side=330 tall=44 below "saved in the database"
+r1 value 5.5,3.6 blue hidden "row 1"
+r2 value 31.5,3.6 blue hidden "row 2"
+r3 value 5.5,3.6 blue hidden "row 3"
+m value 18.5,3.6 red hidden "rollback only"
+c value 18.5,3.6 purple hidden "commit"
+o1 text 1.1,30.4 left ""
+o2 text 1.1,32.1 left ""
+lg text 1.1,34.4 left "blue row: not saved yet. Green row: saved"
+lg2 text 1.1,36.1 left "red: an error, or lost"
+example 1 2 3 the numbers of the rows in this drawing
+
+> outer starts a transaction and writes row 1. It calls inner, which joins in.
+quote if the inner method participates in the *same* transaction (default `REQUIRED`)
+show r1
+then move r1 5.5,17.4
+then send O P "call"
+then send P I "call"
+expect 1 r1 blue
+
+> inner writes row 2 in the same transaction. Then it throws an error.
+quote and throws a rollback-triggering exception
+show r2
+then move r2 15.5,15.4
+then paint I[0] red
+send I P "error" red
+expect 2 r1+r2 blue
+
+> Spring wraps inner, so it sees the error. It marks the shared transaction.
+quote Spring marks the shared transaction `rollback-only`
+show m
+then move m 29.5,17.4
+expect 1 m red
+
+> Then outer gets the error, catches it and writes row 3. But the mark stays.
+quote even if the outer method catches the exception and tries to proceed
+quote catching an exception does not un-mark a transaction
+send P O "error" red
+then show r3
+then move r3 5.5,13.6
+expect 3 r1+r2+r3 blue
+expect 1 m red
+
+> outer ends without an error, so Spring asks for the commit. It meets the mark.
+quote the eventual commit fails with `UnexpectedRollbackException`
+send O P "done"
+then show c
+then move c 29.5,13.6
+then paint c red
+expect 2 m+c red
+
+> So all 3 rows are lost, and outer ends with an UnexpectedRollbackException.
+quote Transaction silently rolled back because it has been marked as rollback-only
+paint r1+r2+r3 red
+then
+then hide r1+r2+r3+c+m
+paint O[0] red
+then set o1 "one transaction: error caught, all 3 rows lost"
+expect 0 r1+r2+r3
+
+> Start again with REQUIRES_NEW: inner has its own transaction. It fails again.
+quote If an inner method runs in a *new* physical transaction (`REQUIRES_NEW`), its rollback is independent
+hide T
+paint O[0]+I[0] blue
+paint r1+r2+r3 blue
+move r1 5.5,3.6
+move r2 31.5,3.6
+move r3 5.5,3.6
+then show U
+set ut "transaction of outer"
+set vt "transaction of inner"
+show r1
+then move r1 5.5,15.4
+then send O P "call"
+then send P I "call"
+then show r2
+then move r2 27.2,15.4
+then paint I[0] red
+send I P "error" red
+then send P U[1] "roll back"
+then paint r2 red
+then
+then hide r2
+expect 1 r1+r2+r3 blue
+
+> outer catches the error. Its transaction has no mark: rows 1 and 3 are saved.
+quote the outer one can catch the exception and continue/commit normally
+send P O "error" red
+then show r3
+then move r3 12.6,15.4
+then send O P "done"
+then send P U[0] "commit"
+then move r1 5.5,24.6
+move r3 12.6,24.6
+then paint r1+r3 green
+set o2 "REQUIRES_NEW: only row 2 of inner is lost"
+expect 2 r1+r3 green

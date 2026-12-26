@@ -1,0 +1,125 @@
+# The cart does not change. Why does React draw it again and again?
+writer react-01
+page react/context_and_component_communication/context_and_component_communication.md
+stage 36 35 10
+C shopping-cart 5.8,5.3 grey h=36
+I cells 5.8,7.6 orange "_ _ _ _" side=14 tall=14
+paint I[3] grey
+wt text 5.8,9.4 "new items: 0"
+G gear 18.5,5.3 grey h=32
+Gt text 18.5,1.5 "React"
+S browser 30,5.3 grey h=36
+St text 30,7.4 "screen"
+dt text 30,9.2 "drawn: 0 times"
+L cells 9.5,20 grey "_" side=96 tall=38
+Lt text 9.5,23 "drawn from"
+R cells 27.5,20 grey "_" side=96 tall=38
+Rt text 27.5,23 "read again"
+qt text 18.5,23 "same object?"
+K1 value 5.8,12 blue hidden "copy 1"
+K2 value 5.8,12 blue hidden "copy 2"
+K3 value 5.8,12 blue hidden "copy 3"
+K4 value 5.8,12 blue hidden "copy 4"
+K5 value 9.5,20 blue hidden "new copy"
+K6 value 27.5,20 blue hidden "new copy"
+A value 5.8,12.3 purple hidden "copy A"
+N value 18.5,20 red hidden "no"
+Y value 18.5,20 green hidden "yes"
+W dot 1.5,3.4 orange hidden
+r1 text 1.1,26 left ""
+r2 text 1.1,27.8 left ""
+lg text 1.1,30.4 left "orange: an item in the cart"
+lg2 text 1.1,32.2 left "blue: a copy made at a read"
+lg3 text 1.1,34 left ""
+example 0 1 2 3 4 the draws and the copies in this drawing
+math 2 + 24 = 26
+math 26 + 24 = 50
+
+> React reads the cart and draws it. This read makes a new copy of the list.
+quote called during render, again before a concurrent render commits, and again after the commit
+send G C "read"
+then show K1
+then move K1 9.5,20
+then send G S "draw"
+then set dt "drawn: 1 time"
+
+> After the draw React reads again: is the list on the screen still the right one?
+quote and again after the commit
+send G C "read"
+then show K2
+then move K2 27.5,20
+then show N
+
+> Copy 2 has the same items, but it is another object. So React draws again.
+quote If two reads differ, React takes it that the store changed in between
+send N G "again"
+then hide K1+K2
+dim N
+then send G C "read"
+then show K3
+then move K3 9.5,20
+then send G S "draw"
+then set dt "drawn: 2 times"
+then show K4
+then move K4 27.5,20
+then show N
+
+> Each check makes a new copy, so it goes on. After about 50 draws React gives up.
+quote about 50 times in a row
+quote Then it throws: Maximum update depth exceeded.
+set r1 "one round here stands for 24 draws"
+then send N G "again"
+then hide K3+K4
+dim N
+then send G C "read"
+then show K5
+then move K5 9.5,20
+then send G S "draw"
+then set dt "drawn: 26 times"
+then send G C "read"
+then show K6
+then move K6 27.5,20
+then show N
+then send N G "again"
+then hide K5+K6
+dim N
+then send G C "read"
+move K5+K6 5.8,12
+then show K5
+then move K5 9.5,20
+then send G S "draw"
+then set dt "drawn: 50 times"
+then send G C "read"
+then show K6
+then move K6 27.5,20
+then show N
+then fail S
+set St "error"
+then set r1 "a copy at each read: about 50 draws, then an error"
+
+> Start again. Now the copy is made when an item goes into the cart, and is kept.
+quote FIX: derive on write, not on read.
+hide K5+K6+N
+heal S grey
+set St "screen"
+set dt "drawn: 0 times"
+then show W
+then move W 7.87,7.6
+then paint I[3] orange
+hide W
+set wt "new items: 1"
+then show A
+set lg3 "purple: the copy made when an item came in"
+
+> Both reads give the same copy A. They match, so React draws once and is done.
+quote The reference changes only when the data does.
+send G C "read"
+then link L A
+set L[0] "A"
+then send G S "draw"
+then set dt "drawn: 1 time"
+then send G C "read"
+then link R A
+set R[0] "A"
+then show Y
+then set r2 "one copy for each new item: 1 draw"

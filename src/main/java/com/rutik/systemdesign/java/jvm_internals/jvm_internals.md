@@ -223,10 +223,10 @@ stateDiagram-v2
     WHITE --> Reclaimed: Phase 3 - still white\nat end = garbage
     BLACK --> [*]: retained, survives GC
     note right of GRAY
-        Mutator writing a black -> white reference mid-scan
-        breaks the invariant unless a write barrier catches it.
-        G1: snapshot-at-the-beginning (pre-write barrier).
-        ZGC: load barrier (colored pointers).
+        A white object is lost when the program stores it in a black one
+        and then removes the last gray path to it.
+        G1: the pre-write barrier records the old target (SATB).
+        ZGC: the store barrier does the same.
     end note
     class WHITE white
     class GRAY gray
@@ -234,7 +234,9 @@ stateDiagram-v2
     class Reclaimed gone
 ```
 
-WHITE = not yet visited (candidate for collection); GRAY = visited but references not yet scanned; BLACK = visited with all references scanned (definitely live). The write barrier is what makes concurrent marking safe: without it, a mutator thread could point a BLACK object at a WHITE one mid-scan and the WHITE object would be wrongly collected even though it is still reachable.
+WHITE = not yet visited (candidate for collection); GRAY = visited but references not yet scanned; BLACK = visited with all references scanned (definitely live). The write barrier is what makes concurrent marking safe: without it, a mutator thread could point a BLACK object at a WHITE one mid-scan and the WHITE object would be wrongly collected even though it is still reachable. That happens when the mutator also removes the last GRAY path to the WHITE object, because then no scan reaches it. The G1 barrier runs before a reference is overwritten and records the old target, so the collector still marks it.
+
+<!-- clip black-object-hides-a-white-one -->
 
 ### Java Memory Model — Happens-Before Edges
 
@@ -298,10 +300,11 @@ Card tables: 512-byte cards; dirty card = potential cross-region reference
 
 ```
 Key innovation: colored pointers + load/store barriers
-- 44-bit address + 4 metadata bits (marked0/marked1/remapped/finalizable), 16 bits unused
+- Address in the high bits, 16 metadata bits in the low bits: 12 color bits (4 remapped,
+  2 marked old, 2 marked young, 2 finalizable, 2 remembered) and 4 reserved
 - Load barrier: every object reference READ checks the color bits
 - If pointer stale (pre-relocation), update to new address on-the-fly
-- Store barrier (generational ZGC) records old-to-young references
+- Store barrier: marks the old target of a field, records old-to-young references
 - Relocation is concurrent — mutator sees consistent view via the barriers
 
 STW pauses: only the root-scanning pauses (a few hundred microseconds)
@@ -309,14 +312,14 @@ Concurrent: mark, relocate, remap — all happen while app runs
 Practical result: sub-1ms pauses on multi-TB heaps (16TB maximum)
 ```
 
-**What the formula is telling you.** "A 64-bit pointer has far more bits than any real heap needs, so ZGC spends the spare high bits on GC state and makes every reference read check that state — which buys concurrent relocation, and therefore a pause time that no longer depends on heap size."
+**What the formula is telling you.** "A 64-bit pointer has far more bits than any real heap needs, so ZGC spends spare bits on GC state and makes every reference read check that state — which buys concurrent relocation, and therefore a pause time that no longer depends on heap size."
 
 The bit budget is the design. Everything ZGC can and cannot do follows from how the 64 bits are split, including its 16TB heap ceiling and why its pauses stay flat as the heap grows.
 
 | Symbol | What it is |
 |--------|------------|
 | 44 address bits | The usable virtual-address portion of the pointer — sets the max heap |
-| 4 metadata bits | Color bits: marked0, marked1, remapped, finalizable |
+| 12 color bits | 4 remapped, 2 marked old, 2 marked young, 2 finalizable, 2 remembered |
 | colored pointer | An object reference carrying GC state inline instead of in a side table |
 | load barrier | Code injected at every reference *read* that inspects and repairs the color |
 | STW phases | Only the root-scanning pauses; they scan GC roots, not the heap |
@@ -326,8 +329,7 @@ The bit budget is the design. Everything ZGC can and cannot do follows from how 
 ```
   pointer width        = 64 bits
     address bits       = 44        -> 2^44 bytes = 17,592,186,044,416 B = 16 TiB max heap
-    metadata bits      = 4         -> 2^4 = 16 encodings, of which 4 colors are used
-    unused             = 64 - 44 - 4 = 16 bits
+    metadata bits      = 16        -> 12 color bits + 4 reserved, in the low bits
 
   Pause-time scaling, G1 vs ZGC on the same workload:
     G1  pause work  is proportional to live data evacuated  -> grows with heap
@@ -461,11 +463,10 @@ for operations that require a consistent heap state:
   - Class redefinition (via JVMTI)
   - Heap dump (jmap)
   - Thread dump (jstack)
-  - Biased lock revocation
 
 How it works:
   JVM requests a safepoint -> sets a "safepoint flag" in a polling page
-  Each thread polls the page at safepoint poll points (method calls, loop back edges, etc.)
+  Each thread polls the page at safepoint poll points (method returns, loop back edges)
   When thread sees the flag: saves state, blocks at safepoint
   JVM waits until ALL threads are at a safepoint ("TTSP" = Time To Safepoint)
   Performs STW operation -> releases all threads
@@ -474,14 +475,20 @@ TTSP latency problem:
   A thread in a tight long loop (e.g., counting to 1 billion with no method calls)
   may not reach a safepoint poll for millions of instructions
   -> GC pause = TTSP + actual pause time
-  -> On older JVMs: a single spinning thread could add 50-100ms to "pauses"
+  -> Measured on JDK 17 (Apple silicon), 1 thread in an int loop of 2 billion rounds, System.gc():
+       SerialGC  reaching safepoint 2,064 ms   collection 0.8 ms   (no poll in the loop)
+       G1        reaching safepoint 0.05 ms    collection 0.8 ms   (strip-mined loop)
 
 Mitigation:
-  Java 10+: JEP 312 "Thread-Local Handshakes" — safepoint can target individual threads
-  Java 14+: improved polling in counted loops
+  Java 10+: JEP 312 "Thread-Local Handshakes" — the JVM can stop single threads instead of all
+  Java 10+: loop strip mining (JDK-8186027) - a counted loop polls every 1,000 iterations,
+            on by default with G1, ZGC and Shenandoah, off with Serial and Parallel
+  -XX:+UseCountedLoopSafepoints: keeps a poll in counted loops, for Serial and Parallel
   Diagnostic: -Xlog:safepoint+stats=info (per-safepoint TTSP and pause breakdown)
               -Xlog:safepoint (one line per safepoint, cheaper)
 ```
+
+<!-- clip pause-waits-for-the-last-thread -->
 
 ### Biased Locking (disabled in Java 15, removed in Java 18)
 
@@ -649,9 +656,9 @@ Thread-Local Allocation Buffer: a private sub-region of Eden space allocated to 
 G1 divides the heap into equal-sized regions (1-32MB each). Each region is dynamically assigned as Eden, Survivor, Old, or Humongous. A *young GC* evacuates Eden and Survivor regions to new Survivor/Old regions (STW pause). When the heap occupancy exceeds a threshold (default 45%), G1 starts a *concurrent marking cycle* to identify live objects in old regions. After marking, a *mixed GC* evacuates both young regions AND a subset of old regions with the lowest liveness (most garbage) — hence "mixed." This continues until old region occupancy drops below a threshold.
 
 **Q3: What is tri-color marking and why does it need write barriers?**
-**Short:** Write barriers stop a mutator from hiding a white object from a black one during concurrent marking.
+**Short:** Write barriers stop a running program from hiding a live white object behind a black one during concurrent marking.
 
-Tri-color marking classifies objects: white (unvisited), gray (visited but references unscanned), black (fully scanned). GC scans gray objects, marks their references gray, marks them black. When marking is concurrent, the mutator can create a reference from a black object to a white object — breaking the invariant (white objects would be collected even though reachable from black). Write barriers detect this: G1 uses SATB (snapshot-at-the-beginning) barriers to record pre-write values; ZGC uses load barriers on every reference read.
+Tri-color marking classifies objects: white (unvisited), gray (visited but references unscanned), black (fully scanned). GC scans gray objects, marks their references gray, marks them black. When marking is concurrent, the mutator can store a reference to a white object in a black one and then remove the last path from a gray object to it. No scan reaches the white object any more, so it would be collected although the black object points to it. A write barrier prevents this: G1 uses SATB (snapshot-at-the-beginning) barriers that record the old value of a field before each overwrite, and the collector marks what they recorded. ZGC does the same marking in its store barriers, while its load barriers repair references to moved objects.
 
 **Q4: Why does ZGC achieve sub-millisecond pauses?**
 **Short:** ZGC uses colored pointers and load barriers so object relocation happens concurrently with the mutator.
@@ -721,7 +728,7 @@ Bootstrap ClassLoader (JDK built-in, C++) loads core JDK classes. Platform Class
 **Q14: What is a safepoint and why can it cause latency spikes?**
 **Short:** A safepoint pauses all JVM threads for GC or deopt, and a thread stuck in a tight loop can delay it.
 
-A safepoint is a program execution point where all JVM threads are paused for operations requiring a consistent heap state: GC, deoptimization, heap dumps, thread dumps. The JVM sets a safepoint request flag; threads poll this flag at safepoint poll points (method returns, loop back edges). Time-to-safepoint (TTSP) is the latency from request to all threads reaching safepoints. TTSP causes latency spikes because: a thread in a tight loop without poll points may not reach a safepoint for millions of instructions. On Java 8 with counted loops, a loop like `for (int i = 0; i < 1_000_000_000; i++)` might not have a poll point — the GC request waits until the loop completes. Diagnosis: `-Xlog:safepoint` (Java 9+). Mitigation: Java 10+ Thread-Local Handshakes allow targeting individual threads; Java 14+ improves polling in loops.
+A safepoint is a program execution point where all JVM threads are paused for operations requiring a consistent heap state: GC, deoptimization, heap dumps, thread dumps. The JVM sets a safepoint request flag; threads poll this flag at safepoint poll points (method returns, loop back edges). Time-to-safepoint (TTSP) is the latency from request to all threads reaching safepoints. TTSP causes latency spikes because: a thread in a tight loop without poll points may not reach a safepoint for millions of instructions. With the Serial or Parallel collector, C2 removes the poll from a counted loop like `for (int i = 0; i < 1_000_000_000; i++)`, so the GC request waits until the loop completes. Diagnosis: `-Xlog:safepoint` (Java 9+). Mitigation: with G1, ZGC, or Shenandoah, loop strip mining makes such a loop poll every 1,000 iterations; for the other collectors set `-XX:+UseCountedLoopSafepoints`. Thread-Local Handshakes (Java 10) let the JVM stop single threads for work that does not need all of them.
 
 **Q15: What is the `StoreLoad` memory barrier and what Java operation requires it?**
 **Short:** StoreLoad is the most expensive memory barrier, required by a volatile write and by synchronized exit.

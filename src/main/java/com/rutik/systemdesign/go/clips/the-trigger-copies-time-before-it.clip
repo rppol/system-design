@@ -1,0 +1,147 @@
+# A request was slow, and it is over. How can a trace still show what it did?
+writer go-01
+page go/profiling_and_tracing/execution_tracer_and_flight_recorder.md
+stage 3 14 30
+example 0.5 0.6 612 1 2 3 6 seconds, ms and blocks, 612 ms is the total of the request on the page: 6 blocks of 0.5 s make the 3 s of the page
+Q gear 3.15,1.9667 grey h=28 "request" "runs"
+K shield 2,1.9667 grey h=28 "check" "limit: 150 ms"
+T trash 0.6083,5.6333 grey h=22
+WF cells 2,5.6333 grey "_ _ _ _ _ _" side=34 tall=30 "flight recorder: about the last 3 s"
+hide WF[0..5]
+TF cells 2,7.9 grey hidden "_ _ _ _ _ _" side=34 tall=30 "a normal trace, started at the save"
+FF cells 2,10.1667 grey "_ _ _ _ _ _" side=34 tall=30 "saved file"
+z text 3.0083,7.8 ""
+y text 2.85,5.0667 ""
+x text 2,4.4 ""
+e text 2.85,4 right ""
+V cells 1.525,5.6333 blue "_ _ _" side=34 tall=30
+W cells 2.95,5.6333 blue "_ _ _ _ start end" side=34 tall=30
+paint W[4] orange
+paint W[5] orange
+hide W[3..5]
+N cells 2,5.6333 teal "_ _ _ _ _ _" side=34 tall=30
+hide N[0..5]
+move N 3.9,5.6333
+M cells 2,7.9 teal "_ _ _ _ _ _" side=34 tall=30
+hide M[0..5]
+move M 3.9,7.9
+C cells 2,5.6333 blue hidden "_ _ _ _ start end" side=34 tall=30
+paint C[4] orange
+paint C[5] orange
+E1 eye 2.475,11.7 gold hidden h=22
+E2 eye 2.475,9.4333 gold hidden h=22
+r1 text 0.55,12.2333 left ""
+r2 text 0.55,12.8333 left ""
+l1 text 0.55,13.5333 left "each block: 0.5 s of events. Red: over the limit"
+l2 text 0.55,14.1333 left "blue: before the save, teal: after. Orange: slow read"
+
+> A flight recorder notes what the program does. The oldest events fall off.
+quote Old events fall off the back
+quote MinAge: 3 * time.Second
+send Q y
+set e "event"
+then move V 1.2083,5.6333
+move W 2.6333,5.6333
+show W[3]
+then hide V[0]
+
+> A request waits 0.6 s for a file. The recorder notes the start and the end.
+quote 584 ms of **blocking syscall** against 19 ms of execution
+paint Q orange
+set Q "reads a file"
+set e ""
+then send Q y
+set e "start"
+then move V 0.8917,5.6333
+move W 2.3167,5.6333
+show W[4]
+then hide V[1]
+then set e ""
+then send Q y
+set e "end"
+then move V 0.575,5.6333
+move W 2,5.6333
+show W[5]
+then hide V[2]
+paint Q grey
+set Q "took 612 ms"
+expect 2 W orange
+
+> 612 ms is over the limit of 150 ms. So the check saves the whole window at once.
+quote rec.SLOMiddleware(150*time.Millisecond
+quote `WriteTo` snapshots whatever is currently in the window into a file
+set e ""
+send Q K grey
+then paint K red
+set K "over 150 ms"
+then send K x "save"
+then show C
+then move C 2,10.1667
+expect 2 C orange
+
+> A normal trace, started now as well, gets the new events only.
+quote you must begin recording before the event, and you learn about the event afterwards
+paint K grey
+set K "limit: 150 ms"
+set Q "runs"
+show TF
+then send Q y teal
+send Q z teal
+set e "event"
+then move W 1.6833,5.6333
+move N 3.5833,5.6333
+move M 3.5833,7.9
+show N[0]
+show M[0]
+then hide W[0]
+expect 1 M teal
+
+> 3 seconds later the slow read has left the recorder too. The file still has it.
+quote Old events fall off the back
+quote MinAge: 3 * time.Second
+send Q y teal
+send Q z teal
+set e "events"
+then move W 1.3666,5.6333
+move N 3.2666,5.6333
+move M 3.2666,7.9
+show N[1]
+show M[1]
+then hide W[1]
+then move W 1.0500,5.6333
+move N 2.9500,5.6333
+move M 2.9500,7.9
+show N[2]
+show M[2]
+then hide W[2]
+then move W 0.7333,5.6333
+move N 2.6333,5.6333
+move M 2.6333,7.9
+show N[3]
+show M[3]
+then hide W[3]
+then move W 0.4166,5.6333
+move N 2.3166,5.6333
+move M 2.3166,7.9
+show N[4]
+show M[4]
+then hide W[4]
+then move W 0.0999,5.6333
+move N 1.9999,5.6333
+move M 1.9999,7.9
+show N[5]
+show M[5]
+then hide W[5]
+expect 2 C+W orange
+expect 6 N teal
+
+> The file shows the start and the end of the read. The normal trace has neither.
+quote 584 ms of **blocking syscall** against 19 ms of execution
+set e ""
+show E1
+then move E1 2.7917,11.7
+then set r1 "saved file: 584 ms in blocking system calls"
+show E2
+then move E2 2.7917,9.4333
+then set r2 "normal trace: nothing about the slow read"
+expect 2 C orange

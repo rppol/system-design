@@ -1,0 +1,87 @@
+# A list of 12,000 rows is still being drawn. Why does typing stay smooth?
+writer react-01
+page react/concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md
+stage 36 37.4 10
+W cells 7,17.9 grey "_" side=116 tall=198
+Wt text 2.2,9.1 left "screen"
+I cells 7,11.4 blue "_" side=100 tall=22
+S cells 7,20.5 grey "all|all|all|all|all|all" side=100 tall=18
+Z cells 30,17.9 grey "_" side=116 tall=198
+Zt text 25.2,9.1 left "draft"
+K keyboard 18.5,4.7 grey h=30
+R gear 18.5,13 blue h=36
+Rt text 17.3,8.4 right "React"
+T trash 18.5,27.4 grey h=30
+A1 cells 30,15 blue hidden "s" side=100 tall=18
+A2 cells 30,17.2 blue hidden "s" side=100 tall=18
+A0 cells 30,19.4 grey hidden "_" side=100 tall=18
+A3 cells 27.5,19.4 blue hidden "s" side=50 tall=18
+B1 cells 30,15 blue hidden "sh" side=100 tall=18
+B2 cells 30,17.2 blue hidden "sh" side=100 tall=18
+B3 cells 30,19.4 blue hidden "sh" side=100 tall=18
+B4 cells 30,21.6 blue hidden "sh" side=100 tall=18
+B5 cells 30,23.8 blue hidden "sh" side=100 tall=18
+B6 cells 30,26 blue hidden "sh" side=100 tall=18
+t1 text 7,29.4 "letter: 9 ms"
+t2 text 30,29.4 "list: 240 ms"
+r1 text 1.1,31.6 left ""
+lg text 1.1,33.6 left "6 boxes: the 12,000 rows, built for the text in them"
+lg2 text 1.1,35.3 left "React can stop about every 5 ms, between two rows"
+lg3 text 1.1,37 left "blue: typed text or draft, red: thrown away, green: done"
+example 1 6 boxes of the list in this drawing, and the row where the list begins
+
+> Each key gives React two jobs: the letter in the box, and a new list below it.
+quote Two state variables for one string is not redundancy
+quote caret paints in 9 ms
+quote drives a 240 ms render over 12,000 rows
+send K R "s"
+then send R I "s"
+then set I[0] "s"
+send R Z "s"
+
+> The list is slow, so React builds it as a draft. The old list stays in view.
+quote Partial work is scratch memory, not progress.
+quote React builds the work-in-progress tree in slices, checks a deadline roughly every 5 ms
+show A1 from R
+then show A2 from R
+expect 2 A1+A2 blue
+
+> The next key comes now. It waits for the next stop of React, about 5 ms at most.
+quote a keystroke waits for the current slice to end, at most about 5 ms plus the cost of the fiber in progress
+send K R "h" late
+then show A0
+show A3 from R
+then arrive K R
+expect 3 A1+A2+A3 blue
+
+> The draft for "s" is out of date now. React throws it away and shows the letter.
+quote discards the half-built transition tree and renders the urgent update first
+paint A1[0]+A2[0]+A3[0] red
+then move A1+A2+A3 18.5,25.8
+hide A0
+then hide A1+A2+A3
+then send R I "sh"
+then set I[0] "sh"
+
+> React starts again at row 1, now for "sh". No key comes, so it gets to the end.
+quote restarts the transition from fiber 0
+show B1 from R
+then show B2 from R
+then show B3 from R
+then show B4 from R
+then show B5 from R
+then show B6 from R
+expect 6 B1+B2+B3+B4+B5+B6 blue
+
+> Only a complete draft goes to the screen, and all of it at once.
+quote Nothing is observable until commit.
+move B1 7,15
+move B2 7,17.2
+move B3 7,19.4
+move B4 7,21.6
+move B5 7,23.8
+move B6 7,26
+hide S
+then paint B1[0]+B2[0]+B3[0]+B4[0]+B5[0]+B6[0] green
+then set r1 "letter: 9 ms, it does not wait for the 240 ms list"
+expect 6 B1+B2+B3+B4+B5+B6 green

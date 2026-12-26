@@ -75,6 +75,8 @@ The illegitimate fifth: **anything the JSX reads**. `countRef.current++` inside 
 
 The anti-pattern that makes all of these matter is **layout thrashing**: reading a geometry property, writing a style, then reading again inside one loop. Each read after a write forces the browser to recompute layout — on 40 rows that is 40 forced reflows, measured at 96 ms in one production profile against 3 ms for the batched version. [Browser Architecture and the Rendering Pipeline](../../frontend_platform/browser_architecture_and_the_rendering_pipeline/browser_architecture_and_the_rendering_pipeline.md) owns why.
 
+<!-- clip each-write-makes-the-next-read-wait -->
+
 ### 4.4 Focus management surfaces
 
 | Surface | Primitive | Notes |

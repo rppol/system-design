@@ -441,6 +441,8 @@ useEffect(() => {
 
 Two independent failures live in those four lines. The scroll fires before the query cache has replayed pages 2-4, so the document is one page tall and the offset is clamped. And even after the pages are replayed the offset is meaningless: it was measured against the *real* heights of rows the reader had scrolled through, and on restore those rows are unmounted, so the virtualizer is using **estimates** again. A 24% height error over 30 rows puts the reader 3,000 px away from where they were.
 
+<!-- clip feed-back-restores-anchor -->
+
 ```tsx
 // FIX: restore by identity, not by pixel. src/feed/FeedRoute.tsx
 export function FeedRoute() {

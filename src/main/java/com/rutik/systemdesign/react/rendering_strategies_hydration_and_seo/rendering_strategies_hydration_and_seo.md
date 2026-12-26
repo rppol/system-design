@@ -362,11 +362,13 @@ Client hydration is not one atomic pass. **Every Suspense boundary is an indepen
 
 *Progressive* client hydration: a boundary can be hydrated as soon as its own code has arrived, without waiting for its siblings. A route split into four boundaries with `React.lazy` chunks becomes interactive in four steps rather than one.
 
-*Selective* client hydration: if the user clicks inside a subtree that is not yet hydrated, React records the event, **prioritises that boundary ahead of the queue**, hydrates it, and replays the event into the freshly attached handler. The click is not lost — it is deferred by however long that boundary takes.
+*Selective* client hydration: if the user clicks inside a subtree that is not yet hydrated, React **moves that boundary ahead of the queue** and hydrates it synchronously, inside the click. Then the same click reaches the freshly attached handler. This works only when the code of the boundary is already there. If the boundary still waits for its chunk, React stops the click and does not replay it later, so the user must click again.
+
+<!-- clip the-click-moves-its-boundary-to-the-front -->
 
 ```tsx
-// Four boundaries, four independent client hydration units. A click on the filter panel
-// hydrates the filter panel first, even if the review list was queued ahead of it.
+// Three boundaries, three independent client hydration units, plus the shell with the header.
+// A click on the filter panel hydrates it first, even if the review list was queued ahead of it.
 export default function ProductPage({ id }: { id: string }) {
   return (
     <>
@@ -840,9 +842,9 @@ Nothing throws to the user and the application keeps working, which is why these
 Without boundaries there is one unit — the whole page — and it becomes interactive all at once, at the end. With four boundaries there are four units, each ready as soon as its own code and data have arrived, and React works through them in priority order. This is the same mechanism that makes streaming granular: the boundary is simultaneously the server's flush unit and the client hydration unit, so one edit buys both. Placement rules live in [Suspense and Error Boundaries](../suspense_and_error_boundaries/suspense_and_error_boundaries.md).
 
 **Q: How does React prioritise which subtree to hydrate first?**
-**Short:** A click on a not-yet-hydrated subtree is recorded, that subtree jumps the queue, and the event is replayed once its listeners are attached.
+**Short:** A click on a not-yet-hydrated subtree makes it jump the queue: React hydrates it inside the click and runs the handler, but the click is lost when the code has not arrived.
 
-React captures events at the root before any boundary has handlers, so it knows a tap landed inside boundary 3 while boundary 1 was next in line. It hydrates boundary 3 first and replays the captured event into the new handler, so the click is delayed rather than dropped. This is why user-facing latency is bounded by one boundary's cost rather than the whole page's — but the delay is still real, and a boundary containing a 90 KB chunk still keeps the user waiting for that chunk.
+React captures events at the root before any boundary has handlers, so it knows a tap landed inside boundary 3 while boundary 1 was next in line. It hydrates boundary 3 synchronously and then runs the new handler for the same click, so the user waits for one boundary and not for the whole page. There is a limit: React replays hover and focus events later, but not a click. When boundary 3 still waits for a 90 KB chunk, React stops the click and drops it, and the user must click again.
 
 **Q: What does renderToPipeableStream give you that renderToString does not?**
 **Short:** Streaming lets the server flush the shell before slow data resolves, and emit each Suspense boundary out of order as its data lands, instead of buffering the whole document.

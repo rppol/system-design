@@ -267,8 +267,8 @@ flowchart TD
     httpReq(["HTTP Request"]) --> tomcat["Tomcat connector\n(accept queue: 100 connections)"]
     tomcat --> tpe["ThreadPoolExecutor\ncore=8, max=32, queue=500\nRejectionPolicy: CallerRuns"]
     tpe --> workers["worker threads"]
-    tpe -.->|"queue full + max threads:\nCallerRuns fires"| connThread["Tomcat connector thread\nexecutes task"]
-    connThread -.-> blocked["new connections blocked\nat TCP accept queue"]
+    tpe -.->|"queue full + max threads:\nCallerRuns fires"| connThread["Tomcat request thread\nexecutes task"]
+    connThread -.-> blocked["new requests wait\nfor a free request thread"]
 
     class httpReq io
     class tomcat base
@@ -476,12 +476,13 @@ turns pool exhaustion into a visible exception rather than latency.
 
 ### `CallerRunsPolicy` as an HTTP throttle — and its precondition
 
-The classic use of `CallerRunsPolicy` in a servlet stack: the connector thread submits work
-to a bounded pool, and when the pool and queue are both full the connector thread runs the
-task itself. While it is doing that it is not accepting connections, so inbound TCP backs up
-in the accept queue and the client feels the throttle. Nothing is dropped, which is why it
+The classic use of `CallerRunsPolicy` in a servlet stack: the request thread submits work
+to a bounded pool, and when the pool and queue are both full the request thread runs the
+task itself. While it does that it serves no other request. When all 200 request threads
+(`maxThreads`) are busy, new requests wait on their connections, past `maxConnections` (8,192)
+new connections wait in the TCP accept queue, and the client feels the throttle. Nothing is dropped, which is why it
 suits order and payment flows. The precondition is that the submitting thread is a *scarce*
-resource — the throttle is the exhaustion of the connector pool. That precondition
+resource: the throttle is the exhaustion of the request-thread pool. That precondition
 disappears under a thread-per-request virtual-thread server, where the runtime will simply
 create another virtual thread for the next request no matter how many are blocked; see
 Pitfall 6.
@@ -517,7 +518,7 @@ function's timeout to leave room for retries.
 |----------|-----------|----------------|----------------|----------------|---------|
 | `BlockingQueue.put()` (block) | Producer blocks | O(queue_depth) | Adds wait time | None (no drop) | Work must not be lost (orders, payments) |
 | `BlockingQueue.offer()` (drop) | Task discarded | O(queue_depth) | No impact on producer | Task dropped | Metrics, logs (stale data acceptable) |
-| `CallerRunsPolicy` | Submitter thread executes | O(queue_depth) | Slows submitter (natural bp) | None | HTTP serving; slowing Tomcat connector is OK |
+| `CallerRunsPolicy` | Submitter thread executes | O(queue_depth) | Slows submitter (natural bp) | None | HTTP serving; slowing Tomcat request threads is OK |
 | `Semaphore` permit limit | Caller throws or waits | O(1) | Adds tryAcquire wait | None | Outbound API calls, DB connections |
 | Reactive `request(n)` | Publisher pauses | O(demand) | Subscription latency | None | Streaming pipelines, WebFlux |
 | Circuit breaker + fallback | Fails fast to fallback | O(1) | Fast failure | None (fallback) | Downstream service calls |
@@ -533,9 +534,8 @@ function's timeout to leave room for retries.
 - Memory is a constraint (batch job loading records into a queue)
 
 ### Do NOT use blocking queues when:
-- The consumer is synchronous HTTP serving — block the Tomcat connector instead via
-  `CallerRunsPolicy` (blocking a pool thread also blocks the connector; use a `Semaphore`
-  at the filter level for HTTP-specific rate limiting)
+- The consumer is synchronous HTTP serving: block the Tomcat request thread instead via
+  `CallerRunsPolicy`, or use a `Semaphore` at the filter level to cap the requests in flight
 - The task set must be fully preserved with ordering guarantees — use a `BlockingDeque` or a
   persistent queue (Kafka, SQS)
 - Unbounded memory growth is acceptable for a SHORT burst — `LinkedBlockingQueue` without
@@ -651,17 +651,22 @@ Always call `request(n)` in `onSubscribe` and `request(1)` (or batch) in `onNext
 `CallerRunsPolicy` does still block its caller under virtual threads — running the task
 inline blocks whichever thread submitted it, virtual or not. What breaks is the *chain* that
 made that blocking into ingest throttling. In a platform-thread server the submitter is a
-connector thread from a fixed pool, so blocking one removes 1/200th of the accept capacity.
+request thread from a fixed pool, so blocking one removes 1/200th of the capacity to take requests.
 In a virtual-thread-per-request server there is no fixed pool: the runtime mints a fresh
 virtual thread for the next request regardless of how many are blocked, so blocking the
-submitter throttles exactly one request and nothing upstream ever notices. Requests keep
-arriving until some other resource (heap, the DB pool) fails.
+submitter throttles exactly one request and nothing upstream notices. Requests keep
+arriving until some other limit is hit: heap, the DB pool, or the `maxConnections` of the
+connector (8,192 in Tomcat).
 
 The fix is to make the bound explicit rather than emergent: a `Semaphore` at the
 request-entry filter capping total in-flight requests, sized from Little's Law against the
-scarcest downstream resource. That is the general rule for virtual threads — they remove the
+scarcest downstream resource. Take the permit with `tryAcquire` and a short timeout, and answer
+503 when there is none: with a plain `acquire()` each waiting request still keeps its own
+virtual thread and its memory. That is the general rule for virtual threads — they remove the
 accidental backpressure that thread pools provided as a side effect, so every bound you were
 relying on implicitly has to be restated.
+
+<!-- clip a-new-thread-each-time-no-brake -->
 
 ---
 
@@ -705,9 +710,9 @@ only for toy code or benchmarks.
 
 **Q3. When would you choose `CallerRunsPolicy` over `AbortPolicy` as the rejection handler?**
 `CallerRunsPolicy` is best when the submitting thread should be slowed down rather than fail-
-fast. In HTTP-serving use cases, the Tomcat connector thread submits tasks; if it executes the
-task itself when the pool is full, it cannot accept new connections — naturally slowing inbound
-request acceptance to match processing capacity. No tasks are dropped, which is critical for
+fast. In HTTP-serving use cases, the Tomcat request thread submits tasks; if it executes the
+task itself when the pool is full, it cannot take the next request, which slows the intake
+to match processing capacity. No tasks are dropped, which is critical for
 order processing or payment handling. `AbortPolicy` is better when: (a) the submitter cannot
 afford to block (it has other time-sensitive work), (b) the work can be retried by the caller
 (idempotent operations), or (c) you want explicit metrics on rejection rate for alerting.
@@ -840,14 +845,15 @@ that regularly hits 80%+ needs either more threads or a larger bound.
 
 **Q14. How do virtual threads change backpressure design?**
 Virtual threads remove the bound you were accidentally relying on. A fixed thread pool was
-never *intended* as an admission controller, but it was one: 200 connector threads meant at
+never *intended* as an admission controller, but it was one: 200 request threads meant at
 most 200 requests in flight. Virtual threads are cheap (a few KB of heap for the stack vs
 ~1 MB of native stack for a platform thread), so the runtime happily creates a fresh one per
 request and that ceiling silently disappears. The backpressure concern shifts from thread
 pool saturation to whatever is actually finite — DB connections, downstream API quotas,
 heap. `CallerRunsPolicy` stops working as an ingest throttle for the same reason: it still
 blocks the submitting virtual thread, but the server just makes another one. Replace it with
-explicit bounds: a `Semaphore` at the request-entry filter capping total in-flight requests,
+explicit bounds: a `Semaphore` at the request-entry filter capping total in-flight requests
+(`tryAcquire`, and a 503 when no permit comes free),
 HikariCP's still-finite pool sized by Little's Law, and a rate limiter on outbound calls.
 Use `ScopedValue` (final in Java 25) rather than `ThreadLocal` for per-request context, since
 per-request `ThreadLocal` entries no longer amortise across a pooled thread. One pinning
@@ -879,8 +885,8 @@ backpressure signals (allocation rate, GC pause frequency under queue pressure).
   `new LinkedBlockingQueue<>()` without a capacity in production code.
 - **Size by Little's Law** — derive thread count and queue depth from measured throughput and
   latency; don't guess.
-- **Choose rejection policy consciously** — `CallerRunsPolicy` for HTTP serving (back-pressure
-  to connector); `AbortPolicy` + catch for retryable async work; `DiscardPolicy` only for
+- **Choose rejection policy consciously** — `CallerRunsPolicy` for HTTP serving with a
+  fixed pool of request threads (back-pressure to the client); `AbortPolicy` + catch for retryable async work; `DiscardPolicy` only for
   lossy metrics/logging.
 - **Set HikariCP `connectionTimeout` to 2–5s** — fail fast on pool exhaustion; convert it to a
   visible error, not silent latency inflation.

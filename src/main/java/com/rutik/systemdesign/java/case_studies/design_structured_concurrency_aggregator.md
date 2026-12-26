@@ -347,6 +347,8 @@ timeout logic; the timeout logic is correct. The bug is that `Future` has no rel
 its siblings, so cancelling one does nothing to the others — exactly the property structured
 concurrency exists to remove.
 
+<!-- clip one-call-fails-the-others-keep-running -->
+
 ### 4.6 Nested scopes — cancellation propagates down the tree
 
 ```java

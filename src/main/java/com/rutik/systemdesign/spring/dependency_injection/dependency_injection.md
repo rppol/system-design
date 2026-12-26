@@ -370,6 +370,8 @@ For a cycle where `A` has an `@Autowired B` field and `B` has an `@Autowired A` 
 3. `B` needs `A`. `getSingleton("a")` misses `singletonObjects`, misses `earlySingletonObjects`, finds the factory, calls it, and moves the result to `earlySingletonObjects`.
 4. `B` finishes with a reference to the early `A`, then `A` finishes with the complete `B`.
 
+<!-- clip early-reference-closes-the-circle -->
+
 The third level exists because of proxies. The factory calls `getEarlyBeanReference()` on each `SmartInstantiationAwareBeanPostProcessor`. `AbstractAutoProxyCreator` uses that hook to create the `@Transactional` proxy early, so `B` receives the proxy and not the raw `A`, and it records the bean so it does not proxy it twice after init. A factory, and not a stored object, means the container makes that early proxy only when a cycle asks for it. Most beans never need one.
 
 The cache cannot help in two cases:

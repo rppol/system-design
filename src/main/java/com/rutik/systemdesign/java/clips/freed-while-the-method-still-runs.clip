@@ -1,0 +1,101 @@
+# The method still runs. Who frees the memory that it works on?
+writer java-01
+page java/reference_types_and_cleaners/reference_types_and_cleaners.md
+stage 36 33 10
+example 7 the number of the memory block in this drawing
+T gear 5.5,6.6 blue h=34
+tt text 5.5,7.6 "encode()"
+O cells 20.5,5 blue "7" side=84 tall=36 "Codec object"
+G recycle 32.5,6.6 purple h=30
+gt text 32.5,2.5 "collector"
+H cells 5.5,15.5 blue "_" side=44 tall=34 below "its copy"
+NB cells 20.5,15.5 blue "7" side=84 tall=36 below "native memory"
+C trash 32.5,17.1 purple h=30
+ct text 32.5,18 "Cleaner"
+f text 11.5,3.6 ""
+k value 20.5,5 blue hidden "7"
+pb bar 17.5,21.6 teal w=170 0 "encode()" "runs"
+t1 text 1.2,25 left ""
+t2 text 1.2,27 left ""
+l1 text 1.2,30 left "blue: in use, grey: nobody needs it, red: freed too early"
+l2 text 1.2,32 left "line to the object: the method still needs it"
+link T O blue
+
+> A Codec object holds a number: block 7 of native memory. encode() copies the 7.
+quote h = this.handle, last use of this
+show k
+then move k H[0]
+then hide k
+set H[0] "7"
+fill pb 1/5
+
+> That was its last use of the object. The compiled code notes: no longer needed.
+quote The JIT loads `this.handle` into a register, then marks `this` dead
+unlink T O
+then paint O[0] grey
+expect 1 O grey
+
+> encode() goes on. It works on block 7, and for that its copy is enough.
+quote nativeEncode uses h
+send H NB "read"
+then send NB H "data"
+fill pb 2/5
+
+> A collection comes. No line leads to the object, so the object is garbage.
+quote codec is phantom reachable, enqueue its reference
+send G O
+then dim O
+then send G C "gone"
+
+> The Cleaner does its job: when the object is gone, it frees block 7.
+quote its `Cleaner` runs on another thread and frees the native handle
+send C NB "free 7"
+then paint NB[0] red
+set NB[0] "freed"
+expect 1 NB red
+
+> encode() is not done, and it reads block 7 again: a crash, or wrong data.
+quote use-after-free crash (SIGSEGV in `hs_err_pid*.log`) or silent corruption
+quote freed the handle too early in 10 of 10 calls
+send H NB "read"
+fill pb 3/5
+then send NB H "crash" red
+then paint T red
+paint pb red
+set pb "crash"
+set t1 "no fence: freed too early in 10 of 10 test calls"
+
+> Start again, with a fence at the end of encode(). It counts as a use.
+quote keeps this alive past nativeEncode
+quote with the fence in 0 of 10
+fill pb 0
+paint pb teal
+set pb "runs"
+paint T blue
+set H[0] ""
+move k 20.5,5
+paint NB[0] blue
+set NB[0] "7"
+show O
+paint O[0] blue
+set f ""
+then link T O blue
+set f "fence"
+then show k
+then move k H[0]
+then hide k
+set H[0] "7"
+fill pb 1/5
+then send G O
+then send O G "in use" blue
+expect 1 O blue
+
+> The Cleaner hears nothing. encode() reads block 7 to the end, with no crash.
+quote so every exit path, including an exception, keeps the object alive until the native work ends
+send H NB "read"
+fill pb 3/5
+then send NB H "data"
+fill pb 1
+then set pb "reads done"
+then set t2 "with the fence: freed too early in 0 of 10 calls"
+expect 1 NB blue

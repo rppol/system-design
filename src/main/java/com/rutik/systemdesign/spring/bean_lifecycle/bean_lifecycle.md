@@ -450,6 +450,8 @@ public class ServiceA {
 // Spring Boot 2.6+: spring.main.allow-circular-references=true required even for this
 ```
 
+<!-- clip early-reference-closes-the-circle -->
+
 ### Pitfall 4: Assuming AOP Proxy is Active in @PostConstruct
 
 ```java

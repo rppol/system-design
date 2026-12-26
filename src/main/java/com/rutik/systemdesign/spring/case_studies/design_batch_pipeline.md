@@ -439,7 +439,7 @@ jobOperator.start(importJob,
         .addLong("run.id", System.currentTimeMillis()) // always unique
         .toJobParameters());
 // On restart after failure: Spring Batch creates brand-new JobInstance,
-// reprocesses all 10M records from zero, double-writes 750,000 already-committed rows.
+// reprocesses all 10M records from zero, writes the 7.5M already-committed rows a second time.
 ```
 
 ```java
@@ -455,6 +455,8 @@ public void runNightly() throws Exception {
 }
 // Relaunch after failure: pass the SAME run.date -> Spring Batch finds FAILED instance -> resume
 ```
+
+<!-- clip new-run-id-forgets-the-progress -->
 
 ### 4.6 JobOperator — The Modern Launch/Restart API (Spring Batch 6)
 
@@ -849,7 +851,7 @@ Rejected-records file growth: 100,000 rows/night x ~120 bytes/row = 12 MB/night
 **Q: What happens when you restart a failed job — will completed partitions be reprocessed?**
 **Short:** No: relaunched with the same identifying parameters, Spring Batch finds the JobInstance and reruns only partitions that are not COMPLETED.
 
-A: No. Spring Batch stores each `StepExecution` status in the `JobRepository`. When relaunched with the same identifying job parameters, Spring Batch finds the existing `JobInstance`, checks `BATCH_STEP_EXECUTION` for each partition, and skips those in `COMPLETED` status. Only partitions in `FAILED` or `STARTED` status are reprocessed. This requires the reader to be restartable (`FlatFileItemReader` persists `read.count` in `ExecutionContext`) and the job to NOT call `.preventRestart()`.
+A: No. Spring Batch stores each `StepExecution` status in the `JobRepository`. When relaunched with the same identifying job parameters, Spring Batch finds the existing `JobInstance`, checks `BATCH_STEP_EXECUTION` for each partition, and skips those in `COMPLETED` status. Only partitions in `FAILED` or `STOPPED` status run again. A partition left in `STARTED` by a killed JVM is refused until `jobOperator.recover(execution)` marks it `FAILED`. This requires the reader to be restartable (`FlatFileItemReader` persists `read.count` in `ExecutionContext`) and the job to NOT call `.preventRestart()`.
 
 **Q: How do you prevent two instances of the cron job from running simultaneously?**
 **Short:** The JobRepository rejects a second run of a running JobInstance, and ShedLock stops two JVMs from triggering the schedule at once.

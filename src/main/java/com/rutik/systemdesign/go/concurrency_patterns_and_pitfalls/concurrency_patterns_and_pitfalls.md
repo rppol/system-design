@@ -639,10 +639,14 @@ func TestWorkerRespectsShutdown(t *testing.T) {
 
 Inside a `synctest` bubble the clock only advances when **every** goroutine in the bubble is
 durably blocked, so a test of a 30-second drain deadline runs in microseconds and is
-deterministic under CI load rather than flaky. `synctest.Wait` blocks until the rest of the
+deterministic under CI load rather than flaky. Durably blocked means that only the bubble itself can
+wake the goroutine: a channel of the bubble, `time.Sleep` or a `WaitGroup` counts, a mutex or a
+network read does not. `synctest.Wait` blocks until the rest of the
 bubble is idle, which is how you assert on an intermediate state, and `synctest.Sleep` `[1.27]`
 advances the fake clock and then settles. Pair it with `goleak` and the two together catch the
 majority of shutdown bugs before review.
+
+<!-- clip fake-clock-jumps-when-the-last-worker-blocks -->
 
 ---
 

@@ -1,0 +1,92 @@
+# A Go test waits for a limit of 30 seconds. How can it be done in microseconds?
+writer go-01
+page go/concurrency_patterns_and_pitfalls/concurrency_patterns_and_pitfalls.md
+stage 3 11.2 30
+example 0 1 2 3 10 20 30 seconds of the limit, and 2 goroutines and 3 jobs in this drawing
+D gear 1.0167,1.9667 blue h=28 "shutdown" "starts"
+W gear 2.9333,1.9667 blue h=28 "worker" "starts"
+J1 cells 2.3667,1.4333 teal hidden "1" side=24 tall=24
+J2 cells 2.1,1.4333 teal hidden "2" side=24 tall=24
+J3 cells 1.8333,1.4333 teal hidden "3" side=24 tall=24
+jt text 2.1,2.1667 ""
+C clock 1.0167,5.3667 purple hidden h=28 "fake clock" ""
+T bell 2.6833,6.1 purple hidden h=22
+tt text 2.8167,6.1 left ""
+kf bar 2.0417,6.9 purple hidden w=150 0 "fake time" "0 of 30 s"
+h text 0.55,7.8333 left "real time that the test takes:"
+k1 bar 2.0417,8.5333 gold w=150 0 "real clock" "0 of 30 s"
+k2 bar 2.0417,9.2667 gold hidden w=150 0 "in a bubble" ""
+l1 text 0.55,10.1667 left "blue: can run. Orange: asleep, waits"
+l2 text 0.55,10.8 left "teal: a job. Purple: time in the bubble"
+
+> A shutdown waits 30 s at most. Its worker hangs, so the test takes 30 s.
+quote so a test of a 30-second drain deadline runs in microseconds
+paint D orange
+set D "waits, 30 s at most"
+paint W orange
+set W "hangs"
+then fill k1 1/3
+set k1 "10 of 30 s"
+then fill k1 2/3
+set k1 "20 of 30 s"
+then fill k1 1
+set k1 "30 of 30 s"
+
+> Again, in a synctest bubble with a fake clock. The shutdown sets a timer.
+quote synctest.Test(t, func(t *testing.T) { // [1.25]: fake clock, zero real time
+paint D blue
+set D "starts"
+paint W blue
+set W "has 3 jobs"
+then show C
+show kf
+show k2
+show J1+J2+J3
+set jt "jobs"
+then show T from D
+then set tt "rings at 30"
+paint D orange
+set D "waits, 30 s at most"
+expect 1 D+W blue
+
+> The worker still works. While 1 goroutine can run, the fake clock stands still.
+quote the clock only advances when **every** goroutine in the bubble is durably blocked
+move J1 2.9333,1.4333
+then hide J1
+set W "works on job 1"
+then send C W "asleep?"
+then send W C "no"
+then move J2 2.9333,1.4333
+then hide J2
+set W "works on job 2"
+then move J3 2.9333,1.4333
+then hide J3
+set W "works on job 3"
+set jt ""
+expect 1 D+W blue
+
+> The jobs are done. The worker waits for an answer that never comes. Both sleep.
+quote every goroutine in the bubble
+set W "waits for an answer"
+then paint W orange
+then send C W "asleep?"
+then send W C "yes"
+then send C D "asleep?"
+then send D C "yes"
+expect 2 D+W orange
+
+> Nobody can run, so nothing can happen before the timer. The clock jumps to it.
+quote the clock only advances when **every** goroutine in the bubble is durably blocked
+fill kf 1
+set kf "30 of 30 s"
+then send T D "ring"
+then paint D blue
+set D "limit is over"
+
+> The test sees the same 30 s limit. In real time it took only microseconds.
+quote runs in microseconds and is deterministic under CI load rather than flaky
+send D W "stop"
+then paint W blue
+set W "ends"
+then set D "ends"
+then set k2 "microseconds"

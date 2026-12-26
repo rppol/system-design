@@ -1,0 +1,124 @@
+# The code opened a transaction, so why does its write fail a moment later?
+writer frontend-01
+page frontend_platform/client_storage_and_indexeddb/client_storage_and_indexeddb.md
+stage 36 34.6 10
+S file-code 4.6,8.6 blue h=34
+sn text 4.6,11 "your code"
+st text 4.6,12.8 ""
+X cells 20,7 gold hidden "_" side=72 tall=60
+xt text 20,2.8 "no transaction"
+xn text 20,11 ""
+D database 32,8.6 grey h=34
+dn text 32,11 "IndexedDB"
+dt text 32,12.8 "note: old"
+V server 18,20 grey beside h=32 "server" "has a new note"
+G value 9.5,7 blue hidden "get"
+O value 28.2,7 blue hidden "old"
+F value 5,16.6 blue hidden "fetch"
+N value 13,20 green hidden "new"
+P value 10.3,7 blue hidden "put new"
+Y value 28.4,7 blue hidden "ok"
+K value 20,7 grey hidden "commit"
+E text 1.1,24.2 left ""
+o1 text 1.1,26.2 left ""
+lg text 1.1,29 left "gold: transaction open. Grey: closed. Green: new note"
+lg2 text 1.1,30.9 left "orange: the code waits. Red: refused"
+lg3 text 1.1,32.8 left "request: a get or a put that has no answer yet"
+example 0 1 the requests of this small transaction
+
+> In IndexedDB each read and write goes through a transaction. Here is a read.
+quote A request can be placed only while the transaction is `Active`.
+show X
+set xt "transaction: open"
+set xn "0 requests"
+then show G
+then move G 20,7
+then set xn "1 request"
+then move G 28.2,7
+then hide G
+show O
+then move O 20,7
+then set xn "0 requests"
+then move O 9.5,7
+then hide O
+expect 1 X gold
+
+> Now the code asks a server and waits. The transaction has no request left.
+quote An `await fetch()` lets the task end
+show F
+then move F 13,20
+paint S orange
+set st "waits"
+expect 1 S orange
+
+> A transaction with 0 requests waits for no server. It closes by itself.
+quote the transaction goes `Inactive`, nothing is pending, and it commits
+show K
+then move K 27.4,7
+then hide K
+paint X[0] grey
+set xt "transaction: closed"
+set xn ""
+expect 1 X grey
+
+> The new note arrives. The code tries to write it, but the transaction is closed.
+quote The next `put()` throws `TransactionInactiveError`.
+hide F
+show N
+then move N 5,16.6
+then paint S blue
+set st ""
+then hide N
+show P from N
+then move P 12.7,7
+then paint P red
+set E "TransactionInactiveError: the note is not saved"
+expect 1 P red
+
+> Start again, with the fetch first. No transaction is open while the code waits.
+quote Do the `fetch()` first
+hide X+P
+move K 20,7
+set xt "no transaction"
+set E "fetch inside the transaction: the write fails"
+then move F 5,16.6
+move N 13,20
+move P 10.3,7
+paint P blue
+then show F
+then move F 13,20
+paint S orange
+set st "waits"
+then hide F
+show N
+then move N 5,16.6
+then paint S blue
+set st ""
+expect 1 N green
+
+> Only now it opens the transaction and writes at once. The new note is saved.
+quote then open the transaction and write
+paint X[0] gold
+then show X
+set xt "transaction: open"
+set xn "0 requests"
+then hide N
+show P from N
+then move P 20,7
+then set xn "1 request"
+then move P 26.9,7
+then hide P
+show Y
+then move Y 20,7
+then set xn "0 requests"
+then move Y 9.5,7
+then hide Y
+show K
+then move K 27.4,7
+then hide K
+set dt "note: new"
+paint X[0] grey
+set xt "transaction: closed"
+set xn ""
+then set o1 "fetch first, then the transaction: saved"
+expect 1 X grey

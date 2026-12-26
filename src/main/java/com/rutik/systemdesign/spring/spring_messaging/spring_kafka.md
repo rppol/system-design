@@ -324,6 +324,8 @@ public void onBatch(List<ConsumerRecord<String, String>> records) {
 
 The handler commits the offsets before the failed record, retries from that record, and recovers only that record. The fix assumes that processing r0 is final before r1 starts. If the listener writes the whole list in one database transaction, a rollback also removes r0 and r1, and the handler has already committed their offsets. In that design, write each record in its own transaction, or let the whole batch retry and make the write idempotent.
 
+<!-- clip one-bad-record-drags-the-batch-to-the-dlt -->
+
 ### 6.5 Transactions
 
 One property makes the producer factory transactional and creates a `KafkaTransactionManager`:

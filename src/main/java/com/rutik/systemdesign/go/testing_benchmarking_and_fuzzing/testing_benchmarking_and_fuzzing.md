@@ -190,6 +190,8 @@ func TestOrders(t *testing.T) {
 `t.Cleanup(func() { db.Close() })` runs after every subtest completes, parallel or not. Make
 it a rule: in a test that has parallel subtests, `t.Cleanup` and never `defer`.
 
+<!-- clip the-database-closes-before-the-subtests-start -->
+
 ### 4.4 The `httptest` package
 
 Three tools for three altitudes:
@@ -215,6 +217,8 @@ The package that changed what is testable. `synctest.Test(t, fn)` runs `fn` in a
 **bubble** with its own fake clock. The clock starts at a fixed instant and **advances
 instantly** whenever every goroutine in the bubble is durably blocked — so a test of a
 30-minute backoff schedule completes in microseconds and does so identically on every run.
+
+<!-- clip fake-clock-jumps-when-the-last-worker-blocks -->
 
 | Function | Signature | Meaning |
 |----------|-----------|---------|
@@ -951,10 +955,10 @@ The diagnostic to remember: any `ns/op` under about 1 ns is one machine instruct
 function that allocates can run that fast. Treat a suspiciously good benchmark as broken until
 `-benchmem` shows allocations consistent with what the code does.
 
-**2. `defer db.Close()` with parallel subtests — a suite that failed only in CI.**
+**2. `defer db.Close()` with parallel subtests: every subtest finds a closed database.**
 
 A team added `t.Parallel()` to 140 subtests and every one began failing with "sql: database is
-closed", but only in CI, because locally `-parallel` was 1 on their configured runner.
+closed", also with `-parallel 1`, because the pause does not depend on that flag.
 `t.Parallel()` pauses the subtest until the parent returns, and the parent's `defer` fires on
 that return — before the subtests resume. Replacing `defer db.Close()` with
 `t.Cleanup(func() { db.Close() })` fixed all 140. In a test with parallel subtests, `defer` in

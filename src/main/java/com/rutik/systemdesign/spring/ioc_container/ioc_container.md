@@ -503,6 +503,8 @@ A BFPP must exist before any normal bean, so Spring calls its factory method dur
 
 Spring tracks beans currently being created in a `Set<String> singletonsCurrentlyInCreation`. When creating bean A requires bean B, which requires bean A (constructor injection), Spring detects that A is already in the "currently creating" set and throws `BeanCurrentlyInCreationException`. For setter/field injection, Spring can resolve circular deps by exposing the partially initialized bean via `earlySingletonObjects`. Spring Boot 2.6+ disables circular dependency resolution by default.
 
+<!-- clip early-reference-closes-the-circle -->
+
 **Q: What is @DependsOn and when would you use it?**
 **Short:** @DependsOn forces one bean to initialize before another even without a direct injection dependency between them.
 

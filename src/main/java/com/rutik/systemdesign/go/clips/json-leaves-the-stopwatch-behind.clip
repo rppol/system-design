@@ -1,0 +1,109 @@
+# The work took 20 ms. Why does Go report -20 ms once the start time went through JSON?
+writer go-02
+page go/time_io_and_stdlib_essentials/time_io_and_stdlib_essentials.md
+stage 36 38.4 10
+example 0 -40 5 10 15 80 100 105 110 115 120 700 705 710 715 720 readings in ms of the two clocks in this drawing
+mn text 4.8,2 "stopwatch"
+M gauge 4.8,6.2 gold h=30
+mv text 4.8,7.8 "700 ms"
+wn text 4.8,11 "wall clock"
+W clock 4.8,15.2 blue h=30
+wv text 4.8,16.8 "100 ms"
+S cells 14,9.2 grey "_|_" side=54 tall=42 "start, in memory"
+J file-code 22,9.6 grey h=30
+jn text 22,11.2 "JSON"
+lo text 22,1.7 hidden "left out"
+D cells 30,9.2 grey "_|_" side=54 tall=42 "start, from JSON"
+N server 16.4,22.4 grey hidden h=28
+nn text 16.4,24 hidden "time sync"
+k bar 26.2,18.4 teal w=80 0 "work" "0 ms"
+q1 text 1.2,24.4 left hidden "in memory"
+q2 text 1.2,29.8 left hidden "from JSON"
+s1 text 15.6,26.8 hidden "start"
+e1 text 27.6,26.8 hidden "end"
+s2 text 27.6,32.2 hidden "start"
+e2 text 15.6,32.2 hidden "end"
+m1 value 8.8,5.5 gold hidden "700"
+w1 value 8.6,13.6 blue hidden "100"
+m2 value 14,7 gold hidden "700"
+w2 value 14,11.4 blue hidden "100"
+m4 value 14,7 gold hidden "700"
+w4 value 30,11.4 blue hidden "100"
+m3 value 8.8,5.5 gold hidden "720"
+w3 value 8.6,13.6 blue hidden "80"
+l0 text 1.2,34.2 left ""
+l1 text 1.2,36 left "blue: wall clock. Gold: stopwatch (monotonic)"
+l2 text 1.2,37.8 left ""
+
+> A start time in Go holds two readings: a kind of stopwatch and the wall clock.
+quote A `time.Time` carries a wall-clock reading that NTP can move and a monotonic reading that only ever goes forward
+show m1
+then move m1 S[0]
+then show w1
+then move w1 S[1]
+
+> A copy goes out as JSON and comes back. JSON keeps only the wall clock reading.
+quote Serialization strips the monotonic reading.
+show w2
+then move w2 22,8.4
+then move w2 D[1]
+then show m2
+then move m2 22,4.6
+then dim m2
+show lo
+then set D[0] "none"
+
+> The work takes 20 ms. Both clocks run on by 20 ms.
+quote 20 ms of work
+fill k 1/4
+set k "5 ms"
+set mv "705 ms"
+set wv "105 ms"
+then fill k 2/4
+set k "10 ms"
+set mv "710 ms"
+set wv "110 ms"
+then fill k 3/4
+set k "15 ms"
+set mv "715 ms"
+set wv "115 ms"
+then fill k 4/4
+set k "20 ms"
+set mv "720 ms"
+set wv "120 ms"
+
+> At this moment a time sync sets the wall clock back by 40 ms, from 120 to 80.
+quote the clock is stepped backwards by 40 ms
+math 120 - 40 = 80
+show N+nn
+then send N W "-40 ms"
+then set wv "80 ms"
+
+> How long did it take? With two stopwatch readings Go takes these: 720 - 700.
+quote whenever both operands carry one
+math 720 - 700 = 20
+hide N+nn
+show q1
+then show m4
+show m3
+then move m4 15.6,24.2
+then show s1
+then move m3 27.6,24.2
+then show e1
+set l2 "a higher reading stands further right"
+then link m4 m3 "+20 ms" green
+
+> The copy has none, so Go has to take the wall clock: 80 - 100, a time below 0.
+quote the moment either side lost its monotonic half they fall back to the wall reading
+quote reads as -20 ms
+math 80 - 100 = -20
+show q2
+show w4
+show w3
+then move w4 27.6,29.6
+then show s2
+then move w3 10.2,29.6
+then move w3 15.6,29.6
+then show e2
+then link w4 w3 "-20 ms" red
+then set l0 "only the stopwatch tells how long the work took"

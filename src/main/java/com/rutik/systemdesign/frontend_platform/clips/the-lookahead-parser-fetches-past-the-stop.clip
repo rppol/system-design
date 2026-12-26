@@ -1,0 +1,143 @@
+# A script stops the page. How can a font further down load already?
+writer frontend-01
+page frontend_platform/browser_architecture_and_the_rendering_pipeline/browser_architecture_and_the_rendering_pipeline.md
+stage 36 41.4 10
+P value 4.4,2.4 blue "parser"
+A cells 4.4,7.4 grey "title" side=58 tall=24
+B cells 10.9,7.4 grey "a.js" side=58 tall=24
+C cells 17.4,7.4 purple hidden "photo" side=58 tall=24
+D cells 23.9,7.4 grey "font" side=58 tall=24
+F cells 30.4,7.4 purple hidden "preload" side=58 tall=24
+N value 10.9,12 gold hidden "scanner"
+gt text 17.4,7.4 ""
+V server 10.9,21.6 grey beside h=30 "server"
+tl text 1.1,25.2 left "loading, time runs to the right"
+ta text 8.6,27.4 right "a.js"
+a bar 15.3,27.4 blue hidden w=96 0
+tf text 8.6,29.6 right "font"
+f bar 17.7,29.6 blue hidden w=96 0
+tp text 8.6,31.8 right "photo"
+p bar 24.9,31.8 purple hidden w=96 0
+tq text 8.6,34 right ""
+q bar 20.1,34 purple hidden w=96 0
+p2 text 30.3,31.8 left ""
+q2 text 25.5,34 left ""
+lg text 1.1,36.7 left "orange: waits. Blue: at work. Green: its file is here"
+lg2 text 1.1,38.5 left "gold: a second parser, it only looks for addresses"
+lg3 text 1.1,40.3 left ""
+
+> The parser reads the page part by part. At a plain script it stops and waits.
+quote A **synchronous script blocks the parser outright**
+then move P 10.9,2.4
+then send B V "a.js?"
+show a
+paint P orange
+expect 1 P orange
+
+> Now a scanner runs ahead. In this gap it finds nothing to ask for.
+quote is a second, lightweight parser that runs ahead whenever the real one is blocked
+quote looking only for URLs to start fetching
+show N
+then move N 17.4,12
+then set gt "nothing"
+expect 1 P orange
+
+> Then it finds a font. It asks for it at once, while the parser still waits.
+quote rel="preload" as="font" href="/i.woff2"
+quote looking only for URLs to start fetching
+fill a 1/4
+set gt ""
+move N 23.9,12
+then send N V "font?"
+show f
+expect 1 P orange
+
+> Now a.js is here and runs. It adds a photo in the gap. Only now is it asked for.
+quote It cannot see a resource absent from the markup
+quote injected by JavaScript
+then fill a 2/4
+fill f 1/4
+then fill a 3/4
+fill f 2/4
+then fill a 4/4
+fill f 3/4
+send V B
+then paint B[0] green
+paint P blue
+hide N
+then show C from B
+set lg3 "purple: the photo"
+then send C V "photo?"
+show p
+expect 1 B green
+
+> The parser goes on. The font comes soon, the photo much later.
+quote rel="preload" as="font" href="/i.woff2"
+quote injected by JavaScript
+move P 17.4,2.4
+fill f 4/4
+fill p 1/4
+send V D
+then paint D[0] green
+move P 23.9,2.4
+fill p 2/4
+then fill p 3/4
+then fill p 4/4
+send V C
+then paint C[0] green
+set p2 "late"
+expect 3 B+C+D green
+
+> Start again. The page itself now names the photo, in a preload tag.
+quote so those need an explicit `rel="preload"`
+hide C+a+f
+move P 4.4,2.4
+move N 17.4,12
+paint B[0]+D[0] grey
+set tp "no preload"
+set tq "+ preload"
+set lg3 "purple: the photo, without and with a preload tag"
+then show F
+fill a 0
+fill f 0
+paint C[0] purple
+then move P 10.9,2.4
+then send B V "a.js?"
+show a
+paint P orange
+then show N
+then move N 23.9,12
+fill a 1/4
+then send N V "font?"
+show f
+then move N 30.4,12
+fill a 2/4
+fill f 1/4
+then send N V "photo?"
+show q
+expect 1 F purple
+
+> a.js adds the photo again. Its file was asked for earlier, so it comes sooner.
+quote so those need an explicit `rel="preload"`
+fill a 3/4
+fill f 2/4
+fill q 1/4
+then fill a 4/4
+fill f 3/4
+fill q 2/4
+send V B
+then paint B[0] green
+paint P blue
+hide N
+then show C from B
+then move P 23.9,2.4
+fill f 4/4
+fill q 3/4
+send V D
+then paint D[0] green
+then move P 30.4,2.4
+fill q 4/4
+send V C
+then paint C[0] green
+set q2 "sooner"
+expect 3 B+C+D green

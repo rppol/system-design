@@ -394,13 +394,13 @@ Measured, 16 producer goroutines against ONE sync.Mutex:
   p99.9 acquisition       180,000 ns
 ```
 
-Two things the queueing model assumes and Go does not honour. First, **service time is not independent of load**: the mutex word and the slab's tail cache line ping-pong between cores, so the same `append` that takes 250 ns uncontended takes 600-900 ns when sixteen cores are fighting for the line. Utilisation is really 0.3-0.45, not 0.125. Second, **Go's `sync.Mutex` switches to starvation mode** when a waiter has been waiting 1 ms, handing the lock directly to the head of the queue instead of letting a spinning goroutine take it. That is the right policy for fairness and it is what produces the 180 microsecond p99.9 — the tail is a scheduling artefact, and no amount of M/M/1 predicts it.
+Two things the queueing model assumes and Go does not honour. First, **service time is not independent of load**: the mutex word and the slab's tail cache line ping-pong between cores, so the same `append` that takes 250 ns uncontended takes 600-900 ns when sixteen cores are fighting for the line. Utilisation is really 0.3-0.45, not 0.125. Second, **a waiter that wakes up does not own the lock yet**: it must compete with goroutines that already run, and it often loses. That is what produces the 180 microsecond p99.9. The tail is a scheduling artefact, and no amount of M/M/1 predicts it. Go's `sync.Mutex` limits only the worst case: when a woken waiter finds the lock taken again after over 1 ms, it switches to starvation mode and hands the lock directly to the head of the queue.
 
 So: shard. The arithmetic for *how many*:
 
 ```
 LOWER bound -- contention. Per-shard rate must keep the effective duty
-cycle under ~10% so the starvation-mode handoff never triggers:
+cycle under ~10% so waiters rarely have to sleep:
   Per-shard rate  = 500,000 / N
   Effective S     = 600 ns (contended)
   duty            = (500,000/N) x 600e-9 < 0.10
@@ -485,6 +485,8 @@ Live heap 2.2 GiB  -> goal 4.4 GiB     -> exceeds the 4 GiB cgroup limit
 The process dies with 1.8 GiB of collectable garbage it never got to look at, because `GOGC` is a *ratio* and has no idea a cgroup exists. `GOMEMLIMIT` `[1.19]` fixes exactly that: the goal becomes `min(GOGC-derived goal, GOMEMLIMIT)`, so at a 2.2 GiB live heap the goal clamps to 3.3 GiB and the collector runs early and often instead of never.
 
 But `GOMEMLIMIT` has its own spiral, and it is the one that catches people who think it is a solution rather than a seatbelt. If the *live* heap itself reaches 3.1 GiB against a 3.3 GiB limit, the collector is asked to keep the process under a ceiling only 200 MiB above the live set. It runs continuously, back to back, marking the same 3.1 GiB every time and reclaiming almost nothing. The runtime caps GC at **50% of `GOMAXPROCS`**, which is the only reason the process does not livelock — and 8 of 16 vCPU spent marking means the service is functionally dead while its liveness probe still passes.
+
+<!-- clip live-heap-squeezes-out-allocation-room -->
 
 **Therefore `GOMEMLIMIT` is not backpressure.** It converts an OOM kill into a slow, observable, survivable degradation, and that is genuinely valuable — it buys the 60 seconds of downstream stall the requirements ask for. It does not stop the heap from growing. The thing that stops the heap from growing is the bounded queue in §4.5.
 
@@ -587,6 +589,10 @@ func (s *Service) admit(ctx context.Context, f frameRef, p overflowPolicy) error
 ```
 
 **`policyBlock` is real backpressure in Go, and the mechanism is worth stating precisely.** The handler goroutine blocks on the channel send. It is therefore not reading the request body. It is therefore not draining the kernel's TCP receive buffer for that connection. The receive window shrinks to zero, the kernel advertises `win=0`, and the *producer's* `write(2)` blocks. Backpressure has propagated from a Go channel, through the runtime's netpoller, into TCP flow control, and out to a machine you do not control — with no application protocol involved. That is the single most useful thing a bounded channel does, and it is invisible if you only read the Go code.
+
+The clip shows the same chain in RabbitMQ, where a step counts credits instead of free bytes in a TCP window.
+
+<!-- clip credit-runs-out-back-to-the-sender -->
 
 **`policyShed` is correct when the producer cannot slow down.** Telemetry from a fleet of agents will not stop emitting because you asked nicely; blocking them just moves the queue into their memory. A counted 429 with `Retry-After` is honest: it tells the client, it tells your dashboards, and the loss is bounded and attributed per tenant.
 
@@ -928,11 +934,11 @@ With ingress at 500k/s and a downstream absorbing 400k/s, the deficit is 100k ev
 
 **Q: How do you choose the number of shards for a sharded batcher? Give me the arithmetic in both directions.**
 
-Two bounds. The lower bound is contention: per-shard rate times the contended critical-section time must keep the duty cycle low enough that Go's mutex never enters starvation mode, so `(lambda/N) x S_contended < 0.10` gives `N >= 4` at 500k/s and 600 ns. The upper bound is batch efficiency: each shard fills its own batch, and the time to fill is `batchSize / (lambda/N)`, which must stay under the flush timer — `5,000 / (500,000/N) <= 0.200 s` gives `N <= 20`. Sixteen, a power of two so the index is a mask rather than a variable divide. The upper bound is the one people miss: the reflexive "4x GOMAXPROCS" rule gives 64 here, which makes every batch timer-bound at 1,560 events, triples the downstream produce rate, and saturates a flush pool sized by Little's Law. Over-sharding fragments the batching the service exists to do.
+Two bounds. The lower bound is contention: per-shard rate times the contended critical-section time must keep the duty cycle low enough that waiters rarely have to sleep, so `(lambda/N) x S_contended < 0.10` gives `N >= 4` at 500k/s and 600 ns. The upper bound is batch efficiency: each shard fills its own batch, and the time to fill is `batchSize / (lambda/N)`, which must stay under the flush timer — `5,000 / (500,000/N) <= 0.200 s` gives `N <= 20`. Sixteen, a power of two so the index is a mask rather than a variable divide. The upper bound is the one people miss: the reflexive "4x GOMAXPROCS" rule gives 64 here, which makes every batch timer-bound at 1,560 events, triples the downstream produce rate, and saturates a flush pool sized by Little's Law. Over-sharding fragments the batching the service exists to do.
 
 **Q: The M/M/1 model says a single mutex at 12.5% utilisation is fine. Measurement says the p99.9 is 180 microseconds. Reconcile those.**
 
-The model assumes service time is independent of load, and Go's mutex violates that in two ways. The mutex word and the slab's tail cache line ping-pong between cores, so the same critical section that takes 250 ns uncontended takes 600-900 ns under sixteen contenders — real utilisation is 0.3-0.45, not 0.125. And `sync.Mutex` switches to starvation mode once a waiter has waited 1 ms, handing the lock directly to the queue head rather than letting a spinning goroutine barge in. That is correct fairness policy and it produces exactly the tail you measured, through a scheduling path M/M/1 has no term for. The lesson is not that queueing theory is useless — it gives the right shape and the right bounds — but that you must feed it the *contended* service time, and that the tail comes from the runtime's handoff policy rather than from arrival statistics.
+The model assumes service time is independent of load, and Go's mutex violates that in two ways. The mutex word and the slab's tail cache line ping-pong between cores, so the same critical section that takes 250 ns uncontended takes 600-900 ns under sixteen contenders — real utilisation is 0.3-0.45, not 0.125. And a goroutine that does not get the lock goes to sleep. After its wake-up it must compete with goroutines that already run, and it often loses. That produces the tail you measured, through a scheduling path M/M/1 has no term for. Starvation mode, which hands the lock directly to the queue head, starts only when a woken waiter finds the lock taken again after over 1 ms, so it limits the worst case and does not explain 180 microseconds. The lesson is not that queueing theory is useless — it gives the right shape and the right bounds — but that you must feed it the *contended* service time, and that the tail comes from how the runtime parks and wakes waiters rather than from arrival statistics.
 
 **Q: Explain `unsafe.String`'s contract and describe a bug it causes that `-race` cannot find.**
 

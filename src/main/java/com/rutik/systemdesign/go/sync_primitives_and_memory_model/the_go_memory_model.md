@@ -486,8 +486,10 @@ func main() {
 
 Therefore `print(a)` is guaranteed to print `hello, world`. Change `c` to
 `make(chan int, 1)` and step 2 evaporates: on a buffered channel the send completes without
-waiting for a receiver, so there is no edge, and the program becomes a race that prints the
-empty string on any machine where the scheduler cooperates.
+waiting for a receiver, so there is no edge, and the program becomes a race: `print(a)` may
+run before the write and print the empty string.
+
+<!-- clip one-buffer-slot-lets-the-reader-leave-early -->
 
 ### 6.5 The capacity rule as a semaphore
 

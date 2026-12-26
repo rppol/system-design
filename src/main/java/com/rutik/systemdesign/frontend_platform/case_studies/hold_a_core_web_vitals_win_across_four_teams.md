@@ -786,7 +786,9 @@ Platform upgraded the shared tooltip component to a positioning library that pul
 
 ### 9.9 The INP fix that only worked on the developer's laptop
 
-Storefront fixed a slow "add to cart" handler by moving analytics work into a `setTimeout(0)` callback. On a developer laptop the INP of that click fell from 180 ms to 90 ms. In the field, phone p75 INP for the interaction moved from 310 ms to 290 ms. The deferred callback still ran before the next paint on slow devices, because the timer fired while the frame was still being produced. **Impact:** one sprint spent on a fix that moved the grade by 20 ms. **Fix:** yield with `scheduler.yield()` where available, and move the analytics call after the next paint, as described in [The Event Loop and Scheduling](../the_event_loop_and_scheduling/the_event_loop_and_scheduling.md). Field p75 INP for the interaction dropped to 170 ms. The lesson for the review: an INP fix is not done until the field p75 for that interaction moves, which the web-vitals attribution build shows per `interactionTarget`.
+Storefront fixed a slow "add to cart" handler by moving analytics work into a `setTimeout(0)` callback. On a developer laptop the INP of that click fell from 180 ms to 90 ms. In the field, phone p75 INP for the interaction moved from 310 ms to 290 ms. The deferred callback still ran before the next paint on slow devices, because the browser took the timer task first. HTML gives timers and rendering separate task sources and leaves the order between them to the browser. **Impact:** one sprint spent on a fix that moved the grade by 20 ms. **Fix:** yield with `scheduler.yield()` where available, and move the analytics call after the next paint, as described in [The Event Loop and Scheduling](../the_event_loop_and_scheduling/the_event_loop_and_scheduling.md). Field p75 INP for the interaction dropped to 170 ms. The lesson for the review: an INP fix is not done until the field p75 for that interaction moves, which the web-vitals attribution build shows per `interactionTarget`.
+
+<!-- clip the-zero-timer-gets-in-front-of-paint -->
 
 ---
 

@@ -1,0 +1,96 @@
+# The fix made the click fast on a laptop. Why is it still slow on a phone?
+writer frontend-01
+page frontend_platform/case_studies/hold_a_core_web_vitals_win_across_four_teams.md
+stage 36 46.8 10
+lt text 1.1,1.6 left "laptop"
+lw text 1.1,4.2 left "waits:"
+LB cells 9.05,4.2 green hidden "paint" side=40 tall=22
+LC cells 21,4.2 purple hidden "analytics" side=66 tall=22
+LT text 21,1.6 hidden "timer 0 ms"
+LM mark 21,4.2 gold hidden "browser picks"
+LA cells 3.4,10.7 blue hidden "code" side=46 tall=22
+la bar 5.45,12.8 orange hidden w=89 0 "" ""
+pt text 1.1,15.9 left "phone"
+pw text 1.1,18.5 left "waits:"
+PB cells 11.05,18.5 green hidden "paint" side=80 tall=22
+PC cells 22.7,18.5 purple hidden "analytics" side=132 tall=22
+PT text 22.7,15.9 hidden "timer 0 ms"
+PM mark 11.05,18.5 gold hidden "browser picks"
+PA cells 5.7,25 blue hidden "code" side=92 tall=22
+pa bar 16.6,27.1 orange hidden w=310 0
+o1 text 1.1,30.4 left ""
+o2 text 1.1,32.3 left ""
+o3 text 1.1,34.2 left ""
+lg text 1.1,37.2 left "blue: code of the tap. Green: draws the full cart"
+lg2 text 1.1,39.1 left "purple: a report for the shop, it can come later"
+lg3 text 1.1,41 left "orange line: from the tap until the cart is drawn"
+lg4 text 1.1,42.9 left "Each device does one thing at a time."
+lg5 text 1.1,44.8 left "In this drawing the phone needs 2 times as long."
+
+> A tap fills the cart. The analytics goes into a timer of 0 ms, to come later.
+quote moving analytics work into a `setTimeout(0)` callback
+example 0 the time of setTimeout(0)
+example 2 how much slower the phone is in this drawing
+show LA+PA
+show la+pa
+then fill la 46/89
+fill pa 92/310
+then show LB from LA
+show PB from PA
+then show LC from LA
+show PC from PA
+then show LT+PT
+expect 2 LB+PB green
+expect 2 LC+PC purple
+
+> 2 things wait. The browser of the laptop picks the paint, so the cart is early.
+quote On a developer laptop the INP of that click fell from 180 ms to 90 ms
+quote leaves the order between them to the browser
+show LM
+then move LM LB[0]
+then
+then hide LM
+then move LB 8,10.7
+fill la 1
+then hide LT
+move LC 13.6,10.7
+then set lt "laptop: the browser picked the paint first"
+set o1 "laptop, measured: before 180 ms, timer 90 ms"
+
+> The browser of the phone picks the timer. It may pick either one of the two.
+quote The deferred callback still ran before the next paint on slow devices
+quote leaves the order between them to the browser
+show PM
+then move PM PC[0]
+then
+then hide PM
+then hide PT
+move PC 17.2,25
+fill pa 227/310
+then
+then move PB 28.1,25
+fill pa 1
+then set pt "phone: the browser picked the timer first, the cart is late"
+set o2 "phone, measured: before 310 ms, timer 290 ms"
+quote phone p75 INP for the interaction moved from 310 ms to 290 ms
+
+> Start again on the phone. The analytics joins only after the paint is done.
+quote move the analytics call after the next paint
+set pt "phone"
+hide PA+PB+PC
+fill pa 0
+then move PB 11.05,18.5
+move PC 22.7,18.5
+then show PA
+fill pa 92/310
+then show PB from PA
+then move PB 14.6,25
+fill pa 175/310
+then set pt "phone: the cart is drawn"
+then show PC from PB
+expect 1 PC purple
+
+> The analytics runs last, and it no longer delays the cart on the phone.
+quote Field p75 INP for the interaction dropped to 170 ms
+move PC 25.5,25
+then set o3 "phone, analytics after the paint: 170 ms"

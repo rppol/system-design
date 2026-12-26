@@ -445,6 +445,8 @@ export function onGridKeyDown(e: React.KeyboardEvent, g: GridApi) {
 
 This design uses `aria-activedescendant` with the focus row and column pinned into the virtualizer's range (TanStack Virtual's `rangeExtractor` can add indexes outside the window), so the active cell is always in the DOM and focus never leaves the container. The pattern details and their screen reader caveats are in [`../accessible_component_patterns/accessible_component_patterns.md`](../accessible_component_patterns/accessible_component_patterns.md).
 
+<!-- clip virtual-grid-loses-focus -->
+
 **`Ctrl+Arrow` jumps to the data edge.** `edgeDown` walks the column from the focus row to the last non-empty cell before a blank, or to the next non-empty cell after a blank, as Excel does. On a 50,000-row column that walk is a tight loop over one array, about 0.2 ms, which is why the columnar store pays off here too.
 
 ### 4.5 Editing with one overlay editor

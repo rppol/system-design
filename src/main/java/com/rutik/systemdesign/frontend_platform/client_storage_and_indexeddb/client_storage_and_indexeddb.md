@@ -178,7 +178,9 @@ stateDiagram-v2
 
 A request can be placed only while the transaction is `Active`. An `await fetch()` lets the
 task end, the transaction goes `Inactive`, nothing is pending, and it commits. The next `put()`
-throws `TransactionInactiveError`.
+throws `TransactionInactiveError`. Do the `fetch()` first, then open the transaction and write.
+
+<!-- clip the-network-reply-misses-the-transaction -->
 
 ### 5.3 Deciding what happens when space runs out
 

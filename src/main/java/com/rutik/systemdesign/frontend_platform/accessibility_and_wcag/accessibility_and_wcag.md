@@ -248,8 +248,8 @@ what a 100 Lighthouse score encourages.
 The browser builds the accessibility tree from the DOM after style resolution. A node is
 **excluded** if it is `display: none`, `visibility: hidden`, `hidden`, `inert`, or carries
 `aria-hidden="true"` — and `aria-hidden` removes the entire subtree, including anything
-focusable inside it, which is how you get a control that a screen reader cannot see but a Tab
-key can still reach.
+focusable inside it, which is how you get a control that is missing from the tree but that the
+Tab key can still reach.
 
 Every surviving node carries four things. Read them in Chrome DevTools under Elements ->
 Accessibility, or in code:
@@ -649,7 +649,7 @@ a required prop so the broken form cannot be written.
 ### Pitfall 2: `aria-hidden` over something focusable
 
 ```html
-<!-- BROKEN — Tab still lands on the input, which the screen reader cannot see at all -->
+<!-- BROKEN: Tab still lands on the input, which the page took out of the accessibility tree -->
 <div class="drawer" aria-hidden="true"><input name="q"><button>Search</button></div>
 <!-- axe: "aria-hidden elements must not contain focusable elements" (impact: serious) -->
 
@@ -658,8 +658,12 @@ a required prop so the broken form cannot be written.
 ```
 
 This is the most common modal bug in the wild: the background is `aria-hidden`, the user tabs
-past the last control in the dialog, and focus silently enters content the reader announces as
-nothing. `inert` is supported across all current browsers and is the correct primitive.
+past the last control in the dialog, and focus enters content that should be closed. What the
+reader says then depends on the browser: Chromium drops the `aria-hidden` once focus is inside
+and logs a console warning, and another browser can leave the user with no announcement. `inert`
+is supported across all current browsers and is the correct primitive.
+
+<!-- clip tab-enters-a-drawer-the-reader-cannot-see -->
 
 ### Pitfall 3: meaning carried by colour alone
 
@@ -854,7 +858,7 @@ required prop and the defect becomes unwritable.
 3. **Style `:focus-visible` with an `outline`**, never delete it, and keep it at 3:1 against
    both the control and the page so it survives Windows High Contrast Mode.
 4. **Use `inert`, not `aria-hidden`, to disable a region** — `aria-hidden` leaves focusable
-   descendants reachable by Tab and invisible to the reader.
+   descendants reachable by Tab although the page took them out of the accessibility tree.
 5. **Move focus deliberately on every route change and every dialog open**, to the new view's
    heading, and return it to the trigger on close.
 6. **Encode contrast as tokens** rather than checking colours per screen, and apply the

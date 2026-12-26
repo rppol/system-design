@@ -1,0 +1,176 @@
+# The same requests as last month. Why does the Go service clean up all day now?
+writer go-01
+page go/case_studies/cross_cutting/gc_and_memory_budgets.md
+stage 36 37.8 10
+example 1 2 3 4 5 8 10 11 24 32 6 runs and blocks of a sketch: 10 blocks fit below the soft limit, 11 below the container limit
+R users 2.8,4.4 grey h=30 beside "requests"
+S server 17.5,4.4 grey h=34 beside "Go service" ""
+O text 17.5,7.6 ""
+H cells 16,15 grey "_ _ _ _ _ _ _ _ _ _ _" side=23 tall=26
+SL cells 28.15,15 gold "_" side=1 tall=40
+CL cells 30.85,15 red "_" side=1 tall=40
+sl text 27.9,18.6 right "soft limit"
+cl text 29.8,18.6 left "limit of"
+cl2 text 29.8,20.3 left "container"
+L cells 7.9,15 blue "_ _ _ _ _" side=23 tall=26
+N cells 21.4,15 teal hidden "_ _ _ _ _" side=23 tall=26
+M cells 18.7,15 blue hidden "_ _ _" side=23 tall=26
+P cells 25.45,15 teal hidden "_ _" side=23 tall=26
+Q cells 25.45,15 blue hidden "_ _" side=23 tall=26
+X cells 29.5,15 blue hidden "_" side=23 tall=26
+Y cells 32.9,15 blue hidden "_" side=23 tall=26
+G gear 2.5,12.9 purple hidden h=20
+g text 1.1,8.6 left "collector"
+u text 1.1,18.6 left "5 in use"
+kt text 1.1,22.4 left "one burst: what the collector has to read"
+k1 bar 13.5,24.6 purple w=100 0 "5 in use" ""
+k2 bar 13.5,26.7 purple hidden w=100 0 "8 in use" ""
+kc text 1.1,29.2 left hidden "the collector's share of the CPU"
+k3 bar 13.5,31.4 purple hidden w=100 0 "CPU time" ""
+l1 text 1.1,34.4 left "blue: in use. Teal: new. Orange: no longer used"
+l2 text 1.1,36.4 left "purple: the garbage collector. Red: does not fit"
+
+> A Go service keeps 5 blocks of data. Of a burst of 10 more, the first 5 come.
+quote reachable objects
+send R S grey
+then show N from O
+set u "5 in use, burst: 5 of 10"
+then paint N[0..4] orange
+expect 5 L blue
+
+> The soft limit is reached. The collector reads the 5 in use and frees the rest.
+quote each cycle marks the same live heap
+show G
+then move G 13.3,12.9
+then hide N
+fill k1 5/40
+set k1 "5 read, 1 run"
+expect 5 L blue
+
+> The second half of the burst comes. The collector reads the same 5 blocks again.
+quote each cycle marks the same live heap
+math 2 * 5 = 10
+hide G
+paint N[0..4] teal
+send R S grey
+then move G 2.5,12.9
+show N from O
+set u "5 in use, burst: 10 of 10"
+then paint N[0..4] orange
+show G
+then move G 13.3,12.9
+then hide N
+fill k1 10/40
+set k1 "10 read, 2 runs"
+
+> A month later 3 more stay in use. That leaves 2 places below the soft limit.
+quote live heap<br/>grows
+math 5 + 3 = 8
+hide G
+send R S grey
+then show M from O
+then set u "8 in use"
+move G 2.5,12.9
+show k2
+expect 8 L+M blue
+
+> The same burst now comes in pairs. For each pair the collector reads all 8.
+quote it collects more and more often
+quote is the only room it has to allocate into
+math 8 * 2 = 16
+send R S grey
+then move G 2.5,12.9
+show P from O
+set u "8 in use, burst: 2 of 10"
+then paint P[0..1] orange
+show G
+then move G 21.4,12.9
+then hide P
+fill k2 8/40
+set k2 "8 read, 1 run"
+then hide G
+paint P[0..1] teal
+send R S grey
+then move G 2.5,12.9
+show P from O
+set u "8 in use, burst: 4 of 10"
+then paint P[0..1] orange
+show G
+then move G 21.4,12.9
+then hide P
+fill k2 16/40
+set k2 "16 read, 2 runs"
+
+> After 5 pairs it has read 40 blocks to free 10. Last time it was 10 to free 10.
+quote reclaiming very little each time, because the memory is live
+math 8 * 5 = 40
+hide G
+paint P[0..1] teal
+send R S grey
+then move G 2.5,12.9
+show P from O
+set u "8 in use, burst: 6 of 10"
+then paint P[0..1] orange
+show G
+then move G 21.4,12.9
+then hide P
+fill k2 24/40
+set k2 "24 read, 3 runs"
+then hide G
+paint P[0..1] teal
+send R S grey
+then move G 2.5,12.9
+show P from O
+set u "8 in use, burst: 8 of 10"
+then paint P[0..1] orange
+show G
+then move G 21.4,12.9
+then hide P
+fill k2 32/40
+set k2 "32 read, 4 runs"
+then hide G
+paint P[0..1] teal
+send R S grey
+then move G 2.5,12.9
+show P from O
+set u "8 in use, burst: 10 of 10"
+then paint P[0..1] orange
+show G
+then move G 21.4,12.9
+then hide P
+fill k2 40/40
+set k2 "40 read, 5 runs"
+
+> Then 2 more blocks stay in use. The collector reads all 10 and can free nothing.
+quote the runtime cannot collect its way out of *live* data
+math 8 + 2 = 10
+hide G
+send R S grey
+then show Q from O
+then set u "10 in use"
+move G 2.5,12.9
+then show G
+then move G 26.8,12.9
+expect 10 L+M+Q blue
+
+> The collector gets about half of the CPU at most. Data may pass the soft limit.
+quote caps the collector at 50% of `GOMAXPROCS`
+quote will exceed the limit rather than fail an allocation
+show kc
+show k3
+then fill k3 1/2
+then set k3 "half, the most it gets"
+then send R S grey
+then show X from O
+then set u "11 in use"
+
+> The next block does not fit in the container. Linux kills the service.
+quote so the OOM killer takes over anyway
+quote container limit
+send R S grey
+then show Y from O
+set u "11 in use, 1 more comes"
+then paint Y[0] red
+then fail S
+set S "killed: no memory left"
+expect 1 Y red

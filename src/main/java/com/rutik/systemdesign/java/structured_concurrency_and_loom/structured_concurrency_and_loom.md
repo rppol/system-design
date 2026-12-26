@@ -520,7 +520,8 @@ The two are structurally the same object: a pool queues *tasks* waiting for a wo
 semaphore queues *threads* waiting for a permit, and with virtual threads the thread is the
 task. The semaphore version keeps the blocking-style call stack and the real stack trace.
 A connection pool already is a semaphore — a 10-connection HikariCP pool blocks the eleventh
-acquirer — so do not wrap one in another.
+acquirer — but each wait there ends after `connectionTimeout`, so a large burst needs a `Semaphore`
+in front of it.
 
 ---
 
@@ -717,7 +718,7 @@ No. Virtual threads improve concurrency for I/O-bound work by freeing OS threads
 
 **Q10: How do you use virtual threads with JDBC/HikariCP safely?**
 **Short:** Virtual threads work safely with JDBC when a pure-Java driver is used and the connection pool size is the true concurrency limit.
-Use a pure-Java JDBC driver and let the connection pool be the concurrency limit. JDBC calls are network I/O, so a pure-Java driver unmounts the virtual thread while it waits and the carrier stays free. HikariCP hands connections off through a `SynchronousQueue` and simply blocks acquirers once the pool is exhausted, which is exactly the semaphore behaviour you want — a 10-connection pool admits ten concurrent queries no matter how many virtual threads are waiting, so do not add another limiter on top of it. Two things still bite: a JNI-based driver blocks in native code and pins its carrier, and the pool size, not the thread count, is what you must size against the database. `spring.threads.virtual.enabled=true` on Spring Boot 3.2+ switches request handling and `@Async` to virtual threads without changing any of this.
+Use a pure-Java JDBC driver and let the connection pool be the concurrency limit. JDBC calls are network I/O, so a pure-Java driver unmounts the virtual thread while it waits and the carrier stays free. HikariCP hands connections off through a `SynchronousQueue` and simply blocks acquirers once the pool is exhausted, which is exactly the semaphore behaviour you want — a 10-connection pool admits ten concurrent queries no matter how many virtual threads are waiting, but each wait ends after `connectionTimeout`, so put a `Semaphore` in front of the pool when a burst is larger than the pool can serve in that time. Two things still bite: a JNI-based driver blocks in native code and pins its carrier, and the pool size, not the thread count, is what you must size against the database. `spring.threads.virtual.enabled=true` on Spring Boot 3.2+ switches request handling and `@Async` to virtual threads without changing any of this.
 
 **Q11: What is the carrier thread pool size and can you change it?**
 **Short:** The default carrier thread pool is a ForkJoinPool sized to the available processor count, tunable via a scheduler parallelism flag.
@@ -763,7 +764,7 @@ Use the `jdk.VirtualThreadPinned` JFR event for pinning and `VirtualThreadSchedu
 
 **Q17: If you must never pool virtual threads, how do you limit concurrency against a downstream service?**
 **Short:** A Semaphore sized to the limit throttles concurrency against a downstream service while keeping one virtual thread per task.
-Use a `Semaphore` sized to the limit, and keep one virtual thread per task. Restricting concurrency was only ever a side effect of thread pools; pools exist to share scarce resources, and virtual threads are not scarce. `sem.acquire()` before the call and `sem.release()` in a `finally` throttles to exactly N in flight while the calling code keeps its blocking style and its readable stack trace. Structurally the two are the same object — a pool queues tasks waiting for a worker, a semaphore queues threads waiting for a permit, and with virtual threads the thread *is* the task. One corollary saves a common mistake: a connection pool already behaves as a semaphore, since a 10-connection HikariCP pool blocks the eleventh acquirer, so wrapping it in another limiter just adds a second queue.
+Use a `Semaphore` sized to the limit, and keep one virtual thread per task. Restricting concurrency was only ever a side effect of thread pools; pools exist to share scarce resources, and virtual threads are not scarce. `sem.acquire()` before the call and `sem.release()` in a `finally` throttles to exactly N in flight while the calling code keeps its blocking style and its readable stack trace. Structurally the two are the same object — a pool queues tasks waiting for a worker, a semaphore queues threads waiting for a permit, and with virtual threads the thread *is* the task. A connection pool already behaves as a semaphore, since a 10-connection HikariCP pool blocks the eleventh acquirer. It needs a `Semaphore` in front of it only when a burst is larger than the pool can serve within `connectionTimeout`.
 
 ---
 
@@ -775,7 +776,7 @@ Use a `Semaphore` sized to the limit, and keep one virtual thread per task. Rest
 4. **Prefer `ScopedValue` over `ThreadLocal`** for request-scoped context in services running on virtual threads.
 5. **Do not pool virtual threads** — `newVirtualThreadPerTaskExecutor()` creates exactly one per task; pooling is an anti-pattern.
 6. **Audit dependencies before migrating**: run the service under load with a default JFR recording, check `jdk.VirtualThreadPinned`, and confirm the JDBC driver, Redis client, and HTTP client are pure Java rather than JNI-backed.
-7. **Bound concurrency with a `Semaphore`**, never with a fixed thread pool — and never on top of a connection pool, which already is one.
+7. **Bound concurrency with a `Semaphore`**, never with a fixed thread pool. A connection pool needs one in front of it only when a burst outlasts `connectionTimeout`.
 8. **Keep carrier pool size at default** (= CPU count); increase only if profiling confirms carrier thread starvation, not pinning.
 9. **Name virtual threads** for production observability: `Thread.ofVirtual().name("req-handler-", 0).start(task)` — thread names appear in stack traces and APM tools.
 10. **Set `UncaughtExceptionHandler`** on virtual threads used in fire-and-forget patterns to prevent silent exception swallowing.

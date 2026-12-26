@@ -794,9 +794,10 @@ starts each subtask on its own virtual thread and `scope.join()` waits for all o
 
 **Q6. How does `CallerRunsPolicy` create natural backpressure and when does it break down?**
 `CallerRunsPolicy` executes the rejected task in the submitting thread. For an HTTP-serving
-architecture where the Tomcat connector thread submits tasks to the pool: when the pool rejects,
-the Tomcat thread executes the task synchronously — preventing it from accepting new connections
-during execution. This naturally throttles inbound connection rate to match processing capacity.
+architecture where the Tomcat request thread submits tasks to the pool: when the pool rejects,
+the request thread executes the task synchronously, so it takes no other request during execution.
+When all request threads are busy, new requests wait, which slows the intake to match processing
+capacity.
 It breaks down under a thread-per-request virtual-thread server — not because the caller
 stops blocking (it does block), but because the caller is no longer scarce: the runtime mints
 a fresh virtual thread for the next request regardless, so nothing upstream slows down. It also

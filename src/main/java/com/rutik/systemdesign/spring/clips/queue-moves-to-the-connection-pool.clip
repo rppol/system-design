@@ -1,0 +1,175 @@
+# 500 tasks, 10 database connections. Why do virtual threads make 302 of them fail?
+writer spring-01
+page spring/spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md
+stage 36 38.7 10
+h1 text 5.8,1.4 "queue of the"
+h2 text 5.8,3 "executor"
+h3 text 17.8,1.4 "wait for a"
+h4 text 17.8,3 "connection"
+h5 text 30.3,3 "done"
+T cells 11.8,13.9 purple "_|_|_|_|_|_|_|_" side=14 tall=14
+L cells 11.8,13.9 purple hidden "_|_|_|_|_|_|_|_|_|_" side=14 tall=14
+P cells 23.8,13.9 grey "_|_|_|_|_|_|_|_|_|_" side=14 tall=14
+gt text 11.8,24.4 "8 threads"
+pt text 23.8,24.4 "pool of 10"
+g0 cells 5.8,6.3 grey "_ _ _ _ _" side=14 tall=28
+g1 cells 5.8,10.1 grey "_ _ _ _ _" side=14 tall=28
+g2 cells 5.8,13.9 grey "_ _ _ _ _" side=14 tall=28
+g3 cells 5.8,17.7 grey "_ _ _ _ _" side=14 tall=28
+g4 cells 5.8,21.5 grey "_ _ _ _ _" side=14 tall=28
+dn text 32.2,24.4 ""
+t bar 18.5,26.9 gold w=210 0 "time" "0 s"
+m mark 14,25.3 red hidden "wait ends"
+o1 text 1.1,31.3 left ""
+o2 text 1.1,32.9 left ""
+o3 text 1.1,34.5 left ""
+lg text 1.1,36.4 left "1 block: about 20 tasks. Green: done, red: failed"
+lg2 text 1.1,38 left "blue: a connection in use. Gold: the time"
+example 0 the clock and the bar start at nothing
+math 3 * 100 = 300
+math 4 * 100 = 400
+math 100 / 100 = 1
+example 1.3 2.6 4 1.1 2.1 3.2 4.2 fifths of the 6.6 s and the 5.3 s of the lab run, because each row is 100 of the 500 tasks
+example 1 20 tasks for each block of this drawing, 25 blocks for 500 tasks
+
+> 8 threads work, so only 8 of the 10 connections are ever in use.
+quote Platform pool, 8 threads
+quote Each needs a connection for 100 ms.
+send T P
+then paint P[1..8] blue
+expect 8 P blue
+
+> The others wait in the queue of the executor. No clock runs there: all pass.
+quote 500 calls of an equivalent method
+move g0 30.3,6.3
+fill t 1.3/7
+set t "1.3 s"
+then paint g0[0..4] green
+set dn "100 tasks"
+then move g1 30.3,10.1
+fill t 2.6/7
+set t "2.6 s"
+then paint g1[0..4] green
+set dn "200 tasks"
+then move g2 30.3,13.9
+fill t 4/7
+set t "4 s"
+then paint g2[0..4] green
+set dn "300 tasks"
+then move g3 30.3,17.7
+fill t 5.3/7
+set t "5.3 s"
+then paint g3[0..4] green
+set dn "400 tasks"
+then move g4 30.3,21.5
+fill t 6.6/7
+set t "6.6 s"
+then paint g4[0..4] green
+set dn "500 tasks"
+then paint P[1..8] grey
+set o1 "8 threads: 500 done in 6.6 s"
+quote | Platform pool, 8 threads | 500 | 0 | 6.6 s |
+math 5 * 100 = 500
+expect 25 g0+g1+g2+g3+g4 green
+
+> Start again with virtual threads. No thread limit: all 500 tasks start at once.
+quote BROKEN: 500 tasks start at once.
+hide g0+g1+g2+g3+g4+T
+set dn ""
+fill t 0
+set t "0 s"
+set gt "no limit"
+set h1 "all tasks"
+set h2 "start"
+then move g0 5.8,6.3
+move g1 5.8,10.1
+move g2 5.8,13.9
+move g3 5.8,17.7
+move g4 5.8,21.5
+paint g0[0..4]+g1[0..4]+g2[0..4]+g3[0..4]+g4[0..4] grey
+then show g0+g1+g2+g3+g4
+then move g0 17.8,6.3
+move g1 17.8,10.1
+move g2 17.8,13.9
+move g3 17.8,17.7
+move g4 17.8,21.5
+then paint P[0..9] blue
+expect 10 P blue
+
+> Now they all wait for a connection, and that wait has a clock: 2 s in this run.
+quote `connection-timeout` at 2 seconds
+quote 10 connections at 100 ms each serve 100 tasks per second.
+show m
+move g0 30.3,6.3
+fill t 1/7
+set t "1 s"
+then paint g0[0..4] green
+set dn "100 tasks"
+expect 5 g0 green
+
+> The clock ends before a connection is free for the others. They fail.
+quote and the others time out
+quote In 2 seconds about 200 tasks finish
+move g1 30.3,10.1
+fill t 2/7
+set t "2 s"
+then paint g1[0..4] green
+set dn "about 200"
+then paint g2[0..4]+g3[0..4]+g4[0..4] red
+then paint P[0..9] grey
+set o2 "virtual threads, no limit: 198 done, 302 failed"
+quote | Virtual threads, no limit | 198 | 302 | 2.1 s |
+expect 10 g0+g1 green
+expect 15 g2+g3+g4 red
+
+> Start again with a limit of 10. The others wait before it, and no clock runs.
+quote Virtual threads, `concurrency-limit: 10`
+hide g0+g1+g2+g3+g4+m
+set dn ""
+fill t 0
+set t "0 s"
+set gt "limit 10"
+set h1 "wait before"
+set h2 "the limit"
+then move g0 5.8,6.3
+move g1 5.8,10.1
+move g2 5.8,13.9
+move g3 5.8,17.7
+move g4 5.8,21.5
+paint g0[0..4]+g1[0..4]+g2[0..4]+g3[0..4]+g4[0..4] grey
+then show g0+g1+g2+g3+g4+L
+then send L P
+then paint P[0..9] blue
+expect 10 P blue
+
+> The limit is as large as the pool, so each task let in gets a connection.
+quote FIX: limit at the resource
+move g0 30.3,6.3
+fill t 1.1/7
+set t "1.1 s"
+then paint g0[0..4] green
+set dn "100 tasks"
+then move g1 30.3,10.1
+fill t 2.1/7
+set t "2.1 s"
+then paint g1[0..4] green
+set dn "200 tasks"
+then move g2 30.3,13.9
+fill t 3.2/7
+set t "3.2 s"
+then paint g2[0..4] green
+set dn "300 tasks"
+then move g3 30.3,17.7
+fill t 4.2/7
+set t "4.2 s"
+then paint g3[0..4] green
+set dn "400 tasks"
+then move g4 30.3,21.5
+fill t 5.3/7
+set t "5.3 s"
+then paint g4[0..4] green
+set dn "500 tasks"
+then paint P[0..9] grey
+set o3 "virtual threads, limit 10: 500 done in 5.3 s"
+quote | Virtual threads, `concurrency-limit: 10` | 500 | 0 | 5.3 s |
+expect 25 g0+g1+g2+g3+g4 green

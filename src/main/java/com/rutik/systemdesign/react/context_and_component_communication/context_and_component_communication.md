@@ -404,15 +404,16 @@ function useCart(): CartItem[] {
 The three arguments, and what each one is for:
 
 1. **`subscribe(onStoreChange)`** — React calls this in a passive effect and keeps the returned unsubscribe. It must be a **stable function reference**; an inline arrow re-subscribes on every render, which is a resubscribe storm rather than a correctness bug, but it is the most common misuse.
-2. **`getSnapshot()`** — called during render *and again* just before commit. If the two reads differ, React knows the store changed mid-render and re-renders synchronously, which is precisely how tearing is prevented.
+2. **`getSnapshot()`** — called during render, again before a concurrent render commits, and again after the commit. If two reads differ, React takes it that the store changed in between and re-renders synchronously, which is how tearing is prevented.
 3. **`getServerSnapshot()`** — used during server rendering and during client hydration. Without it, a server render throws `Missing getServerSnapshot, which is required for server-rendered content.` The client and server snapshots must match, or the first client hydration reports a mismatch.
 
 `getSnapshot` must return a **cached reference**, and this is the sharpest trap in the API.
 
 ```ts
-// BROKEN: a new array every call. React compares the render-time snapshot with the
-// pre-commit one, sees a different reference, re-renders, compares again, forever.
-// React reports: The result of getSnapshot should be cached to avoid an infinite loop.
+// BROKEN: a new array every call. The read after the commit never matches the array
+// that was rendered, so React renders, commits and reads again, about 50 times in a row.
+// Then it throws: Maximum update depth exceeded. A development build warns first:
+// The result of getSnapshot should be cached to avoid an infinite loop.
 getSnapshot: () => cart.items.filter((i) => i.qty > 0);
 
 // FIX: derive on write, not on read. The reference changes only when the data does.
@@ -422,6 +423,8 @@ getSnapshot: () => visible;
 ```
 
 The same rule kills naive selectors: `useSyncExternalStore(sub, () => ({ a: s.a }))` loops for the same reason. Selector support with a custom equality check is what `useSyncExternalStoreWithSelector` (in `use-sync-external-store/shim/with-selector`) exists for, and it is what store libraries wrap. **Zustand v5 uses `useSyncExternalStore` natively** with no shim dependency — the store comparisons themselves are [Client State Management](../client_state_management/client_state_management.md)'s subject.
+
+<!-- clip each-snapshot-read-restarts-the-render -->
 
 You need this hook when the source is outside React: a Redux-style store, a browser API you want to subscribe to (`window.matchMedia`, `navigator.onLine`, `document.visibilityState`), a third-party imperative library, or `localStorage` synchronized across tabs. You do not need it for anything held in `useState` or `useReducer`.
 
@@ -520,7 +523,7 @@ The consequence for design: **prefer props for server-to-client data**, since th
 
 **The drawer that re-rendered a dashboard 60 times.** A layout component owned an `open` boolean and rendered `<Dashboard />` directly. The 400-row dashboard re-created on every animation frame of the drawer, dropping 14 frames per open. Converting `Layout` to take `children` and moving `<Dashboard />` up to `App` reduced dashboard renders per toggle from 60 to 0, with a 4-line diff and no memoization.
 
-**The store that tore under a transition.** A trading dashboard read a price store with `useState` plus a subscribe effect. Under `startTransition` on a filter change, the header showed one price and the table another for a single commit — reported as "the numbers flicker and disagree". Moving both readers to `useSyncExternalStore` fixed it; the first attempt regressed into `The result of getSnapshot should be cached to avoid an infinite loop.` because the snapshot mapped the price map into a fresh object on every read.
+**The store that tore under a transition.** A trading dashboard read a price store with `useState` plus a subscribe effect. Under `startTransition` on a filter change, the header showed one price and the table another for a single commit — reported as "the numbers flicker and disagree". Moving both readers to `useSyncExternalStore` fixed it; the first attempt threw `Maximum update depth exceeded` because the snapshot mapped the price map into a fresh object on every read.
 
 ---
 
@@ -601,7 +604,7 @@ The fixed version renders 0 consumers per tick instead of 27, because only the c
 
 **An inline arrow as `subscribe`.** `useSyncExternalStore((cb) => store.subscribe(cb), ...)` allocates a new function every render, so React unsubscribes and resubscribes on every commit. Pass the store's own stable method.
 
-**A `getSnapshot` that derives on read.** Returning `items.filter(...)` or `{ ...slice }` produces a new reference each call and React reports `The result of getSnapshot should be cached to avoid an infinite loop.` Derive on write, or use a selector wrapper with an equality function.
+**A `getSnapshot` that derives on read.** Returning `items.filter(...)` or `{ ...slice }` produces a new reference each call, so React renders again until it throws `Maximum update depth exceeded`. A development build warns first: `The result of getSnapshot should be cached to avoid an infinite loop.` Derive on write, or use a selector wrapper with an equality function.
 
 **Omitting `getServerSnapshot` in a server-rendered app.** The render throws `Missing getServerSnapshot, which is required for server-rendered content.`, and supplying one that disagrees with the client value produces a client hydration mismatch instead.
 
@@ -676,12 +679,12 @@ A `Layout` that owns an `open` boolean and renders `<Dashboard />` directly re-c
 **Q: What are the three arguments to useSyncExternalStore?**
 **Short:** Three arguments wire a store into React: a stable subscribe function, a getSnapshot that reads the current value, and a getServerSnapshot for server rendering.
 
-`subscribe(onStoreChange)` is called in a passive effect and must return an unsubscribe; passing an inline arrow resubscribes on every commit. `getSnapshot()` is called during render and again just before commit, and a difference between the two reads is how React detects a mid-render mutation and prevents tearing. `getServerSnapshot()` is used during server rendering and client hydration — omitting it throws `Missing getServerSnapshot, which is required for server-rendered content.`
+`subscribe(onStoreChange)` is called in a passive effect and must return an unsubscribe; passing an inline arrow resubscribes on every commit. `getSnapshot()` is called during render, again before a concurrent render commits, and again after the commit, and a difference between two reads is how React detects a store change it has not rendered and prevents tearing. `getServerSnapshot()` is used during server rendering and client hydration — omitting it throws `Missing getServerSnapshot, which is required for server-rendered content.`
 
 **Q: Why must getSnapshot return a cached reference?**
-**Short:** Returning a fresh object or array on every call makes the pre-commit read differ from the render read forever, which React reports as an infinite loop.
+**Short:** A fresh object or array on every call never matches the one that was rendered, so React renders again and again until it throws Maximum update depth exceeded.
 
-`getSnapshot: () => items.filter(i => i.qty > 0)` allocates a new array each time, so React sees a change, re-renders, compares again, and never converges. The error text is `The result of getSnapshot should be cached to avoid an infinite loop.` The fix is to derive on write rather than on read, recomputing the cached value inside the setter. Naive inline selectors fail the same way, which is why `useSyncExternalStoreWithSelector` exists and why store libraries wrap it.
+`getSnapshot: () => items.filter(i => i.qty > 0)` allocates a new array each time, so the read after each commit looks like a store change, and React renders again. After about 50 rounds it throws `Maximum update depth exceeded`. A development build warns on the first render: `The result of getSnapshot should be cached to avoid an infinite loop.` The fix is to derive on write rather than on read, recomputing the cached value inside the setter. Naive inline selectors fail the same way, which is why `useSyncExternalStoreWithSelector` exists and why store libraries wrap it.
 
 **Q: What is the difference between use(Context) and useContext?**
 **Short:** Conditional reads are the difference: use is exempt from the hook-ordering rule, so it can sit inside an if, a loop, or an early-return branch.

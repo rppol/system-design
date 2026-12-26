@@ -374,6 +374,10 @@ Practical implications:
   - Large gaps between accessed memory addresses = cache thrashing
 ```
 
+The clip uses 8-byte numbers, so a line holds 8 of them. The same line holds 16 references of 4 bytes.
+
+<!-- clip one-fetch-brings-eight -->
+
 **Read it like this.** "Both traversals are O(n), but O(n) counts *steps*, not *cycles* — and one layout pays 4 cycles a step while the other pays 200, so the constant that big-O throws away is the entire answer."
 
 The reason to internalize the cycle numbers rather than the big-O is that no algorithmic
@@ -703,9 +707,11 @@ class PaddedCounter { volatile long value; long p1,p2,p3,p4,p5,p6,p7; }
 `LongAdder` uses internal `Cell` padding to avoid false sharing between its striped accumulators. Detection tool: `async-profiler -e cache-misses` or `perf stat -e cache-misses`.
 
 **Q15: What is the "time to safepoint" (TTSP) problem and how does a long-running counted loop trigger it?**
-**Short:** A thread stuck in a long counted loop delays the global safepoint because it only polls at loop exit.
+**Short:** With Serial or Parallel GC, C2 removes the poll from a long counted loop, so all other threads wait at the safepoint until the loop ends.
 
-A JVM safepoint is a global stop where all threads pause at "safe" positions (method calls, backward branches in byte code) — required for GC, class redefinition, deoptimization. The "time to safepoint" is the interval from when the JVM requests a safepoint to when all threads actually stop. A thread inside a counted integer loop (`for (int i = 0; i < N; i++)`) only reaches a safepoint at the loop's exit — not at each iteration. If `N` is large (e.g., 10M iterations of a tight loop), that thread blocks the global safepoint for the duration of the loop, halting all other threads — GC pauses, thread-dump requests, and profiling samples all wait. Diagnose with `-XX:+PrintSafepointStatistics -XX:PrintSafepointStatisticsCount=1`; look for high "spin" values. Fix: use `LongStream` (checks safepoints more frequently than `int` loops), or split the loop into bounded chunks.
+A JVM safepoint is a global stop where every thread pauses at a poll point, which is a method return or a loop back edge. GC, class redefinition, and deoptimization need it. The "time to safepoint" is the interval from the request until all threads have stopped. With the Serial and Parallel collectors, C2 removes the poll from a counted loop such as `for (int i = 0; i < N; i++)`, so the thread polls only after the loop, and all other threads stand still until then. On JDK 17 with SerialGC, a loop of 2 billion rounds held a `System.gc()` back for about 2 seconds, although the collection took 0.8 ms. G1, ZGC, and Shenandoah cut such a loop into strips and poll every 1,000 iterations (loop strip mining, Java 10), so the same wait is below 0.1 ms. Diagnose with `-Xlog:safepoint` and look for a high "Reaching safepoint" time. Fix: use a collector with loop strip mining, set `-XX:+UseCountedLoopSafepoints` with Serial or Parallel, or run the loop in chunks as separate tasks, or call `Thread.yield()` after each chunk. A nested loop with a constant chunk size is not enough, because C2 removes the poll from the outer loop too. A `long` counter or a `LongStream` does not solve it, because C2 turns such a loop into inner counted loops too.
+
+<!-- clip pause-waits-for-the-last-thread -->
 
 ---
 

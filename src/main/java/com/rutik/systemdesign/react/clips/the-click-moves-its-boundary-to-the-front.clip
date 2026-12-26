@@ -1,0 +1,101 @@
+# You click a part of the page that is not live yet. Does the click count?
+writer react-01
+page react/rendering_strategies_hydration_and_seo/rendering_strategies_hydration_and_seo.md
+stage 36 31.6 10
+W cells 9,11 grey "_" side=160 tall=160
+Wt text 9,1.8 "screen"
+B1 cells 9,7.2 grey "Reviews" side=130 tall=46
+B2 cells 9,14.8 grey "Filters" side=130 tall=46
+R gear 28.5,8.6 blue h=36
+Rt text 28.5,3.8 "React"
+qt text 28.5,10.6 "next in line"
+Q1 value 28.5,14.4 blue hidden "Reviews"
+Q2 value 28.5,18.2 blue hidden "Filters"
+T trash 22,4.6 grey h=26
+N cloud 20.4,21.2 grey h=26
+Nt text 22.2,21 left "network"
+cd text 26,18.6 left ""
+C cursor 17.2,21.4 gold h=22
+D value 9,14.8 gold hidden "click"
+r1 text 1.1,22.6 left ""
+r2 text 1.1,24.4 left ""
+lg text 1.1,27.2 left "grey: a picture only, green: live, it answers clicks"
+lg2 text 1.1,29 left "blue in the line: its code is here"
+lg3 text 1.1,30.8 left ""
+
+> The server sent both parts as HTML. React makes them live one by one, in line.
+quote Client hydration is what turns the photograph back into the interface.
+show Q1
+then show Q2
+expect 2 B1+B2 grey
+
+> Reviews is first in the line. But now you click on Filters.
+quote even if the review list was queued ahead of it
+move C 14.4,17
+then show D
+then move D 22,6.4
+
+> React holds the click and moves Filters to the front. It makes that part live.
+quote **moves that boundary ahead of the queue** and hydrates it synchronously, inside the click
+move Q2 28.5,14.4
+move Q1 28.5,18.2
+then move Q2 9,14.8
+then hide Q2
+paint B2[0] green
+expect 1 B1+B2 green
+
+> The same click now reaches Filters and works. Reviews gets its turn after that.
+quote Then the same click reaches the freshly attached handler.
+move D 9,14.8
+then hide D
+set B2[0] "Filters: on"
+then move Q1 28.5,14.4
+then move Q1 21,14.4
+then move Q1 9,7.2
+then hide Q1
+paint B1[0] green
+then set r1 "code of Filters here: the click works"
+expect 2 B1+B2 green
+
+> Start again, but the code of Filters is still on its way. The same click comes.
+quote This works only when the code of the boundary is already there.
+paint B1[0]+B2[0] grey
+set B2[0] "Filters"
+move C 17.2,21.4
+move Q1 28.5,14.4
+move Q2 28.5,18.2
+paint Q2 orange
+set lg3 "orange in the line: its code is still on its way, red: lost"
+then show Q1+Q2
+move C 14.4,17
+then show D
+then move D 22,6.4
+expect 1 Q2 orange
+
+> React cannot make Filters live, and it does not keep a click. This one is lost.
+quote React stops the click and does not replay it later
+paint D red
+then move D 22,3.2
+then hide D
+paint T red
+then move Q1 21,14.4
+then move Q1 9,7.2
+then hide Q1
+paint B1[0] green
+move Q2 28.5,14.4
+
+> Then the code of Filters comes in from the network.
+quote When boundary 3 still waits for a 90 KB chunk
+set cd "code"
+send N Q2
+then paint Q2 blue
+expect 1 Q2 blue
+
+> Now Filters is live, but nothing happens: that click is gone. Click again.
+quote so the user must click again
+set cd ""
+move Q2 9,14.8
+then hide Q2
+paint B2[0] green
+then set r2 "code of Filters late: the click is lost"
+expect 2 B1+B2 green

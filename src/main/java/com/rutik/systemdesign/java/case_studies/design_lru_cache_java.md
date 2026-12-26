@@ -185,10 +185,10 @@ Level 2: ThreadSafeLruCache (this case study)
 Level 3: TtlLruCache (TTL + SoftReference)
   Level 2 + CacheEntry<V> wrapper: {SoftReference<V>, expiresAt}
 
-Level 4: ConcurrentLruCache (high-throughput)
+Level 4: ConcurrentLruCache (lookup without a lock)
   ConcurrentHashMap (lock-free reads) + doubly-linked list (list lock)
-  Separates lookup from order-maintenance; concurrent reads with list lock
-  only on reorder
+  Separates lookup from order-maintenance; lookups run without a lock, and
+  each hit takes the list lock for a moment to reorder
 ```
 
 ---
@@ -381,10 +381,10 @@ public class TtlLruCache<K, V> {
 }
 ```
 
-### 4.5 ConcurrentLruCache (high-throughput variant)
+### 4.5 ConcurrentLruCache (lookup without a lock)
 
 ```java
-// When read throughput matters: ConcurrentHashMap (lock-free reads) +
+// Lookup without a lock: ConcurrentHashMap (lock-free reads) +
 // doubly-linked list (list lock for LRU reorder)
 public class ConcurrentLruCache<K, V> {
     private final int maxSize;
@@ -467,6 +467,8 @@ see a concurrent write to it?" (the `volatile`). Caffeine avoids both by never
 mutating the list on the read path at all — it records the access in a ring buffer
 and replays it later.
 
+<!-- clip evicted-node-comes-back-on-a-read -->
+
 ---
 
 ## 5. Design Decisions & Tradeoffs
@@ -503,10 +505,9 @@ Since JEP 491 (Java 24+): blocking on `synchronized` releases the carrier normal
 the failure mode degrades from "carriers starve and the whole service stalls" to
 ordinary lock contention — callers queue for the cache lock, `get()` latency rises, but
 other virtual-thread work on the same carriers keeps proceeding. Better, but still a
-queue: the lock is still one monitor serialising every reader, which is exactly why the
-production answer is the striped `ConcurrentHashMap` design in §4.5, or Caffeine's
-lock-free ring buffer in §6 — both remove the shared monitor rather than merely
-surviving contention on it better.
+queue: the lock is still one monitor serialising every reader. The design in §4.5 takes only
+the lookup out of the lock, and each hit still takes its one list lock. The production answer
+is Caffeine's lock-free ring buffer in §6, which takes the lock out of the read path.
 
 **Decision 6: on-heap `SoftReference` vs off-heap storage.** `SoftReference` (chosen
 above) keeps every entry inside the Java heap, so it bounds the *risk* of OOM but does
@@ -554,9 +555,9 @@ pages into *active* and *inactive* lists (further split by anonymous vs file-bac
 several lists per NUMA node): a page lands on the inactive list and is promoted to
 active only after a second access, and reclaim (`kswapd` / direct reclaim) scans the
 inactive list first. List mutations are batched through per-CPU `pagevec` structures so
-a single access does not take the global list lock every time — the same idea as this
-case study's `ConcurrentLruCache` moving reorder work off the hot path, just batched
-per-CPU instead of per-thread. It is the same lesson at a different layer of the stack:
+a single access does not take the global list lock every time — the same idea as
+Caffeine's per-thread read buffers, which move the reorder work off the read path, just
+batched per-CPU instead of per-thread. It is the same lesson at a different layer of the stack:
 true LRU does not survive contact with real concurrency anywhere, not only in
 user-space caches.
 
@@ -771,9 +772,10 @@ localised slowdown.
 initially suspected GC, since no code path but the cache actually touched the lock, and
 correlating `jstack` carrier occupancy back to the cache class took 5 hours.
 **Fix**: two independent changes, either alone would have prevented the stall — upgrade
-to Java 24+ (JEP 491 removes the pinning), and replace `ThreadSafeLruCache` with the
-striped `ConcurrentLruCache` from §4.5 so contention on the lock itself drops by roughly
-the stripe count.
+to Java 24+ (JEP 491 removes the pinning), or replace `ThreadSafeLruCache` with the
+`ConcurrentLruCache` from §4.5, whose `ReentrantLock` lets a waiting virtual thread leave its
+carrier. Each hit still takes its one list lock, so to cut the contention itself use Caffeine
+or split the keys over several caches by hash.
 
 ---
 
@@ -786,7 +788,7 @@ the stripe count.
 | `hashCode` contract violation | Hit rate ~0%, cache effectively disabled | Switch to `record` or fix `hashCode` | On deploy |
 | GC pressure (large cache) | GC pauses > 200ms | Use `SoftReference` or off-heap cache | Tune / redeploy |
 | TTL too short | Unnecessary DB churn, high miss rate | Tune TTL to match data freshness SLA | Config change |
-| Virtual-thread carrier starvation (pre-Java 24) | Service-wide p99 spike unrelated to cache load | Java 24+ (JEP 491) or striped cache | On deploy |
+| Virtual-thread carrier starvation (pre-Java 24) | Service-wide p99 spike unrelated to cache load | Java 24+ (JEP 491), a `ReentrantLock` cache, or Caffeine | On deploy |
 
 ---
 
@@ -902,7 +904,7 @@ The contract: if `a.equals(b)` is true, then `a.hashCode() == b.hashCode()` must
 Async loading with `getOrLoad()` makes a DB call per miss. Model it as a queue: `threads = (miss_rate × avg_load_latency)`. At 100 misses/sec × 50 ms each: 100 × 0.05 s = 5 thread-seconds/s → 5 threads at 100% utilization. Apply 2× headroom → 10 threads, bounded queue at 100 tasks (10 seconds of slack), `CallerRunsPolicy` as backpressure to avoid unbounded queue growth. With virtual threads you can use `newVirtualThreadPerTaskExecutor()` and stop sizing the *thread* pool — but not stop doing the math. The 5-thread figure was really telling you the DB can expect 5 concurrent queries; drop the bound and you get one query per miss with no ceiling, which moves the failure from a bounded queue to the connection pool. Keep a `Semaphore` (or the DB pool itself) as the explicit limit.
 
 **Q: Does migrating to virtual threads make the `synchronized` LRU cache in this design faster?**
-No. The single monitor caps `get()`/`put()` throughput at whatever one core can enter and exit the lock at, and virtual threads don't raise that ceiling — they typically put more concurrent callers in front of it. What changes is the failure mode when threads pile up on the lock: before JEP 491 (Java 21–23) a blocked virtual thread pinned its carrier, so enough waiters could starve every carrier in the pool and stall unrelated work JVM-wide; since JEP 491 (Java 24+) a blocked virtual thread releases its carrier, so the same pileup degrades to ordinary lock contention instead of a service-wide stall. Either way, the fix for throughput is removing the shared monitor — the striped `ConcurrentLruCache` (§4.5) or Caffeine's lock-free reads (§6) — not switching thread models.
+No. The single monitor caps `get()`/`put()` throughput at whatever one core can enter and exit the lock at, and virtual threads don't raise that ceiling — they typically put more concurrent callers in front of it. What changes is the failure mode when threads pile up on the lock: before JEP 491 (Java 21–23) a blocked virtual thread pinned its carrier, so enough waiters could starve every carrier in the pool and stall unrelated work JVM-wide; since JEP 491 (Java 24+) a blocked virtual thread releases its carrier, so the same pileup degrades to ordinary lock contention instead of a service-wide stall. Either way, the fix for throughput is removing the shared monitor — Caffeine's lock-free reads (§6), or several caches split by key hash — not switching thread models.
 
 **Q: How much heap does JEP 519's compact object headers save for a 10M-entry cache, and why isn't it larger?**
 About 80 MB out of 5.47 GB (~1.5%) for the 10M-entry example in §2/§10. Each `LinkedHashMap.Entry` drops from 40 bytes to 32 bytes: the 8-byte header shrinks by 4 bytes, and the entry's remaining fields already round to that same 4-byte-smaller alignment boundary, so no leftover padding eats the saving. The percentage is small because the cache's memory is dominated by payload (5.0 GB of actual values), not per-entry bookkeeping; the same feature saves a much larger fraction of heap for a cache of many small values, where entry overhead is a bigger share of the total.

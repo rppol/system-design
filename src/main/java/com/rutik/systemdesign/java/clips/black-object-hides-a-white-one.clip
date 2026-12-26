@@ -1,0 +1,104 @@
+# Garbage collection beside a running program: how can a live object get lost?
+writer java-01
+page java/jvm_internals/jvm_internals.md
+stage 36 40.6 10
+R cells 5,10.5 grey "root" side=52 tall=32
+A value 16.5,5.5 blue "A"
+B value 16.5,16.5 blue "B"
+C value 29.5,10.5 blue "C"
+sA text 16.5,2.8 "white"
+sB text 16.5,19.2 "white"
+sC text 29.5,13.2 "white"
+g magnifying-glass 5,8 teal h=26
+P app-window 30.5,26.2 grey h=34
+pt text 30.5,27.6 "program"
+N cells 6.5,19.5 orange hidden "_" side=60 tall=40 "notes"
+n value 16.5,16.5 orange hidden "C"
+t1 text 1.2,30.6 left ""
+t2 text 1.2,32.6 left ""
+l1 text 1.2,35.4 left "blue: white, not found yet. Gold: gray, to scan"
+l2 text 1.2,37.4 left "purple: black, scanned. Red: freed, but in use"
+l3 text 1.2,39.4 left "the glass is the collector, it runs beside the program"
+link R A
+link R B
+link B C
+
+> The collector starts at the root. It finds A and B: gray, still to be scanned.
+quote gray (visited but references unscanned)
+send R A gold
+send R B gold
+then paint A+B gold
+set sA+sB "gray"
+expect 2 A+B gold
+
+> It scans A. A points to nothing, so A is done: black. It will not come back.
+quote BLACK = visited with all references scanned
+move g 12.4,5.8
+then paint A purple
+set sA "black"
+expect 1 A purple
+
+> The program runs on. It lets A point to C, and takes the arrow from B away.
+quote the mutator can store a reference to a white object in a black one and then remove the last path from a gray object to it
+send P A "to C"
+then link A C
+then send P B "drop C"
+then unlink B C
+
+> The collector scans B. B points to nothing now, so nobody finds C.
+quote No scan reaches the white object any more
+move g 12.4,18.4
+then paint B purple
+set sB "black"
+expect 1 C blue
+
+> The scan is over, and C is still white. So its memory is freed, but A needs it.
+quote so it would be collected although the black object points to it
+move g 16.5,26
+then move g 25.4,13.6
+then paint C red
+set sC "freed"
+then send P A "read C"
+then send A C red
+set t1 "no barrier: C is freed, and A still points to it"
+
+> Start again. One fix, in G1: before an arrow goes, a barrier notes its target.
+quote barriers that record the old value of a field before each overwrite
+hide g
+unlink A C
+paint A+B+C blue
+set sA+sB+sC "white"
+then move g 5,8
+link B C
+then show g
+then send R A gold
+send R B gold
+then paint A+B gold
+set sA+sB "gray"
+then move g 12.4,5.8
+then paint A purple
+set sA "black"
+then send P A "to C"
+then link A C
+show N
+then send P B "drop C"
+then show n
+then move n N[0]
+then unlink B C
+expect 1 n orange
+
+> B is empty again. But the collector also reads the notes and finds C there.
+quote the collector marks what they recorded
+move g 12.4,18.4
+then paint B purple
+set sB "black"
+then move g 11.6,23
+then move g 16.5,26
+then move g 25.4,13.6
+then paint C gold
+set sC "gray"
+then
+then paint C purple
+set sC "black"
+then set t2 "with the barrier: C is found, and it stays"
+expect 3 A+B+C purple

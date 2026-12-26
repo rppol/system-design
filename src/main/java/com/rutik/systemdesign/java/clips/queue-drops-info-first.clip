@@ -1,0 +1,185 @@
+# The disk stops for a second. Which log lines are lost first?
+writer java-01
+page java/logging/logging.md
+stage 36 40 10
+math 411 / 500 = 0.82
+example 0 51 103 154 206 257 308 360 411 462 512 lines in the queue after each of the 10 boxes, one box is 51 lines
+T gear 5.5,6 blue h=32
+tt text 7.8,3.6 left "request thread"
+tr trash 31,6 grey h=30
+tn text 35,7 right "lost: none"
+Q cells 18.5,14.2 grey "_ _ _ _ _ _ _ _ _ _" side=28 tall=28
+qt text 35,17.6 right "queue: 0 of 512"
+xt text 6,17 ""
+G gear 5.5,23.2 blue h=26
+gt text 12,21.4 left "worker: writes lines"
+K database 31,23.2 blue h=26
+kt text 31,24.1 "disk"
+W cells 18.5,26.9 grey "_ _ _ _ _ _ _ _ _ _ _ _ _" side=20 tall=22 below "log file on the disk"
+gp text 25.7,24.6 ""
+d1 dot 5.5,4.6 blue hidden
+d2 dot 5.5,4.6 blue hidden
+d3 dot 5.5,4.6 blue hidden
+d4 dot 5.5,4.6 blue hidden
+d5 dot 5.5,4.6 blue hidden
+d6 dot 5.5,4.6 blue hidden
+d7 dot 5.5,4.6 blue hidden
+d8 dot 5.5,4.6 blue hidden
+d9 dot 5.5,4.6 blue hidden
+d10 dot 5.5,4.6 blue hidden
+e1 dot 5.5,4.6 red hidden
+e2 dot 5.5,4.6 red hidden
+e3 dot 5.5,4.6 red hidden
+t1 text 1.2,31.8 left ""
+t2 text 1.2,33.8 left ""
+l1 text 1.2,36.8 left "a dot: 51 lines, blue INFO, red ERROR"
+l2 text 1.2,38.8 left "gear and disk: blue works, orange stands still and waits"
+
+> A request thread puts log lines in a queue. A worker writes them to the disk.
+quote The request thread only ever touches the queue/ring buffer
+show d1
+then move d1 Q[9]
+set qt "queue: 51 of 512"
+then move d1 5.5,21.6
+set qt "queue: 0 of 512"
+then move d1 W[0]
+
+> The disk stands still. The worker cannot write, so the lines pile up.
+quote 0.82 s before INFO starts disappearing
+paint K orange
+set kt "stands still"
+then paint G orange
+set gt "worker: waits"
+then show d2
+then move d2 Q[9]
+set qt "queue: 51 of 512"
+then show d3
+then move d3 Q[8]
+set qt "queue: 103 of 512"
+then show d4
+then move d4 Q[7]
+set qt "queue: 154 of 512"
+then show d5
+then move d5 Q[6]
+set qt "queue: 206 of 512"
+then show d6
+then move d6 Q[5]
+set qt "queue: 257 of 512"
+then show d7
+then move d7 Q[4]
+set qt "queue: 308 of 512"
+then show d8
+then move d8 Q[3]
+set qt "queue: 360 of 512"
+then show d9
+then move d9 Q[2]
+set qt "queue: 411 of 512"
+then set t1 "500 lines a second: 411 lines after 0.82 s"
+expect 9 d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+
+> Fewer than 102 places are free. From now on the queue drops INFO lines.
+quote at 1 log line per request = 500 events/second
+set t1 ""
+quote drop point = 512 - 102 + 1 = 411 events
+quote With fewer free places than this, TRACE/DEBUG/INFO are discarded.
+show d10
+then move d10 6,11
+then paint Q[0..1] red
+set xt "no INFO"
+then move d10 31,4.6
+then hide d10
+set tn "lost: INFO"
+
+> ERROR lines still get in: the last places are for them. Then the queue is full.
+quote TRACE/DEBUG/INFO silently discarded, WARN/ERROR still queued
+show e1
+then move e1 Q[1]
+set qt "queue: 462 of 512"
+then show e2
+then move e2 Q[0]
+set qt "queue: 512 of 512"
+expect 2 e1+e2 red
+
+> No place for the next ERROR lines. So the request thread itself has to wait.
+quote neverBlock=false: the CALLING thread blocks until a slot frees
+show e3
+then move e3 5.5,11
+then paint T orange
+set tt "request thread waits"
+
+> The disk is back. What waited goes to the file. The dropped INFO leaves a gap.
+quote only the bare ERROR lines survived
+paint K blue
+set kt "disk"
+paint G blue
+set gt "worker: writes lines"
+set xt ""
+then move d2 5.5,21.6
+set qt "queue: 462 of 512"
+then move d2 W[1]
+move e3 31,10.8
+then move e3 Q[9]
+set qt "queue: 512 of 512"
+then paint T blue
+set tt "request thread"
+move d3 5.5,21.6
+set qt "queue: 462 of 512"
+then move d3 W[2]
+move d4 5.5,21.6
+set qt "queue: 411 of 512"
+then move d4 W[3]
+move d5 5.5,21.6
+set qt "queue: 360 of 512"
+paint Q[0..1] grey
+then move d5 W[4]
+move d6 5.5,21.6
+set qt "queue: 308 of 512"
+then move d6 W[5]
+move d7 5.5,21.6
+set qt "queue: 257 of 512"
+then move d7 W[6]
+move d8 5.5,21.6
+set qt "queue: 206 of 512"
+then move d8 W[7]
+move d9 5.5,21.6
+set qt "queue: 154 of 512"
+then move d9 W[8]
+move e1 5.5,21.6
+set qt "queue: 103 of 512"
+then move e1 W[10]
+move e2 5.5,21.6
+set qt "queue: 51 of 512"
+then move e2 W[11]
+move e3 5.5,21.6
+set qt "queue: 0 of 512"
+then move e3 W[12]
+then set gp "gap"
+set t1 "neverBlock=false: the thread waits, no ERROR is lost"
+
+> Back to the full queue, with neverBlock=true: now ERROR lines are dropped too.
+quote neverBlock=true : the event is dropped, whatever its level
+paint K+G orange
+set gt "worker: waits"
+hide d2+d3+d4+d5+d6+d7+d8+d9+e1+e2+e3
+set kt "stands still"
+set gp ""
+then move d2 Q[9]
+move d3 Q[8]
+move d4 Q[7]
+move d5 Q[6]
+move d6 Q[5]
+move d7 Q[4]
+move d8 Q[3]
+move d9 Q[2]
+move e1 Q[1]
+move e2 Q[0]
+move e3 5.5,4.6
+then show d2+d3+d4+d5+d6+d7+d8+d9+e1+e2+e3
+paint Q[0..1] red
+set xt "no INFO"
+set qt "queue: 512 of 512"
+then move e3 6,11
+then move e3 31,4.6
+then hide e3
+set tn "lost: INFO, ERROR"
+set t2 "neverBlock=true: the thread never waits, ERROR is lost"

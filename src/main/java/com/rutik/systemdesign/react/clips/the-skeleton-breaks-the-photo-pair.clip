@@ -1,0 +1,108 @@
+# A photo grows into the big one, but on some days it only fades in. Why?
+writer react-01
+page react/view_transitions_and_animation/view_transitions_and_animation.md
+stage 36 33.4 10
+W cells 9.5,10.9 grey "_" side=164 tall=172
+Wt text 9.5,1.4 "screen"
+cm text 9.5,20.9 "commits: 0"
+Z cells 9.5,10.9 purple hidden "_" side=144 tall=140
+zt text 11.5,14.4 ""
+T7 cells 5.6,7.2 purple "_" side=66 tall=56
+set T7[0] "photo 7"
+T1 cells 13.4,7.2 grey "photo" side=66 tall=56
+T2 cells 5.6,14.4 grey "photo" side=66 tall=56
+T3 cells 13.4,14.4 grey "photo" side=66 tall=56
+K cells 9.5,10.9 grey hidden "_" side=144 tall=140
+set K[0] "grey box"
+G1 cells 6.6,8.1 purple hidden "_" side=86 tall=77
+G2 cells 7.5,9.05 purple hidden "_" side=105 tall=98
+G3 cells 8.5,10 purple hidden "_" side=125 tall=119
+set G1[0] "photo 7"
+set G2[0] "photo 7"
+set G3[0] "photo 7"
+B cells 9.5,10.9 purple hidden "_" side=144 tall=140
+set B[0] "photo 7"
+C cursor 16,22.4 gold h=22
+O cells 28,5.8 grey "_" side=120 tall=38
+Ot text 28,2.6 "goes away"
+N cells 28,13.8 grey "_" side=120 tall=38
+Nt text 28,17 "comes in"
+qt text 26,9.8 "same name?"
+no value 32.6,9.8 red hidden "no"
+ye value 32.6,9.8 green hidden "yes"
+a1 value 28,5.8 purple hidden "photo 7"
+b1 value 28,13.8 grey hidden "grey box"
+a2 value 28,5.8 grey hidden "grey box"
+b2 value 28,13.8 purple hidden "photo 7"
+D cloud 33.4,21.6 grey h=28
+L value 26.8,21.6 purple hidden "big photo"
+r1 text 1.1,25.2 left ""
+r2 text 1.1,27 left ""
+lg text 1.1,29.6 left "purple: has the name photo 7"
+lg2 text 1.1,31.4 left "commit: React changes the screen one time"
+example 0 1 2 7 the commits, and one photo of the grid in this drawing
+
+> You click photo 7. The big photo has the same name, so the two can form a pair.
+quote Give two boundaries the same `name`, unmount one and mount the other
+show L
+then move C 7.4,10.5
+then hide C
+
+> The big photo is not here yet. Commit 1 takes photo 7 out and a grey box in.
+quote the old side is gone before the new side mounts
+then show a1 from T7
+then hide T7+T1+T2+T3
+then show K
+set cm "commits: 1"
+then show b1 from K
+then show no
+
+> Commit 2 brings the big photo. But photo 7 went out before, so again no pair.
+quote The content then animates with its enter animation when it arrives.
+hide no+a1+b1
+move L 9.5,10.9
+show a2 from K
+then hide L+K
+show B
+set cm "commits: 2"
+then show b2 from B
+then show no
+then set r1 "grey box first: 2 commits, no pair, it only fades in"
+
+> Start again. The big photo now loads while the mouse is still over photo 7.
+quote prefetched the detail route on hover
+hide B+a2+b2+no
+set cm "commits: 0"
+move C 16,22.4
+move L 26.8,21.6
+then show T7+T1+T2+T3+C
+move C 7.4,10.5
+then show L
+then move L 21.6,19.4
+
+> One commit: the grid goes out, the big photo comes in. Both are named photo 7.
+quote because it renders in the same commit as the navigation
+hide C
+then show a1 from T7
+move L 21.6,13.8
+then move L 28,13.8
+then hide L+T1+T2+T3
+show b2
+show Z
+set zt "big photo"
+set cm "commits: 1"
+then show ye
+expect 2 a1+b2 purple "photo 7"
+
+> With a pair the browser can make the small photo grow into the big one.
+quote The browser interpolates the size and position of the two snapshots
+set zt ""
+show G1
+hide T7
+then show G2
+hide G1
+then show G3
+hide G2
+then show B
+hide G3+Z
+then set r2 "big photo ready: 1 commit, a pair, it grows"

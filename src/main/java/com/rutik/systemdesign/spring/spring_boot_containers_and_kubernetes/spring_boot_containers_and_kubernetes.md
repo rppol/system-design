@@ -135,6 +135,8 @@ sequenceDiagram
 
 Removal from the EndpointSlice and the `preStop` hook start at the same time. The sleep gives callers time to learn that the pod is leaving while the pod can still answer.
 
+<!-- clip keep-serving-until-the-news-arrives -->
+
 ### Where the memory goes in a 1 GiB pod
 
 ```mermaid

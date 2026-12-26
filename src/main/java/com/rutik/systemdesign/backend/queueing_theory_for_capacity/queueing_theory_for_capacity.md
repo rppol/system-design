@@ -120,8 +120,8 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     cl(["Client"]) --> lbq["LB surge queue<br/>usually unbounded"]
-    lbq --> ack["Kernel accept backlog<br/>somaxconn 4096"]
-    ack --> tp["Thread-pool queue<br/>Tomcat accept 100"]
+    lbq --> ack["Kernel accept backlog<br/>Tomcat acceptCount 100"]
+    ack --> tp["Thread-pool queue<br/>Tomcat: no limit of its own"]
     tp --> wrk("Worker threads<br/>c servers")
     wrk --> cpq["Connection-pool queue<br/>Hikari timeout 30s"]
     cpq --> db[("Database<br/>its own queue")]
@@ -600,7 +600,7 @@ ResponseEntity<Quote> quote(@RequestBody Req r) {
 }
 ```
 
-Three details that are routinely wrong: `LinkedBlockingQueue()` with no argument is **unbounded** and is the single most common cause of this failure; `CallerRunsPolicy` looks like graceful degradation but actually blocks the acceptor thread, converting a rejection into a slow accept loop and pushing the queue up into the kernel backlog where you cannot see it; and a rejection must be a *fast* 503 with `Retry-After`, not a timeout, so the caller learns something.
+Three details that are routinely wrong: `LinkedBlockingQueue()` with no argument is **unbounded** and is the single most common cause of this failure; `CallerRunsPolicy` looks like graceful degradation but runs the rejected work on the thread that submitted it, so in the code above the request thread does the pricing itself, no caller gets a 503, and once all request threads are busy new requests wait in the server's own queue, which the metrics of this pool do not show; and a rejection must be a *fast* 503 with `Retry-After`, not a timeout, so the caller learns something.
 
 **Bound queue delay, not queue length, when service time varies.** With a bimodal service time a 100-entry queue can be 200ms deep or 3 seconds deep. CoDel measures the *minimum* queue delay over a sliding window (100ms interval, 5ms target in Facebook's deployment) and sheds when it exceeds the target, which is correct under any service-time distribution.
 
@@ -646,7 +646,7 @@ Three details that are routinely wrong: `LinkedBlockingQueue()` with no argument
 | Bounded, fixed length | `K / service_rate` | Sheds the excess in <1ms, goodput preserved | Reject rate is a first-class metric |
 | Bounded by queue *delay* (CoDel) | The configured target | Correct under any service-time distribution | Queue delay is directly measured |
 | Adaptive concurrency (Gradient2) | Self-tuning | Tracks a moving knee | Requires an RTT baseline; noisy at low traffic |
-| `CallerRunsPolicy` | Unbounded, invisibly | Blocks the acceptor; the queue moves to the kernel | Worst of all — looks bounded, is not |
+| `CallerRunsPolicy` | Set by the server, not by your bound | The submitting thread does the work: in Tomcat the request threads fill up, an event loop or accept loop stands still | Worst of all: your pool looks bounded, but the wait is in the server or the kernel |
 
 ### Pooling versus partitioning
 
@@ -725,7 +725,7 @@ instances = math.ceil(peak_qps / (usable_qps_per_instance * AZ_SURVIVING))
 
 **Pitfall 2: an unbounded queue presented as resilience.** A pricing service used `new LinkedBlockingQueue<>()` — the no-argument constructor, which is unbounded at `Integer.MAX_VALUE` — because "rejecting requests looks bad to the client." During a 9-minute marketing spike at 1.6x capacity, 630 more requests a second arrived than left, and the queue reached 340,000 entries. After five seconds the wait passed the caller's 3-second deadline, and at the end it was five minutes, so **goodput was zero for almost the whole spike** while the throughput dashboard read a healthy 1,050 req/s. Heap grew 2.1GB — 340,000 queued requests retaining roughly 6KB each — and a full GC extended the incident. The bounded replacement (100 entries = 100ms of work) shed 37% of requests in under a millisecond each and held p99 at 118ms through the identical spike the following week. Rejecting a third of traffic instantly beat serving all of it minutes late, and the callers agreed — their failover to a second region worked, which it could not do while the socket was held open.
 
-**Pitfall 3: `CallerRunsPolicy` mistaken for graceful degradation.** The team above first tried `CallerRunsPolicy` on a bounded queue. It made things worse: when the pool is full the *acceptor* thread runs the task, so it stops accepting connections, and the queue relocates into the kernel accept backlog (`somaxconn`) where no application metric can see it. Connection-establishment time went from 0.4ms to 8 seconds while every in-application metric stayed green. Use `AbortPolicy` and return an explicit 503; degradation must be visible.
+**Pitfall 3: `CallerRunsPolicy` mistaken for graceful degradation.** The team above first tried `CallerRunsPolicy` on a bounded queue. It made things worse. With a full pool each rejected task ran on the request thread that submitted it, so the request threads filled up and new requests waited in Tomcat's own queue. The metrics of the pool stayed green, and no caller got a 503. In a server whose accept loop submits the task, the *acceptor* thread runs it and accepts no connections meanwhile, so the queue moves into the kernel accept backlog, where no application metric can see it. Use `AbortPolicy` and return an explicit 503; degradation must be visible.
 
 **Pitfall 4: autoscaling on CPU for a latency-bound service.** An API doing 80% of its wall time waiting on a downstream service was autoscaled on 70% CPU. When the downstream slowed from 20ms to 200ms, per-request wall time went from 25ms to 205ms, in-flight concurrency went from 300 to 2,460 by Little's Law, and every thread pool in the fleet filled. CPU *fell* — the pods were doing less work per second because they were blocked — so the HPA **scaled the fleet down** from 44 pods to 26, directly amplifying the incident. Impact: a downstream degradation became a full outage in under 4 minutes. Fix: scale on in-flight concurrency (`http_inflight_requests`, target 7 per pod), which rises when either `λ` or `W` rises, and add a `scaleDown` stabilization window of 300 seconds so the controller cannot remove capacity during a latency event.
 
@@ -816,9 +816,9 @@ Six steps. Peak `λ` from the busiest five-minute window of the busiest day plus
 `M` is Markovian (Poisson arrivals, exponential service), `D` deterministic, `G` general. M/M/1 gives the clean `R = S/(1-ρ)` and models a single-threaded server, one connection, or one partition. M/M/c models a thread pool, a connection pool or a load-balanced fleet, and needs Erlang C for `P(wait)`. M/M/c/K adds a queue bound `K`, which is what every correct production system actually is. M/G/1 relaxes the service distribution and gives Pollaczek–Khinchine, `Wq = ρS(1+Cs²)/(2(1-ρ))`. G/G/1 relaxes both and has no closed form, which is where Kingman's approximation comes in — and G/G/1 is what you have. One immediately useful result from the list: M/D/1 gives `Wq = ρS/(2(1-ρ))`, exactly **half** of M/M/1, so making service time deterministic halves the wait at every utilization without adding a machine.
 
 **Q: What is `CallerRunsPolicy` and why is it a trap?**
-**Short:** It makes the submitting thread execute the rejected task, which blocks the acceptor and relocates the queue into the kernel backlog where nothing can measure it.
+**Short:** The submitting thread runs the rejected task, so the overload moves to that thread and the wait moves into the server or the kernel, where the metrics of your pool do not show it.
 
-It is sold as graceful degradation — "instead of rejecting, the caller does the work" — and it does apply backpressure, which is why it survives code review. The problem is *which* thread it blocks. In a web server the submitting thread is typically the acceptor or an I/O thread, so while it runs the task it stops accepting connections. The queue does not disappear; it moves into the kernel's accept backlog (`net.core.somaxconn`, commonly 4096), where no application metric sees it. One measured case: connection-establishment time went from 0.4ms to 8 seconds while every in-application latency metric stayed green. Use `AbortPolicy` on a bounded queue and return an explicit 503 with `Retry-After`. Degradation must be visible and attributable, and the caller must learn something it can act on.
+It is sold as graceful degradation ("instead of rejecting, the caller does the work"), and it does apply backpressure, which is why it survives code review. The problem is *which* thread it blocks. In Tomcat the caller is a request thread, one of 200 by default. The acceptor is another thread and goes on, so each rejected task takes one request thread away. When all of them are busy, new requests wait in Tomcat's own queue, and only past `maxConnections` (8,192 by default) do connections wait in the kernel's accept backlog (`acceptCount`, 100 by default). On an event loop, as in Netty or WebFlux, the caller is the I/O thread, so every connection of that loop stands still. In a server whose accept loop submits the task, no connection is accepted while it runs, and the queue moves into the kernel backlog, where no application metric sees it. With one virtual thread per request the intake does not slow down, because the next request gets a new thread. Use `AbortPolicy` on a bounded queue and return an explicit 503 with `Retry-After`. Degradation must be visible and attributable, and the caller must learn something it can act on.
 
 **Q: How does queueing theory relate to Amdahl's Law and the Universal Scalability Law?**
 **Short:** They answer different questions — the response-time curve says what a given capacity does to latency, while USL says how much capacity another server actually adds.
@@ -863,7 +863,7 @@ Three candidates, in order of likelihood. The downstream's queue: more app insta
 - **Derive the target `ρ` from the latency budget**, do not inherit it. Solve `S/(1-ρ) = budget` and treat the answer as a ceiling, then set the autoscaling target well below it.
 - **Measure `Cs²` and track it as a first-class metric.** It is one aggregation over a histogram you already export, and a rising `Cs²` at constant utilization is a capacity regression no other dashboard shows.
 - **Attack the worst path before the average path.** Kingman says variability multiplies wait exactly as utilization does; cutting a cache-miss penalty from 100ms to 20ms can beat doubling the fleet.
-- **Bound every queue, and size the bound from Little's Law** — `bound = acceptable_wait × service_rate`. Never `new LinkedBlockingQueue<>()`; never `CallerRunsPolicy`.
+- **Bound every queue, and size the bound from Little's Law** — `bound = acceptable_wait × service_rate`. Never `new LinkedBlockingQueue<>()`, and for a request that a user waits for, `AbortPolicy` with a 503 instead of `CallerRunsPolicy`.
 - **Bound queue *delay* rather than length when service time varies.** CoDel with a 5ms target is correct under any distribution; a fixed length is only correct under a constant one.
 - **Pool by default, partition deliberately.** Price the `c × M/M/1` penalty explicitly (3.4x at c=4, ρ=0.9) against what partitioning buys, and mitigate with many more partitions than servers.
 - **Scale on concurrency or queue depth, never on CPU** for anything latency-sensitive. Set the target from `L = λW` per replica.

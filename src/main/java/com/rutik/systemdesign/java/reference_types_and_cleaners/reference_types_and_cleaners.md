@@ -305,7 +305,9 @@ try (ConnectionHandle handle = new ConnectionHandle(socket)) {
 
 ### `Reference.reachabilityFence` [Java 9]: An Object Can Die Mid-Method
 
-Reachability is decided by the JIT's liveness analysis, not by source scope. JLS §12.6.1 lets an optimizing compiler treat an object as unreachable once no later code needs it, and the `Reference.reachabilityFence` javadoc says this can happen "while a method of the object is still running". C2 loads `this.handle` into a register, then marks `this` dead in the GC map of every later safepoint. If the next safepoint triggers a GC, the object is phantom-reachable, its `Cleaner` runs on another thread and frees the native handle, and the method then calls into native code with a freed handle. The result is a use-after-free crash (SIGSEGV in `hs_err_pid*.log`) or silent corruption. It shows up only under load, after C2 has compiled the method, and never in a debugger, which keeps every local alive.
+Reachability is decided by the JIT's liveness analysis, not by source scope. JLS §12.6.1 lets an optimizing compiler treat an object as unreachable once no later code needs it, and the `Reference.reachabilityFence` javadoc says this can happen "while a method of the object is still running". The JIT loads `this.handle` into a register, then marks `this` dead in the GC map of every later safepoint. If the next safepoint triggers a GC, the object is phantom-reachable, its `Cleaner` runs on another thread and frees the native handle, and the method then calls into native code with a freed handle. The result is a use-after-free crash (SIGSEGV in `hs_err_pid*.log`) or silent corruption. It shows up only in compiled code (C1 or C2) and under GC pressure, and never in a debugger, which keeps every local alive. A test on JDK 17 with `System.gc()` between the field load and the last use of the handle shows it: in compiled code the `Cleaner` freed the handle too early in 10 of 10 calls, with the fence in 0 of 10, and in the interpreter in 0 of 10.
+
+<!-- clip freed-while-the-method-still-runs -->
 
 ```mermaid
 sequenceDiagram
@@ -540,7 +542,7 @@ The cleanup `Runnable` captures a reference back to the object it should clean, 
 
 **Q: How can a `Cleaner` free a native resource while a method of the object that owns it is still running?**
 **Short:** The JIT can mark `this` dead after its last field read, so a GC mid-method runs the Cleaner and frees the handle still in use.
-Reachability comes from the JIT's liveness analysis, not from source scope. JLS §12.6.1 allows an optimizing compiler to treat an object as unreachable once no later code reads it. In `long h = this.handle; nativeEncode(h, buf);` C2 marks `this` dead after the field load. A GC at the next safepoint finds the object phantom-reachable, the `Cleaner` thread frees `h`, and `nativeEncode` then reads freed memory. The bug appears only after C2 compiles the method and only under GC pressure, so tests and debuggers rarely show it. The fix is `Reference.reachabilityFence(this)` in a `finally` block after the last native call.
+Reachability comes from the JIT's liveness analysis, not from source scope. JLS §12.6.1 allows an optimizing compiler to treat an object as unreachable once no later code reads it. In `long h = this.handle; nativeEncode(h, buf);` the JIT marks `this` dead after the field load. A GC at the next safepoint finds the object phantom-reachable, the `Cleaner` thread frees `h`, and `nativeEncode` then reads freed memory. The bug appears only in compiled code (C1 or C2) and only under GC pressure, so tests and debuggers rarely show it. The fix is `Reference.reachabilityFence(this)` in a `finally` block after the last native call.
 
 **Q: When is `Reference.reachabilityFence` needed, and what does it cost?**
 **Short:** Only when reclamation has a visible effect (Cleaner, finalizer, ReferenceQueue code); its body is empty, so the cost is close to zero.
@@ -781,7 +783,13 @@ public final class NativeCodec implements AutoCloseable {
         this.cleanable = CLEANER.register(this, state);   // backstop only
     }
 
-    public byte[] compress(byte[] data) { return nativeCompress(state.nativeHandle, data); }
+    public byte[] compress(byte[] data) {
+        try {
+            return nativeCompress(state.nativeHandle, data);
+        } finally {
+            Reference.reachabilityFence(this);   // no early Cleaner run while native code works
+        }
+    }
 
     @Override
     public void close() { cleanable.clean(); }   // deterministic -- call this, every request

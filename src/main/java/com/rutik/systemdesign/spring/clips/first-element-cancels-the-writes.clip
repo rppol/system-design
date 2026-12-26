@@ -1,0 +1,119 @@
+# The caller has the value. Why are the rows behind it gone from the database?
+writer spring-01
+page spring/spring_transactions/spring_transactions.md
+stage 36 39.4 10
+C user 3.7,4.2 blue beside h=30
+ct text 3.7,6.6 "caller"
+N cells 14.4,4.2 blue "next()" side=94 tall=34
+X cells 30.4,4.2 purple "Spring" side=72 tall=34
+w text 22.9,5.6 ""
+F cells 30.4,12.6 grey "A B C" side=26 tall=34 below "stream of 3 items"
+T cells 18.5,20.4 grey hidden "_" side=330 tall=48 below "open transaction"
+ta text 12.5,18.0 ""
+D cells 18.5,27.4 grey "_" side=330 tall=44 below "saved in the database"
+r1 value 22.6,12.6 blue hidden "row 1"
+r2 value 22.6,12.6 blue hidden "row 2"
+r3 value 22.6,12.6 blue hidden "row 3"
+A value F[0] gold hidden "A"
+B value F[1] gold hidden "B"
+E value F[2] gold hidden "C"
+L value 12.1,9.4 gold hidden "A B C"
+o1 text 1.1,33.0 left ""
+o2 text 1.1,34.7 left ""
+lg text 1.1,37.0 left "blue row: not saved. Green: saved, red: cancel or lost"
+lg2 text 1.1,38.7 left "gold: an item of the stream"
+example 1 2 3 the numbers of the rows and items in this drawing
+
+> A caller asks a reactive stream for its first item. Spring opens a transaction.
+quote nothing happens until subscription
+send C N "ask"
+then send N X "ask"
+then send X ta "open"
+then show T
+then send X F "ask"
+
+> First the stream writes 3 rows in the transaction. They are not saved yet.
+quote a transactional `Flux` that wrote rows before emitting its first element
+show r1
+then move r1 5.5,20.4
+show r2
+then move r2 12.2,20.4
+show r3
+then move r3 18.9,20.4
+expect 3 r1+r2+r3 blue
+
+> Then it sends item A. next() wants only one item, so it sends cancel back.
+quote next() cancels the upstream after the first element
+show A
+dim F[0]
+then move A 14,9.4
+then link N X "cancel" red
+then move A 4,9.4
+expect 1 A gold
+
+> Spring cannot see why it was cancelled, so it rolls back. The 3 rows are lost.
+quote because a `Subscription` cancel carries no reason and the manager cannot tell lost interest from failure
+set w "no reason"
+then send X ta "roll back" red
+then paint r1+r2+r3 red
+then
+then hide r1+r2+r3
+set T "transaction: rolled back"
+set o1 "next(): the caller has A, the 3 rows are lost"
+expect 0 r1+r2+r3
+
+> Start again with collectList(). The caller asks, and Spring opens a transaction.
+quote nothing happens until subscription
+unlink N X
+set w ""
+hide A+T
+paint r1+r2+r3 blue
+set N[0] "collectList()"
+show F[0]
+move r1 22.6,12.6
+move r2 22.6,12.6
+move r3 22.6,12.6
+then move A F[0]
+send C N "ask"
+then send N X "ask"
+set T "open transaction"
+then send X ta "open"
+then show T
+then send X F "ask"
+
+> The stream writes its rows. collectList() takes every item and sends no cancel.
+quote Fix by consuming the full output inside the transactional boundary
+show r1
+then move r1 5.5,20.4
+show r2
+then move r2 12.2,20.4
+show r3
+then move r3 18.9,20.4
+then show A
+dim F[0]
+then move A 8.5,9.4
+show B
+dim F[1]
+then move B 12.1,9.4
+show E
+dim F[2]
+then move E 15.7,9.4
+expect 3 A+B+E gold
+expect 3 r1+r2+r3 blue
+
+> The stream is complete, so Spring commits. Then the caller gets the whole list.
+quote Reactive transactions commit on `onComplete` and roll back on `onError`
+send F X "done"
+then send X ta "commit" green
+then set T ""
+then move r1 5.5,27.4
+move r2 12.2,27.4
+move r3 18.9,27.4
+then paint r1+r2+r3 green
+set T "transaction: committed"
+then hide A+B+E
+show L
+then move L 4.4,9.4
+then set o2 "collectList(): the caller has A B C, the rows are saved"
+expect 3 r1+r2+r3 green
+expect 1 L gold

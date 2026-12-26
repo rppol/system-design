@@ -1,0 +1,121 @@
+# Why does a Go lock stop letting newcomers go first?
+writer go-02
+page go/sync_primitives_and_memory_model/sync_primitives_and_memory_model.md
+stage 36 38.4 10
+example 0 0.3 0.9 1 1.2 1.5 1.8 ms of waiting in this drawing, the limit of 1 ms is on the page
+st text 18,4.4 "place of the key"
+L cells 18,7.6 grey "_" side=44 tall=44
+S cells 18,12.2 grey "normal" side=76 tall=22 below "mode of the lock"
+H cells 30.6,7.6 grey "_" side=76 tall=44 "has the lock"
+Q cells 18,19.6 grey "_ _ _" side=60 tall=44
+qf text 24.4,22.8 "front"
+qt text 13.5,22.8 "asleep in line"
+A value 28.8,7.6 green "A"
+K key 32.5,8.9 gold h=24
+B value 3.5,7.6 blue "B"
+C value 3.5,7.6 blue hidden "C"
+D value 3.5,7.6 blue hidden "D"
+E value 3.5,7.6 blue hidden "E"
+k bar 15.9,26 orange w=170 0 "B waits" "0 ms"
+m mark 16.84,25.2 grey "1 ms"
+r1 text 1.2,31.4 left ""
+r2 text 1.2,33.3 left ""
+l1 text 1.2,35.8 left "blue: awake. Orange: asleep in line. Grey: done"
+l2 text 1.2,37.7 left "green: has the lock, it holds the key"
+
+> A has the lock, a key in this picture. B and C come too late: they fall asleep.
+quote A goroutine that finds the lock held will spin briefly, then park.
+move B 10.2,13.6
+then
+then move B Q[0]
+then move B Q[2]
+then paint B orange
+then fill k 1/6
+set k "0.3 ms"
+show C
+then move C 10.2,13.6
+then
+then move C Q[0]
+then move C Q[1]
+then paint C orange
+expect 2 B+C orange
+
+> A is done. It puts the key back and wakes B, the first in line.
+quote When the holder unlocks, it wakes the waiter at the head of the queue
+fill k 1/2
+set k "0.9 ms"
+move K 18,8.9
+paint A grey
+then move A 32.4,13.4
+then send A B "wake"
+then paint B blue
+dim A
+expect 1 B blue
+
+> B is slow to get up. D just comes along, is awake, and takes the key first.
+quote The newcomer is already running on a CPU
+quote The newcomer usually wins
+hide A
+show D
+then move D 13.7,7.6
+then move K 32.5,8.9
+move D 28.8,7.6
+then paint D green
+then move B 24.4,16.8
+expect 1 D green
+
+> B finds the lock taken again after over 1 ms, so it turns on starvation mode.
+quote When a woken waiter finds the lock taken again and its wait is over 1 ms
+quote it sets `mutexStarving`
+move B 30.2,12.2
+fill k 2/3
+set k "1.2 ms"
+then link B S "key?"
+then send B S
+then unlink B S
+then link S B "no" red
+then send S B
+then unlink S B
+then link B S "1.2 ms"
+then send B S
+then paint S[0] purple
+set S[0] "starving"
+then unlink B S
+then move B Q[2]
+then paint B orange
+expect 1 S purple "starving"
+
+> D is done and nobody holds the key. E asks for it, but it is kept for B now.
+quote New arrivals do not spin and do not attempt a CAS
+fill k 5/6
+set k "1.5 ms"
+show E
+then move K 18,8.9
+paint D grey
+then set st "kept for B"
+move D 32,13.4
+move E 5.5,12.2
+then hide D
+then send E S "key?"
+then send S E "no" red
+expect 2 B+C orange
+
+> E goes to the back of the line. The key goes to B, the first in line.
+quote they go straight to the back of the queue
+quote it hands ownership directly to the goroutine at the head of the queue
+move E 10.2,15
+then move E Q[0]
+then paint E orange
+then move K 23.5,8.9
+fill k 1
+set k "1.8 ms"
+then move K 24.4,16.6
+then paint B green
+name k "B waited"
+set st "place of the key"
+then move B 28.8,7.6
+move K 32.5,8.9
+then set r1 "normal: the first to reach the key gets it"
+then set r2 "starving: the first in line gets it"
+expect 1 B green
+expect 2 C+E orange

@@ -166,7 +166,7 @@ timeline so the trace can be joined to your logs.
 ```go
 fr := trace.NewFlightRecorder(trace.FlightRecorderConfig{
     MinAge:   3 * time.Second,     // keep at least this much history
-    MaxBytes: 32 << 20,            // hard cap, wins over MinAge
+    MaxBytes: 32 << 20,            // bound on the window, wins over MinAge
 })
 if err := fr.Start(); err != nil { ... }
 defer fr.Stop()
@@ -183,6 +183,8 @@ This inverts the collection problem. Instead of "start a trace and hope the stal
 during it", you run continuously and snapshot on a trigger: an SLO violation, a request that
 exceeded its budget, a health-check failure, a `recover`ed panic. Only one recorder may be
 active at a time, and `WriteTo` is safe to call concurrently with recording.
+
+<!-- clip the-trigger-copies-time-before-it -->
 
 ---
 
@@ -482,7 +484,7 @@ type Recorder struct {
 func NewRecorder(dir string) (*Recorder, error) {
     fr := trace.NewFlightRecorder(trace.FlightRecorderConfig{
         MinAge:   3 * time.Second,   // keep at least 3 s of history
-        MaxBytes: 32 << 20,          // hard 32 MB cap, takes precedence over MinAge
+        MaxBytes: 32 << 20,          // bound of 32 MiB, takes precedence over MinAge
     })
     if err := fr.Start(); err != nil {
         return nil, fmt.Errorf("flight recorder: %w", err)
@@ -491,8 +493,8 @@ func NewRecorder(dir string) (*Recorder, error) {
 }
 
 // Snapshot writes the current window. It is rate-limited to once every 60 s,
-// because a latency regression fires the trigger on every request and 200
-// concurrent WriteTo calls would turn a slow service into a dead one.
+// because a latency regression fires the trigger on every request
+// and snapshots back to back would fill the disk.
 func (r *Recorder) Snapshot(reason string) {
     r.mu.Lock()
     if time.Since(r.lastAt) < 60*time.Second {
@@ -545,7 +547,7 @@ if depth := q.Len(); depth > 10_000 {
 The `MinAge` value is the design decision. It must exceed the duration of the thing you want
 to see plus the delay before your trigger fires, and it is a lower bound the runtime honours
 only within `MaxBytes` — on a very busy service the byte cap wins and the real window is
-shorter than `MinAge` asked for. Three seconds with a 32 MB cap is a sane starting point for
+shorter than `MinAge` asked for. Three seconds with a 32 MiB cap is a sane starting point for
 an HTTP service with a sub-second budget; verify by taking a snapshot on a healthy pod and
 checking the timeline actually spans what you expected.
 
@@ -612,9 +614,9 @@ that it is the tool you use twice a year and it saves a week each time.
 | | Flight recorder | On-demand |
 |---|---|---|
 | Catches a rare event | Yes — the history is already there | Only by luck |
-| Memory cost | `MaxBytes` resident, permanently | None when idle |
+| Memory cost | The window, all the time: about `MaxBytes` on a busy service, less on a quiet one | None when idle |
 | Runtime cost | Tracing is always on | Only while collecting |
-| Window you get | The last `MinAge` seconds | Exactly what you asked for |
+| Window you get | About the last `MinAge` seconds, less when `MaxBytes` binds first | Exactly what you asked for |
 | Right for | Production, p99.9, panics | Load tests, reproducible bugs |
 
 ### Trace blocking profiles vs pprof block/mutex profiles
@@ -655,7 +657,7 @@ that it is the tool you use twice a year and it saves a week each time.
 
 - The interesting event is rare, brief, and cannot be reproduced on demand.
 - You have an SLO, a panic handler, or a queue-depth alarm that can pull the trigger.
-- You have already accepted the standing memory cost of `MaxBytes` and the tracer's overhead.
+- You have already accepted the standing memory cost of the window and the tracer's overhead.
 
 ### Do NOT reach for the tracer when
 
@@ -716,9 +718,10 @@ automatic trigger is a memory leak with a good story.
 **2. `WriteTo` on every slow request — a 40-second outage caused by the diagnostic.**
 
 The same team, one week later. A downstream dependency degraded, every request exceeded the
-budget, and the middleware called `WriteTo` on all of them. Roughly 900 concurrent snapshots
-of a 32 MB window wrote 28 GB to a container filesystem in 40 seconds, the disk filled, and
-the pod was evicted. Rate-limit to one snapshot per minute and cap the number of files kept.
+budget, and the middleware called `WriteTo` on all of them. Only one `WriteTo` can
+run at a time, and a call during another one gets an error, but the next slow request started the
+next snapshot at once. Roughly 900 snapshots of a 32 MiB window, one after the other, wrote 28 GiB
+to a container filesystem in 40 seconds, the disk filled, and the pod was evicted. Rate-limit to one snapshot per minute and cap the number of files kept.
 
 **3. Taking a 5-minute trace.**
 
@@ -827,7 +830,7 @@ continuously into a ring bounded by `MinAge` and `MaxBytes`, discarding old even
 `WriteTo` dumps whatever is currently in the window to a file `go tool trace` can open. It
 became possible because the `[1.22]` tracer rewrite made the trace format partitioned, so a
 suffix of the stream is a valid standalone trace. The cost is permanent: the tracer is always
-on and `MaxBytes` is always resident.
+on and the window always stays in memory.
 
 **Q: How do you decide when the flight recorder should snapshot?**
 **Short:** Wire the trigger to code that already knows something went wrong — an exceeded latency budget, a recovered panic, a queue-depth threshold — and rate-limit it hard.
@@ -836,9 +839,9 @@ A snapshot triggered by a human typing a command is useless, because the window 
 many times before anyone reads an alert. The right triggers are in-process and immediate: an
 HTTP middleware comparing elapsed time against the endpoint's budget, a deferred `recover`
 that snapshots before re-panicking, a background check on queue depth or connection-pool
-saturation. The rate limit is not optional — during a real regression every request trips the
-trigger, and hundreds of concurrent `WriteTo` calls each writing a 32 MB window will fill a
-container filesystem in under a minute and turn a latency problem into an eviction. One
+saturation. The rate limit is not optional: during a real regression every request trips the
+trigger. Only one `WriteTo` can run at a time, but snapshots of a 32 MiB window back to back will
+still fill a container filesystem in about a minute and turn a latency problem into an eviction. One
 snapshot per minute, a bounded number of retained files, and log the path so it can be
 collected.
 
@@ -877,8 +880,8 @@ entirely on what your program does. A service doing thousands of channel operati
 barely notices it; one doing millions per second pays substantially more, and that is the case
 to measure before enabling a flight recorder permanently. Size is usually the binding
 constraint rather than CPU: a busy service produces single-digit megabytes of trace per
-second, which is what makes 5 seconds the right collection window and what makes `MaxBytes`
-the parameter that actually governs a flight recorder's window rather than `MinAge`.
+second, which is what makes 5 seconds the right collection window. Above about 11 MiB per second, a
+`MaxBytes` of 32 MiB cuts a flight recorder's window before a `MinAge` of 3 seconds does.
 
 **Q: How do you tell from a trace whether GOMAXPROCS is actually saturated?**
 **Short:** Look at the scheduler latency profile and the processor rows in the timeline — real saturation shows every P busy with a queue of runnable goroutines behind it.
@@ -987,12 +990,14 @@ path rather than trusting a `defer` in `main`. The flight recorder does not have
 because `WriteTo` produces a complete file at the moment it is called.
 
 **Q: What memory does the flight recorder cost, and how do you size it?**
-**Short:** It holds up to MaxBytes of trace data resident permanently, and MaxBytes wins over MinAge whenever the event rate is high.
+**Short:** It holds its window of trace data in memory all the time. MinAge and MaxBytes bound the window, and MaxBytes wins when the event rate is high.
 
 `MinAge` states how much history you *want* — it must exceed the duration of the stall you are
-hunting plus the delay before your trigger fires — while `MaxBytes` is the hard cap on the
-ring. On a busy service producing several megabytes of trace per second, a 3-second `MinAge`
-against a 32 MB cap means the byte limit binds first and the real window is shorter than
+hunting plus the delay before your trigger fires — while `MaxBytes` bounds the
+ring (the docs call it a hint: the recorder always keeps at least one whole generation, about a
+second of events, so the window can be larger). On a very busy service that produces more
+than about 11 MiB of trace per second, a 3-second `MinAge`
+against a 32 MiB cap means the byte limit binds first and the real window is shorter than
 requested, which is a silent failure if you never check. Verify by taking a snapshot on a
 healthy pod and confirming the timeline spans what you expected before you rely on it during
 an incident. Budget the bytes against the container's memory limit the same way you budget the
@@ -1056,7 +1061,7 @@ answering a question nobody asked.
 **Step 2 — the on-demand trace found nothing, twice.**
 
 Two 5-second traces, taken by hand after a p99 alert, both showed a completely healthy
-service. The stalls lasted under 200 ms and occurred perhaps forty times an hour; the odds of
+service. The stalls lasted about 600 ms and occurred perhaps forty times an hour; the odds of
 a manually-triggered 5-second window landing on one were poor and the two attempts confirmed
 it.
 
@@ -1064,7 +1069,7 @@ it.
 
 ```go
 func main() {
-    rec, err := NewRecorder("/var/log/traces")   // MinAge 3s, MaxBytes 32MB
+    rec, err := NewRecorder("/var/log/traces")   // MinAge 3s, MaxBytes 32 MiB
     if err != nil {
         log.Fatal(err)
     }

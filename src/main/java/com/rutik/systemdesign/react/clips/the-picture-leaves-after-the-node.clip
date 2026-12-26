@@ -1,0 +1,108 @@
+# Two panels slide away the same way. Where does the Tab key go in the meantime?
+writer react-01
+page react/view_transitions_and_animation/view_transitions_and_animation.md
+stage 36 34.4 10
+W cells 11,10.4 grey "_" side=190 tall=154
+Wt text 11,1.7 "page"
+B1 cells 5.9,6 blue "Menu" side=72 tall=28
+B2 cells 5.9,14.8 blue "Help" side=72 tall=28
+Pn cells 14.9,10.4 purple "_" side=92 tall=78
+Pt text 14.9,7.9 "panel"
+Pb cells 14.9,11.2 blue "Save" side=68 tall=28
+Sn cells 14.9,10.4 orange hidden "_" side=92 tall=78
+St text 14.9,7.9 hidden "picture"
+Sb cells 14.9,11.2 orange hidden "Save" side=68 tall=28
+F dot 5.9,6 gold hidden
+paint B1[0] gold
+K keyboard 31.5,18.6 grey h=32
+Tb value 26.6,16.8 gold hidden "Tab"
+C cursor 8,21.4 grey h=22
+X trash 22.5,18.4 grey h=26
+T bar 12.6,21.4 teal hidden w=150 0 "time" "0 ms"
+r1 text 1.1,24 left ""
+r2 text 1.1,25.8 left ""
+lg text 1.1,28.4 left "gold: has the focus, the Tab key moves it on"
+lg2 text 1.1,30.2 left "blue: a live button, purple: the live panel"
+lg3 text 1.1,32 left ""
+example 0 the start of the time bar
+math 300 / 2 = 150
+
+> Menu has the focus. A click on it closes the panel, which slides away in 300 ms.
+quote A toast that exits over 300 ms is a focusable element for 300 ms after the state says it is gone.
+move C 7.6,8
+then hide C
+show T
+
+> One way: the page keeps the panel until it is out. Half way comes a Tab key.
+quote the component keeps rendering the old element with an exiting flag
+move Pn 22.4,10.4
+move Pt 22.4,7.9
+move Pb 22.4,11.2
+fill T 1/2
+set T "150 ms"
+then show Tb from K
+
+> The panel is still live, so the focus goes to Save, a button about to vanish.
+quote the exiting child is still a mounted component
+paint B1[0] blue
+show F
+then move F 22.4,11.2
+then hide F+Tb
+paint Pb[0] gold
+expect 1 B1+Pb+B2 gold
+
+> Then the panel is taken off the page, and the focus goes with it.
+quote removes it when the animation finishes
+move Pn 29.9,10.4
+move Pt 29.9,7.9
+move Pb 29.9,11.2
+fill T 1
+set T "300 ms"
+then hide Pn+Pt+Pb
+then set r1 "panel kept: Tab goes to Save, and Save vanishes"
+expect 0 B1+B2 gold
+
+> Start again. The browser takes a picture, and React removes the panel at once.
+quote The bottom path deletes on time
+fill T 0
+set T "0 ms"
+paint Pb[0] blue
+paint B1[0] gold
+move Pn 14.9,10.4
+move Pt 14.9,7.9
+move Pb 14.9,11.2
+move F 5.9,6
+move Tb 26.6,16.8
+then show Pn+Pt+Pb
+then show Sn+St+Sb
+set lg3 "orange: a picture, it takes no focus"
+then move Pn+Pb X
+hide Pt
+then hide Pn+Pb
+expect 0 Pn+Pb
+expect 2 Sn+Sb orange
+
+> The picture slides away just like the panel did. Half way comes a Tab key.
+quote the picture fades over the new state
+move Sn 22.4,10.4
+move St 22.4,7.9
+move Sb 22.4,11.2
+fill T 1/2
+set T "150 ms"
+then show Tb from K
+
+> Save is not on the page any more, so the focus goes to Help, and Help stays.
+quote so the React tree, focus and accessibility tree are already correct while the picture fades
+paint B1[0] blue
+show F
+then move F 5.9,14.8
+then hide F+Tb
+paint B2[0] gold
+then move Sn 29.9,10.4
+move St 29.9,7.9
+move Sb 29.9,11.2
+fill T 1
+set T "300 ms"
+then hide Sn+St+Sb
+then set r2 "only a picture left: Tab goes to Help, and Help stays"
+expect 1 B1+B2 gold

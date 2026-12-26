@@ -308,6 +308,8 @@ half covers the window where a goroutine's stack has not yet been scanned. Once 
 is black permanently for that cycle, and the insertion half switches off for it. **No stack is ever
 scanned twice in one cycle** — that is the whole win.
 
+<!-- clip erased-pointer-sends-the-object-to-mark -->
+
 The barrier is only active during marking. Outside a cycle, pointer writes are plain stores.
 
 ### The pacer and mark assists

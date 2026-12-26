@@ -533,6 +533,10 @@ jobOperator.start(job, new JobParametersBuilder()
     .toJobParameters());
 ```
 
+A run that failed needs the opposite: relaunch it with its old parameters, because a new `run.id` starts from zero.
+
+<!-- clip new-run-id-forgets-the-progress -->
+
 ### Pitfall 3: `JdbcPagingItemReader` with non-deterministic sort key
 ```java
 // BROKEN: sorting by non-unique column causes duplicate reads across pages

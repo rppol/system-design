@@ -112,15 +112,17 @@ cheap enough to be the default. Everything below is the slow path.
 briefly, then park. When the holder unlocks, it wakes the waiter at the head of the queue —
 but that waiter must still *compete* with any goroutine that happened to call `Lock` in the
 same instant. The newcomer is already running on a CPU with a warm cache; the woken waiter
-has to be scheduled first. The newcomer usually wins. This is good for throughput and awful
-for the loser.
+has to be scheduled first. The newcomer usually wins, and the waiter goes back to sleep at
+the front of the queue. This is good for throughput and awful for the loser.
 
-**Starvation mode** is strict FIFO handoff. Once any waiter has been queued for more than
-**1 ms** (`starvationThresholdNs = 1e6`), it flips `mutexStarving`. From that point `Unlock`
-does not release the lock at all — it hands ownership directly to the goroutine at the head
+**Starvation mode** is strict FIFO handoff. When a woken waiter finds the lock taken again and
+its wait is over **1 ms** (`starvationThresholdNs = 1e6`), it sets `mutexStarving`. From that
+point `Unlock` does not release the lock at all — it hands ownership directly to the goroutine at the head
 of the queue, which wakes up already owning it. New arrivals do not spin and do not attempt
 a CAS; they go straight to the back of the queue. The mode clears when a waiter acquires and
 finds either that it waited under 1 ms or that it was the last one in the queue.
+
+<!-- clip the-lock-stops-letting-newcomers-cut-in -->
 
 The tradeoff is explicit in the runtime's own comment: normal mode has better throughput
 because a spinning goroutine can acquire a lock that is released dozens of times before the
@@ -224,7 +226,8 @@ stateDiagram-v2
     Spin --> Held: lock freed within 4 spin rounds, barge in
     Spin --> Parked: still held, sleep on the semaphore
     Parked --> Held: woken, then wins the race against a newcomer
-    Parked --> Starving: this waiter has queued for over 1 ms
+    Parked --> Parked: woken, loses the race, back to the front
+    Parked --> Starving: woken after over 1 ms, but the lock is taken again
     Starving --> Starving: Unlock hands ownership straight to the queue head
     Starving --> Held: acquirer waited under 1 ms or queue is now empty
 ```
@@ -442,7 +445,8 @@ that is the entire point.
 
 Each P gets a private slot and a shared queue. `Get` checks the private slot first (no
 atomics at all), then the local shared queue, then steals from other Ps' shared queues, then
-calls `New`. `Put` fills the private slot or pushes to the local shared queue.
+looks in the victim cache, and only then calls `New`. `Put` fills the private slot or pushes
+to the local shared queue.
 
 The GC interaction is the part people misjudge. At the start of every GC cycle, the current
 contents move to a **victim cache** and the victim cache from the previous cycle is dropped.
@@ -450,6 +454,8 @@ So an object survives at most two GC cycles with no further use. With `GOGC=100`
 service that is well under a second. `sync.Pool` therefore smooths allocation rate within a
 burst; it does not retain anything across an idle period, and it can never be used to bound
 a resource.
+
+<!-- clip the-next-collection-drops-the-spare-buffers -->
 
 ```go
 var bufPool = sync.Pool{
@@ -548,7 +554,7 @@ strategy, is [The Go Memory Model](the_go_memory_model.md) §6.
 | Acquisition | Barge-in — a newcomer may beat a woken waiter | Strict FIFO handoff from `Unlock` |
 | Throughput | Higher — the running goroutine keeps a warm cache | Lower — every acquisition pays a context switch |
 | Tail latency | Unbounded in theory; a waiter can be starved | Bounded by one queue traversal |
-| Entered when | Default | Some waiter has queued for over 1 ms |
+| Entered when | Default | A woken waiter finds the lock taken again after a wait of over 1 ms |
 | Left when | N/A | An acquirer waited under 1 ms, or was the last waiter |
 
 ---
@@ -725,13 +731,14 @@ reschedule it. **A loud failure that restarts is better than a quiet one that se
 ## 12. Interview Questions with Answers
 
 **Q: Why does a mutex sometimes hand the lock to a queued goroutine instead of letting a newly arriving one grab it?**
-**Short:** Because a waiter that has been queued for over 1 ms flips the lock into starvation mode, which trades throughput for a bounded tail.
+**Short:** Because a waiter that wakes after over 1 ms and finds the lock taken again flips it into starvation mode, which trades throughput for a bounded tail.
 
 In normal mode acquisition is barge-in: `Unlock` wakes the head of the queue, but that
 goroutine still has to be scheduled while a goroutine already running on a CPU can take the
 lock immediately. The newcomer usually wins, which is great for throughput and can starve
-the waiter indefinitely. When any waiter crosses `starvationThresholdNs = 1e6`, it sets the
-`mutexStarving` bit and `Unlock` stops releasing the lock at all — it transfers ownership
+the waiter indefinitely. When a woken waiter loses that race and its wait is over
+`starvationThresholdNs = 1e6`, it sets the `mutexStarving` bit. From then on `Unlock` does not
+release the lock, it transfers ownership
 directly to the head of the queue, and newcomers go straight to the back without spinning.
 The mode clears when an acquirer finds it waited under 1 ms or was the last waiter. If your
 service shows a p50 lock wait of 200 ns and a p99.9 of 4 ms, that oscillation is what you
@@ -994,7 +1001,7 @@ standard library itself uses mutexes in dozens of places for exactly this reason
 - **`defer mu.Unlock()` on the line after `mu.Lock()`.** Manual unlocking is permitted only
   when you have a benchmark showing the `defer` matters.
 - **Keep critical sections free of I/O, RPCs, channel sends, and logging.** Anything that can
-  block for a millisecond under the lock will push the mutex into starvation mode.
+  block for a millisecond under the lock can push the mutex into starvation mode.
 - **Use `wg.Go` `[1.25]`** rather than the `Add`/`defer Done` pair, and `errgroup.Group` when
   the goroutines can fail.
 - **Prefer `sync.OnceValue` over a bare `sync.Once` plus a package variable** — the value

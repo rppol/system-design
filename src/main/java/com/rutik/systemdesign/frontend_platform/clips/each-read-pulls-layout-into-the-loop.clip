@@ -1,0 +1,247 @@
+# Read a height, write a height, 500 times. Why does the page freeze?
+writer frontend-01
+page frontend_platform/browser_architecture_and_the_rendering_pipeline/browser_architecture_and_the_rendering_pipeline.md
+stage 36 40.6 10
+S file-code 5,4.6 blue h=34
+sn text 5,6 "script"
+st text 5,7.8 "runs"
+L ruler 31,4.6 green h=34
+ln text 31,6 "layout"
+lt text 31,7.8 "up to date"
+T cells 18,12.4 grey "32|32|32" side=62 tall=19 below "3 rows, height in px"
+Q value 9.6,3 blue hidden "height?"
+A value 27,3 green hidden "32"
+W value 5,10.9 purple hidden "48"
+X value 5,10.9 purple hidden "change"
+t1 text 1.1,21.4 left ""
+r1 cells 1.5,23.4 blue hidden "_" side=8 tall=20
+l1 cells 5,23.4 gold hidden "_" side=56 tall=20
+w1 cells 8.5,23.4 blue hidden "_" side=8 tall=20
+r2 cells 9.6,23.4 blue hidden "_" side=8 tall=20
+l2 cells 13.1,23.4 gold hidden "_" side=56 tall=20
+w2 cells 16.6,23.4 blue hidden "_" side=8 tall=20
+r3 cells 17.7,23.4 blue hidden "_" side=8 tall=20
+l3 cells 21.2,23.4 gold hidden "_" side=56 tall=20
+w3 cells 24.7,23.4 blue hidden "_" side=8 tall=20
+f1 cells 29,23.4 grey hidden "_" side=56 tall=20
+q1 cells 1.5,28.2 blue hidden "_" side=8 tall=20
+m1 cells 5,28.2 gold hidden "_" side=56 tall=20
+q2 cells 8.5,28.2 blue hidden "_" side=8 tall=20
+q3 cells 9.6,28.2 blue hidden "_" side=8 tall=20
+v1 cells 10.7,28.2 blue hidden "_" side=8 tall=20
+v2 cells 11.8,28.2 blue hidden "_" side=8 tall=20
+v3 cells 12.9,28.2 blue hidden "_" side=8 tall=20
+f2 cells 17.2,28.2 grey hidden "_" side=56 tall=20
+t2 text 1.1,26.2 left ""
+o1 text 1.1,31.4 left ""
+o2 text 1.1,33.3 left ""
+lg text 1.1,35.7 left "blue bar: a read or a write of the script"
+lg2 text 1.1,37.6 left "gold bar: layout runs, the script waits"
+lg3 text 1.1,39.5 left ""
+example 1 2 3 the rows and the layouts of this small drawing, the page measures 500 rows
+math 32 * 1.5 = 48
+
+> The layout holds the size of each part. A change makes it out of date.
+quote a style write only marks nodes invalid
+quote layout runs once, later, just before paint
+show X
+then move X T[0]
+then hide X
+paint L orange
+set lt "out of date"
+
+> The script reads the height of row 1. It waits until a layout has run.
+quote the browser must produce a correct number now
+quote LO-->>JS: 32
+show Q
+show r1
+then move Q 26.5,3
+paint S orange
+set st "waits"
+then hide Q
+paint L gold
+set lt "runs"
+show l1
+set t1 "by turns: 1 layout inside the script"
+then move Q 9.6,3
+then
+then paint L green
+set lt "up to date"
+show A
+then move A 9.6,3
+then hide A
+paint S blue
+set st "runs"
+then move A 27,3
+expect 1 l1 gold
+
+> It writes the new height: 1.5 times 32 is 48. The layout is out of date again.
+quote WRITE -> mark layout dirty again
+show W
+show w1
+then move W T[0]
+then hide W
+set T[0] "48"
+paint L orange
+set lt "out of date"
+then move W 5,10.9
+
+> So the next read must wait for a layout too. 3 rows: 3 layouts in the script.
+quote interleave reads and writes in a loop and you pay one layout per iteration
+show Q
+show r2
+then move Q 26.5,3
+paint S orange
+set st "waits"
+then hide Q
+paint L gold
+set lt "runs"
+show l2
+set t1 "by turns: 2 layouts inside the script"
+then move Q 9.6,3
+then
+then paint L green
+set lt "up to date"
+show A
+then move A 9.6,3
+then hide A
+paint S blue
+set st "runs"
+then move A 27,3
+show W
+show w2
+then move W T[1]
+then hide W
+set T[1] "48"
+paint L orange
+set lt "out of date"
+then move W 5,10.9
+show Q
+show r3
+then move Q 26.5,3
+paint S orange
+set st "waits"
+then hide Q
+paint L gold
+set lt "runs"
+show l3
+set t1 "by turns: 3 layouts inside the script"
+then move Q 9.6,3
+then
+then paint L green
+set lt "up to date"
+show A
+then move A 9.6,3
+then hide A
+paint S blue
+set st "runs"
+then move A 27,3
+show W
+show w3
+then move W T[2]
+then hide W
+set T[2] "48"
+paint L orange
+set lt "out of date"
+then move W 5,10.9
+expect 3 l1+l2+l3 gold
+
+> The script is done. Now the screen needs one more layout to draw the rows.
+quote layout runs once, later, just before paint
+set lg3 "grey bar: the layout for the screen, after the script"
+set st "done"
+paint S grey
+then paint L gold
+set lt "runs"
+show f1
+then
+then paint L green
+set lt "up to date"
+expect 1 f1 grey
+
+> Start again with all 3 reads first. Only the first one needs a layout.
+quote 500 reads, 1 flush (layout stays clean)
+set T[0]+T[1]+T[2] "32"
+paint L orange
+set lt "out of date"
+set st "runs"
+paint S blue
+then show Q
+show q1
+then move Q 26.5,3
+paint S orange
+set st "waits"
+then hide Q
+paint L gold
+set lt "runs"
+show m1
+set t2 "reads first: 1 layout inside the script"
+then move Q 9.6,3
+then
+then paint L green
+set lt "up to date"
+show A
+then move A 9.6,3
+then hide A
+paint S blue
+set st "runs"
+then move A 27,3
+then show Q
+show q2
+then move Q 26.5,3
+then hide Q
+show A
+then move A 9.6,3
+move Q 9.6,3
+then hide A
+then move A 27,3
+then show Q
+show q3
+then move Q 26.5,3
+then hide Q
+show A
+then move A 9.6,3
+move Q 9.6,3
+then hide A
+then move A 27,3
+expect 1 m1 gold
+expect 3 q1+q2+q3 blue
+
+> Then all 3 writes. Nobody reads, so the next layout waits for the end.
+quote 500 writes, 0 flushes
+show W
+show v1
+then move W T[0]
+then hide W
+set T[0] "48"
+paint L orange
+set lt "out of date"
+then move W 5,10.9
+then show W
+show v2
+then move W T[1]
+then hide W
+set T[1] "48"
+paint L orange
+set lt "out of date"
+then move W 5,10.9
+then show W
+show v3
+then move W T[2]
+then hide W
+set T[2] "48"
+paint L orange
+set lt "out of date"
+then move W 5,10.9
+then set st "done"
+paint S grey
+then paint L gold
+set lt "runs"
+show f2
+then
+then paint L green
+set lt "up to date"
+then set o1 "measured with 500 rows, by turns: 218 ms"
+then set o2 "measured with 500 rows, reads first: 4.1 ms"
+quote Measured on a 500-row table in Chrome 141 on an M2: 218 ms before, 4.1 ms after
+expect 1 f2 grey

@@ -1,0 +1,140 @@
+# Collection work of 0.8 ms, a stop of 2 seconds: who holds up the program?
+writer java-01
+page java/jvm_internals/jvm_internals.md
+stage 36 41.2 10
+example 1 2 3 4 the four threads of the drawing
+example 6 the boxes of the loop in this drawing
+math 2064 / 8 = 258
+math 258 * 2 = 516
+math 258 * 3 = 774
+math 258 * 4 = 1032
+math 258 * 5 = 1290
+math 258 * 6 = 1548
+math 258 * 7 = 1806
+T1 cells 5.6,3 blue "thread-1" side=82 tall=30
+T2 cells 5.6,7.4 blue "thread-2" side=82 tall=30
+T3 cells 5.6,11.8 blue "thread-3" side=82 tall=30
+T4 cells 5.6,16.2 blue "thread-4" side=82 tall=30
+F cells 30.5,7.4 grey "off" side=60 tall=36 "stop flag"
+g gear 30.5,17.2 purple h=30
+gt text 30.5,17.9 "collector"
+M cells 20.2,16.2 teal "_ _ _ _" side=16 tall=20 below "memory"
+paint M[1]+M[3] grey
+ln text 6.2,21.4 right hidden "loop"
+lr text 24.8,21.4 left hidden "box: 1,000"
+lp bar 15.5,21.4 blue w=170 1/32 "loop" "of thread 4"
+wb bar 15.5,24.2 orange w=170 0 "wait" ""
+cb bar 15.5,27 purple w=170 0 "work" ""
+LP cells 15.5,21.4 blue hidden "_ _ _ _ _ _" side=24.6 tall=12
+lb text 1.2,29.4 left ""
+t1 text 1.2,31.3 left ""
+t2 text 1.2,33.2 left ""
+l1 text 1.2,35.6 left "blue: runs, orange: waits. Wait and work: one scale"
+l2 text 1.2,37.6 left "a line to the flag: the code of the thread looks there"
+l3 text 1.2,39.6 left "memory: teal in use, grey garbage. Gold: the flag is on"
+link T1 F
+link T2 F
+link T3 F
+
+> Three threads look at a flag again and again: must I stop? No, so they go on.
+quote Each thread polls the page at safepoint poll points
+send T1+T2+T3 F
+fill lp 2/32
+then send T1+T2+T3 F
+
+> A collection needs all threads to stand still. The collector turns the flag on.
+quote where the JVM can safely pause ALL Java threads
+send g F "stop all"
+fill lp 3/32
+then set F[0] "on"
+paint F[0] gold
+expect 1 F gold "on"
+
+> The three see it at their next look and stop. But 4 is in a loop with no look.
+quote When thread sees the flag: saves state, blocks at safepoint
+send T1+T2+T3 F
+fill lp 4/32
+then paint T1[0]+T2[0]+T3[0] orange
+expect 3 T1+T2+T3 orange
+
+> Thread 4 counts on to 2 billion. The others wait, and the collector waits too.
+quote JVM waits until ALL threads are at a safepoint
+paint g orange
+set lp "to 2 billion"
+then fill lp 15/64
+fill wb 1/8
+set wb "258 ms"
+then fill lp 22/64
+fill wb 2/8
+set wb "516 ms"
+then fill lp 29/64
+fill wb 3/8
+set wb "774 ms"
+then fill lp 36/64
+fill wb 4/8
+set wb "1,032 ms"
+then fill lp 43/64
+fill wb 5/8
+set wb "1,290 ms"
+then fill lp 50/64
+fill wb 6/8
+set wb "1,548 ms"
+then fill lp 57/64
+fill wb 7/8
+set wb "1,806 ms"
+then fill lp 64/64
+fill wb 8/8
+set wb "2,064 ms"
+
+> The loop ends. Now thread 4 looks at the flag as well, and stops.
+quote GC pause = TTSP + actual pause time
+then link T4 F
+then send T4 F
+then paint T4[0] orange
+expect 4 T1+T2+T3+T4 orange
+
+> Only now can the collection run. It takes 0.8 ms: too thin to see in the bar.
+quote collection 0.8 ms
+paint g purple
+send g M purple
+then hide M[1]+M[3]
+set cb "0.8 ms"
+then send g F "go on"
+then set F[0] "off"
+paint F[0] grey
+then paint T1[0]+T2[0]+T3[0]+T4[0] blue
+set t1 "loop without a look: 2,064 ms wait + 0.8 ms work"
+
+> Start again with G1. It cuts the loop in parts, with a look after each part.
+quote a counted loop polls every 1,000 iterations
+hide lp
+fill wb 0
+set wb ""
+set cb ""
+show M[1]+M[3]
+then show LP+ln+lr
+dim LP[1..5]
+set lb "still 2 billion rounds, one box is 1,000, 6 are drawn"
+then send T4 F
+then show LP[1]
+then send T4 F
+then show LP[2]
+
+> The flag goes on again. Thread 4 sees it at once, and the wait is 0.05 ms.
+quote G1 reaching safepoint 0.05 ms collection 0.8 ms
+send g F "stop all"
+then set F[0] "on"
+paint F[0] gold
+then send T1+T2+T3+T4 F
+then paint T1[0]+T2[0]+T3[0]+T4[0] orange
+set wb "0.05 ms"
+then send g M purple
+then hide M[1]+M[3]
+set cb "0.8 ms"
+then send g F "go on"
+then set F[0] "off"
+paint F[0] grey
+then paint T1[0]+T2[0]+T3[0]+T4[0] blue
+show LP[3]
+set t2 "a look after each part: 0.05 ms wait + 0.8 ms work"
+expect 4 T1+T2+T3+T4 blue

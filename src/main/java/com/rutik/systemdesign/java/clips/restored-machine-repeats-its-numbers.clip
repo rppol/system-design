@@ -1,0 +1,169 @@
+# Unique IDs: why does a restored machine give out old IDs again?
+writer java-01
+page java/case_studies/design_snowflake_id_generator_java.md
+stage 36 36.8 10
+example 0 3 7 8 99 100 101 102 103 clock values in ms, two node numbers and a count of this drawing
+VM cells 10,8 grey "_" side=182 tall=92 "virtual machine (VM)"
+T cells 4.3,8.7 blue "99" side=46 tall=30 "clock"
+P cells 10,8.7 blue "99" side=46 tall=30 "last time"
+N cells 15.7,8.7 blue "7" side=46 tall=30 "node"
+SN cells 28.9,8.7 gold hidden "_ _ _" side=42 tall=36 "snapshot"
+sa value 4.3,8.7 gold hidden "100"
+sb value 10,8.7 gold hidden "100"
+sc value 15.7,8.7 gold hidden "7"
+q text 24,12.8 left ""
+q2 text 24,14.6 left ""
+D cells 18.5,23 grey "_ _ _ _|_ _ _ _" side=76 tall=38 below "database, each ID: time-node-count"
+a100 value 10,12.2 blue hidden "100-7-0"
+a101 value 10,12.2 blue hidden "101-7-0"
+a102 value 10,12.2 blue hidden "102-7-0"
+a103 value 10,12.2 blue hidden "103-7-0"
+b101 value 10,12.2 blue hidden "101-7-0"
+b102 value 10,12.2 blue hidden "102-7-0"
+b103 value 10,12.2 blue hidden "103-7-0"
+c101 value 10,12.2 green hidden "101-8-0"
+c102 value 10,12.2 green hidden "102-8-0"
+c103 value 10,12.2 green hidden "103-8-0"
+t1 text 1.2,30.6 left ""
+t2 text 1.2,32.6 left ""
+l1 text 1.2,35.4 left "gold: saved in the snapshot, red: twice, green: new"
+
+> An ID holds time in ms, a node number and a count. The VM keeps the last time.
+quote now < lastTimestamp
+set T[0] "100"
+set q "100 before 99?"
+set q2 "no, so it goes out"
+then show a100
+then move a100 D[0]
+then set P[0] "100"
+
+> A snapshot saves the whole VM: its clock, the last time and the node number.
+quote memory snapshot is a different case
+set q ""
+set q2 ""
+show sa+sb+sc+SN
+then move sa SN[0]
+move sb SN[1]
+move sc SN[2]
+then set SN[0] "100"
+set SN[1] "100"
+set SN[2] "7"
+hide sa+sb+sc
+expect 3 SN gold
+
+> The VM goes on and makes more IDs. The snapshot stays as it was.
+quote `now < lastTimestamp` is never true
+set T[0] "101"
+set q "101 before 100?"
+set q2 "no, so it goes out"
+then show a101
+then move a101 D[1]
+then set P[0] "101"
+then set T[0] "102"
+set q "102 before 101?"
+set q2 "no, so it goes out"
+then show a102
+then move a102 D[2]
+then set P[0] "102"
+then set T[0] "103"
+set q "103 before 102?"
+set q2 "no, so it goes out"
+then show a103
+then move a103 D[3]
+then set P[0] "103"
+expect 4 a100+a101+a102+a103
+
+> The VM breaks, and the snapshot brings it back. Both times are at 100 again.
+quote The clock and the process memory both return to the moment of the snapshot
+set q "the VM is down"
+set q2 ""
+dim VM+T+P+N
+then
+then
+then
+then show VM+T+P+N
+set q ""
+set T[0] ""
+set P[0] ""
+set N[0] ""
+then show sa+sb+sc
+then move sa T[0]
+move sb P[0]
+move sc N[0]
+then set T[0] "100"
+set P[0] "100"
+set N[0] "7"
+hide sa+sb+sc
+
+> The check compares the two, and both went back. So it sees nothing wrong.
+quote `now < lastTimestamp` is never true and nothing throws
+move sa SN[0]
+move sb SN[1]
+move sc SN[2]
+set T[0] "101"
+set q "101 before 100?"
+set q2 "no, so it goes out"
+then show b101
+then move b101 D[5]
+then set P[0] "101"
+then paint b101 red
+expect 1 b101 red
+
+> 102 and 103 come out again too. The database has all three of them already.
+quote it returns IDs that are already in the database
+set T[0] "102"
+set q "102 before 101?"
+set q2 "no, so it goes out"
+then show b102
+then move b102 D[6]
+then set P[0] "102"
+then paint b102 red
+then set T[0] "103"
+set q "103 before 102?"
+set q2 "no, so it goes out"
+then show b103
+then move b103 D[7]
+then set P[0] "103"
+then paint b103 red
+set t1 "same node number: 3 IDs exist twice"
+expect 3 b101+b102+b103 red
+
+> Go back to the restore. One fix: the VM gets a new node number before any ID.
+quote Give it a new node id before it issues an ID
+hide b101+b102+b103
+set q ""
+set q2 ""
+set T[0] ""
+set P[0] ""
+set N[0] ""
+then show sa+sb+sc
+then move sa T[0]
+move sb P[0]
+move sc N[0]
+then set T[0] "100"
+set P[0] "100"
+set N[0] "7"
+hide sa+sb+sc
+then
+then paint N[0] green
+set N[0] "8"
+then set T[0] "101"
+set q "101 before 100?"
+set q2 "no, so it goes out"
+then show c101
+then move c101 D[5]
+then set P[0] "101"
+then set T[0] "102"
+set q "102 before 101?"
+set q2 "no, so it goes out"
+then show c102
+then move c102 D[6]
+then set P[0] "102"
+then set T[0] "103"
+set q "103 before 102?"
+set q2 "no, so it goes out"
+then show c103
+then move c103 D[7]
+then set P[0] "103"
+set t2 "new node number: the times repeat, but no ID does"
+expect 3 c101+c102+c103 green

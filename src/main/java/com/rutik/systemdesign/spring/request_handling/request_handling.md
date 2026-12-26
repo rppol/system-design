@@ -452,7 +452,7 @@ public class LoggingFilter extends OncePerRequestFilter {
 // FIXED: wrap in ContentCachingRequestWrapper
 public class LoggingFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, ...) {
-        ContentCachingRequestWrapper wrapper = new ContentCachingRequestWrapper(request);
+        ContentCachingRequestWrapper wrapper = new ContentCachingRequestWrapper(request, 64 * 1024);  // copy at most 64 KB
         chain.doFilter(wrapper, response);
         byte[] body = wrapper.getContentAsByteArray();  // read after filter chain
         log.info("Request body: {}", new String(body));
@@ -513,7 +513,7 @@ server.tomcat.max-http-form-post-size=10MB
 | `ResponseBodyAdvice` | Intercepts response body before writing |
 | `ProblemDetail` | RFC 9457 structured error response (Spring 6+) |
 | `@Validated` | Spring's group-aware validation annotation |
-| `ContentCachingRequestWrapper` | Cache request body for multiple reads |
+| `ContentCachingRequestWrapper` | Keeps a copy of the body bytes that were read, for logging after the chain |
 | `WebDataBinder` | Binds request parameters to Java objects |
 | `ApiVersionConfigurer` / `spring.mvc.apiversion.*` | Configure version resolution, default, required and supported versions (Framework 7 / Boot 4) |
 | `StandardApiVersionDeprecationHandler` | Adds `Deprecation`, `Sunset` and `Link` headers for retiring versions |
@@ -597,7 +597,7 @@ Annotate the method with `@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_
 5. **Use `ProblemDetail` (Spring 6+)** for RFC 9457-compliant error responses.
 6. **Declare `produces` and `consumes`** on all mappings for explicit content-type contracts.
 7. **Handle `MethodArgumentNotValidException` globally** — don't let Spring return its default ugly 400.
-8. **Use `ContentCachingRequestWrapper` in filters** if you need to log request bodies.
+8. **Use `ContentCachingRequestWrapper` in filters** if you need to log request bodies, and read the copy after `chain.doFilter()`.
 9. **Use custom `HandlerMethodArgumentResolver`** for cross-cutting parameters (current user, tenant, trace ID).
 10. **Version through the mapping, not the class path**: configure one resolver (`spring.mvc.apiversion.use.header` or `use.path-segment`), declare `version = "1.2+"` baselines on handlers, list supported versions, and mark retiring versions with a deprecation handler so clients receive `Deprecation` and `Sunset` headers.
 

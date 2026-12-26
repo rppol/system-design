@@ -1,0 +1,134 @@
+# One bad record in a batch. Why do five healthy ones end in the dead-letter topic?
+writer spring-01
+page spring/spring_messaging/spring_kafka.md
+stage 36 34.4 10
+N cells 18.5,3.9 grey "0 0 0 0 0 0" side=50 tall=20 "times done"
+B cells 18.5,7.1 blue "r0 r1 r2 r3 r4 r5" side=50 tall=34
+sp text 5.5,9.1 ""
+D dot 5,12.1 teal "listener"
+t text 27.5,17.6 "try 1 of 3"
+H gear 5,18.9 purple beside h=28 "handler"
+Q cells 18.5,23.6 grey "_ _ _ _ _ _" side=50 tall=40 below "dead-letter topic (DLT)"
+v0 value 5,23.6 orange hidden "r0"
+v1 value 10.4,23.6 orange hidden "r1"
+v2 value 15.8,23.6 red hidden "r2"
+v3 value 21.2,23.6 orange hidden "r3"
+v4 value 26.6,23.6 orange hidden "r4"
+v5 value 32,23.6 orange hidden "r5"
+o1 text 1.1,28.4 left ""
+o2 text 1.1,30 left ""
+lg text 1.1,32.2 left "red: fails. Blue: not saved as done. Green: saved as done"
+lg2 text 1.1,33.8 left "orange: healthy, but in the DLT"
+example 0 no record is done at the start
+example 1 2 3 the tries of one record: one delivery and the two retries of the back-off
+example 5 6 records of the lab run, r0 to r5, and 5 of them healthy
+
+> A listener gets 6 records in one batch and works through them. But r2 is bad.
+quote A batch listener receives all records of one poll.
+quote throws IllegalStateException for r2-bad
+set N[0] "1"
+then move D 10.4,12.1
+then set N[1] "1"
+then move D 15.8,12.1
+then paint B[2] red
+expect 1 B red "r2"
+
+> Its error does not say which record failed. So the error handler repeats all.
+quote It retries the same batch
+quote The container passed a list and received an exception without a position.
+link D H "failed" red
+then send D H
+then unlink D H
+link H D "all again"
+then send H D
+then unlink H D
+set t "try 2 of 3"
+move D 5,12.1
+then set N[0] "2"
+then move D 10.4,12.1
+then set N[1] "2"
+then move D 15.8,12.1
+expect 2 N[0]+N[1] "2"
+
+> The second try fails too. After the third, r0 and r1 are done 3 times.
+quote the lab run processed r0 and r1 three times
+quote batch  [r0, r1, r2-bad, r3, r4, r5]
+link D H "failed" red
+then send D H
+then unlink D H
+link H D "all again"
+then send H D
+then unlink H D
+set t "try 3 of 3"
+move D 5,12.1
+then set N[0] "3"
+then move D 10.4,12.1
+then set N[1] "3"
+then move D 15.8,12.1
+expect 2 N[0]+N[1] "3"
+
+> No try is left. The handler does not know the bad one, so all 6 go to the DLT.
+quote after the last attempt it recovers every record in it
+quote sent five healthy records to the dead-letter topic
+send D H "failed" red
+then show v0+v1+v2+v3+v4+v5 from H
+then set o1 "record not named: 5 healthy records in the DLT"
+expect 5 v0+v1+v3+v4+v5 orange
+
+> Start again. Now the error names r2. The handler saves r0 and r1 as done.
+quote wrap the failure in `BatchListenerFailedException` and pass the record
+quote The handler commits the offsets before the failed record
+hide v0+v1+v2+v3+v4+v5
+paint B[2] blue
+set N[0..1] "0"
+set t "try 1 of 3"
+move D 5,12.1
+then set N[0] "1"
+then move D 10.4,12.1
+then set N[1] "1"
+then move D 15.8,12.1
+then paint B[2] red
+then send D H "failed: r2" red
+then send H sp "save r0, r1"
+then paint B[0..1] green
+expect 2 B green
+
+> It repeats from r2 only. After the third try, r2 alone goes to the DLT.
+quote retries from that record, and recovers only that record
+link H D "from r2"
+then send H D
+then unlink H D
+set t "try 2 of 3"
+paint B[2] blue
+move D 13.3,12.1
+then move D 15.8,12.1
+then paint B[2] red
+then link D H "failed: r2" red
+then send D H
+then unlink D H
+link H D "from r2"
+then send H D
+then unlink H D
+set t "try 3 of 3"
+paint B[2] blue
+move D 13.3,12.1
+then move D 15.8,12.1
+then paint B[2] red
+then send D H "failed: r2" red
+then show v2 from H
+expect 1 v0+v1+v2+v3+v4+v5 red "r2"
+
+> Now r3, r4 and r5 run. Each healthy record is done once, and none is in the DLT.
+quote batch  [r3, r4, r5]
+quote orders-dlt = [r2-bad]
+set t "next batch"
+move D 21.2,12.1
+then set N[3] "1"
+then move D 26.6,12.1
+then set N[4] "1"
+then move D 32,12.1
+then set N[5] "1"
+then paint B[3..5] green
+then set o2 "r2 named: only r2 in the DLT"
+expect 5 B green
+expect 5 N "1"

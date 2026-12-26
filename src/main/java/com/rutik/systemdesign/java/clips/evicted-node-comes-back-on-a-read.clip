@@ -1,0 +1,183 @@
+# LRU cache: how can a read bring back an entry that was thrown out?
+writer java-01
+page java/case_studies/design_lru_cache_java.md
+stage 36 44.4 10
+example 1 2 the two threads, and the 2 places of the small cache in this drawing
+M cells 25.5,23.7 blue "A B" side=62 tall=30 "map, 2 places"
+lt text 1.2,1.6 left "list, the last used entry first"
+S cells 3.9,8.5 grey "start" side=50 tall=30
+E cells 33.1,8.5 grey "end" side=44 tall=30
+A value 13.5,8.5 blue "A"
+B value 23.5,8.5 blue "B"
+C value 32.4,28.4 blue hidden "C"
+fl text 20.8,18.4 left ""
+Rd person 5,33 purple h=34
+rt text 5,34.4 "thread 1"
+W person 32.4,33 grey h=34
+wt text 32.4,34.4 "thread 2"
+K lock 18.5,32.6 gold h=28
+kt text 18.5,33.9 "list lock"
+t1 text 1.2,37.1 left ""
+t2 text 1.2,39.1 left ""
+l1 text 1.2,41.6 left "blue: next in the list, purple: what thread 1 got"
+l2 text 1.2,43.6 left "grey: where B still points. Orange waits, red is lost"
+link S A blue
+link A B blue
+link B E blue
+
+> Thread 1 reads B. The map gives it B at once, without a lock.
+quote lock-free ConcurrentHashMap read
+send Rd M "B?"
+then send M Rd "B" purple
+then link Rd B purple plain
+
+> Before it has the list lock, thread 2 takes it. C comes in, B is thrown out.
+quote another thread's put() may have evicted this very node via
+expect 2 A+C blue
+move K 26.4,32.6
+move kt 26.4,33.9
+then send Rd K "lock?" orange
+paint Rd orange
+then show C
+then unlink A B
+unlink B E
+unlink Rd B
+unlink S A
+then move B 18.5,17
+paint B grey
+set M[1] ""
+link A E blue
+then unlink A E
+move A 23.5,8.5
+then move C 13.5,8.5
+set M[1] ""
+then link S C blue
+link C A blue
+link A E blue
+link B A grey
+link B E grey
+link Rd B purple plain
+set M[1] "C"
+
+> Thread 2 also reads A, so A goes to the front. B still points to A and the end.
+quote its prev/next still dangle into
+send W M[0] "A?"
+then unlink S C
+unlink C A
+unlink A E
+unlink B A
+then move A 18.5,4.6
+then move C 23.5,8.5
+then move A 13.5,8.5
+then link S A blue
+link A C blue
+link C E blue
+link B A grey
+expect 2 A+C blue
+
+> Thread 1 gets the lock. To take B out, it joins the two that B points to.
+quote n.prev.next = n.next; n.next.prev = n.prev;
+move K 10.6,32.6
+move kt 10.6,33.9
+paint Rd purple
+then unlink A C
+unlink C E
+then link A E blue
+paint C red
+then move C 29.8,16.6
+expect 1 C red
+
+> It puts B in front. C is still in the map, but the list has lost it: a leak.
+quote silently corrupts the chain
+unlink B A
+unlink B E
+unlink Rd B
+unlink S A
+unlink A E
+then move A 23.5,8.5
+then move B 13.5,8.5
+paint B blue
+then link S B blue
+link B A blue
+link A E blue
+paint M[1] red
+set t1 "no check: the list loses C and cannot throw it out"
+
+> Start again. Now each entry has a flag, and here is the one of B. It says yes.
+quote boolean linked; // guarded by listLock
+unlink S B
+unlink B A
+unlink A E
+hide C
+paint M[1] blue
+set M[1] "B"
+move K 18.5,32.6
+move kt 18.5,33.9
+move A 13.5,8.5
+move B 23.5,8.5
+move C 32.4,28.4
+move fl 24.9,11.4
+paint C blue
+then link S A blue
+link A B blue
+link B E blue
+set fl "in the list: yes"
+then send Rd M "B?"
+then send M Rd "B" purple
+then link Rd B purple plain
+expect 2 A+B blue
+
+> As before, B is thrown out, but its flag turns to no. C comes in, A is read.
+quote lru.linked = false;
+move K 26.4,32.6
+move kt 26.4,33.9
+paint Rd orange
+then unlink A B
+unlink B E
+unlink Rd B
+unlink S A
+then move B 18.5,17
+move fl 20.8,18.4
+paint B grey
+set M[1] ""
+then set fl "in the list: no"
+link B A grey
+link B E grey
+link Rd B purple plain
+link S A blue
+link A E blue
+then show C
+then unlink S A
+unlink A E
+unlink B A
+move A 23.5,8.5
+then move C 13.5,8.5
+then set M[1] "C"
+link S C blue
+link C A blue
+link A E blue
+link B A grey
+then send W M[0] "A?"
+then unlink S C
+unlink C A
+unlink A E
+unlink B A
+then move A 18.5,4.6
+then move C 23.5,8.5
+then move A 13.5,8.5
+then link S A blue
+link A C blue
+link C E blue
+link B A grey
+expect 2 A+C blue
+
+> Thread 1 gets the lock and asks B: in the list? No. So it moves nothing.
+quote no-op if the node was already unlinked
+move K 10.6,32.6
+move kt 10.6,33.9
+paint Rd purple
+unlink Rd B
+then send Rd B "in list?"
+then send B Rd "no" purple
+then set t2 "with the flag: the read stops, and the list stays right"
+expect 2 A+C blue

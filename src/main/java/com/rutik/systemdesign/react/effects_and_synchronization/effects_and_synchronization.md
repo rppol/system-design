@@ -33,7 +33,7 @@ This module assumes [Hooks Rules and the Hook Model](../hooks_rules_and_the_hook
 - **Reactive values are the dependencies, and the list is derived, not chosen.** Props, state, context and anything computed from them inside the body. `react-hooks/exhaustive-deps` computes the same list you should.
 - **If the code has no external system, it does not belong in an effect.** Derivation belongs in render, resets belong to `key`, user-initiated work belongs in the handler.
 - **StrictMode's double invocation is a test of your cleanup, and it is development-only.** Production mounts once. A ref guard added to silence it hides the defect it found.
-- **Effect timing is a spectrum, not a choice of style.** `useInsertionEffect` before layout reads, `useLayoutEffect` before paint, `useEffect` after paint. Moving up the list costs frame time.
+- **Effect timing is a spectrum, not a choice of style.** `useInsertionEffect` before layout reads, `useLayoutEffect` before paint, `useEffect` normally after paint. Moving up the list costs frame time.
 - **Cleanups run child-first, and all of them finish before any setup runs, also child-first.** No effect may assume another effect has already executed.
 - **Any effect that only calls `setState` from props or state is a rendering bug wearing effect clothing.** It costs a full extra commit and briefly paints a value that is wrong.
 
@@ -45,7 +45,7 @@ This module assumes [Hooks Rules and the Hook Model](../hooks_rules_and_the_hook
 
 | Hook | Fires | Blocks paint | Use for |
 |------|-------|--------------|---------|
-| `useEffect` | after the browser paints, asynchronously | No | Every synchronization with an external system: sockets, listeners, timers, analytics, imperative widgets |
+| `useEffect` | normally after the browser paints, asynchronously | Normally no | Every synchronization with an external system: sockets, listeners, timers, analytics, imperative widgets |
 | `useLayoutEffect` | after DOM mutation, before paint, synchronously | Yes | Measuring a node and adjusting position in the same frame, so the user never sees the intermediate |
 | `useInsertionEffect` | before any layout effect, before DOM reads | Yes | CSS-in-JS rule injection only. No refs, no state |
 | `useEffectEvent` `[19.2]` | never on its own — only when your effect calls it | n/a | Reading the latest value of something that must not re-trigger the effect |
@@ -180,7 +180,7 @@ flowchart LR
     P --> E(["useEffect<br/>async, after paint"]):::effC
 ```
 
-Everything to the left of paint is inside the user's frame budget of roughly 16 ms at 60 Hz. A 12 ms layout effect on a list of 200 rows drops that frame outright.
+Everything to the left of paint is inside the user's frame budget of roughly 16 ms at 60 Hz. A 12 ms layout effect on a list of 200 rows leaves about 4 ms for everything else in that frame, so the frame usually drops.
 
 ### Cleanup order versus setup order
 
@@ -373,7 +373,7 @@ The test for whether something belongs in an effect event: **does changing this 
 
 ### 6.5 Effect timing
 
-`useEffect` runs **after the browser has painted**, asynchronously, so it never delays the frame. React flushes it in a scheduler callback after the commit, which is why an effect body that takes 40 ms shows up as jank in the *next* interaction, not the current one.
+`useEffect` normally runs **after the browser has painted**, asynchronously, so it does not delay the frame. React flushes it in a scheduler callback after the commit, which is why an effect body that takes 40 ms shows up as jank in the *next* interaction, not the current one. The exception is a render caused by a discrete event such as a click or a key press: React may flush its effects at the end of the commit, before the paint. A hover is not a discrete event.
 
 `useLayoutEffect` runs **synchronously after DOM mutation and before paint**. The browser cannot paint until it returns, so any state you set inside it produces a second render and a second layout pass — and the user sees only the final one. That is precisely the point.
 
@@ -394,7 +394,9 @@ function Tooltip({ anchor, children }: TooltipProps) {
 
 With `useEffect` here, the tooltip paints below the anchor, the effect runs after paint, state flips, and it paints above — a visible jump of one frame, 16 ms at 60 Hz, which reads as a flicker on every hover. With `useLayoutEffect` the intermediate position is never composited.
 
-The cost of reaching for it by default is direct: it is on the critical path of every frame it participates in. A layout effect doing 12 ms of `getBoundingClientRect` per row across 200 rows blocks paint for well over a full frame, and because layout reads force style recalculation, interleaving reads and writes triggers layout thrashing. Use it only when the intermediate state is *visible*; everything else — analytics, subscriptions, timers, network — belongs in `useEffect`.
+<!-- clip the-tooltip-moves-before-the-frame-leaves -->
+
+The cost of reaching for it by default is direct: it is on the critical path of every frame it participates in. A layout effect doing 12 ms of `getBoundingClientRect` across 200 rows takes most of a 16 ms frame before React's own work, and because layout reads force style recalculation, interleaving reads and writes triggers layout thrashing. Use it only when the intermediate state is *visible*; everything else — analytics, subscriptions, timers, network — belongs in `useEffect`.
 
 `useInsertionEffect` runs before every layout effect and before React reads any DOM. It exists for one audience: CSS-in-JS libraries injecting `<style>` rules, which must be in the document before a layout effect measures anything that depends on them. It cannot use refs (they are not attached yet) and cannot schedule updates. Application code should never call it — Emotion and styled-components call it for you.
 
@@ -554,8 +556,8 @@ DOM timing is a separate axis. The mutation phase removes deleted DOM nodes and 
 | Synchronization model over lifecycle callbacks | One mental model covers mount, update and unmount; concurrent rendering stays safe | "When does this run" has no answer, which is unintuitive at first |
 | Cleanup on every re-sync, not only unmount | Correct by construction under dependency changes | A missing cleanup leaks once per change, not once per page |
 | StrictMode double-invoke in development | Non-idempotent setups fail on render 1 instead of in production | Development network panels show doubled requests, which misleads |
-| `useEffect` after paint | Effects never block a frame | A visible flicker for anything that must adjust layout |
-| `useLayoutEffect` before paint | No intermediate frame is ever composited | Sits on the critical path; a 12 ms body drops the frame |
+| `useEffect`, normally after paint | Effects do not hold up the frame, except after a click or a key press, when React may run them first | A visible flicker for anything that must adjust layout |
+| `useLayoutEffect` before paint | No intermediate frame is ever composited | Sits on the critical path; a 12 ms body uses most of the frame |
 | `useEffectEvent` for non-reactive reads | A value can be read fresh without re-triggering the sync | Only callable from an effect in the same component, never passed down |
 | Fetching in effects | No dependency, works anywhere | No cache, no dedupe, no retry, plus a per-level client waterfall |
 | Exhaustive dependencies enforced by lint | The array always states the true claim | Churny object and function deps need a real fix, not a disable comment |
@@ -733,9 +735,9 @@ Changing `roomId` from `general` to `design` runs the previous setup's cleanup a
 A chat effect that shows a themed toast on connect must read `theme`, and the linter correctly demands it in the array — so toggling dark mode disconnects and reconnects the socket, costing 240 ms and any message in flight. Wrapping the toast call in `useEffectEvent` gives a stable function that always sees the latest render's values, leaving `[roomId]` as the only dependency. The test is whether changing the value makes the sync *wrong*: a room id does, a theme does not.
 
 **Q: What is the difference between useEffect and useLayoutEffect?**
-**Short:** Blocking measurement before paint is the only reason to reach for useLayoutEffect, which runs synchronously after DOM mutation while useEffect runs asynchronously after the frame is composited.
+**Short:** Blocking measurement before paint is the only reason to reach for useLayoutEffect, which runs synchronously after DOM mutation while useEffect normally runs after the frame is painted.
 
-A tooltip that measures its own height and flips above the anchor must use the layout variant, or the user sees it painted below for one frame — 16 ms at 60 Hz, which reads as a flicker on every hover. The cost is that the browser cannot paint until the body returns, so it sits on the critical path: a 12 ms measurement across 200 rows drops the frame outright, and interleaving reads with writes causes layout thrashing. Everything not visually observable — analytics, sockets, timers, network — belongs in `useEffect`.
+A tooltip that measures its own height and flips above the anchor must use the layout variant, or the user sees it painted below for one frame — 16 ms at 60 Hz, which reads as a flicker on every hover. The cost is that the browser cannot paint until the body returns, so it sits on the critical path: a 12 ms measurement across 200 rows plus React's own commit drops the frame, and interleaving reads with writes causes layout thrashing. Everything not visually observable — analytics, sockets, timers, network — belongs in `useEffect`.
 
 **Q: Why is deriving state in an effect worse than computing it during render?**
 **Short:** Computing during render produces one commit, while an effect renders with the old value, commits, sets state and renders again, briefly painting something wrong.

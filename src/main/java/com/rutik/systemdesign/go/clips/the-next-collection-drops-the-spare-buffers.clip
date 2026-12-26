@@ -1,0 +1,69 @@
+# Two buffers go back to a sync.Pool in Go. Why is only one of them there later?
+writer go-02
+page go/sync_primitives_and_memory_model/sync_primitives_and_memory_model.md
+stage 36 38.2 10
+example 1 2 the two requests of this drawing
+P cells 17,6 grey "_ _" side=48 tall=44 "pool"
+V cells 17,15.8 grey "_ _" side=48 tall=44
+vt text 11.2,15.8 right "spare cache"
+N package 17,25.8 grey h=30
+nt text 17,27.4 "New(): makes a buffer"
+G recycle 4.4,7 grey h=30
+gt text 4.4,8.6 "collector"
+T trash 4.4,24.4 grey h=30
+tt text 4.4,26 "dropped"
+R gear 31.4,6.4 blue h=30
+rt text 31.4,8 "request 1"
+S gear 31.4,17.4 blue h=30
+st text 31.4,19 "request 2"
+A value 31.4,10.9 teal "A"
+B value 31.4,21.9 teal "B"
+C value 20.6,24.4 teal hidden "C"
+r1 text 1.2,31.2 left ""
+r2 text 1.2,33.2 left ""
+l2 text 1.2,37.2 left "Go promises nothing: it may drop a buffer sooner"
+l1 text 1.2,35.2 left "teal: a buffer, a piece of memory to write in"
+
+> Two requests have used a buffer. They put A and B back for others to use.
+quote `Put` fills the private slot or pushes to the local shared queue
+move A P[0]
+then move B P[1]
+expect 2 A+B teal
+
+> A garbage collection starts. A and B are not lost yet: they go to a spare cache.
+quote At the start of every GC cycle, the current contents move to a victim cache
+send G P "start"
+then move A V[0]
+move B V[1]
+
+> Request 1 needs a buffer. The pool is empty, so Go looks in the spare cache: A.
+quote looks in the victim cache, and only then calls `New`
+send R P "buffer?"
+then send P V "empty"
+then move A 31.4,10.9
+
+> Request 1 puts A back into the pool. B stays in the spare cache, unused.
+quote `Put` fills the private slot
+move A P[0]
+expect 2 A+B teal
+
+> The next collection starts. B lay there unused, so it is dropped. A moves down.
+quote the victim cache from the previous cycle is dropped
+send G V "start"
+then move B 4.4,23.4
+then hide B
+then move A V[0]
+then set r2 "B: not used between two collections, so it is gone"
+expect 1 A
+
+> Both requests need a buffer. One gets A. For the other Go has to make one: C.
+quote then calls `New`
+send R P "buffer?"
+then send P V "empty"
+then move A 31.4,10.9
+then send S P "buffer?"
+then send V N "empty"
+then show C
+then move C 31.4,21.9
+then set r1 "A: used between two collections, so it is still there"
+expect 2 A+C teal

@@ -1,0 +1,85 @@
+# A Go channel gets one free slot. Why does main now print nothing?
+writer go-02
+page go/sync_primitives_and_memory_model/the_go_memory_model.md
+stage 36 37.4 10
+pm text 5,2 "1. send 0"
+pn text 5,3.8 "2. print a"
+pf text 31,2 "1. write a"
+pg text 31,3.8 "2. receive"
+ct text 18,2.6 "channel, 0 slots"
+G cells 18,8.2 grey "_" side=6 tall=44
+S cells 18,8.2 grey hidden "_" side=42 tall=44
+M cells 5,8.2 blue "main" side=60 tall=30
+F cells 31,8.2 blue "worker" side=60 tall=30
+z value 9.9,8.2 gold "0"
+A cells 18,18.6 grey "_" side=104 tall=44 "variable a"
+O cells 18,26.6 grey "_" side=104 tall=44
+W value 30.4,13.4 purple "hello, world"
+C value 18,18.6 purple hidden "hello, world"
+ot text 11.9,26.6 right "main prints"
+r1 text 1.2,30.6 left ""
+r2 text 1.2,32.6 left ""
+l1 text 1.2,34.8 left "blue: runs. Orange: waits. Gold: the value sent"
+l2 text 1.2,36.6 left "purple: the text. Red: main read too early"
+
+> main wants to send 0. The channel has no slot for it, so main has to wait.
+quote var c = make(chan int)
+quote c <- 0             // (3)
+move M 9.2,8.2
+move z 14.6,8.2
+then paint M[0] orange
+expect 1 M orange
+
+> The worker first writes its text into a. main still waits with its 0.
+quote a = "hello, world" // (1)
+move W A[0]
+expect 1 M orange
+
+> Then the worker receives the 0. Only now is the send over, and main goes on.
+quote `(2)` is synchronized before `(3)` completes
+move F 27.5,8.2
+then move z 22.4,8.2
+then paint M[0] blue
+expect 2 M+F blue
+
+> So main reads a after the write, on every run. It prints hello, world.
+quote `print(a)` is guaranteed to print `hello, world`
+move M 5,18.6
+then send M A "read"
+then show C
+then move C 7,22.8
+then move C O[0]
+then set r1 "0 slots: main waits until the text is written"
+
+> Start again with one slot. main drops its 0 there and does not have to wait.
+quote on a buffered channel the send completes without waiting for a receiver
+quote make(chan int, 1)
+hide W+C+G
+move M 5,8.2
+move F 31,8.2
+move z 9.9,8.2
+set ct "channel, 1 slot"
+then show S
+move W 30.4,13.4
+move C 18,18.6
+then show W
+then move M 9.2,8.2
+move z 14.6,8.2
+then move z S[0]
+expect 1 M blue
+
+> Now main may reach a before the worker has written. Then it prints nothing.
+quote `print(a)` may run before the write and print the empty string
+move M 5,18.6
+then send M A "read"
+then send A M "empty" red
+then paint O[0] red
+set O[0] "nothing"
+expect 1 O red "nothing"
+
+> The worker writes too late. Which one comes first is now left to chance.
+quote the program becomes a race
+move W A[0]
+then move F 27.5,8.2
+then move z 22.4,8.2
+then set r2 "1 slot: main may read before the text is there"

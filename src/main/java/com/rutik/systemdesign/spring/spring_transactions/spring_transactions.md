@@ -559,6 +559,8 @@ already ran; consume the full output or apply `take` inside the transactional bo
 And nothing happens until subscription: a `@Transactional` method whose returned `Mono` is
 never subscribed opens no transaction and writes nothing.
 
+<!-- clip first-element-cancels-the-writes -->
+
 ---
 
 ## 7. Real-World Examples
@@ -897,9 +899,9 @@ BROKEN mental model: "virtual threads remove the thread-pool bottleneck"
     -> 200 concurrent requests max; request 201 queues at the connector
     -> at most 200 threads ever contend for HikariCP's 10 connections
 
-  Tomcat, virtual threads, effectively unbounded
-    -> 10,000 concurrent requests all admitted and all running
-    -> 10,000 threads contend for the SAME HikariCP 10 connections
+  Tomcat, virtual threads, no thread cap
+    -> up to 8,192 connections (the max-connections default) admitted and all running
+    -> up to 8,192 threads contend for the SAME HikariCP 10 connections
     -> the queue did not disappear; it MOVED from the connector to the pool,
        and it is now invisible in your thread metrics
 
@@ -907,11 +909,13 @@ FIXED mental model: the pool is the real admission control
     -> size HikariCP to what the database can serve, not to the thread count
     -> set spring.datasource.hikari.connection-timeout so waiters fail fast
        instead of piling up behind a 30s default
-    -> keep transactions short: with 10k concurrent virtual threads, every
+    -> keep transactions short: with thousands of concurrent virtual threads, every
        millisecond a connection is held is multiplied by the arrival rate
     -> put an explicit concurrency limit in front of the endpoint
        (@ConcurrencyLimit, a bulkhead, or a bounded executor)
 ```
+
+<!-- clip queue-moves-to-the-connection-pool -->
 
 The practical rule: enabling virtual threads makes long transactions **worse**, not
 better. Every pitfall above — the external HTTP call inside a transaction, the
@@ -1058,6 +1062,8 @@ XA (two-phase commit) provides ACID consistency across multiple resources within
 **Short:** Catching an exception inside a shared REQUIRED transaction cannot clear its rollback-only mark, so commit later fails.
 
 If an inner method runs in a *new* physical transaction (`REQUIRES_NEW`), its rollback is independent: it rolls back its own transaction and the outer one can catch the exception and continue/commit normally. But if the inner method participates in the *same* transaction (default `REQUIRED`) and throws a rollback-triggering exception, Spring marks the shared transaction `rollback-only`; even if the outer method catches the exception and tries to proceed, the eventual commit fails with `UnexpectedRollbackException` ("Transaction silently rolled back because it has been marked as rollback-only"). The lesson: catching an exception does not un-mark a transaction for rollback within the same physical transaction — to truly isolate a failing sub-operation so the caller can recover, run it in `REQUIRES_NEW`, or do not let it mark the shared transaction rollback-only.
+
+<!-- clip caught-inner-failure-still-cannot-commit -->
 
 **Q: A WebFlux endpoint returns `transactionalFlux.next()` and the row it inserted is gone afterwards. Why?**
 **Short:** next() cancels the upstream after the first element, and since Framework 5.3 a cancel signal rolls back the reactive transaction.

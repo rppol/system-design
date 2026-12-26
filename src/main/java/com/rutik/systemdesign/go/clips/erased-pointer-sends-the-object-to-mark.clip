@@ -1,0 +1,106 @@
+# Go's garbage collector reads each stack only once. How does it not miss an object?
+writer go-02
+page go/the_runtime_and_garbage_collector/the_runtime_and_garbage_collector.md
+stage 36 37.8 10
+S cells 12,9.4 blue "p|b" side=44 tall=30 "stack"
+PP text 9.9,7.7 ""
+B value 20,12.8 blue "B"
+C value 30.8,6.2 blue "C"
+fr text 30.8,9 hidden "freed"
+g magnifying-glass 7,6.6 teal hidden h=26
+J gear 4.6,18.8 grey h=30
+jt text 4.6,20.4 "goroutine"
+X scissors 7.9,18.8 orange hidden h=22
+W shield 30.8,17.6 teal hidden h=26
+wt text 30.8,18.7 hidden "write barrier"
+Q cells 17.6,24 grey "_ _" side=44 tall=44 below "list of the collector: names of objects"
+x value 20,12.8 gold hidden "B"
+y value 25.3,21.2 gold hidden "C"
+r1 text 1.2,29.8 left ""
+r2 text 1.2,31.7 left ""
+l1 text 1.2,33.6 left "blue: not found yet. Gold: found, still to look at"
+l2 text 1.2,35.4 left "purple: done. Red: freed, but still in use"
+l3 text 1.2,37.2 left "b and p: variables. The glass is the collector"
+link S[1] B
+link B C
+
+> The collector begins at the stack of a goroutine. b leads to B: on the list.
+quote Scan roots, drain the grey work queues
+show g
+then send S[1] B gold
+then paint B gold
+show x
+then move x Q[0]
+then paint S[0..1] purple
+expect 1 B gold
+
+> The stack is done and will not be read again. Now the goroutine puts C into p.
+quote No stack is ever scanned twice in one cycle
+send J PP "p = C"
+then link S[0] C
+
+> Suppose the goroutine just cuts the link from B to C. Only p leads to C now.
+quote if the mutator removes the last reference to a white object
+show X from J
+then move X 25,17.6
+then move X 25.4,11.1
+then unlink B C
+expect 1 C blue
+
+> The collector looks at B and finds no link there. Its list is empty: finished.
+quote drain the grey work queues
+hide X
+move g 11.4,26.1
+then move x 20,12.8
+move g 20,10.9
+then hide x
+paint B purple
+expect 1 C blue
+
+> C was never found, so its memory is freed. But the goroutine still uses it.
+quote A violation would sweep a live object
+paint C red
+show fr
+then send J PP "use"
+then send S[0] C red
+then set r1 "no write barrier: C is freed while p leads to it"
+expect 1 C red
+
+> Start again before the cut. Go's write barrier first puts C on the list.
+quote if the mutator removes the last reference to a white object mid cycle, the barrier shades it
+hide fr+g
+move X 7.9,18.8
+paint B gold
+paint C blue
+link B C
+then move x Q[0]
+move g 7,6.6
+then show x+g
+show W+wt
+then show X
+then move X 26,17.6
+then send W C "found" gold
+then paint C gold
+then link wt Q[1] gold
+show y
+then move y Q[1]
+then move X 25.4,11.1
+then unlink B C
+expect 2 B+C gold
+
+> The collector takes B, then C. So C is found, though the stack was read once.
+quote so it survives to the next cycle instead of being lost
+hide X
+unlink wt Q[1]
+move g 11.4,26.1
+then move x 20,12.8
+move g 20,10.9
+then hide x
+paint B purple
+then move g 24,26.1
+then move y 30.8,6.2
+move g 30.8,4.5
+then hide y
+paint C purple
+then set r2 "with the write barrier: C is found, and it stays"
+expect 2 B+C purple

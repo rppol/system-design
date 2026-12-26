@@ -58,13 +58,15 @@ and does not return an error unless you call `scanner.Err()` — which most code
 because the loop already ended. An unchecked `defer w.Flush()` returns an error into the
 void; the last 3,900 bytes of your report never reach the disk and the process exits
 successfully. A `time.Time` that went through JSON and came back has a wall reading and no
-monotonic reading, so a subtraction that was rock-solid in a unit test goes negative in
-production the one night NTP steps the clock backwards by 40 ms.
+monotonic reading, so 20 ms of work that a unit test measured correctly reads as -20 ms in
+production the one night the clock is stepped backwards by 40 ms.
+
+<!-- clip json-leaves-the-stopwatch-behind -->
 
 **Key insight**: the standard library's most dangerous APIs are the ones that **fail by
 returning a smaller correct-looking answer**. A crash is cheap — you find it in staging. A
 `Scanner` that gives you the first 90,412 rows of a 118,000-row file, or a `Duration` that
-is -0.04 seconds instead of 12.3, is expensive, because everything downstream keeps working
+is -20 ms instead of 20 ms, is expensive, because everything downstream keeps working
 and nothing tells you the input was truncated. Learn where those are, and this module has
 paid for itself.
 
@@ -318,9 +320,9 @@ doWork()
 elapsed := time.Since(start)   // monotonic minus monotonic. NTP cannot touch this.
 ```
 
-If the machine's clock is stepped backwards by 40 ms in the middle of `doWork` — a routine
-NTP correction, not an exotic failure — `elapsed` is still correct, because neither operand
-consulted the wall clock. That is the entire reason the monotonic reading exists.
+If the machine's clock is stepped backwards by 40 ms in the middle of `doWork` (an NTP
+client that is set to step, or a person who sets the date), `elapsed` is still correct,
+because neither operand consulted the wall clock. That is the entire reason the monotonic reading exists.
 
 The moment a `Time` is serialized, the monotonic half is dropped, because it is meaningless
 outside the process that produced it:

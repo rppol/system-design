@@ -1,0 +1,104 @@
+# We trace some calls to see how fast they are. Why do the traces look slow?
+writer frontend-01
+page frontend_platform/case_studies/design_a_client_observability_and_rum_pipeline.md
+stage 36 40.8 10
+bt text 5.7,1.5 "browser"
+B cells 5.7,9 grey "_" side=84 tall=126
+at text 30.6,1.5 "API, other origin"
+A cells 30.6,9 grey "_" side=84 tall=126
+P value 5.7,5.6 blue hidden "price?"
+T value 5.7,12.4 blue hidden "price?"
+H value 18.2,12.4 purple hidden "trace header"
+Q value 5.7,12.4 grey hidden "may I?"
+Y value 30.6,12.4 green hidden "yes"
+a bar 20.8,18.4 blue w=200 0 "no header" ""
+b bar 20.8,20.9 purple w=200 0 "with header" ""
+dt text 14.6,26.2 right "trace store"
+D cells 21.6,26.2 grey "_" side=120 tall=40
+R value 26,20.9 purple hidden "2 trips"
+R1 value 16,20.9 purple hidden "1 trip"
+o1 text 1.1,30.4 left ""
+o2 text 1.1,32.2 left ""
+lg text 1.1,34.7 left "blue: no trace header, purple: with it"
+lg2 text 1.1,36.5 left "orange: the browser holds it back"
+lg3 text 1.1,38.3 left "1 trip: to the API and back"
+lg4 text 1.1,40.1 left "here the browser calls this address for the first time"
+math 1 + 1 = 2
+
+> A page asks another origin for a price twice. One of the calls gets a trace.
+quote needs the browser to send `traceparent` with each API call
+show P+T
+then show H
+then move H 5.7,12.4
+then hide H
+paint T purple
+expect 1 P blue
+expect 1 T purple
+
+> The plain call leaves at once. For the header the browser must ask first.
+quote adding it means the browser first sends an `OPTIONS` preflight
+paint T orange
+then show Q
+then move Q 30.6,12.4
+move P 30.6,5.6
+fill a 1/4
+fill b 1/4
+then hide Q
+set P "price"
+show Y
+then move Y 5.7,12.4
+move P 5.7,5.6
+fill a 2/4
+fill b 2/4
+then hide Y
+set a "1 trip"
+paint T purple
+expect 1 P blue
+
+> Only now does the traced call leave. It takes 2 trips, the plain call took 1.
+quote the real request waits one full round trip
+move T 30.6,12.4
+fill b 3/4
+then set T "price"
+then move T 5.7,12.4
+fill b 4/4
+then set b "2 trips"
+expect 1 T purple
+
+> Only the traced call is stored. So the traces look slower than the other calls.
+quote the traces you collect are from sessions that are slower than the ones you do not collect
+show R
+then move R 21.6,26.2
+then set o1 "other origin: traced 2 trips, not traced 1 trip"
+
+> Start again. The API is on the page's own origin now, so no question is needed.
+quote every API call is same-origin, needs no CORS at all, and carries `traceparent` for free
+set at "API, same origin"
+hide R
+set P "price?"
+set T "price?"
+fill a 0
+fill b 0
+set a ""
+set b ""
+then
+then move P 30.6,5.6
+move T 30.6,12.4
+fill a 1/4
+fill b 1/4
+then set P "price"
+set T "price"
+then move P 5.7,5.6
+move T 5.7,12.4
+fill a 2/4
+fill b 2/4
+then set a "1 trip"
+set b "1 trip"
+expect 1 P blue
+expect 1 T purple
+
+> Both take 1 trip. The stored call is as fast as the call that is not stored.
+quote A sampling scheme must not change the behavior of the sampled population.
+show R1
+then move R1 21.6,26.2
+then set o2 "same origin: traced 1 trip, not traced 1 trip"

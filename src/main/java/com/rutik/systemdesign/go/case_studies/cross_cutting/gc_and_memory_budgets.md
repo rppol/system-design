@@ -52,7 +52,7 @@ Four configurations, and the honest case for each.
 | **Default** | nothing set | 2 x live | Local development, batch jobs with generous memory, anything not in a container. The moment there is a memory limit, this is a latent OOM. |
 | **Recommended** | `GOMEMLIMIT` = 90% of container limit, `GOGC=100` | min(2 x live, limit) | Almost every long-running service. `GOGC` governs the normal case; `GOMEMLIMIT` catches the tail. |
 | **Latency-tuned** | `GOMEMLIMIT` = 90%, `GOGC=200`–`400` | min(3–5 x live, limit) | Services with a small live heap and a very high allocation rate, where GC cycles are the CPU cost. You are spending memory to buy CPU. |
-| **Hard-capped** | `GOGC=off`, `GOMEMLIMIT` = 90% | grows to the limit, then GC continuously | Narrow: a workload whose live heap is *known, stable, and far below* the limit, where you want the fewest possible GC cycles. Dangerous otherwise — see §10.2. |
+| **Hard-capped** | `GOGC=off`, `GOMEMLIMIT` = 90% | grows to just under the limit, then one GC cycle for each fill | Narrow: a workload whose live heap is *known, stable, and far below* the limit, where you want the fewest possible GC cycles. Dangerous otherwise — see §10.2. |
 
 **The strategy that no longer exists: the ballast.** Before `[1.19]` the trick was to allocate a large `[]byte` at startup that was never touched, inflating the apparent live heap so `GOGC`'s ratio produced a bigger absolute target. It worked, it was clever, and it is now strictly worse than `GOMEMLIMIT` in every respect: the ballast is a fixed lie about your live heap, so it does not adapt, and it inflates the target even when you are near the limit — the exact opposite of what you want there. If you find a ballast in a codebase, deleting it and setting `GOMEMLIMIT` is a straight upgrade.
 
@@ -124,11 +124,11 @@ xychart-beta
     x-axis "seconds" [0, 5, 10, 15, 20, 25, 30, 35, 40]
     y-axis "MB" 0 --> 800
     line "GOGC=100" [221, 442, 221, 442, 221, 442, 221, 442, 221]
-    line "GOGC=off, GOMEMLIMIT=630MiB" [221, 400, 600, 630, 400, 600, 630, 400, 600]
+    line "GOGC=off, GOMEMLIMIT=630MiB" [221, 442, 630, 221, 442, 630, 221, 442, 630]
     line "GOGC=50" [221, 330, 221, 330, 221, 330, 221, 330, 221]
 ```
 
-Three lines, all with a live heap of 221 MB. The first is `GOGC=100` with no limit: a clean sawtooth peaking at 442 MB, one collection per tooth. The second is `GOGC=off, GOMEMLIMIT=630MiB`: the heap climbs unimpeded to the ceiling, then the collector runs back-to-back to hold it there — fewer cycles overall, far more CPU once it arrives. The third is `GOGC=50`: teeth half as tall, twice as many, peak 330 MB.
+Three lines, all with a live heap of 221 MB. The first is `GOGC=100` with no limit: a clean sawtooth peaking at 442 MB, one collection per tooth. The second is `GOGC=off, GOMEMLIMIT=630MiB`: the heap climbs past 442 MB to about 630 MB. That is just under the 661 MB limit, because stacks, runtime metadata and 3% headroom take the rest. One collection then brings it back to 221 MB, so there are fewer cycles than with `GOGC=100`. The collector runs back-to-back only when the live heap itself comes near the limit. The third is `GOGC=50`: teeth half as tall, peak 330 MB. In a real run they also come twice as often, which a chart with one point every 5 seconds cannot show.
 
 Read the picture as a budget, not a performance graph. The area under a tooth is memory you are renting; the number of teeth is CPU you are spending. `GOGC` moves you along that trade, and `GOMEMLIMIT` is the wall you are not allowed to hit.
 
@@ -160,6 +160,8 @@ stateDiagram-v2
 
 The transition that matters is `Tightening → Thrashing`. `GOMEMLIMIT` is soft, so as the live heap approaches it the runtime does not fail — it collects more and more often, because the space between "current heap" and "the limit" is the only room it has to allocate into. Throughput collapses while every health check still passes and every allocation still succeeds. Then either the live heap alone crosses the limit (the runtime cannot collect its way out of *live* data, so the OOM killer takes over anyway) or load drops and it recovers. Both outcomes look identical for the first ninety seconds, which is why you alert on GC CPU fraction rather than on memory.
 
+<!-- clip live-heap-squeezes-out-allocation-room -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics
@@ -179,7 +181,7 @@ The rule is one line: **the next collection targets `live_heap × (1 + GOGC/100)
 
 Two properties fall out of the ratio that people repeatedly get wrong:
 
-**The cycle count scales inversely, not the CPU.** Going from `GOGC=100` to `GOGC=200` halves the *number* of cycles, but each cycle marks the same live heap, so mark cost per cycle is unchanged. Total GC CPU roughly halves. Going to `GOGC=400` halves it again — and you have now spent 663 MB of extra memory for the second halving versus 221 MB for the first. Diminishing returns arrive fast; past `GOGC=300` you are usually buying very little.
+**The cycle count scales inversely, not the CPU.** Going from `GOGC=100` to `GOGC=200` halves the *number* of cycles, but each cycle marks the same live heap, so mark cost per cycle is unchanged. Total GC CPU roughly halves. Going to `GOGC=400` halves it again — and you have now spent 442 MB of extra memory for the second halving versus 221 MB for the first. Diminishing returns arrive fast; past `GOGC=300` you are usually buying very little.
 
 **It is a ratio, so it amplifies growth.** If a traffic spike doubles your live heap from 221 MB to 442 MB, `GOGC=100` doubles your peak from 442 MB to 884 MB. The margin you thought you had disappears at exactly twice the rate you expected. This is the single strongest argument for always pairing `GOGC` with `GOMEMLIMIT`.
 
@@ -189,14 +191,14 @@ Two properties fall out of the ratio that people repeatedly get wrong:
 
 ```
 next GC target = min( live_heap x (1 + GOGC/100),
-                      GOMEMLIMIT - (stacks + runtime metadata + free spans) )
+                      GOMEMLIMIT - (stacks + runtime metadata) - 3% headroom )
 ```
 
 Three behaviours follow, in order of how close you are to the ceiling:
 
 1. **Far below it**: `GOGC` wins every time. `GOMEMLIMIT` is inert and costs nothing.
 2. **Approaching it**: the second term becomes smaller, so cycles start earlier and more often. GC CPU rises smoothly — this is the intended behaviour and it is the tail case you set the limit for.
-3. **At it**: the runtime collects continuously and the scavenger returns free spans to the OS aggressively. If the *live* heap alone approaches the limit, there is nothing left to collect and the runtime will exceed the limit rather than fail an allocation. **`GOMEMLIMIT` never causes an out-of-memory panic; it causes CPU spend, and then it gives up.**
+3. **At it**: the scavenger returns free spans to the OS aggressively, and the closer the *live* heap comes to the limit, the less each cycle frees. If the live heap alone approaches the limit, the runtime collects continuously, there is nothing left to collect, and the runtime will exceed the limit rather than fail an allocation. **`GOMEMLIMIT` never causes an out-of-memory panic; it causes CPU spend, and then it gives up.**
 
 **The GC CPU limiter is the guardrail on behaviour 3.** The runtime caps the collector at **50% of `GOMAXPROCS`** — without it, a program in the spiral would stop making progress entirely, which is worse than being killed because it never recovers and never crashes. With the limiter, a spiralling process runs at roughly half throughput, which is (a) survivable if the pressure is transient and (b) unmistakable on a dashboard.
 
@@ -281,8 +283,8 @@ Step 2 — GOMEMLIMIT = 0.9 x C  -  X
 
 Step 3 — check the headroom ratio:
            headroom = GOMEMLIMIT / L
-           headroom >= 2.0   -> GOGC=100 will never bind. Ship it.
-           1.3 <= headroom < 2.0 -> GOGC=100 with GOMEMLIMIT binding at
+           headroom >= 2.2   -> GOGC=100 binds first, GOMEMLIMIT rarely does. Ship it.
+           1.3 <= headroom < 2.2 -> GOGC=100 with GOMEMLIMIT binding at
                                     the tail. Fine, and expect a few
                                     percent more GC CPU under load.
            headroom <  1.3  -> DANGER. You are one traffic spike from
@@ -332,7 +334,7 @@ Step 3: headroom = 3.86 / 3.1 = 1.24  -> DANGER
 No GOGC setting fixes this. At GOGC=100 the target is 6.2 GB, so
 GOMEMLIMIT binds constantly and the service lives in permanent
 tightening. The real answers, in order:
-  1. Raise C to 8 GiB   -> headroom 2.3, and it is cheaper than
+  1. Raise C to 8 GiB   -> headroom 2.5, and it is cheaper than
                            an engineer week
   2. Cap the LRU by BYTES, not entry count, at 1.5 GB
   3. Move the cache out of process (Redis) and stop paying GC to
@@ -390,7 +392,7 @@ It interacts with memory through **GC assist**. When a goroutine allocates while
 |---|---|---|---|
 | Knows about the container limit | no | yes | yes |
 | Adapts to workload size | yes | no | yes |
-| Steady-state GC cost | proportional and predictable | zero until the ceiling, then extreme | proportional |
+| Steady-state GC cost | proportional and predictable | one cycle for each fill of the limit, extreme once the live heap comes near it | proportional |
 | Behaviour on a leak | OOM at 2x the leaked heap | continuous GC, then OOM | continuous GC, then OOM |
 | Behaviour on a spike | peak doubles with the spike | absorbed until the ceiling | absorbed, GC CPU rises |
 | Failure mode | `SIGKILL`, no warning | throughput collapse, then `SIGKILL` | throughput degradation, observable |
@@ -461,9 +463,9 @@ The generalisation: **`inuse_space` is an input to the budget, not the budget.**
 
 A team sets `GOGC=off` with `GOMEMLIMIT=3.6GiB` on a 4 GiB service holding a fixed 800 MB cache. It works beautifully for four months: essentially zero GC cycles in steady state, minimal GC CPU, clean latency percentiles.
 
-Then a feature adds per-tenant state and live heap grows to 3.4 GB across a quarter, invisibly, because the memory graph looked identical the whole time — with `GOGC=off` the heap always sits at the ceiling, so "heap at the ceiling" was the normal picture from day one. With only 200 MB of headroom the runtime began collecting continuously, GC CPU went from 2% to the 50% limiter cap, throughput halved, and p99 went from 40 ms to 2.1 s. The dashboard everyone watched — memory — did not move at all.
+Then a feature adds per-tenant state and live heap grows to 3.4 GB across a quarter, invisibly, because the memory graph looked identical the whole time — with `GOGC=off` the process memory always climbs to the ceiling and stays near it, so "memory at the ceiling" was the normal picture from day one. With less than 500 MB of headroom the runtime began collecting continuously, GC CPU went from 2% to the 50% limiter cap, throughput halved, and p99 went from 40 ms to 2.1 s. The dashboard everyone watched — memory — did not move at all.
 
-**Why `GOGC=off` hides this.** With `GOGC` on, live-heap growth shows up immediately as the sawtooth floor rising. With it off, there is no sawtooth. The one honest signal is `/gc/heap/live:bytes` and, secondarily, GC CPU fraction. If you run `GOGC=off`, both are mandatory, not optional.
+**Why `GOGC=off` hides this.** With `GOGC` on, live-heap growth shows up immediately as the sawtooth floor rising. With it off, the heap fills the limit before each cycle and the process keeps those pages, so a memory graph shows the same flat line for any live heap. The one honest signal is `/gc/heap/live:bytes` and, secondarily, GC CPU fraction. If you run `GOGC=off`, both are mandatory, not optional.
 
 ```
 # The alert that would have caught it four months earlier.
@@ -474,7 +476,7 @@ Then a feature adds per-tenant state and live heap grows to 3.4 GB across a quar
 
 ### 10.3 Forgetting that `GOMEMLIMIT` cannot see cgo or mmap
 
-A service embedding a C image decoder set `GOMEMLIMIT` to 90% of its 2 GiB limit and still OOMKilled under load. The Go heap peaked at 900 MB — comfortably inside — while the C library held 1.2 GB of decode buffers on the C heap. The runtime saw 900 MB, was satisfied, and never collected harder; the cgroup saw 2.1 GB and killed it.
+A service embedding a C image decoder set `GOMEMLIMIT` to 90% of its 2 GiB limit and still OOMKilled under load. The Go heap peaked at 900 MB — comfortably inside — while the C library held 1.3 GB of decode buffers on the C heap. The runtime saw 900 MB, was satisfied, and never collected harder; the cgroup saw 2.2 GB and killed it.
 
 **Detection.** Compare RSS against what the runtime thinks it has mapped:
 
@@ -565,7 +567,7 @@ As live heap approaches the limit, the space the runtime has left to allocate in
 
 **Q: When is `GOGC=off` with a hard `GOMEMLIMIT` right, and when is it dangerous?**
 
-It is right when peak live heap is known, measured, and stable — a fixed-size cache, a bounded dataset — sits at least 3x below the limit, and the allocation rate is high enough that cycle count is a cost you have actually measured. You get near-zero GC in steady state. It is dangerous the moment assumption one stops holding, and it hides that from you: with `GOGC` on, a growing live heap raises the sawtooth floor visibly, but with it off the heap always sits at the ceiling, so the memory graph looks identical whether live heap is 800 MB or 3.4 GB. When headroom finally runs out you get continuous GC, throughput halved by the CPU limiter, and no warning on the dashboard people watch. If you run `GOGC=off`, alerting on `/gc/heap/live:bytes` and GC CPU fraction is mandatory.
+It is right when peak live heap is known, measured, and stable — a fixed-size cache, a bounded dataset — sits at least 3x below the limit, and the allocation rate is high enough that cycle count is a cost you have actually measured. You get near-zero GC in steady state. It is dangerous the moment assumption one stops holding, and it hides that from you: with `GOGC` on, a growing live heap raises the sawtooth floor visibly, but with it off the process memory always sits near the ceiling, so the memory graph looks identical whether live heap is 800 MB or 3.4 GB. When headroom finally runs out you get continuous GC, throughput halved by the CPU limiter, and no warning on the dashboard people watch. If you run `GOGC=off`, alerting on `/gc/heap/live:bytes` and GC CPU fraction is mandatory.
 
 **Q: How do you measure live heap honestly?**
 
@@ -585,7 +587,7 @@ Five things. Garbage awaiting the next collection, which at `GOGC=100` can equal
 
 **Q: Does `GOMEMLIMIT` account for cgo allocations? What do you do about it?**
 
-No. `GOMEMLIMIT` covers only memory the Go runtime manages, so a C library's `malloc` and any `mmap`'d region are entirely invisible to it and entirely visible to the cgroup. A service can hold 900 MB of Go heap — comfortably inside its limit — plus 1.2 GB of C decode buffers, and be killed while the runtime believes everything is fine. Detect it by comparing process RSS against `/memory/classes/total:bytes`: a large and load-correlated gap is unmanaged memory. Then set `GOMEMLIMIT` below `0.9 × limit − peak_unmanaged` and bound the unmanaged part in its own terms — a semaphore over concurrent decodes, a fixed-cap buffer pool. The runtime cannot help; this is manual accounting.
+No. `GOMEMLIMIT` covers only memory the Go runtime manages, so a C library's `malloc` and any `mmap`'d region are entirely invisible to it and entirely visible to the cgroup. A service can hold 900 MB of Go heap — comfortably inside its limit — plus 1.3 GB of C decode buffers, and be killed while the runtime believes everything is fine. Detect it by comparing process RSS against `/memory/classes/total:bytes`: a large and load-correlated gap is unmanaged memory. Then set `GOMEMLIMIT` below `0.9 × limit − peak_unmanaged` and bound the unmanaged part in its own terms — a semaphore over concurrent decodes, a fixed-cap buffer pool. The runtime cannot help; this is manual accounting.
 
 **Q: How does `GOMAXPROCS` interact with GC, and what changed in Go 1.25?**
 
@@ -601,7 +603,7 @@ Refuse to tune it and say why. `GOMEMLIMIT` lands at 3.86 GB, giving 1.24x headr
 
 **Q: Someone proposes `GOGC=400` to cut GC CPU. How do you evaluate it?**
 
-Check the returns and the risk separately. Going from 100 to 200 halves GC cycles for one extra multiple of live heap; going from 200 to 400 halves them again but costs two more multiples — so the second halving is three times as expensive in memory as the first, and past about 300 you are buying very little. Then check headroom: at `GOGC=400`, peak heap is 5x live, so it is only safe when live heap is small and stable relative to the limit. Finally, insist on the measurement — one variable changed, on part of the fleet, comparing GC CPU fraction, p99 latency, and peak RSS against the unchanged part. Changing both knobs in one deploy leaves you unable to attribute either effect.
+Check the returns and the risk separately. Going from 100 to 200 halves GC cycles for one extra multiple of live heap; going from 200 to 400 halves them again but costs two more multiples — so the second halving is twice as expensive in memory as the first, and past about 300 you are buying very little. Then check headroom: at `GOGC=400`, peak heap is 5x live, so it is only safe when live heap is small and stable relative to the limit. Finally, insist on the measurement — one variable changed, on part of the fleet, comparing GC CPU fraction, p99 latency, and peak RSS against the unchanged part. Changing both knobs in one deploy leaves you unable to attribute either effect.
 
 **Q: What should you alert on for Go memory, and in what order?**
 

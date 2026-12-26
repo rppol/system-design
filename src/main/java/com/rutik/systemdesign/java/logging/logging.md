@@ -282,7 +282,7 @@ The rule of thumb: parameterized `{}` defers *formatting*, not *argument evaluat
     <appender name="ASYNC_FILE" class="ch.qos.logback.classic.AsyncAppender">
         <appender-ref ref="FILE"/>
         <queueSize>512</queueSize>
-        <discardingThreshold>20</discardingThreshold> <!-- drop below WARN at 80% full -->
+        <discardingThreshold>102</discardingThreshold> <!-- free places, not percent: drop below WARN when fewer are left -->
         <neverBlock>false</neverBlock>                <!-- block caller, don't lose events -->
         <includeCallerData>false</includeCallerData>  <!-- caller data costs 10-20x; off in prod -->
     </appender>
@@ -300,36 +300,40 @@ The rule of thumb: parameterized `{}` defers *formatting*, not *argument evaluat
 
 `additivity="false"` on `com.payflow.payments` stops its events from also flowing up to `root`'s appenders — without it, every line under that package would be written twice (once by its own appender, once by root's). `discardingThreshold` and `neverBlock` are a deliberate latency-vs-durability dial, not a default to leave unexamined (§8, §10).
 
-**In plain terms.** "`queueSize` is how many log events may sit un-written at once, and `discardingThreshold` is a percentage of that queue reserved exclusively for WARN and ERROR — so the two numbers together decide, in advance, exactly which events you are willing to lose during an incident."
+**In plain terms.** "`queueSize` is how many log events may sit un-written at once, and `discardingThreshold` is how many of those places are kept for WARN and ERROR only, so the two numbers together decide, in advance, exactly which events you are willing to lose during an incident."
 
 Reading them as a loss policy rather than a tuning knob is the point. The defaults already encode a decision; the only question is whether the team made it deliberately.
 
 | Symbol | What it is |
 |--------|------------|
 | `queueSize` | Capacity of the bounded queue in events, not bytes. Default 256; 512 above |
-| `discardingThreshold` | Percent of `queueSize` kept free as WARN/ERROR headroom. Default 20 |
-| drop point | `queueSize - (queueSize x threshold/100)` — the depth at which TRACE/DEBUG/INFO start being discarded |
+| `discardingThreshold` | A count of free places, not a percent. With fewer free places than this, TRACE/DEBUG/INFO are discarded. Default `queueSize / 5` (102 here), and `0` discards nothing |
+| drop point | `queueSize - threshold + 1`: the depth from which TRACE/DEBUG/INFO are discarded |
 | `neverBlock` | What happens at 100% full: `false` blocks the caller (durability), `true` drops the event (latency) |
 
-**Walk one example.** The config above (`queueSize=512`, `discardingThreshold=20`):
+**Walk one example.** The config above (`queueSize=512`, `discardingThreshold=102`, which is also the default for this size):
 
 ```
-  reserved headroom   = 512 x 20 / 100 = 102 events   (WARN/ERROR only)
-  drop point          = 512 - 102      = 410 events   (80% full)
+  default threshold   = 512 / 5       = 102 free places
+  drop point          = 512 - 102 + 1 = 411 events   (80% full)
 
   behaviour by queue depth
-      0 - 409 events   -> everything enqueued, all levels
-    410 - 511 events   -> TRACE/DEBUG/INFO silently discarded, WARN/ERROR still queued
+      0 - 410 events   -> everything enqueued, all levels
+    411 - 511 events   -> TRACE/DEBUG/INFO silently discarded, WARN/ERROR still queued
           512 events   -> neverBlock=false: the CALLING thread blocks until a slot frees
                           neverBlock=true : the event is dropped, whatever its level
 
   how fast the queue can fill (Section 14's 500 RPS API)
     at 1 log line per request  =   500 events/second
-      512 events / 500 per sec = 1.02 s of total backlog capacity
-      410 events / 500 per sec = 0.82 s before INFO starts disappearing
+      411 events / 500 per sec = 0.82 s before INFO starts disappearing
+      512 events / 500 per sec = 1.02 s until the queue is full, if all lines are WARN or ERROR
 
   -> a disk stall of ONE SECOND is enough to start losing INFO lines
 ```
+
+A value of 20 in this file does not mean 20 percent: it means 20 free places, so INFO would be dropped only from 493 events on.
+
+<!-- clip queue-drops-info-first -->
 
 **Why this is the war story in Section 10.** The queue is sized in events, but the failure is measured in seconds of downstream stall — and 512 events at production rates is under a second of buffer. That is the arithmetic behind alerting on queue *depth* rather than on dropped-event counts: by the time events are being dropped, the evidence you wanted is already gone.
 
@@ -782,7 +786,7 @@ Additivity means a logger's events propagate up to its parent logger's appenders
 **Q: What's the difference between `discardingThreshold` and `neverBlock` on Logback's `AsyncAppender`, and what do they trade off?**
 **Short:** discardingThreshold drops low-priority events near capacity; neverBlock governs behavior once the queue is full.
 
-`discardingThreshold` silently drops TRACE/DEBUG/INFO events once the queue is mostly full, while `neverBlock` decides what happens when it is completely full. The default `discardingThreshold` is 20% of `queueSize`, protecting the appender from falling further behind while always preserving WARN/ERROR; `neverBlock=false` (default) makes the calling thread block once the queue is 100% full — protecting against total data loss at the cost of latency — while `neverBlock=true` drops the incoming event instead, protecting latency at the cost of potentially losing WARN/ERROR events too. This is a deliberate latency-vs-durability choice a team must make explicitly.
+`discardingThreshold` silently drops TRACE/DEBUG/INFO events once the queue is mostly full, while `neverBlock` decides what happens when it is completely full. The value is a count of free places, and the default is a fifth of `queueSize`, protecting the appender from falling further behind while always preserving WARN/ERROR; `neverBlock=false` (default) makes the calling thread block once the queue is 100% full — protecting against total data loss at the cost of latency — while `neverBlock=true` drops the incoming event instead, protecting latency at the cost of potentially losing WARN/ERROR events too. This is a deliberate latency-vs-durability choice a team must make explicitly.
 
 **Q: How does Log4j2 achieve such high logging throughput with Async Loggers?**
 **Short:** Log4j2's Async Loggers use the lock-free LMAX Disruptor ring buffer to publish events with a single CAS.

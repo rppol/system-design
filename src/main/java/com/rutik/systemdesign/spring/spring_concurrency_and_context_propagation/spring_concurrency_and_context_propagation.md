@@ -271,6 +271,8 @@ Lab run: 500 calls of an equivalent method, a HikariCP pool of 10, and `connecti
 
 The failures are `CannotCreateTransactionException`, caused by a HikariCP timeout. The arithmetic is simple: 10 connections at 100 ms each serve 100 tasks per second. In 2 seconds about 200 tasks finish, and the others time out. With the default timeout of 30 seconds this run would pass, and the same fault would appear only at a higher load.
 
+<!-- clip queue-moves-to-the-connection-pool -->
+
 ```java
 // FIX: limit at the resource, and hold the connection only for the SQL.
 @Service

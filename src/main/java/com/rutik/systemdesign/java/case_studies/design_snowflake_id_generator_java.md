@@ -658,13 +658,15 @@ periodically. K-ordered IDs only help if insertion order respects the sort.
 Runbook 1 (§8) covers a clock that steps back under a running process. Restoring a VM from a
 memory snapshot is a different case. The clock and the process memory both return to the
 moment of the snapshot, so `lastTimestamp` goes back too. `now < lastTimestamp` is never true
-and nothing throws. Until the clock is corrected, `nextId()` runs again through milliseconds
+and nothing throws. Firecracker works this way unless the load request sets `clock_realtime`. Until the clock is corrected, `nextId()` runs again through milliseconds
 that it used after the snapshot was taken, with the same node id, and it returns IDs that are
 already in the database. The later correction moves the clock forward, which is harmless.
 **Fix:** treat a restored instance as a new node. Give it a new node id before it issues an ID,
 and keep it out of the load balancer until `chronyc tracking` reports sync. A second VM started
 from the same snapshot needs its own node id for the same reason. A larger `MAX_CLOCK_SKEW_MS`
 does not help, because the check has nothing to compare with.
+
+<!-- clip restored-machine-repeats-its-numbers -->
 
 ---
 

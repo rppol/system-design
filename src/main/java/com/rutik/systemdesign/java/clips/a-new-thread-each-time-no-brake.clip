@@ -1,0 +1,214 @@
+# Virtual threads: why does a full job queue no longer slow the requests?
+writer java-01
+page java/case_studies/cross_cutting/backpressure_and_bounded_resources.md
+stage 36 45.6 10
+example 0 1 2 3 4 5 6 7 8 9 the requests of the drawing: a pool of 4 request threads, and a memory for 8 requests
+o text 1.2,1.5 left "requests outside"
+u users 33.4,3.4 grey h=26
+R cells 18.5,15 blue "_ _ _ _" side=76 tall=40 "a fixed pool of 4 request threads"
+V cells 18.5,15 blue hidden "_ _ _ _ _ _ _ _" side=36 tall=40 "virtual threads: a new one for each request"
+hide V[0..7]
+st text 14.6,21.3 left hidden "Semaphore, 4 permits"
+G gate 33.5,22.9 gold hidden h=26
+Q cells 14.5,26.7 purple "job job job" side=76 tall=26 below "job queue: full"
+g gear 31.6,27.4 purple h=26
+gw text 31.6,28.3 "worker"
+m bar 19.5,32.9 gold w=170 0 "memory" "0 of 8"
+r1 value 4.5,6 grey hidden "1"
+r2 value 8.5,6 grey hidden "2"
+r3 value 12.5,6 grey hidden "3"
+r4 value 16.5,6 grey hidden "4"
+r5 value 20.5,6 grey hidden "5"
+r6 value 24.5,6 grey hidden "6"
+r7 value 28.5,6 grey hidden "7"
+r8 value 32.5,6 grey hidden "8"
+r9 value 32.5,6 grey hidden "9"
+j1 dot 6.5,15 purple hidden
+j2 dot 14.5,15 purple hidden
+j3 dot 22.5,15 purple hidden
+j4 dot 30.5,15 purple hidden
+p1 dot 8.7,21.3 gold hidden
+p2 dot 10.3,21.3 gold hidden
+p3 dot 11.9,21.3 gold hidden
+p4 dot 13.5,21.3 gold hidden
+t1 text 1.2,35.9 left ""
+t2 text 1.2,37.9 left ""
+t3 text 1.2,39.9 left ""
+l1 text 1.2,42.7 left "blue: free thread, purple dot: a job, green: done"
+l2 text 1.2,44.7 left "orange: blocked, it does the job itself. Red: fails"
+
+> The job queue is full. So the thread that brings a job must do it itself.
+quote Submitting thread executes the task
+show r1 from u
+then move r1 R[0]
+fill m 1/8
+set m "1 of 8"
+then show j1
+then move j1 6.5,24.3
+then move j1 R[0]
+then hide j1
+paint R[0] orange
+
+> Three more do the same. Now all 4 request threads are blocked.
+quote when the pool and queue are both full the request thread runs the task itself
+show r2+r3+r4 from u
+then move r2 R[1]
+fill m 2/8
+set m "2 of 8"
+then move r3 R[2]
+fill m 3/8
+set m "3 of 8"
+then move r4 R[3]
+fill m 4/8
+set m "4 of 8"
+then show j2+j3+j4
+then move j2 14.5,24.3
+move j3 20.5,24.3
+move j4 24.5,24.3
+then move j2 R[1]
+move j3 R[2]
+move j4 R[3]
+then hide j2+j3+j4
+paint R[1]+R[2]+R[3] orange
+expect 4 R orange
+
+> So the next requests wait outside until a thread is free. That is the brake.
+quote resource: the throttle is the exhaustion of the request-thread pool.
+show r5+r6 from u
+then
+then paint R[0] blue
+paint r1 green
+then move r1 33.4,2.4
+fill m 3/8
+set m "3 of 8"
+then hide r1
+then move r5 R[0]
+fill m 4/8
+set m "4 of 8"
+then show j1
+then move j1 6.5,24.3
+then move j1 R[0]
+then hide j1
+paint R[0] orange
+set t1 "fixed pool: 4 at work, the others wait outside"
+expect 4 r2+r3+r4+r5
+expect 1 r6 grey
+
+> Start again with virtual threads. Each request gets a new thread of its own.
+quote the runtime mints a fresh virtual thread for the next request regardless of how many are blocked
+hide r2+r3+r4+r5+r6+R
+fill m 0
+set m "0 of 8"
+then show V
+paint r1 grey
+move r1 4.5,6
+move r2 8.5,6
+move r3 12.5,6
+move r4 16.5,6
+move r5 20.5,6
+move j1 V[0]
+move j2 V[1]
+move j3 V[2]
+move j4 V[3]
+then show r1 from u
+then show V[0]
+then move r1 V[0]
+fill m 1/8
+set m "1 of 8"
+then show j1
+then move j1 6.5,24.3
+then move j1 V[0]
+then hide j1
+paint V[0] orange
+expect 1 V orange
+
+> It is blocked too. But the next request does not feel it: it has its own thread.
+quote blocking the submitter throttles exactly one request and nothing upstream notices
+show r2+r3+r4 from u
+then show V[1]+V[2]+V[3]
+then move r2 V[1]
+move r3 V[2]
+move r4 V[3]
+fill m 4/8
+set m "4 of 8"
+then show j2+j3+j4
+then move j2 8.5,24.3
+move j3 12.5,24.3
+move j4 16.5,24.3
+then move j2 V[1]
+move j3 V[2]
+move j4 V[3]
+then hide j2+j3+j4
+paint V[1]+V[2]+V[3] orange
+expect 4 V orange
+
+> More and more come in, and nothing holds them back. The memory fills up.
+quote Requests keep arriving until some other limit is hit: heap, the DB pool
+move j2 V[4]
+move j3 V[5]
+move j4 V[6]
+move j1 V[7]
+show r5+r6+r7+r8 from u
+then show V[4]+V[5]+V[6]+V[7]
+then move r5 V[4]
+move r6 V[5]
+move r7 V[6]
+move r8 V[7]
+fill m 8/8
+set m "8 of 8"
+then show j2+j3+j4+j1
+then move j2 20.5,24.3
+move j3 22.5,24.3
+move j4 24.5,24.3
+move j1 25.5,24.3
+then move j2 V[4]
+move j3 V[5]
+move j4 V[6]
+move j1 V[7]
+then hide j2+j3+j4+j1
+paint V[4]+V[5]+V[6]+V[7] orange
+then show r9 from u
+then paint r9+m red
+set m "full"
+set t2 "virtual threads: nobody waits, the memory is full"
+expect 8 V orange
+
+> Start again. One fix: a Semaphore. To do its work, a request needs a permit.
+quote a `Semaphore` at the request-entry filter capping total in-flight requests
+hide r1+r2+r3+r4+r5+r6+r7+r8+r9+V[0..7]
+fill m 0
+set m "0 of 8"
+then paint V[0..7] blue
+paint m gold
+move r1 4.5,6
+move r2 8.5,6
+move r3 12.5,6
+move r4 16.5,6
+move r5 20.5,6
+then show st+G+p1+p2+p3+p4
+then show r1+r2+r3+r4 from u
+then show V[0..3]
+then move r1 V[0]
+move r2 V[1]
+move r3 V[2]
+move r4 V[3]
+fill m 4/8
+set m "4 of 8"
+then move p1 4.5,17.6
+move p2 8.5,17.6
+move p3 12.5,17.6
+move p4 16.5,17.6
+then paint V[0..3] orange
+expect 4 p1+p2+p3+p4 gold
+
+> No permit is left for request 5. It gets a 503 at once: the brake is back.
+quote answer 503 when there is none
+show r5 from u
+then show V[4]
+then move r5 V[4]
+then send V[4] G "permit?"
+then send G V[4] "no" red
+then paint r5 red
+then move r5 20.5,6
+dim V[4]
+set t3 "with a Semaphore: 4 at work, the others get a 503"

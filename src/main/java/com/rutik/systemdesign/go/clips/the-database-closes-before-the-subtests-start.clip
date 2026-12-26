@@ -1,0 +1,125 @@
+# A Go test closes its database with defer. Why do all its subtests find it closed?
+writer go-02
+page go/testing_benchmarking_and_fuzzing/testing_benchmarking_and_fuzzing.md
+stage 36 37.4 10
+example 1 2 3 the three subtests of this drawing
+T cells 5,4 blue "TestOrders" side=78 tall=30 "test function"
+R cells 18,4 grey "runner" side=70 tall=30 "go test"
+G cells 18,17.8 orange hidden "_" side=8 tall=128
+gt text 18,25.6 hidden "t.Parallel()"
+D database 31.8,18.8 grey h=40
+dn text 31.8,14.4 "database"
+ds text 31.8,21 ""
+S1 value 4,13 blue hidden "1"
+S2 value 4,17.8 blue hidden "2"
+S3 value 4,22.6 blue hidden "3"
+K value 5,7.6 purple hidden "Close"
+kt text 5,10.2 hidden "in a defer"
+ct text 27.4,8.4 ""
+r1 text 1.2,28.6 left ""
+r2 text 1.2,30.6 left ""
+l1 text 1.2,33 left "blue: runs. Orange: paused, the gate is shut"
+l2 text 1.2,34.8 left "green: open, or passed. Red: failed. Grey: over"
+l3 text 1.2,36.6 left "1, 2, 3: subtests. Purple: closes the database"
+
+> A test opens a database. A defer in its function is to close it at the end.
+quote defer db.Close()
+send T D "open"
+then paint D green
+set ds "open"
+then show K
+show kt
+expect 1 D green
+
+> The function starts 3 subtests. Each one stops at t.Parallel() and waits.
+quote Pauses this subtest, resumes it after the parent test function returns
+show G+gt
+show S1+S2+S3
+then move S1 14.8,13
+then paint S1 orange
+then move S2 14.8,17.8
+then paint S2 orange
+then move S3 14.8,22.6
+then paint S3 orange
+expect 3 S1+S2+S3 orange
+
+> Now the function returns. A defer runs on the return, so the database closes.
+quote the parent's `defer` fires on that return
+hide kt
+move K 24,8.4
+then move K 31.8,17.8
+then hide K
+paint D grey
+set ds "closed"
+paint T[0] grey
+expect 3 S1+S2+S3 orange
+
+> Only after the return does the runner open the gate. All 3 find it closed.
+quote before the subtests resume
+send T R "return"
+then send R G "go"
+then dim G
+paint S1+S2+S3 blue
+then move S1 24.8,13
+move S2 23.4,17.8
+move S3 22,22.6
+then send S1+S2+S3 D
+then paint S1+S2+S3 red
+then set r1 "defer: closes before the subtests run"
+expect 3 S1+S2+S3 red
+
+> Start again with t.Cleanup. The function gives the close to the test runner.
+quote `t.Cleanup(func() { db.Close() })` runs after every subtest completes
+hide S1+S2+S3
+paint T[0] blue
+paint D green
+set ds "open"
+show G
+move K 5,7.6
+then move S1 4,13
+move S2 4,17.8
+move S3 4,22.6
+paint S1+S2+S3 blue
+show K
+then move K 24.9,8.2
+then move K 24.9,4
+expect 1 D green
+
+> The subtests wait at the gate. The function returns, and nothing is closed.
+quote Pauses this subtest, resumes it after the parent test function returns
+show S1+S2+S3
+then move S1 14.8,13
+move S2 14.8,17.8
+move S3 14.8,22.6
+then paint S1+S2+S3 orange
+then paint T[0] grey
+send T R "return"
+expect 1 D green
+
+> The runner opens the gate. All 3 subtests can use the database, and they pass.
+quote resumes it after the parent test function returns
+send R G "go"
+then dim G
+paint S1+S2+S3 blue
+then move S1 24.8,13
+move S2 23.4,17.8
+move S3 22,22.6
+then send S1+S2+S3 D
+then paint S1+S2+S3 green
+expect 3 S1+S2+S3 green
+
+> Each subtest tells the runner: done. After the last, the runner does the close.
+quote Runs `fn` after the test **and all its subtests**
+send S1 R
+then set ct "done: 1 of 3"
+then send S2 R
+then set ct "done: 2 of 3"
+then send S3 R
+then set ct "done: 3 of 3"
+then move K 31.8,4
+then move K 31.8,17.8
+then hide K
+paint D grey
+set ds "closed"
+then set r2 "t.Cleanup: closes after the last subtest"
+expect 3 S1+S2+S3 green

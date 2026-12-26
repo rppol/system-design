@@ -1,0 +1,126 @@
+# Back from a post: why does the feed forget where you were?
+writer react-01
+page react/case_studies/design_a_news_feed_with_infinite_scroll.md
+stage 36 41.4 10
+D cells 9.2,16.7 gold hidden "_" side=6 tall=264
+V cells 17.5,4.9 blue "_" side=146 tall=30
+Vs text 25.6,9.1 left ""
+g text 3.4,29.5 left ""
+P1 cells 17.5,7 grey "_|_|_|_|_|_|_|_|_|_" side=112 tall=3
+P2 cells 17.5,14.4 grey hidden "_|_|_|_|_|_|_|_|_|_" side=112 tall=3
+P3 cells 17.5,21.8 grey hidden "_|_|_|_|_|_|_|_|_|_" side=112 tall=3
+P4 cells 17.5,29.2 grey hidden "_|_|_|_|_|_|_|_|_|_" side=112 tall=3
+paint P4[6] purple
+n1 text 1.5,4.6 left "page 1"
+n2 text 1.5,12 left ""
+n3 text 1.5,19.4 left ""
+n4 text 1.5,26.8 left ""
+M note 32.2,21.5 grey h=34
+Mt text 32,24 "saved:"
+N text 32,25.8 ""
+N2 text 32,27.5 ""
+O cells 17.5,18 purple hidden "_" side=146 tall=90
+Ot text 17.5,18 hidden "post 37 is open"
+K value 17.5,30.25 gold hidden "post 37"
+r1 text 1.5,35.2 left ""
+r2 text 1.5,37 left ""
+lg text 1.5,39 left "purple: post 37, gold: what the app saves"
+lg2 text 1.5,40.8 left "each line is a post, blue: the part on the screen"
+
+> A reader goes down a feed to post 37. It loads page by page, 10 posts each.
+example 1 4 the first and the last page of the feed
+quote Cursor pagination with a page size of 10 posts
+quote the reader was at post 37, which lives in page 4
+move V 17.5,8.9
+then show P2
+set n2 "page 2"
+then move V 17.5,16.3
+then show P3
+set n3 "page 3"
+then move V 17.5,23.7
+then show P4
+set n4 "page 4"
+then move V 17.5,31.1
+expect 1 P4 purple
+
+> A tap opens the post, and the feed goes away. The app saves the distance only.
+quote The first restoration implementation wrote `window.scrollY` into `sessionStorage`
+show D
+then set N "the distance"
+paint M gold
+then hide P1+P2+P3+P4+V
+set n1 ""
+set n2 ""
+set n3 ""
+set n4 ""
+show O+Ot
+then move V 17.5,4.9
+
+> Back again: only page 1 is there yet. The jump must stop where the feed ends.
+quote the document is one page tall and the offset is clamped
+hide O+Ot
+then show P1+V
+set n1 "page 1"
+then move V 17.5,9.1
+set g "goal"
+then paint V[0] red
+set Vs "stops here"
+
+> Pages 2 to 4 come now, but the jump is over. The screen stays at post 10.
+quote On a real 4G device the restore fired against a one-page-tall document, clamped, and then the pages arrived.
+show P2
+set n2 "page 2"
+then show P3
+set n3 "page 3"
+then show P4
+set n4 "page 4"
+then set r1 "saved a distance: back at post 10, not at 37"
+
+> Start again. Now the app saves which post it was and its page: 37 on page 4.
+quote pages 2, 3 and 4 are back in the cache
+quote store the anchor post's id and the intra-row offset
+set Vs ""
+set g ""
+hide D
+set N ""
+paint M grey
+move V 17.5,31.1
+paint V[0] blue
+then show K
+then move K 32.2,21.5
+then hide K
+paint M gold
+set N "post 37"
+set N2 "page 4"
+then hide P1+P2+P3+P4+V
+set n1 ""
+set n2 ""
+set n3 ""
+set n4 ""
+show O+Ot
+then move V 17.5,4.9
+
+> Back again: the screen waits at the top until all 4 pages are there.
+quote replay every page before positioning anything
+hide O+Ot
+then show P1+V
+set n1 "page 1"
+move Vs 25.6,4.9
+then set Vs "waits"
+paint V[0] orange
+then show P2
+set n2 "page 2"
+then show P3
+set n3 "page 3"
+then show P4
+set n4 "page 4"
+
+> Post 37 is there again, so the app looks for it and moves the screen to it.
+quote position by identity rather than by pixel
+set Vs ""
+move V 17.5,31.1
+move Vs 25.6,31.1
+then paint V[0] green
+set Vs "post 37"
+then set r2 "saved the post: back at post 37"
+expect 1 V green

@@ -247,6 +247,10 @@ private void refill() {
 
 **Key correctness invariant**: winning the CAS on `lastRefillNanos` claims one elapsed interval, so no interval is ever counted twice — losers skip and pick up the next interval on their next call. That CAS does *not* exclude concurrent `tryAcquire()` decrements, which is why the accumulate must be atomic in its own right. Two independent races, two CASes; conflating them is the classic way this implementation over-grants under load.
 
+The clip shows the same lost update on one word of a Bloom filter: two threads copy a value, and the later write wipes out the other one. A compare-and-set on the value stops it.
+
+<!-- clip two-bits-one-word-one-lost -->
+
 ### 4.3 Blocking `acquire()` with `Condition`
 
 ```java

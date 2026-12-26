@@ -172,6 +172,8 @@ flowchart LR
 
 The top path keeps a real node, so it can respond to a hover or reverse when the user clicks again. The bottom path deletes on time, so the React tree, focus and accessibility tree are already correct while the picture fades.
 
+<!-- clip the-picture-leaves-after-the-node -->
+
 ### FLIP inside a reconciled tree
 
 ```mermaid
@@ -384,6 +386,8 @@ Four conditions break the pair, and each one fails silently.
 2. **Either side outside the viewport.** React forms the pair only when both sides are visible. If the thumbnail has scrolled off, the hero gets a plain enter.
 3. **A Suspense fallback in between.** If the destination suspends and shows a fallback first, the old side is gone before the new side mounts. The content then animates with its enter animation when it arrives. Prefetched routes avoid this because the destination renders in the same commit.
 4. **`default="none"` without `share`.** `default="none"` turns off every trigger you do not list. A named pair with `default="none"` and no `share` prop stops morphing with no warning. Keep the explicit `share` value.
+
+<!-- clip the-skeleton-breaks-the-photo-pair -->
 
 Use `name` only for shared elements. For every other boundary, let React generate the name, so two instances of one component cannot collide.
 

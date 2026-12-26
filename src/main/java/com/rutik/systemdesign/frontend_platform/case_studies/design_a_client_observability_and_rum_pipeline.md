@@ -487,6 +487,8 @@ registerInstrumentations({
 
 The second option was rejected for a reason worth stating in an interview: when only sampled sessions pay the preflight, the traces you collect are from sessions that are slower than the ones you do not collect, by about one round trip per new URL. A sampling scheme must not change the behavior of the sampled population.
 
+<!-- clip the-trace-header-slows-its-own-sample -->
+
 Two cross-origin calls remained: a maps provider and a payment provider's tokenization endpoint. Neither is yours to change, so the tracer does not propagate to them. Their spans are client-only, and their timing detail needs the provider to send `Timing-Allow-Origin`, which the maps provider does and the payment provider does not.
 
 ### 4.5 Alerting on a p75 Core Web Vital rather than an average

@@ -367,10 +367,13 @@ late-labels-test-the-proxy | too much to draw (two lanes, a delay, a UI change, 
 canary-weight-outgrows-its-replica | same mechanism as devops/zone-preference-overloads-the-lone-pod (a fixed share on one pod), and the false verdict is cold-canary-fails-the-gate-on-cache-warmth on this page
 suspended-mpi-job-hits-a-sealed-jobset | upgrade note for one version
 weight-buckets-bypass-the-shared-file | comparison of 70 s and 4 s; the two halves are download-then-load-waits-for-the-last-byte and seeds-take-one-copy-peers-do-the-rest
+one-refresh-revokes-its-own-replacement | spring/three-tabs-one-refresh-token shows the same: a second use of the old token ends the family, the new token too; its marker is set in auth_in_the_browser.md 6.7, with 2 sentences on several tabs
 one-suffix-token-swaps-per-step | The requested clip would teach an automated jailbreak procedure.
 recent-months-look-clean | mlops/clips/clean-rows-turn-into-fraud-later.clip shows the same idea; its marker is now in ml/case_studies/design_fraud_detection.md (2), with one sentence on the 120-day cutoff of that page
 one-layer-is-gathered-used-and-freed | llm/only-one-layer-is-whole-at-a-time shows it and is on the page already (ML.md says skip)
 same-test-rows-cancel-the-shared-noise | llm clip shared-questions-cancel-out shows the same mechanism (paired comparison on the same items narrows the interval); its marker is in ml/ml_system_design/training_pipeline_design.md 14
+top-pair-is-glued-and-the-counts-change | llm clip top-pair-fuses-and-the-counts-move shows the same mechanism (count pairs, glue, recount, the new symbol wins next, order at encode); its marker is in ml/natural_language_processing/tokenization_deep_dive.md (5, merge loop)
+many-factors-vanish-or-blow-up | strength B, no clip with this name, the gate clip shows 0.9 over 100 steps
 l2-penalty-is-shrunk-for-the-noisy-weight | no finished script by this name; the batch L1/L2 clip covers the shrink steps
 good-split-pulls-the-signs-apart | existing clip uses XGBoost gradient sums and gamma rather than this page’s CART impurity example
 refit-on-new-samples-and-the-curves-wobble | no finished script by this name

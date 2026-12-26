@@ -1,0 +1,95 @@
+# Two Spring beans need each other. How can one of them be complete first?
+writer spring-01
+page spring/dependency_injection/dependency_injection.md
+stage 3 7.1 50
+t1 text 1.05,0.86 "1 finished"
+t2 text 2,0.86 "2 handed out early"
+t3 text 2.95,0.86 "3 factories"
+S cells 2,1.6 grey "_ _ _" side=110 tall=44
+A cells 1.167,4.1 grey "A _" side=52 tall=40 below "constructor needs B"
+B cells 2.833,4.1 grey "B _" side=52 tall=40 below "constructor needs A"
+F value 0.95,4.1 purple hidden "give out A"
+p1 text 1.66,3.88 ""
+q1 text 2.34,3.88 ""
+p2 text 2.34,4.4 ""
+q2 text 1.66,4.4 ""
+G value 2.95,1.6 gold hidden "A"
+G2 value 2,1.6 gold hidden "A"
+b1 value 2.6,4.1 green hidden "B"
+b2 value 0.867,1.6 green hidden "B"
+o1 text 0.55,5.65 left ""
+o2 text 0.55,6 left ""
+lg text 0.55,6.5 left "grey: not made. Blue: made, its field is empty"
+lg2 text 0.55,6.85 left "green: complete. Gold: the proxy of A. Red: fails"
+lg3 text 0.55,7.2 left "purple: the factory, it can give out A early"
+example 1 2 3 the numbers of the three maps in this drawing, in the order of the lookup
+
+> Spring wants to make A. But its constructor needs B, and that of B needs A.
+quote No instance exists until a constructor returns
+send p1 q1 "needs"
+then send p2 q2 "needs"
+expect 2 A[0]+B[0] grey
+
+> Spring looks for A in its three boxes of beans. None has it, so the start fails.
+quote so there is nothing to put in the cache. The result is `BeanCurrentlyInCreationException`.
+quote `DefaultSingletonBeanRegistry` holds three maps.
+send B S[0] "A?"
+then send S[0] B "no" red
+then send B S[1] "A?"
+then send S[1] B "no" red
+then send B S[2] "A?"
+then send S[2] B "no" red
+then paint A[0]+B[0] red
+then set o1 "constructors: neither can be made first"
+expect 2 A[0]+B[0] red
+
+> Start again with fields. The constructor of A needs no B now, so A is made.
+quote The container calls `A`'s constructor and puts a factory for `A` in `singletonFactories`.
+paint A[0]+B[0] grey
+set A "field for B"
+set B "field for A"
+then paint A[0] blue
+then show F from A[0]
+then move F S[2]
+expect 1 F purple
+
+> Box 3 holds a factory for A now. The field of A needs B, so Spring makes B.
+quote It injects `A`'s fields, so it creates `B`.
+send A B "needs"
+then paint B[0] blue
+expect 2 A[0]+B[0] blue
+
+> The field of B needs A. Boxes 1 and 2 are empty, but box 3 has the factory.
+quote `getSingleton("a")` misses `singletonObjects`, misses `earlySingletonObjects`, finds the factory
+send B S[0] "A?"
+then send S[0] B "no" red
+then send B S[1] "A?"
+then send S[1] B "no" red
+then send B S[2] "A?"
+expect 1 F purple
+
+> The factory gives out a proxy, a stand-in that calls A. B gets it early.
+quote calls it, and moves the result to `earlySingletonObjects`
+quote so `B` receives the proxy and not the raw `A`
+show G from A[0]
+then hide F
+then move G 2,1.6
+then show G2
+then move G2 B[1]
+then paint B[0] green
+then send G A[0] "calls"
+expect 1 B green
+expect 2 G+G2 gold
+
+> B is complete and goes to box 1. A gets B, so it is complete and goes there too.
+quote `B` finishes with a reference to the early `A`, then `A` finishes with the complete `B`.
+quote `spring.main.allow-circular-references` defaults to `false`
+show b1
+then move b1 0.867,1.6
+then show b2
+then move b2 A[1]
+then paint A[0] green
+then move G 1.233,1.6
+then set o2 "fields: both complete. Spring Boot: only if you allow it"
+expect 1 A green
+expect 2 b1+b2 green

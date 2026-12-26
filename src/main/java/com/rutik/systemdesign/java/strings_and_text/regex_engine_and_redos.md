@@ -237,6 +237,10 @@ The trailing `X` is the load-bearing term. Without it the very first split
 perfectly fast in every test you write with valid input. ReDoS is a
 *failing*-match cost, which is exactly why it survives code review.
 
+The clip runs the same nested shape, `(a+)+b`, in Python, whose engine does try every split.
+
+<!-- clip engine-tries-every-split-before-it-says-no -->
+
 **One caveat before you go and reproduce this.** The count above is the true
 combinatorics, but modern HotSpot does not *pay* it for this exact pattern —
 `^(a+)+$` returns in microseconds on a current JDK. Section 7 explains why, which

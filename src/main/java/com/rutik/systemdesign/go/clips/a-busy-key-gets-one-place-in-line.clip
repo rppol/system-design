@@ -1,0 +1,111 @@
+# An object changes 4 times. Why does the Kubernetes controller work on it only 2 times?
+writer go-01
+page go/case_studies/design_a_kubernetes_controller.md
+stage 3 10.8 30
+example 0 1 2 3 4 5 changes of one object and passes over it in this drawing, and its versions v1 to v5
+A logos:kubernetes 0.75,1.5 h=30 beside "Kubernetes"
+C database 2.9333,1.5 grey h=30 beside "cache" "K v1"
+O text 2.5833,2.2333 ""
+iw text 2.75,3.3 "in work"
+Q cells 1.4167,4.2333 grey "_ _ _" side=30 tall=30 "queue"
+S1 cells 2.8,4.2333 grey "_" side=30 tall=30
+S2 cells 2.8,7.1667 grey "_" side=30 tall=30
+B cells 2.125,7.1667 grey "_" side=30 tall=30 below "once more"
+W1 gear 3.1833,4.7667 grey h=26 "worker 1" "free"
+W2 gear 3.1833,7.7 grey h=26 "worker 2" "free"
+K1 cells 2.125,5.5 blue hidden "K" side=22 tall=22
+K2 cells 2.125,5.5 blue hidden "K" side=22 tall=22
+K3 cells 2.125,5.5 blue hidden "K" side=22 tall=22
+K4 cells 2.125,5.5 blue hidden "K" side=22 tall=22
+M cells 2.125,5.5 purple hidden "M" side=22 tall=22
+n1 text 0.55,5.5667 left "changes of K: 0"
+n2 text 0.55,6.2333 left "passes over K: 0"
+l1 text 0.55,9.2333 left "blue: object K. Purple: object M"
+l2 text 0.55,9.9 left "orange: a worker that is busy. Red: refused"
+l3 text 0.55,10.5667 left "2 of the 8 workers are drawn"
+
+> K changes. The cache keeps the new version, and only the name K joins the queue.
+quote The key carries a namespace and a name, nothing else.
+quote MaxConcurrentReconciles: 8
+send A C "K v2"
+then set C "K v2"
+set n1 "changes of K: 1"
+then show K1 from O
+then move K1 Q[2]
+expect 1 K1 blue
+
+> K changes once more. K stands in the queue already, so no second place is taken.
+quote Adding key `K` while `K` is already queued is a no-op
+send A C "K v3"
+then set C "K v3"
+set n1 "changes of K: 2"
+then show K2 from O
+then move K2 Q[2]
+then hide K2
+expect 1 K1+K2 blue
+
+> Worker 1 takes K and asks the cache: it gets v3, the newest state, in one pass.
+quote the reconciler reads from the local cache
+move K1 S1[0]
+then paint W1 orange
+set W1 "has K"
+set n2 "passes over K: 1"
+then send W1 C "K?"
+then send C W1 "v3"
+then set W1 "sees v3"
+expect 1 W1 orange
+
+> K changes while it is in work. Worker 2 is free, but it may not have K as well.
+quote cannot be handed to a second worker while a worker holds it
+send A C "K v4"
+then set C "K v4"
+set n1 "changes of K: 3"
+move K2 2.125,5.5
+then show K3 from O
+then send Q[2] S1 "K?"
+then send S1 Q[2] "no" red
+then move K3 B[0]
+expect 2 K1+K3 blue
+
+> The next change finds the note "once more". One note is enough for both changes.
+quote a re-add during processing is remembered
+send A C "K v5"
+then set C "K v5"
+set n1 "changes of K: 4"
+then show K4 from O
+then send Q[2] S1 "K?"
+then send S1 Q[2] "no" red
+then move K4 B[0]
+then hide K4
+expect 1 K3+K4 blue
+
+> M changes. Nobody works on M, so it goes through the queue to worker 2 at once.
+quote The workqueue makes distinct keys independent.
+send A C "M v2" purple
+then show M from O
+then move M Q[2]
+then move M S2[0]
+then paint W2 orange
+set W2 "has M"
+expect 2 W1+W2 orange
+
+> Worker 1 is done with K. Only now does the note become one place in the queue.
+quote re-queued once after `Done(K)`
+paint W1 grey
+set W1 "done"
+then send S1 B "done"
+hide K1
+then move K3 Q[2]
+set W1 "free"
+expect 1 K3 blue
+
+> Worker 1 is free and takes K again. It reads v5: 4 changes, 2 passes, none lost.
+quote the reconciler reads from the local cache
+move K3 S1[0]
+then paint W1 orange
+set W1 "has K"
+set n2 "passes over K: 2"
+then send W1 C "K?"
+then send C W1 "v5"
+then set W1 "sees v5"
+expect 1 K1+K2+K3+K4 blue

@@ -290,6 +290,8 @@ is blocked, looking only for URLs to start fetching. It cannot see a resource ab
 markup — injected by JavaScript, a CSS `background-image`, an `@import` — so those need an
 explicit `rel="preload"`.
 
+<!-- clip the-lookahead-parser-fetches-past-the-stop -->
+
 ### 6.3 Reflow, repaint, composite: which property does which
 
 ```mermaid
@@ -375,6 +377,8 @@ rows.forEach((r, i) => {                        // 500 writes, 0 flushes
 Measured on a 500-row table in Chrome 141 on an M2: 218 ms before, 4.1 ms after, a 53x
 reduction from reordering two lines. The rule generalises: **within one task, all reads
 before all writes.** FastDOM formalises it, but a two-pass loop needs no library.
+
+<!-- clip each-read-pulls-layout-into-the-loop -->
 
 ```mermaid
 sequenceDiagram

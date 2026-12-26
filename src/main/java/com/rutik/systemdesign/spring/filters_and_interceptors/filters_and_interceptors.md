@@ -104,7 +104,7 @@ public abstract class OncePerRequestFilter extends GenericFilterBean {
 
 ### 4.4 ContentCachingRequestWrapper / ContentCachingResponseWrapper
 
-`HttpServletRequest` body is a stream — once read (by `@RequestBody` deserialization) it cannot be read again. These wrappers cache the body bytes, enabling filters and interceptors to read the body without consuming it for downstream processing.
+The `HttpServletRequest` body is a stream. Once it is read (by `@RequestBody` deserialization), it cannot be read again. The request wrapper keeps a copy of the bytes that the controller reads, so a filter can inspect the body after the chain completes, not before. A filter that reads the wrapped stream itself still leaves nothing for the controller. The response wrapper holds the response body until `copyBodyToResponse()` sends it.
 
 ### 4.5 AsyncHandlerInterceptor
 
@@ -523,7 +523,7 @@ public class MetricsInterceptor implements HandlerInterceptor {
 | Can stop the chain | Yes (don't call `chain.doFilter`) | Yes (return `false` from `preHandle`) |
 | Exception handling | Wraps entire chain — catches all exceptions | `postHandle` skipped on exception; `afterCompletion` always runs |
 | Spring bean access | Yes (if registered as bean or via `DelegatingFilterProxy`) | Yes (full Spring context) |
-| Request body access | Needs `ContentCachingRequestWrapper` | Same constraint — body already read by this point |
+| Request body access | Needs `ContentCachingRequestWrapper` | Needs the same wrapper, set by a filter; read the copy in `afterCompletion` |
 | Ordering mechanism | `@Order`, `FilterRegistrationBean.setOrder()` | `InterceptorRegistration.order()` |
 | Use for Spring Security | Mandatory | Cannot replace security filters |
 | Complexity | Lower — single `doFilter` method | Higher — three lifecycle hooks |
@@ -744,7 +744,7 @@ public class FilterConfig {
 | `org.springframework.web.filter.CorsFilter` | Spring's built-in CORS filter |
 | `org.springframework.web.servlet.HandlerInterceptor` | Spring MVC interceptor interface |
 | `org.springframework.web.servlet.AsyncHandlerInterceptor` | Interceptor with async support |
-| `org.springframework.web.util.ContentCachingRequestWrapper` | Caches request body for re-reads |
+| `org.springframework.web.util.ContentCachingRequestWrapper` | Keeps a copy of the body bytes that were read, for logging after the chain |
 | `org.springframework.web.util.ContentCachingResponseWrapper` | Caches response body for inspection |
 | `org.springframework.security.web.FilterChainProxy` | Spring Security's composite filter |
 | `org.springframework.web.filter.DelegatingFilterProxy` | Bridge between servlet container and Spring bean filters |

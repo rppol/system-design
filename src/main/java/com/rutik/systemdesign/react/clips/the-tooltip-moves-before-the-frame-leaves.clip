@@ -1,0 +1,75 @@
+# A tip flashes in the wrong place for a moment. How does it come up right?
+writer react-01
+page react/effects_and_synchronization/effects_and_synchronization.md
+stage 36 33.6 10
+W cells 7.9,11 grey "_" side=140 tall=150
+Wt text 7.9,2.4 "page in the browser"
+Sc cells 28.7,11 grey "_" side=140 tall=150
+Sct text 28.7,2.4 "what you see"
+B cells 6.9,11 grey "button" side=92 tall=26
+SB cells 27.7,11 grey "button" side=92 tall=26
+T cells 6.9,14.6 blue hidden "tip" side=92 tall=26
+P cells 27.7,14.6 red hidden "tip" side=92 tall=26
+U cells 27.7,7.4 green hidden "tip" side=92 tall=26
+C cursor 33.6,18.6 gold h=24
+M ruler 13.2,7.4 purple h=24
+f1 text 1.1,21 left "useEffect:"
+F1 cells 21.6,21 red hidden "below" side=80 tall=20
+F2 cells 30.4,21 green hidden "above" side=80 tall=20
+f2 text 1.1,24 left ""
+F3 cells 21.6,24 green hidden "above" side=80 tall=20
+a1 text 21.6,26.5 "frame 1"
+a2 text 30.4,26.5 "frame 2"
+lg text 1.1,29 left "blue: in the page, red and green: painted wrong, right"
+lg2 text 1.1,30.8 left "purple: React measures how high the tip is"
+lg3 text 1.1,32.6 left "one frame: about 16 ms at 60 Hz"
+example 1 2 the first two frames after the mouse comes
+
+> The mouse comes to a button, and React adds a tip, at first below it.
+quote the tooltip paints below the anchor
+move C 31.4,13
+then show T
+expect 1 T blue
+
+> The tip belongs above. But with useEffect the browser paints first: you see it.
+quote normally runs **after the browser has painted**
+send W Sc "paint"
+then show P from T
+then show F1
+
+> Only now React measures the tip and moves it up. The next frame is right.
+quote the effect runs after paint, state flips, and it paints above — a visible jump of one frame, 16 ms at 60 Hz
+move M 13.2,15.7
+then
+then move T 6.9,7.4
+move M 13.2,7.4
+then send W Sc "paint"
+then show U from T
+then hide P
+show F2
+expect 1 U green
+
+> Start again, now with useLayoutEffect. The paint has to wait until it is done.
+quote The browser cannot paint until it returns
+hide U+T
+move C 33.6,18.6
+then move T 6.9,14.6
+set f2 "useLayoutEffect:"
+then move C 31.4,13
+then show T
+then send W Sc "paint" late
+
+> While the paint waits, React measures the tip and moves it up.
+quote runs **synchronously after DOM mutation and before paint**
+move M 13.2,15.7
+then
+then move T 6.9,7.4
+move M 13.2,7.4
+
+> Now the browser paints, and the first frame that you see is the right one.
+quote With `useLayoutEffect` the intermediate position is never composited.
+arrive W Sc
+then show U from T
+then show F3
+expect 1 U green
+expect 2 F2+F3 green
